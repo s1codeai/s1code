@@ -1,0 +1,533 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use s1_claude::ClaudeProvider;
+use s1_protocol::event::{DeltaChannel, StopReason};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::shell_env::inherited;
+use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig};
+use serde_json::Value;
+
+const FAKE_CLAUDE: &str = r##"#!/usr/bin/env python3
+import json, os, subprocess, sys
+
+LOG = os.environ["FAKE_CLAUDE_LOG"]
+ARGV = sys.argv[1:]
+
+def log(name, obj):
+    with open(os.path.join(LOG, name), "a") as f:
+        f.write(json.dumps(obj) + "\n")
+
+def fd_open(n):
+    try:
+        os.fstat(n)
+        return True
+    except OSError:
+        return False
+
+def group_members():
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "pgid="], capture_output=True, text=True).stdout
+        return len([l for l in out.split() if l.strip() == str(os.getpgrp())]) - 1
+    except Exception:
+        return -1
+
+log("spawns.jsonl", {
+    "argv": ARGV,
+    "cwd": os.getcwd(),
+    "pid": os.getpid(),
+    "pgid": os.getpgrp(),
+    "fd3": fd_open(3),
+    "fd4": fd_open(4),
+    "group": group_members(),
+    "entrypoint": os.environ.get("CLAUDE_CODE_ENTRYPOINT"),
+    "sdk": os.environ.get("CLAUDE_AGENT_SDK_VERSION"),
+    "reads_state": os.environ.get("CLAUDE_CODE_SDK_READS_SESSION_STATE"),
+    "nonblocking": os.environ.get("MCP_CONNECTION_NONBLOCKING"),
+    "claudecode": os.environ.get("CLAUDECODE"),
+})
+
+def out(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+session = None
+for a in ARGV:
+    if a.startswith("--session-id=") or a.startswith("--resume="):
+        session = a.split("=", 1)[1]
+if "--resume=missing-session" in ARGV:
+    out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["No conversation found with session ID: missing-session"], "session_id": "missing-session"})
+    sys.stderr.write("No conversation found with session ID: missing-session\n")
+    sys.exit(1)
+
+LAST = [""]
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    LAST[0] = line.rstrip("\n")
+    with open(os.path.join(LOG, "stdin.jsonl"), "a") as f:
+        f.write(LAST[0] + "\n")
+    return json.loads(line)
+
+def init():
+    out({"type": "system", "subtype": "init", "session_id": session, "permissionMode": "default", "cwd": os.getcwd()})
+
+def result(text, extra=None):
+    frame = {"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": session, "uuid": "res-" + text, "usage": {"input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 5}}
+    if extra:
+        frame.update(extra)
+    out(frame)
+
+def wait_response(request_id):
+    while True:
+        msg = read()
+        if msg is None:
+            sys.exit(0)
+        if msg.get("type") == "control_response" and msg["response"].get("request_id") == request_id:
+            with open(os.path.join(LOG, "responses.jsonl"), "a") as f:
+                f.write(LAST[0] + "\n")
+            return msg["response"].get("response", {})
+
+def stream(index, msg_id, text):
+    out({"type": "stream_event", "event": {"type": "message_start", "message": {"id": msg_id, "usage": {}}}, "parent_tool_use_id": None, "session_id": session})
+    out({"type": "stream_event", "event": {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": None, "session_id": session})
+    for part in text:
+        out({"type": "stream_event", "event": {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": part}}, "parent_tool_use_id": None, "session_id": session})
+
+def tool_turn(request_id, cancel):
+    init()
+    tool_input = {"command": "echo hi", "description": "say hi"}
+    out({"type": "assistant", "message": {"id": "msg_tool", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": tool_input}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-tool"})
+    out({"type": "control_request", "request_id": request_id, "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": tool_input, "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "echo:*"}], "behavior": "allow", "destination": "localSettings"}], "display_name": "Bash", "tool_use_id": "toolu_1"}})
+    if cancel:
+        out({"type": "control_cancel_request", "request_id": request_id})
+    decision = wait_response(request_id)
+    if decision.get("behavior") == "allow":
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_1", "type": "tool_result", "content": "hi", "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-tool", "tool_use_result": {"stdout": "hi\n", "stderr": "", "interrupted": False, "isImage": False, "noOutputExpected": False}})
+        out({"type": "assistant", "message": {"id": "msg_done", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "done"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-done"})
+        result("done")
+    else:
+        out({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": decision.get("message", ""), "is_error": True, "tool_use_id": "toolu_1"}]}, "parent_tool_use_id": None, "session_id": session, "tool_use_result": "Error: " + decision.get("message", "")})
+        result("stopped")
+
+while True:
+    msg = read()
+    if msg is None:
+        sys.exit(0)
+    kind = msg.get("type")
+    if kind == "control_request":
+        subtype = msg["request"].get("subtype")
+        if subtype == "initialize":
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {"commands": [], "models": [], "account": {"email": "t@example.com"}}}})
+        else:
+            out({"type": "control_response", "response": {"subtype": "success", "request_id": msg["request_id"], "response": {}}})
+        continue
+    if kind != "user":
+        continue
+    text = msg["message"]["content"]
+    if text == "hello":
+        init()
+        stream(0, "msg_1", ["Hel", "lo"])
+        out({"type": "assistant", "message": {"id": "msg_1", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "Hello"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-hello"})
+        out({"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": None, "session_id": session})
+        result("Hello")
+    elif text == "run":
+        tool_turn("req-1", False)
+    elif text == "cancel":
+        tool_turn("req-2", True)
+    elif text == "wait":
+        init()
+        stream(0, "msg_wait", ["working"])
+        while True:
+            m = read()
+            if m is None:
+                sys.exit(0)
+            if m.get("type") == "control_request" and m["request"].get("subtype") == "interrupt":
+                out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {}}})
+                out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Request interrupted by user"], "session_id": session})
+                break
+"##;
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    logs: PathBuf,
+    work: PathBuf,
+    script: PathBuf,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let script = dir.path().join("fake-claude");
+        std::fs::write(&script, FAKE_CLAUDE).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self {
+            _dir: dir,
+            logs,
+            work,
+            script,
+        }
+    }
+
+    fn config(&self, resume: Option<&str>) -> SessionConfig {
+        let mut env = inherited();
+        env.insert("FAKE_CLAUDE_LOG".into(), self.logs.display().to_string());
+        env.insert("CLAUDECODE".into(), "1".into());
+        env.remove("MCP_CONNECTION_NONBLOCKING");
+        SessionConfig {
+            thread_key: "thread-1".into(),
+            cwd: self.work.clone(),
+            env,
+            program: self.script.display().to_string(),
+            mode: PermissionMode::ApprovalRequired,
+            resume: resume.map(str::to_owned),
+            model: None,
+            title: Some("Fake thread".into()),
+            client_name: "s1code".into(),
+            client_version: "0.1.0".into(),
+        }
+    }
+
+    fn log(&self, name: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.logs.join(name))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn raw_log(&self, name: &str) -> Vec<String> {
+        std::fs::read_to_string(self.logs.join(name))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+async fn next(handle: &mut DriverHandle) -> DriverEvent {
+    tokio::time::timeout(Duration::from_secs(15), handle.events.recv())
+        .await
+        .expect("driver event in time")
+        .expect("driver still alive")
+}
+
+async fn until<F: Fn(&DriverEvent) -> bool>(
+    handle: &mut DriverHandle,
+    stop: F,
+) -> Vec<DriverEvent> {
+    let mut events = Vec::new();
+    loop {
+        let event = next(handle).await;
+        let done = stop(&event);
+        events.push(event);
+        if done {
+            return events;
+        }
+    }
+}
+
+fn turn_ended(event: &DriverEvent) -> bool {
+    matches!(event, DriverEvent::TurnEnded { .. })
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap()
+}
+
+async fn shutdown(mut handle: DriverHandle) {
+    handle.send(DriverCommand::Shutdown);
+    let closed = tokio::time::timeout(Duration::from_secs(15), async {
+        while handle.events.recv().await.is_some() {}
+    })
+    .await;
+    assert!(closed.is_ok(), "event channel closes after shutdown");
+}
+
+fn group_alive(pgid: i32) -> bool {
+    nix::sys::signal::killpg(nix::unistd::Pid::from_raw(pgid), None).is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+
+    let DriverEvent::Ready { native_id } = next(&mut handle).await else {
+        panic!("first event is Ready");
+    };
+    assert_eq!(native_id.len(), 36);
+
+    let spawns = harness.log("spawns.jsonl");
+    assert_eq!(spawns.len(), 1);
+    let spawn = &spawns[0];
+    let argv: Vec<String> = serde_json::from_value(spawn["argv"].clone()).unwrap();
+    assert_eq!(
+        &argv[..5],
+        &[
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--input-format",
+            "stream-json"
+        ]
+    );
+    assert!(argv.contains(&format!("--session-id={native_id}")));
+    assert!(argv.contains(&"--permission-mode=default".to_owned()));
+    assert!(argv.contains(&"--permission-prompt-tool=stdio".to_owned()));
+    assert!(argv.contains(&format!("--add-dir={}", harness.work.display())));
+    assert_eq!(
+        canonical(Path::new(spawn["cwd"].as_str().unwrap())),
+        canonical(&harness.work)
+    );
+    assert_eq!(spawn["pid"], spawn["pgid"]);
+    assert_eq!(spawn["fd3"], false);
+    assert_eq!(spawn["fd4"], false);
+    assert!(
+        spawn["group"].as_i64().unwrap() >= 2,
+        "watcher shares the group"
+    );
+    assert_eq!(spawn["entrypoint"], "s1code");
+    assert_eq!(spawn["sdk"], "0.3.321");
+    assert_eq!(spawn["reads_state"], "1");
+    assert_eq!(spawn["claudecode"], Value::Null);
+    assert_eq!(spawn["nonblocking"], Value::Null);
+    let first_pgid = spawn["pgid"].as_i64().unwrap() as i32;
+
+    let stdin = harness.raw_log("stdin.jsonl");
+    let init: Value = serde_json::from_str(&stdin[0]).unwrap();
+    assert_eq!(init["type"], "control_request");
+    assert_eq!(
+        init["request"],
+        serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false})
+    );
+
+    handle.send(DriverCommand::Prompt {
+        text: "hello".into(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    let deltas: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            DriverEvent::Text {
+                channel: DeltaChannel::Message,
+                delta,
+                ..
+            } => Some(delta.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deltas, vec!["Hel", "lo"]);
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { key, text: Some(t), .. } if key == "msg_1:text:0" && t == "Hello"
+    )));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            failure: None,
+            ..
+        })
+    ));
+    let prompt: Value = serde_json::from_str(&harness.raw_log("stdin.jsonl")[1]).unwrap();
+    assert_eq!(prompt["type"], "user");
+    assert_eq!(
+        prompt["message"],
+        serde_json::json!({"role": "user", "content": "hello"})
+    );
+    assert_eq!(prompt["parent_tool_use_id"], Value::Null);
+    assert_eq!(prompt["uuid"].as_str().unwrap().len(), 36);
+
+    handle.send(DriverCommand::Prompt { text: "run".into() });
+    let events = until(&mut handle, |e| matches!(e, DriverEvent::Approval(_))).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool { key, status: ItemStatus::Running, body: ItemBody::ExecCommand { command, .. }, .. }
+            if key == "toolu_1" && command == "echo hi"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool {
+            status: ItemStatus::Pending,
+            ..
+        }
+    )));
+    let Some(DriverEvent::Approval(approval)) = events.last() else {
+        unreachable!()
+    };
+    assert_eq!(approval.request_key, "req-1");
+    assert_eq!(approval.tool_key.as_deref(), Some("toolu_1"));
+    assert_eq!(approval.action, ActionCode::Execute);
+    assert_eq!(approval.command.as_deref(), Some("echo hi"));
+    assert!(approval.offers_session);
+    assert!(!approval.always_ask);
+
+    handle.send(DriverCommand::Answer {
+        request_key: "req-1".into(),
+        decision: Decision::AllowOnce,
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool { status: ItemStatus::Completed, body: ItemBody::ExecCommand { output, exit_code: Some(0), .. }, .. }
+            if output.head == "hi\n"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { text: Some(t), .. } if t == "done"
+    )));
+    assert_eq!(
+        harness.raw_log("responses.jsonl")[0],
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"behavior":"allow","updatedInput":{"command":"echo hi","description":"say hi"},"toolUseID":"toolu_1","decisionClassification":"user_temporary"}}}"#
+    );
+
+    handle.send(DriverCommand::Prompt {
+        text: "wait".into(),
+    });
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let events = until(&mut handle, turn_ended).await;
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::Cancelled,
+            failure: None,
+            ..
+        })
+    ));
+    let interrupt: Vec<Value> = harness
+        .log("stdin.jsonl")
+        .into_iter()
+        .filter(|m| m["request"]["subtype"] == "interrupt")
+        .collect();
+    assert_eq!(interrupt.len(), 1);
+    assert_eq!(
+        interrupt[0]["request"],
+        serde_json::json!({"subtype": "interrupt"})
+    );
+
+    for _ in 0..50 {
+        if !group_alive(first_pgid) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!group_alive(first_pgid), "closed CLI group is gone");
+
+    handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
+    handle.send(DriverCommand::Prompt {
+        text: "hello".into(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    let spawns = harness.log("spawns.jsonl");
+    assert_eq!(spawns.len(), 2);
+    let argv: Vec<String> = serde_json::from_value(spawns[1]["argv"].clone()).unwrap();
+    assert!(argv.contains(&format!("--resume={native_id}")));
+    assert!(!argv.iter().any(|a| a.starts_with("--session-id")));
+    assert!(argv.contains(&"--permission-mode=bypassPermissions".to_owned()));
+    assert!(argv.contains(&"--allow-dangerously-skip-permissions".to_owned()));
+    assert_eq!(spawns[1]["nonblocking"], "0");
+    let second_pgid = spawns[1]["pgid"].as_i64().unwrap() as i32;
+
+    shutdown(handle).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!group_alive(second_pgid), "shutdown kills the CLI group");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn withdrawn_approval_is_answered_with_the_cancel_body() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::Prompt {
+        text: "cancel".into(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::Approval(a) if a.request_key == "req-2"))
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::ApprovalWithdrawn { request_key } if request_key == "req-2"
+    )));
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool {
+            status: ItemStatus::Failed,
+            ..
+        }
+    )));
+    assert_eq!(
+        harness.raw_log("responses.jsonl")[0],
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-2","response":{"behavior":"deny","message":"User cancelled tool execution.","toolUseID":"toolu_1","decisionClassification":"user_reject","interrupt":true}}}"#
+    );
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_resume_falls_back_to_a_fresh_session() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(Some("missing-session")))
+        .await
+        .expect("start");
+    let DriverEvent::ResumeFailed { detail } = next(&mut handle).await else {
+        panic!("resume failure is reported first");
+    };
+    assert_eq!(
+        detail,
+        "No conversation found with session ID: missing-session"
+    );
+    let DriverEvent::Ready { native_id } = next(&mut handle).await else {
+        panic!("fresh session is ready");
+    };
+    assert_ne!(native_id, "missing-session");
+    let spawns = harness.log("spawns.jsonl");
+    assert_eq!(spawns.len(), 2);
+    let first: Vec<String> = serde_json::from_value(spawns[0]["argv"].clone()).unwrap();
+    assert!(first.contains(&"--resume=missing-session".to_owned()));
+    assert_eq!(spawns[0]["nonblocking"], "0");
+    let second: Vec<String> = serde_json::from_value(spawns[1]["argv"].clone()).unwrap();
+    assert!(second.contains(&format!("--session-id={native_id}")));
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_program_is_not_installed() {
+    let harness = Harness::new();
+    let mut config = harness.config(None);
+    config.program = "claude-binary-that-does-not-exist".into();
+    let error = ClaudeProvider::new().start(config).await.err().unwrap();
+    assert!(
+        matches!(error, s1_provider::StartError::NotInstalled(_)),
+        "{error:?}"
+    );
+}
