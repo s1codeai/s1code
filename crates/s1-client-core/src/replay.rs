@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::item::Item;
@@ -7,84 +5,27 @@ use s1_protocol::model::ProjectSummary;
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::rpc::ServerMessage;
 
-use crate::env::{EnvChange, EnvState};
+use crate::change::FrameChange;
+use crate::env::EnvState;
 use crate::fixture::{APPROVAL, Fixture, FixtureError};
-use crate::thread::{ThreadChange, ThreadState};
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ItemDelta {
-    pub item_id: ItemId,
-    pub text: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FrameChange {
-    pub t_ms: u64,
-    pub frames: usize,
-    pub env: EnvChange,
-    pub threads: Vec<(ThreadId, ThreadChange)>,
-    pub deltas: Vec<ItemDelta>,
-}
-
-impl FrameChange {
-    pub fn is_empty(&self) -> bool {
-        self.env == EnvChange::default() && self.threads.iter().all(|(_, c)| c.is_empty())
-    }
-
-    pub fn thread(&self, id: &ThreadId) -> Option<&ThreadChange> {
-        self.threads.iter().find(|(t, _)| t == id).map(|(_, c)| c)
-    }
-
-    pub fn delta(&self, id: &ItemId) -> Option<&str> {
-        self.deltas
-            .iter()
-            .find(|d| &d.item_id == id)
-            .map(|d| d.text.as_str())
-    }
-
-    pub fn merge(&mut self, other: FrameChange) {
-        self.t_ms = self.t_ms.max(other.t_ms);
-        self.frames += other.frames;
-        merge_env(&mut self.env, other.env);
-        for (id, change) in other.threads {
-            match self.threads.iter_mut().find(|(t, _)| *t == id) {
-                Some((_, existing)) => existing.merge(change),
-                None => self.threads.push((id, change)),
-            }
-        }
-        self.deltas.clear();
-    }
-}
-
-fn merge_env(into: &mut EnvChange, other: EnvChange) {
-    into.projects |= other.projects;
-    into.thread_list |= other.thread_list;
-    into.permissions |= other.permissions;
-    into.agents |= other.agents;
-    for id in other.threads {
-        if !into.threads.contains(&id) {
-            into.threads.push(id);
-        }
-    }
-}
+use crate::store::ClientStore;
+use crate::thread::ThreadState;
 
 #[derive(Clone, Debug)]
 pub struct Replay {
     fixture: Fixture,
     seed: EnvSnapshot,
     cursor: usize,
-    env: EnvState,
-    threads: BTreeMap<ThreadId, ThreadState>,
+    store: ClientStore,
 }
 
 impl Replay {
     pub fn new(fixture: Fixture, seed: EnvSnapshot) -> Self {
         Self {
-            env: EnvState::from_snapshot(seed.clone()),
+            store: ClientStore::new(seed.clone()),
             fixture,
             seed,
             cursor: 0,
-            threads: BTreeMap::new(),
         }
     }
 
@@ -94,26 +35,27 @@ impl Replay {
 
     pub fn restart(&mut self) {
         self.cursor = 0;
-        self.env = EnvState::from_snapshot(self.seed.clone());
-        self.threads.clear();
+        self.store = ClientStore::new(self.seed.clone());
+    }
+
+    pub fn store(&self) -> &ClientStore {
+        &self.store
     }
 
     pub fn env(&self) -> &EnvState {
-        &self.env
+        self.store.env()
     }
 
     pub fn thread(&self, id: &ThreadId) -> Option<&ThreadState> {
-        self.threads.get(id)
+        self.store.thread(id)
     }
 
     pub fn thread_ids(&self) -> impl Iterator<Item = &ThreadId> {
-        self.threads.keys()
+        self.store.thread_ids()
     }
 
     pub fn find_item(&self, id: &ItemId) -> Option<(&ThreadId, &Item)> {
-        self.threads
-            .iter()
-            .find_map(|(thread, state)| state.item(id).map(|item| (thread, item)))
+        self.store.find_item(id)
     }
 
     pub fn cursor(&self) -> usize {
@@ -165,41 +107,24 @@ impl Replay {
                 _ => None,
             },
         }?;
-        self.env
+        self.env()
             .permissions()
             .any(|p| p.request_id == resolved)
             .then_some(resolved)
     }
 
     pub fn step(&mut self) -> Option<FrameChange> {
-        let frame = self.fixture.frames.get(self.cursor)?.clone();
+        let frame = self.fixture.frames.get(self.cursor)?;
+        let t_ms = frame.t_ms;
+        let mut change = match &frame.msg {
+            ServerMessage::Event(event) => self.store.apply_frame(event),
+            _ => FrameChange {
+                frames: 1,
+                ..FrameChange::default()
+            },
+        };
         self.cursor += 1;
-        let mut change = FrameChange {
-            t_ms: frame.t_ms,
-            frames: 1,
-            ..FrameChange::default()
-        };
-        let ServerMessage::Event(event) = frame.msg else {
-            return Some(change);
-        };
-        if let Some(env_event) = event.env_event() {
-            change.env = self.env.apply(event.seq, env_event);
-        } else if let Some((thread_id, thread_event)) = event.thread_event() {
-            let state = self
-                .threads
-                .entry(thread_id.clone())
-                .or_insert_with(|| ThreadState::new(thread_id.clone()));
-            if let ThreadEvent::AgentDelta { item_id, text, .. } = &thread_event
-                && state.item(item_id).is_some()
-            {
-                change.deltas.push(ItemDelta {
-                    item_id: item_id.clone(),
-                    text: text.clone(),
-                });
-            }
-            let thread_change = state.apply(event.seq, thread_event);
-            change.threads.push((thread_id, thread_change));
-        }
+        change.t_ms = t_ms;
         Some(change)
     }
 
@@ -218,7 +143,7 @@ impl Replay {
     }
 
     pub fn advance_through_resolution(&mut self, request: &RequestId) -> Option<FrameChange> {
-        if !self.env.permissions().any(|p| &p.request_id == request) {
+        if !self.env().permissions().any(|p| &p.request_id == request) {
             return None;
         }
         let mut merged = FrameChange::default();

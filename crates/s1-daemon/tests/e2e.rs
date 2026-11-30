@@ -2,14 +2,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_acp::jsonrpc::{RpcPeer, Tap};
 use s1_acp::registry::{AgentRegistry, AgentSpec};
-use s1_daemon::client::DaemonClient;
+use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{AgentLauncher, LaunchError, Launched};
 use s1_daemon::server::handle_connection;
 use s1_daemon::store::Store;
-use s1_fake_agent::{BASIC, Frame, ReplayOptions, parse, replay};
+use s1_fake_agent::{BASIC, ReplayOptions, parse};
 use s1_protocol::event::{EnvEvent, PermissionOutcome, StopReason, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
@@ -25,39 +23,9 @@ use s1_protocol::{ErrorCode, ProjectSummary, ThreadSummary};
 use s1_transport::Connection;
 use tokio::sync::mpsc;
 
-struct FakeLauncher {
-    registry: AgentRegistry,
-    frames: Vec<Frame>,
-    options: ReplayOptions,
-}
+mod common;
 
-impl AgentLauncher for FakeLauncher {
-    fn launch(
-        &self,
-        _agent_id: &str,
-        _cwd: &Path,
-        tap: Option<Tap>,
-    ) -> Result<Launched, LaunchError> {
-        let (client_side, agent_side) = tokio::io::duplex(1 << 16);
-        let (agent_r, agent_w) = tokio::io::split(agent_side);
-        let frames = self.frames.clone();
-        let options = self.options;
-        tokio::spawn(async move {
-            let _ = replay(&frames, agent_r, agent_w, options).await;
-        });
-        let (client_r, client_w) = tokio::io::split(client_side);
-        let (peer, incoming) = RpcPeer::start(client_r, client_w, tap);
-        Ok(Launched {
-            peer,
-            incoming,
-            process: None,
-        })
-    }
-
-    fn registry(&self) -> &AgentRegistry {
-        &self.registry
-    }
-}
+use common::FakeLauncher;
 
 struct Harness {
     engine: Arc<Engine>,

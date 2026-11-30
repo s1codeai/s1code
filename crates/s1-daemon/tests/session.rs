@@ -1,0 +1,263 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_acp::registry::{AgentRegistry, AgentSpec};
+use s1_client_core::ClientStore;
+use s1_client_core::net::{Link, SessionConfig, SessionHandle, Update, channel, run};
+use s1_daemon::engine::Engine;
+use s1_daemon::server;
+use s1_daemon::store::Store;
+use s1_fake_agent::{BASIC, ReplayOptions, parse};
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::item::{ItemBody, SystemCode};
+use s1_protocol::model::ThreadStatus;
+use s1_protocol::ops::{
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
+    ThreadCreateParams,
+};
+use s1_protocol::permission::PermissionMode;
+use s1_transport::LocalListener;
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc;
+
+mod common;
+
+use common::FakeLauncher;
+
+struct Daemon {
+    runtime: Option<Runtime>,
+}
+
+impl Daemon {
+    fn start(db: &Path, socket: &Path) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (db, socket) = (db.to_owned(), socket.to_owned());
+        let (ready, started) = std::sync::mpsc::channel();
+        runtime.spawn(async move {
+            let listener = LocalListener::bind(&socket).await.unwrap();
+            let store = Arc::new(Store::open(&db).unwrap());
+            let launcher = Arc::new(FakeLauncher {
+                registry: AgentRegistry::empty().with(AgentSpec::new(
+                    "fake",
+                    "Fake",
+                    "s1-fake-agent",
+                    &[],
+                )),
+                frames: parse(BASIC).unwrap(),
+                options: ReplayOptions::instant(),
+            });
+            let engine = Engine::new(store, launcher, "test");
+            engine.recover().unwrap();
+            ready.send(()).unwrap();
+            server::serve(engine, listener).await;
+        });
+        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        Self {
+            runtime: Some(runtime),
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+struct Client {
+    handle: SessionHandle,
+    updates: mpsc::UnboundedReceiver<Update>,
+    store: ClientStore,
+    link: Link,
+    links: Vec<Link>,
+}
+
+impl Client {
+    fn connect(socket: &Path) -> Self {
+        let (handle, inbox) = channel();
+        let (tx, updates) = mpsc::unbounded_channel();
+        let config = SessionConfig {
+            socket: socket.to_owned(),
+            launch: None,
+            client_name: "session-test".into(),
+            client_version: "0".into(),
+        };
+        tokio::spawn(run(config, inbox, tx));
+        Self {
+            handle,
+            updates,
+            store: ClientStore::default(),
+            link: Link::Connecting,
+            links: Vec::new(),
+        }
+    }
+
+    async fn until(&mut self, what: &str, done: impl Fn(&Client) -> bool) {
+        while !done(self) {
+            let update = tokio::time::timeout(Duration::from_secs(10), self.updates.recv())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+                .expect("session ended");
+            match update {
+                Update::Link(link) => {
+                    self.links.push(link.clone());
+                    self.link = link;
+                }
+                Update::Snapshot(snapshot) => {
+                    self.store.reset_env(snapshot);
+                }
+                Update::Event(frame) => {
+                    self.store.apply_frame(&frame);
+                }
+                Update::Subscribed(thread, subscription) => {
+                    self.store.apply_subscription(thread, subscription);
+                }
+            }
+        }
+    }
+
+    async fn send(&self, thread: &ThreadId, text: &str) -> s1_protocol::ops::MessageAccepted {
+        self.handle
+            .request::<MessageSend>(&MessageSendParams {
+                thread_id: thread.clone(),
+                client_msg_id: ClientMsgId::new(),
+                text: text.into(),
+            })
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let db = dir.path().join("s1code.db");
+    let socket = dir.path().join("d.sock");
+    let daemon = Daemon::start(&db, &socket);
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
+
+    let project = client
+        .handle
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: workspace.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let thread = client
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("fix parser".into()),
+            permission_mode: Some(PermissionMode::ApprovalRequired),
+            model_id: None,
+            orchestration: false,
+        })
+        .await
+        .unwrap();
+    let id = thread.thread_id.clone();
+    client
+        .until("thread listed", |c| c.store.env().thread(&id).is_some())
+        .await;
+    client.handle.watch(id.clone(), None);
+    client
+        .until("thread snapshot", |c| c.store.thread(&id).is_some())
+        .await;
+
+    let first = client.send(&id, "fix the parser").await;
+    assert!(!first.queued);
+    client
+        .until("approval", |c| c.store.env().permissions().count() == 1)
+        .await;
+    let expired = client
+        .store
+        .env()
+        .permissions()
+        .next()
+        .unwrap()
+        .request_id
+        .clone();
+    client
+        .until("pending in thread", |c| {
+            c.store
+                .thread(&id)
+                .is_some_and(|t| t.pending_permissions().len() == 1)
+        })
+        .await;
+    let queued = client.send(&id, "then add a test").await;
+    assert!(queued.queued);
+
+    drop(daemon);
+    client
+        .until("offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    let restarted = Daemon::start(&db, &socket);
+    client
+        .until("back online", |c| {
+            c.link == Link::Online && !c.store.env().permissions().any(|p| p.request_id == expired)
+        })
+        .await;
+    client
+        .until("interrupted note", |c| {
+            c.store.thread(&id).is_some_and(|t| {
+                t.items().any(|i| {
+                    matches!(
+                        &i.body,
+                        ItemBody::System {
+                            code: SystemCode::Interrupted,
+                            ..
+                        }
+                    )
+                }) && !t
+                    .pending_permissions()
+                    .iter()
+                    .any(|p| p.request_id == expired)
+            })
+        })
+        .await;
+    client
+        .until("queued message delivered", |c| {
+            c.store
+                .thread(&id)
+                .is_some_and(|t| t.item(&queued.item_id).is_some())
+        })
+        .await;
+    assert!(
+        client.links.iter().any(|l| matches!(l, Link::Offline(_))),
+        "{:?}",
+        client.links
+    );
+    let status = client.store.env().thread(&id).unwrap().status;
+    assert_ne!(status, ThreadStatus::Idle);
+    drop(restarted);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unreachable_daemon_reports_offline_and_requests_fail_fast() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut client = Client::connect(&dir.path().join("missing.sock"));
+    client
+        .until("offline", |c| {
+            c.link == Link::Offline("daemon_unreachable".into())
+        })
+        .await;
+    let result = client
+        .handle
+        .request::<s1_protocol::ops::AgentList>(&s1_protocol::ops::Empty {})
+        .await;
+    assert_eq!(
+        result.unwrap_err().code,
+        s1_protocol::ErrorCode::Disconnected
+    );
+}
