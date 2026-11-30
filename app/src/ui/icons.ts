@@ -1,3 +1,4 @@
+import archive from "../../assets/icons/archive.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
 import arrowUp from "../../assets/icons/arrow-up.svg";
 import back from "../../assets/icons/back.svg";
@@ -8,6 +9,9 @@ import close from "../../assets/icons/close.svg";
 import compose from "../../assets/icons/compose.svg";
 import copy from "../../assets/icons/copy.svg";
 import diff from "../../assets/icons/diff.svg";
+import folder from "../../assets/icons/folder.svg";
+import folderOpen from "../../assets/icons/folder-open.svg";
+import folderPlus from "../../assets/icons/folder-plus.svg";
 import fork from "../../assets/icons/fork.svg";
 import menu from "../../assets/icons/menu.svg";
 import more from "../../assets/icons/more.svg";
@@ -15,11 +19,11 @@ import panel from "../../assets/icons/panel.svg";
 import plus from "../../assets/icons/plus.svg";
 import replay from "../../assets/icons/replay.svg";
 import search from "../../assets/icons/search.svg";
-import shield from "../../assets/icons/shield.svg";
 import sliders from "../../assets/icons/sliders.svg";
 import stop from "../../assets/icons/stop.svg";
 
 export const icons = {
+  archive,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,
   back,
@@ -30,6 +34,9 @@ export const icons = {
   compose,
   copy,
   diff,
+  folder,
+  "folder-open": folderOpen,
+  "folder-plus": folderPlus,
   fork,
   menu,
   more,
@@ -37,7 +44,6 @@ export const icons = {
   plus,
   replay,
   search,
-  shield,
   sliders,
   stop,
 };

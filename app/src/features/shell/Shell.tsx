@@ -1,17 +1,17 @@
-import { View } from "nsh";
+import { keymap, View } from "nsh";
 import { t } from "nsh/i18n";
 import { isCompact, isNarrow, isWide } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { ToastHost } from "../../ui/Toast";
-import { ApprovalsDialog } from "../approvals/ApprovalsDialog";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
+import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { SettingsDialog } from "../settings/SettingsDialog";
 import { Sidebar } from "../sidebar/Sidebar";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId } from "../../store/client";
+import { currentThreadId, source, startNewThread } from "../../store/client";
 import { drawerOpen, setDrawerOpen, workbenchTab } from "./state";
 
 function Main() {
@@ -29,6 +29,14 @@ function Main() {
 }
 
 export function Shell() {
+  keymap.bind({
+    "mod+k": toggleSearch,
+    "mod+n": () => {
+      if (source() !== "live") return;
+      setDrawerOpen(false);
+      startNewThread();
+    },
+  });
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
       <If when={!isNarrow()}>
@@ -54,7 +62,7 @@ export function Shell() {
           <Sidebar />
         </Sheet>
       </If>
-      <ApprovalsDialog />
+      <SearchPalette />
       <SettingsDialog />
       <ToastHost />
     </View>

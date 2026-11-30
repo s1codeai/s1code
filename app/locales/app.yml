@@ -4,25 +4,69 @@ app.title:
   en: "s1code"
   zh-CN: "s1code"
 
-nav.newThread:
-  en: "New thread"
-  zh-CN: "新建 Thread"
+nav.newChat:
+  en: "New Chat"
+  zh-CN: "新对话"
 
-nav.approvals:
-  en: "Approvals"
-  zh-CN: "审批"
+nav.search:
+  en: "Search"
+  zh-CN: "搜索"
 
 nav.settings:
   en: "Settings"
   zh-CN: "设置"
 
-sidebar.noProjects:
-  en: "No projects yet"
-  zh-CN: "还没有项目"
+sidebar.noWorkspaces:
+  en: "No workspaces yet"
+  zh-CN: "还没有工作区"
 
-sidebar.noThreads:
-  en: "No threads yet"
-  zh-CN: "还没有 Thread"
+sidebar.noChats:
+  en: "No chats yet"
+  zh-CN: "还没有对话"
+
+sidebar.workspaces:
+  en: "Workspaces"
+  zh-CN: "工作区"
+
+sidebar.openWorkspace:
+  en: "Open Workspace"
+  zh-CN: "打开工作区"
+
+sidebar.newChatIn:
+  en: "New chat in %{name}"
+  zh-CN: "在 %{name} 中新建对话"
+
+sidebar.threadSource:
+  en: "%{agent} · %{env}"
+  zh-CN: "%{agent} · %{env}"
+
+sidebar.more:
+  en: "More"
+  zh-CN: "更多"
+
+sidebar.less:
+  en: "Show less"
+  zh-CN: "收起"
+
+search.placeholder:
+  en: "Search chats, workspaces and actions…"
+  zh-CN: "搜索对话、工作区和操作…"
+
+search.empty:
+  en: "No results"
+  zh-CN: "没有结果"
+
+search.chats:
+  en: "Chats"
+  zh-CN: "对话"
+
+search.workspaces:
+  en: "Workspaces"
+  zh-CN: "工作区"
+
+search.actions:
+  en: "Actions"
+  zh-CN: "操作"
 
 env.local:
   en: "This Mac"
@@ -41,8 +85,8 @@ top.openSidebar:
   zh-CN: "打开左栏"
 
 thread.none:
-  en: "No thread selected"
-  zh-CN: "未选择 Thread"
+  en: "No chat selected"
+  zh-CN: "未选择对话"
 
 thread.copy:
   en: "Copy"
@@ -368,10 +412,6 @@ approval.generic:
   en: "%{agent} wants to use a tool"
   zh-CN: "%{agent} 请求使用工具"
 
-approval.sourceWithEnv:
-  en: "%{env} · %{thread}"
-  zh-CN: "%{env} · %{thread}"
-
 approval.cwdPrompt:
   en: "%{cwd} $"
   zh-CN: "%{cwd} $"
@@ -391,26 +431,6 @@ approval.allowSessionShort:
 approval.allowOnce:
   en: "Allow once"
   zh-CN: "允许一次"
-
-approval.open:
-  en: "Open"
-  zh-CN: "跳转"
-
-approvals.title:
-  en: "Approvals"
-  zh-CN: "审批"
-
-approvals.waiting.one:
-  en: "%{count} waiting"
-  zh-CN: "%{count} 项等待处理"
-
-approvals.waiting.other:
-  en: "%{count} waiting"
-  zh-CN: "%{count} 项等待处理"
-
-approvals.empty:
-  en: "Nothing needs you right now"
-  zh-CN: "没有需要你处理的请求"
 
 chip.changes:
   en: "Changes"
@@ -445,8 +465,8 @@ composer.addFiles:
   zh-CN: "添加文件或图片"
 
 composer.referenceFile:
-  en: "Reference a project file"
-  zh-CN: "引用项目文件"
+  en: "Reference a workspace file"
+  zh-CN: "引用工作区文件"
 
 composer.permission:
   en: "Permission"
@@ -482,7 +502,7 @@ permission.fullAccessHint:
 
 permission.inheritNote:
   en: "Subagents inherit this and cannot go higher"
-  zh-CN: "子 Thread 继承这里的权限，且不能更高"
+  zh-CN: "子任务继承这里的权限，且不能更高"
 
 agent.defaultModel:
   en: "default model"
@@ -497,8 +517,8 @@ more.freshContext:
   zh-CN: "新上下文"
 
 more.freshContextHint:
-  en: "Stay in this thread, restart the session"
-  zh-CN: "留在这个 Thread，底层会话重开"
+  en: "Stay in this chat, restart the session"
+  zh-CN: "留在这个对话，底层会话重开"
 
 more.rename:
   en: "Rename"
@@ -605,12 +625,12 @@ workbench.sections:
   zh-CN: "工作台分区"
 
 workbench.noChanges:
-  en: "No file changes in this thread"
-  zh-CN: "这个 Thread 没有改动文件"
+  en: "No file changes in this chat"
+  zh-CN: "这个对话没有改动文件"
 
 workbench.noSubagents:
-  en: "No subagents in this thread"
-  zh-CN: "这个 Thread 没有子任务"
+  en: "No subagents in this chat"
+  zh-CN: "这个对话没有子任务"
 
 common.close:
   en: "Close"
@@ -641,8 +661,8 @@ failure.emptyMessage:
   zh-CN: "先输入一条消息"
 
 failure.unknownThread:
-  en: "This thread is no longer available"
-  zh-CN: "这个 Thread 已不可用"
+  en: "This chat is no longer available"
+  zh-CN: "这个对话已不可用"
 
 failure.generic:
   en: "Something went wrong"
@@ -680,21 +700,17 @@ time.daysAgo:
   en: "%{n}d"
   zh-CN: "%{n} 天"
 
-sidebar.addProject:
-  en: "Add project"
-  zh-CN: "添加项目"
-
 new.project:
-  en: "Project"
-  zh-CN: "项目"
+  en: "Workspace"
+  zh-CN: "工作区"
 
 new.addProject:
-  en: "Add project…"
-  zh-CN: "添加项目…"
+  en: "Open workspace…"
+  zh-CN: "打开工作区…"
 
 new.pickFolder:
-  en: "Choose a project folder"
-  zh-CN: "选择项目文件夹"
+  en: "Choose a workspace folder"
+  zh-CN: "选择工作区文件夹"
 
 new.placeholder:
   en: "Describe a task for the agent"
@@ -713,8 +729,8 @@ new.agentNote:
   zh-CN: "直接使用本机安装的 Claude Code 与 Codex"
 
 new.emptyTitle:
-  en: "Add a project to get started"
-  zh-CN: "先添加一个项目"
+  en: "Open a workspace to get started"
+  zh-CN: "先打开一个工作区"
 
 new.emptyHint:
   en: "Pick a folder on this Mac. Agents work inside it."
@@ -749,8 +765,8 @@ failure.disconnected:
   zh-CN: "未连接到 Daemon"
 
 failure.threadBusy:
-  en: "The thread is still running"
-  zh-CN: "Thread 仍在运行"
+  en: "The chat is still running"
+  zh-CN: "对话仍在运行"
 
 failure.agentNotFound:
   en: "Agent not found"
