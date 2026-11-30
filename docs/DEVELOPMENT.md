@@ -10,6 +10,9 @@
 | `crates/s1-protocol` | 完成 | RPC 信封、错误码、op 定义、条目与事件、权限档位与本会话范围键 |
 | `crates/s1-transport` | Local 完成 | `Connection` 收发 JSON 帧；`LocalListener` 绑定 Unix Socket（socket 0600；所在目录由它新建时设为 0700，已存在的目录不改） |
 | `crates/s1-acp` | 完成 | JSON-RPC 行协议、Agent 进程、无头终端、Tool Normalizer、Agent 注册表 |
+| `crates/s1-provider` | 完成 | 原生驱动接口；`shell_env` 照 T3 的 `fixPath` 读取登录 shell 的 `PATH` 等变量 |
+| `crates/s1-claude` | 完成 | Claude Code 驱动，照 T3 v0.1.13：`/bin/sh` 看护脚本、stream-json、`can_use_tool` 审批、`--resume` 恢复 |
+| `crates/s1-codex` | 完成 | Codex 驱动，照 T3 v0.1.13：共享 `codex app-server`、JSON-RPC、服务端审批请求、`thread/resume` 恢复 |
 | `crates/s1-fake-agent` | 完成 | 按 JSONL 回放原始 ACP 报文；`fixtures/basic.jsonl` 是手写的演示场景，`fixtures/recorded/` 是 Spike B 录制的 36 份真实报文 |
 | `crates/s1-daemon` | M1 完成 | SQLite、事件流、线程运行时、权限、恢复（中断的轮次里未结束的条目标为已取消）、本地 socket 服务与调试命令行；先占住 socket 再做恢复，避免第二个实例误判 |
 | `crates/s1-client-core` | M1 完成 | `ClientStore` 把快照与事件折叠成界面状态，`FrameChange` 报告「列表变了」还是「某个条目追加了文字」，合并多批时仍能区分；`replay.rs` 回放固定场景；`net`（feature）：`DaemonClient`、连接会话 `session`（拉起 Daemon、握手、订阅、按序转发、断线重连并补齐）、`launch`（找到并拉起 `s1-daemon`） |
@@ -37,19 +40,12 @@ cargo build -p s1-daemon -p s1-fake-agent
 ./target/debug/s1-daemon chat --agent claude --project ~/code/demo "Explain this repo in one sentence"
 ```
 
+- `agents` 每行打印 id、状态（`ready` / `not_installed` / `unauthenticated`）、版本、名称。
 - 数据目录默认 `~/.s1code/`，可用 `--home` 或环境变量 `S1_HOME` 改；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` 指定短路径。
 - 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,acp=debug`。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
-- 真实 Agent 需要 ACP 适配器在 `PATH` 里，或在 `~/.s1code/agents.toml` 里写绝对路径：
-
-```toml
-[[agents]]
-id = "claude"
-name = "Claude Code"
-command = "/abs/path/to/claude-agent-acp"
-[agents.env]
-CLAUDE_CODE_THINKING_DISPLAY = "summarized"
-```
+- Claude Code 与 Codex 直接用本机安装的 `claude`、`codex`（照 T3 Code 的方式，不需要 ACP 适配器），Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
+- 其他 Agent 走 ACP，需要在 `PATH` 里，或在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1。
 
 ## 4. 测试分层
 
@@ -58,6 +54,9 @@ CLAUDE_CODE_THINKING_DISPLAY = "summarized"
 | 单元 | 各 crate 的 `#[cfg(test)]` | 无 |
 | 归一化回归 | `crates/s1-acp/tests/recorded.rs` | 逐份回放 `fixtures/recorded/` |
 | 端到端 | `crates/s1-daemon/tests/e2e.rs` | 内存 SQLite + 进程内假 Agent，走真实的 server 与 client |
+| 原生驱动 | `crates/s1-claude/tests/fake_cli.rs`、`crates/s1-codex/tests/fake_app_server.rs` | python3 写的假 CLI / 假 app-server，覆盖启动、流式、审批、打断、关闭与进程退出 |
+| 原生运行时 | `crates/s1-daemon/tests/native.rs` | 脚本化的假驱动走真实的 server、engine 与 runtime：审批路由、本会话允许（前缀与按类别）、拒绝 |
+| 真实 Agent | `cargo test -p s1-claude --test live -- --ignored`、`cargo test -p s1-codex --test live_codex -- --ignored` | 本机已登录的 `claude` / `codex`，各发一条极短的消息（会消耗额度，不进 CI） |
 | 连接会话 | `crates/s1-daemon/tests/session.rs` | 临时目录里的真实 socket 与 SQLite；客户端会话连上后，中途结束 Daemon 再启动，断言重连、补齐、审批过期、中断提示与排队消息 |
 | 客户端联调 | `scripts/live-e2e.sh` | 隔离的数据目录 + 假 Agent；无头运行真实 `App.tsx`：恢复已有 Thread、新建 Thread、审批、允许、强杀 Daemon 后由客户端拉起并恢复 |
 | 手动冒烟 | `s1-daemon serve` + `chat` | 假 Agent 二进制或真实适配器 |
@@ -73,7 +72,7 @@ cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
 ## 5. 已知问题
 
 - Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（已定）。rtk 这类 hook 会把命令改写成 `rtk grep …` / `rtk read …`，Claude 会因此对本来免询问的只读命令发起审批；Daemon 先剥掉代理再判断，把它们识别为读或搜并自动放行，用户无感知。`S1_LOG=permission=info` 可以看到每次自动放行。
-- Codex 的 code mode 执行的命令对 ACP 不可见，Daemon 无法审批也无法展示。
+- 原生驱动与 T3 的差异（都是 T3 产品自有的功能或我们暂时没有对应界面）：不注入 T3 自己的 MCP 工具与系统提示；Claude 的 `AskUserQuestion` 与 Codex 的 `requestUserInput` 还没有提问界面，前者被拒绝、后者回答空；Claude 的 `ExitPlanMode` 被拒绝；Codex 打断后 10 秒没结束就按已取消处理，不提供「强制停止」。完整清单见两个 crate 的实现说明（提交信息）。
 - 消息与思考按 75 ms 合并落盘，工具输出按 250 ms 合并；长时间运行的命令输出只保留头 8 KB、尾 24 KB，完整内容落盘到 `~/.s1code/artifacts/` 尚未实现。
 - `--dev-ws`（Web 目标连接真实 Daemon）尚未实现，Web 目标只用固定场景。
 - 客户端拉起的 Daemon 独立于应用进程：退出应用后它继续运行，任务不受影响。要停掉它：`pkill -f "s1-daemon --home $HOME/.s1code"`。

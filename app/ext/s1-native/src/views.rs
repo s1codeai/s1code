@@ -19,6 +19,8 @@ pub struct AgentView {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
+    pub status: String,
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -202,6 +204,15 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
+        status: a.status.clone().unwrap_or_else(|| {
+            if a.available {
+                "ready"
+            } else {
+                "not_installed"
+            }
+            .to_owned()
+        }),
+        version: a.version.clone(),
     }
 }
 

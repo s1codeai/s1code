@@ -709,8 +709,8 @@ new.agentMissing:
   zh-CN: "未安装"
 
 new.agentNote:
-  en: "Agents are found on PATH or in ~/.s1code/agents.toml"
-  zh-CN: "从 PATH 或 ~/.s1code/agents.toml 中查找 Agent"
+  en: "Uses the Claude Code and Codex installed on this Mac; other agents come from PATH or ~/.s1code/agents.toml"
+  zh-CN: "直接使用本机安装的 Claude Code 与 Codex；其他 Agent 从 PATH 或 ~/.s1code/agents.toml 中查找"
 
 new.emptyTitle:
   en: "Add a project to get started"
@@ -767,3 +767,11 @@ failure.agentAuthRequired:
 failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
+
+new.agentChecking:
+  en: "Checking…"
+  zh-CN: "检查中…"
+
+new.agentSignedOut:
+  en: "Not signed in, sign in from the terminal first"
+  zh-CN: "未登录，请先在终端里登录"

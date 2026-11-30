@@ -62,6 +62,19 @@ function ProjectMenu() {
   );
 }
 
+function agentNote(agent: AgentView): string {
+  switch (agent.status) {
+    case "ready":
+      return agent.version ? `${agent.agentId} ${agent.version}` : agent.agentId;
+    case "checking":
+      return t("new.agentChecking");
+    case "unauthenticated":
+      return t("new.agentSignedOut");
+    default:
+      return t("new.agentMissing");
+  }
+}
+
 function AgentMenu() {
   return (
     <Menu
@@ -78,7 +91,7 @@ function AgentMenu() {
             checked={chosenAgent()?.agentId === agent().agentId}
             disabled={!agent().available}
             label={agent().name}
-            description={agent().available ? agent().agentId : t("new.agentMissing")}
+            description={agentNote(agent())}
             onSelect={() => agentChoice.set(agent().agentId)}
           />
         )}
