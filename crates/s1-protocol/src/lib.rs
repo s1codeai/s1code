@@ -1,0 +1,21 @@
+pub mod error;
+pub mod event;
+pub mod ids;
+pub mod item;
+pub mod model;
+pub mod ops;
+pub mod permission;
+pub mod rpc;
+pub mod shell;
+pub mod version;
+
+pub use error::{ErrorCode, RpcError};
+pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
+pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
+pub use item::{ActionCode, Item, ItemBody, ItemStatus};
+pub use model::{
+    AgentInfo, PendingPermission, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+};
+pub use permission::{Decision, PermissionMode, SessionScope, Verdict};
+pub use rpc::{ClientMessage, EventFrame, Op, Request, Response, ServerMessage, StreamId};
+pub use version::{PROTOCOL_VERSION, ProtocolVersion};

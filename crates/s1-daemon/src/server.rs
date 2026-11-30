@@ -1,0 +1,295 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{
+    Empty, EnvSubscribe, Hello, HistoryPage, ThreadHistory, ThreadSubscribe, ThreadSubscription,
+    ThreadUnsubscribe,
+};
+use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
+use s1_protocol::{ErrorCode, RpcError};
+use s1_transport::{Connection, LocalListener, TransportError};
+use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
+
+use crate::engine::Engine;
+
+const SNAPSHOT_ITEMS: u32 = 50;
+const CATCHUP_LIMIT: u64 = 2000;
+
+pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
+    loop {
+        match listener.accept().await {
+            Ok(conn) => {
+                let engine = engine.clone();
+                tokio::spawn(async move { handle_connection(engine, conn).await });
+            }
+            Err(err) => {
+                tracing::warn!("accept failed: {err}");
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }
+    }
+}
+
+pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
+    let (mut writer, mut reader) = conn.split();
+    let (out, mut out_rx) = mpsc::unbounded_channel::<ServerMessage>();
+    let writer_task = tokio::spawn(async move {
+        while let Some(message) = out_rx.recv().await {
+            if writer.send_json(&message).await.is_err() {
+                break;
+            }
+        }
+    });
+    let mut session = Session {
+        engine,
+        out,
+        greeted: false,
+        subscriptions: HashMap::new(),
+    };
+    loop {
+        match reader.recv_json::<Request>().await {
+            Ok(Some(request)) => session.on_request(request).await,
+            Ok(None) => break,
+            Err(TransportError::Json(err)) => {
+                tracing::debug!("malformed request: {err}");
+                continue;
+            }
+            Err(err) => {
+                tracing::debug!("connection error: {err}");
+                break;
+            }
+        }
+    }
+    for (_, task) in session.subscriptions.drain() {
+        task.abort();
+    }
+    drop(session);
+    let _ = writer_task.await;
+}
+
+struct Session {
+    engine: Arc<Engine>,
+    out: mpsc::UnboundedSender<ServerMessage>,
+    greeted: bool,
+    subscriptions: HashMap<StreamId, JoinHandle<()>>,
+}
+
+impl Session {
+    fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
+        let _ = self.out.send(ServerMessage::Response(match result {
+            Ok(value) => Response::success(id, value),
+            Err(error) => Response::failure(id, error),
+        }));
+    }
+
+    async fn on_request(&mut self, request: Request) {
+        if !self.greeted && request.op != Hello::NAME {
+            self.reply(
+                &request.id,
+                Err(RpcError::new(ErrorCode::HandshakeRequired)),
+            );
+            return;
+        }
+        match request.op.as_str() {
+            Hello::NAME => {
+                let result = self.engine.handle(&request).await;
+                self.greeted = result.is_ok();
+                self.reply(&request.id, result);
+            }
+            EnvSubscribe::NAME => self.subscribe_env(&request),
+            ThreadSubscribe::NAME => self.subscribe_thread(&request),
+            ThreadUnsubscribe::NAME => {
+                let result = request.params::<ThreadUnsubscribe>().map(|p| {
+                    if let Some(task) = self.subscriptions.remove(&StreamId::Thread(p.thread_id)) {
+                        task.abort();
+                    }
+                    serde_json::json!(Empty {})
+                });
+                self.reply(&request.id, result);
+            }
+            ThreadHistory::NAME => {
+                let result = request.params::<ThreadHistory>().and_then(|p| {
+                    let (items, has_more) = self.engine.store().history(
+                        &p.thread_id,
+                        &p.before_item,
+                        p.limit.min(200),
+                    )?;
+                    serde_json::to_value(HistoryPage { items, has_more })
+                        .map_err(RpcError::internal)
+                });
+                self.reply(&request.id, result);
+            }
+            _ => {
+                let result = self.engine.handle(&request).await;
+                self.reply(&request.id, result);
+            }
+        }
+    }
+
+    fn subscribe_env(&mut self, request: &Request) {
+        let mut live = self.engine.hub().subscribe_env();
+        let env_seq = self.engine.hub().env_seq();
+        let snapshot = match self.engine.env_snapshot(env_seq) {
+            Ok(snapshot) => snapshot,
+            Err(err) => return self.reply(&request.id, Err(err)),
+        };
+        self.reply(
+            &request.id,
+            serde_json::to_value(snapshot).map_err(RpcError::internal),
+        );
+        let out = self.out.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                match live.recv().await {
+                    Ok(frame) if frame.seq > env_seq => {
+                        if out.send(ServerMessage::Event(frame)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        tracing::warn!("env subscriber lagged by {n}");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+        if let Some(old) = self.subscriptions.insert(StreamId::Env, task) {
+            old.abort();
+        }
+    }
+
+    fn subscribe_thread(&mut self, request: &Request) {
+        let params = match request.params::<ThreadSubscribe>() {
+            Ok(p) => p,
+            Err(err) => return self.reply(&request.id, Err(err)),
+        };
+        let store = self.engine.store().clone();
+        let thread = match store.thread(&params.thread_id) {
+            Ok(t) => t,
+            Err(err) => return self.reply(&request.id, Err(err.into())),
+        };
+        let live = self.engine.hub().subscribe_thread(&thread.thread_id);
+        let last_seq = store
+            .thread(&thread.thread_id)
+            .map(|t| t.last_seq)
+            .unwrap_or(0);
+        let catchup = params.after_seq.filter(|after| {
+            *after <= last_seq
+                && store
+                    .event_count_after(&thread.thread_id, *after)
+                    .is_ok_and(|n| n <= CATCHUP_LIMIT)
+        });
+        let (result, cursor, replay) = match catchup {
+            Some(after) => (
+                Ok(ThreadSubscription::Catchup { from_seq: after }),
+                after,
+                true,
+            ),
+            None => match store.snapshot(&thread.thread_id, SNAPSHOT_ITEMS) {
+                Ok((snapshot_seq, items, has_more)) => {
+                    let turns = store
+                        .turns_for(&thread.thread_id, &items)
+                        .unwrap_or_default();
+                    (
+                        Ok(ThreadSubscription::Snapshot {
+                            snapshot_seq,
+                            items,
+                            turns,
+                            has_more,
+                        }),
+                        snapshot_seq,
+                        false,
+                    )
+                }
+                Err(err) => (Err(RpcError::from(err)), 0, false),
+            },
+        };
+        let ok = result.is_ok();
+        self.reply(
+            &request.id,
+            result.and_then(|r| serde_json::to_value(r).map_err(RpcError::internal)),
+        );
+        if !ok {
+            return;
+        }
+        let out = self.out.clone();
+        let thread_id = thread.thread_id.clone();
+        let task = tokio::spawn(forward_thread(
+            store,
+            thread_id.clone(),
+            live,
+            cursor,
+            replay,
+            out,
+        ));
+        if let Some(old) = self.subscriptions.insert(StreamId::Thread(thread_id), task) {
+            old.abort();
+        }
+    }
+}
+
+async fn forward_thread(
+    store: Arc<crate::store::Store>,
+    thread: ThreadId,
+    mut live: broadcast::Receiver<EventFrame>,
+    mut cursor: u64,
+    replay: bool,
+    out: mpsc::UnboundedSender<ServerMessage>,
+) {
+    if replay && !send_stored(&store, &thread, &mut cursor, &out) {
+        return;
+    }
+    loop {
+        match live.recv().await {
+            Ok(frame) if frame.seq > cursor => {
+                cursor = frame.seq;
+                if out.send(ServerMessage::Event(frame)).is_err() {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                if !send_stored(&store, &thread, &mut cursor, &out) {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
+}
+
+fn send_stored(
+    store: &crate::store::Store,
+    thread: &ThreadId,
+    cursor: &mut u64,
+    out: &mpsc::UnboundedSender<ServerMessage>,
+) -> bool {
+    loop {
+        let batch = match store.events_after(thread, *cursor, 500) {
+            Ok(batch) => batch,
+            Err(err) => {
+                tracing::error!("catch-up read failed: {err}");
+                return false;
+            }
+        };
+        if batch.is_empty() {
+            return true;
+        }
+        for (seq, event) in batch {
+            *cursor = seq;
+            if out
+                .send(ServerMessage::Event(EventFrame::thread(
+                    thread.clone(),
+                    seq,
+                    &event,
+                )))
+                .is_err()
+            {
+                return false;
+            }
+        }
+    }
+}

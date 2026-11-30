@@ -1,0 +1,17 @@
+[package]
+name = "s1-wire"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+bytes.workspace = true
+thiserror.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+futures.workspace = true
+
+[lints]
+workspace = true

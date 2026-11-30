@@ -1,0 +1,14 @@
+[package]
+name = "s1-client-core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+s1-protocol = { path = "../s1-protocol", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

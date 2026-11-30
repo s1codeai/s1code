@@ -1,0 +1,408 @@
+use std::collections::HashMap;
+
+use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, TurnTrigger};
+use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
+use s1_protocol::item::{Item, ItemBody, ItemStatus};
+use s1_protocol::model::{PendingPermission, Timestamp};
+use s1_protocol::ops::{ThreadSubscription, TurnSummary};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnState {
+    pub turn_id: TurnId,
+    pub trigger: TurnTrigger,
+    pub started_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+    pub stop_reason: Option<StopReason>,
+}
+
+impl From<TurnSummary> for TurnState {
+    fn from(t: TurnSummary) -> Self {
+        Self {
+            turn_id: t.turn_id,
+            trigger: t.trigger,
+            started_at: t.started_at,
+            ended_at: t.ended_at,
+            stop_reason: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadChange {
+    pub list_changed: bool,
+    pub items: Vec<ItemId>,
+    pub turns_changed: bool,
+    pub permissions_changed: bool,
+}
+
+impl ThreadChange {
+    pub fn is_empty(&self) -> bool {
+        !self.list_changed
+            && self.items.is_empty()
+            && !self.turns_changed
+            && !self.permissions_changed
+    }
+
+    pub fn merge(&mut self, other: ThreadChange) {
+        self.list_changed |= other.list_changed;
+        self.turns_changed |= other.turns_changed;
+        self.permissions_changed |= other.permissions_changed;
+        for id in other.items {
+            if !self.items.contains(&id) {
+                self.items.push(id);
+            }
+        }
+    }
+
+    fn item(id: &ItemId, added: bool) -> Self {
+        Self {
+            list_changed: added,
+            items: vec![id.clone()],
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ThreadState {
+    pub thread_id: Option<ThreadId>,
+    pub last_seq: u64,
+    pub has_more_before: bool,
+    order: Vec<ItemId>,
+    items: HashMap<ItemId, Item>,
+    turns: Vec<TurnState>,
+    permissions: Vec<PendingPermission>,
+}
+
+impl ThreadState {
+    pub fn new(thread_id: ThreadId) -> Self {
+        Self {
+            thread_id: Some(thread_id),
+            ..Self::default()
+        }
+    }
+
+    pub fn item_ids(&self) -> &[ItemId] {
+        &self.order
+    }
+
+    pub fn item(&self, id: &ItemId) -> Option<&Item> {
+        self.items.get(id)
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.order.iter().filter_map(|id| self.items.get(id))
+    }
+
+    pub fn turns(&self) -> &[TurnState] {
+        &self.turns
+    }
+
+    pub fn pending_permissions(&self) -> &[PendingPermission] {
+        &self.permissions
+    }
+
+    pub fn running_turn(&self) -> Option<&TurnState> {
+        self.turns.iter().rev().find(|t| t.ended_at.is_none())
+    }
+
+    pub fn apply_subscription(&mut self, subscription: ThreadSubscription) -> ThreadChange {
+        match subscription {
+            ThreadSubscription::Catchup { from_seq } => {
+                self.last_seq = self.last_seq.min(from_seq);
+                ThreadChange::default()
+            }
+            ThreadSubscription::Snapshot {
+                snapshot_seq,
+                items,
+                turns,
+                has_more,
+            } => {
+                self.order = items.iter().map(|i| i.item_id.clone()).collect();
+                self.items = items.into_iter().map(|i| (i.item_id.clone(), i)).collect();
+                self.turns = turns.into_iter().map(TurnState::from).collect();
+                self.last_seq = snapshot_seq;
+                self.has_more_before = has_more;
+                ThreadChange {
+                    list_changed: true,
+                    items: self.order.clone(),
+                    turns_changed: true,
+                    permissions_changed: false,
+                }
+            }
+        }
+    }
+
+    pub fn prepend_history(&mut self, items: Vec<Item>, has_more: bool) -> ThreadChange {
+        self.has_more_before = has_more;
+        let mut older = Vec::new();
+        for item in items {
+            if !self.items.contains_key(&item.item_id) {
+                older.push(item.item_id.clone());
+                self.items.insert(item.item_id.clone(), item);
+            }
+        }
+        let changed = !older.is_empty();
+        older.append(&mut self.order);
+        self.order = older;
+        ThreadChange {
+            list_changed: changed,
+            ..ThreadChange::default()
+        }
+    }
+
+    pub fn apply(&mut self, seq: u64, event: ThreadEvent) -> ThreadChange {
+        if seq != 0 && seq <= self.last_seq {
+            return ThreadChange::default();
+        }
+        if seq != 0 {
+            self.last_seq = seq;
+        }
+        match event {
+            ThreadEvent::TurnStarted {
+                turn_id,
+                trigger,
+                at,
+            } => {
+                if !self.turns.iter().any(|t| t.turn_id == turn_id) {
+                    self.turns.push(TurnState {
+                        turn_id,
+                        trigger,
+                        started_at: at,
+                        ended_at: None,
+                        stop_reason: None,
+                    });
+                }
+                ThreadChange {
+                    turns_changed: true,
+                    ..ThreadChange::default()
+                }
+            }
+            ThreadEvent::TurnEnded {
+                turn_id,
+                stop_reason,
+                at,
+                ..
+            } => {
+                if let Some(turn) = self.turns.iter_mut().find(|t| t.turn_id == turn_id) {
+                    turn.ended_at = Some(at);
+                    turn.stop_reason = Some(stop_reason);
+                }
+                ThreadChange {
+                    turns_changed: true,
+                    ..ThreadChange::default()
+                }
+            }
+            ThreadEvent::AgentDelta {
+                item_id,
+                turn_id,
+                channel,
+                text,
+            } => self.append_delta(item_id, turn_id, channel, &text),
+            ThreadEvent::Permission {
+                permission,
+                outcome,
+            } => {
+                self.permissions
+                    .retain(|p| p.request_id != permission.request_id);
+                if outcome.is_none() {
+                    self.permissions.push(permission);
+                }
+                ThreadChange {
+                    permissions_changed: true,
+                    ..ThreadChange::default()
+                }
+            }
+            ThreadEvent::UserMsg { item }
+            | ThreadEvent::AgentMsg { item }
+            | ThreadEvent::Thought { item }
+            | ThreadEvent::Plan { item }
+            | ThreadEvent::Item { item }
+            | ThreadEvent::ContextReset { item }
+            | ThreadEvent::System { item } => self.upsert(item),
+        }
+    }
+
+    pub fn permission(&self, id: &RequestId) -> Option<&PendingPermission> {
+        self.permissions.iter().find(|p| &p.request_id == id)
+    }
+
+    fn upsert(&mut self, item: Item) -> ThreadChange {
+        let id = item.item_id.clone();
+        let added = self.items.insert(id.clone(), item).is_none();
+        if added {
+            self.order.push(id.clone());
+        }
+        ThreadChange::item(&id, added)
+    }
+
+    fn append_delta(
+        &mut self,
+        item_id: ItemId,
+        turn_id: TurnId,
+        channel: DeltaChannel,
+        text: &str,
+    ) -> ThreadChange {
+        if let Some(item) = self.items.get_mut(&item_id) {
+            if let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
+                &mut item.body
+            {
+                acc.push_str(text);
+            }
+            return ThreadChange::item(&item_id, false);
+        }
+        let body = match channel {
+            DeltaChannel::Message => ItemBody::AgentMsg { text: text.into() },
+            DeltaChannel::Thought => ItemBody::Thought {
+                text: text.into(),
+                duration_ms: None,
+            },
+        };
+        self.upsert(Item {
+            item_id,
+            turn_id,
+            status: ItemStatus::Running,
+            body,
+            created_at: 0,
+            updated_at: 0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s1_protocol::event::PermissionOutcome;
+    use s1_protocol::item::ActionCode;
+
+    fn msg(id: &str, turn: &TurnId, text: &str) -> Item {
+        Item {
+            item_id: ItemId::from_raw(id),
+            turn_id: turn.clone(),
+            status: ItemStatus::Completed,
+            body: ItemBody::AgentMsg { text: text.into() },
+            created_at: 1,
+            updated_at: 1,
+        }
+    }
+
+    #[test]
+    fn deltas_create_then_extend_and_final_message_replaces() {
+        let mut state = ThreadState::default();
+        let turn = TurnId::from_raw("trn_1");
+        let id = ItemId::from_raw("itm_a");
+        let delta = |text: &str| ThreadEvent::AgentDelta {
+            item_id: id.clone(),
+            turn_id: turn.clone(),
+            channel: DeltaChannel::Message,
+            text: text.into(),
+        };
+        let first = state.apply(1, delta("Hel"));
+        assert!(first.list_changed);
+        let second = state.apply(2, delta("lo"));
+        assert!(!second.list_changed);
+        assert_eq!(second.items, vec![id.clone()]);
+        assert!(
+            matches!(&state.item(&id).unwrap().body, ItemBody::AgentMsg { text } if text == "Hello")
+        );
+        let done = state.apply(
+            5,
+            ThreadEvent::AgentMsg {
+                item: msg("itm_a", &turn, "Hello!"),
+            },
+        );
+        assert!(!done.list_changed);
+        assert_eq!(state.item(&id).unwrap().status, ItemStatus::Completed);
+        assert_eq!(state.item_ids().len(), 1);
+        assert_eq!(state.last_seq, 5);
+    }
+
+    #[test]
+    fn duplicate_and_stale_seqs_are_ignored() {
+        let mut state = ThreadState::default();
+        let turn = TurnId::from_raw("trn_1");
+        state.apply(
+            3,
+            ThreadEvent::AgentMsg {
+                item: msg("itm_a", &turn, "a"),
+            },
+        );
+        let stale = state.apply(
+            2,
+            ThreadEvent::AgentMsg {
+                item: msg("itm_b", &turn, "b"),
+            },
+        );
+        assert!(stale.is_empty());
+        assert_eq!(state.item_ids().len(), 1);
+    }
+
+    #[test]
+    fn snapshot_history_turns_and_permissions() {
+        let mut state = ThreadState::default();
+        let turn = TurnId::from_raw("trn_1");
+        state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 10,
+            items: vec![msg("itm_c", &turn, "c")],
+            turns: vec![],
+            has_more: true,
+        });
+        let change = state.prepend_history(
+            vec![msg("itm_a", &turn, "a"), msg("itm_b", &turn, "b")],
+            false,
+        );
+        assert!(change.list_changed);
+        let ids: Vec<&str> = state.item_ids().iter().map(|i| i.as_str()).collect();
+        assert_eq!(ids, vec!["itm_a", "itm_b", "itm_c"]);
+        assert!(!state.has_more_before);
+
+        state.apply(
+            11,
+            ThreadEvent::TurnStarted {
+                turn_id: TurnId::from_raw("trn_2"),
+                trigger: TurnTrigger::User,
+                at: 100,
+            },
+        );
+        assert!(state.running_turn().is_some());
+        let permission = PendingPermission {
+            request_id: RequestId::from_raw("prq_1"),
+            thread_id: ThreadId::from_raw("thr_1"),
+            item_id: None,
+            action: ActionCode::Execute,
+            title: None,
+            command: Some("cargo test".into()),
+            path: None,
+            cwd: None,
+            scope: None,
+            created_at: 101,
+        };
+        state.apply(
+            12,
+            ThreadEvent::Permission {
+                permission: permission.clone(),
+                outcome: None,
+            },
+        );
+        assert_eq!(state.pending_permissions().len(), 1);
+        state.apply(
+            13,
+            ThreadEvent::Permission {
+                permission,
+                outcome: Some(PermissionOutcome::ApprovedOnce),
+            },
+        );
+        assert!(state.pending_permissions().is_empty());
+        state.apply(
+            14,
+            ThreadEvent::TurnEnded {
+                turn_id: TurnId::from_raw("trn_2"),
+                stop_reason: StopReason::EndTurn,
+                at: 200,
+                usage: Default::default(),
+            },
+        );
+        assert!(state.running_turn().is_none());
+        assert_eq!(state.turns()[0].ended_at, Some(200));
+    }
+}

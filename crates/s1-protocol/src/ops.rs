@@ -1,0 +1,237 @@
+use serde::{Deserialize, Serialize};
+
+use crate::event::TurnTrigger;
+use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
+use crate::item::Item;
+use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
+use crate::permission::{Decision, PermissionMode};
+use crate::rpc::Op;
+use crate::version::ProtocolVersion;
+
+macro_rules! op {
+    ($ty:ident, $name:literal, $params:ty, $output:ty) => {
+        pub enum $ty {}
+
+        impl Op for $ty {
+            const NAME: &'static str = $name;
+            type Params = $params;
+            type Output = $output;
+        }
+    };
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Empty {}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloParams {
+    pub version: ProtocolVersion,
+    pub client_name: String,
+    pub client_version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloResult {
+    pub version: ProtocolVersion,
+    pub daemon_name: String,
+    pub daemon_version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnvSnapshot {
+    pub env_seq: u64,
+    pub projects: Vec<ProjectSummary>,
+    pub threads: Vec<ThreadSummary>,
+    pub permissions: Vec<PendingPermission>,
+    pub agents: Vec<AgentInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadSubscribeParams {
+    pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_seq: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TurnSummary {
+    pub turn_id: TurnId,
+    pub trigger: TurnTrigger,
+    pub started_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ThreadSubscription {
+    Catchup {
+        from_seq: u64,
+    },
+    Snapshot {
+        snapshot_seq: u64,
+        items: Vec<Item>,
+        turns: Vec<TurnSummary>,
+        has_more: bool,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadRef {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadHistoryParams {
+    pub thread_id: ThreadId,
+    pub before_item: ItemId,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HistoryPage {
+    pub items: Vec<Item>,
+    pub has_more: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectCreateParams {
+    pub workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_agent_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadCreateParams {
+    pub project_id: ProjectId,
+    pub agent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub orchestration: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageSendParams {
+    pub thread_id: ThreadId,
+    pub client_msg_id: ClientMsgId,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageAccepted {
+    pub item_id: ItemId,
+    pub queued: bool,
+    pub duplicate: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadUpdateParams {
+    pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionResolveParams {
+    pub request_id: RequestId,
+    pub decision: Decision,
+}
+
+op!(Hello, "hello", HelloParams, HelloResult);
+op!(EnvSubscribe, "env.subscribe", Empty, EnvSnapshot);
+op!(
+    ThreadSubscribe,
+    "thread.subscribe",
+    ThreadSubscribeParams,
+    ThreadSubscription
+);
+op!(ThreadUnsubscribe, "thread.unsubscribe", ThreadRef, Empty);
+op!(
+    ThreadHistory,
+    "thread.history",
+    ThreadHistoryParams,
+    HistoryPage
+);
+op!(
+    ProjectCreate,
+    "project.create",
+    ProjectCreateParams,
+    ProjectSummary
+);
+op!(
+    ThreadCreate,
+    "thread.create",
+    ThreadCreateParams,
+    ThreadSummary
+);
+op!(
+    ThreadUpdate,
+    "thread.update",
+    ThreadUpdateParams,
+    ThreadSummary
+);
+op!(
+    MessageSend,
+    "message.send",
+    MessageSendParams,
+    MessageAccepted
+);
+op!(RunCancel, "run.cancel", ThreadRef, Empty);
+op!(ThreadFreshContext, "thread.fresh_context", ThreadRef, Empty);
+op!(
+    PermissionResolve,
+    "permission.resolve",
+    PermissionResolveParams,
+    Empty
+);
+op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rpc::Request;
+
+    #[test]
+    fn empty_params_accept_null_and_missing() {
+        let req = Request {
+            id: "1".into(),
+            op: EnvSubscribe::NAME.into(),
+            params: serde_json::Value::Null,
+        };
+        assert_eq!(req.params::<EnvSubscribe>().unwrap(), Empty {});
+    }
+
+    #[test]
+    fn subscription_is_tagged_by_mode() {
+        let value = serde_json::to_value(ThreadSubscription::Catchup { from_seq: 7 }).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({ "mode": "catchup", "from_seq": 7 })
+        );
+    }
+
+    #[test]
+    fn thread_create_defaults_orchestration_off() {
+        let params: ThreadCreateParams = serde_json::from_value(serde_json::json!({
+            "project_id": "prj_1", "agent_id": "claude"
+        }))
+        .unwrap();
+        assert!(!params.orchestration);
+        assert!(params.permission_mode.is_none());
+    }
+}

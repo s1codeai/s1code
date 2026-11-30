@@ -1,0 +1,9 @@
+/target
+**/target
+node_modules/
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+/spikes/**/dist
+/spikes/**/.nsh

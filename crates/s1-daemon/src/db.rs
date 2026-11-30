@@ -1,0 +1,165 @@
+use rusqlite::Connection;
+
+pub const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA_V1: &str = r#"
+CREATE TABLE trusted_devices (
+    device_id     TEXT PRIMARY KEY,
+    device_name   TEXT NOT NULL,
+    x25519_pub    BLOB NOT NULL,
+    paired_at     INTEGER NOT NULL,
+    last_seen_at  INTEGER NOT NULL,
+    revoked_at    INTEGER
+);
+
+CREATE TABLE projects (
+    project_id        TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    workspace_root    TEXT NOT NULL UNIQUE,
+    default_agent_id  TEXT,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL
+);
+
+CREATE TABLE threads (
+    thread_id              TEXT PRIMARY KEY,
+    project_id             TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    parent_thread_id       TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+    title                  TEXT NOT NULL,
+    agent_id               TEXT NOT NULL,
+    model_id               TEXT,
+    permission_mode        TEXT NOT NULL,
+    orchestration_enabled  INTEGER NOT NULL DEFAULT 0,
+    acp_session_id         TEXT,
+    status                 TEXT NOT NULL,
+    worktree_path          TEXT,
+    branch                 TEXT,
+    last_seq               INTEGER NOT NULL DEFAULT 0,
+    archived_at            INTEGER,
+    created_at             INTEGER NOT NULL,
+    updated_at             INTEGER NOT NULL
+);
+
+CREATE TABLE thread_events (
+    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    seq           INTEGER NOT NULL,
+    event_type    TEXT NOT NULL,
+    item_id       TEXT,
+    payload_json  TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, seq)
+);
+
+CREATE TABLE thread_items (
+    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    item_id       TEXT NOT NULL,
+    turn_id       TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    payload_json  TEXT NOT NULL,
+    first_seq     INTEGER NOT NULL,
+    last_seq      INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, item_id)
+);
+
+CREATE TABLE turns (
+    turn_id        TEXT PRIMARY KEY,
+    thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    trigger        TEXT NOT NULL,
+    stop_reason    TEXT,
+    input_tokens   INTEGER,
+    output_tokens  INTEGER,
+    started_at     INTEGER NOT NULL,
+    ended_at       INTEGER
+);
+
+CREATE TABLE thread_queue (
+    queue_id       TEXT PRIMARY KEY,
+    thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    kind           TEXT NOT NULL,
+    client_msg_id  TEXT,
+    payload_json   TEXT NOT NULL,
+    created_at     INTEGER NOT NULL,
+    UNIQUE (thread_id, client_msg_id)
+);
+
+CREATE TABLE delegations (
+    task_id           TEXT PRIMARY KEY,
+    parent_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    child_thread_id   TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    agent_id          TEXT NOT NULL,
+    prompt            TEXT NOT NULL,
+    access            TEXT NOT NULL,
+    isolation         TEXT NOT NULL,
+    depth             INTEGER NOT NULL,
+    permission_mode   TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    final_summary     TEXT,
+    artifact_path     TEXT,
+    created_at        INTEGER NOT NULL,
+    completed_at      INTEGER
+);
+
+CREATE TABLE pending_permissions (
+    request_id    TEXT PRIMARY KEY,
+    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    tool_call_id  TEXT,
+    kind          TEXT NOT NULL,
+    scope_key     TEXT,
+    detail_json   TEXT NOT NULL,
+    options_json  TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    resolved_by   TEXT,
+    created_at    INTEGER NOT NULL,
+    resolved_at   INTEGER
+);
+
+CREATE INDEX idx_threads_parent ON threads(parent_thread_id);
+CREATE INDEX idx_events_item ON thread_events(thread_id, item_id);
+CREATE INDEX idx_items_order ON thread_items(thread_id, first_seq);
+CREATE INDEX idx_pending_status ON pending_permissions(status);
+CREATE INDEX idx_queue_order ON thread_queue(thread_id, created_at);
+"#;
+
+pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(())
+}
+
+pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version < 1 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V1)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit()?;
+    }
+    conn.pragma_query_value(None, "user_version", |r| r.get(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_is_idempotent() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+        let tables: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 9);
+        let fk: i64 = conn
+            .pragma_query_value(None, "foreign_keys", |r| r.get(0))
+            .unwrap();
+        assert_eq!(fk, 1);
+    }
+}
