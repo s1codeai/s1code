@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use s1_acp::registry::{AgentRegistry, AgentSpec, which};
+use s1_acp::registry::{AgentKind, AgentRegistry, AgentSpec, which};
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::ProcessLauncher;
+use s1_daemon::launcher::{AgentLauncher, BoxFuture, NativeProvider, NativeStart, ProcessLauncher};
 use s1_daemon::server;
 use s1_daemon::store::Store;
 use s1_protocol::event::{DeltaChannel, EnvEvent, ThreadEvent};
@@ -93,6 +93,63 @@ fn home_dir(cli_home: Option<PathBuf>) -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(user).join(".s1code"))
 }
 
+fn child_env() -> s1_provider::Env {
+    s1_provider::shell_env::fix_path(s1_provider::shell_env::inherited())
+}
+
+struct ClaudeNative(s1_claude::ClaudeProvider);
+
+impl NativeProvider for ClaudeNative {
+    fn start(&self, config: s1_provider::SessionConfig) -> NativeStart {
+        let provider = self.0.clone();
+        Box::pin(async move { provider.start(config).await })
+    }
+
+    fn probe(
+        &self,
+        env: s1_provider::Env,
+        program: String,
+    ) -> BoxFuture<s1_provider::ProviderStatus> {
+        let provider = self.0.clone();
+        Box::pin(async move { provider.probe(&env, &program).await })
+    }
+}
+
+struct CodexNative(s1_codex::CodexProvider);
+
+impl NativeProvider for CodexNative {
+    fn start(&self, config: s1_provider::SessionConfig) -> NativeStart {
+        let provider = self.0.clone();
+        Box::pin(async move { provider.start(config).await })
+    }
+
+    fn probe(
+        &self,
+        env: s1_provider::Env,
+        program: String,
+    ) -> BoxFuture<s1_provider::ProviderStatus> {
+        let provider = self.0.clone();
+        Box::pin(async move { provider.probe(&env, &program).await })
+    }
+
+    fn shutdown(&self) -> BoxFuture<()> {
+        let provider = self.0.clone();
+        Box::pin(async move { provider.shutdown().await })
+    }
+}
+
+fn natives(launcher: ProcessLauncher) -> ProcessLauncher {
+    launcher
+        .with_native(
+            AgentKind::Claude,
+            Arc::new(ClaudeNative(s1_claude::ClaudeProvider::new())),
+        )
+        .with_native(
+            AgentKind::Codex,
+            Arc::new(CodexNative(s1_codex::CodexProvider::new())),
+        )
+}
+
 fn registry(home: &Path) -> anyhow::Result<AgentRegistry> {
     let mut registry = AgentRegistry::load(&home.join("agents.toml"))?;
     if registry.get("fake").is_none()
@@ -126,15 +183,14 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Cmd::Serve => serve(&home, &socket).await,
         Cmd::Agents => {
-            for info in registry(&home)?.infos(std::env::var_os("PATH").as_deref()) {
+            let launcher = natives(ProcessLauncher::new(registry(&home)?, child_env()));
+            launcher.refresh().await;
+            for info in launcher.agents() {
                 println!(
-                    "{}\t{}\t{}",
+                    "{}\t{}\t{}\t{}",
                     info.agent_id,
-                    if info.available {
-                        "available"
-                    } else {
-                        "missing"
-                    },
+                    info.status.as_deref().unwrap_or(""),
+                    info.version.as_deref().unwrap_or("-"),
                     info.name
                 );
             }
@@ -164,7 +220,8 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(home)?;
     let listener = LocalListener::bind(socket).await?;
     let store = Arc::new(Store::open(&home.join("s1code.db"))?);
-    let launcher = Arc::new(ProcessLauncher::new(registry(home)?));
+    let env = child_env();
+    let launcher = Arc::new(natives(ProcessLauncher::new(registry(home)?, env)));
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
     let engine = Engine::new(store, launcher, &name);
     let report = engine
@@ -176,6 +233,7 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
         "recovered"
     );
     tracing::info!(socket = %listener.path().display(), "listening");
+    engine.spawn_agent_refresh();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = server::serve(engine.clone(), listener) => {}

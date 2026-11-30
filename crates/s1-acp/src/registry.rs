@@ -7,10 +7,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::AgentCommand;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentKind {
+    #[default]
+    Acp,
+    Claude,
+    Codex,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSpec {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: AgentKind,
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -23,10 +34,20 @@ impl AgentSpec {
         Self {
             id: id.to_owned(),
             name: name.to_owned(),
+            kind: AgentKind::Acp,
             command: command.to_owned(),
             args: args.iter().map(|a| (*a).to_owned()).collect(),
             env: BTreeMap::new(),
         }
+    }
+
+    pub fn native(mut self, kind: AgentKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn is_native(&self) -> bool {
+        self.kind != AgentKind::Acp
     }
 
     pub fn env(mut self, key: &str, value: &str) -> Self {
@@ -78,9 +99,8 @@ impl AgentRegistry {
     pub fn builtin() -> Self {
         Self {
             specs: vec![
-                AgentSpec::new("claude", "Claude Code", "claude-agent-acp", &[])
-                    .env("CLAUDE_CODE_THINKING_DISPLAY", "summarized"),
-                AgentSpec::new("codex", "Codex", "codex-acp", &[]),
+                AgentSpec::new("claude", "Claude Code", "claude", &[]).native(AgentKind::Claude),
+                AgentSpec::new("codex", "Codex", "codex", &[]).native(AgentKind::Codex),
                 AgentSpec::new("gemini", "Gemini CLI", "gemini", &["--experimental-acp"]),
                 AgentSpec::new("opencode", "OpenCode", "opencode", &["acp"]),
             ],
@@ -143,6 +163,7 @@ impl AgentRegistry {
                 available: self.resolve(spec, path_env).is_some(),
                 version: None,
                 models: Vec::new(),
+                status: None,
             })
             .collect()
     }
@@ -209,20 +230,18 @@ mod tests {
     #[test]
     fn availability_follows_path() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("codex-acp");
+        let bin = dir.path().join("gemini");
         std::fs::write(&bin, "#!/bin/sh\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let registry = AgentRegistry::builtin();
         let infos = registry.infos(Some(dir.path().as_os_str()));
-        let codex = infos.iter().find(|i| i.agent_id == "codex").unwrap();
-        let claude = infos.iter().find(|i| i.agent_id == "claude").unwrap();
-        assert!(codex.available);
-        assert!(!claude.available);
-        assert_eq!(
-            registry.get("claude").unwrap().env["CLAUDE_CODE_THINKING_DISPLAY"],
-            "summarized"
-        );
+        let gemini = infos.iter().find(|i| i.agent_id == "gemini").unwrap();
+        let opencode = infos.iter().find(|i| i.agent_id == "opencode").unwrap();
+        assert!(gemini.available);
+        assert!(!opencode.available);
+        assert_eq!(registry.get("claude").unwrap().kind, AgentKind::Claude);
+        assert_eq!(registry.get("codex").unwrap().command, "codex");
         assert_eq!(which(bin.to_str().unwrap(), None), Some(bin.clone()));
     }
 }

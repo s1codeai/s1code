@@ -17,7 +17,10 @@ clap.workspace = true
 rusqlite.workspace = true
 s1-client-core = { path = "../s1-client-core", features = ["net"] }
 s1-acp.workspace = true
+s1-claude.workspace = true
+s1-codex.workspace = true
 s1-protocol.workspace = true
+s1-provider.workspace = true
 s1-transport.workspace = true
 serde.workspace = true
 serde_json.workspace = true

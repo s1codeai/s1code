@@ -23,6 +23,7 @@ use s1_protocol::item::{
 use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
 use s1_protocol::{ErrorCode, RpcError};
+use s1_provider::{ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -134,12 +135,13 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         approved_exec: 0,
         plan: None,
         cwd: PathBuf::new(),
+        native_tools: HashMap::new(),
     };
     tokio::spawn(runtime.run());
     RuntimeHandle { tx }
 }
 
-struct Conn {
+struct AcpConn {
     client: AcpClient,
     process: Option<AgentProcess>,
     incoming: mpsc::UnboundedReceiver<Incoming>,
@@ -147,9 +149,31 @@ struct Conn {
     modes: Vec<String>,
 }
 
+struct NativeConn {
+    commands: mpsc::UnboundedSender<DriverCommand>,
+    events: mpsc::UnboundedReceiver<DriverEvent>,
+}
+
+enum Conn {
+    Acp(Box<AcpConn>),
+    Native(NativeConn),
+}
+
+enum AgentInput {
+    Acp(Option<Incoming>),
+    Native(Option<DriverEvent>),
+}
+
+struct NativeTool {
+    item_id: ItemId,
+    created_at: i64,
+    status: ItemStatus,
+    body: ItemBody,
+}
+
 struct Turn {
     turn_id: TurnId,
-    prompt: JoinHandle<Result<PromptResponse, RpcFailure>>,
+    prompt: Option<JoinHandle<Result<PromptResponse, RpcFailure>>>,
 }
 
 struct Stream {
@@ -159,9 +183,18 @@ struct Stream {
     started: Instant,
 }
 
+enum Reply {
+    Acp {
+        rpc_id: Value,
+        options: Vec<PermissionOption>,
+    },
+    Native {
+        request_key: String,
+    },
+}
+
 struct PendingAcp {
-    rpc_id: Value,
-    options: Vec<PermissionOption>,
+    reply: Reply,
     tool_call_id: String,
     permission: PendingPermission,
 }
@@ -185,6 +218,7 @@ struct Runtime {
     approved_exec: u32,
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
+    native_tools: HashMap<String, NativeTool>,
 }
 
 struct Ctx<'a> {
@@ -228,9 +262,11 @@ impl Runtime {
                     }
                     Some(command) => self.on_command(command).await,
                 },
-                incoming = next_incoming(&mut self.conn) => match incoming {
-                    Some(message) => self.on_incoming(message).await,
-                    None => self.on_agent_closed().await,
+                input = next_agent(&mut self.conn) => match input {
+                    AgentInput::Acp(Some(message)) => self.on_incoming(message).await,
+                    AgentInput::Acp(None) => self.on_agent_closed().await,
+                    AgentInput::Native(Some(event)) => self.on_driver_event(event),
+                    AgentInput::Native(None) => self.on_driver_closed(),
                 },
                 Some(event) = self.terminal_rx.recv() => self.on_terminal_event(event),
                 result = join_turn(&mut self.turn) => self.on_turn_end(result).await,
@@ -336,16 +372,38 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed);
             return;
         }
-        let Some(conn) = &self.conn else { return };
-        let client = conn.client.clone();
-        let session = conn.session_id.clone();
         let text = entry.text;
-        let prompt = tokio::spawn(async move {
-            let block: ContentBlock =
-                serde_json::from_value(json!({ "type": "text", "text": text }))?;
-            client.prompt(&session, vec![block]).await
-        });
-        self.turn = Some(Turn { turn_id, prompt });
+        match &self.conn {
+            Some(Conn::Acp(conn)) => {
+                let client = conn.client.clone();
+                let session = conn.session_id.clone();
+                let prompt = tokio::spawn(async move {
+                    let block: ContentBlock =
+                        serde_json::from_value(json!({ "type": "text", "text": text }))?;
+                    client.prompt(&session, vec![block]).await
+                });
+                self.turn = Some(Turn {
+                    turn_id,
+                    prompt: Some(prompt),
+                });
+            }
+            Some(Conn::Native(conn)) => {
+                let sent = conn.commands.send(DriverCommand::Prompt { text }).is_ok();
+                self.turn = Some(Turn {
+                    turn_id: turn_id.clone(),
+                    prompt: None,
+                });
+                if !sent {
+                    self.conn = None;
+                    self.end_native_turn(
+                        StopReason::Failed,
+                        Some((SystemCode::AgentExited, String::new())),
+                        Usage::default(),
+                    );
+                }
+            }
+            None => {}
+        }
     }
 
     async fn ensure_conn(&mut self, turn: &TurnId) -> Result<(), Failure> {
@@ -356,6 +414,42 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| Failure::Rpc(e.into(), SystemCode::AgentError))?;
+        let config = SessionConfig {
+            thread_key: self.thread_id.to_string(),
+            cwd: self.cwd.clone(),
+            env: Env::new(),
+            program: String::new(),
+            mode: thread.permission_mode,
+            resume: self.store().acp_session(&self.thread_id).ok().flatten(),
+            model: thread.model_id.clone(),
+            title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
+            client_name: "s1code".into(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
+        };
+        if let Some(start) = self.shared.launcher.start_native(&thread.agent_id, config) {
+            let handle = start.await.map_err(|e| {
+                let (code, system) = match &e {
+                    StartError::NotInstalled(_) => {
+                        (ErrorCode::AgentNotFound, SystemCode::AgentError)
+                    }
+                    StartError::AuthRequired(_) => {
+                        (ErrorCode::AgentAuthRequired, SystemCode::AgentAuthRequired)
+                    }
+                    StartError::Failed(_) => (ErrorCode::AgentStartFailed, SystemCode::AgentError),
+                };
+                Failure::Rpc(
+                    RpcError::new(code)
+                        .with("agent_id", thread.agent_id.clone())
+                        .with("detail", e.to_string()),
+                    system,
+                )
+            })?;
+            self.conn = Some(Conn::Native(NativeConn {
+                commands: handle.commands,
+                events: handle.events,
+            }));
+            return Ok(());
+        }
         let launched = self
             .shared
             .launcher
@@ -447,13 +541,13 @@ impl Runtime {
         {
             tracing::warn!(thread = %self.thread_id, "set_mode {mode_id} failed: {err}");
         }
-        self.conn = Some(Conn {
+        self.conn = Some(Conn::Acp(Box::new(AcpConn {
             client,
             process,
             incoming,
             session_id: session,
             modes: modes_available,
-        });
+        })));
         Ok(())
     }
 
@@ -475,7 +569,10 @@ impl Runtime {
                 let _ = reply.send(result);
             }
             Command::ModeChanged(mode) => {
-                if let Some(conn) = &self.conn
+                self.forget_kind_allows();
+                if let Some(Conn::Native(conn)) = &self.conn {
+                    let _ = conn.commands.send(DriverCommand::SetMode(mode));
+                } else if let Some(Conn::Acp(conn)) = &self.conn
                     && let Some(mode_id) = modes::mode_id(mode, &conn.modes)
                 {
                     let client = conn.client.clone();
@@ -491,7 +588,17 @@ impl Runtime {
     }
 
     fn peer(&self) -> Option<&RpcPeer> {
-        self.conn.as_ref().map(|c| c.client.peer())
+        match &self.conn {
+            Some(Conn::Acp(c)) => Some(c.client.peer()),
+            _ => None,
+        }
+    }
+
+    fn driver(&self, command: DriverCommand) -> bool {
+        match &self.conn {
+            Some(Conn::Native(c)) => c.commands.send(command).is_ok(),
+            _ => false,
+        }
     }
 
     fn respond(&self, id: Value, result: Result<Value, JsonRpcError>) {
@@ -516,6 +623,318 @@ impl Runtime {
             } => self.respond(id, Err(JsonRpcError::invalid_params(error))),
             AgentEvent::Unsupported { .. } | AgentEvent::Malformed { .. } => {}
         }
+    }
+
+    fn on_driver_event(&mut self, event: DriverEvent) {
+        match event {
+            DriverEvent::Ready { native_id } => {
+                let _ = self
+                    .store()
+                    .set_acp_session(&self.thread_id, Some(&native_id));
+            }
+            DriverEvent::ResumeFailed { detail } => {
+                tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
+                let turn = self.turn_id().unwrap_or_default();
+                let item = Item::new(
+                    turn,
+                    ItemStatus::Completed,
+                    ItemBody::ContextReset {
+                        reason: ContextResetReason::ResumeFailed,
+                    },
+                    now_ms(),
+                );
+                self.emit(ThreadEvent::ContextReset { item });
+            }
+            DriverEvent::Text {
+                key,
+                channel,
+                delta,
+            } => {
+                if self.turn.is_some() {
+                    self.stream_text(channel, delta, Some(key));
+                }
+            }
+            DriverEvent::TextDone { key, channel, text } => self.finish_text(key, channel, text),
+            DriverEvent::Tool {
+                key,
+                status,
+                body,
+                urgent,
+            } => self.on_native_tool(key, status, body, urgent),
+            DriverEvent::Plan { entries } => {
+                if self.turn.is_some() {
+                    self.upsert_plan(entries);
+                }
+            }
+            DriverEvent::Approval(request) => self.on_native_approval(request),
+            DriverEvent::ApprovalWithdrawn { request_key } => {
+                self.on_approval_withdrawn(&request_key)
+            }
+            DriverEvent::TurnEnded {
+                stop,
+                failure,
+                usage,
+            } => self.end_native_turn(stop, failure, usage),
+            DriverEvent::Exited { detail } => {
+                self.conn = None;
+                self.forget_kind_allows();
+                if self.turn.is_some() {
+                    self.end_native_turn(
+                        StopReason::Failed,
+                        Some((SystemCode::AgentExited, detail)),
+                        Usage::default(),
+                    );
+                }
+            }
+        }
+    }
+
+    fn forget_kind_allows(&mut self) {
+        self.session_allow.retain(|key| !key.starts_with("kind:"));
+    }
+
+    fn on_driver_closed(&mut self) {
+        self.conn = None;
+        if self.turn.is_some() {
+            self.end_native_turn(
+                StopReason::Failed,
+                Some((SystemCode::AgentExited, String::new())),
+                Usage::default(),
+            );
+        }
+    }
+
+    fn finish_text(&mut self, key: String, channel: DeltaChannel, text: Option<String>) {
+        if self.turn.is_none() {
+            return;
+        }
+        let streaming = self
+            .stream
+            .as_ref()
+            .is_some_and(|s| s.message_id.as_deref() == Some(key.as_str()));
+        if !streaming {
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                self.stream_text(channel, text, Some(key));
+                self.end_stream();
+            }
+            return;
+        }
+        self.flush_delta();
+        if let Some(final_text) = text
+            && let Some(stream) = &mut self.stream
+            && let ItemBody::AgentMsg { text: acc } | ItemBody::Thought { text: acc, .. } =
+                &mut stream.item.body
+            && *acc != final_text
+        {
+            *acc = final_text;
+        }
+        self.end_stream();
+    }
+
+    fn on_native_tool(&mut self, key: String, status: ItemStatus, body: ItemBody, urgent: bool) {
+        if self.turn.is_none() {
+            return;
+        }
+        let known = self.native_tools.contains_key(&key);
+        if !known {
+            self.end_stream();
+        }
+        let entry = self
+            .native_tools
+            .entry(key.clone())
+            .or_insert_with(|| NativeTool {
+                item_id: ItemId::new(),
+                created_at: now_ms(),
+                status,
+                body: body.clone(),
+            });
+        entry.status = status;
+        entry.body = body;
+        if urgent || !known {
+            self.dirty_tools.remove(&key);
+            self.emit_tool(&key);
+        } else {
+            self.dirty_tools.insert(key);
+            self.arm(TOOL_FLUSH);
+        }
+    }
+
+    fn emit_native_tool(&mut self, key: &str, turn_id: &TurnId) {
+        let approved = self.approved_tools.contains(key) && !self.has_pending_permission(key);
+        let Some(tool) = self.native_tools.get(key) else {
+            return;
+        };
+        let mut status = tool.status;
+        if status == ItemStatus::Pending && approved {
+            status = ItemStatus::Running;
+        }
+        let item = Item {
+            item_id: tool.item_id.clone(),
+            turn_id: turn_id.clone(),
+            status,
+            body: tool.body.clone(),
+            created_at: tool.created_at,
+            updated_at: now_ms(),
+        };
+        let item_id = item.item_id.clone();
+        if let Some(seq) = self.emit(ThreadEvent::Item { item })
+            && status.is_terminal()
+        {
+            let _ = self
+                .store()
+                .compact_item_events(&self.thread_id, &item_id, seq);
+        }
+    }
+
+    fn native_scope(&self, request: &ApprovalRequest, action: ActionCode) -> Option<SessionScope> {
+        if !request.offers_session || action == ActionCode::Delete {
+            return None;
+        }
+        if request.session_covers_kind {
+            return Some(SessionScope {
+                key: format!("kind:{}", action.as_str()),
+                label: None,
+            });
+        }
+        SessionScope::for_request(action, request.command.as_deref())
+    }
+
+    fn on_native_approval(&mut self, request: ApprovalRequest) {
+        if self.turn.is_none() {
+            self.driver(DriverCommand::Answer {
+                request_key: request.request_key,
+                decision: Decision::Deny,
+            });
+            return;
+        }
+        self.end_stream();
+        let mut action = request.action;
+        if action == ActionCode::Execute
+            && request.command.as_deref().is_some_and(command_is_delete)
+        {
+            action = ActionCode::Delete;
+        }
+        let scope = self.native_scope(&request, action);
+        let verdict = if request.always_ask {
+            Verdict::Ask
+        } else {
+            self.mode().verdict(action)
+        };
+        let by_session = scope
+            .as_ref()
+            .is_some_and(|s| self.session_allow.contains(&s.key));
+        let tool_key = request.tool_key.clone().unwrap_or_default();
+        if verdict == Verdict::Allow || by_session {
+            tracing::info!(
+                target: "permission",
+                thread = %self.thread_id,
+                action = action.as_str(),
+                command = request.command.as_deref().unwrap_or(""),
+                by_session,
+                "auto-allowed"
+            );
+            let decision = if by_session && request.session_covers_kind {
+                Decision::AllowSession
+            } else {
+                Decision::AllowOnce
+            };
+            self.approved_tools.insert(tool_key.clone());
+            self.driver(DriverCommand::Answer {
+                request_key: request.request_key,
+                decision,
+            });
+            self.emit_tool(&tool_key);
+            return;
+        }
+        let permission = PendingPermission {
+            request_id: RequestId::new(),
+            thread_id: self.thread_id.clone(),
+            item_id: self.native_tools.get(&tool_key).map(|t| t.item_id.clone()),
+            action,
+            title: request.title.clone(),
+            command: request.command.clone(),
+            path: request.path.clone(),
+            cwd: request
+                .cwd
+                .clone()
+                .or_else(|| Some(self.cwd.display().to_string())),
+            scope,
+            created_at: now_ms(),
+        };
+        if let Err(err) = self
+            .store()
+            .insert_permission(&permission, Some(&tool_key), "[]")
+        {
+            tracing::error!(thread = %self.thread_id, "permission insert failed: {err}");
+            self.driver(DriverCommand::Answer {
+                request_key: request.request_key,
+                decision: Decision::Deny,
+            });
+            return;
+        }
+        self.permissions.insert(
+            permission.request_id.clone(),
+            PendingAcp {
+                reply: Reply::Native {
+                    request_key: request.request_key,
+                },
+                tool_call_id: tool_key.clone(),
+                permission: permission.clone(),
+            },
+        );
+        self.emit(ThreadEvent::Permission {
+            permission: permission.clone(),
+            outcome: None,
+        });
+        self.shared
+            .hub
+            .publish_env(&EnvEvent::PermissionPending { permission });
+        self.set_status(ThreadStatus::WaitingApproval);
+        self.emit_tool(&tool_key);
+    }
+
+    fn on_approval_withdrawn(&mut self, request_key: &str) {
+        let found = self.permissions.iter().find_map(|(id, p)| match &p.reply {
+            Reply::Native { request_key: key } if key == request_key => Some(id.clone()),
+            _ => None,
+        });
+        let Some(request_id) = found else {
+            return;
+        };
+        let Some(pending) = self.permissions.remove(&request_id) else {
+            return;
+        };
+        match self.store().resolve_permission(
+            &request_id,
+            PermissionOutcome::Cancelled,
+            None,
+            now_ms(),
+        ) {
+            Ok(permission) => self.after_resolution(
+                permission,
+                PermissionOutcome::Cancelled,
+                &pending.tool_call_id,
+            ),
+            Err(err) => tracing::warn!(thread = %self.thread_id, "withdraw permission: {err}"),
+        }
+    }
+
+    fn end_native_turn(
+        &mut self,
+        stop: StopReason,
+        failure: Option<(SystemCode, String)>,
+        usage: Usage,
+    ) {
+        self.end_stream();
+        self.flush();
+        let Some(turn) = self.turn_id() else {
+            return;
+        };
+        self.cancel_permissions(PermissionOutcome::Cancelled);
+        if let Some((code, text)) = failure {
+            self.system_item(&turn, code, detail(&text));
+        }
+        self.finish_turn_with(&turn, stop, usage);
     }
 
     fn on_update(&mut self, update: SessionUpdate) {
@@ -720,6 +1139,10 @@ impl Runtime {
         let Some(turn_id) = self.turn_id() else {
             return;
         };
+        if self.native_tools.contains_key(key) {
+            self.emit_native_tool(key, &turn_id);
+            return;
+        }
         let Some(tracked) = self.tracker.get(key) else {
             return;
         };
@@ -824,8 +1247,10 @@ impl Runtime {
         self.permissions.insert(
             permission.request_id.clone(),
             PendingAcp {
-                rpc_id,
-                options: request.options,
+                reply: Reply::Acp {
+                    rpc_id,
+                    options: request.options,
+                },
                 tool_call_id: key.clone(),
                 permission: permission.clone(),
             },
@@ -869,7 +1294,21 @@ impl Runtime {
             .store()
             .resolve_permission(request_id, outcome_code, by, now_ms())?;
         let allow = decision != Decision::Deny;
-        self.respond(pending.rpc_id, Ok(outcome(&pending.options, allow)));
+        match &pending.reply {
+            Reply::Acp { rpc_id, options } => {
+                self.respond(rpc_id.clone(), Ok(outcome(options, allow)))
+            }
+            Reply::Native { request_key } => {
+                let decision = match (decision, &session_scope) {
+                    (Decision::AllowSession, None) => Decision::AllowOnce,
+                    (other, _) => other,
+                };
+                self.driver(DriverCommand::Answer {
+                    request_key: request_key.clone(),
+                    decision,
+                });
+            }
+        }
         if let Some(scope) = session_scope {
             self.session_allow.insert(scope.key);
         }
@@ -908,10 +1347,12 @@ impl Runtime {
     fn cancel_permissions(&mut self, outcome_code: PermissionOutcome) {
         let pending: Vec<PendingAcp> = self.permissions.drain().map(|(_, p)| p).collect();
         for p in pending {
-            self.respond(
-                p.rpc_id,
-                Ok(json!({ "outcome": { "outcome": "cancelled" } })),
-            );
+            if let Reply::Acp { rpc_id, .. } = &p.reply {
+                self.respond(
+                    rpc_id.clone(),
+                    Ok(json!({ "outcome": { "outcome": "cancelled" } })),
+                );
+            }
             match self.store().resolve_permission(
                 &p.permission.request_id,
                 outcome_code,
@@ -1002,7 +1443,7 @@ impl Runtime {
             ),
             Ok(Err(RpcFailure::Closed)) => {
                 let mut params = Map::new();
-                if let Some(conn) = &self.conn
+                if let Some(Conn::Acp(conn)) = &self.conn
                     && let Some(process) = &conn.process
                 {
                     params.insert("stderr".into(), json!(process.stderr_tail()));
@@ -1027,8 +1468,12 @@ impl Runtime {
     }
 
     fn finish_turn(&mut self, turn: &TurnId, stop: StopReason) {
+        self.finish_turn_with(turn, stop, Usage::default());
+    }
+
+    fn finish_turn_with(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        let _ = self.store().end_turn(turn, stop, Usage::default(), at);
+        let _ = self.store().end_turn(turn, stop, usage, at);
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -1044,10 +1489,11 @@ impl Runtime {
             turn_id: turn.clone(),
             stop_reason: stop,
             at,
-            usage: Usage::default(),
+            usage,
         });
         self.turn = None;
         self.tracker.clear();
+        self.native_tools.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
         self.approved_exec = 0;
@@ -1059,7 +1505,7 @@ impl Runtime {
     }
 
     async fn on_agent_closed(&mut self) {
-        let Some(mut conn) = self.conn.take() else {
+        let Some(Conn::Acp(mut conn)) = self.conn.take() else {
             return;
         };
         if let Some(process) = conn.process.as_mut() {
@@ -1074,8 +1520,14 @@ impl Runtime {
         if self.turn.is_none() {
             return;
         }
-        if let Some(conn) = &self.conn {
-            let _ = conn.client.cancel(&conn.session_id);
+        match &self.conn {
+            Some(Conn::Acp(conn)) => {
+                let _ = conn.client.cancel(&conn.session_id);
+            }
+            Some(Conn::Native(conn)) => {
+                let _ = conn.commands.send(DriverCommand::Interrupt);
+            }
+            None => {}
         }
         self.cancel_permissions(PermissionOutcome::Cancelled);
     }
@@ -1103,10 +1555,17 @@ impl Runtime {
     }
 
     async fn drop_conn(&mut self) {
-        if let Some(mut conn) = self.conn.take()
-            && let Some(process) = conn.process.as_mut()
-        {
-            process.shutdown().await;
+        match self.conn.take() {
+            Some(Conn::Acp(mut conn)) => {
+                if let Some(process) = conn.process.as_mut() {
+                    process.shutdown().await;
+                }
+            }
+            Some(Conn::Native(conn)) => {
+                let _ = conn.commands.send(DriverCommand::Shutdown);
+                self.forget_kind_allows();
+            }
+            None => {}
         }
         self.terminals.kill_all();
     }
@@ -1117,17 +1576,21 @@ impl Runtime {
     }
 }
 
-async fn next_incoming(conn: &mut Option<Conn>) -> Option<Incoming> {
+async fn next_agent(conn: &mut Option<Conn>) -> AgentInput {
     match conn {
-        Some(conn) => conn.incoming.recv().await,
+        Some(Conn::Acp(c)) => AgentInput::Acp(c.incoming.recv().await),
+        Some(Conn::Native(c)) => AgentInput::Native(c.events.recv().await),
         None => std::future::pending().await,
     }
 }
 
 async fn join_turn(turn: &mut Option<Turn>) -> TurnResult {
     match turn {
-        Some(turn) => (&mut turn.prompt).await,
-        None => std::future::pending().await,
+        Some(Turn {
+            prompt: Some(prompt),
+            ..
+        }) => prompt.await,
+        _ => std::future::pending().await,
     }
 }
 

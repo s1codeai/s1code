@@ -20,6 +20,9 @@ use crate::launcher::AgentLauncher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{Enqueued, NewThread, RecoveryReport, Store};
 
+const AGENT_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(300);
+const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub struct Engine {
     shared: Shared,
     runtimes: Mutex<HashMap<ThreadId, RuntimeHandle>>,
@@ -77,6 +80,7 @@ impl Engine {
         for handle in handles {
             handle.shutdown().await;
         }
+        self.shared.launcher.shutdown().await;
     }
 
     pub fn hello(&self, params: HelloParams) -> Result<HelloResult, RpcError> {
@@ -98,10 +102,34 @@ impl Engine {
     }
 
     fn agents(&self) -> Vec<s1_protocol::model::AgentInfo> {
-        self.shared
-            .launcher
-            .registry()
-            .infos(std::env::var_os("PATH").as_deref())
+        self.shared.launcher.agents()
+    }
+
+    pub async fn refresh_agents(&self) -> bool {
+        let changed = self.shared.launcher.refresh().await;
+        if changed {
+            self.hub().publish_env(&EnvEvent::AgentsChanged {
+                agents: self.agents(),
+            });
+        }
+        self.agents()
+            .iter()
+            .all(|a| a.status.as_deref() != Some("checking"))
+    }
+
+    pub fn spawn_agent_refresh(self: &Arc<Self>) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let settled = engine.refresh_agents().await;
+                let delay = if settled {
+                    AGENT_REFRESH_INTERVAL
+                } else {
+                    AGENT_RECHECK_DELAY
+                };
+                tokio::time::sleep(delay).await;
+            }
+        });
     }
 
     pub async fn handle(&self, request: &Request) -> Result<Value, RpcError> {
