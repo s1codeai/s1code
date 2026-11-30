@@ -3,7 +3,7 @@
 > **状态**：定稿 v2（2026-11-30），与 [ARCHITECTURE.md](./ARCHITECTURE.md) 配套。
 > 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
 >
-> **进度（2026-11-30）**：三个 Spike 完成，mixed 方案继续；M0 前后端都已完成并通过验收，另提前完成了 M1 的同步、权限与恢复部分。下一步是 M1：客户端接入本机 Daemon。开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+> **进度（2026-11-30）**：三个 Spike 完成，mixed 方案继续；M0 前后端完成并通过验收；M1 链路已打通，客户端接入本机 Daemon，验收项除需人工确认的几处外都已自动化验证（见 M1 验收）。下一步是 M2。开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 
 ---
 
@@ -75,19 +75,20 @@
 
 ### M1：客户端接入本机 Daemon，权限与审批
 
-- [ ] `s1-native`：拉起并托管本机 Daemon，`LocalTransport`，16 ms 合并。
-- [ ] 环境流与 Thread 流：快照加尾随、历史向上分页、消息幂等、持久化队列。
-- [ ] 3 档权限引擎：`session/set_mode` 映射、权限请求裁决、`terminal/create` 关口、本会话允许的范围键、`pending_permissions`。
-- [ ] 界面：左栏、新建页、审批停靠与审批列表、设置页、状态行。
-- [ ] 重启与崩溃恢复的对账。
-- [ ] 审批系统通知；关窗不退出。
+- [x] `s1-native`：拉起并托管本机 Daemon，`LocalTransport`，按批合并（替代定时的 16 ms 合并）。
+- [x] 环境流与 Thread 流：快照加尾随、断线重连补齐、历史向上分页、消息幂等（每次发送带新的 `client_msg_id`）、持久化队列。
+- [x] 3 档权限引擎：`session/set_mode` 映射、权限请求裁决、`terminal/create` 关口、本会话允许的范围键、`pending_permissions`（M0 已完成）。
+- [x] 界面：左栏（新建 Thread、添加项目）、新建页、审批停靠与审批列表、状态行（连接中 / 在线 / 离线及原因）。设置页沿用 M0（语言、主题），环境与 Agents 两节留到 M2。
+- [x] 重启与崩溃恢复的对账；中断那一轮里未结束的条目标为已取消。
+- [x] 审批系统通知；关窗不退出。
 
 **验收**
 
-- `nsh run` 启动 macOS 客户端，自动连上本机 Daemon，可添加项目、并行开多个 Thread。
-- `approval-required` 下触发 Shell 命令，审批出现在输入框上方；允许后看到实时输出。
-- 运行中强杀 Daemon 再启动：Thread 显示为已中断，待审批标记为过期，队列里的消息仍在。
-- 关闭再打开客户端，对话从快照恢复，不重放全部历史。
+- ✅ `nsh run` 启动 macOS 客户端，自动连上本机 Daemon（没在运行就拉起），可新建多个 Thread。添加项目走系统文件夹选择框，需人工确认一次。
+- ✅ `approval-required` 下触发 Shell 命令，审批出现在输入框上方；允许后看到执行与结果（假 Agent 与真实 Claude 均已实测）。
+- ✅ 运行中强杀 Daemon：客户端自动重新拉起它，Thread 显示已中断，待审批过期，队列里的消息在恢复后照常执行（`tests/session.rs` 与 `scripts/live-e2e.sh`）。
+- ✅ 关闭再打开客户端，对话从快照恢复，不重放全部历史。
+- ✅ 关窗不退出，`reopen` 后窗口回来（`App.test.tsx`）。系统通知需在打包后的应用里人工确认。
 
 ### M2：多 Agent、编排、写入隔离
 

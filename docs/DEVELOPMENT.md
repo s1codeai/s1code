@@ -8,12 +8,12 @@
 | :--- | :--- | :--- |
 | `crates/s1-wire` | 完成 | 帧格式：4 字节长度 + 版本 + 类型 + 会话号 + 载荷，上限 4 MB |
 | `crates/s1-protocol` | 完成 | RPC 信封、错误码、op 定义、条目与事件、权限档位与本会话范围键 |
-| `crates/s1-transport` | Local 完成 | `Connection` 收发 JSON 帧；`LocalListener` 绑定 Unix Socket（目录 0700、socket 0600） |
+| `crates/s1-transport` | Local 完成 | `Connection` 收发 JSON 帧；`LocalListener` 绑定 Unix Socket（socket 0600；所在目录由它新建时设为 0700，已存在的目录不改） |
 | `crates/s1-acp` | 完成 | JSON-RPC 行协议、Agent 进程、无头终端、Tool Normalizer、Agent 注册表 |
 | `crates/s1-fake-agent` | 完成 | 按 JSONL 回放原始 ACP 报文；`fixtures/basic.jsonl` 是手写的演示场景，`fixtures/recorded/` 是 Spike B 录制的 36 份真实报文 |
-| `crates/s1-daemon` | M0 完成 | SQLite、事件流、线程运行时、权限、恢复、本地 socket 服务与调试命令行 |
-| `crates/s1-client-core` | M0 完成 | `EnvState` / `ThreadState` 把快照与事件折叠成界面状态，并报告「列表变了」还是「某个条目变了」；`replay.rs` 逐帧回放固定场景；`fixtures/approval.jsonl` 是 Daemon 实录的一轮对话（含时间轴）。连接管理在 M1 |
-| `app/` | M0 完成 | NSH mixed 工程：对话页、左栏、审批停靠与列表、设置、最小工作台，三档宽度、深浅主题、中英文，见 §6 |
+| `crates/s1-daemon` | M1 完成 | SQLite、事件流、线程运行时、权限、恢复（中断的轮次里未结束的条目标为已取消）、本地 socket 服务与调试命令行；先占住 socket 再做恢复，避免第二个实例误判 |
+| `crates/s1-client-core` | M1 完成 | `ClientStore` 把快照与事件折叠成界面状态，`FrameChange` 报告「列表变了」还是「某个条目追加了文字」，合并多批时仍能区分；`replay.rs` 回放固定场景；`net`（feature）：`DaemonClient`、连接会话 `session`（拉起 Daemon、握手、订阅、按序转发、断线重连并补齐）、`launch`（找到并拉起 `s1-daemon`） |
+| `app/` | M1 完成 | NSH mixed 工程：默认连接本机 Daemon；新建 Thread 页、添加项目、对话页、审批停靠与列表、连接状态、关窗不退出、审批系统通知；固定场景仍可用，见 §6 |
 | `xtask` | 完成 | `check-comments`、`check-i18n`、`ci` |
 | `spikes/` | 一次性 | Spike 的实验代码，不进 workspace |
 
@@ -58,6 +58,8 @@ CLAUDE_CODE_THINKING_DISPLAY = "summarized"
 | 单元 | 各 crate 的 `#[cfg(test)]` | 无 |
 | 归一化回归 | `crates/s1-acp/tests/recorded.rs` | 逐份回放 `fixtures/recorded/` |
 | 端到端 | `crates/s1-daemon/tests/e2e.rs` | 内存 SQLite + 进程内假 Agent，走真实的 server 与 client |
+| 连接会话 | `crates/s1-daemon/tests/session.rs` | 临时目录里的真实 socket 与 SQLite；客户端会话连上后，中途结束 Daemon 再启动，断言重连、补齐、审批过期、中断提示与排队消息 |
+| 客户端联调 | `scripts/live-e2e.sh` | 隔离的数据目录 + 假 Agent；无头运行真实 `App.tsx`：恢复已有 Thread、新建 Thread、审批、允许、强杀 Daemon 后由客户端拉起并恢复 |
 | 手动冒烟 | `s1-daemon serve` + `chat` | 假 Agent 二进制或真实适配器 |
 
 新增 Agent 行为时，先用 `spikes/acp/driver` 录一份报文，脱敏后放进 `fixtures/recorded/`，再在 `recorded.rs` 里加断言。
@@ -73,12 +75,18 @@ cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
 - Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（已定）。rtk 这类 hook 会把命令改写成 `rtk grep …` / `rtk read …`，Claude 会因此对本来免询问的只读命令发起审批；Daemon 先剥掉代理再判断，把它们识别为读或搜并自动放行，用户无感知。`S1_LOG=permission=info` 可以看到每次自动放行。
 - Codex 的 code mode 执行的命令对 ACP 不可见，Daemon 无法审批也无法展示。
 - 消息与思考按 75 ms 合并落盘，工具输出按 250 ms 合并；长时间运行的命令输出只保留头 8 KB、尾 24 KB，完整内容落盘到 `~/.s1code/artifacts/` 尚未实现。
-- `--dev-ws`（Web 目标连接真实 Daemon）尚未实现。
+- `--dev-ws`（Web 目标连接真实 Daemon）尚未实现，Web 目标只用固定场景。
+- 客户端拉起的 Daemon 独立于应用进程：退出应用后它继续运行，任务不受影响。要停掉它：`pkill -f "s1-daemon --home $HOME/.s1code"`。
+- 从 Finder 或 Dock 启动的 macOS 应用拿到的 `PATH` 很短，Daemon 可能找不到 `PATH` 里的 Agent 适配器；打包（M4）前用 `nsh run` 从终端启动，或在 `agents.toml` 里写绝对路径。
+- 系统通知在未签名的开发宿主上可能不可用（NSH 报告 `unavailable`），审批通知要在打包后的应用里确认。
+- 添加项目用系统的文件夹选择框，测试驱动不了，只能手动验证。
 - NSH 0.7.2 同一时间只允许一个 `nsh run` 开发会话：即使端口不同，后启动的也会结束前一个。多人或多个 Agent 同时开发前端时要错开。
 
 ## 6. 前端
 
-`app/` 是 NSH 0.7.2 的 mixed 工程：TSX 视图在 `src/`（`ui` → `features`，`store` 是唯一引用 `s1-native` 的地方），Rust 胶水在 `ext/s1-native`，状态折叠与固定场景回放在 `crates/s1-client-core`。M0 不联网，应用启动后在引擎线程上按时间轴回放 `fixtures/approval.jsonl`。
+`app/` 是 NSH 0.7.2 的 mixed 工程：TSX 视图在 `src/`（`ui` → `features`，`store` 是唯一引用 `s1-native` 的地方），Rust 胶水在 `ext/s1-native`，状态折叠、连接会话与固定场景回放在 `crates/s1-client-core`。
+
+macOS 上应用启动后默认连接本机 Daemon：socket 连不上就拉起 `s1-daemon serve`（独立进程组，日志写到 `<数据目录>/logs/daemon.log`），断线后按 150 ms 起、最长 5 s 的间隔重连，Daemon 不在了就重新拉起。网络 I/O 跑在独立线程的 tokio 运行时上，更新经通道交给引擎线程，每次把通道里积压的更新合并成一批再推给 TSX。Web 目标与测试仍用固定场景（见 §6.3）。
 
 ### 6.1 环境要求
 
@@ -95,12 +103,21 @@ cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
 
 ### 6.2 运行
 
-macOS 原生窗口：
+macOS 原生窗口（先编出 Daemon，开发构建会在 `target/debug/` 里找它）：
 
 ```sh
+cargo build -p s1-daemon -p s1-fake-agent
 cd app
 nsh run
 ```
+
+| 环境变量 | 作用 |
+| :--- | :--- |
+| `S1_HOME` | 数据目录，默认 `~/.s1code`；客户端与它拉起的 Daemon 共用 |
+| `S1_SOCKET` | socket 路径，默认 `<数据目录>/run/daemon.sock`；数据目录较深时用它缩短路径 |
+| `S1_DAEMON_BIN` | 指定 `s1-daemon` 的位置；不设时依次找应用可执行文件旁边、开发构建的 `target/debug` 与 `target/release`、`PATH` |
+
+不想动自己的 `~/.s1code` 时，用临时目录启动：`S1_HOME=/tmp/s1dev nsh run`。
 
 Web 目标，浏览器打开 `http://127.0.0.1:8790/`：
 
@@ -117,11 +134,11 @@ nsh run --target web
 
 ### 6.3 固定场景
 
-回放由 `Storage` 里的 `scene` 键选择模式，界面里也可以从顶栏右上角的「更多」菜单切换：
+`Storage` 里有 `scene` 键时进入回放；macOS 上不设置就连接本机 Daemon，Web 目标不设置时按 `live` 回放。回放期间可以从顶栏右上角的「更多」菜单切换模式：
 
 | 值 | 行为 |
 | :--- | :--- |
-| 不设置（`live`） | 按录制的时间轴回放，约 2.3 秒结束，审批在约 1.2 秒后自动获批 |
+| `live` | 按录制的时间轴回放，约 2.3 秒结束，审批在约 1.2 秒后自动获批 |
 | `manual` | 回放到审批处停住，点 Allow once 或本会话允许后继续；Deny 会提示实录里没有拒绝分支 |
 | `final` | 直接显示回放结束后的状态 |
 
@@ -140,8 +157,11 @@ cd ..
 cargo test -p s1-client-core
 cargo xtask check-comments
 cargo xtask check-i18n
+./scripts/live-e2e.sh
 ```
 
+- 所有无头用例都显式设置 `scene`，不会连接真实 Daemon；关窗不退出的用例以 `platform: "macos"` 打开。
+- `scripts/live-e2e.sh` 用 `nsh test App.tsx` 的标准输入步骤模式驱动真实连接，步骤在 `scripts/live-e2e.steps.js`；它在隔离的临时目录里起 Daemon，不碰 `~/.s1code`，也不占用 `nsh run` 的开发会话。
 - `App.test.tsx` 是无头用例，英文与中文各跑一遍（中文用 `open("./App.tsx", { storage: { locale: "zh-CN" } })`），覆盖回放结束后的条目与审批状态、三层展开、审批停靠、手动场景、三个宽度、语言切换，并断言没有 `en.` / `zh-CN.` 前缀的缺键文案。
 - `visual/walk.test.tsx` 在 macOS 与 Web 宿主上走一遍三个宽度、两种主题、两种语言并截图，文件写到 `app/shots/walk-*.png`（已在 `app/.gitignore` 里忽略）。截图用 `nsh test` 的窗口截图能力，只截应用自己的窗口；无头运行时截图不可用，用例直接结束。
 - 宿主实际使用的锁文件是 `app/.nsh/rust/Cargo.lock`，已纳入版本控制；`app/ext/s1-native/Cargo.lock` 只供在 crate 目录里 `cargo check`。
