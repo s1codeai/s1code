@@ -1,0 +1,587 @@
+use s1_protocol::permission::PermissionMode;
+use serde_json::{Map, Value, json};
+
+pub const CLIENT_NAME: &str = "s1code";
+pub const ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
+pub const APP_SERVER_ARGS: [&str; 3] = ["app-server", "-c", "thread_unload_delay_secs=0"];
+pub const OPT_OUT_NOTIFICATION_METHODS: [&str; 1] = ["turn/diff/updated"];
+pub const PREFERRED_DEFAULT_MODELS: [&str; 3] = ["gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra"];
+pub const THREAD_IN_USE_MESSAGE: &str = "This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. Codex lets one client write to a conversation at a time. Quit that client, then send your message again.";
+pub const EMPTY_TURN_MESSAGE: &str = "Turn requires non-empty text or attachments.";
+pub const DEFAULT_FAILURE_MESSAGE: &str = "Provider turn failed.";
+pub const REASONING_SUMMARIES: [&str; 4] = ["auto", "concise", "detailed", "none"];
+
+pub fn initialize_params(version: &str) -> Value {
+    json!({
+        "clientInfo": client_info(version),
+        "capabilities": {
+            "experimentalApi": true,
+            "optOutNotificationMethods": OPT_OUT_NOTIFICATION_METHODS,
+        },
+    })
+}
+
+pub fn probe_initialize_params(version: &str) -> Value {
+    json!({
+        "clientInfo": client_info(version),
+        "capabilities": { "experimentalApi": true },
+    })
+}
+
+fn client_info(version: &str) -> Value {
+    json!({ "name": CLIENT_NAME, "title": CLIENT_NAME, "version": version })
+}
+
+pub fn thread_config() -> Value {
+    json!({
+        "tools.update_plan.enabled": true,
+        "mcp_optional_startup_grace_ms": 10_000,
+        "features.concurrent_reasoning_summaries": true,
+    })
+}
+
+fn runtime_params(cwd: &str, model: Option<&str>) -> Map<String, Value> {
+    let mut params = Map::new();
+    params.insert("cwd".into(), json!(cwd));
+    if let Some(model) = model {
+        params.insert("model".into(), json!(model));
+    }
+    params.insert("config".into(), thread_config());
+    params
+}
+
+pub fn thread_start_params(cwd: &str, model: Option<&str>) -> Value {
+    Value::Object(runtime_params(cwd, model))
+}
+
+pub fn thread_resume_params(thread_id: &str, cwd: &str, model: Option<&str>) -> Value {
+    let mut params = Map::new();
+    params.insert("threadId".into(), json!(thread_id));
+    params.insert("excludeTurns".into(), json!(true));
+    params.extend(runtime_params(cwd, model));
+    Value::Object(params)
+}
+
+pub fn thread_id_params(thread_id: &str) -> Value {
+    json!({ "threadId": thread_id })
+}
+
+pub fn config_read_params(cwd: &str) -> Value {
+    json!({ "cwd": cwd, "includeLayers": false })
+}
+
+pub fn configured_reasoning_summary(config_read: &Value) -> Option<&'static str> {
+    let value = config_read
+        .get("config")?
+        .get("model_reasoning_summary")?
+        .as_str()?;
+    REASONING_SUMMARIES.iter().copied().find(|s| *s == value)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnPolicy {
+    pub approval_policy: Value,
+    pub approvals_reviewer: &'static str,
+    pub sandbox_policy: Value,
+}
+
+pub fn turn_policy(mode: PermissionMode) -> TurnPolicy {
+    match mode {
+        PermissionMode::ApprovalRequired => TurnPolicy {
+            approval_policy: json!("untrusted"),
+            approvals_reviewer: "user",
+            sandbox_policy: json!({ "type": "readOnly" }),
+        },
+        PermissionMode::AutoAcceptEdits => TurnPolicy {
+            approval_policy: json!("on-request"),
+            approvals_reviewer: "user",
+            sandbox_policy: json!({ "type": "workspaceWrite" }),
+        },
+        PermissionMode::FullAccess => TurnPolicy {
+            approval_policy: json!({
+                "granular": {
+                    "mcp_elicitations": true,
+                    "request_permissions": false,
+                    "rules": false,
+                    "sandbox_approval": false,
+                    "skill_approval": false,
+                }
+            }),
+            approvals_reviewer: "user",
+            sandbox_policy: json!({ "type": "dangerFullAccess" }),
+        },
+    }
+}
+
+pub fn model_family(slug: &str) -> &str {
+    if slug.starts_with("openai.gpt-") {
+        &slug["openai.".len()..]
+    } else {
+        slug
+    }
+}
+
+pub fn default_reasoning_effort(model: &str) -> Option<&'static str> {
+    (model_family(model) == "gpt-6-astra").then_some("medium")
+}
+
+pub fn text_input(text: &str) -> Vec<Value> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![json!({ "type": "text", "text": text })]
+    }
+}
+
+pub struct TurnStart<'a> {
+    pub thread_id: &'a str,
+    pub input: Vec<Value>,
+    pub cwd: &'a str,
+    pub model: Option<&'a str>,
+    pub summary: &'a str,
+    pub mode: PermissionMode,
+}
+
+pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
+    let policy = turn_policy(turn.mode);
+    let effort = turn.model.and_then(default_reasoning_effort);
+    let mut params = Map::new();
+    params.insert("threadId".into(), json!(turn.thread_id));
+    params.insert("input".into(), Value::Array(turn.input));
+    params.insert("cwd".into(), json!(turn.cwd));
+    if let Some(model) = turn.model {
+        params.insert("model".into(), json!(model));
+    }
+    params.insert("summary".into(), json!(turn.summary));
+    params.insert("approvalsReviewer".into(), json!(policy.approvals_reviewer));
+    params.insert("approvalPolicy".into(), policy.approval_policy);
+    params.insert("sandboxPolicy".into(), policy.sandbox_policy);
+    if let Some(effort) = effort {
+        params.insert("effort".into(), json!(effort));
+    }
+    if let Some(model) = turn.model {
+        let mut settings = Map::new();
+        settings.insert("model".into(), json!(model));
+        if let Some(effort) = effort {
+            settings.insert("reasoning_effort".into(), json!(effort));
+        }
+        params.insert(
+            "collaborationMode".into(),
+            json!({ "mode": "default", "settings": settings }),
+        );
+    }
+    Value::Object(params)
+}
+
+pub fn turn_interrupt_params(thread_id: &str, turn_id: &str) -> Value {
+    json!({ "threadId": thread_id, "turnId": turn_id })
+}
+
+pub fn turn_steer_params(thread_id: &str, turn_id: &str, text: &str) -> Value {
+    json!({ "expectedTurnId": turn_id, "input": text_input(text), "threadId": thread_id })
+}
+
+pub fn terminate_terminal_params(thread_id: &str, process_id: &str) -> Value {
+    json!({ "threadId": thread_id, "processId": process_id })
+}
+
+pub fn model_list_params(cursor: Option<&str>) -> Value {
+    match cursor {
+        Some(cursor) => json!({ "cursor": cursor }),
+        None => json!({}),
+    }
+}
+
+pub fn pick_default_model(models: &[Value]) -> Option<String> {
+    let slug = |model: &Value| {
+        model
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    PREFERRED_DEFAULT_MODELS
+        .iter()
+        .find_map(|preferred| {
+            models.iter().find(|model| {
+                model
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| model_family(s) == *preferred)
+            })
+        })
+        .or_else(|| {
+            models
+                .iter()
+                .find(|model| model.get("isDefault").and_then(Value::as_bool) == Some(true))
+        })
+        .and_then(slug)
+}
+
+pub fn version_from_user_agent(user_agent: &str) -> Option<String> {
+    let (_, rest) = user_agent.split_once('/')?;
+    let version: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
+    (!version.is_empty()).then_some(version)
+}
+
+pub fn cli_version(stdout: &str) -> Option<String> {
+    stdout.split_whitespace().find_map(|token| {
+        let token = token.strip_prefix('v').unwrap_or(token);
+        is_cli_version(token).then(|| token.to_owned())
+    })
+}
+
+fn is_cli_version(token: &str) -> bool {
+    let (core, pre) = match token.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (token, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        && pre.is_none_or(|pre| {
+            !pre.is_empty()
+                && pre
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        })
+}
+
+pub fn error_info_code(info: &Value) -> Option<String> {
+    match info {
+        Value::String(code) => Some(code.clone()),
+        Value::Object(map) => map.keys().next().cloned(),
+        _ => None,
+    }
+}
+
+pub fn error_info_is_auth(info: &Value) -> bool {
+    if info.as_str() == Some("unauthorized") {
+        return true;
+    }
+    info.as_object()
+        .and_then(|map| map.values().next())
+        .and_then(|detail| detail.get("httpStatusCode"))
+        .and_then(Value::as_i64)
+        == Some(401)
+}
+
+pub fn is_archived_error(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    contains_word(&lower, "codex unarchive")
+        || phrase_with_token(&lower, "session ", " is archived")
+}
+
+pub fn is_closing_error(message: &str) -> bool {
+    phrase_with_token(&message.to_lowercase(), "thread ", " is closing")
+}
+
+pub fn is_active_writer_error(code: i64, message: &str) -> bool {
+    code == -32600 && message.contains("already has an active writer")
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn boundary_before(text: &str, index: usize) -> bool {
+    text[..index]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !is_word_char(c))
+}
+
+fn boundary_after(text: &str, index: usize) -> bool {
+    text[index..]
+        .chars()
+        .next()
+        .is_none_or(|c| !is_word_char(c))
+}
+
+fn contains_word(text: &str, needle: &str) -> bool {
+    text.match_indices(needle)
+        .any(|(i, _)| boundary_before(text, i) && boundary_after(text, i + needle.len()))
+}
+
+fn phrase_with_token(text: &str, head: &str, tail: &str) -> bool {
+    text.match_indices(head).any(|(i, _)| {
+        if !boundary_before(text, i) {
+            return false;
+        }
+        let rest = &text[i + head.len()..];
+        let token_len = rest
+            .char_indices()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(rest.len(), |(n, _)| n);
+        token_len > 0
+            && rest[token_len..].starts_with(tail)
+            && boundary_after(rest, token_len + tail.len())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initialize_matches_t3_shape_without_mcp_app_extension() {
+        assert_eq!(
+            initialize_params("0.1.0"),
+            json!({
+                "clientInfo": { "name": "s1code", "title": "s1code", "version": "0.1.0" },
+                "capabilities": {
+                    "experimentalApi": true,
+                    "optOutNotificationMethods": ["turn/diff/updated"]
+                }
+            })
+        );
+        assert_eq!(
+            probe_initialize_params("0.1.0"),
+            json!({
+                "clientInfo": { "name": "s1code", "title": "s1code", "version": "0.1.0" },
+                "capabilities": { "experimentalApi": true }
+            })
+        );
+    }
+
+    #[test]
+    fn thread_start_and_resume_params() {
+        let config = json!({
+            "tools.update_plan.enabled": true,
+            "mcp_optional_startup_grace_ms": 10000,
+            "features.concurrent_reasoning_summaries": true
+        });
+        assert_eq!(
+            thread_start_params("/w", Some("gpt-6-luna")),
+            json!({ "cwd": "/w", "model": "gpt-6-luna", "config": config })
+        );
+        assert_eq!(
+            thread_start_params("/w", None),
+            json!({ "cwd": "/w", "config": config })
+        );
+        assert_eq!(
+            thread_resume_params("thr", "/w", Some("gpt-6-luna")),
+            json!({
+                "threadId": "thr",
+                "excludeTurns": true,
+                "cwd": "/w",
+                "model": "gpt-6-luna",
+                "config": config
+            })
+        );
+    }
+
+    fn turn(mode: PermissionMode, model: Option<&str>) -> Value {
+        turn_start_params(TurnStart {
+            thread_id: "thr",
+            input: text_input("hi"),
+            cwd: "/w",
+            model,
+            summary: "auto",
+            mode,
+        })
+    }
+
+    #[test]
+    fn turn_start_approval_required() {
+        assert_eq!(
+            turn(PermissionMode::ApprovalRequired, Some("gpt-6-luna")),
+            json!({
+                "threadId": "thr",
+                "input": [{ "type": "text", "text": "hi" }],
+                "cwd": "/w",
+                "model": "gpt-6-luna",
+                "summary": "auto",
+                "approvalsReviewer": "user",
+                "approvalPolicy": "untrusted",
+                "sandboxPolicy": { "type": "readOnly" },
+                "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
+            })
+        );
+    }
+
+    #[test]
+    fn turn_start_auto_accept_edits() {
+        assert_eq!(
+            turn(PermissionMode::AutoAcceptEdits, Some("gpt-6-luna")),
+            json!({
+                "threadId": "thr",
+                "input": [{ "type": "text", "text": "hi" }],
+                "cwd": "/w",
+                "model": "gpt-6-luna",
+                "summary": "auto",
+                "approvalsReviewer": "user",
+                "approvalPolicy": "on-request",
+                "sandboxPolicy": { "type": "workspaceWrite" },
+                "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
+            })
+        );
+    }
+
+    #[test]
+    fn turn_start_full_access_with_astra_effort() {
+        assert_eq!(
+            turn(PermissionMode::FullAccess, Some("gpt-6-astra")),
+            json!({
+                "threadId": "thr",
+                "input": [{ "type": "text", "text": "hi" }],
+                "cwd": "/w",
+                "model": "gpt-6-astra",
+                "summary": "auto",
+                "approvalsReviewer": "user",
+                "approvalPolicy": {
+                    "granular": {
+                        "mcp_elicitations": true,
+                        "request_permissions": false,
+                        "rules": false,
+                        "sandbox_approval": false,
+                        "skill_approval": false
+                    }
+                },
+                "sandboxPolicy": { "type": "dangerFullAccess" },
+                "effort": "medium",
+                "collaborationMode": {
+                    "mode": "default",
+                    "settings": { "model": "gpt-6-astra", "reasoning_effort": "medium" }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn turn_start_without_model_omits_model_fields() {
+        let params = turn(PermissionMode::ApprovalRequired, None);
+        assert!(params.get("model").is_none());
+        assert!(params.get("collaborationMode").is_none());
+        assert!(params.get("effort").is_none());
+        assert_eq!(params["summary"], "auto");
+    }
+
+    #[test]
+    fn interrupt_steer_and_terminal_params() {
+        assert_eq!(
+            turn_interrupt_params("thr", "trn"),
+            json!({ "threadId": "thr", "turnId": "trn" })
+        );
+        assert_eq!(
+            turn_steer_params("thr", "trn", "more"),
+            json!({
+                "expectedTurnId": "trn",
+                "input": [{ "type": "text", "text": "more" }],
+                "threadId": "thr"
+            })
+        );
+        assert_eq!(
+            terminate_terminal_params("thr", "87302"),
+            json!({ "threadId": "thr", "processId": "87302" })
+        );
+        assert_eq!(
+            config_read_params("/w"),
+            json!({ "cwd": "/w", "includeLayers": false })
+        );
+    }
+
+    #[test]
+    fn reasoning_summary_comes_from_config_or_defaults() {
+        assert_eq!(
+            configured_reasoning_summary(
+                &json!({ "config": { "model_reasoning_summary": "concise" } })
+            ),
+            Some("concise")
+        );
+        assert_eq!(
+            configured_reasoning_summary(&json!({ "config": {}, "origins": {} })),
+            None
+        );
+        assert_eq!(
+            configured_reasoning_summary(
+                &json!({ "config": { "model_reasoning_summary": "bogus" } })
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn default_model_prefers_t3_families_then_is_default() {
+        let models = vec![
+            json!({ "model": "gpt-5.6-terra", "isDefault": false }),
+            json!({ "model": "gpt-6-luna", "isDefault": true }),
+            json!({ "model": "openai.gpt-5.6-sol", "isDefault": false }),
+        ];
+        assert_eq!(
+            pick_default_model(&models).as_deref(),
+            Some("openai.gpt-5.6-sol")
+        );
+        let plain = vec![
+            json!({ "model": "o9", "isDefault": false }),
+            json!({ "model": "gpt-6-luna", "isDefault": true }),
+        ];
+        assert_eq!(pick_default_model(&plain).as_deref(), Some("gpt-6-luna"));
+        assert_eq!(pick_default_model(&[json!({ "model": "x" })]), None);
+        assert_eq!(
+            default_reasoning_effort("openai.gpt-6-astra"),
+            Some("medium")
+        );
+        assert_eq!(default_reasoning_effort("gpt-6-luna"), None);
+    }
+
+    #[test]
+    fn versions_are_parsed_like_t3() {
+        assert_eq!(
+            version_from_user_agent(
+                "t3code_desktop/0.156.1 (Debian 13.0.0; x86_64) unknown (t3code_desktop; 0.1.0)"
+            )
+            .as_deref(),
+            Some("0.156.1")
+        );
+        assert_eq!(
+            cli_version("codex-cli 0.172.0\n").as_deref(),
+            Some("0.172.0")
+        );
+        assert_eq!(
+            cli_version("codex-cli 0.160.0-alpha.1").as_deref(),
+            Some("0.160.0-alpha.1")
+        );
+        assert_eq!(cli_version("0.1.4161006").as_deref(), Some("0.1.4161006"));
+        assert_eq!(cli_version("nothing here"), None);
+    }
+
+    #[test]
+    fn resume_error_patterns() {
+        assert!(is_archived_error(
+            "session 019f-abc is archived; run `codex unarchive`"
+        ));
+        assert!(is_archived_error("Please run codex unarchive first"));
+        assert!(!is_archived_error("session is archived"));
+        assert!(is_closing_error("thread 019f is closing"));
+        assert!(!is_closing_error("thread 019f is closingly"));
+        assert!(is_active_writer_error(
+            -32600,
+            "thread 019f already has an active writer"
+        ));
+        assert!(!is_active_writer_error(
+            -32603,
+            "already has an active writer"
+        ));
+    }
+
+    #[test]
+    fn error_info_codes() {
+        assert_eq!(
+            error_info_code(&json!("serverOverloaded")).as_deref(),
+            Some("serverOverloaded")
+        );
+        assert_eq!(
+            error_info_code(&json!({ "responseTooManyFailedAttempts": { "httpStatusCode": 429 } }))
+                .as_deref(),
+            Some("responseTooManyFailedAttempts")
+        );
+        assert_eq!(error_info_code(&Value::Null), None);
+        assert!(error_info_is_auth(&json!("unauthorized")));
+        assert!(error_info_is_auth(
+            &json!({ "httpConnectionFailed": { "httpStatusCode": 401 } })
+        ));
+        assert!(!error_info_is_auth(&json!("serverOverloaded")));
+    }
+}
