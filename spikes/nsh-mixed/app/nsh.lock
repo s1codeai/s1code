@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "s1-spike-native",
+      "version": "0.1.0",
+      "path": "ext/s1-spike-native",
+      "module": "s1-spike-native"
+    }
+  ]
+}
