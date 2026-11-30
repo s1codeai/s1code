@@ -5,7 +5,7 @@ export type WorkbenchTab = "changes" | "subagents";
 const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
-const approvalsDialog = signal(false);
+const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const expanded = signal<Map<string, Set<string>>>(new Map());
 const drafts = signal<Map<string, string>>(new Map());
@@ -24,8 +24,8 @@ export function toggleWorkbench() {
   workbench.set(workbench() ? null : "changes");
 }
 
-export const approvalsOpen = () => approvalsDialog();
-export const setApprovalsOpen = (open: boolean) => approvalsDialog.set(open);
+export const searchOpen = () => searchDialog();
+export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
 export const setSettingsOpen = (open: boolean) => settingsDialog.set(open);
 

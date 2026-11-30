@@ -1,3 +1,4 @@
+import { type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -11,6 +12,7 @@ export type IconButtonProps = {
   iconSize?: 14 | 16 | 18;
   disabled?: boolean;
   selected?: boolean;
+  tooltip?: JSX.Element;
   testID?: string;
   onPress?: () => void;
 };
@@ -24,6 +26,7 @@ export function IconButton(props: IconButtonProps) {
       disabled={props.disabled}
       selected={props.selected}
       accessibilityLabel={props.label}
+      tooltip={props.tooltip}
       hitSlop={isNarrow() ? 8 : 0}
       onPress={props.onPress}
       class="group shrink-0 items-center justify-center transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"

@@ -14,7 +14,7 @@
 | `crates/s1-codex` | 完成 | Codex 驱动，照 T3 v0.1.13：共享 `codex app-server`、JSON-RPC、服务端审批请求、`thread/resume` 恢复 |
 | `crates/s1-daemon` | M1 完成 | SQLite、事件流、线程运行时、权限、恢复（中断的轮次里未结束的条目标为已取消）、本地 socket 服务与调试命令行；先占住 socket 再做恢复，避免第二个实例误判 |
 | `crates/s1-client-core` | M1 完成 | `ClientStore` 把快照与事件折叠成界面状态，`FrameChange` 报告「列表变了」还是「某个条目追加了文字」，合并多批时仍能区分；`replay.rs` 回放固定场景；`net`（feature）：`DaemonClient`、连接会话 `session`（拉起 Daemon、握手、订阅、按序转发、断线重连并补齐）、`launch`（找到并拉起 `s1-daemon`） |
-| `app/` | M1 完成 | NSH mixed 工程：默认连接本机 Daemon；新建 Thread 页、添加项目、对话页、审批停靠与列表、连接状态、关窗不退出、审批系统通知；固定场景仍可用，见 §6 |
+| `app/` | M1 完成 | NSH mixed 工程：默认连接本机 Daemon；新对话页、打开工作区、对话页、Cursor 式左栏（工作区分组、悬停操作、右键菜单、`⌘K` 搜索）、审批停靠、连接状态、关窗不退出、审批系统通知；固定场景仍可用，见 §6 |
 | `xtask` | 完成 | `check-comments`、`check-i18n`、`ci` |
 | `spikes/` | 一次性 | Spike 的实验代码，不进 workspace |
 

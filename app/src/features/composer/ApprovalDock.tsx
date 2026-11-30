@@ -7,8 +7,6 @@ import { Glyph } from "../../ui/Glyph";
 import { isNarrow } from "../../ui/layout";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
-import { environmentName } from "../sidebar/Sidebar";
-import { localEnvironment } from "../../store/client";
 import { failureText } from "../shell/failures";
 
 function request(approval: ApprovalView, agent: string): string {
@@ -34,8 +32,6 @@ function subject(approval: ApprovalView): string {
 
 export type ApprovalDockProps = {
   approval: ApprovalView;
-  showSource?: boolean;
-  onOpen?: () => void;
 };
 
 export function ApprovalDock(props: ApprovalDockProps) {
@@ -57,13 +53,8 @@ export function ApprovalDock(props: ApprovalDockProps) {
           {request(props.approval, agent())}
         </Txt>
         <Txt tone="3" lines={1} grow>
-          {props.showSource
-            ? t("approval.sourceWithEnv", { env: environmentName(localEnvironment()), thread: thread()?.title ?? "" })
-            : (thread()?.title ?? "")}
+          {thread()?.title ?? ""}
         </Txt>
-        <If when={props.onOpen}>
-          {(open) => <Button label={t("approval.open")} onPress={() => open()()} testID="approval-open" />}
-        </If>
       </View>
       <View class="my-2">
         <Frame kind="code">
