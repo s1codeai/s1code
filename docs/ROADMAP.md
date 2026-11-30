@@ -54,8 +54,8 @@
 - [x] Cargo workspace 与各 crate 目录，统一 lint 与日志。
 - [x] `xtask`：无注释检查、文案键完整性检查，接入 CI。
 - [x] `s1-protocol`：RPC 信封、错误码、归一化条目（含动作代码）、3 档权限枚举、版本协商。
-- [x] `s1-acp`：单 Agent 子进程启动、握手、新建会话、流式接收、取消；Tool Normalizer；无头终端。
-- [x] `s1-fake-agent`：按脚本回放 Spike B 的报文。
+- [x] `s1-acp`：单 Agent 子进程启动、握手、新建会话、流式接收、取消；Tool Normalizer；无头终端。（之后已整体移除，改为照 T3 Code 直连 Claude Code 与 Codex）
+- [x] `s1-fake-agent`：按脚本回放 Spike B 的报文。（已由 `s1-provider` 的 `FakeProvider` 取代）
 - [x] `s1-daemon`：SQLite 初始化与迁移；事件落盘、增量合并、物化条目；`LocalTransport`；调试用的命令行对话。
 - [x] 提前完成（原属 M1）：快照加尾随与补帧、历史分页、消息幂等、持久化队列、3 档权限裁决与本会话白名单、`pending_permissions`、重启对账。
 

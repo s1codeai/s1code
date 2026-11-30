@@ -237,11 +237,11 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn acp_session(&self, id: &ThreadId) -> StoreResult<Option<String>> {
+    pub fn agent_session(&self, id: &ThreadId) -> StoreResult<Option<String>> {
         Ok(self
             .lock()
             .query_row(
-                "SELECT acp_session_id FROM threads WHERE thread_id = ?1",
+                "SELECT agent_session_id FROM threads WHERE thread_id = ?1",
                 [id.as_str()],
                 |r| r.get(0),
             )
@@ -249,9 +249,9 @@ impl Store {
             .flatten())
     }
 
-    pub fn set_acp_session(&self, id: &ThreadId, session: Option<&str>) -> StoreResult<()> {
+    pub fn set_agent_session(&self, id: &ThreadId, session: Option<&str>) -> StoreResult<()> {
         self.lock().execute(
-            "UPDATE threads SET acp_session_id = ?2 WHERE thread_id = ?1",
+            "UPDATE threads SET agent_session_id = ?2 WHERE thread_id = ?1",
             params![id.as_str(), session],
         )?;
         Ok(())
@@ -665,21 +665,19 @@ impl Store {
     pub fn insert_permission(
         &self,
         permission: &PendingPermission,
-        tool_call_id: Option<&str>,
-        options_json: &str,
+        tool_key: Option<&str>,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO pending_permissions (request_id, thread_id, tool_call_id, kind, scope_key,
-                detail_json, options_json, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8)",
+            "INSERT INTO pending_permissions (request_id, thread_id, tool_key, kind, scope_key,
+                detail_json, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)",
             params![
                 permission.request_id.as_str(),
                 permission.thread_id.as_str(),
-                tool_call_id,
+                tool_key,
                 permission.action.as_str(),
                 permission.scope.as_ref().map(|s| s.key.as_str()),
                 serde_json::to_string(permission)?,
-                options_json,
                 permission.created_at
             ],
         )?;
@@ -1084,9 +1082,7 @@ mod tests {
             scope: None,
             created_at: 3,
         };
-        store
-            .insert_permission(&permission, Some("t1"), "[]")
-            .unwrap();
+        store.insert_permission(&permission, Some("t1")).unwrap();
         assert_eq!(store.pending_permissions().unwrap().len(), 1);
         store
             .resolve_permission(
@@ -1122,7 +1118,7 @@ mod tests {
             scope: None,
             created_at: 3,
         };
-        store.insert_permission(&permission, None, "[]").unwrap();
+        store.insert_permission(&permission, None).unwrap();
         let cm = ClientMsgId::from_raw("cm_q");
         store.enqueue_message(id, &cm, "later", 4).unwrap();
         let running = Item::new(

@@ -1,13 +1,13 @@
 use std::path::Path;
 
-use s1_acp::HeadTail;
-use s1_acp::diff::{count_lines, line_diff};
-use s1_acp::output;
 use s1_protocol::item::{
     ActionCode, CommandOutput, DiffHunk, ItemBody, PlanEntry, PlanEntryStatus,
 };
 use s1_protocol::permission::command_is_delete;
 use s1_protocol::shell::{effective_words, is_compound, program};
+use s1_provider::HeadTail;
+use s1_provider::diff::{count_lines, line_diff};
+use s1_provider::output;
 use serde_json::Value;
 
 const PREVIEW_LIMIT: usize = 4096;

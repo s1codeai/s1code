@@ -1,12 +1,9 @@
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use s1_acp::jsonrpc::Tap;
-use s1_acp::registry::{AgentKind, AgentRegistry, AgentSpec};
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{AgentLauncher, LaunchError, Launched, NativeStart};
+use s1_daemon::launcher::{Launcher, Start};
 use s1_daemon::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{
@@ -21,36 +18,29 @@ use s1_protocol::ops::{
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
-use s1_provider::{ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig};
+use s1_provider::{
+    AgentKind, AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent,
+    DriverHandle, Env, Provider, ProviderStatus, SessionConfig,
+};
 use s1_transport::Connection;
 use tokio::sync::mpsc;
 
 type Log = Arc<Mutex<Vec<DriverCommand>>>;
 
-struct NativeLauncher {
-    registry: AgentRegistry,
+struct ScriptedProvider {
     log: Log,
     configs: Arc<Mutex<Vec<SessionConfig>>>,
 }
 
-impl AgentLauncher for NativeLauncher {
-    fn launch(
-        &self,
-        agent_id: &str,
-        _cwd: &Path,
-        _tap: Option<Tap>,
-    ) -> Result<Launched, LaunchError> {
-        Err(LaunchError::Unknown(agent_id.to_owned()))
-    }
-
-    fn registry(&self) -> &AgentRegistry {
-        &self.registry
-    }
-
-    fn start_native(&self, _agent_id: &str, config: SessionConfig) -> Option<NativeStart> {
+impl Provider for ScriptedProvider {
+    fn start(&self, config: SessionConfig) -> Start {
         self.configs.lock().unwrap().push(config);
         let log = self.log.clone();
-        Some(Box::pin(async move { Ok(fake_driver(log)) }))
+        Box::pin(async move { Ok(fake_driver(log)) })
+    }
+
+    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+        Box::pin(async { ProviderStatus::default() })
     }
 }
 
@@ -185,12 +175,19 @@ async fn harness() -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let log: Log = Arc::default();
     let configs = Arc::default();
-    let launcher = Arc::new(NativeLauncher {
-        registry: AgentRegistry::empty()
-            .with(AgentSpec::new("nat", "Native", "nat", &[]).native(AgentKind::Claude)),
-        log: log.clone(),
-        configs: Arc::clone(&configs),
-    });
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("nat", "Native", AgentKind::Claude, "nat")),
+            Env::new(),
+        )
+        .with_provider(
+            AgentKind::Claude,
+            Arc::new(ScriptedProvider {
+                log: log.clone(),
+                configs: Arc::clone(&configs),
+            }),
+        ),
+    );
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
@@ -333,7 +330,7 @@ async fn native_turn_streams_items_and_routes_the_approval() {
         .unwrap();
     assert_eq!(exec, (ItemStatus::Completed, Some(0)));
     assert_eq!(
-        h.store.acp_session(&h.thread).unwrap().as_deref(),
+        h.store.agent_session(&h.thread).unwrap().as_deref(),
         Some("native-session-1")
     );
     let config = h.configs.lock().unwrap()[0].clone();

@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use s1_acp::registry::{AgentKind, AgentRegistry, AgentSpec, which};
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::{AgentLauncher, BoxFuture, NativeProvider, NativeStart, ProcessLauncher};
+use s1_daemon::launcher::Launcher;
 use s1_daemon::server;
 use s1_daemon::store::Store;
 use s1_protocol::event::{DeltaChannel, EnvEvent, ThreadEvent};
@@ -21,6 +20,8 @@ use s1_protocol::ops::{
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::{ErrorCode, PendingPermission};
+use s1_provider::fake::FakeProvider;
+use s1_provider::{AgentKind, AgentRegistry, AgentSpec};
 use s1_transport::{LocalListener, default_socket_path};
 
 #[derive(Parser)]
@@ -97,75 +98,26 @@ fn child_env() -> s1_provider::Env {
     s1_provider::shell_env::fix_path(s1_provider::shell_env::inherited())
 }
 
-struct ClaudeNative(s1_claude::ClaudeProvider);
-
-impl NativeProvider for ClaudeNative {
-    fn start(&self, config: s1_provider::SessionConfig) -> NativeStart {
-        let provider = self.0.clone();
-        Box::pin(async move { provider.start(config).await })
-    }
-
-    fn probe(
-        &self,
-        env: s1_provider::Env,
-        program: String,
-    ) -> BoxFuture<s1_provider::ProviderStatus> {
-        let provider = self.0.clone();
-        Box::pin(async move { provider.probe(&env, &program).await })
-    }
-}
-
-struct CodexNative(s1_codex::CodexProvider);
-
-impl NativeProvider for CodexNative {
-    fn start(&self, config: s1_provider::SessionConfig) -> NativeStart {
-        let provider = self.0.clone();
-        Box::pin(async move { provider.start(config).await })
-    }
-
-    fn probe(
-        &self,
-        env: s1_provider::Env,
-        program: String,
-    ) -> BoxFuture<s1_provider::ProviderStatus> {
-        let provider = self.0.clone();
-        Box::pin(async move { provider.probe(&env, &program).await })
-    }
-
-    fn shutdown(&self) -> BoxFuture<()> {
-        let provider = self.0.clone();
-        Box::pin(async move { provider.shutdown().await })
-    }
-}
-
-fn natives(launcher: ProcessLauncher) -> ProcessLauncher {
-    launcher
-        .with_native(
-            AgentKind::Claude,
-            Arc::new(ClaudeNative(s1_claude::ClaudeProvider::new())),
-        )
-        .with_native(
-            AgentKind::Codex,
-            Arc::new(CodexNative(s1_codex::CodexProvider::new())),
-        )
-}
-
-fn registry(home: &Path) -> anyhow::Result<AgentRegistry> {
+fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
     let mut registry = AgentRegistry::load(&home.join("agents.toml"))?;
-    if registry.get("fake").is_none()
-        && let Some(fake) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|d| d.join("s1-fake-agent")))
-            .filter(|p| which(&p.display().to_string(), None).is_some())
-    {
+    if std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
         registry.upsert(AgentSpec::new(
             "fake",
             "Fake Agent",
-            &fake.display().to_string(),
-            &[],
+            AgentKind::Fake,
+            "fake",
         ));
     }
-    Ok(registry)
+    Ok(Launcher::new(registry, env)
+        .with_provider(
+            AgentKind::Claude,
+            Arc::new(s1_claude::ClaudeProvider::new()),
+        )
+        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
+        .with_provider(
+            AgentKind::Fake,
+            Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
+        ))
 }
 
 #[tokio::main]
@@ -183,7 +135,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Cmd::Serve => serve(&home, &socket).await,
         Cmd::Agents => {
-            let launcher = natives(ProcessLauncher::new(registry(&home)?, child_env()));
+            let launcher = launcher(&home, child_env())?;
             launcher.refresh().await;
             for info in launcher.agents() {
                 println!(
@@ -220,8 +172,7 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(home)?;
     let listener = LocalListener::bind(socket).await?;
     let store = Arc::new(Store::open(&home.join("s1code.db"))?);
-    let env = child_env();
-    let launcher = Arc::new(natives(ProcessLauncher::new(registry(home)?, env)));
+    let launcher = Arc::new(launcher(home, child_env())?);
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
     let engine = Engine::new(store, launcher, &name);
     let report = engine
@@ -259,7 +210,17 @@ async fn chat(
         )
     })?;
     client.hello("s1-daemon-chat").await.map_err(rpc)?;
-    let agents = client.request::<AgentList>(&Empty {}).await.map_err(rpc)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let agents = loop {
+        let agents = client.request::<AgentList>(&Empty {}).await.map_err(rpc)?;
+        let checking = agents
+            .iter()
+            .any(|a| a.agent_id == agent && a.status.as_deref() == Some("checking"));
+        if !checking || std::time::Instant::now() >= deadline {
+            break agents;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
     match agents.iter().find(|a| a.agent_id == agent) {
         None => bail!("unknown agent {agent}"),
         Some(info) if !info.available => bail!("agent {agent} is not installed"),

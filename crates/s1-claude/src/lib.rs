@@ -26,3 +26,16 @@ impl ClaudeProvider {
         session::start(config).await
     }
 }
+
+impl s1_provider::Provider for ClaudeProvider {
+    fn start(
+        &self,
+        config: SessionConfig,
+    ) -> s1_provider::BoxFuture<Result<DriverHandle, StartError>> {
+        Box::pin(session::start(config))
+    }
+
+    fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
+        Box::pin(async move { probe::check_status(&env, &program).await })
+    }
+}

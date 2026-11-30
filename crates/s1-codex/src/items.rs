@@ -1,11 +1,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
-use s1_acp::HeadTail;
-use s1_acp::output::from_text;
 use s1_protocol::event::DeltaChannel;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
 use s1_provider::DriverEvent;
+use s1_provider::HeadTail;
+use s1_provider::output::from_text;
 use serde_json::{Value, json};
 
 use crate::approval::{Lookup, display_command};

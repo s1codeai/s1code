@@ -709,8 +709,8 @@ new.agentMissing:
   zh-CN: "未安装"
 
 new.agentNote:
-  en: "Uses the Claude Code and Codex installed on this Mac; other agents come from PATH or ~/.s1code/agents.toml"
-  zh-CN: "直接使用本机安装的 Claude Code 与 Codex；其他 Agent 从 PATH 或 ~/.s1code/agents.toml 中查找"
+  en: "Uses the Claude Code and Codex installed on this Mac"
+  zh-CN: "直接使用本机安装的 Claude Code 与 Codex"
 
 new.emptyTitle:
   en: "Add a project to get started"

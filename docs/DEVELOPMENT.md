@@ -9,11 +9,9 @@
 | `crates/s1-wire` | 完成 | 帧格式：4 字节长度 + 版本 + 类型 + 会话号 + 载荷，上限 4 MB |
 | `crates/s1-protocol` | 完成 | RPC 信封、错误码、op 定义、条目与事件、权限档位与本会话范围键 |
 | `crates/s1-transport` | Local 完成 | `Connection` 收发 JSON 帧；`LocalListener` 绑定 Unix Socket（socket 0600；所在目录由它新建时设为 0700，已存在的目录不改） |
-| `crates/s1-acp` | 完成 | JSON-RPC 行协议、Agent 进程、无头终端、Tool Normalizer、Agent 注册表 |
-| `crates/s1-provider` | 完成 | 原生驱动接口；`shell_env` 照 T3 的 `fixPath` 读取登录 shell 的 `PATH` 等变量 |
+| `crates/s1-provider` | 完成 | `Provider` trait 与驱动事件、Agent 注册表、`shell_env`（照 T3 的 `fixPath` 读取登录 shell 的 `PATH` 等变量）、输出截断、行级 Diff、假驱动 `FakeProvider` |
 | `crates/s1-claude` | 完成 | Claude Code 驱动，照 T3 v0.1.13：`/bin/sh` 看护脚本、stream-json、`can_use_tool` 审批、`--resume` 恢复 |
 | `crates/s1-codex` | 完成 | Codex 驱动，照 T3 v0.1.13：共享 `codex app-server`、JSON-RPC、服务端审批请求、`thread/resume` 恢复 |
-| `crates/s1-fake-agent` | 完成 | 按 JSONL 回放原始 ACP 报文；`fixtures/basic.jsonl` 是手写的演示场景，`fixtures/recorded/` 是 Spike B 录制的 36 份真实报文 |
 | `crates/s1-daemon` | M1 完成 | SQLite、事件流、线程运行时、权限、恢复（中断的轮次里未结束的条目标为已取消）、本地 socket 服务与调试命令行；先占住 socket 再做恢复，避免第二个实例误判 |
 | `crates/s1-client-core` | M1 完成 | `ClientStore` 把快照与事件折叠成界面状态，`FrameChange` 报告「列表变了」还是「某个条目追加了文字」，合并多批时仍能区分；`replay.rs` 回放固定场景；`net`（feature）：`DaemonClient`、连接会话 `session`（拉起 Daemon、握手、订阅、按序转发、断线重连并补齐）、`launch`（找到并拉起 `s1-daemon`） |
 | `app/` | M1 完成 | NSH mixed 工程：默认连接本机 Daemon；新建 Thread 页、添加项目、对话页、审批停靠与列表、连接状态、关窗不退出、审批系统通知；固定场景仍可用，见 §6 |
@@ -33,8 +31,8 @@ cargo xtask ci
 ## 3. 运行 Daemon
 
 ```sh
-cargo build -p s1-daemon -p s1-fake-agent
-./target/debug/s1-daemon serve
+cargo build -p s1-daemon
+S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ./target/debug/s1-daemon agents
 ./target/debug/s1-daemon chat --agent fake --approve session "Fix the failing parser test"
 ./target/debug/s1-daemon chat --agent claude --project ~/code/demo "Explain this repo in one sentence"
@@ -42,28 +40,26 @@ cargo build -p s1-daemon -p s1-fake-agent
 
 - `agents` 每行打印 id、状态（`ready` / `not_installed` / `unauthenticated`）、版本、名称。
 - 数据目录默认 `~/.s1code/`，可用 `--home` 或环境变量 `S1_HOME` 改；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` 指定短路径。
-- 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,acp=debug`。
+- 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`。
+- `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
-- Claude Code 与 Codex 直接用本机安装的 `claude`、`codex`（照 T3 Code 的方式，不需要 ACP 适配器），Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
-- 其他 Agent 走 ACP，需要在 `PATH` 里，或在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1。
+- 只支持 Claude Code 与 Codex，直接用本机安装的 `claude`、`codex`（照 T3 Code 的方式），Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
+- 可执行文件不在登录 shell 的 `PATH` 里时，在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1。
 
 ## 4. 测试分层
 
 | 层 | 位置 | 依赖 |
 | :--- | :--- | :--- |
 | 单元 | 各 crate 的 `#[cfg(test)]` | 无 |
-| 归一化回归 | `crates/s1-acp/tests/recorded.rs` | 逐份回放 `fixtures/recorded/` |
-| 端到端 | `crates/s1-daemon/tests/e2e.rs` | 内存 SQLite + 进程内假 Agent，走真实的 server 与 client |
-| 原生驱动 | `crates/s1-claude/tests/fake_cli.rs`、`crates/s1-codex/tests/fake_app_server.rs` | python3 写的假 CLI / 假 app-server，覆盖启动、流式、审批、打断、关闭与进程退出 |
-| 原生运行时 | `crates/s1-daemon/tests/native.rs` | 脚本化的假驱动走真实的 server、engine 与 runtime：审批路由、本会话允许（前缀与按类别）、拒绝 |
+| 端到端 | `crates/s1-daemon/tests/e2e.rs` | 内存 SQLite + `FakeProvider`，走真实的 server、engine、runtime 与 client |
+| 驱动 | `crates/s1-claude/tests/fake_cli.rs`、`crates/s1-codex/tests/fake_app_server.rs` | python3 写的假 CLI / 假 app-server，覆盖启动、流式、审批、打断、关闭与进程退出 |
+| 运行时审批 | `crates/s1-daemon/tests/native.rs` | 脚本化的假驱动走真实的 server、engine 与 runtime：审批路由、本会话允许（前缀与按类别）、拒绝 |
 | 真实 Agent | `cargo test -p s1-claude --test live -- --ignored`、`cargo test -p s1-codex --test live_codex -- --ignored` | 本机已登录的 `claude` / `codex`，各发一条极短的消息（会消耗额度，不进 CI） |
 | 连接会话 | `crates/s1-daemon/tests/session.rs` | 临时目录里的真实 socket 与 SQLite；客户端会话连上后，中途结束 Daemon 再启动，断言重连、补齐、审批过期、中断提示与排队消息 |
 | 客户端联调 | `scripts/live-e2e.sh` | 隔离的数据目录 + 假 Agent；无头运行真实 `App.tsx`：恢复已有 Thread、新建 Thread、审批、允许、强杀 Daemon 后由客户端拉起并恢复 |
-| 手动冒烟 | `s1-daemon serve` + `chat` | 假 Agent 二进制或真实适配器 |
+| 手动冒烟 | `s1-daemon serve` + `chat` | `fake` 或本机的 `claude` / `codex` |
 
-新增 Agent 行为时，先用 `spikes/acp/driver` 录一份报文，脱敏后放进 `fixtures/recorded/`，再在 `recorded.rs` 里加断言。
-
-重新生成客户端固定场景：
+重新生成客户端固定场景（录完要把 `s1-client-core` 里 `approval_seed` 的项目 id 改成新录的值）：
 
 ```sh
 cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
@@ -105,7 +101,7 @@ macOS 上应用启动后默认连接本机 Daemon：socket 连不上就拉起 `s
 macOS 原生窗口（先编出 Daemon，开发构建会在 `target/debug/` 里找它）：
 
 ```sh
-cargo build -p s1-daemon -p s1-fake-agent
+cargo build -p s1-daemon
 cd app
 nsh run
 ```

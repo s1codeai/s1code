@@ -6,7 +6,6 @@ publish = false
 
 [dependencies]
 nix.workspace = true
-s1-acp.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde.workspace = true

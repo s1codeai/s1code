@@ -16,7 +16,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::hub::Hub;
-use crate::launcher::AgentLauncher;
+use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{Enqueued, NewThread, RecoveryReport, Store};
 
@@ -30,7 +30,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(store: Arc<Store>, launcher: Arc<dyn AgentLauncher>, name: &str) -> Arc<Self> {
+    pub fn new(store: Arc<Store>, launcher: Arc<Launcher>, name: &str) -> Arc<Self> {
         Arc::new(Self {
             shared: Shared {
                 store,
