@@ -614,10 +614,10 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 | 类别 | 接口 | 说明 |
 | :--- | :--- | :--- |
-| 状态 | `environments()`、`projects()`、`threads()`、`approvals()`、`turns(threadId)`、`scene()`，各配一个 `onX(cb) -> Stop` | 启动时取一次快照，之后 Rust 侧在变化时推送 |
-| 状态 | `threadItems(threadId)` + `onThreadItems`；`item(itemId)` + `onItem` | 前者只是条目 id 列表，仅在增删时推送；后者是单个条目，推送 `ItemUpdate { kind: full \| append }`：流式文本推追加的片段，整条只在结束或重连补齐时推一次 |
-| 动作（M0 已有） | `startScene`、`resolvePermission`、`sendMessage`、`cancelRun`、`updateThread` | M0 只回放固定场景，后三个返回「只读回放」 |
-| 动作（M1 起） | `bootstrapLocalDaemon()`、`pairEnvironment(uri)`、`removeEnvironment(envId)`、`createProject`、`createThread`、`openThread`、`closeThread`、`loadOlder`、`freshContext` | 返回 Promise |
+| 状态 | `environments()`、`projects()`、`threads()`、`agents()`、`approvals()`、`turns(threadId)`、`scene()`，各配一个 `onX(cb) -> Stop` | 启动时取一次快照，之后 Rust 侧在变化时推送；`environments` 带连接状态（`connecting` / `online` / `offline`）与离线原因代码 |
+| 状态 | `threadItems(threadId)` + `onThreadItems`；`item(itemId)` + `onItem` | 前者只是条目 id 列表，仅在增删时推送；后者是单个条目，推送 `ItemUpdate { kind: full \| append }`：流式文本推追加的片段，整条只在结束或重连补齐时推一次。某个 Thread 的第一个 `onThreadItems` 监听即向 Daemon 订阅它，最后一个停止时退订；再次订阅带上已知的 `seq`，落后不多时只补事件 |
+| 动作（M1 已有） | `connectLocal`、`startScene`、`pickFolder`、`createProject`、`createThread`、`resolvePermission`、`sendMessage`、`cancelRun`、`updateThread`、`archiveThread`、`freshContext`、`loadOlder`（配 `hasOlder`） | 都返回 Promise，结果是 `{ ok, code, id }`；`id` 是新建对象或新消息的 id。固定场景下除审批外返回「只读回放」 |
+| 动作（M3 起） | `pairEnvironment(uri)`、`removeEnvironment(envId)` | 返回 Promise |
 | 通知 | `onNotice(callback)` | 一次性提示，只带代码与参数，如重连完成与补齐的事件数 |
 
 所有失败以 `{ code, params }` 返回。TSX 的类型声明由 NSH 从 Rust 签名生成，不手写。`src/store` 把快照与推送镜像成 TSX signal，对 features 只导出读取函数与动作；日后升级到带 Accessor 的 NSH 版本时只改 `src/store`。`Stop` 随调用方的 owner 自动释放。
@@ -626,7 +626,8 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 - 自有线程不能写 Signal，也不能持有 `Callback`：`Callback` 含 `Rc`，编译期就拒绝；`Signal<T>` 实现了 `Send`，能编译，但在自有线程上 `set()` 会运行时 panic（`no reactive runtime`）。这一条编译器拦不住，列入评审清单，并由测试覆盖。
 - 网络 I/O 跑在引擎自带的 tokio 线程（`background`）或自有线程上，数据经跨线程通道交给引擎线程上的 `spawn` 任务，由它更新状态并 `post` 给 TSX。Spike A 实测通道一跳平均 0.02–0.05 ms，60 批/秒下宿主保持 56–61 fps。
-- 16 ms 合并保留为可选：实测不合并、每批写一次在 60 批/秒下也没有压力。
+- 不做定时的 16 ms 合并：引擎线程上的任务每次醒来先把通道里积压的更新全部取出，合并成一个 `FrameChange` 再推送。同一条目在一批里只追加文字时推合并后的片段，有其他变化时推整条。
+- 连接会话跑在独立线程的单线程 tokio 运行时上（`enable_all`），不依赖 NSH 自带运行时的驱动配置；它把响应与事件按到达顺序处理，订阅的快照一定先于该 Thread 的后续事件交给引擎线程。
 - 会调用 `spawn` 的同步模块函数必须带 `&mut ModuleCx` 参数（TSX 侧因此返回 Promise）；不带的话运行时 panic `no reactive runtime`，编译器同样拦不住。
 
 ### 13.4 固定场景
@@ -677,8 +678,8 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 | 能力 | 做法 |
 | :--- | :--- |
 | `s1://` 链接 | `nsh.json` 的 `schemes`，点链接直接拉起配对 |
-| 审批通知 | 窗口不在前台时发系统通知 |
-| 关窗不退出 | `application.quitMode: "explicit"`，配合托盘 |
+| 审批通知 | 窗口不在前台时，新出现的审批用 `Notifications.show` 发系统通知（id 为 `approval:<requestId>`），审批消失时收回；点通知打开窗口并跳到对应 Thread |
+| 关窗不退出 | 启动时 `Application.setQuitMode("explicit")`，窗口的 `open` 受控；Dock 的 `reopen` 重新打开窗口。托盘留到打包时再做 |
 | 单实例 | `singleInstance` |
 | 隐藏标题栏 | 左栏顶部留出窗口控制按钮的位置 |
 
@@ -700,6 +701,8 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 ---
 
 ## 15. 变更记录
+
+**v2.3（2026-11-30）**：依据 M1 实现。桥接动作按实际接口重写，环境带连接状态，Thread 订阅随监听自动开关（§13.2）；不做定时合并，改为按批合并；连接会话的线程与顺序保证（§13.3）；审批通知与关窗不退出的做法（§13.8）。
 
 **v2.2（2026-11-30）**：依据 [Spike A](./spikes/spike-a.md)。桥接改为「同步快照 + 变更监听」（§13.2）；线程模型写明自有线程的限制（§13.3）；三份锁文件与宿主锁入库（§5）；Web 内环的工具要求（§13.5）；国际化热更新与测试方式（§13.7）；无文档注释的 warn 处理（§2）。
 
