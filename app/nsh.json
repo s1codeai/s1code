@@ -3,6 +3,7 @@
   "id": "dev.s1code.app",
   "version": "0.1.0",
   "build": 1,
+  "icon": "assets/logo/app-icon-macos.png",
   "theme": "theme.json",
   "locales": ["en", "zh-CN"],
   "dependencies": {

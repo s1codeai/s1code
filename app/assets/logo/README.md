@@ -8,6 +8,7 @@
 | `mark-inverse.svg` | 白色标志，透明底，用在深色背景上 |
 | `app-icon.svg` | 应用图标，黑底白标 |
 | `app-icon-light.svg` | 应用图标，白底黑标 |
+| `app-icon-macos.svg` / `.png` | macOS 应用图标：`app-icon.svg` 按 macOS 图标网格放进 1024 画布正中 824 的区域，四周透明；PNG 是 `nsh.json` 的 `icon` |
 | `mark-animated.svg` | 动态版，`1` 从上方落进来，颜色跟随 `currentColor`，系统开启「减少动态效果」时静止 |
 | `lockup.svg` | 完整字标 `S1code`：标志充当 `S1`，后面接手绘的 `code` |
 
@@ -30,3 +31,4 @@
 - 不要拉伸、旋转，也不要改动 `S` 和 `1` 的间距。
 - 所有图形都是填充路径，没有描边；只有字标里的 `code` 是描边路径。
 - 应用图标里标志缩到 90%，圆角由各平台自己裁切时可去掉 `rect` 的 `rx`。
+- `app-icon-macos.png` 由同名 SVG 渲染：用无头 Chrome 以透明背景、1024 × 1024 截图。
