@@ -679,3 +679,91 @@ time.hoursAgo:
 time.daysAgo:
   en: "%{n}d"
   zh-CN: "%{n} 天"
+
+sidebar.addProject:
+  en: "Add project"
+  zh-CN: "添加项目"
+
+new.project:
+  en: "Project"
+  zh-CN: "项目"
+
+new.addProject:
+  en: "Add project…"
+  zh-CN: "添加项目…"
+
+new.pickFolder:
+  en: "Choose a project folder"
+  zh-CN: "选择项目文件夹"
+
+new.placeholder:
+  en: "Describe a task for the agent"
+  zh-CN: "描述要交给 Agent 的任务"
+
+new.noAgents:
+  en: "No agent available"
+  zh-CN: "没有可用的 Agent"
+
+new.agentMissing:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+new.agentNote:
+  en: "Agents are found on PATH or in ~/.s1code/agents.toml"
+  zh-CN: "从 PATH 或 ~/.s1code/agents.toml 中查找 Agent"
+
+new.emptyTitle:
+  en: "Add a project to get started"
+  zh-CN: "先添加一个项目"
+
+new.emptyHint:
+  en: "Pick a folder on this Mac. Agents work inside it."
+  zh-CN: "选择本机上的一个文件夹，Agent 会在其中工作。"
+
+connection.connecting:
+  en: "Connecting…"
+  zh-CN: "正在连接…"
+
+connection.offline:
+  en: "Offline, reconnecting"
+  zh-CN: "已断开，正在重连"
+
+connection.daemonMissing:
+  en: "s1-daemon not found"
+  zh-CN: "找不到 s1-daemon"
+
+connection.daemonStartFailed:
+  en: "Could not start s1-daemon"
+  zh-CN: "无法启动 s1-daemon"
+
+connection.protocolMismatch:
+  en: "s1-daemon version does not match"
+  zh-CN: "s1-daemon 版本不匹配"
+
+notify.approval:
+  en: "%{agent} needs your approval"
+  zh-CN: "%{agent} 需要你的审批"
+
+failure.disconnected:
+  en: "Not connected to the daemon"
+  zh-CN: "未连接到 Daemon"
+
+failure.threadBusy:
+  en: "The thread is still running"
+  zh-CN: "Thread 仍在运行"
+
+failure.agentNotFound:
+  en: "Agent not found"
+  zh-CN: "找不到这个 Agent"
+
+failure.agentStartFailed:
+  en: "The agent failed to start"
+  zh-CN: "Agent 启动失败"
+
+failure.agentAuthRequired:
+  en: "The agent needs you to sign in first"
+  zh-CN: "Agent 需要先登录"
+
+failure.invalidFolder:
+  en: "That folder can't be used"
+  zh-CN: "无法使用这个文件夹"

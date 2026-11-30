@@ -1,6 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { approvals, currentThread, startScene } from "../../store/client";
+import { approvals, archiveThread, currentThread, freshContext, source, startScene } from "../../store/client";
+import { reportAsync } from "../composer/Composer";
 import { Chip } from "../../ui/Button";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
@@ -36,19 +37,29 @@ function MoreMenu() {
         </View>
       }
     >
-      <MenuItem testID="menu-replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
+      <If when={source() === "scene"}>
+        <MenuItem testID="menu-replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
+        <MenuItem
+          testID="menu-replay-manual"
+          label={t("scene.replayManual")}
+          description={t("scene.replayManualHint")}
+          onSelect={() => startScene("manual")}
+        />
+        <MenuItem testID="menu-final" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
+        <MenuSeparator />
+      </If>
       <MenuItem
-        testID="menu-replay-manual"
-        label={t("scene.replayManual")}
-        description={t("scene.replayManualHint")}
-        onSelect={() => startScene("manual")}
+        testID="menu-fresh"
+        label={t("more.freshContext")}
+        description={t("more.freshContextHint")}
+        disabled={source() !== "live"}
+        onSelect={() => reportAsync(freshContext())}
       />
-      <MenuItem testID="menu-final" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
-      <MenuSeparator />
-      <MenuItem label={t("more.freshContext")} description={t("more.freshContextHint")} disabled />
       <MenuItem label={t("more.rename")} disabled />
-      <MenuItem label={t("more.archive")} disabled />
-      <MenuNote text={t("scene.note")} />
+      <MenuItem testID="menu-archive" label={t("more.archive")} disabled={source() !== "live"} onSelect={() => reportAsync(archiveThread())} />
+      <If when={source() === "scene"}>
+        <MenuNote text={t("scene.note")} />
+      </If>
     </Menu>
   );
 }

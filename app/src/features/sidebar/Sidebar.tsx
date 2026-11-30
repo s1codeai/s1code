@@ -8,6 +8,8 @@ import {
   localEnvironment,
   openThread,
   projects,
+  source,
+  startNewThread,
   threadStatus,
   threadsOf,
   type EnvironmentView,
@@ -18,6 +20,7 @@ import { Glyph } from "../../ui/Glyph";
 import { ListItem } from "../../ui/ListItem";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
+import { pickProject } from "../newthread/actions";
 import { setApprovalsOpen, setDrawerOpen, setSettingsOpen } from "../shell/state";
 import { StatusGlyph } from "./StatusGlyph";
 
@@ -93,7 +96,16 @@ export function Sidebar() {
   return (
     <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
       <TitleBar />
-      <ListItem testID="nav-new" icon="compose" label={t("nav.newThread")} disabled />
+      <ListItem
+        testID="nav-new"
+        icon="compose"
+        label={t("nav.newThread")}
+        disabled={source() !== "live"}
+        onPress={() => {
+          setDrawerOpen(false);
+          startNewThread();
+        }}
+      />
       <ListItem
         testID="nav-approvals"
         icon="shield"
@@ -127,6 +139,11 @@ export function Sidebar() {
           <Each of={projects()} key={(project) => project.projectId}>
             {(project) => <Workspace project={project()} />}
           </Each>
+        </If>
+        <If when={source() === "live"}>
+          <View class="mt-3">
+            <ListItem testID="nav-add-project" icon="plus" label={t("sidebar.addProject")} onPress={pickProject} />
+          </View>
         </If>
       </Scroll>
       <ListItem

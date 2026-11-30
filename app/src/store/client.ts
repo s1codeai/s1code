@@ -2,6 +2,7 @@ import { batch, signal, Storage, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
+  type AgentView,
   type ApprovalView,
   type EnvironmentView,
   type ItemUpdate,
@@ -14,6 +15,7 @@ import {
 
 export type {
   ActionResult,
+  AgentView,
   ApprovalView,
   EnvironmentView,
   HunkView,
@@ -27,6 +29,7 @@ export type {
 
 export type Decision = "deny" | "allow_once" | "allow_session";
 export type SceneMode = "live" | "manual" | "final";
+export type Source = "pending" | "scene" | "live";
 
 const LOCAL = "local";
 const SCENE = "approval";
@@ -38,6 +41,13 @@ type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
 const environmentsSignal = signal<EnvironmentView[]>(Client.environments());
 const projectsSignal = signal<ProjectView[]>(Client.projects(LOCAL));
 const threadsSignal = signal<ThreadView[]>(Client.threads(LOCAL));
+const agentsSignal = signal<AgentView[]>(Client.agents(LOCAL));
+const sourceSignal = signal<Source>("pending");
+const composingNew = signal(false);
+const loadingOlder = signal(false);
+const preferredProjectSignal = signal<string | null>(null);
+const seenApprovals = new Set<string>();
+const approvalListeners = new Set<(added: ApprovalView[], removed: string[]) => void>();
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const sceneSignal = signal<SceneView>(Client.scene());
 const selection = signal<Selection | null>(null);
@@ -52,7 +62,22 @@ Client.onThreads(LOCAL, (next) => {
   threadsSignal.set(next);
   selectDefault();
 });
-Client.onApprovals((next) => approvalsSignal.set(next));
+Client.onAgents(LOCAL, (next) => agentsSignal.set(next));
+Client.onApprovals((next) => {
+  approvalsSignal.set(next);
+  const current = new Set(next.map((approval) => approval.requestId));
+  const added = next.filter((approval) => !seenApprovals.has(approval.requestId));
+  const removed = [...seenApprovals].filter((id) => !current.has(id));
+  seenApprovals.clear();
+  for (const id of current) seenApprovals.add(id);
+  if (sourceSignal() !== "live" || (added.length === 0 && removed.length === 0)) return;
+  for (const listener of approvalListeners) listener(added, removed);
+});
+
+export function onApprovalsChanged(listener: (added: ApprovalView[], removed: string[]) => void): () => void {
+  approvalListeners.add(listener);
+  return () => approvalListeners.delete(listener);
+}
 Client.onScene((next) => sceneSignal.set(next));
 
 function applyUpdate(value: Signal<ItemView | undefined>, update: ItemUpdate) {
@@ -90,6 +115,7 @@ function releaseThread() {
 }
 
 export function openThread(threadId: string, envId: string = LOCAL) {
+  composingNew.set(false);
   const current = selection();
   if (current && current.envId === envId && current.threadId === threadId) return;
   releaseThread();
@@ -102,8 +128,16 @@ export function openThread(threadId: string, envId: string = LOCAL) {
   ];
 }
 
+export function startNewThread() {
+  releaseThread();
+  selection.set(null);
+  itemIdsSignal.set([]);
+  turnsSignal.set([]);
+  composingNew.set(true);
+}
+
 function selectDefault() {
-  if (selection()) return;
+  if (selection() || composingNew()) return;
   const first = threadsSignal().find((thread) => !thread.parentThreadId);
   if (first) openThread(first.threadId, first.envId);
 }
@@ -111,6 +145,10 @@ function selectDefault() {
 export const environments = () => environmentsSignal();
 export const localEnvironment = () => environmentsSignal().find((env) => env.envId === LOCAL);
 export const projects = () => projectsSignal();
+export const agents = () => agentsSignal();
+export const preferredProject = () => preferredProjectSignal();
+export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
+export const source = () => sourceSignal();
 export const threads = () => threadsSignal();
 export const approvals = () => approvalsSignal();
 export const scene = () => sceneSignal();
@@ -155,33 +193,95 @@ export function threadStatus(thread: ThreadView): string {
 }
 
 export function startScene(mode: SceneMode): Promise<ActionResult> {
+  sourceSignal.set("scene");
   return Client.startScene(SCENE, mode);
 }
 
-export async function bootScene() {
-  const saved = await Storage.getItem(sceneKey).catch(() => null);
-  const mode: SceneMode = saved === "manual" || saved === "final" ? saved : "live";
-  await startScene(mode);
+function sceneMode(saved: string | null): SceneMode | null {
+  return saved === "live" || saved === "manual" || saved === "final" ? saved : null;
+}
+
+export async function boot() {
+  const saved = sceneMode(await Storage.getItem(sceneKey).catch(() => null));
+  if (saved === null && Client.canConnect()) {
+    sourceSignal.set("live");
+    await Client.connectLocal();
+    selectDefault();
+    return;
+  }
+  await startScene(saved ?? "live");
+}
+
+function failed(code: string): ActionResult {
+  return { ok: false, code };
 }
 
 export function resolveApproval(approval: ApprovalView, decision: Decision): Promise<ActionResult> {
   return Client.resolvePermission(approval.envId, approval.requestId, decision);
 }
 
-export function sendMessage(text: string): ActionResult {
+export async function sendMessage(text: string): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return { ok: false, code: "unknown_thread" };
+  if (!selected) return failed("unknown_thread");
   return Client.sendMessage(selected.envId, selected.threadId, text);
 }
 
-export function cancelRun(): ActionResult {
+export async function cancelRun(): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return { ok: false, code: "unknown_thread" };
+  if (!selected) return failed("unknown_thread");
   return Client.cancelRun(selected.envId, selected.threadId);
 }
 
-export function updatePermission(mode: string): ActionResult {
+export async function updatePermission(mode: string): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return { ok: false, code: "unknown_thread" };
+  if (!selected) return failed("unknown_thread");
   return Client.updateThread(selected.envId, selected.threadId, mode);
+}
+
+export async function freshContext(): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknown_thread");
+  return Client.freshContext(selected.envId, selected.threadId);
+}
+
+export async function archiveThread(): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknown_thread");
+  const result = await Client.archiveThread(selected.envId, selected.threadId);
+  if (result.ok) startNewThread();
+  return result;
+}
+
+export async function addProject(title: string): Promise<ActionResult | null> {
+  const path = await Client.pickFolder(title);
+  if (!path) return null;
+  const result = await Client.createProject(LOCAL, path);
+  if (result.ok && result.id) preferredProjectSignal.set(result.id);
+  return result;
+}
+
+function titleFrom(text: string): string {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > 60 ? `${line.slice(0, 57)}...` : line;
+}
+
+export async function startThread(projectId: string, agentId: string, mode: string, text: string): Promise<ActionResult> {
+  if (!text.trim()) return failed("empty_message");
+  const created = await Client.createThread(LOCAL, projectId, agentId, mode, titleFrom(text));
+  if (!created.ok || !created.id) return created;
+  preferredProjectSignal.set(projectId);
+  openThread(created.id, LOCAL);
+  return Client.sendMessage(LOCAL, created.id, text);
+}
+
+export async function loadOlder() {
+  const selected = selection();
+  if (!selected || loadingOlder()) return;
+  if (!Client.hasOlder(selected.envId, selected.threadId)) return;
+  loadingOlder.set(true);
+  try {
+    await Client.loadOlder(selected.envId, selected.threadId);
+  } finally {
+    loadingOlder.set(false);
+  }
 }

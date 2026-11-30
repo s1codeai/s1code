@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
-use s1_protocol::model::{PendingPermission, ProjectSummary, ThreadSummary};
+use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -11,6 +11,14 @@ pub struct EnvironmentView {
     pub name: String,
     pub connection: String,
     pub transport: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AgentView {
+    pub agent_id: String,
+    pub name: String,
+    pub available: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -144,6 +152,7 @@ pub struct SceneView {
 pub struct ActionResult {
     pub ok: bool,
     pub code: Option<String>,
+    pub id: Option<String>,
 }
 
 impl ActionResult {
@@ -151,6 +160,15 @@ impl ActionResult {
         Self {
             ok: true,
             code: None,
+            id: None,
+        }
+    }
+
+    pub fn with_id(id: String) -> Self {
+        Self {
+            ok: true,
+            code: None,
+            id: Some(id),
         }
     }
 
@@ -158,6 +176,7 @@ impl ActionResult {
         Self {
             ok: false,
             code: Some(code.to_owned()),
+            id: None,
         }
     }
 }
@@ -175,6 +194,14 @@ pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
         project_id: p.project_id.to_string(),
         name: p.name.clone(),
         workspace_root: p.workspace_root.clone(),
+    }
+}
+
+pub fn agent(a: &AgentInfo) -> AgentView {
+    AgentView {
+        agent_id: a.agent_id.clone(),
+        name: a.name.clone(),
+        available: a.available,
     }
 }
 

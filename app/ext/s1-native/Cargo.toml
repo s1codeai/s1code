@@ -12,3 +12,7 @@ s1-client-core = { path = "../../../crates/s1-client-core" }
 s1-protocol = { path = "../../../crates/s1-protocol", default-features = false }
 serde_json = "=1.0.154"
 serde = "=1.0.229"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+s1-client-core = { path = "../../../crates/s1-client-core", features = ["net"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "io-util", "macros"] }
