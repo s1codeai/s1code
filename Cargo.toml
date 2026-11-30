@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/s1-wire",
+    "crates/s1-protocol",
+    "crates/s1-transport",
+    "crates/s1-acp",
+    "crates/s1-daemon",
+    "crates/s1-fake-agent",
+    "crates/s1-client-core",
+    "xtask",
+]
+exclude = ["spikes", "app/ext"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+s1-wire = { path = "crates/s1-wire" }
+s1-protocol = { path = "crates/s1-protocol" }
+s1-transport = { path = "crates/s1-transport" }
+s1-acp = { path = "crates/s1-acp" }
+s1-fake-agent = { path = "crates/s1-fake-agent" }
+acp-schema = { package = "agent-client-protocol-schema", version = "1.22.0", default-features = false }
+nix = { version = "0.32.0", features = ["signal", "process"] }
+toml = "1.2.3"
+anyhow = "1.0.105"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+futures = "0.3.34"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+similar = "3.2.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["codec", "compat"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+ulid = "3.0.0"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.dev.package."*"]
+opt-level = 1

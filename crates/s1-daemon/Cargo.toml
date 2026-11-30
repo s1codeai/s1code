@@ -1,0 +1,34 @@
+[package]
+name = "s1-daemon"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "s1-daemon"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rusqlite.workspace = true
+s1-acp.workspace = true
+s1-protocol.workspace = true
+s1-transport.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+s1-client-core = { path = "../s1-client-core" }
+s1-fake-agent.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

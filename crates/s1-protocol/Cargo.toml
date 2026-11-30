@@ -1,0 +1,18 @@
+[package]
+name = "s1-protocol"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ulid = { workspace = true, optional = true }
+
+[features]
+default = ["ids"]
+ids = ["dep:ulid"]
+
+[lints]
+workspace = true

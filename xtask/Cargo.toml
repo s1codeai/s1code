@@ -1,0 +1,23 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+ignore = "0.4.35"
+oxc_allocator = "0.160.0"
+oxc_ast = "0.160.0"
+oxc_ast_visit = "0.160.0"
+oxc_parser = "0.160.0"
+oxc_span = "0.160.0"
+pulldown-cmark = { version = "0.13", default-features = false }
+ra-ap-rustc_lexer = "0.186.0"
+saphyr = "0.4.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

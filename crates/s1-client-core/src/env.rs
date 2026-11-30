@@ -1,0 +1,238 @@
+use std::collections::BTreeMap;
+
+use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
+use s1_protocol::ops::EnvSnapshot;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EnvChange {
+    pub projects: bool,
+    pub threads: Vec<ThreadId>,
+    pub thread_list: bool,
+    pub permissions: bool,
+    pub agents: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EnvState {
+    pub env_seq: u64,
+    projects: BTreeMap<ProjectId, ProjectSummary>,
+    threads: BTreeMap<ThreadId, ThreadSummary>,
+    permissions: BTreeMap<RequestId, PendingPermission>,
+    agents: Vec<AgentInfo>,
+}
+
+impl EnvState {
+    pub fn from_snapshot(snapshot: EnvSnapshot) -> Self {
+        Self {
+            env_seq: snapshot.env_seq,
+            projects: snapshot
+                .projects
+                .into_iter()
+                .map(|p| (p.project_id.clone(), p))
+                .collect(),
+            threads: snapshot
+                .threads
+                .into_iter()
+                .map(|t| (t.thread_id.clone(), t))
+                .collect(),
+            permissions: snapshot
+                .permissions
+                .into_iter()
+                .map(|p| (p.request_id.clone(), p))
+                .collect(),
+            agents: snapshot.agents,
+        }
+    }
+
+    pub fn projects(&self) -> impl Iterator<Item = &ProjectSummary> {
+        self.projects.values()
+    }
+
+    pub fn thread(&self, id: &ThreadId) -> Option<&ThreadSummary> {
+        self.threads.get(id)
+    }
+
+    pub fn threads(&self) -> impl Iterator<Item = &ThreadSummary> {
+        self.threads.values()
+    }
+
+    pub fn threads_in(&self, project: &ProjectId) -> Vec<&ThreadSummary> {
+        let mut list: Vec<&ThreadSummary> = self
+            .threads
+            .values()
+            .filter(|t| &t.project_id == project && !t.archived)
+            .collect();
+        list.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
+        list
+    }
+
+    pub fn children(&self, parent: &ThreadId) -> Vec<&ThreadSummary> {
+        self.threads
+            .values()
+            .filter(|t| t.parent_thread_id.as_ref() == Some(parent))
+            .collect()
+    }
+
+    pub fn permissions(&self) -> impl Iterator<Item = &PendingPermission> {
+        self.permissions.values()
+    }
+
+    pub fn permissions_for(&self, thread: &ThreadId) -> Vec<&PendingPermission> {
+        let children: Vec<ThreadId> = self
+            .children(thread)
+            .into_iter()
+            .map(|t| t.thread_id.clone())
+            .collect();
+        self.permissions
+            .values()
+            .filter(|p| &p.thread_id == thread || children.contains(&p.thread_id))
+            .collect()
+    }
+
+    pub fn agents(&self) -> &[AgentInfo] {
+        &self.agents
+    }
+
+    pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
+        let mut change = EnvChange::default();
+        if seq != 0 && seq <= self.env_seq {
+            return change;
+        }
+        if seq != 0 {
+            self.env_seq = seq;
+        }
+        match event {
+            EnvEvent::ProjectUpserted { project } => {
+                self.projects.insert(project.project_id.clone(), project);
+                change.projects = true;
+            }
+            EnvEvent::ProjectRemoved { project_id } => {
+                self.projects.remove(&project_id);
+                self.threads.retain(|_, t| t.project_id != project_id);
+                change.projects = true;
+                change.thread_list = true;
+            }
+            EnvEvent::ThreadUpserted { thread } => {
+                let id = thread.thread_id.clone();
+                change.thread_list = self.threads.insert(id.clone(), thread).is_none();
+                change.threads.push(id);
+            }
+            EnvEvent::ThreadRemoved { thread_id } => {
+                self.threads.remove(&thread_id);
+                self.permissions.retain(|_, p| p.thread_id != thread_id);
+                change.thread_list = true;
+                change.permissions = true;
+            }
+            EnvEvent::PermissionPending { permission } => {
+                self.permissions
+                    .insert(permission.request_id.clone(), permission);
+                change.permissions = true;
+            }
+            EnvEvent::PermissionResolved { request_id, .. } => {
+                change.permissions = self.permissions.remove(&request_id).is_some();
+            }
+            EnvEvent::AgentsChanged { agents } => {
+                self.agents = agents;
+                change.agents = true;
+            }
+        }
+        change
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s1_protocol::event::PermissionOutcome;
+    use s1_protocol::item::ActionCode;
+    use s1_protocol::model::ThreadStatus;
+    use s1_protocol::permission::PermissionMode;
+
+    fn thread(id: &str, parent: Option<&str>, updated_at: i64) -> ThreadSummary {
+        ThreadSummary {
+            thread_id: ThreadId::from_raw(id),
+            project_id: ProjectId::from_raw("prj_1"),
+            parent_thread_id: parent.map(ThreadId::from_raw),
+            title: id.into(),
+            agent_id: "claude".into(),
+            model_id: None,
+            permission_mode: PermissionMode::ApprovalRequired,
+            orchestration_enabled: false,
+            status: ThreadStatus::Idle,
+            last_seq: 0,
+            worktree_path: None,
+            branch: None,
+            archived: false,
+            created_at: 0,
+            updated_at,
+        }
+    }
+
+    fn permission(id: &str, thread: &str) -> PendingPermission {
+        PendingPermission {
+            request_id: RequestId::from_raw(id),
+            thread_id: ThreadId::from_raw(thread),
+            item_id: None,
+            action: ActionCode::Execute,
+            title: None,
+            command: None,
+            path: None,
+            cwd: None,
+            scope: None,
+            created_at: 0,
+        }
+    }
+
+    #[test]
+    fn folds_threads_and_child_permissions() {
+        let mut env = EnvState::default();
+        env.apply(
+            1,
+            EnvEvent::ThreadUpserted {
+                thread: thread("thr_p", None, 5),
+            },
+        );
+        let change = env.apply(
+            2,
+            EnvEvent::ThreadUpserted {
+                thread: thread("thr_c", Some("thr_p"), 9),
+            },
+        );
+        assert!(change.thread_list);
+        let again = env.apply(
+            3,
+            EnvEvent::ThreadUpserted {
+                thread: thread("thr_c", Some("thr_p"), 10),
+            },
+        );
+        assert!(!again.thread_list);
+        assert_eq!(again.threads, vec![ThreadId::from_raw("thr_c")]);
+        let order: Vec<&str> = env
+            .threads_in(&ProjectId::from_raw("prj_1"))
+            .iter()
+            .map(|t| t.thread_id.as_str())
+            .collect();
+        assert_eq!(order, vec!["thr_c", "thr_p"]);
+        assert_eq!(env.threads().count(), 2);
+        env.apply(
+            4,
+            EnvEvent::PermissionPending {
+                permission: permission("prq_1", "thr_c"),
+            },
+        );
+        assert_eq!(env.permissions_for(&ThreadId::from_raw("thr_p")).len(), 1);
+        env.apply(
+            5,
+            EnvEvent::PermissionResolved {
+                request_id: RequestId::from_raw("prq_1"),
+                thread_id: ThreadId::from_raw("thr_c"),
+                outcome: PermissionOutcome::Denied,
+            },
+        );
+        assert_eq!(env.permissions().count(), 0);
+        let stale = env.apply(5, EnvEvent::AgentsChanged { agents: vec![] });
+        assert!(!stale.agents);
+    }
+}
