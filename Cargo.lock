@@ -259,6 +259,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 
 [[package]]
+name = "command-fds"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b60b5124979fccd9addd89d8b97a1d6eebb4950694520c75ddd722535ea443f"
+dependencies = [
+ "nix 0.31.4",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "compact_str"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -993,6 +1004,18 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nix"
+version = "0.31.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
+name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
@@ -1560,7 +1583,7 @@ name = "s1-acp"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol-schema",
- "nix",
+ "nix 0.32.0",
  "s1-protocol",
  "serde",
  "serde_json",
@@ -1569,6 +1592,23 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "tracing",
+]
+
+[[package]]
+name = "s1-claude"
+version = "0.1.0"
+dependencies = [
+ "command-fds",
+ "getrandom",
+ "nix 0.32.0",
+ "s1-acp",
+ "s1-protocol",
+ "s1-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
  "tracing",
 ]
 
@@ -1586,6 +1626,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "s1-codex"
+version = "0.1.0"
+dependencies = [
+ "nix 0.32.0",
+ "s1-acp",
+ "s1-protocol",
+ "s1-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "s1-daemon"
 version = "0.1.0"
 dependencies = [
@@ -1593,9 +1649,12 @@ dependencies = [
  "clap",
  "rusqlite",
  "s1-acp",
+ "s1-claude",
  "s1-client-core",
+ "s1-codex",
  "s1-fake-agent",
  "s1-protocol",
+ "s1-provider",
  "s1-transport",
  "serde",
  "serde_json",
@@ -1625,6 +1684,20 @@ dependencies = [
  "serde_json",
  "thiserror",
  "ulid",
+]
+
+[[package]]
+name = "s1-provider"
+version = "0.1.0"
+dependencies = [
+ "nix 0.32.0",
+ "s1-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
