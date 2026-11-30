@@ -1,0 +1,955 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>s1code UI prototype</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{color-scheme:light dark}
+
+.board{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:12px;
+  font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif);
+  font-size:13px;line-height:1.5;color:var(--foreground,CanvasText)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.bar .lbl{font-size:12px;color:var(--muted-foreground,GrayText)}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;border:1px solid var(--border,rgba(128,128,128,.3))}
+.seg button,.bbtn{font:inherit;font-size:12px;color:inherit;background:none;border:0;padding:3px 10px;border-radius:6px;cursor:pointer}
+.seg button{opacity:.68}
+.seg button[aria-pressed=true]{background:var(--secondary,rgba(128,128,128,.2));opacity:1;font-weight:600}
+.bbtn{border:1px solid var(--border,rgba(128,128,128,.3));padding:5px 10px;border-radius:8px}
+.bbtn:hover,.seg button:hover{opacity:1}
+.stage{background:var(--muted,rgba(128,128,128,.12));border-radius:var(--radius,12px);padding:16px}
+.win{height:680px;border-radius:11px;overflow:hidden;box-shadow:0 0 0 1px rgba(128,128,128,.28),0 14px 34px rgba(0,0,0,.14)}
+.cap{font-size:12px;color:var(--muted-foreground,GrayText);margin-top:-2px}
+.phones{display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+.phone{flex:1 1 280px;max-width:360px;height:680px;border-radius:32px;padding:7px;background:#1b1b1f;
+  box-shadow:0 0 0 1px rgba(128,128,128,.4),0 14px 34px rgba(0,0,0,.18)}
+.phone>.s1-frame{border-radius:25px;overflow:hidden}
+.s1-frame{height:100%;container-type:inline-size;container-name:s1}
+
+.s1{
+  --ink:28 28 30;--bg:#fcfcfc;--sb:#f4f4f4;--raised:#ffffff;
+  --acc:#2f6fe4;--pos:#17824a;--neg:#c8372d;--warn:#c27a10;
+  --t1:rgb(var(--ink));--t2:rgb(var(--ink)/.74);--t3:rgb(var(--ink)/.58);--t4:rgb(var(--ink)/.42);
+  --s1:rgb(var(--ink)/.035);--s2:rgb(var(--ink)/.06);--s3:rgb(var(--ink)/.09);
+  --line:rgb(var(--ink)/.09);--line2:rgb(var(--ink)/.15);
+  --pos-bg:rgb(23 130 74/.11);--neg-bg:rgb(200 55 45/.10);
+  --scrim:rgb(0 0 0/.16);--shadow:0 10px 30px rgb(0 0 0/.10),0 1px 2px rgb(0 0 0/.06);
+  --mono:var(--font-mono,ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace);
+}
+.s1[data-theme=dark]{
+  --ink:238 238 240;--bg:#151516;--sb:#0f0f10;--raised:#1c1c1e;
+  --acc:#7da6ff;--pos:#4fbf85;--neg:#f0736a;--warn:#e2a23c;
+  --s1:rgb(var(--ink)/.045);--s2:rgb(var(--ink)/.075);--s3:rgb(var(--ink)/.115);
+  --line:rgb(var(--ink)/.10);--line2:rgb(var(--ink)/.17);
+  --pos-bg:rgb(79 191 133/.14);--neg-bg:rgb(240 115 106/.13);
+  --scrim:rgb(0 0 0/.5);--shadow:0 12px 34px rgb(0 0 0/.55),0 1px 2px rgb(0 0 0/.4);
+}
+
+.s1{position:relative;height:100%;overflow:hidden;display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  background:var(--bg);color:var(--t1);font-size:13px;line-height:18px;-webkit-font-smoothing:antialiased}
+.s1.haspn{grid-template-columns:240px minmax(0,1fr) minmax(0,.92fr)}
+:where(.s1) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+.s1 button:focus-visible,.s1 textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.s1 button[disabled]{opacity:.42;cursor:default}
+.s1 pre{margin:0}
+.s1 code,.s1 pre,.s1 kbd{font-family:var(--mono)}
+.s1 .ic{flex:none;display:block}
+.s1 .sp{flex:1 1 0;min-width:0}
+.s1 *{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.q{color:var(--t3)}.q2{color:var(--t4)}
+.ib{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;color:var(--t3);flex:none}
+.ib:hover{background:var(--s2);color:var(--t1)}
+.adot{flex:none;align-self:center;width:6px;height:6px;border-radius:50%}
+
+.sb{grid-column:1;grid-row:1;display:flex;flex-direction:column;min-height:0;background:var(--sb);padding:0 8px 8px}
+.sb-top{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 2px 0 6px}
+.lights{display:flex;gap:6px;margin-right:6px}
+.lights i{width:10px;height:10px;border-radius:50%;background:#ff5f57}
+.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.mark{display:grid;place-items:center;width:19px;height:19px;border-radius:5px;background:var(--t1);color:var(--bg);font:700 9.5px/1 var(--mono);letter-spacing:-.04em}
+.nav,.thr{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px}
+.nav:hover,.thr:hover{background:var(--s2)}
+.nav.on,.thr.on{background:var(--s3)}
+.nav>.ic{color:var(--t3)}
+.nav .n{margin-left:auto;display:inline-flex;align-items:center;gap:5px;color:var(--t2);font-variant-numeric:tabular-nums}
+.wd{flex:none;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.sb-scroll{flex:1;min-height:0;overflow-y:auto;margin:4px -8px 0;padding:0 8px 6px}
+.sec{display:flex;align-items:baseline;gap:6px;height:26px;padding:0 8px;margin-top:12px;color:var(--t3);white-space:nowrap;overflow:hidden}
+.sec .env{color:var(--t4);overflow:hidden;text-overflow:ellipsis}
+.sec .env.re{color:var(--warn)}
+.sec.off{color:var(--t4)}
+.thr .tt{flex:1;min-width:0;overflow:hidden;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
+.thr .tm{flex:none;font-size:12px;color:var(--t4)}
+.thr.child{padding-left:25px;color:var(--t2)}
+.gl{flex:none;display:grid;place-items:center;width:9px;height:9px}
+.gl i{width:5px;height:5px;border-radius:50%;background:var(--t4);opacity:.55}
+.gl.run i{width:9px;height:9px;background:none;opacity:1;border:1.5px solid var(--line2);border-top-color:var(--t1);animation:s1spin .8s linear infinite}
+.gl.need i{width:7px;height:7px;background:var(--warn);opacity:1}
+.gl.wait i{width:8px;height:8px;background:none;opacity:1;border:1.5px solid var(--t3)}
+.gl.new i{width:7px;height:7px;background:var(--acc);opacity:1}
+.gl.err i{width:7px;height:7px;background:var(--neg);opacity:1}
+.sb-note{padding:2px 8px 0 25px;color:var(--t4);font-size:12.5px}
+
+.mn{grid-column:2;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px}
+.hamb{display:none}
+.title{display:inline-flex;align-items:center;gap:6px;min-width:0;height:30px;padding:0 10px;border-radius:8px;background:var(--s2);border:1px solid var(--line);white-space:nowrap}
+.title .par{color:var(--t3);overflow:hidden;text-overflow:ellipsis}
+.title .par:hover{color:var(--t1)}
+.title b{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.title .ic{color:var(--t4)}
+.napp{display:none;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:99px;border:1px solid var(--line2);font-variant-numeric:tabular-nums}
+
+.tl{flex:1;min-height:0;overflow-y:auto;padding:10px 22px 26px}
+.col{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:14px;font-size:15px;line-height:24px}
+.bub{align-self:flex-end;max-width:86%;background:var(--s2);border-radius:16px;padding:8px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bcap{align-self:flex-end;margin-bottom:-9px;font-size:12.5px;line-height:18px;color:var(--t4)}
+.bcap button{color:var(--t3)}.bcap button:hover{color:var(--t1)}
+.p{overflow-wrap:anywhere}
+.p code,.note code,.md code{font-size:.86em;font-weight:500;background:var(--s2);border-radius:4px;padding:1px 4px}
+.caret{display:inline-block;width:7px;height:15px;margin-left:2px;vertical-align:-2px;border-radius:2px;background:var(--t1);animation:s1blink 1s steps(2) infinite}
+.steps{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.st{display:inline-flex;align-items:baseline;gap:7px;max-width:100%;min-height:24px;text-align:left}
+.st .v{flex:none;color:var(--t3);white-space:nowrap}
+.st .d{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t4)}
+.st .x{flex:none;color:var(--t4);white-space:nowrap}
+.st .x.warn{color:var(--warn)}.st .x.neg{color:var(--neg)}
+.st .who{flex:none;color:var(--t2);white-space:nowrap}
+.st .cv{flex:none;align-self:center;color:var(--t4);opacity:0;transition:opacity .12s}
+button.st:hover .cv,.st.open .cv,.st.head .cv{opacity:1}
+button.st:hover .d,button.st:hover .x{color:var(--t3)}
+.st.open .v{color:var(--t1)}.st.open .d{color:var(--t3)}
+.pm{flex:none;display:inline-flex;gap:5px;font-variant-numeric:tabular-nums}
+.pa{color:var(--pos)}.pd{color:var(--neg)}
+.live{color:var(--t2)!important;animation:s1pulse 1.5s ease-in-out infinite}
+.box{align-self:stretch;margin:3px 0 7px;border:1px solid var(--line);border-radius:9px;background:var(--raised);font:12px/19px var(--mono);
+  padding:8px 11px;max-height:204px;overflow:auto;white-space:pre;color:var(--t3)}
+.box .pr{color:var(--t4);user-select:none}.box .cm{color:var(--t1)}
+.box.diff{padding:5px 0}
+.dl{display:flex;width:max-content;min-width:100%}
+.dl .ln{flex:none;width:38px;padding-right:8px;text-align:right;color:var(--t4);user-select:none}
+.dl .dc{white-space:pre;padding-right:14px;color:var(--t2)}
+.dl.add{background:var(--pos-bg)}.dl.del{background:var(--neg-bg)}
+.dl.hunk .dc,.dl.more .dc{color:var(--t4)}
+.note{align-self:stretch;margin:3px 0 7px;padding-left:12px;border-left:2px solid var(--line2);font-size:14px;line-height:22px;color:var(--t3)}
+.note .lk{display:inline-flex;align-items:center;gap:4px;color:var(--t1)}
+.todo{display:flex;align-items:center;gap:8px}
+.todo i{flex:none;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--t4)}
+.todo.d i{border-color:var(--pos);background:var(--pos)}.todo.r i{border-color:var(--t1);border-top-color:transparent;animation:s1spin .8s linear infinite}
+.todo.r{color:var(--t1)}
+.ft{display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:var(--t4);margin-top:-4px}
+.ft .ib{width:24px;height:24px}
+.files{border:1px solid var(--line);border-radius:11px;padding:5px;font-size:13px;line-height:18px}
+.files-h{display:flex;align-items:center;height:28px;padding:0 7px;color:var(--t3)}
+.files-h button{color:var(--t2)}.files-h button:hover{color:var(--t1)}
+.frow{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 7px;border-radius:6px;color:var(--t2)}
+.frow:hover,.frow.on{background:var(--s2);color:var(--t1)}
+.frow .fn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frow .by{flex:none;color:var(--t4)}
+.rule{display:flex;align-items:center;gap:12px;font-size:12.5px;line-height:18px;color:var(--t4)}
+.rule::before,.rule::after{content:"";flex:1;height:1px;background:var(--line)}
+
+.btm{flex:none;padding:0 22px 10px}
+.btm-in{max-width:748px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chipb{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:99px;border:1px solid var(--line2);background:var(--raised);white-space:nowrap}
+.chipb:hover{background:var(--s1)}
+.ap{border:1px solid var(--line2);border-radius:14px;background:var(--raised);padding:10px 12px 9px;box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.ap+.ap{margin-top:8px}
+.ap-h{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
+.ap-h b{flex:0 0 auto;max-width:100%;font-weight:500;overflow:hidden;text-overflow:ellipsis}.ap-h .q{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}.ap-h .q.warn{color:var(--warn)}
+.ap-c{margin:8px 0;padding:7px 10px;border-radius:8px;background:var(--s2);font:12.5px/19px var(--mono);overflow-x:auto;white-space:pre}
+.ap-c .pr{color:var(--t4);user-select:none}
+.ap-f{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.tbn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:99px;color:var(--t2);white-space:nowrap}
+.tbn:hover{background:var(--s2);color:var(--t1)}
+.pbn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 13px;border-radius:99px;background:var(--t1);color:var(--bg);font-weight:500;white-space:nowrap}
+.pbn:hover{opacity:.86}
+.cp{border:1px solid var(--line2);border-radius:16px;background:var(--raised);padding:4px 6px 6px}
+.cp:focus-within{border-color:rgb(var(--ink)/.3)}
+.cp textarea{display:block;width:100%;min-height:36px;max-height:132px;resize:none;border:0;outline:0!important;background:none;color:inherit;
+  font:inherit;font-size:15px;line-height:24px;padding:6px 8px 2px}
+.cp textarea::placeholder{color:var(--t4)}
+.cp-row{display:flex;align-items:center;gap:2px}
+.plus{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--s2);color:var(--t2);flex:none}
+.plus:hover{background:var(--s3);color:var(--t1)}
+.sel{display:inline-flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 8px;border-radius:99px;color:var(--t2);white-space:nowrap}
+.sel:hover{background:var(--s2);color:var(--t1)}
+.sel .ic{color:var(--t4)}
+.send{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--t1);color:var(--bg);flex:none;margin-left:4px}
+.ctxl{display:flex;align-items:center;gap:8px;min-height:18px;padding:0 10px;font-size:12.5px;color:var(--t3);white-space:nowrap}
+.ctxl .l{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ctxl .on{flex:none;width:6px;height:6px;border-radius:50%;background:var(--pos)}
+.ctxl .re{flex:none;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--line2);border-top-color:var(--warn);animation:s1spin .8s linear infinite}
+.ctxl .warn{color:var(--warn)}
+
+.pn{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:var(--bg)}
+.pn-h{height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--line)}
+.ptab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid transparent;color:var(--t3);white-space:nowrap}
+.ptab:hover{color:var(--t1)}
+.ptab.on{background:var(--s2);border-color:var(--line);color:var(--t1)}
+.pn-b{flex:1;min-height:0;overflow:auto}
+.pn-f{padding:6px;border-bottom:1px solid var(--line)}
+.pdiff{font:12px/20px var(--mono);padding:6px 0}
+.tk{padding:12px 14px;border-bottom:1px solid var(--line)}
+.tk-h{display:flex;align-items:baseline;gap:7px;white-space:nowrap}
+.tk-h b{font-weight:500}.tk-h .q{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tk-b{margin-top:6px;font-size:14px;line-height:22px;color:var(--t2)}
+.tk-b code{font-size:.86em;background:var(--s2);border-radius:4px;padding:1px 4px}
+.tk .tbn{margin:6px 0 0 -10px}
+
+.scrim{position:absolute;inset:0;z-index:40;background:var(--scrim)}
+.scrim.clear{background:transparent}
+.dscrim{display:none}
+.menu,.modal{position:absolute;z-index:41;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.menu{width:286px;padding:5px;max-width:calc(100% - 16px)}
+.mi{display:flex;align-items:baseline;gap:8px;width:100%;padding:6px 9px;border-radius:7px}
+.mi:hover{background:var(--s2)}
+.mi[disabled]:hover{background:none}
+.mi .md{display:block;font-size:12.5px;color:var(--t3)}
+.mi .ck{flex:none;width:12px;color:var(--t1);align-self:center}
+.mi .k{margin-left:auto;font-size:12px;color:var(--t4)}
+.msep{height:1px;background:var(--line);margin:5px 9px}
+.mnote{padding:6px 9px 4px;font-size:12.5px;color:var(--t3)}
+.menu.form{width:330px;padding:12px}
+.menu.form h4,.modal h3{margin:0 0 4px;font-size:14px;font-weight:600}
+.inp{display:block;width:100%;border:1px solid var(--line2);border-radius:9px;background:var(--bg);color:inherit;font:inherit;padding:7px 9px;resize:none}
+.inp.mono{font:12px/19px var(--mono)}
+.inp:focus{outline:0;border-color:rgb(var(--ink)/.34)}
+.acts{display:flex;align-items:center;gap:4px;margin-top:10px}
+.modal{top:50%;left:50%;transform:translate(-50%,-50%);width:440px;max-width:calc(100% - 24px);padding:16px;max-height:calc(100% - 32px);overflow:auto}
+.modal.wide{width:540px;padding:12px}
+.modal p{margin:0 0 10px;color:var(--t3)}
+.kv{display:grid;grid-template-columns:84px minmax(0,1fr);gap:7px 10px;margin:2px 0 4px}
+.kv dt{color:var(--t3)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.fp{font:600 13px var(--mono);letter-spacing:.06em}
+.errt{color:var(--neg);margin-top:6px}
+.center{display:grid;place-items:center;gap:10px;padding:16px 0 6px;text-align:center}
+.spin{width:22px;height:22px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--t1);animation:s1spin .8s linear infinite}
+.okc{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--pos-bg);color:var(--pos)}
+.mh{display:flex;align-items:center;gap:8px;padding:2px 2px 10px 6px}
+.mh b{font-weight:600;font-size:14px}
+.empty{padding:26px 10px;text-align:center;color:var(--t3)}
+.toast{position:absolute;z-index:60;left:50%;bottom:22px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--t1);color:var(--bg);
+  padding:6px 13px;border-radius:99px;box-shadow:var(--shadow);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:s1in .16s ease-out}
+
+.home{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;justify-content:center;padding:20px 22px 60px}
+.home-in{width:100%;max-width:620px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.picks{display:flex;align-items:center;gap:2px;padding:0 2px;flex-wrap:wrap}
+.sug{display:flex;flex-direction:column;padding:0 10px}
+.srow{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:7px 0;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow>.ic{color:var(--t3)}
+.srow>span:not(.ds):not(.cvr){flex:none;white-space:nowrap}
+.srow .ds{flex:1;min-width:0;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .cvr{margin-left:auto;color:var(--t4)}
+.srow:hover .cvr{color:var(--t1)}
+.sw{position:relative;flex:none;margin-left:auto;width:26px;height:16px;border-radius:99px;background:var(--line2);transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw.on{background:var(--t1)}.sw.on::after{transform:translateX(10px)}
+.s1[data-theme=dark] .sw.on::after{background:var(--bg)}
+.set{flex:1;min-height:0;overflow-y:auto;padding:6px 22px 30px}
+.set-in{max-width:640px;margin:0 auto}
+.tabs{display:flex;gap:2px;margin:0 -10px 6px;overflow-x:auto;scrollbar-width:none}
+.set h5{margin:22px 0 2px;font-size:12.5px;font-weight:400;color:var(--t3)}
+.li{display:flex;align-items:center;gap:10px;min-height:46px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.li .lm{flex:1;min-width:0}
+.li .lt{display:flex;align-items:center;gap:7px}
+.li .ld{color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .ld code,.set h5 code{font-size:12px}
+.li .st2{flex:none;color:var(--t3)}
+.dotc{flex:none;width:6px;height:6px;border-radius:50%;background:var(--pos)}
+.dotc.off{background:none;box-shadow:inset 0 0 0 1.5px var(--t4)}
+
+@container s1 (max-width:900px){
+  .s1,.s1.haspn{grid-template-columns:204px minmax(0,1fr)}
+  .pn{grid-column:2;z-index:20;border-left:0}
+  .col{font-size:14px;line-height:22px}
+  .cp textarea{font-size:14px;line-height:22px}
+  .tl,.btm,.set,.home{padding-left:16px;padding-right:16px}
+  .wide{display:none!important}
+}
+@container s1 (max-width:600px){
+  .s1,.s1.haspn{grid-template-columns:minmax(0,1fr)}
+  .mn,.pn{grid-column:1}
+  .sb{position:absolute;z-index:31;inset:0 auto 0 0;width:84%;max-width:300px;transform:translateX(-104%);transition:transform .2s ease;box-shadow:var(--shadow)}
+  .s1.drawer .sb{transform:none}
+  .s1.drawer .dscrim{display:block;position:absolute;inset:0;z-index:30;background:var(--scrim)}
+  .lights{display:none}
+  .hamb{display:grid}
+  .napp{display:inline-flex}
+  .col{font-size:15px;line-height:24px}
+  .cp textarea{font-size:15px;line-height:24px}
+  .tl,.btm,.set,.home{padding-left:12px;padding-right:12px}
+  .mid{display:none!important}
+  .scrim.clear{background:var(--scrim)}
+  .menu,.modal{top:auto!important;left:0!important;right:0;bottom:0!important;transform:none;width:auto;max-width:none;max-height:80%;border-radius:18px 18px 0 0;border-width:1px 0 0;padding-bottom:14px}
+  .menu::before,.modal::before{content:"";display:block;width:34px;height:4px;border-radius:99px;background:var(--line2);margin:3px auto 8px}
+  .modal{overflow:auto}
+}
+@keyframes s1spin{to{transform:rotate(360deg)}}
+@keyframes s1blink{50%{opacity:0}}
+@keyframes s1pulse{50%{opacity:.4}}
+@keyframes s1in{from{opacity:0;transform:translate(-50%,6px)}}
+@media (prefers-reduced-motion:reduce){
+  .s1 *,.s1 *::before,.s1 *::after{animation-duration:0s!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="bar">
+    <span class="lbl">页面</span>
+    <div class="seg" id="scenes">
+      <button data-scene="parent">主 Thread</button><button data-scene="child">子 Thread</button><button data-scene="new">新建</button><button data-scene="empty">首次启动</button><button data-scene="settings">设置</button>
+    </div>
+    <span class="lbl">语言</span>
+    <div class="seg" id="langs"><button data-lang="en">English</button><button data-lang="zh">中文</button></div>
+    <span class="lbl">主题</span>
+    <div class="seg" id="themes"><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
+    <button class="bbtn" id="offline">模拟断线重连</button>
+    <button class="bbtn" id="reset">重置演示</button>
+  </div>
+  <div class="stage"><div class="win"><div class="s1-frame" id="desk"></div></div></div>
+  <div class="cap">可交互：点输入框上方的 Allow once，看 审批、子任务执行、主 Thread 自动继续并汇总 的闭环；点任意灰色的过程行可逐层展开；点 Changes 打开右侧工作台。界面默认英文，上方可切中文。</div>
+  <div class="stage phones">
+    <div class="phone"><div class="s1-frame" id="ph1"></div></div>
+    <div class="phone"><div class="s1-frame" id="ph2"></div></div>
+  </div>
+  <div class="cap">窄屏与移动端是同一套组件：左栏变抽屉，菜单与弹窗变底部抽屉，审批始终停在输入框上方。</div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+const P={
+ chevR:'<path d="M9 6l6 6-6 6"/>',chevD:'<path d="M6 9l6 6 6-6"/>',plus:'<path d="M12 5v14M5 12h14"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>',
+ edit:'<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',shield:'<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/>',
+ sliders:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+ menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',arrowUp:'<path d="M12 19V5M6 11l6-6 6 6"/>',arrowR:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+ stop:'<rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" stroke="none"/>',
+ more:'<circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/>',
+ panel:'<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>',
+ fork:'<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 8.2v7.6M6 12h9.8"/>',
+ list:'<path d="M5 6.5h.01M9 6.5h10M5 12h.01M9 12h10M5 17.5h.01M9 17.5h10"/>',
+ server:'<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>',
+ folder:'<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+ copy:'<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+ diff:'<path d="M12 4v8M8 8h8M8 18h8"/>',back:'<path d="M19 12H5M11 6l-6 6 6 6"/>'
+};
+const ic=(n,z)=>'<svg class="ic" width="'+(z||16)+'" height="'+(z||16)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+P[n]+'</svg>';
+const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const md=v=>esc(v).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\n/g,'<br>');
+
+const M={
+en:{
+'nav.new':'New thread','nav.approvals':'Approvals','nav.settings':'Settings','nav.search':'Search',
+'env.local':'This Mac','env.ready':'ready','env.reconnecting':'reconnecting','env.offline':'offline','env.paired':'just paired','env.noProjects':'No projects yet',
+'top.more':'More','top.workbench':'Workbench','top.start':'Get started',
+'time.s':'%{s}s','time.ms':'%{m}m %{s}s','time.d':'%{n}d','time.h':'%{n}h','time.now':'Just now',
+'step.worked':'Worked for','step.thought':'Thought','step.thinking':'Thinking','step.plan':'Plan','step.planSum':'%{n} items, %{d} done',
+'step.explored':'Explored','step.exploredSum':'3 files, 1 search, 1 web page','step.exploredChild':'1 file, 1 search',
+'step.read':'Read','step.grep':'Searched','step.fetch':'Fetched','step.edited':'Edited','step.created':'Created','step.ran':'Ran','step.running':'Running',
+'step.delegated':'Delegated','step.waiting':'Waiting','step.received':'Received','step.denied':'Denied','step.stopped':'Stopped',
+'step.lines':'%{n} lines','step.matches':'%{n} matches in %{f} files','step.files':'%{n} files',
+'step.waitKids':'for 1 subagent, continues when all finish','step.receivedSum':'2 subagent results, merged into one wake-up','step.waitApproval':'for your approval to run %{cmd}',
+'st.needs':'needs approval','st.running':'running','st.done':'done','st.stopped':'stopped','st.unfinished':'not finished',
+'tl.openChild':'Open subagent thread','tl.filesChanged':'%{n} files changed','tl.review':'Review','tl.copy':'Copy','tl.copied':'Copied','tl.newContext':'New context',
+'tl.delegatedBy':'Delegated by %{agent}','tl.reported':'Result reported to %{thread}','tl.reportedClean':'Result reported to %{thread}, steps stay out of its context','tl.stoppedReported':'Stopped, result reported to %{thread}','tl.moreLines':'%{n} more lines',
+'ap.run':'%{agent} wants to run a command','ap.delete':'%{agent} wants to delete files','ap.afterReconnect':'Available after reconnect',
+'ap.deny':'Deny','ap.session':'Allow %{s} for session','ap.once':'Allow once','ap.open':'Open','ap.title':'Approvals','ap.count':'%{n} waiting','ap.empty':'Nothing needs you right now',
+'cp.new':'Describe a task, @ to reference files','cp.steer':'Steer without interrupting','cp.child':'Send a follow-up to the subagent','cp.follow':'Send a follow-up',
+'cp.add':'Add','cp.orch':'Orchestrate','cp.stop':'Stop','cp.send':'Send','cp.context':'Context %{n}%','cp.reconnecting':'Reconnecting to %{env}, will catch up from seq %{seq}',
+'chip.changes':'Changes','chip.subagents':'Subagents','chip.main':'Main thread',
+'perm.approval-required':'Ask every time','perm.auto-accept-edits':'Auto-edit','perm.full-access':'Full access',
+'perm.approval-required.d':'Read-only runs freely, everything else asks first','perm.auto-accept-edits.d':'File reads and edits run freely, commands and deletes ask first','perm.full-access.d':'Everything runs without asking',
+'perm.noteChild':'A subagent cannot exceed the main thread, which is on Auto-edit','perm.noteMain':'Subagents inherit this and cannot go higher',
+'ag.default':'default model','ag.missing':'Not detected, see install guide','ag.noteChild':'A subagent keeps the agent it was delegated to','ag.noteNew':'Models come from what the agent reports','ag.noteMain':'Switching agents starts a new context','ag.switched':'Switched to %{name}',
+'plus.files':'Add files or images','plus.ref':'Reference a project file','plus.orch':'Orchestration','plus.orch.d':'Mounts 3 tools so the agent can delegate',
+'more.fresh':'New context','more.fresh.d':'Stay in this thread, restart the session','more.rename':'Rename','more.archive':'Archive',
+'fresh.title':'Start a new context','fresh.body':'History stays visible, but the agent will not remember it.','fresh.ph':'Handoff note (optional), becomes the first line of the new session','fresh.go':'Start',
+'common.cancel':'Cancel','common.back':'Back','common.continue':'Continue','common.done':'Done','common.remove':'Remove',
+'pair.title':'Pair a remote machine','pair.body':'Run `s1-daemon pair` on the remote machine and paste the link here. It expires in 10 minutes and works once.','pair.sample':'Use sample','pair.err':'Not a valid pairing link. It should start with s1://pair?',
+'pair.confirmTitle':'Confirm this machine','pair.confirmBody':'Check that the fingerprint matches what the remote terminal shows.','pair.name':'Name','pair.direct':'Direct','pair.relay':'Relay','pair.fp':'Fingerprint','pair.expires':'Expires',
+'pair.relayV':'relay.example.com (fallback, end-to-end encrypted)','pair.expiresV':'08:41 left','pair.confirm':'Confirm pairing','pair.working':'Pairing','pair.workingD':'Handshaking and exchanging device keys','pair.ok':'Paired with %{name}','pair.okD':'Connected directly over Tailscale, falls back to the relay when unreachable',
+'home.pick':'Choose a project','home.ready':'This Mac is ready, found Claude Code, Codex and Gemini CLI','home.addLocal':'Add a local project','home.addLocal.d':'Pick a working directory','home.pair':'Pair a remote machine','home.pair.d':'Run agents on another machine','home.plan':'Start with a plan','home.plan.d':'Align on the approach before writing code','home.orch':'Orchestration','home.orch.d':'Let the agent delegate to subagents in parallel',
+'set.envs':'Environments','set.agents':'Agents','set.defaults':'Defaults','set.look':'Appearance',
+'set.env.local':'Hosted locally over a Unix socket','set.env.devbox':'Tailscale direct 12ms, relay fallback, fingerprint 7F3A 91C2','set.env.gpu':'Via relay 86ms, end-to-end encrypted, fingerprint C04E 5D17','set.env.farm':'Offline, last seen 3h ago, fingerprint 19B8 A2F0','set.env.gpu2':'Tailscale direct 9ms, fingerprint 7F3A 91C2',
+'set.device':'This device','set.deviceD':'Device fingerprint `B6D2 41E9 0C7A 35F8`, the private key never leaves this Mac',
+'set.agentsFrom':'%{env}, from `~/.s1code/agents.toml` and PATH detection','set.agentDefault':'default %{m}','set.detected':'Detected','set.notDetected':'Not detected',
+'set.permNew':'Permission for new threads','set.orch':'Orchestration','set.maxKids':'Max concurrent subagents','set.maxKids.d':'New delegations queue beyond this','set.maxDepth':'Max nesting depth','set.maxDepth.d':'Subagents cannot delegate forever','set.notif':'Notifications','set.notifAp':'Notify when approval is needed','set.notifAp.d':'When the window is not in front',
+'set.theme':'Theme','set.light':'Light','set.dark':'Dark','set.lang':'Language',
+'toast.noop':'Not expanded in this prototype','toast.orchOn':'Orchestration on, 3 tools mount next turn','toast.orchOff':'Orchestration off','toast.empty':'Type a message first','toast.created':'Prototype: thread created','toast.reconnected':'Reconnected, caught up %{n} events',
+'demo.roadmap':'Roadmap review',
+'demo.user':'Review the Noise handshake, have Codex add unit tests, and have Gemini audit nonce reuse.',
+'demo.thought':'In IK, the responder learns the initiator static key in the first message. The current code calls read_message before checking the allowlist, and the two failure paths return different errors, so a peer can probe whether a device is paired.',
+'demo.p1':'I will read the handshake first, then delegate the tests and the audit so only the conclusions land here.',
+'demo.plan1':'Read the handshake state machine','demo.plan2':'Fix the allowlist information leak','demo.plan3':'Delegate tests and the nonce audit','demo.plan4':'Summarize',
+'demo.p2':'Found a problem: the responder finishes `read_message` before checking the allowlist, and the two failures return different errors, which leaks whether a device is paired. Fixing that first.',
+'demo.p3':'The fix compiles. Delegating two subagents in parallel now. Their steps stay out of this context.',
+'demo.task1':'Add unit tests for bad keys and replay attacks','demo.task2':'Audit nonce reuse risk, read-only',
+'demo.codexOk':'Added 6 tests, all passing: unknown static key, replayed first message, truncated payload, revoked device, normal round trip, rekey threshold.',
+'demo.codexFail':'6 tests are written to `tests/noise_ik.rs`, but the run did not finish, so they are unverified.',
+'demo.codexTask':'Add unit tests for bad keys and replay attacks on the handshake. Report conclusions only.',
+'demo.gem':'No nonce reuse found: each direction has its own counter and rekeys before the threshold. One suggestion: explicitly drop the old `CipherState` after reconnecting.',
+'demo.sumOk':'The handshake issue is fixed and both subagents finished.\n\nAllowlist failures and handshake failures now return the same `HandshakeRejected`, compared in constant time, so a peer can no longer probe whether a device is paired. Codex added 6 tests covering unknown static keys, replayed first messages, truncated payloads and revoked devices, and `cargo test -p s1-transport` passes. Gemini found no nonce reuse.\n\nOne suggestion is still open: explicitly drop the old `CipherState` after reconnecting. Want me to fix that too?',
+'demo.sumNo':'The handshake issue is fixed, but the tests are unverified.\n\nAllowlist failures and handshake failures now return the same `HandshakeRejected`, compared in constant time. Codex wrote 6 tests to `tests/noise_ik.rs`, but the test command did not finish. Gemini found no nonce reuse.\n\nShould I ask to run the tests again, or will you run them locally?',
+'demo.childTask':'Add unit tests for bad keys and replay attacks on the Noise_IK handshake. Cover: unknown static key, replayed first message, truncated payload, revoked device. Report conclusions only.',
+'demo.c1':'Let me look at the existing test layout and the handshake API first.','demo.c2':'Tests are written. Running them to confirm.',
+'demo.cDenied':'The test command was denied, so I did not run it. 6 tests are written to `tests/noise_ik.rs` and are unverified.'
+},
+zh:{
+'nav.new':'新建 Thread','nav.approvals':'审批','nav.settings':'设置','nav.search':'搜索',
+'env.local':'本机','env.ready':'已就绪','env.reconnecting':'重连中','env.offline':'离线','env.paired':'新配对','env.noProjects':'还没有项目',
+'top.more':'更多','top.workbench':'工作台','top.start':'开始',
+'time.s':'%{s} 秒','time.ms':'%{m} 分 %{s} 秒','time.d':'%{n} 天','time.h':'%{n} 小时','time.now':'刚刚',
+'step.worked':'工作了','step.thought':'思考','step.thinking':'思考中','step.plan':'计划','step.planSum':'%{n} 项，已完成 %{d} 项',
+'step.explored':'读取','step.exploredSum':'3 个文件，搜索 1 次，获取 1 个网页','step.exploredChild':'1 个文件，搜索 1 次',
+'step.read':'读取','step.grep':'搜索','step.fetch':'获取','step.edited':'编辑','step.created':'新建','step.ran':'运行','step.running':'正在运行',
+'step.delegated':'委派','step.waiting':'等待','step.received':'收到','step.denied':'已拒绝','step.stopped':'已中断',
+'step.lines':'%{n} 行','step.matches':'%{n} 处，%{f} 个文件','step.files':'%{n} 个文件',
+'step.waitKids':'1 个子任务，全部结束后自动继续','step.receivedSum':'2 个子任务的结果，合并为一次唤醒','step.waitApproval':'你的审批后运行 %{cmd}',
+'st.needs':'等待审批','st.running':'运行中','st.done':'已完成','st.stopped':'已中断','st.unfinished':'未完成',
+'tl.openChild':'打开子 Thread','tl.filesChanged':'%{n} 个文件已更改','tl.review':'查看','tl.copy':'复制','tl.copied':'已复制','tl.newContext':'新上下文',
+'tl.delegatedBy':'由 %{agent} 委派','tl.reported':'结论已回传 %{thread}','tl.reportedClean':'结论已回传 %{thread}，过程不进入它的上下文','tl.stoppedReported':'已中断，结论已回传 %{thread}','tl.moreLines':'还有 %{n} 行',
+'ap.run':'%{agent} 请求运行命令','ap.delete':'%{agent} 请求删除文件','ap.afterReconnect':'重连后可审批',
+'ap.deny':'拒绝','ap.session':'本会话允许 %{s}','ap.once':'允许一次','ap.open':'跳转','ap.title':'审批','ap.count':'%{n} 项等待处理','ap.empty':'没有需要你处理的请求',
+'cp.new':'描述任务，@ 引用文件','cp.steer':'追加指令，不打断当前运行','cp.child':'向子任务追加指令','cp.follow':'继续对话',
+'cp.add':'添加','cp.orch':'编排','cp.stop':'停止','cp.send':'发送','cp.context':'上下文 %{n}%','cp.reconnecting':'正在重连 %{env}，恢复后从 seq %{seq} 补齐',
+'chip.changes':'变更','chip.subagents':'子任务','chip.main':'主 Thread',
+'perm.approval-required':'逐项审批','perm.auto-accept-edits':'自动编辑','perm.full-access':'完全放行',
+'perm.approval-required.d':'只读自动放行，其余都先问你','perm.auto-accept-edits.d':'读写文件自动放行，命令与删除先问你','perm.full-access.d':'全部自动放行，不再打断',
+'perm.noteChild':'子 Thread 的权限不能高于主 Thread（自动编辑）','perm.noteMain':'子 Thread 继承这里的权限，且不能更高',
+'ag.default':'默认模型','ag.missing':'未检测到，查看安装指引','ag.noteChild':'子 Thread 的 Agent 在委派时指定，中途不能更换','ag.noteNew':'模型列表来自 Agent 自己声明的能力','ag.noteMain':'中途切换 Agent 会开启新的上下文','ag.switched':'已切换到 %{name}',
+'plus.files':'添加文件或图片','plus.ref':'引用项目文件','plus.orch':'编排模式','plus.orch.d':'挂载 3 个编排工具，允许委派子 Agent',
+'more.fresh':'新上下文','more.fresh.d':'留在这个 Thread，底层会话重开','more.rename':'重命名','more.archive':'归档',
+'fresh.title':'开启新上下文','fresh.body':'历史仍可翻看，但 Agent 不再记得之前的内容。','fresh.ph':'交接说明（可选），会成为新会话的第一句背景','fresh.go':'开启',
+'common.cancel':'取消','common.back':'返回','common.continue':'继续','common.done':'完成','common.remove':'移除',
+'pair.title':'配对远程环境','pair.body':'在远端机器运行 `s1-daemon pair`，把输出的链接粘贴到这里。链接 10 分钟内有效，只能使用一次。','pair.sample':'填入示例','pair.err':'这不是有效的配对链接，应以 s1://pair? 开头',
+'pair.confirmTitle':'确认这台机器','pair.confirmBody':'核对指纹与远端终端显示的一致，再确认。','pair.name':'名称','pair.direct':'直连','pair.relay':'中继','pair.fp':'指纹','pair.expires':'有效期',
+'pair.relayV':'relay.example.com（备用，端到端加密）','pair.expiresV':'剩余 08:41','pair.confirm':'确认配对','pair.working':'正在配对','pair.workingD':'握手并交换设备公钥','pair.ok':'已配对 %{name}','pair.okD':'当前经 Tailscale 直连，不可达时自动切到中继',
+'home.pick':'选择项目','home.ready':'本机已就绪，检测到 Claude Code、Codex、Gemini CLI','home.addLocal':'添加本机项目','home.addLocal.d':'选择一个工作目录','home.pair':'配对远程环境','home.pair.d':'在另一台机器上运行 Agent','home.plan':'先出方案','home.plan.d':'对齐实现思路后再动手','home.orch':'编排模式','home.orch.d':'允许委派子 Agent 并行处理',
+'set.envs':'环境','set.agents':'Agents','set.defaults':'默认值','set.look':'外观',
+'set.env.local':'本机托管，Unix Socket','set.env.devbox':'Tailscale 直连 12ms，备用中继，指纹 7F3A 91C2','set.env.gpu':'经中继连接 86ms，端到端加密，指纹 C04E 5D17','set.env.farm':'离线，3 小时前在线，指纹 19B8 A2F0','set.env.gpu2':'Tailscale 直连 9ms，指纹 7F3A 91C2',
+'set.device':'本设备','set.deviceD':'设备指纹 `B6D2 41E9 0C7A 35F8`，私钥只保存在本机',
+'set.agentsFrom':'%{env}，来自 `~/.s1code/agents.toml` 与 PATH 探测','set.agentDefault':'默认 %{m}','set.detected':'已检测','set.notDetected':'未检测到',
+'set.permNew':'新 Thread 的权限','set.orch':'编排','set.maxKids':'并发子任务上限','set.maxKids.d':'超出后新委派排队','set.maxDepth':'最大嵌套深度','set.maxDepth.d':'子 Agent 不能无限继续委派','set.notif':'通知','set.notifAp':'需要审批时发送系统通知','set.notifAp.d':'窗口不在前台时提醒',
+'set.theme':'主题','set.light':'浅色','set.dark':'深色','set.lang':'语言',
+'toast.noop':'原型里没有展开这一项','toast.orchOn':'编排已开启，下一轮挂载 3 个编排工具','toast.orchOff':'编排已关闭','toast.empty':'先输入一条消息','toast.created':'原型：已创建 Thread','toast.reconnected':'已重连，补齐 %{n} 条事件',
+'demo.roadmap':'Roadmap 评审',
+'demo.user':'帮我审查 Noise 握手实现，并让 Codex 补一套单测、Gemini 审计一下 nonce 复用风险。',
+'demo.thought':'IK 模式下 responder 首包就能拿到 initiator 的静态公钥。当前实现先 read_message 再查白名单，两条失败路径的错误类型不同，对端可以据此探测某台设备是否已配对。',
+'demo.p1':'我先读一遍握手实现，再把单测和审计分别委派出去，这里只保留结论。',
+'demo.plan1':'阅读握手状态机','demo.plan2':'修复白名单校验的信息泄露','demo.plan3':'委派单测与 nonce 审计','demo.plan4':'汇总结论',
+'demo.p2':'发现一个问题：responder 先完成 `read_message` 再查白名单，两种失败返回不同的错误，会泄露设备是否已配对。先修掉。',
+'demo.p3':'修复已通过编译。现在并行委派两个子任务，它们的过程不会进入这里的上下文。',
+'demo.task1':'为握手补充异常密钥与重放攻击单测','demo.task2':'审计 nonce 复用风险（只读）',
+'demo.codexOk':'已补 6 个用例，全部通过：未知静态公钥、重放首包、截断 payload、已吊销设备、正常往返、rekey 阈值。',
+'demo.codexFail':'6 个用例已写入 `tests/noise_ik.rs`，但测试没有执行完，尚未验证。',
+'demo.codexTask':'为握手补充异常密钥与重放攻击单测，只回报结论。',
+'demo.gem':'未发现 nonce 复用：收发方向各用独立计数器，达到阈值前会 rekey。1 条建议：重连后显式丢弃旧的 `CipherState`。',
+'demo.sumOk':'握手的问题已修复，两个子任务都完成了。\n\n白名单校验失败与握手失败现在统一返回 `HandshakeRejected`，并改为常量时间比较，对端无法再探测某台设备是否已配对。Codex 补了 6 个用例，覆盖未知静态公钥、重放首包、截断 payload 和已吊销设备，`cargo test -p s1-transport` 全部通过。Gemini 没有发现 nonce 复用。\n\n还有一条建议没处理：重连后显式丢弃旧的 `CipherState`。要一并改掉吗？',
+'demo.sumNo':'握手的问题已修复，但单测还没有验证。\n\n白名单校验失败与握手失败现在统一返回 `HandshakeRejected`，并改为常量时间比较。Codex 把 6 个用例写进了 `tests/noise_ik.rs`，但测试命令没有执行完。Gemini 没有发现 nonce 复用。\n\n要我重新申请运行测试，还是你在本地跑一遍？',
+'demo.childTask':'为 Noise_IK 握手补充异常密钥与重放攻击单元测试，覆盖：未知静态公钥、重放首包、截断 payload、已吊销设备。只回报结论。',
+'demo.c1':'先看一下现有的测试布局和握手 API。','demo.c2':'用例已写好，运行一下确认。',
+'demo.cDenied':'测试命令被拒绝，我没有执行它。6 个用例已写入 `tests/noise_ik.rs`，尚未验证。'
+}};
+let LANG='en';
+const t=(k,a)=>{let v=M[LANG][k];if(v==null)v=M.en[k];if(v==null)return LANG+'.'+k;return a?v.replace(/%\{(\w+)\}/g,(m,n)=>a[n]!=null?a[n]:m):v};
+const dur=(m,s)=>m?t('time.ms',{m:m,s:s<10?'0'+s:s}):t('time.s',{s:s});
+
+const AG={
+ claude:{n:'Claude Code',c:'#c4623f',cmd:'claude-code-acp',ok:1,m:'sonnet'},
+ codex:{n:'Codex',c:'#6b6b78',cmd:'codex-acp',ok:1,m:''},
+ gemini:{n:'Gemini CLI',c:'#3b6fe0',cmd:'gemini --experimental-acp',ok:1,m:'pro'},
+ opencode:{n:'OpenCode',c:'#0f766e',cmd:'opencode acp',ok:0,m:''}
+};
+const model=k=>AG[k].m||t('ag.default');
+const dot=id=>'<i class="adot" style="background:'+AG[id].c+'"></i>';
+const PERMS=['approval-required','auto-accept-edits','full-access'];
+const PARENT='Fix E2EE Handshake';
+const APS={
+ p1:{env:'devbox-linux',thread:'Write unit tests',agent:'codex',what:'ap.run',cmd:'cargo test -p s1-transport noise_ik',cwd:'~/code/s1code',scope:'cargo test',to:'child'},
+ p2:{env:'gpu-box',thread:'Tune dataloader',agent:'claude',what:'ap.delete',cmd:'rm -rf .cache/datasets/shard-0*',cwd:'~/ml-trainer',scope:'',to:''}
+};
+const CMD=APS.p1.cmd;
+const EXEC=['   Compiling s1-transport v0.1.0 (~/code/s1code/crates/s1-transport)','    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.82s','     Running tests/noise_ik.rs','','running 6 tests','test rejects_unknown_static_key ... ok','test rejects_replayed_first_message ... ok','test rejects_truncated_payload ... ok','test rejects_revoked_device ... ok','test handshake_roundtrip ... ok','test rekey_after_threshold ... ok','','test result: ok. 6 passed; 0 failed; 0 ignored; finished in 0.31s'];
+const DIFF=[
+ ['h','','@@ -118,8 +118,10 @@ impl Responder'],
+ [' ',118,'    pub fn read_initiator(&mut self, msg: &[u8]) -> Result<Session> {'],
+ [' ',119,'        let mut buf = [0u8; MAX_MSG];'],
+ ['-',120,'        let n = self.hs.read_message(msg, &mut buf)?;'],
+ ['-',121,'        let peer = self.hs.get_remote_static().ok_or(Error::NoStatic)?;'],
+ ['-',122,'        if !self.trusted.contains(peer) {'],
+ ['-',123,'            return Err(Error::Untrusted(hex(peer)));'],
+ ['+',120,'        let n = self.hs.read_message(msg, &mut buf)'],
+ ['+',121,'            .map_err(|_| Error::HandshakeRejected)?;'],
+ ['+',122,'        let peer = self.hs.get_remote_static()'],
+ ['+',123,'            .ok_or(Error::HandshakeRejected)?;'],
+ ['+',124,'        if !self.trusted.contains_ct(peer) {'],
+ ['+',125,'            return Err(Error::HandshakeRejected);'],
+ [' ',126,'        }'],
+ [' ',127,'        self.finish(n, &buf)']
+];
+const NEWF=[
+ ['+',1,'use s1_transport::noise::{Error, Initiator, Responder};'],
+ ['+',2,'use s1_transport::trusted::TrustedDevices;'],
+ ['+',3,''],
+ ['+',4,'#[test]'],
+ ['+',5,'fn rejects_unknown_static_key() {'],
+ ['+',6,'    let (mut ini, mut res) = pair_with(TrustedDevices::empty());'],
+ ['+',7,'    let msg = ini.write_first(b"hello").unwrap();'],
+ ['+',8,'    assert_eq!(res.read_initiator(&msg).unwrap_err(), Error::HandshakeRejected);'],
+ ['+',9,'}']
+];
+const READ_PREV='112  impl Responder {\n113      pub fn new(keys: &StaticKeys, trusted: TrustedDevices) -> Result<Self> {\n114          let hs = Builder::new(PATTERN.parse()?)\n115              .local_private_key(&keys.x25519_secret)\n116              .build_responder()?;\n117          Ok(Self { hs, trusted })\n118      }';
+
+const init0=()=>({scene:'parent',theme:'light',drawer:false,ov:null,ox:0,oy:0,pair:0,pairText:'',pairErr:'',paired:false,
+  perm:'auto-accept-edits',agent:'claude',orch:true,ex:{t1:true,t2:true,cexec:true},ap:{p1:'pending',p2:'pending'},
+  child:'waiting_approval',why:'',exec:0,woke:false,sum:0,sumDone:false,fresh:null,freshNote:'',offline:false,tab:'envs',
+  panel:null,file:'noise',draft:'',sentP:[],sentC:[],toastKey:'',toastArg:null,nPerm:'auto-accept-edits',nAgent:'claude',nOrch:false,nDraft:''});
+
+function mount(el,opts,onChange){
+  const base=opts||{};
+  const s=Object.assign(init0(),base);
+  const tm={};let stick=true,toastT=0;
+
+  const pend=()=>Object.keys(APS).filter(k=>s.ap[k]==='pending');
+  const parentSt=()=>!s.woke?'waiting_children':(s.sumDone?'':'running');
+  const sumText=()=>t(s.child==='completed'?'demo.sumOk':'demo.sumNo');
+  const ctx=()=>s.scene==='child'?(s.child==='completed'?17:12):(s.fresh?3:(s.woke?41:38));
+  const isThread=()=>s.scene==='parent'||s.scene==='child';
+  const isNew=()=>s.scene==='new'||s.scene==='empty';
+
+  const gl=st=>'<span class="gl '+({running:'run',waiting_approval:'need',waiting_children:'wait',completed:'new',failed:'err'}[st]||'')+'"><i></i></span>';
+  const sec=(pj,env,cls)=>'<div class="sec '+(cls==='off'?'off':'')+'"><span>'+pj+'</span><span class="env '+(cls==='re'?'re':'')+'">'+env+'</span></div>';
+  const thr=(to,title,st,when,child)=>'<button class="thr '+(child?'child ':'')+(s.scene===to?'on':'')+'" data-a="'+(to?'go':'noop')+'" data-to="'+to+'">'+gl(st)+'<span class="tt">'+title+'</span>'+(when?'<span class="tm">'+when+'</span>':'')+'</button>';
+  function sidebar(){
+    const n=pend().length,p2=s.ap.p2,first=s.scene==='empty';
+    let list='';
+    if(first) list=sec(t('env.local'),t('env.ready'))+'<div class="sb-note">'+t('env.noProjects')+'</div>';
+    else list=
+       sec('s1code',s.offline?'devbox-linux · '+t('env.reconnecting'):'devbox-linux',s.offline?'re':'')
+      +thr('parent',PARENT,parentSt(),'')
+      +thr('child','Write unit tests',s.child==='completed'?'':s.child,'',1)
+      +thr('','Audit nonce reuse','','',1)
+      +sec('api-server','devbox-linux')+thr('','Add rate limiter','',t('time.d',{n:3}))
+      +sec('ml-trainer','gpu-box')+thr('','Tune dataloader',p2==='pending'?'waiting_approval':(p2==='denied'?'':'running'),'')
+      +sec('s1code',t('env.local'))+thr('','Refactor transport trait','',t('time.h',{n:2}))+thr('',t('demo.roadmap'),'completed',t('time.d',{n:1}))
+      +(s.paired?sec('gpu-box-2',t('env.paired'))+'<div class="sb-note">'+t('env.noProjects')+'</div>':'')
+      +sec('build-farm',t('env.offline'),'off');
+    return '<aside class="sb"><div class="sb-top"><span class="lights"><i></i><i></i><i></i></span><b class="mark">s1</b><span class="sp"></span>'
+      +'<button class="ib" data-a="noop" title="'+t('nav.search')+'">'+ic('search')+'</button></div>'
+      +'<button class="nav '+(s.scene==='new'||first?'on':'')+'" data-a="go" data-to="new">'+ic('edit')+'<span>'+t('nav.new')+'</span></button>'
+      +'<button class="nav" data-a="ov" data-ov="approvals">'+ic('shield')+'<span>'+t('nav.approvals')+'</span>'+(n?'<span class="n"><i class="wd"></i>'+n+'</span>':'')+'</button>'
+      +'<div class="sb-scroll">'+list+'</div>'
+      +'<button class="nav '+(s.scene==='settings'?'on':'')+'" data-a="go" data-to="settings">'+ic('sliders')+'<span>'+t('nav.settings')+'</span></button></aside>';
+  }
+
+  function top(title,ch){
+    const n=pend().length;
+    const head=ch?'<button class="par mid" data-a="go" data-to="parent">'+PARENT+'</button><span class="mid">'+ic('chevR',12)+'</span><b>Write unit tests</b>':'<b>'+title+'</b>';
+    return '<header class="top"><button class="ib hamb" data-a="drawer">'+ic('menu',18)+'</button><span class="title">'+head+'</span><span class="sp"></span>'
+      +(n?'<button class="napp" data-a="ov" data-ov="approvals"><i class="wd"></i>'+n+'</button>':'')
+      +(isThread()?'<button class="ib" data-a="ov" data-ov="more" title="'+t('top.more')+'">'+ic('more')+'</button><button class="ib" data-a="panel" title="'+t('top.workbench')+'">'+ic('panel')+'</button>':'')+'</header>';
+  }
+
+  const pm=a=>'<span class="pm"><span class="pa">+'+a[0]+'</span>'+(a[1]?'<span class="pd">−'+a[1]+'</span>':'')+'</span>';
+  function line(k,v,d,o){
+    o=o||{};const open=k&&s.ex[k],tag=k?'button':'div';
+    return '<'+tag+' class="st'+(open?' open':'')+(o.head?' head':'')+'"'+(k?' data-a="ex" data-k="'+k+'"':'')+'><span class="v'+(o.live?' live':'')+'">'+v+'</span>'
+      +(o.who?dot(o.who)+'<span class="who">'+AG[o.who].n+'</span>':'')
+      +(d?'<span class="d">'+esc(d)+'</span>':'')+(o.pm?pm(o.pm):'')
+      +(o.x?'<span class="x'+(o.xc?' '+o.xc:'')+'">'+o.x+'</span>':'')
+      +(k?'<i class="cv">'+ic(open?'chevD':'chevR',13)+'</i>':'')+'</'+tag+'>';
+  }
+  const diffRows=(rows,more)=>rows.map(r=>'<div class="dl '+({'+':'add','-':'del',h:'hunk'}[r[0]]||'')+'"><span class="ln">'+r[1]+'</span><span class="dc">'+esc(r[2])+'</span></div>').join('')
+    +(more?'<div class="dl more"><span class="ln"></span><span class="dc">'+t('tl.moreLines',{n:more})+'</span></div>':'');
+  const cmdBox=(cmd,out,stream)=>'<pre class="box"'+(stream?' data-stream="'+stream+'"':'')+'><span class="pr">$ </span><span class="cm">'+esc(cmd)+'</span>'+(out?'\n'+esc(out):'')+'</pre>';
+  const note=html=>'<div class="note">'+html+'</div>';
+  const bub=v=>'<div class="bub">'+esc(v)+'</div>';
+  const p=v=>'<div class="p">'+md(v)+'</div>';
+  const foot=v=>'<div class="ft"><button class="ib" data-a="copied" title="'+t('tl.copy')+'">'+ic('copy',14)+'</button><span>'+v+'</span></div>';
+  function builder(){
+    const out=[];let buf=[];
+    const flush=()=>{if(buf.length){out.push('<div class="steps">'+buf.join('')+'</div>');buf=[]}};
+    return {S:x=>buf.push(x),B:x=>{flush();out.push(x)},html:()=>{flush();return out.join('')}};
+  }
+  const doneIn=(m,sec_)=>t('st.done')+'<span class="mid"> · '+dur(m,sec_)+'</span>';
+  const delegSt=()=>{const c=s.child;
+    if(c==='waiting_approval') return {x:t('st.needs'),xc:'warn'};
+    if(c==='running') return {x:'<span class="live">'+t('st.running')+'</span>'};
+    if(c==='completed') return {x:doneIn(1,52)};
+    return {x:t(s.why==='stopped'?'st.stopped':'st.unfinished'),xc:'neg'};
+  };
+  const codexRes=()=>s.child==='completed'?t('demo.codexOk'):s.child==='failed'?t('demo.codexFail'):'';
+  const filesCard=()=>'<div class="files"><div class="files-h"><span>'+t('tl.filesChanged',{n:2})+'</span><span class="sp"></span><button data-a="panel" data-v="changes">'+t('tl.review')+'</button></div>'
+    +'<button class="frow" data-a="file" data-v="noise"><span class="fn">crates/s1-transport/src/noise.rs</span><span class="sp"></span>'+pm([6,4])+'</button>'
+    +'<button class="frow" data-a="file" data-v="tests"><span class="fn">crates/s1-transport/tests/noise_ik.rs</span><span class="by">Codex</span><span class="sp"></span>'+pm([86,0])+'</button></div>';
+
+  function tlParent(){
+    const w=s.woke,b=builder(),ds=delegSt();
+    b.B(bub(t('demo.user')));
+    b.S(line('t1',t('step.worked'),dur(2,8),{head:1}));
+    if(s.ex.t1){
+      b.S(line('th',t('step.thought'),dur(0,4)));
+      if(s.ex.th) b.S(note(esc(t('demo.thought'))));
+      b.B(p(t('demo.p1')));
+      b.S(line('plan',t('step.plan'),t('step.planSum',{n:4,d:w?(s.sumDone?4:3):2})));
+      if(s.ex.plan) b.S(note([['d','demo.plan1'],['d','demo.plan2'],[w?'d':'r','demo.plan3'],[w?(s.sumDone?'d':'r'):'o','demo.plan4']].map(i=>'<div class="todo '+i[0]+'"><i></i><span>'+t(i[1])+'</span></div>').join('')));
+      b.S(line('g1',t('step.explored'),t('step.exploredSum')));
+      if(s.ex.g1){
+        b.S(line('rd',t('step.read'),'noise.rs',{x:t('step.lines',{n:184})}));
+        if(s.ex.rd) b.S('<pre class="box">'+esc(READ_PREV)+'</pre>');
+        b.S(line('',t('step.grep'),'"HandshakeState"',{x:t('step.matches',{n:7,f:3})}));
+        b.S(line('',t('step.read'),'trusted.rs',{x:t('step.lines',{n:96})}));
+        b.S(line('',t('step.read'),'mod.rs',{x:t('step.lines',{n:41})}));
+        b.S(line('',t('step.fetch'),'noiseprotocol.org/noise.html'));
+      }
+      b.B(p(t('demo.p2')));
+      b.S(line('diff',t('step.edited'),'noise.rs',{pm:[6,4]}));
+      if(s.ex.diff) b.S('<div class="box diff">'+diffRows(DIFF)+'</div>');
+      b.S(line('check',t('step.ran'),'cargo check -p s1-transport',{x:dur(0,'2.1')}));
+      if(s.ex.check) b.S(cmdBox('cargo check -p s1-transport','    Checking s1-transport v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.07s'));
+    }
+    b.B(p(t('demo.p3')));
+    b.S(line('dgc',t('step.delegated'),t('demo.task1'),Object.assign({who:'codex'},ds)));
+    if(s.ex.dgc) b.S(note((codexRes()?md(codexRes())+'<br>':'')+'<button class="lk" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button>'));
+    b.S(line('dgg',t('step.delegated'),t('demo.task2'),{who:'gemini',x:doneIn(2,14)}));
+    if(s.ex.dgg) b.S(note(md(t('demo.gem'))));
+    if(!w) b.S(line('',t('step.waiting'),t('step.waitKids')));
+    else{
+      if(s.sumDone) b.S(line('t2',t('step.worked'),dur(0,9),{head:1}));
+      if(!s.sumDone||s.ex.t2) b.S(line('',t('step.received'),t('step.receivedSum')));
+      if(s.sum<4&&!s.sumDone) b.S(line('',t('step.thinking'),'',{live:1}));
+      else b.B('<div class="p" data-stream="sum">'+md(sumText().slice(0,s.sum))+(s.sumDone?'':'<i class="caret"></i>')+'</div>');
+      if(s.sumDone){b.B(foot(t('time.now')));b.B(filesCard());}
+    }
+    if(s.fresh) b.B('<div class="rule">'+t('tl.newContext')+(s.fresh.note?' · '+esc(s.fresh.note):'')+'</div>');
+    s.sentP.forEach(m=>b.B(bub(m)));
+    if(s.sentP.length) b.S(line('',t('step.thinking'),'',{live:1}));
+    return b.html();
+  }
+  function tlChild(){
+    const c=s.child,a=s.ap.p1,b=builder();
+    b.B('<div class="bcap">'+t('tl.delegatedBy',{agent:'Claude Code'})+' · <button data-a="go" data-to="parent">'+PARENT+'</button></div>');
+    b.B(bub(t('demo.childTask')));
+    if(c==='completed') b.S(line('ct',t('step.worked'),dur(1,52),{head:1}));
+    b.S(line('',t('step.thought'),dur(0,2)));
+    b.B(p(t('demo.c1')));
+    b.S(line('cg',t('step.explored'),t('step.exploredChild')));
+    if(s.ex.cg){b.S(line('',t('step.grep'),'crates/s1-transport/tests/**',{x:t('step.files',{n:2})}));b.S(line('',t('step.read'),'noise.rs',{x:t('step.lines',{n:186})}));}
+    b.S(line('newf',t('step.created'),'tests/noise_ik.rs',{pm:[86,0]}));
+    if(s.ex.newf) b.S('<div class="box diff">'+diffRows(NEWF,77)+'</div>');
+    b.B(p(t('demo.c2')));
+    if(a==='pending') b.S(line('',t('step.waiting'),t('step.waitApproval',{cmd:CMD})));
+    else if(a==='denied'){
+      b.S(line('',t('step.denied'),CMD));
+      b.B(p(t('demo.cDenied')));
+      b.B(foot(t('tl.reported',{thread:PARENT})));
+    }else{
+      const run=c==='running';
+      b.S(line('cexec',t(run?'step.running':(c==='completed'?'step.ran':'step.stopped')),CMD,{live:run,x:c==='completed'?dur(0,'4.8'):''}));
+      if(run||s.ex.cexec) b.S(cmdBox(CMD,EXEC.slice(0,c==='completed'?EXEC.length:s.exec).join('\n'),'cexec'));
+      if(c==='completed'){b.B(p(t('demo.codexOk')));b.B(foot(t('tl.reportedClean',{thread:PARENT})));}
+      if(c==='failed') b.B(foot(t('tl.stoppedReported',{thread:PARENT})));
+    }
+    s.sentC.forEach(m=>b.B(bub(m)));
+    if(s.sentC.length) b.S(line('',t('step.thinking'),'',{live:1}));
+    return b.html();
+  }
+
+  function apBlock(id,src){
+    const A=APS[id],off=s.offline&&A.env==='devbox-linux',dis=off?' disabled':'';
+    const parts=t('ap.session').split('%{s}');
+    return '<div class="ap"><div class="ap-h"><i class="wd"></i><b>'+t(A.what,{agent:AG[A.agent].n})+'</b><span class="q'+(off?' warn':'')+'">'+(off?t('ap.afterReconnect'):(src?A.env+' · ':'')+A.thread)+'</span>'
+      +(src&&A.to?'<button class="tbn" data-a="go" data-to="'+A.to+'">'+t('ap.open')+'</button>':'')+'</div>'
+      +'<pre class="ap-c"><span class="pr">'+A.cwd+' $ </span>'+esc(A.cmd)+'</pre>'
+      +'<div class="ap-f">'
+      +'<button class="tbn" data-a="res" data-id="'+id+'" data-how="denied"'+dis+'>'+t('ap.deny')+'</button>'
+      +(A.scope?'<button class="tbn" data-a="res" data-id="'+id+'" data-how="session"'+dis+'>'+esc(parts[0])+'<span class="mid">'+A.scope+'</span>'+esc(parts[1]||'')+'</button>':'')
+      +'<button class="pbn" data-a="res" data-id="'+id+'" data-how="once"'+dis+'>'+t('ap.once')+'</button></div></div>';
+  }
+  function composer(ch,big){
+    const busy=!big&&(ch?s.child==='running':(s.woke&&!s.sumDone)),id=ch?'codex':(big?s.nAgent:s.agent),mode=ch?'auto-accept-edits':(big?s.nPerm:s.perm);
+    const ph=t(big?'cp.new':busy?'cp.steer':ch?'cp.child':'cp.follow');
+    return '<div class="cp"><textarea data-fid="'+(big?'nDraft':'draft')+'" rows="'+(big?2:1)+'" placeholder="'+ph+'">'+esc(big?s.nDraft:s.draft)+'</textarea>'
+      +'<div class="cp-row"><button class="plus" data-a="ov" data-ov="plus" title="'+t('cp.add')+'">'+ic('plus',15)+'</button>'
+      +(!big&&!ch&&s.orch?'<button class="sel mid" data-a="orch">'+ic('fork',14)+t('cp.orch')+'</button>':'')
+      +'<span class="sp"></span><button class="sel" data-a="ov" data-ov="perm">'+t('perm.'+mode)+ic('chevD',12)+'</button>'
+      +'<button class="sel" data-a="ov" data-ov="agent">'+dot(id)+AG[id].n+ic('chevD',12)+'</button>'
+      +(busy?'<button class="send" data-a="stop" title="'+t('cp.stop')+'">'+ic('stop',16)+'</button>':'<button class="send" data-a="'+(big?'create':'send')+'" title="'+t('cp.send')+'">'+ic('arrowUp',16)+'</button>')
+      +'</div></div>';
+  }
+  function bottom(ch){
+    let dock='';
+    if(s.ap.p1==='pending') dock=apBlock('p1',0);
+    else{
+      const chips=[];
+      if(ch) chips.push('<button class="chipb" data-a="go" data-to="parent">'+ic('back',14)+t('chip.main')+'</button>');
+      chips.push('<button class="chipb" data-a="panel" data-v="changes">'+t('chip.changes')+pm(ch?[86,0]:[92,4])+'</button>');
+      if(!ch) chips.push('<button class="chipb" data-a="panel" data-v="tasks">'+t('chip.subagents')+' 2</button>');
+      dock='<div class="chips">'+chips.join('')+'</div>';
+    }
+    const left=s.offline?'<span class="l warn"><i class="re"></i>'+t('cp.reconnecting',{env:'devbox-linux',seq:142})+'</span>'
+      :'<span class="l"><i class="on"></i>devbox-linux<span class="q2 mid">~/code/s1code · Tailscale 12ms</span></span>';
+    return '<div class="btm"><div class="btm-in">'+dock+composer(ch)+'<div class="ctxl">'+left+'<span class="sp"></span><span class="q2">'+t('cp.context',{n:ctx()})+'</span></div></div></div>';
+  }
+
+  function panel(){
+    if(!s.panel||!isThread()) return '';
+    const ch=s.scene==='child';
+    let body='';
+    if(s.panel==='changes'){
+      const files=ch?[['tests','crates/s1-transport/tests/noise_ik.rs',[86,0],'']]:[['noise','crates/s1-transport/src/noise.rs',[6,4],''],['tests','crates/s1-transport/tests/noise_ik.rs',[86,0],'Codex']];
+      const cur=ch?'tests':s.file;
+      body='<div class="pn-f">'+files.map(f=>'<button class="frow '+(cur===f[0]?'on':'')+'" data-a="file" data-v="'+f[0]+'"><span class="fn">'+f[1]+'</span>'+(f[3]?'<span class="by">'+f[3]+'</span>':'')+'<span class="sp"></span>'+pm(f[2])+'</button>').join('')+'</div>'
+        +'<div class="pdiff">'+(cur==='noise'?diffRows(DIFF):diffRows(NEWF,77))+'</div>';
+    }else{
+      const ds=delegSt(),col=ds.xc==='warn'?'var(--warn)':ds.xc==='neg'?'var(--neg)':'var(--t3)';
+      body='<div class="tk"><div class="tk-h">'+dot('codex')+'<b>Codex</b><span class="q">Write unit tests</span><span class="sp"></span><span style="color:'+col+'">'+ds.x+'</span></div>'
+        +'<div class="tk-b">'+md(codexRes()||t('demo.codexTask'))+'</div><button class="tbn" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button></div>'
+        +'<div class="tk"><div class="tk-h">'+dot('gemini')+'<b>Gemini CLI</b><span class="q">Audit nonce reuse</span><span class="sp"></span><span style="color:var(--t3)">'+doneIn(2,14)+'</span></div><div class="tk-b">'+md(t('demo.gem'))+'</div></div>';
+    }
+    return '<aside class="pn"><div class="pn-h"><button class="ptab '+(s.panel==='changes'?'on':'')+'" data-a="panel" data-v="changes">'+ic('diff',14)+t('chip.changes')+'</button>'
+      +(ch?'':'<button class="ptab '+(s.panel==='tasks'?'on':'')+'" data-a="panel" data-v="tasks">'+ic('fork',14)+t('chip.subagents')+'</button>')
+      +'<span class="sp"></span><button class="ib" data-a="panel" data-v="close">'+ic('x')+'</button></div><div class="pn-b">'+body+'</div></aside>';
+  }
+
+  function home(first){
+    const rows=first
+      ?[['folder','home.addLocal','go','new'],['server','home.pair','ov','pair']]
+      :[['list','home.plan','noop',''],['fork','home.orch','norch',''],['server','home.pair','ov','pair']];
+    return '<div class="home"><div class="home-in"><div class="picks">'
+      +(first?'<button class="sel" data-a="noop">'+t('home.pick')+ic('chevD',12)+'</button><span class="q2 mid" style="padding-left:6px">'+t('home.ready')+'</span>'
+            :'<button class="sel" data-a="noop">s1code'+ic('chevD',12)+'</button><button class="sel" data-a="noop"><i class="dotc"></i>devbox-linux'+ic('chevD',12)+'</button>')
+      +'</div>'+composer(false,true)
+      +'<div class="sug">'+rows.map(r=>'<button class="srow" data-a="'+r[2]+'"'+(r[2]==='go'?' data-to="'+r[3]+'"':r[2]==='ov'?' data-ov="'+r[3]+'"':'')+'>'+ic(r[0])+'<span>'+t(r[1])+'</span><span class="ds">'+t(r[1]+'.d')+'</span>'
+          +(r[2]==='norch'?'<i class="sw '+(s.nOrch?'on':'')+'"></i>':'<span class="cvr">'+ic('chevR',14)+'</span>')+'</button>').join('')+'</div></div></div>';
+  }
+  function settings(){
+    const tabs=[['envs','set.envs'],['agents','set.agents'],['defaults','set.defaults'],['look','set.look']];
+    const pick=(a,v,label,on)=>'<button class="li" style="width:100%" data-a="'+a+'" data-v="'+v+'"><div class="lm"><div class="lt">'+label+'</div></div><span class="st2">'+(on?ic('check',15):'')+'</span></button>';
+    let body='';
+    if(s.tab==='envs'){
+      const E=[[t('env.local'),'set.env.local','on',0],['devbox-linux','set.env.devbox','on',1],['gpu-box','set.env.gpu','on',1],['build-farm','set.env.farm','off',1]];
+      if(s.paired) E.splice(3,0,['gpu-box-2','set.env.gpu2','on',1]);
+      body=E.map(e=>'<div class="li"><div class="lm"><div class="lt"><i class="dotc '+(e[2]==='off'?'off':'')+'"></i>'+e[0]+'</div><div class="ld">'+t(e[1])+'</div></div>'+(e[3]?'<button class="tbn" data-a="noop">'+t('common.remove')+'</button>':'')+'</div>').join('')
+        +'<div style="margin:10px 0 0 -10px"><button class="tbn" data-a="ov" data-ov="pair">'+ic('plus',14)+t('pair.title')+'</button></div>'
+        +'<h5>'+t('set.device')+'</h5><div class="li"><div class="lm"><div class="lt">MacBook Pro</div><div class="ld md">'+md(t('set.deviceD'))+'</div></div></div>';
+    }else if(s.tab==='agents'){
+      body='<h5 class="md" style="margin-top:8px">'+md(t('set.agentsFrom',{env:'devbox-linux'}))+'</h5>'
+        +Object.keys(AG).map(k=>'<div class="li"><div class="lm"><div class="lt">'+dot(k)+AG[k].n+'</div><div class="ld"><code>'+AG[k].cmd+'</code>'+(AG[k].ok?' · '+t('set.agentDefault',{m:model(k)}):'')+'</div></div><span class="st2">'+t(AG[k].ok?'set.detected':'set.notDetected')+'</span></div>').join('');
+    }else if(s.tab==='defaults'){
+      body='<h5 style="margin-top:8px">'+t('set.permNew')+'</h5>'+PERMS.map(k=>'<button class="li" style="width:100%" data-a="nperm" data-v="'+k+'"><div class="lm"><div class="lt">'+t('perm.'+k)+'</div><div class="ld">'+t('perm.'+k+'.d')+'</div></div><span class="st2">'+(s.nPerm===k?ic('check',15):'')+'</span></button>').join('')
+        +'<h5>'+t('set.orch')+'</h5><div class="li"><div class="lm"><div class="lt">'+t('set.maxKids')+'</div><div class="ld">'+t('set.maxKids.d')+'</div></div><span class="st2">4</span></div>'
+        +'<div class="li"><div class="lm"><div class="lt">'+t('set.maxDepth')+'</div><div class="ld">'+t('set.maxDepth.d')+'</div></div><span class="st2">2</span></div>'
+        +'<h5>'+t('set.notif')+'</h5><div class="li"><div class="lm"><div class="lt">'+t('set.notifAp')+'</div><div class="ld">'+t('set.notifAp.d')+'</div></div><i class="sw on"></i></div>';
+    }else{
+      body='<h5 style="margin-top:8px">'+t('set.lang')+'</h5>'+pick('lang','en','English',LANG==='en')+pick('lang','zh','简体中文',LANG==='zh')
+        +'<h5>'+t('set.theme')+'</h5>'+pick('theme','light',t('set.light'),s.theme==='light')+pick('theme','dark',t('set.dark'),s.theme==='dark');
+    }
+    return '<div class="set"><div class="set-in"><div class="tabs">'+tabs.map(x=>'<button class="ptab '+(s.tab===x[0]?'on':'')+'" data-a="tab" data-v="'+x[0]+'">'+t(x[1])+'</button>').join('')+'</div>'+body+'</div></div>';
+  }
+
+  function main(){
+    const sc=s.scene;
+    if(sc==='new') return '<main class="mn">'+top(t('nav.new'))+home(false)+'</main>';
+    if(sc==='empty') return '<main class="mn">'+top(t('top.start'))+home(true)+'</main>';
+    if(sc==='settings') return '<main class="mn">'+top(t('nav.settings'))+settings()+'</main>';
+    const ch=sc==='child';
+    return '<main class="mn">'+top(PARENT,ch)+'<div class="tl"><div class="col">'+(ch?tlChild():tlParent())+'</div></div>'+bottom(ch)+'</main>';
+  }
+
+  function overlay(){
+    const o=s.ov;if(!o) return '';
+    const pos='style="left:'+s.ox+'px;'+(s.oy<0?'bottom:'+(-s.oy)+'px':'top:'+s.oy+'px')+'"';
+    const ch=s.scene==='child',big=isNew();
+    const ck=on=>'<span class="ck">'+(on?ic('check',13):'')+'</span>';
+    const clear='<div class="scrim clear" data-a="close"></div>';
+    if(o==='approvals'){
+      const l=pend();
+      return '<div class="scrim" data-a="close"></div><div class="modal wide"><div class="mh"><b>'+t('ap.title')+'</b><span class="q">'+(l.length?t('ap.count',{n:l.length}):'')+'</span><span class="sp"></span><button class="ib" data-a="close">'+ic('x')+'</button></div>'
+        +(l.length?l.map(id=>apBlock(id,1)).join(''):'<div class="empty">'+t('ap.empty')+'</div>')+'</div>';
+    }
+    if(o==='agent'){
+      const cur=ch?'codex':(big?s.nAgent:s.agent);
+      return clear+'<div class="menu" '+pos+'>'+Object.keys(AG).map(k=>'<button class="mi" data-a="agent" data-v="'+k+'"'+(AG[k].ok&&!ch?'':' disabled')+'>'+ck(cur===k)+dot(k)+'<span>'+AG[k].n+'<span class="md">'+(AG[k].ok?model(k):t('ag.missing'))+'</span></span></button>').join('')
+        +'<div class="msep"></div><div class="mnote">'+t(ch?'ag.noteChild':big?'ag.noteNew':'ag.noteMain')+'</div></div>';
+    }
+    if(o==='perm'){
+      const cur=ch?'auto-accept-edits':(big?s.nPerm:s.perm);
+      return clear+'<div class="menu" '+pos+'>'+PERMS.map(k=>'<button class="mi" data-a="perm" data-v="'+k+'"'+(ch&&k==='full-access'?' disabled':'')+'>'+ck(cur===k)+'<span>'+t('perm.'+k)+'<span class="md">'+t('perm.'+k+'.d')+'</span></span></button>').join('')
+        +'<div class="msep"></div><div class="mnote">'+t(ch?'perm.noteChild':'perm.noteMain')+'</div></div>';
+    }
+    if(o==='plus'){
+      return clear+'<div class="menu" '+pos+'><button class="mi" data-a="noop">'+ck(0)+'<span>'+t('plus.files')+'</span></button><button class="mi" data-a="noop">'+ck(0)+'<span>'+t('plus.ref')+'</span><span class="k">@</span></button>'
+        +(ch?'':'<div class="msep"></div><button class="mi" data-a="'+(big?'norch':'orch')+'">'+ck(big?s.nOrch:s.orch)+'<span>'+t('plus.orch')+'<span class="md">'+t('plus.orch.d')+'</span></span></button>')+'</div>';
+    }
+    if(o==='more'){
+      return clear+'<div class="menu" '+pos+'><button class="mi" data-a="ov" data-ov="fresh"'+(ch?' disabled':'')+'>'+ck(0)+'<span>'+t('more.fresh')+'<span class="md">'+t('more.fresh.d')+'</span></span></button>'
+        +'<div class="msep"></div><button class="mi" data-a="noop">'+ck(0)+'<span>'+t('more.rename')+'</span></button><button class="mi" data-a="noop">'+ck(0)+'<span>'+t('more.archive')+'</span></button></div>';
+    }
+    if(o==='fresh'){
+      return clear+'<div class="menu form" '+pos+'><h4>'+t('fresh.title')+'</h4><div class="q" style="margin-bottom:9px">'+t('fresh.body')+'</div>'
+        +'<textarea class="inp" data-fid="freshNote" rows="2" placeholder="'+t('fresh.ph')+'">'+esc(s.freshNote)+'</textarea><div class="acts"><span class="sp"></span><button class="tbn" data-a="close">'+t('common.cancel')+'</button><button class="pbn" data-a="fresh">'+t('fresh.go')+'</button></div></div>';
+    }
+    if(o==='pair'){
+      const st=s.pair;let body;
+      if(st===0) body='<h3>'+t('pair.title')+'</h3><p class="md">'+md(t('pair.body'))+'</p>'
+        +'<textarea class="inp mono" data-fid="pairText" rows="3" placeholder="s1://pair?v=1&did=…">'+esc(s.pairText)+'</textarea>'+(s.pairErr?'<div class="errt">'+t('pair.err')+'</div>':'')
+        +'<div class="acts"><button class="tbn" style="margin-left:-10px" data-a="sample">'+t('pair.sample')+'</button><span class="sp"></span><button class="tbn" data-a="close">'+t('common.cancel')+'</button><button class="pbn" data-a="pnext">'+t('common.continue')+'</button></div>';
+      else if(st===1) body='<h3>'+t('pair.confirmTitle')+'</h3><p>'+t('pair.confirmBody')+'</p><dl class="kv"><dt>'+t('pair.name')+'</dt><dd>gpu-box-2</dd><dt>'+t('pair.direct')+'</dt><dd>Tailscale · gpu2.tailnet.ts.net:7420 · 9ms</dd><dt>'+t('pair.relay')+'</dt><dd>'+t('pair.relayV')+'</dd><dt>'+t('pair.fp')+'</dt><dd class="fp">7F3A 91C2 5D0E B84A</dd><dt>'+t('pair.expires')+'</dt><dd>'+t('pair.expiresV')+'</dd></dl>'
+        +'<div class="acts"><button class="tbn" style="margin-left:-10px" data-a="pback">'+t('common.back')+'</button><span class="sp"></span><button class="tbn" data-a="close">'+t('common.cancel')+'</button><button class="pbn" data-a="pconf">'+t('pair.confirm')+'</button></div>';
+      else if(st===2) body='<div class="center"><div class="spin"></div><div><b style="font-weight:600">'+t('pair.working')+'</b><div class="q">'+t('pair.workingD')+'</div></div></div>';
+      else body='<div class="center"><div class="okc">'+ic('check',18)+'</div><div><b style="font-weight:600">'+t('pair.ok',{name:'gpu-box-2'})+'</b><div class="q">'+t('pair.okD')+'</div></div></div><div class="acts"><span class="sp"></span><button class="pbn" data-a="close">'+t('common.done')+'</button></div>';
+      return '<div class="scrim" data-a="close"></div><div class="modal">'+body+'</div>';
+    }
+    return '';
+  }
+
+  function render(){
+    const ae=document.activeElement;let fid=null,ss=0,se=0;
+    if(ae&&el.contains(ae)&&ae.dataset&&ae.dataset.fid){fid=ae.dataset.fid;ss=ae.selectionStart;se=ae.selectionEnd;}
+    const keep={};['.tl','.sb-scroll','.set','.pn-b'].forEach(q=>{const n=el.querySelector(q);if(n)keep[q]=n.scrollTop});
+    const pn=panel();
+    el.innerHTML='<div class="s1 '+(s.drawer?'drawer ':'')+(pn?'haspn':'')+'" data-theme="'+s.theme+'" lang="'+(LANG==='zh'?'zh-CN':'en')+'">'+sidebar()+'<div class="dscrim" data-a="drawer"></div>'+main()+pn+overlay()+(s.toastKey?'<div class="toast">'+esc(t(s.toastKey,s.toastArg))+'</div>':'')+'</div>';
+    Object.keys(keep).forEach(q=>{const n=el.querySelector(q);if(n&&!(q==='.tl'&&stick))n.scrollTop=keep[q]});
+    const tl=el.querySelector('.tl');if(tl&&(stick||keep['.tl']==null)) tl.scrollTop=tl.scrollHeight;
+    const te=el.querySelector('[data-stream="cexec"]');if(te) te.scrollTop=te.scrollHeight;
+    stick=false;
+    el.querySelectorAll('.cp textarea').forEach(grow);
+    if(fid){const n=el.querySelector('[data-fid="'+fid+'"]');if(n){n.focus({preventScroll:true});try{n.setSelectionRange(ss,se)}catch(e){}}}
+    if(onChange) onChange(s);
+  }
+  const grow=n=>{n.style.height='auto';n.style.height=Math.min(132,n.scrollHeight)+'px'};
+  const near=()=>{const n=el.querySelector('.tl');if(n&&n.scrollHeight-n.scrollTop-n.clientHeight<170) n.scrollTop=n.scrollHeight};
+  function patchExec(){const n=el.querySelector('[data-stream="cexec"]');if(n){n.innerHTML='<span class="pr">$ </span><span class="cm">'+esc(CMD)+'</span>\n'+esc(EXEC.slice(0,s.exec).join('\n'));n.scrollTop=n.scrollHeight;near();}}
+  function patchSum(){const n=el.querySelector('[data-stream="sum"]');if(n){n.innerHTML=md(sumText().slice(0,s.sum))+'<i class="caret"></i>';near();}else if(s.scene==='parent'&&s.sum>=4){stick=true;render();}}
+  const every=(k,ms,fn)=>{clearInterval(tm[k]);tm[k]=setInterval(fn,ms)};
+  const later=(k,ms,fn)=>{clearTimeout(tm[k]);tm[k]=setTimeout(fn,ms)};
+  const clr=k=>{clearInterval(tm[k]);clearTimeout(tm[k])};
+  function toast(k,a){s.toastKey=k;s.toastArg=a||null;clearTimeout(toastT);toastT=setTimeout(()=>{s.toastKey='';const n=el.querySelector('.toast');if(n)n.remove()},2200)}
+
+  function wake(){
+    if(s.woke) return;s.woke=true;s.sum=0;s.sumDone=false;if(s.scene==='parent') stick=true;render();
+    later('think',900,()=>every('sum',18,()=>{s.sum+=3;if(s.sum>=sumText().length){clr('sum');s.sum=sumText().length;s.sumDone=true;if(s.scene==='parent')stick=true;render();}else patchSum();}));
+  }
+  function resolve(id,how){
+    if(s.ap[id]!=='pending') return;
+    s.ap[id]=how;
+    if(id==='p1'){
+      if(isThread()) stick=true;
+      if(how==='denied'){s.child='failed';s.why='denied';later('wk',900,wake);}
+      else{s.child='running';s.exec=1;every('exec',240,()=>{s.exec++;if(s.exec>=EXEC.length){clr('exec');s.child='completed';if(s.scene==='child')stick=true;render();later('wk',700,wake);}else patchExec();});}
+    }
+    if(!pend().length&&s.ov==='approvals') s.ov=null;
+  }
+
+  const act={
+    go(d){s.scene=d.to;s.drawer=false;s.ov=null;stick=true},
+    noop(){toast('toast.noop')},
+    copied(){toast('tl.copied')},
+    drawer(){s.drawer=!s.drawer},
+    close(){s.ov=null},
+    ov(d,n){
+      if(s.ov===d.ov){s.ov=null;return}
+      if(d.ov!=='fresh'){
+        const r=n.getBoundingClientRect(),R=el.getBoundingClientRect(),up=!!n.closest('.cp');
+        s.ox=Math.max(8,Math.min(r.left-R.left,R.width-286-8));s.oy=up?-(R.bottom-r.top+6):r.bottom-R.top+6;
+      }else s.ox=Math.max(8,s.ox-44);
+      s.ov=d.ov;s.drawer=false;if(d.ov==='pair'){s.pair=0;s.pairErr=''}
+    },
+    panel(d){const v=d.v;if(v==='close'||(!v&&s.panel)) s.panel=null;else s.panel=v||'changes';if(s.scene==='child'&&s.panel==='tasks')s.panel='changes'},
+    file(d){s.file=d.v;s.panel='changes'},
+    orch(){s.orch=!s.orch;s.ov=null;toast(s.orch?'toast.orchOn':'toast.orchOff')},
+    ex(d){s.ex[d.k]=!s.ex[d.k]},
+    res(d){resolve(d.id,d.how)},
+    perm(d){if(isNew())s.nPerm=d.v;else s.perm=d.v;s.ov=null},
+    agent(d){s.ov=null;if(isNew()){s.nAgent=d.v;return}if(d.v===s.agent)return;s.agent=d.v;s.fresh={note:t('ag.switched',{name:AG[d.v].n})};stick=true},
+    fresh(){s.fresh={note:s.freshNote.trim()};s.freshNote='';s.ov=null;stick=true},
+    send(){const v=s.draft.trim();if(!v){toast('toast.empty');return}(s.scene==='child'?s.sentC:s.sentP).push(v);s.draft='';stick=true},
+    stop(){
+      if(s.scene==='child'&&s.child==='running'){clr('exec');s.child='failed';s.why='stopped';later('wk',800,wake)}
+      else if(s.woke&&!s.sumDone){clr('sum');clr('think');s.sum=Math.max(s.sum,4);s.sumDone=true}
+    },
+    sample(){s.pairText='s1://pair?v=1&did=d_7f3a91c2&pk=Hk3vT0…Qm8&ep=ts:gpu2.tailnet.ts.net:7420&relay=wss://relay.example.com&code=••••••••';s.pairErr=''},
+    pnext(){if(!/^s1:\/\/pair\?/.test(s.pairText.trim())){s.pairErr='1';return}s.pairErr='';s.pair=1},
+    pback(){s.pair=0},
+    pconf(){s.pair=2;later('pair',1300,()=>{s.pair=3;s.paired=true;render()})},
+    tab(d){s.tab=d.v},
+    theme(d){setTheme(d.v);return false},
+    lang(d){setLang(d.v);return false},
+    nperm(d){s.nPerm=d.v},norch(){s.nOrch=!s.nOrch;s.ov=null},
+    create(){s.scene='parent';stick=true;toast('toast.created')}
+  };
+  el.addEventListener('click',e=>{
+    const n=e.target.closest('[data-a]');if(!n||!el.contains(n)||n.disabled) return;
+    const f=act[n.dataset.a];if(!f) return;
+    if(f(n.dataset,n)!==false) render();
+  });
+  el.addEventListener('input',e=>{const n=e.target;if(n.dataset&&n.dataset.fid){s[n.dataset.fid]=n.value;if(n.closest('.cp'))grow(n);}});
+  el.addEventListener('keydown',e=>{
+    const n=e.target;
+    if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&n.dataset&&n.dataset.fid==='draft'){e.preventDefault();act.send();render();}
+    if(e.key==='Escape'&&(s.ov||s.drawer)){s.ov=null;s.drawer=false;render();}
+  });
+
+  const inst={s,render,
+    auto(how){resolve('p1',how);render()},
+    set(o){Object.assign(s,o);stick=true;render()},
+    reset(){Object.keys(tm).forEach(clr);const th=s.theme;Object.assign(s,init0(),base,{theme:th});stick=true;render()},
+    offline(){if(s.offline)return;if(!isThread())s.scene='parent';s.offline=true;render();
+      later('off',2600,()=>{s.offline=false;toast('toast.reconnected',{n:37});render()})}};
+  render();
+  return inst;
+}
+
+function hostDark(){
+  try{
+    const v=getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+    if(v){
+      const c=document.createElement('canvas');c.width=c.height=1;const x=c.getContext('2d');
+      for(const cand of [v,'hsl('+v+')']){
+        x.fillStyle='#010203';x.fillStyle=cand;
+        if(x.fillStyle!=='#010203'){x.fillRect(0,0,1,1);const d=x.getImageData(0,0,1,1).data;return (d[0]*299+d[1]*587+d[2]*114)/1000<128;}
+      }
+    }
+  }catch(e){}
+  return !!(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
+}
+const $=id=>document.getElementById(id);
+const H={};location.hash.replace(/^#/,'').split('&').forEach(kv=>{const i=kv.indexOf('=');if(i>0)H[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1))});
+const theme0=H.theme==='dark'||H.theme==='light'?H.theme:(hostDark()?'dark':'light');
+if(H.lang==='zh'||H.lang==='en') LANG=H.lang;
+const all=[];
+function setTheme(v){all.forEach(i=>{i.s.theme=v;i.render()});sync()}
+function setLang(v){LANG=v;all.forEach(i=>i.render());sync()}
+function sync(){
+  if(!all.length) return;const s=all[0].s;
+  $('scenes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===s.scene)));
+  $('themes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.theme===s.theme)));
+  $('langs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===LANG)));
+}
+const o0={theme:theme0};['scene','ov','tab','panel'].forEach(k=>{if(H[k])o0[k]=H[k]});if(H.pair)o0.pair=+H.pair;if(H.drawer)o0.drawer=true;
+if(H.open){o0.ex={t1:true,t2:true,cexec:true};H.open.split(',').forEach(k=>o0.ex[k]=true)}
+const desk=mount($('desk'),o0,()=>sync());all.push(desk);
+all.push(mount($('ph1'),{theme:theme0}));
+all.push(mount($('ph2'),{theme:theme0,scene:'new'}));
+sync();
+if(H.auto) desk.auto(H.auto);
+if(H.offline) desk.offline();
+if(H.click) H.click.split('|').forEach(q=>{const n=$('desk').querySelector(q);if(n) n.click()});
+$('scenes').addEventListener('click',e=>{const b=e.target.closest('button');if(b) desk.set({scene:b.dataset.scene,ov:null,drawer:false})});
+$('themes').addEventListener('click',e=>{const b=e.target.closest('button');if(b) setTheme(b.dataset.theme)});
+$('langs').addEventListener('click',e=>{const b=e.target.closest('button');if(b) setLang(b.dataset.lang)});
+$('offline').addEventListener('click',()=>desk.offline());
+$('reset').addEventListener('click',()=>{all.forEach(i=>i.reset());sync()});
+})();
+</script>
+</body>
+</html>
