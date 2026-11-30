@@ -127,3 +127,13 @@ pub struct ProviderStatus {
     pub authenticated: Option<bool>,
     pub message: Option<String>,
 }
+
+pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
+
+pub trait Provider: Send + Sync + 'static {
+    fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
+    fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus>;
+    fn shutdown(&self) -> BoxFuture<()> {
+        Box::pin(async {})
+    }
+}

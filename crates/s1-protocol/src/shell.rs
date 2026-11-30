@@ -194,6 +194,6 @@ mod tests {
     fn compound_detection() {
         assert!(is_compound("cat a && rm b"));
         assert!(is_compound("ls | head"));
-        assert!(!is_compound("cargo test -p s1-acp"));
+        assert!(!is_compound("cargo test -p s1-daemon"));
     }
 }

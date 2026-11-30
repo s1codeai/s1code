@@ -1,13 +1,10 @@
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_acp::registry::{AgentRegistry, AgentSpec};
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
 use s1_daemon::server::handle_connection;
 use s1_daemon::store::Store;
-use s1_fake_agent::{BASIC, ReplayOptions, parse};
 use s1_protocol::event::{EnvEvent, PermissionOutcome, StopReason, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
@@ -25,8 +22,6 @@ use tokio::sync::mpsc;
 
 mod common;
 
-use common::FakeLauncher;
-
 struct Harness {
     engine: Arc<Engine>,
     store: Arc<Store>,
@@ -37,16 +32,12 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
-    harness_with(ReplayOptions::instant()).await
+    harness_with(Duration::ZERO).await
 }
 
-async fn harness_with(options: ReplayOptions) -> Harness {
+async fn harness_with(pace: Duration) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let launcher = Arc::new(FakeLauncher {
-        registry: AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", "s1-fake-agent", &[])),
-        frames: parse(BASIC).unwrap(),
-        options,
-    });
+    let launcher = common::fake_launcher(pace);
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(
@@ -323,64 +314,9 @@ async fn approval_flow_runs_end_to_end() {
 }
 
 #[tokio::test]
-async fn denied_command_is_not_run_by_the_terminal_gate() {
-    let mut h = harness().await;
-    let thread = new_thread(&h).await;
-    h.client
-        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
-            thread_id: thread.thread_id.clone(),
-            after_seq: None,
-        })
-        .await
-        .unwrap();
-    h.client
-        .request::<MessageSend>(&MessageSendParams {
-            thread_id: thread.thread_id.clone(),
-            client_msg_id: ClientMsgId::from_raw("cm_deny"),
-            text: "go".into(),
-        })
-        .await
-        .unwrap();
-    loop {
-        let frame = next_event(&mut h.events).await;
-        let Some((_, event)) = frame.thread_event() else {
-            continue;
-        };
-        if let ThreadEvent::Permission {
-            permission,
-            outcome: None,
-        } = &event
-        {
-            h.client
-                .request::<PermissionResolve>(&PermissionResolveParams {
-                    request_id: permission.request_id.clone(),
-                    decision: Decision::Deny,
-                })
-                .await
-                .unwrap();
-        }
-        if matches!(event, ThreadEvent::TurnEnded { .. }) {
-            break;
-        }
-    }
-    let (_, items, _) = h.store.snapshot(&thread.thread_id, 100).unwrap();
-    let exec_output = items.iter().find_map(|i| match &i.body {
-        ItemBody::ExecCommand { output, .. } => Some(output.head.clone()),
-        _ => None,
-    });
-    assert_eq!(exec_output.as_deref().unwrap_or(""), "");
-    h.engine.shutdown().await;
-}
-
-#[tokio::test]
 async fn messages_require_hello_and_unknown_ops_fail() {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let launcher = Arc::new(FakeLauncher {
-        registry: AgentRegistry::empty(),
-        frames: vec![],
-        options: ReplayOptions::instant(),
-    });
-    let engine = Engine::new(store, launcher, "test");
+    let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
@@ -407,7 +343,7 @@ async fn record_client_fixture() {
     use s1_client_core::{Fixture, FixtureFrame};
     use s1_protocol::rpc::ServerMessage;
 
-    let mut h = harness_with(ReplayOptions::default()).await;
+    let mut h = harness_with(Duration::from_millis(120)).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let thread = new_thread(&h).await;
     h.client
@@ -474,8 +410,8 @@ async fn record_client_fixture() {
             break;
         }
     }
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../s1-client-core/fixtures/approval.jsonl");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../s1-client-core/fixtures/approval.jsonl");
     let root = std::fs::canonicalize(h._dir.path())
         .unwrap()
         .display()

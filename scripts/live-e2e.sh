@@ -19,7 +19,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cargo build -q -p s1-daemon -p s1-fake-agent --manifest-path "$root/Cargo.toml"
+cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
+export S1_FAKE_AGENT=1
 mkdir -p "$work/home" "$work/project"
 ("$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &)
 for _ in $(seq 1 50); do

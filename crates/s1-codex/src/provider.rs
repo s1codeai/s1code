@@ -488,3 +488,23 @@ async fn release(server: Arc<AppServer>, threads: Vec<String>) {
     }
     server.shutdown(RELEASED_DETAIL, true).await;
 }
+
+impl s1_provider::Provider for CodexProvider {
+    fn start(
+        &self,
+        config: SessionConfig,
+    ) -> s1_provider::BoxFuture<Result<DriverHandle, StartError>> {
+        let provider = self.clone();
+        Box::pin(async move { CodexProvider::start(&provider, config).await })
+    }
+
+    fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
+        let provider = self.clone();
+        Box::pin(async move { CodexProvider::probe(&provider, &env, &program).await })
+    }
+
+    fn shutdown(&self) -> s1_provider::BoxFuture<()> {
+        let provider = self.clone();
+        Box::pin(async move { CodexProvider::shutdown(&provider).await })
+    }
+}

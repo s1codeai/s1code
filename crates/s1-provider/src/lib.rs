@@ -1,8 +1,14 @@
+pub mod diff;
 pub mod driver;
+pub mod fake;
+pub mod output;
+pub mod registry;
 pub mod shell_env;
 
 pub use driver::{
-    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, ProviderStatus, SessionConfig,
-    StartError,
+    ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Provider, ProviderStatus,
+    SessionConfig, StartError,
 };
+pub use output::HeadTail;
+pub use registry::{AgentKind, AgentRegistry, AgentSpec};
 pub use shell_env::Env;

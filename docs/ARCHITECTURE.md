@@ -2,7 +2,7 @@
 
 > **状态**：定稿 v2.2（2026-11-30）。取舍过程见 [REVIEW.md](./REVIEW.md)，界面规格见 [FRONTEND.md](./FRONTEND.md)，实施顺序见 [ROADMAP.md](./ROADMAP.md)。
 > v2.1 依据 [Spike B](./spikes/spike-b.md)、[Spike C](./spikes/spike-c.md) 的实测与 M0 实现修订了 §5.1、§7.2、§7.3、§8.1、§9、§10、§11，变更见文末 §15。
-> **定位**：极简、轻量的多 Agent 编程工作台。无头 Daemon 跑在任意开发机上驱动 ACP Agent，原生客户端在桌面与手机上看进度、点审批、发指令。
+> **定位**：极简、轻量的多 Agent 编程工作台。无头 Daemon 跑在任意开发机上驱动 Claude Code 与 Codex，原生客户端在桌面与手机上看进度、点审批、发指令。
 > NSH 相关内容依据官方文档 v0.7.2，尚未在本机实测；需要实测确认的点集中列在 ROADMAP 的 Spike A。
 
 ---
@@ -33,7 +33,7 @@
 
 1. **轻量**：服务端无 GUI 依赖，单二进制可丢到任意 Linux / macOS 开发机；客户端由 NSH 渲染为各平台原生视图，没有 Electron 与 WebView。
 2. **语言边界即职责边界**：长连接、加解密、设备私钥、本机 Daemon 托管、增量同步、状态折叠全部在 Rust；TSX 只做组合与呈现。
-3. **协议收敛**：不为各家 Agent 维护私有驱动，全部走 ACP，再由 Daemon 侧的 Tool Normalizer 归一化成固定的条目模型。
+3. **接入照搬 T3 Code**：Claude Code 与 Codex 用各自的原生协议直连用户已安装的 CLI，做法与 T3 Code 一致；驱动层把两家的消息归一化成同一套条目模型，上层不区分来源。
 4. **本地与远程同构**：本机与远程开发机走同一套协议、状态机与同步机制。
 5. **上下文克制**：按需挂载 3 个编排工具，子会话过程隔离，事件唤醒而非轮询，手动开启新上下文。
 6. **安全默认**：不暴露裸 HTTP 端口；远程流量端到端加密，中继看不到明文；私钥不出 Rust。
@@ -49,7 +49,7 @@
 ## 4. 总体拓扑
 
 - **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
-- **`s1-daemon`**：单二进制，负责 ACP 子进程生命周期、归一化、无头终端、编排调度、权限裁决与 SQLite 持久化。
+- **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、编排调度、权限裁决与 SQLite 持久化。
 - **`s1-relay`**：极简中继，只按 `daemon_id` 转发密文帧。
 
 ```mermaid
@@ -71,12 +71,10 @@ flowchart LR
     subgraph Host["开发机（Linux / macOS）"]
         D["s1-daemon<br/>SQLite · 编排器 · 归一化 · 权限"]
         B["mcp-bridge<br/>stdio MCP，3 个工具"]
-        A1["ACP: Claude Code"]
-        A2["ACP: Codex"]
-        A3["ACP: Gemini / OpenCode"]
-        D <-->|"ACP JSON-RPC (stdio)"| A1
-        D <-->|"ACP JSON-RPC (stdio)"| A2
-        D <-->|"ACP JSON-RPC (stdio)"| A3
+        A1["claude<br/>stream-json"]
+        A2["codex app-server<br/>JSON-RPC"]
+        D <-->|"stdio"| A1
+        D <-->|"stdio"| A2
         A1 -.->|"按需挂载"| B
         B <-->|"本机 IPC"| D
     end
@@ -101,14 +99,12 @@ s1code/
 │   ├── s1-wire/
 │   ├── s1-protocol/
 │   ├── s1-transport/
-│   ├── s1-acp/
 │   ├── s1-provider/
 │   ├── s1-claude/
 │   ├── s1-codex/
 │   ├── s1-daemon/
 │   ├── s1-relay/
-│   ├── s1-client-core/
-│   └── s1-fake-agent/
+│   └── s1-client-core/
 ├── app/
 │   ├── nsh.json
 │   ├── App.tsx
@@ -129,14 +125,12 @@ s1code/
 | `crates/s1-wire` | 帧格式与路由头。中继只依赖它，不随业务协议变化 |
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
 | `crates/s1-transport` | `Transport` trait，Local / Tailscale / Relay 实现，配对链接，Noise_IK |
-| `crates/s1-acp` | ACP 客户端封装、Agent 注册表、Tool Normalizer、无头终端 |
-| `crates/s1-provider` | 原生驱动的公共接口（会话配置、上报事件、下发命令、状态）与登录 shell 环境探测 |
+| `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff，以及不联网的假驱动 `FakeProvider` |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-daemon` | 无头 Daemon 及 `mcp-bridge` / `pair` / `devices` 子命令，SQLite，编排器 |
 | `crates/s1-relay` | 零知识中继 |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态、固定场景数据源。不依赖 NSH，可用 `cargo test` 独立测试 |
-| `crates/s1-fake-agent` | 脚本化的假 ACP Agent，回放录制的报文；用于测试、固定场景与演示 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
 | `app/src/features` | 业务界面：thread、sidebar、approvals、composer、workbench、pairing、settings。只组合 `ui`，不直接写样式，也不直接引用 `nsh/base` |
@@ -158,12 +152,14 @@ flowchart TD
     CC --> TR["s1-transport"]
     DA["s1-daemon"] --> PR
     DA --> TR
-    DA --> AC["s1-acp"]
-    AC --> PR
+    DA --> CL["s1-claude"]
+    DA --> CX["s1-codex"]
+    CL --> PV["s1-provider"]
+    CX --> PV
+    PV --> PR
     TR --> WI["s1-wire"]
     PR --> WI
     RE["s1-relay"] --> WI
-    FA["s1-fake-agent"] --> AC
 ```
 
 ### 5.1 第三方选型
@@ -172,7 +168,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | 客户端框架 | Native Shell（`nsh.dev`）mixed | Rust 引擎 + 各平台原生视图；TSX 热更新；一份代码出 macOS / iOS / Android / Web |
 | 界面行为层 | `nsh/base` | 虚拟列表、Markdown、Diff、输入、弹层等的行为，不带外观 |
-| ACP | `agent-client-protocol-schema`（官方类型）+ 自写的 JSON-RPC 行协议层 | 只用官方 SDK 的类型定义；收发、录制、回放由 `s1-acp::jsonrpc` 完成，见 §9.4 |
+| Agent 接入 | 自写的 stream-json 与 JSON-RPC 行协议层 | 照 T3 Code v0.1.13 的报文与流程实现，不依赖任何 Agent SDK，见 §9 |
 | MCP 编排桥 | `rmcp` | 官方 Rust MCP SDK，stdio 传输 |
 | 异步与网络 | `tokio`、`axum`、`tokio-tungstenite` | Daemon、中继与客户端原生端共用 |
 | 加密 | `snow`、`x25519-dalek` | Noise 握手与静态密钥；不再使用 Ed25519 签名 |
@@ -300,13 +296,13 @@ Thread 流的订阅规则：
 ### 8.1 按需挂载的 3 个工具
 
 - 普通对话不注入任何编排工具，零额外开销。
-- Thread 开启编排后，Daemon 在 ACP `session/new` 的 `mcpServers` 里挂载一个 stdio MCP server：
+- Thread 开启编排后，Daemon 给 Agent 挂载一个 stdio MCP server。注入方式照 T3：Claude 用启动后的 `mcp_set_servers` 控制请求，Codex 用 `thread/start` 的 `config` 里的 `mcp_servers.s1`（M2 实现）：
   ```text
   command: /path/to/s1-daemon
   args: ["mcp-bridge", "--socket", "/path/to/daemon.sock", "--thread", "<thread_id>"]
   env: [{ "name": "S1_BRIDGE_TOKEN", "value": "<ephemeral_ipc_token>" }]
   ```
-  token 走环境变量，不出现在命令行参数里（Spike C 用 `ps` 核对过）。ACP 的 `env` 是 `{name, value}` 数组。MCP server 名固定为 `s1`：Claude 把工具报为 `mcp__s1__s1_delegate`，Codex 报为标题 `mcp.s1.s1_delegate` 加 `rawInput.server/tool/arguments`，归一化按「server 名 + 工具名」识别。两家都声明支持 MCP-over-ACP，可省掉 bridge 进程与 token，M2 之前评估。
+  token 走环境变量，不出现在命令行参数里（Spike C 用 `ps` 核对过）。MCP server 名固定为 `s1`：Claude 把工具报为 `mcp__s1__s1_delegate`，Codex 报为 `mcpToolCall`（server `s1`、tool `s1_delegate`），归一化按「server 名 + 工具名」识别。
 - 三个工具的 Schema 合计约 400 tokens：
 
 | 工具 | 参数 | 说明 |
@@ -327,12 +323,12 @@ Thread 流的订阅规则：
 
 ### 8.3 上下文治理
 
-1. **过程隔离**：子 Agent 的读文件、试错、日志全部留在子 Thread 的 ACP 会话里，不进父 Thread。
+1. **过程隔离**：子 Agent 的读文件、试错、日志全部留在子 Thread 的 Agent 会话里，不进父 Thread。
 2. **结论完整回传**：子 Agent 结束时把最终回答完整交给父 Thread；超过 16 KB 才截断，并附完整内容的落盘路径。
 3. **事件唤醒**：父 Agent 派发后结束当前轮，Thread 进入 `waiting_children`。它名下的子任务**全部结束**，或**任意一个失败**时，Daemon 把结果合并成一条通知，作为新一轮唤醒父 Thread。
 4. **`wait` 模式有上限**：阻塞等待最多 60 秒，超时后工具返回「已转为异步，结束后会通知」。各家 CLI 对 MCP 工具调用都有超时。
 5. **禁止轮询由 Daemon 执行**：对运行中的任务重复查询 `status`，Daemon 直接返回固定答复并计数，不只靠工具描述劝阻。
-6. **新上下文**：用户可随时让 Thread 重开底层 ACP 会话。界面仍在同一个 Thread，插入一条分割线。更换 Agent 等同于新上下文。
+6. **新上下文**：用户可随时让 Thread 重开底层 Agent 会话。界面仍在同一个 Thread，插入一条分割线。更换 Agent 等同于新上下文。
 
 ### 8.4 上限
 
@@ -344,15 +340,14 @@ Thread 流的订阅规则：
 
 ### 9.1 接入方式与注册表
 
-Claude Code 与 Codex 照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3code）的做法直接驱动用户已安装的 CLI，不经 ACP 适配器；其他 Agent 走 ACP。依据是对 T3 源码的逐行调研（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现），不是推测。
+Claude Code 与 Codex 照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3code）的做法直接驱动用户已安装的 CLI。只支持这两家，不再保留 ACP。依据是对 T3 源码的逐行调研（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现），不是推测。
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
 | Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 所有 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
-| Gemini CLI、OpenCode 与 `agents.toml` 里的其他 Agent | `s1-acp` | 每个 Thread 一个子进程 | ACP，见 §9.2–§9.3 |
 
-三个驱动都实现 `s1-provider` 里的同一组接口：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
+两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
 **环境与发现。** Daemon 启动时照 T3 服务端的 `fixPath` 读一次登录 shell：依次尝试 `$SHELL`、账户登录 shell、`/bin/zsh`，执行 `-ilc` 打印 `PATH` 等变量（5 秒，首次超时再等 20 秒；macOS 都失败时退到 `launchctl getenv PATH`），shell 的 `PATH` 排在继承的前面。之后所有 Agent 进程都用这份环境，所以从 Dock 打开也能找到 `~/.local/bin` 里的 CLI。
 
@@ -366,49 +361,32 @@ Claude Code 与 Codex 照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3
 | `auto-accept-edits` | `acceptEdits` | `on-request` / `workspaceWrite` |
 | `full-access` | `bypassPermissions`（另加 `--allow-dangerously-skip-permissions`） | `granular`（只保留 MCP 询问）/ `dangerFullAccess` |
 
-Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一轮生效。原生会话 id（Claude 的 session id、Codex 的 thread id）存在 `threads.acp_session_id`，重连与崩溃后都用它恢复。
+Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一轮生效。原生会话 id（Claude 的 session id、Codex 的 thread id）存在 `threads.agent_session_id`，重连与崩溃后都用它恢复。
 
-**本会话允许。** Claude 与 ACP Agent 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。
+**本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。
 
-`~/.s1code/agents.toml` 可以增加或覆盖 Agent：
+`~/.s1code/agents.toml` 可以改某个 Agent 的可执行文件路径或环境变量（相当于 T3 设置里的 binary path）：
 
 ```toml
-[[agents]]
-id = "gemini"
-name = "Gemini CLI"
-command = "gemini"
-args = ["--experimental-acp"]
-
 [[agents]]
 id = "claude"
 name = "Claude Code"
 kind = "claude"
 command = "/opt/homebrew/bin/claude"
+[agents.env]
+CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-`kind` 取 `claude`、`codex` 或 `acp`（默认）。覆盖 `claude` 时不写 `kind` 就会改走 ACP 适配器。Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 rtk）不改变 s1code 的分类与裁决，见 §9.3 第 2 条。目录下若有 `s1-fake-agent` 可执行文件，Daemon 自动注册一个 `fake` Agent，用于演示与联调。
+Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 rtk）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会多注册一个 `fake` Agent（`FakeProvider`，按脚本回放一轮「读、搜、改、请求运行测试、总结」），用于测试、联调与演示，不消耗额度。
 
-### 9.2 ACP 客户端能力声明
+### 9.2 归一化
 
-| 能力 | 取值 | 说明 |
-| :--- | :--- | :--- |
-| `fs.readTextFile` / `fs.writeTextFile` | `false` | 文件读写由各 Agent 自己的工具完成，Phase 1 不接管 |
-| `terminal` | `true` | Daemon 用子进程执行命令，实时推送输出；不维护交互式 PTY。实测 Claude 与 Codex 从不调用 `terminal/*`，命令在 Agent 自己的进程里执行 |
-| `_meta.terminal_output_delta` | `true` | 让两家通过 `tool_call(_update)._meta.terminal_info / terminal_output_delta / terminal_exit` 推送命令的工作目录、输出增量与退出码 |
-| `session/request_permission` | 接管 | 交给 §10 的策略引擎 |
+两个驱动各自把 CLI 的消息归一成同一套条目：
 
-### 9.3 ACP 归一化
-
-原生驱动各自把 CLI 的消息归一成同样的条目：Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目（Bash 输出取 `stdout` / `stderr`，Edit / Write 的 diff 取结果里的补丁），Codex 从 `item/started`、输出增量与 `item/completed` 生成（多文件改动拆成多个条目，`/bin/zsh -lc` 外壳在显示时剥掉）。以下规则针对 ACP Agent。
-
-归一化分两步：`ToolCallTracker` 按 `toolCallId` 做 upsert（首帧可以是 `tool_call`、`tool_call_update` 或权限请求里的 `toolCall`，之后每帧只覆盖出现的字段，`_meta` 另行累积）；`normalize` 是纯函数，把累积状态映射成条目。
-
-1. 判定优先级：`name`（Claude 另有 `_meta.claudeCode.toolName`）> `kind` > `_meta` 标记 > `title` / `rawInput`。两家的 `kind` 都不会给出 `delete`、`move`、`search`。
-2. 单条简单 Shell 命令按程序名再归类：`grep/rg` → 搜索，`cat/head/tail/sed -n` → 读取，`ls/find/git ls-files` → 列目录，`rm` → 删除，`mv` → 移动；复合命令保持「运行」。`bash -lc '…'` 这类外壳先剥掉；环境变量赋值、`time`、`nice`、`timeout`、`env` 与 `rtk` 等透明代理由 `s1_protocol::shell::effective_words` 统一剥掉（`rtk read` 视为 `cat`，`rtk test|err|run …` 取后面的真实命令）。归一化、权限裁决、删除识别与本会话范围键都用它，所以经 rtk 改写的命令与原命令的分类、裁决、放行范围完全一致。
-3. 命令输出与退出码依次取：客户端终端快照 → `_meta.terminal_output(_delta)` / `terminal_exit` → `rawOutput`（Claude 失败时以 `Exit code N` 开头）→ 结束后的文本 `content`。用时由 Daemon 按收帧时间计算。
-4. 行级 Diff：Claude 优先用 `_meta.claudeCode.toolResponse.structuredPatch`，Codex 的 `diff._meta.kind`（`add` / `update` / `delete`）决定动作。一次调用带多个文件的 diff 时拆成多个条目，第二个起的条目 id 为 `<item_id>_<n>`。
-5. `s1` server 上的 `s1_delegate` 映射为委派条目，`s1_task` / `s1_thread` 与其他 MCP 工具映射为 `generic` / `call`。Claude 的 `ToolSearch` 是工具发现的内部步骤，视图层可以隐藏。
-6. Claude 首帧是 `rawInput: {}` 的占位，条目先以 `pending` 出现，后续帧补全。Claude 没有 `in_progress`：Daemon 在权限获批或被自动放行后把 `pending` 提升为 `running`。`_meta.claudeCode.nonExecutionKind = "user-rejected"` 映射为 `cancelled`。
+1. Claude 从助手消息里的 `tool_use` 与随后的 `tool_result` 生成条目：Bash 输出取结果的 `stdout` / `stderr`，Edit / Write 的 diff 取结果里的补丁，TodoWrite 变成计划。只流式转发顶层的文本与思考增量。
+2. Codex 从 `item/started`、输出增量与 `item/completed` 生成条目：命令输出边跑边追加，结束时以 `aggregatedOutput` 与退出码为准；多文件改动拆成多个条目，第二个起的条目 key 为 `<itemId>_<n>`；`/bin/zsh -lc '…'` 外壳在显示时剥掉。
+3. Shell 命令的分类（读、搜、列、删）统一用 `s1_protocol::shell::effective_words`：环境变量赋值、`time`、`nice`、`timeout`、`env` 与 `rtk` 等透明代理先剥掉（`rtk read` 视为 `cat`），所以经 rtk 改写的命令与原命令的分类、裁决、放行范围完全一致。
+4. 条目先以 `pending` 出现（等待审批），获批或被自动放行后提升为 `running`，结束为 `completed` / `failed`，被拒绝为 `cancelled`。
 
 归一化后的条目只有固定的几类，且**只携带代码与数据，不携带句子**：
 
@@ -424,15 +402,6 @@ command = "/opt/homebrew/bin/claude"
 
 动作代码到「Read」「读取」这类文字的映射在视图层，见 FRONTEND.md §4。
 
-各 Agent 的实际行为见 [Spike B 兼容矩阵](./spikes/spike-b.md)。36 份脱敏后的原始报文放在 `crates/s1-fake-agent/fixtures/recorded/`，`s1-acp` 的回归测试逐份回放。
-
-### 9.4 ACP 连接层
-
-`s1-acp` 不使用官方 SDK 的连接框架，只用 `agent-client-protocol-schema` 的类型：
-
-- `RpcPeer` 读写换行分隔的 JSON-RPC，按 id 匹配响应，非 JSON 行（Agent 的日志）丢弃；可挂一个 tap 录下双向原始帧，格式与 Fixture 相同。
-- `classify` 把入站消息分成会话更新、权限请求、终端请求、未支持与格式错误五类，Daemon 的线程运行时逐类处理。
-- 协议版本固定 v1。v2 删除了 `session/set_mode`、`session/load` 与客户端终端，抽象层按「模式即 config option」「加载即 resume + replay」留出切换余地。
 
 ---
 
@@ -440,25 +409,24 @@ command = "/opt/homebrew/bin/claude"
 
 ### 10.1 三档
 
-| 模式 | Claude modeId | Codex modeId | Daemon 对权限请求的裁决 |
-| :--- | :--- | :--- | :--- |
-| `approval-required` | `default` | `read-only`（语义更弱：沙箱内的命令不询问；MVP 接受，暂不在界面说明） | 只读放行，其余等待用户 |
-| `auto-accept-edits` | `acceptEdits` | `workspace-write`（工作区内命令也不询问） | `read` / `search` / `list` / `edit` / `create` / `move` 放行；`execute` 与 `delete` 等待用户 |
-| `full-access` | `bypassPermissions` | `agent-full-access` | 全部放行 |
+| 模式 | Daemon 对 Agent 审批请求的裁决 |
+| :--- | :--- |
+| `approval-required` | 只读放行，其余等待用户 |
+| `auto-accept-edits` | `read` / `search` / `list` / `edit` / `create` / `move` 放行；`execute` 与 `delete` 等待用户 |
+| `full-access` | 全部放行；Codex 涉及网络访问等 T3 总会询问的请求仍然询问 |
 
-两家会话的初始模式都不在三档里（Claude 为 `auto`，Codex 为 `agent`），Daemon 在 `session/new` 或 `session/load` 之后立即 `set_mode`。映射按候选 modeId 列表匹配 Agent 声明的 `availableModes`，不写死 Agent 名。
+各档对应的 Claude `--permission-mode` 与 Codex 审批、沙箱策略见 §9.1。
 
 ### 10.2 保证范围
 
-- 三档语义在 **Agent 发起权限询问的范围内**一致。`session/request_permission` 只在 Agent 决定询问时触发，文件读写由 Agent 自己的工具完成，Daemon 拦不住不询问的调用。
-- Daemon 自己接管的 `terminal/create` 是硬关口：命令执行前按当前模式裁决，只有模式放行、本会话已放行，或本轮刚批准过一次运行，才会真正起进程。但 Claude 与 Codex 实测从不调用它，这道关口只对使用客户端终端的 Agent 有效。
-- 对 Claude 与 Codex，真正的保证只能来自 Agent 自己的模式加沙箱或 Worktree。Codex 的 code mode 执行的命令既不产生 `tool_call` 也不发起询问（Spike B §3.7），界面需要说明这一点。
+- 三档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
+- 真正的保证来自 Agent 自己的模式加沙箱（Codex 的 `readOnly` / `workspaceWrite`）或 Worktree。
 
 ### 10.3 审批
 
 - 三个回答：拒绝、允许一次、本会话允许。
 - **本会话允许的范围**是「工具类别 + 可执行名或命令前缀」，写入该 Thread 的内存白名单，不扩大到同类别的其他命令。删除类操作不提供本会话允许。
-- Daemon 保存 ACP 请求里 Agent 给出的 `options`，按对应的 `optionId` 回应。对 Agent 一律选 `allow_once`（没有时才退到 `allow_always`），拒绝选 `reject_once`：Claude Shell 的「don't ask again」与 Codex 的 `allow_always` / `accept_execpolicy_amendment` 会持久化到项目配置，超出「本会话」的语义。「本会话允许」由 Daemon 自己的内存白名单实现，命中即直接回 `allow_once`。
+- 回答 Agent 时用 T3 的应答体：Claude 的 `can_use_tool` 回 `allow` / `deny` 控制响应，Codex 回 `accept` / `acceptForSession` / `decline`。Claude 的本会话允许只在 Daemon 的白名单里生效，Codex 的 `acceptForSession` 按 T3 的做法同时交给 Codex。
 - 需要人工确认的请求落盘到 `pending_permissions`，同时进入 Thread 流与环境流。客户端掉线不影响挂起；重连后立即呈现。
 
 ### 10.4 子 Thread
@@ -499,7 +467,7 @@ CREATE TABLE threads (
     model_id               TEXT,
     permission_mode        TEXT NOT NULL,
     orchestration_enabled  INTEGER NOT NULL DEFAULT 0,
-    acp_session_id         TEXT,
+    agent_session_id       TEXT,
     status                 TEXT NOT NULL,
     worktree_path          TEXT,
     branch                 TEXT,
@@ -605,11 +573,11 @@ CREATE INDEX idx_pending_status ON pending_permissions(status);
 
 ## 12. 重启与崩溃恢复
 
-ACP 子进程随 Daemon 一起结束。Daemon 启动时对账：
+Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后结束整个进程组）。Daemon 启动时对账：
 
 | 重启前的状态 | 处理 |
 | :--- | :--- |
-| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件。Agent 支持 `session/load` 时，用户下一次发消息前先尝试恢复会话 |
+| `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下一次发消息时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
 | `running` 或 `queued` 的委派 | 标记 `failed`，原因 `daemon_restarted`，并按 §8.3 的规则唤醒父 Thread |
 | `waiting_children` 的父 Thread | 子任务已全部进入终态，立即投递唤醒通知 |
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
@@ -652,7 +620,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 ### 13.4 固定场景
 
-`s1-client-core` 内置一个不联网的数据源，回放 `s1-fake-agent` 录制的事件序列。启动参数指定场景后，应用直接进入对应状态。界面开发、截图比对、演示都用它，前端不依赖后端进度。
+`s1-client-core` 内置一个不联网的数据源，回放 Daemon 用假驱动录制的事件序列。启动参数指定场景后，应用直接进入对应状态。界面开发、截图比对、演示都用它，前端不依赖后端进度。
 
 ### 13.5 开发内环
 
@@ -710,7 +678,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 | 风险 | 影响 | 应对 |
 | :--- | :--- | :--- |
 | NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | Spike A 设通过标准；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
-| 各 ACP CLI 实现不一 | 条目缺字段、不支持某些方法、权限询问不完整 | Spike B 产出兼容矩阵；归一化兜底；终端关口不依赖 Agent 询问 |
+| Claude / Codex CLI 协议变化 | 字段改名、新增请求类型 | 照 T3 Code 跟进；未知请求按 T3 的方式回 `-32601` 或取消；探测版本，T3 标记为不可用的版本拒绝启动 |
 | 子 Agent 失控 | 资源与账单 | 并发与深度上限；一键全部取消；轮询限流 |
 | 并行写入冲突 | 文件互相覆盖 | 共享工作区内可写子任务串行；Worktree 隔离 |
 | 私钥泄露 | 远程机器被冒充接入 | 私钥不出 Rust；Keychain；设备可吊销 |
@@ -722,7 +690,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 ## 15. 变更记录
 
-**v2.4（2026-11-30）**：Claude Code 与 Codex 改为照 T3 Code 的方案直连已安装的 CLI（stream-json、`codex app-server`），ACP 只用于其他 Agent；Daemon 启动时读取登录 shell 的环境，并定期探测 Agent 的安装与登录状态（§9.1）。
+**v2.4（2026-11-30）**：Claude Code 与 Codex 改为照 T3 Code 的方案直连已安装的 CLI（stream-json、`codex app-server`），完整移除 ACP（`s1-acp`、`s1-fake-agent` 与终端关口）；假 Agent 改为 `s1-provider` 里的 `FakeProvider`；Daemon 启动时读取登录 shell 的环境，并定期探测 Agent 的安装与登录状态（§9.1）。
 
 **v2.3（2026-11-30）**：依据 M1 实现。桥接动作按实际接口重写，环境带连接状态，Thread 订阅随监听自动开关（§13.2）；不做定时合并，改为按批合并；连接会话的线程与顺序保证（§13.3）；审批通知与关窗不退出的做法（§13.8）。
 

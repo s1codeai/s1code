@@ -2,13 +2,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_acp::registry::{AgentRegistry, AgentSpec};
 use s1_client_core::ClientStore;
 use s1_client_core::net::{Link, SessionConfig, SessionHandle, Update, channel, run};
 use s1_daemon::engine::Engine;
 use s1_daemon::server;
 use s1_daemon::store::Store;
-use s1_fake_agent::{BASIC, ReplayOptions, parse};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ItemBody, SystemCode};
 use s1_protocol::model::ThreadStatus;
@@ -22,8 +20,6 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 mod common;
-
-use common::FakeLauncher;
 
 struct Daemon {
     runtime: Option<Runtime>,
@@ -41,16 +37,7 @@ impl Daemon {
         runtime.spawn(async move {
             let listener = LocalListener::bind(&socket).await.unwrap();
             let store = Arc::new(Store::open(&db).unwrap());
-            let launcher = Arc::new(FakeLauncher {
-                registry: AgentRegistry::empty().with(AgentSpec::new(
-                    "fake",
-                    "Fake",
-                    "s1-fake-agent",
-                    &[],
-                )),
-                frames: parse(BASIC).unwrap(),
-                options: ReplayOptions::instant(),
-            });
+            let launcher = common::fake_launcher(Duration::ZERO);
             let engine = Engine::new(store, launcher, "test");
             engine.recover().unwrap();
             ready.send(()).unwrap();
