@@ -7,7 +7,8 @@
       "radius-files": "11px",
       "radius-menu": "12px",
       "radius-dock": "14px",
-      "radius-input": "16px"
+      "radius-input": "16px",
+      "radius-card": "12px"
     },
     "light": {
       "ink": "rgb(28 28 30)",
@@ -44,7 +45,10 @@
       "popover": "#ffffff",
       "popover-foreground": "rgb(28 28 30)",
       "card": "#ffffff",
-      "card-foreground": "rgb(28 28 30)"
+      "card-foreground": "rgb(28 28 30)",
+      "track": "rgb(28 28 30 / 0.16)",
+      "knob": "#ffffff",
+      "knob-on": "#ffffff"
     },
     "dark": {
       "ink": "rgb(238 238 240)",
@@ -81,7 +85,10 @@
       "popover": "#1c1c1e",
       "popover-foreground": "rgb(238 238 240)",
       "card": "#1c1c1e",
-      "card-foreground": "rgb(238 238 240)"
+      "card-foreground": "rgb(238 238 240)",
+      "track": "rgb(238 238 240 / 0.2)",
+      "knob": "#e4e4e7",
+      "knob-on": "#151516"
     }
   }
 }

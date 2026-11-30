@@ -1,3 +1,4 @@
+import { locale } from "nsh";
 import { t } from "nsh/i18n";
 
 export function tn(key: string, count: number, params?: Record<string, unknown>): string {
@@ -31,4 +32,19 @@ export function formatAge(fromMs: number, nowMs: number): string {
 
 export function joinParts(parts: string[]): string {
   return parts.join(t("list.separator"));
+}
+
+export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = Date.now()): string {
+  const at = new Date(atMs);
+  const now = new Date(nowMs);
+  const tag = locale();
+  const time = new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit", hour12: mode === "12h" }).format(at);
+  if (at.toDateString() === now.toDateString()) return time;
+  const sameYear = at.getFullYear() === now.getFullYear();
+  const date = new Intl.DateTimeFormat(tag, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" }).format(at);
+  return t("time.dateTime", { date, time });
+}
+
+export function formatStamp(atMs: number, mode: "relative" | "12h" | "24h", nowMs: number = Date.now()): string {
+  return mode === "relative" ? formatAge(atMs, nowMs) : formatClock(atMs, mode, nowMs);
 }

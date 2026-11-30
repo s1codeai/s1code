@@ -1,7 +1,8 @@
 import { mount, signal } from "nsh";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { setWindowFocused, watchApprovals } from "./src/features/shell/notify";
+import { restorePrefs } from "./src/features/settings/prefs";
+import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/shell/notify";
 import { Shell } from "./src/features/shell/Shell";
 import { restoreLocale } from "./src/i18n/locale";
 import { boot } from "./src/store/client";
@@ -11,12 +12,14 @@ const windowOpen = signal(true);
 
 restoreLocale();
 restoreTheme();
+void restorePrefs();
 void boot();
 
 if (isAvailable) {
   Application.setQuitMode("explicit");
   Application.on("reopen", () => windowOpen.set(true));
   watchApprovals(() => windowOpen.set(true));
+  watchFinished(() => windowOpen.set(true));
 }
 
 mount(() => (

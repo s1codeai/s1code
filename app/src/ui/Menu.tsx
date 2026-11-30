@@ -22,7 +22,7 @@ export type MenuProps = {
   label: string;
   align?: "start" | "end";
   placement?: "top" | "bottom";
-  width?: "default" | "wide";
+  width?: "default" | "wide" | "narrow";
   testID?: string;
   children: JSX.Element;
 };
@@ -43,7 +43,13 @@ export function Menu(props: MenuProps) {
           popupEndingClass="opacity-0"
           backdropClass="bg-scrim"
         >
-          <View classList={{ "w-[286px]": props.width !== "wide", "w-[330px]": props.width === "wide" }}>
+          <View
+            classList={{
+              "w-[286px]": props.width === undefined || props.width === "default",
+              "w-[330px]": props.width === "wide",
+              "w-[220px]": props.width === "narrow",
+            }}
+          >
             {props.children}
           </View>
         </BaseMenu>

@@ -6,13 +6,14 @@ import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
-import { SettingsDialog } from "../settings/SettingsDialog";
+import { SettingsView } from "../settings/SettingsView";
 import { Sidebar } from "../sidebar/Sidebar";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, source, startNewThread } from "../../store/client";
-import { drawerOpen, setDrawerOpen, workbenchTab } from "./state";
+import { ConfirmHost } from "./confirm";
+import { drawerOpen, openSettings, setDrawerOpen, setSettingsOpen, settingsOpen, workbenchTab } from "./state";
 
 function Main() {
   return (
@@ -34,9 +35,27 @@ export function Shell() {
     "mod+n": () => {
       if (source() !== "live") return;
       setDrawerOpen(false);
+      setSettingsOpen(false);
       startNewThread();
     },
+    "mod+,": () => {
+      setDrawerOpen(false);
+      openSettings();
+    },
   });
+  return (
+    <View class="flex-1 flex-row bg-background">
+      <If when={!settingsOpen()} else={<SettingsView />}>
+        <Workspace />
+      </If>
+      <SearchPalette />
+      <ConfirmHost />
+      <ToastHost />
+    </View>
+  );
+}
+
+function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
       <If when={!isNarrow()}>
@@ -62,9 +81,6 @@ export function Shell() {
           <Sidebar />
         </Sheet>
       </If>
-      <SearchPalette />
-      <SettingsDialog />
-      <ToastHost />
     </View>
   );
 }
