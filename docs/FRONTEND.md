@@ -24,7 +24,7 @@
 | 子 Thread | 委派行展开后的链接、左栏、工作台 | 同上；首条消息标注委派来源，Agent 与权限只读 | `#scene=child` |
 | 新对话 | 左栏第一项、工作区行悬停时的加号、`⌘N` | 居中的输入框，上方选工作区与环境，下方三条快捷入口 | `#scene=new` |
 | 首次启动 | 没有任何工作区时 | 同一个页面，快捷入口换成打开本机工作区与配对远程环境 | `#scene=empty` |
-| 设置 | 左栏底部 | 环境、Agents、默认值、外观（含语言）；全部是细线分隔的行 | `#scene=settings` |
+| 设置 | 左栏底部、`⌘,` | 左栏换成设置导航（Back、搜索、九个页面），右侧 680 宽的内容列；组标题在卡片外，浅灰圆角卡片里是「标题 + 说明 / 右侧控件」的行。规格见 [SETTINGS.md](./SETTINGS.md) | [prototype/settings.html](./prototype/settings.html) |
 | 搜索 | 左栏第二项、`⌘K` | 居中的命令面板：对话、工作区（在其中新建对话）、操作；输入即过滤，回车执行，Esc 关闭 | — |
 | 配对远程环境 | 快捷入口、设置、`s1://` 链接 | 粘贴链接、核对指纹、完成 | `#ov=pair` |
 | 工作台 | 顶栏右上角、输入框上方的入口、文件列表 | 变更、子任务两个标签 | `#panel=changes` |
@@ -176,7 +176,8 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.3），动词文字由�
 | `Button` | `Button` | 三种：实心（墨色底）、幽灵（无底，悬停出现底色）、胶囊描边（快捷入口）；高 28，全圆角 |
 | `IconButton` | `Button` | 28 见方，圆角 7 |
 | `Input` | `Input` | 多行，无边框，放在输入框容器内 |
-| `Switch` | `Switch` | 26 × 16，开启为墨色 |
+| `Switch` | `Switch` | 32 × 20，开启为墨色轨道（令牌 `track`、`knob`、`knob-on`） |
+| `Select`、`Segmented`、`TextField`、`SearchField`、`Kbd`、`Setting` | `Menu`、`Button`、`Input`、`View` | 设置页用的下拉、分段、单行输入（失焦提交）、搜索框、按键、设置行与卡片，见 SETTINGS.md §6 |
 | `Menu` | `Menu` | 圆角 12，行高随内容，支持勾选、次行说明、分隔线、底部注释 |
 | `Dialog` | `Dialog` | 圆角 12，居中；窄屏自动换成 `Sheet` |
 | `Sheet` | `Sheet` | 底部抽屉，顶部有拖动条 |
