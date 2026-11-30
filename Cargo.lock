@@ -1577,9 +1577,12 @@ name = "s1-client-core"
 version = "0.1.0"
 dependencies = [
  "s1-protocol",
+ "s1-transport",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

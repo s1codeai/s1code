@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 rusqlite.workspace = true
+s1-client-core = { path = "../s1-client-core", features = ["net"] }
 s1-acp.workspace = true
 s1-protocol.workspace = true
 s1-transport.workspace = true
@@ -26,7 +27,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-s1-client-core = { path = "../s1-client-core" }
 s1-fake-agent.workspace = true
 tempfile.workspace = true
 

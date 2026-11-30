@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use s1_acp::registry::{AgentRegistry, AgentSpec, which};
-use s1_daemon::client::DaemonClient;
+use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
 use s1_daemon::launcher::ProcessLauncher;
 use s1_daemon::server;
@@ -162,6 +162,7 @@ async fn main() -> anyhow::Result<()> {
 
 async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(home)?;
+    let listener = LocalListener::bind(socket).await?;
     let store = Arc::new(Store::open(&home.join("s1code.db"))?);
     let launcher = Arc::new(ProcessLauncher::new(registry(home)?));
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
@@ -174,11 +175,12 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
         expired = report.expired_permissions.len(),
         "recovered"
     );
-    let listener = LocalListener::bind(socket).await?;
     tracing::info!(socket = %listener.path().display(), "listening");
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = server::serve(engine.clone(), listener) => {}
         _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
+        _ = terminate.recv() => tracing::info!("terminated"),
     }
     engine.shutdown().await;
     Ok(())

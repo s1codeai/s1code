@@ -741,6 +741,11 @@ impl Store {
         for thread in &threads {
             self.set_status(thread, ThreadStatus::Interrupted, at)?;
             let turn = self.open_turn(thread)?.unwrap_or_default();
+            for mut item in self.unfinished_items(thread, &turn)? {
+                item.status = ItemStatus::Cancelled;
+                item.updated_at = at;
+                self.append(thread, &ThreadEvent::for_item(item), at)?;
+            }
             let item = Item::new(
                 turn.clone(),
                 ItemStatus::Completed,
@@ -780,6 +785,25 @@ impl Store {
             [at],
         )?;
         Ok(report)
+    }
+
+    fn unfinished_items(&self, thread: &ThreadId, turn: &TurnId) -> StoreResult<Vec<Item>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2
+             ORDER BY first_seq",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str(), turn.as_str()], |r| {
+            r.get::<_, String>(0)
+        })?;
+        let mut items = Vec::new();
+        for json in rows {
+            let item: Item = serde_json::from_str(&json?)?;
+            if !item.status.is_terminal() {
+                items.push(item);
+            }
+        }
+        Ok(items)
     }
 
     fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {
@@ -1101,7 +1125,32 @@ mod tests {
         store.insert_permission(&permission, None, "[]").unwrap();
         let cm = ClientMsgId::from_raw("cm_q");
         store.enqueue_message(id, &cm, "later", 4).unwrap();
+        let running = Item::new(
+            turn.clone(),
+            ItemStatus::Running,
+            ItemBody::ExecCommand {
+                command: "cargo test".into(),
+                cwd: None,
+                exit_code: None,
+                duration_ms: None,
+                output: Default::default(),
+            },
+            5,
+        );
+        store
+            .append(
+                id,
+                &ThreadEvent::Item {
+                    item: running.clone(),
+                },
+                5,
+            )
+            .unwrap();
         let report = store.reconcile(10).unwrap();
+        assert_eq!(
+            store.item(id, &running.item_id).unwrap().unwrap().status,
+            ItemStatus::Cancelled
+        );
         assert_eq!(report.interrupted_threads, vec![id.clone()]);
         assert_eq!(
             report.expired_permissions,
@@ -1115,7 +1164,7 @@ mod tests {
             .into_iter()
             .map(|t| t.1)
             .collect();
-        assert_eq!(types, vec!["system", "permission"]);
+        assert_eq!(types, vec!["item", "item", "system", "permission"]);
         assert!(store.turns_for(id, &[]).unwrap().is_empty());
     }
 }

@@ -1,0 +1,96 @@
+use std::fs::OpenOptions;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DaemonLaunch {
+    pub program: PathBuf,
+    pub home: PathBuf,
+    pub log: PathBuf,
+}
+
+impl DaemonLaunch {
+    pub fn new(program: PathBuf, home: PathBuf) -> Self {
+        let log = home.join("logs").join("daemon.log");
+        Self { program, home, log }
+    }
+}
+
+pub fn default_home() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(home));
+    }
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".s1code"))
+}
+
+pub fn find_program(candidates: &[PathBuf], name: &str) -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("S1_DAEMON_BIN").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(explicit));
+    }
+    if let Some(found) = candidates.iter().find(|p| p.is_file()) {
+        return Some(found.clone());
+    }
+    std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(name))
+            .find(|p| p.is_file())
+    })
+}
+
+pub fn spawn_daemon(launch: &DaemonLaunch, socket: &Path) -> std::io::Result<()> {
+    if let Some(dir) = launch.log.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&launch.log)?;
+    let err = log.try_clone()?;
+    let mut command = Command::new(&launch.program);
+    command
+        .arg("--home")
+        .arg(&launch.home)
+        .arg("--socket")
+        .arg(socket)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(err);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn()?;
+    std::thread::Builder::new()
+        .name("s1-daemon-reaper".into())
+        .spawn(move || {
+            let _ = child.wait();
+        })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_existing_candidate_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let present = dir.path().join("s1-daemon");
+        std::fs::write(&present, b"").unwrap();
+        let missing = dir.path().join("nope");
+        if std::env::var_os("S1_DAEMON_BIN").is_none() {
+            assert_eq!(
+                find_program(&[missing, present.clone()], "s1-daemon-unlikely-name"),
+                Some(present)
+            );
+        }
+    }
+
+    #[test]
+    fn log_lives_under_home() {
+        let launch = DaemonLaunch::new("/bin/true".into(), "/tmp/h".into());
+        assert_eq!(launch.log, PathBuf::from("/tmp/h/logs/daemon.log"));
+    }
+}

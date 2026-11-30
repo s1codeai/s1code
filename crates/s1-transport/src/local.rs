@@ -15,7 +15,10 @@ pub struct LocalListener {
 
 impl LocalListener {
     pub async fn bind(path: &Path) -> Result<Self, TransportError> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
             std::fs::create_dir_all(parent)?;
             restrict_dir(parent)?;
         }
@@ -95,6 +98,18 @@ mod tests {
         assert_eq!(mode, 0o600);
         drop(server.await.unwrap());
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn leaves_an_existing_parent_directory_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _listener = LocalListener::bind(&dir.path().join("d.sock"))
+            .await
+            .unwrap();
+        let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
     }
 
     #[tokio::test]

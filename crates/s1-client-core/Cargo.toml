@@ -4,11 +4,20 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+net = ["dep:tokio", "dep:s1-transport", "s1-protocol/ids"]
+
 [dependencies]
 s1-protocol = { path = "../s1-protocol", default-features = false }
+s1-transport = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
