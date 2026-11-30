@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "s1-native",
+      "version": "0.1.0",
+      "path": "ext/s1-native",
+      "module": "s1-native"
+    }
+  ]
+}

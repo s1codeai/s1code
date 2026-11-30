@@ -1,0 +1,13 @@
+{
+  "name": "s1code",
+  "id": "dev.s1code.app",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "theme.json",
+  "locales": ["en", "zh-CN"],
+  "dependencies": {
+    "s1-native": {
+      "path": "ext/s1-native"
+    }
+  }
+}
