@@ -7,7 +7,7 @@ pub mod shell_env;
 
 pub use driver::{
     ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Provider, ProviderStatus,
-    SessionConfig, StartError,
+    SessionConfig, StartError, TurnOptions,
 };
 pub use output::HeadTail;
 pub use registry::{AgentKind, AgentRegistry, AgentSpec};

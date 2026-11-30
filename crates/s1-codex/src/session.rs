@@ -136,6 +136,8 @@ struct Session {
     server: Arc<AppServer>,
     native_id: String,
     model: Option<String>,
+    effort: Option<String>,
+    service_tier: Option<String>,
     mode: PermissionMode,
     input_tx: Route,
     events: mpsc::UnboundedSender<DriverEvent>,
@@ -168,6 +170,8 @@ pub fn spawn(parts: Parts) {
         cwd: config.cwd.to_string_lossy().into_owned(),
         items: Items::new(config.cwd.clone()),
         mode: config.mode,
+        effort: config.effort.clone(),
+        service_tier: config.service_tier.clone(),
         config,
         server,
         native_id,
@@ -201,6 +205,8 @@ struct LaunchTask {
     server: Arc<AppServer>,
     native_id: String,
     model: Option<String>,
+    effort: Option<String>,
+    service_tier: Option<String>,
     mode: PermissionMode,
     route: Route,
     attached: bool,
@@ -257,6 +263,8 @@ impl LaunchTask {
             input: self.input.clone(),
             cwd: &self.cwd,
             model: self.model.as_deref(),
+            effort: self.effort.as_deref(),
+            service_tier: self.service_tier.as_deref(),
             summary,
             mode: self.mode,
         });
@@ -369,6 +377,13 @@ impl Session {
             DriverCommand::Prompt { text } => self.on_prompt(text),
             DriverCommand::Interrupt => self.on_interrupt(),
             DriverCommand::SetMode(mode) => self.mode = mode,
+            DriverCommand::Configure(options) => {
+                if options.model.is_some() {
+                    self.model = options.model;
+                }
+                self.effort = options.effort;
+                self.service_tier = options.service_tier;
+            }
             DriverCommand::Answer {
                 request_key,
                 decision,
@@ -419,6 +434,8 @@ impl Session {
             server: self.server.clone(),
             native_id: self.native_id.clone(),
             model: self.model.clone(),
+            effort: self.effort.clone(),
+            service_tier: self.service_tier.clone(),
             mode: turn.mode,
             route: self.input_tx.clone(),
             attached,

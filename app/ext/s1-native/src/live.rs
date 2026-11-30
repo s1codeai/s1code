@@ -219,6 +219,7 @@ pub async fn create_thread(
         title: Some(title).filter(|t| !t.trim().is_empty()),
         permission_mode: Some(mode),
         model_id: None,
+        effort: None,
         orchestration: false,
     };
     match session.request::<ThreadCreate>(&params).await {
@@ -271,6 +272,7 @@ pub async fn update_thread(
         title,
         permission_mode,
         model_id: None,
+        effort: None,
         agent_id: None,
         archived,
     };

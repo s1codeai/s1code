@@ -49,6 +49,7 @@ pub struct NewThread {
     pub title: String,
     pub agent_id: String,
     pub model_id: Option<String>,
+    pub effort: Option<String>,
     pub permission_mode: PermissionMode,
     pub orchestration_enabled: bool,
 }
@@ -189,6 +190,7 @@ impl Store {
             title: new.title,
             agent_id: new.agent_id,
             model_id: new.model_id,
+            effort: new.effort,
             permission_mode: new.permission_mode,
             orchestration_enabled: new.orchestration_enabled,
             status: ThreadStatus::Idle,
@@ -201,8 +203,8 @@ impl Store {
         };
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-                permission_mode, orchestration_enabled, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                permission_mode, orchestration_enabled, status, created_at, updated_at, effort)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -213,7 +215,8 @@ impl Store {
                 thread.permission_mode.as_str(),
                 thread.orchestration_enabled,
                 thread.status.as_str(),
-                at
+                at,
+                thread.effort
             ],
         )?;
         Ok(thread)
@@ -282,10 +285,11 @@ impl Store {
             "UPDATE threads SET
                 title = COALESCE(?2, title),
                 permission_mode = COALESCE(?3, permission_mode),
-                model_id = COALESCE(?4, model_id),
+                model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
-                updated_at = ?7
+                updated_at = ?7,
+                effort = NULLIF(COALESCE(?8, effort), '')
              WHERE thread_id = ?1",
             params![
                 patch.thread_id.as_str(),
@@ -294,13 +298,70 @@ impl Store {
                 patch.model_id,
                 patch.agent_id,
                 patch.archived,
-                at
+                at,
+                patch.effort
             ],
         )?;
         if changed == 0 {
             return Err(StoreError::NotFound("thread"));
         }
         self.thread(&patch.thread_id)
+    }
+
+    pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let children: Vec<ThreadId> = {
+            let mut stmt =
+                tx.prepare("SELECT thread_id FROM threads WHERE parent_thread_id = ?1")?;
+            let rows = stmt.query_map([id.as_str()], |r| r.get::<_, String>(0))?;
+            rows.map(|r| r.map(ThreadId::from_raw))
+                .collect::<Result<_, _>>()?
+        };
+        let changed = tx.execute("DELETE FROM threads WHERE thread_id = ?1", [id.as_str()])?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("thread"));
+        }
+        tx.commit()?;
+        Ok(children)
+    }
+
+    pub fn update_project(
+        &self,
+        id: &ProjectId,
+        name: Option<&str>,
+        default_agent_id: Option<&str>,
+        at: Timestamp,
+    ) -> StoreResult<ProjectSummary> {
+        let changed = self.lock().execute(
+            "UPDATE projects SET
+                name = COALESCE(?2, name),
+                default_agent_id = NULLIF(COALESCE(?3, default_agent_id), ''),
+                updated_at = ?4
+             WHERE project_id = ?1",
+            params![id.as_str(), name, default_agent_id, at],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("project"));
+        }
+        self.project(id)
+    }
+
+    pub fn remove_project(&self, id: &ProjectId) -> StoreResult<Vec<ThreadId>> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let threads: Vec<ThreadId> = {
+            let mut stmt = tx.prepare("SELECT thread_id FROM threads WHERE project_id = ?1")?;
+            let rows = stmt.query_map([id.as_str()], |r| r.get::<_, String>(0))?;
+            rows.map(|r| r.map(ThreadId::from_raw))
+                .collect::<Result<_, _>>()?
+        };
+        let changed = tx.execute("DELETE FROM projects WHERE project_id = ?1", [id.as_str()])?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("project"));
+        }
+        tx.commit()?;
+        Ok(threads)
     }
 
     pub fn append(
@@ -832,7 +893,7 @@ impl Store {
 const THREAD_SELECT: &str =
     "SELECT thread_id, project_id, parent_thread_id, title, agent_id, model_id,
     permission_mode, orchestration_enabled, status, last_seq, worktree_path, branch, archived_at,
-    created_at, updated_at FROM threads";
+    created_at, updated_at, effort FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -864,6 +925,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
+        effort: r.get(15)?,
     })
 }
 
@@ -954,6 +1016,7 @@ mod tests {
                     title: "t".into(),
                     agent_id: "fake".into(),
                     model_id: None,
+                    effort: Some("high".into()),
                     permission_mode: PermissionMode::ApprovalRequired,
                     orchestration_enabled: false,
                 },
@@ -961,6 +1024,99 @@ mod tests {
             )
             .unwrap();
         (store, thread)
+    }
+
+    fn patch(thread: &ThreadSummary) -> ThreadUpdateParams {
+        ThreadUpdateParams {
+            thread_id: thread.thread_id.clone(),
+            title: None,
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            agent_id: None,
+            archived: None,
+        }
+    }
+
+    #[test]
+    fn model_and_effort_update_and_clear() {
+        let (store, thread) = setup();
+        assert_eq!(
+            store.thread(&thread.thread_id).unwrap().effort.as_deref(),
+            Some("high")
+        );
+        let mut set = patch(&thread);
+        set.model_id = Some("opus".into());
+        set.effort = Some("max".into());
+        let updated = store.update_thread(&set, 2).unwrap();
+        assert_eq!(updated.model_id.as_deref(), Some("opus"));
+        assert_eq!(updated.effort.as_deref(), Some("max"));
+        let untouched = store.update_thread(&patch(&thread), 3).unwrap();
+        assert_eq!(untouched.model_id.as_deref(), Some("opus"));
+        let mut clear = patch(&thread);
+        clear.model_id = Some(String::new());
+        clear.effort = Some(String::new());
+        let cleared = store.update_thread(&clear, 4).unwrap();
+        assert_eq!(cleared.model_id, None);
+        assert_eq!(cleared.effort, None);
+    }
+
+    #[test]
+    fn delete_thread_cascades_and_reports_children() {
+        let (store, thread) = setup();
+        let turn = TurnId::new();
+        store
+            .append(
+                &thread.thread_id,
+                &ThreadEvent::for_item(agent_item(&turn, "hi", ItemStatus::Completed)),
+                2,
+            )
+            .unwrap();
+        let child = store
+            .create_thread(
+                NewThread {
+                    project_id: thread.project_id.clone(),
+                    parent_thread_id: Some(thread.thread_id.clone()),
+                    title: "c".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: PermissionMode::ApprovalRequired,
+                    orchestration_enabled: false,
+                },
+                2,
+            )
+            .unwrap();
+        let children = store.delete_thread(&thread.thread_id).unwrap();
+        assert_eq!(children, vec![child.thread_id.clone()]);
+        assert!(store.thread(&thread.thread_id).is_err());
+        assert_eq!(
+            store.thread(&child.thread_id).unwrap().parent_thread_id,
+            None
+        );
+        assert!(matches!(
+            store.delete_thread(&thread.thread_id),
+            Err(StoreError::NotFound("thread"))
+        ));
+    }
+
+    #[test]
+    fn projects_rename_and_remove_with_threads() {
+        let (store, thread) = setup();
+        let renamed = store
+            .update_project(&thread.project_id, Some("renamed"), Some("codex"), 5)
+            .unwrap();
+        assert_eq!(renamed.name, "renamed");
+        assert_eq!(renamed.default_agent_id.as_deref(), Some("codex"));
+        let cleared = store
+            .update_project(&thread.project_id, None, Some(""), 6)
+            .unwrap();
+        assert_eq!(cleared.name, "renamed");
+        assert_eq!(cleared.default_agent_id, None);
+        let removed = store.remove_project(&thread.project_id).unwrap();
+        assert_eq!(removed, vec![thread.thread_id.clone()]);
+        assert!(store.thread(&thread.thread_id).is_err());
+        assert!(store.projects().unwrap().is_empty());
     }
 
     fn agent_item(turn: &TurnId, text: &str, status: ItemStatus) -> Item {

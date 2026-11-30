@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
+use crate::settings::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -209,6 +210,9 @@ pub enum EnvEvent {
     },
     AgentsChanged {
         agents: Vec<AgentInfo>,
+    },
+    SettingsChanged {
+        settings: Settings,
     },
 }
 

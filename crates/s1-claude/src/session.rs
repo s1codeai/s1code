@@ -11,6 +11,7 @@ use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
+    TurnOptions,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -71,6 +72,7 @@ struct Process {
     exited: Arc<AtomicBool>,
     stderr: Arc<Mutex<String>>,
     mode: PermissionMode,
+    options: TurnOptions,
     active_mode: String,
     resumed: bool,
     initialize_id: String,
@@ -127,6 +129,7 @@ pub struct Session {
     session_id: String,
     has_turns: bool,
     desired_mode: PermissionMode,
+    desired: TurnOptions,
     process: Option<Process>,
     retired: Vec<Process>,
     next_generation: u64,
@@ -293,6 +296,7 @@ impl Session {
         Self {
             has_turns: config.resume.is_some(),
             desired_mode: config.mode,
+            desired: TurnOptions::of(&config),
             program,
             events,
             commands,
@@ -355,7 +359,10 @@ impl Session {
             session_id: self.session_id.clone(),
             resume,
             mode: self.desired_mode,
-            model: self.config.model.clone(),
+            model: self.desired.model.clone(),
+            effort: self.desired.effort.clone(),
+            fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
+            extra: self.config.args.clone(),
         };
         let args = session_args(&spec);
         let env = session_environment(&self.config.env, resume);
@@ -447,6 +454,7 @@ impl Session {
             exited,
             stderr: stderr_tail,
             mode: self.desired_mode,
+            options: self.desired.clone(),
             active_mode: permission_mode_flag(self.desired_mode).to_owned(),
             resumed: resume,
             initialize_id,
@@ -613,6 +621,10 @@ impl Session {
                 self.desired_mode = mode;
                 Flow::Continue
             }
+            DriverCommand::Configure(options) => {
+                self.desired = options;
+                Flow::Continue
+            }
             DriverCommand::Answer {
                 request_key,
                 decision,
@@ -638,7 +650,11 @@ impl Session {
         self.turn = Some(Turn::new(text.clone()));
         let needs_new = match &self.process {
             None => true,
-            Some(process) => process.closing || process.mode != self.desired_mode,
+            Some(process) => {
+                process.closing
+                    || process.mode != self.desired_mode
+                    || process.options != self.desired
+            }
         };
         if needs_new {
             if let Some(mut old) = self.process.take() {

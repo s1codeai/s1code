@@ -6,6 +6,7 @@ use crate::item::Item;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
 use crate::permission::{Decision, PermissionMode};
 use crate::rpc::Op;
+use crate::settings::{Settings, SettingsUpdateParams};
 use crate::version::ProtocolVersion;
 
 macro_rules! op {
@@ -44,6 +45,8 @@ pub struct EnvSnapshot {
     pub threads: Vec<ThreadSummary>,
     pub permissions: Vec<PendingPermission>,
     pub agents: Vec<AgentInfo>,
+    #[serde(default)]
+    pub settings: Settings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +116,8 @@ pub struct ThreadCreateParams {
     pub permission_mode: Option<PermissionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default)]
     pub orchestration: bool,
 }
@@ -141,9 +146,42 @@ pub struct ThreadUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectRef {
+    pub project_id: ProjectId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectUpdateParams {
+    pub project_id: ProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_agent_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonInfo {
+    pub daemon_name: String,
+    pub daemon_version: String,
+    pub protocol: ProtocolVersion,
+    pub pid: u32,
+    pub started_at: Timestamp,
+    pub home: String,
+    pub socket: String,
+    pub settings_path: String,
+    pub database_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_path: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +238,23 @@ op!(
     Empty
 );
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
+op!(AgentRefresh, "agent.refresh", Empty, Vec<AgentInfo>);
+op!(SettingsGet, "settings.get", Empty, Settings);
+op!(
+    SettingsUpdate,
+    "settings.update",
+    SettingsUpdateParams,
+    Settings
+);
+op!(DaemonInfoGet, "daemon.info", Empty, DaemonInfo);
+op!(ThreadDelete, "thread.delete", ThreadRef, Empty);
+op!(
+    ProjectUpdate,
+    "project.update",
+    ProjectUpdateParams,
+    ProjectSummary
+);
+op!(ProjectRemove, "project.remove", ProjectRef, Empty);
 
 #[cfg(test)]
 mod tests {
@@ -233,5 +288,15 @@ mod tests {
         .unwrap();
         assert!(!params.orchestration);
         assert!(params.permission_mode.is_none());
+        assert!(params.effort.is_none());
+    }
+
+    #[test]
+    fn snapshot_without_settings_still_parses() {
+        let snapshot: EnvSnapshot = serde_json::from_value(serde_json::json!({
+            "env_seq": 3, "projects": [], "threads": [], "permissions": [], "agents": []
+        }))
+        .unwrap();
+        assert_eq!(snapshot.settings, Settings::default());
     }
 }
