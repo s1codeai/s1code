@@ -1,0 +1,682 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use s1_codex::CodexProvider;
+use s1_protocol::event::StopReason;
+use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const SCRIPT: &str = include_str!("support/fake_app_server.py");
+const WAIT: Duration = Duration::from_secs(15);
+
+struct Fake {
+    dir: TempDir,
+    program: String,
+    log: PathBuf,
+}
+
+fn fake() -> Fake {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("fake-codex");
+    std::fs::write(&script, SCRIPT).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let log = dir.path().join("log.jsonl");
+    Fake {
+        program: script.display().to_string(),
+        log,
+        dir,
+    }
+}
+
+impl Fake {
+    fn env(&self) -> s1_provider::Env {
+        let mut env = s1_provider::shell_env::inherited();
+        env.remove("CODEX_INTERNAL_ORIGINATOR_OVERRIDE");
+        env.remove("CODEX_HOME");
+        env.insert("FAKE_LOG".into(), self.log.display().to_string());
+        env
+    }
+
+    fn config(&self, mode: PermissionMode, resume: Option<&str>) -> SessionConfig {
+        SessionConfig {
+            thread_key: "thr_test".into(),
+            cwd: self.dir.path().to_path_buf(),
+            env: self.env(),
+            program: self.program.clone(),
+            mode,
+            resume: resume.map(str::to_owned),
+            model: None,
+            title: None,
+            client_name: "s1code".into(),
+            client_version: "9.9.9".into(),
+        }
+    }
+
+    fn entries(&self) -> Vec<Value> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn received(&self, method: &str) -> Vec<Value> {
+        self.entries()
+            .into_iter()
+            .filter(|e| e["kind"] == "recv" && e["payload"]["method"] == method)
+            .map(|e| e["payload"].clone())
+            .collect()
+    }
+
+    fn of_kind(&self, kind: &str) -> Vec<Value> {
+        self.entries()
+            .into_iter()
+            .filter(|e| e["kind"] == kind)
+            .map(|e| e["payload"].clone())
+            .collect()
+    }
+
+    async fn eventually<F: Fn(&Fake) -> bool>(&self, check: F) -> bool {
+        for _ in 0..100 {
+            if check(self) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+}
+
+async fn next(handle: &mut DriverHandle) -> DriverEvent {
+    tokio::time::timeout(WAIT, handle.events.recv())
+        .await
+        .expect("timed out waiting for an event")
+        .expect("event channel closed")
+}
+
+async fn until<F: Fn(&DriverEvent) -> bool>(
+    handle: &mut DriverHandle,
+    done: F,
+) -> Vec<DriverEvent> {
+    let mut seen = Vec::new();
+    loop {
+        let event = next(handle).await;
+        let stop = done(&event);
+        seen.push(event);
+        if stop {
+            return seen;
+        }
+    }
+}
+
+fn is_turn_end(event: &DriverEvent) -> bool {
+    matches!(event, DriverEvent::TurnEnded { .. })
+}
+
+async fn ready(handle: &mut DriverHandle) -> String {
+    match next(handle).await {
+        DriverEvent::Ready { native_id } => native_id,
+        other => panic!("expected Ready, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn handshake_prompt_approval_and_completion() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    assert_eq!(ready(&mut handle).await, "thr-1");
+
+    let spawns = fake.of_kind("spawn");
+    assert_eq!(spawns.len(), 1);
+    assert_eq!(
+        spawns[0]["argv"],
+        json!(["app-server", "-c", "thread_unload_delay_secs=0"])
+    );
+    assert_eq!(spawns[0]["originator"], "s1code");
+    assert_eq!(spawns[0]["codex_home"], Value::Null);
+    let initialize = fake.received("initialize");
+    assert_eq!(
+        initialize,
+        vec![json!({
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "clientInfo": { "name": "s1code", "title": "s1code", "version": "9.9.9" },
+                "capabilities": {
+                    "experimentalApi": true,
+                    "optOutNotificationMethods": ["turn/diff/updated"]
+                }
+            }
+        })]
+    );
+    assert_eq!(
+        fake.received("initialized"),
+        vec![json!({ "method": "initialized" })]
+    );
+    assert_eq!(fake.received("model/list")[0]["params"], json!({}));
+    let cwd = fake.dir.path().display().to_string();
+    assert_eq!(
+        fake.received("thread/start")[0]["params"],
+        json!({
+            "cwd": cwd,
+            "model": "gpt-6-luna",
+            "config": {
+                "tools.update_plan.enabled": true,
+                "mcp_optional_startup_grace_ms": 10000,
+                "features.concurrent_reasoning_summaries": true
+            }
+        })
+    );
+
+    handle.send(DriverCommand::Prompt {
+        text: "approve".into(),
+    });
+    let before = until(&mut handle, |e| matches!(e, DriverEvent::Approval(_))).await;
+    let approval = match before.last() {
+        Some(DriverEvent::Approval(request)) => request.clone(),
+        _ => unreachable!(),
+    };
+    assert!(before.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { key, text: Some(t), .. } if key.ends_with(":summary:0") && t == "**Plan**"
+    )));
+    assert!(before.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool {
+            status: ItemStatus::Pending,
+            body: ItemBody::ExecCommand { .. },
+            ..
+        }
+    )));
+    assert_eq!(approval.request_key, "0");
+    assert_eq!(approval.tool_key.as_deref(), Some("exec-turn-2"));
+    assert_eq!(approval.command.as_deref(), Some("echo hello"));
+    assert_eq!(approval.title.as_deref(), Some("Run echo?"));
+    assert!(approval.offers_session && approval.session_covers_kind && !approval.always_ask);
+
+    let turn_start = &fake.received("turn/start")[0]["params"];
+    assert_eq!(
+        *turn_start,
+        json!({
+            "threadId": "thr-1",
+            "input": [{ "type": "text", "text": "approve" }],
+            "cwd": cwd,
+            "model": "gpt-6-luna",
+            "summary": "auto",
+            "approvalsReviewer": "user",
+            "approvalPolicy": "untrusted",
+            "sandboxPolicy": { "type": "readOnly" },
+            "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
+        })
+    );
+    assert_eq!(
+        fake.received("config/read")[0]["params"],
+        json!({ "cwd": cwd, "includeLayers": false })
+    );
+
+    handle.send(DriverCommand::Answer {
+        request_key: "0".into(),
+        decision: Decision::AllowOnce,
+    });
+    let after = until(&mut handle, is_turn_end).await;
+    assert!(after.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool { urgent: false, body: ItemBody::ExecCommand { output, .. }, .. } if output.head == "hello\n"
+    )));
+    assert!(after.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool {
+            status: ItemStatus::Completed,
+            body: ItemBody::ExecCommand {
+                exit_code: Some(0),
+                ..
+            },
+            ..
+        }
+    )));
+    assert!(after.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { text: Some(t), .. } if t == "done"
+    )));
+    match after.last() {
+        Some(DriverEvent::TurnEnded {
+            stop,
+            failure,
+            usage,
+        }) => {
+            assert_eq!(*stop, StopReason::EndTurn);
+            assert_eq!(*failure, None);
+            assert_eq!(usage.input_tokens, Some(150));
+            assert_eq!(usage.output_tokens, Some(15));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let responses = fake.of_kind("response");
+    assert_eq!(
+        responses,
+        vec![json!({ "id": 0, "result": { "decision": "accept" } })]
+    );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn two_sessions_share_one_process_and_route_by_thread() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut first = provider
+        .start(fake.config(PermissionMode::FullAccess, None))
+        .await
+        .unwrap();
+    let mut second = provider
+        .start(fake.config(PermissionMode::AutoAcceptEdits, None))
+        .await
+        .unwrap();
+    let first_id = ready(&mut first).await;
+    let second_id = ready(&mut second).await;
+    assert_ne!(first_id, second_id);
+    first.send(DriverCommand::Prompt {
+        text: "echo".into(),
+    });
+    second.send(DriverCommand::Prompt {
+        text: "echo".into(),
+    });
+    for (handle, id) in [(&mut first, &first_id), (&mut second, &second_id)] {
+        let events = until(handle, is_turn_end).await;
+        let text: String = events
+            .iter()
+            .filter_map(|e| match e {
+                DriverEvent::Text { delta, .. } => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, format!("reply {id}"));
+        assert!(matches!(
+            events.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ));
+    }
+    assert_eq!(fake.of_kind("spawn").len(), 1);
+    assert_eq!(fake.received("initialize").len(), 1);
+    let policies: Vec<Value> = fake
+        .received("turn/start")
+        .iter()
+        .map(|m| m["params"]["sandboxPolicy"].clone())
+        .collect();
+    assert!(policies.contains(&json!({ "type": "dangerFullAccess" })));
+    assert!(policies.contains(&json!({ "type": "workspaceWrite" })));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn full_access_auto_accepts_command_approvals() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
+    handle.send(DriverCommand::Prompt {
+        text: "approve".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(!events.iter().any(|e| matches!(e, DriverEvent::Approval(_))));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    assert_eq!(
+        fake.of_kind("response"),
+        vec![json!({ "id": 0, "result": { "decision": "accept" } })]
+    );
+    let params = &fake.received("turn/start")[0]["params"];
+    assert_eq!(
+        params["approvalPolicy"]["granular"]["mcp_elicitations"],
+        true
+    );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    let thread = ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "hang".into(),
+    });
+    until(&mut handle, |e| {
+        matches!(
+            e,
+            DriverEvent::Tool {
+                status: ItemStatus::Running,
+                ..
+            }
+        )
+    })
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool {
+            status: ItemStatus::Cancelled,
+            ..
+        }
+    )));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::Cancelled,
+            failure: None,
+            ..
+        })
+    ));
+    let interrupts = fake.received("turn/interrupt");
+    assert_eq!(
+        interrupts[0]["params"],
+        json!({ "threadId": thread, "turnId": "turn-2" })
+    );
+    assert!(
+        fake.eventually(|f| !f
+            .received("thread/backgroundTerminals/terminate")
+            .is_empty())
+            .await
+    );
+    assert_eq!(
+        fake.received("thread/backgroundTerminals/terminate")[0]["params"],
+        json!({ "threadId": thread, "processId": "4242" })
+    );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn events_before_turn_start_response_are_handled() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "early".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { text: Some(t), .. } if t == "early bird"
+    )));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    handle.send(DriverCommand::Prompt {
+        text: "echo".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn failed_turn_maps_auth_errors() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "fail".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    match events.last() {
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::Failed,
+            failure: Some((code, detail)),
+            ..
+        }) => {
+            assert_eq!(*code, SystemCode::AgentAuthRequired);
+            assert_eq!(detail, "Your session expired. Sign in again.");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn resolved_request_withdraws_approval_and_sends_nothing() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "withdraw".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    let approval = events
+        .iter()
+        .position(|e| matches!(e, DriverEvent::Approval(_)));
+    let withdrawn = events.iter().position(
+        |e| matches!(e, DriverEvent::ApprovalWithdrawn { request_key } if request_key == "0"),
+    );
+    assert!(approval.is_some() && withdrawn > approval);
+    handle.send(DriverCommand::Answer {
+        request_key: "0".into(),
+        decision: Decision::AllowOnce,
+    });
+    handle.send(DriverCommand::Prompt {
+        text: "echo".into(),
+    });
+    until(&mut handle, is_turn_end).await;
+    assert!(fake.of_kind("response").is_empty());
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn process_crash_ends_turn_then_exits_and_next_start_respawns() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "crash".into(),
+    });
+    let events = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
+    let turn_end = events.iter().find_map(|e| match e {
+        DriverEvent::TurnEnded {
+            stop,
+            failure: Some((code, detail)),
+            ..
+        } => Some((*stop, *code, detail.clone())),
+        _ => None,
+    });
+    let (stop, code, detail) = turn_end.expect("turn ended before exit");
+    assert_eq!(stop, StopReason::Failed);
+    assert_eq!(code, SystemCode::AgentExited);
+    assert_eq!(
+        detail,
+        "Codex App Server process exited with code 3: error: boom"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::Exited { detail: d }) if *d == detail
+    ));
+    assert!(
+        tokio::time::timeout(WAIT, handle.events.recv())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut again = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut again).await;
+    assert_eq!(fake.of_kind("spawn").len(), 2);
+    assert_eq!(fake.received("initialize").len(), 2);
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn resume_uses_exclude_turns_and_falls_back_like_t3() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, Some("thr-old")))
+        .await
+        .unwrap();
+    assert_eq!(ready(&mut handle).await, "thr-old");
+    let cwd = fake.dir.path().display().to_string();
+    assert_eq!(
+        fake.received("thread/resume")[0]["params"],
+        json!({
+            "threadId": "thr-old",
+            "excludeTurns": true,
+            "cwd": cwd,
+            "model": "gpt-6-luna",
+            "config": {
+                "tools.update_plan.enabled": true,
+                "mcp_optional_startup_grace_ms": 10000,
+                "features.concurrent_reasoning_summaries": true
+            }
+        })
+    );
+
+    let mut missing = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, Some("missing")))
+        .await
+        .unwrap();
+    assert_eq!(
+        next(&mut missing).await,
+        DriverEvent::ResumeFailed {
+            detail: "thread not found: missing".into()
+        }
+    );
+    let fresh = ready(&mut missing).await;
+    assert!(fresh.starts_with("thr-"));
+
+    let mut archived = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, Some("archived")))
+        .await
+        .unwrap();
+    assert_eq!(ready(&mut archived).await, "archived");
+    assert_eq!(
+        fake.received("thread/unarchive")[0]["params"],
+        json!({ "threadId": "archived" })
+    );
+
+    let busy = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, Some("busy")))
+        .await;
+    match busy {
+        Err(StartError::Failed(detail)) => {
+            assert!(detail.starts_with("This conversation is open in another Codex client"))
+        }
+        Err(other) => panic!("unexpected {other:?}"),
+        Ok(_) => panic!("busy thread should not start"),
+    }
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn shutdown_unsubscribes_and_closes_events() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    let thread = ready(&mut handle).await;
+    handle.send(DriverCommand::Shutdown);
+    assert!(
+        tokio::time::timeout(WAIT, handle.events.recv())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        fake.eventually(|f| !f.received("thread/unsubscribe").is_empty())
+            .await
+    );
+    assert_eq!(
+        fake.received("thread/unsubscribe")[0]["params"],
+        json!({ "threadId": thread })
+    );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn probe_reads_version_and_account() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let status = provider.probe(&fake.env(), &fake.program).await;
+    assert!(status.installed);
+    assert_eq!(status.version.as_deref(), Some("0.172.0"));
+    assert_eq!(status.authenticated, Some(true));
+    assert_eq!(status.message, None);
+    let spawn = &fake.of_kind("spawn")[0];
+    assert_eq!(spawn["mise"], "1");
+    assert_eq!(spawn["originator"], "s1code");
+    assert_eq!(
+        fake.received("initialize")[0]["params"]["capabilities"],
+        json!({ "experimentalApi": true })
+    );
+    assert_eq!(fake.received("account/read")[0]["params"], json!({}));
+
+    let missing = provider
+        .probe(&fake.env(), "/definitely/not/here/codex")
+        .await;
+    assert!(!missing.installed);
+    assert_eq!(missing.version, None);
+    assert!(
+        missing
+            .message
+            .unwrap()
+            .contains("Could not start Codex CLI")
+    );
+
+    let not_found = provider
+        .start(SessionConfig {
+            program: "/definitely/not/here/codex".into(),
+            ..fake.config(PermissionMode::ApprovalRequired, None)
+        })
+        .await;
+    assert!(matches!(not_found, Err(StartError::NotInstalled(_))));
+}

@@ -1,0 +1,71 @@
+use std::time::Duration;
+
+use s1_codex::CodexProvider;
+use s1_protocol::event::StopReason;
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_provider::shell_env::{fix_path, inherited};
+use s1_provider::{DriverCommand, DriverEvent, SessionConfig};
+
+#[tokio::test]
+#[ignore]
+async fn live_codex_turn_in_approval_required_mode() {
+    let env = fix_path(inherited());
+    let provider = CodexProvider::new();
+    let status = provider.probe(&env, "codex").await;
+    eprintln!("probe: {status:?}");
+    assert!(status.installed, "{status:?}");
+    assert_eq!(status.authenticated, Some(true), "{status:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = provider
+        .start(SessionConfig {
+            thread_key: "thr_live".into(),
+            cwd: dir.path().to_path_buf(),
+            env,
+            program: "codex".into(),
+            mode: PermissionMode::ApprovalRequired,
+            resume: None,
+            model: None,
+            title: None,
+            client_name: "s1code".into(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
+        })
+        .await
+        .expect("start codex session");
+    let ready = tokio::time::timeout(Duration::from_secs(60), handle.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    eprintln!("{ready:?}");
+    assert!(matches!(ready, DriverEvent::Ready { .. }));
+
+    handle.send(DriverCommand::Prompt {
+        text: "Reply with exactly the word: pong. Do not run any commands.".into(),
+    });
+    let mut text = String::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(180), handle.events.recv())
+            .await
+            .expect("timed out")
+            .expect("events closed");
+        eprintln!("{event:?}");
+        match event {
+            DriverEvent::Text { delta, .. } => text.push_str(&delta),
+            DriverEvent::Approval(request) => {
+                handle.send(DriverCommand::Answer {
+                    request_key: request.request_key,
+                    decision: Decision::Deny,
+                });
+            }
+            DriverEvent::TurnEnded { stop, failure, .. } => {
+                assert_eq!(stop, StopReason::EndTurn, "{failure:?}");
+                break;
+            }
+            DriverEvent::Exited { detail } => panic!("exited: {detail}"),
+            _ => {}
+        }
+    }
+    assert!(text.to_lowercase().contains("pong"), "{text}");
+    handle.send(DriverCommand::Shutdown);
+    provider.shutdown().await;
+}
