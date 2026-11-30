@@ -1,0 +1,681 @@
+_version: 2
+
+app.title:
+  en: "s1code"
+  zh-CN: "s1code"
+
+nav.newThread:
+  en: "New thread"
+  zh-CN: "新建 Thread"
+
+nav.approvals:
+  en: "Approvals"
+  zh-CN: "审批"
+
+nav.settings:
+  en: "Settings"
+  zh-CN: "设置"
+
+sidebar.noProjects:
+  en: "No projects yet"
+  zh-CN: "还没有项目"
+
+sidebar.noThreads:
+  en: "No threads yet"
+  zh-CN: "还没有 Thread"
+
+env.local:
+  en: "This Mac"
+  zh-CN: "本机"
+
+top.more:
+  en: "More"
+  zh-CN: "更多"
+
+top.workbench:
+  en: "Workbench"
+  zh-CN: "工作台"
+
+top.openSidebar:
+  en: "Open sidebar"
+  zh-CN: "打开左栏"
+
+thread.none:
+  en: "No thread selected"
+  zh-CN: "未选择 Thread"
+
+thread.copy:
+  en: "Copy"
+  zh-CN: "复制"
+
+thread.review:
+  en: "Review"
+  zh-CN: "查看"
+
+thread.filesChanged.one:
+  en: "%{count} file changed"
+  zh-CN: "%{count} 个文件已更改"
+
+thread.filesChanged.other:
+  en: "%{count} files changed"
+  zh-CN: "%{count} 个文件已更改"
+
+thread.newContext:
+  en: "New context"
+  zh-CN: "新上下文"
+
+thread.delegatedBy:
+  en: "Delegated by %{agent}"
+  zh-CN: "由 %{agent} 委派"
+
+step.worked:
+  en: "Worked for"
+  zh-CN: "工作了"
+
+step.thought:
+  en: "Thought"
+  zh-CN: "思考"
+
+step.thinking:
+  en: "Thinking"
+  zh-CN: "思考中"
+
+step.plan:
+  en: "Plan"
+  zh-CN: "计划"
+
+step.planItems.one:
+  en: "%{count} item, %{done} done"
+  zh-CN: "%{count} 项，已完成 %{done} 项"
+
+step.planItems.other:
+  en: "%{count} items, %{done} done"
+  zh-CN: "%{count} 项，已完成 %{done} 项"
+
+step.explored:
+  en: "Explored"
+  zh-CN: "浏览"
+
+step.exploring:
+  en: "Exploring"
+  zh-CN: "正在浏览"
+
+step.read:
+  en: "Read"
+  zh-CN: "读取"
+
+step.reading:
+  en: "Reading"
+  zh-CN: "正在读取"
+
+step.searched:
+  en: "Searched"
+  zh-CN: "搜索"
+
+step.searching:
+  en: "Searching"
+  zh-CN: "正在搜索"
+
+step.listed:
+  en: "Listed"
+  zh-CN: "列出"
+
+step.listing:
+  en: "Listing"
+  zh-CN: "正在列出"
+
+step.edited:
+  en: "Edited"
+  zh-CN: "编辑"
+
+step.editing:
+  en: "Editing"
+  zh-CN: "正在编辑"
+
+step.created:
+  en: "Created"
+  zh-CN: "新建"
+
+step.creating:
+  en: "Creating"
+  zh-CN: "正在新建"
+
+step.deleted:
+  en: "Deleted"
+  zh-CN: "删除"
+
+step.deleting:
+  en: "Deleting"
+  zh-CN: "正在删除"
+
+step.moved:
+  en: "Moved"
+  zh-CN: "移动"
+
+step.moving:
+  en: "Moving"
+  zh-CN: "正在移动"
+
+step.ran:
+  en: "Ran"
+  zh-CN: "运行"
+
+step.running:
+  en: "Running"
+  zh-CN: "正在运行"
+
+step.stopped:
+  en: "Stopped"
+  zh-CN: "已中断"
+
+step.delegated:
+  en: "Delegated"
+  zh-CN: "委派"
+
+step.delegating:
+  en: "Delegating"
+  zh-CN: "正在委派"
+
+step.fetched:
+  en: "Fetched"
+  zh-CN: "获取"
+
+step.fetching:
+  en: "Fetching"
+  zh-CN: "正在获取"
+
+step.called:
+  en: "Called"
+  zh-CN: "调用"
+
+step.calling:
+  en: "Calling"
+  zh-CN: "正在调用"
+
+step.waiting:
+  en: "Waiting"
+  zh-CN: "等待"
+
+step.waitApproval:
+  en: "for your approval to run %{command}"
+  zh-CN: "你的审批后运行 %{command}"
+
+step.lines.one:
+  en: "%{count} line"
+  zh-CN: "%{count} 行"
+
+step.lines.other:
+  en: "%{count} lines"
+  zh-CN: "%{count} 行"
+
+step.matches.one:
+  en: "%{count} match"
+  zh-CN: "%{count} 处匹配"
+
+step.matches.other:
+  en: "%{count} matches"
+  zh-CN: "%{count} 处匹配"
+
+step.matchesInOneFile.one:
+  en: "%{count} match in 1 file"
+  zh-CN: "%{count} 处，1 个文件"
+
+step.matchesInOneFile.other:
+  en: "%{count} matches in 1 file"
+  zh-CN: "%{count} 处，1 个文件"
+
+step.matchesInFiles:
+  en: "%{count} matches in %{files} files"
+  zh-CN: "%{count} 处，%{files} 个文件"
+
+step.exitCode:
+  en: "exit %{code}"
+  zh-CN: "退出码 %{code}"
+
+step.failed:
+  en: "failed"
+  zh-CN: "失败"
+
+explore.files.one:
+  en: "%{count} file"
+  zh-CN: "%{count} 个文件"
+
+explore.files.other:
+  en: "%{count} files"
+  zh-CN: "%{count} 个文件"
+
+explore.searches.one:
+  en: "%{count} search"
+  zh-CN: "搜索 %{count} 次"
+
+explore.searches.other:
+  en: "%{count} searches"
+  zh-CN: "搜索 %{count} 次"
+
+explore.pages.one:
+  en: "%{count} web page"
+  zh-CN: "%{count} 个网页"
+
+explore.pages.other:
+  en: "%{count} web pages"
+  zh-CN: "%{count} 个网页"
+
+list.separator:
+  en: ", "
+  zh-CN: "，"
+
+delegation.queued:
+  en: "queued"
+  zh-CN: "排队中"
+
+delegation.running:
+  en: "running"
+  zh-CN: "运行中"
+
+delegation.completed:
+  en: "done"
+  zh-CN: "已完成"
+
+delegation.failed:
+  en: "not finished"
+  zh-CN: "未完成"
+
+delegation.stopped:
+  en: "stopped"
+  zh-CN: "已中断"
+
+system.interrupted:
+  en: "Interrupted, the agent stopped before finishing"
+  zh-CN: "已中断，Agent 没有完成就停止了"
+
+system.agentExited:
+  en: "The agent exited"
+  zh-CN: "Agent 已退出"
+
+system.agentError:
+  en: "The agent reported an error"
+  zh-CN: "Agent 报告了错误"
+
+system.authRequired:
+  en: "The agent needs you to sign in"
+  zh-CN: "Agent 需要你先登录"
+
+system.permissionExpired:
+  en: "An approval expired before it was answered"
+  zh-CN: "有一条审批在回答前过期了"
+
+system.permissionDenied:
+  en: "Denied by you"
+  zh-CN: "已被你拒绝"
+
+system.turnCancelled:
+  en: "Stopped by you"
+  zh-CN: "已被你停止"
+
+system.waitingChildren:
+  en: "Waiting for subagents, continues when all finish"
+  zh-CN: "等待子任务，全部结束后自动继续"
+
+system.childrenReceived:
+  en: "Received subagent results"
+  zh-CN: "收到子任务的结果"
+
+system.unknown:
+  en: "Status update"
+  zh-CN: "状态更新"
+
+detail.prompt:
+  en: "$"
+  zh-CN: "$"
+
+detail.omitted:
+  en: "%{bytes} bytes omitted"
+  zh-CN: "省略了 %{bytes} 字节"
+
+detail.location:
+  en: "%{path}:%{line}"
+  zh-CN: "%{path}:%{line}"
+
+diff.added:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+
+diff.removed:
+  en: "−%{count}"
+  zh-CN: "−%{count}"
+
+diff.hunk:
+  en: "@@ -%{oldStart},%{oldLines} +%{newStart},%{newLines} @@"
+  zh-CN: "@@ -%{oldStart},%{oldLines} +%{newStart},%{newLines} @@"
+
+approval.run:
+  en: "%{agent} wants to run a command"
+  zh-CN: "%{agent} 请求运行命令"
+
+approval.delete:
+  en: "%{agent} wants to delete files"
+  zh-CN: "%{agent} 请求删除文件"
+
+approval.edit:
+  en: "%{agent} wants to change files"
+  zh-CN: "%{agent} 请求修改文件"
+
+approval.fetch:
+  en: "%{agent} wants to fetch a page"
+  zh-CN: "%{agent} 请求获取网页"
+
+approval.generic:
+  en: "%{agent} wants to use a tool"
+  zh-CN: "%{agent} 请求使用工具"
+
+approval.sourceWithEnv:
+  en: "%{env} · %{thread}"
+  zh-CN: "%{env} · %{thread}"
+
+approval.cwdPrompt:
+  en: "%{cwd} $"
+  zh-CN: "%{cwd} $"
+
+approval.deny:
+  en: "Deny"
+  zh-CN: "拒绝"
+
+approval.allowSession:
+  en: "Allow %{scope} for session"
+  zh-CN: "本会话允许 %{scope}"
+
+approval.allowSessionShort:
+  en: "Allow for session"
+  zh-CN: "本会话允许"
+
+approval.allowOnce:
+  en: "Allow once"
+  zh-CN: "允许一次"
+
+approval.open:
+  en: "Open"
+  zh-CN: "跳转"
+
+approvals.title:
+  en: "Approvals"
+  zh-CN: "审批"
+
+approvals.waiting.one:
+  en: "%{count} waiting"
+  zh-CN: "%{count} 项等待处理"
+
+approvals.waiting.other:
+  en: "%{count} waiting"
+  zh-CN: "%{count} 项等待处理"
+
+approvals.empty:
+  en: "Nothing needs you right now"
+  zh-CN: "没有需要你处理的请求"
+
+chip.changes:
+  en: "Changes"
+  zh-CN: "变更"
+
+chip.subagents:
+  en: "Subagents"
+  zh-CN: "子任务"
+
+composer.followUp:
+  en: "Send a follow-up"
+  zh-CN: "继续对话"
+
+composer.steer:
+  en: "Steer without interrupting"
+  zh-CN: "追加指令，不打断当前运行"
+
+composer.send:
+  en: "Send"
+  zh-CN: "发送"
+
+composer.stop:
+  en: "Stop"
+  zh-CN: "停止"
+
+composer.add:
+  en: "Add"
+  zh-CN: "添加"
+
+composer.addFiles:
+  en: "Add files or images"
+  zh-CN: "添加文件或图片"
+
+composer.referenceFile:
+  en: "Reference a project file"
+  zh-CN: "引用项目文件"
+
+composer.permission:
+  en: "Permission"
+  zh-CN: "权限"
+
+composer.agent:
+  en: "Agent"
+  zh-CN: "Agent"
+
+permission.askEveryTime:
+  en: "Ask every time"
+  zh-CN: "逐项审批"
+
+permission.askEveryTimeHint:
+  en: "Read-only runs freely, everything else asks first"
+  zh-CN: "只读自动放行，其余都先问你"
+
+permission.autoEdit:
+  en: "Auto-edit"
+  zh-CN: "自动编辑"
+
+permission.autoEditHint:
+  en: "File reads and edits run freely, commands and deletes ask first"
+  zh-CN: "读写文件自动放行，命令与删除先问你"
+
+permission.fullAccess:
+  en: "Full access"
+  zh-CN: "完全放行"
+
+permission.fullAccessHint:
+  en: "Everything runs without asking"
+  zh-CN: "全部自动放行，不再打断"
+
+permission.inheritNote:
+  en: "Subagents inherit this and cannot go higher"
+  zh-CN: "子 Thread 继承这里的权限，且不能更高"
+
+agent.defaultModel:
+  en: "default model"
+  zh-CN: "默认模型"
+
+agent.switchNote:
+  en: "Switching agents starts a new context"
+  zh-CN: "中途切换 Agent 会开启新的上下文"
+
+more.freshContext:
+  en: "New context"
+  zh-CN: "新上下文"
+
+more.freshContextHint:
+  en: "Stay in this thread, restart the session"
+  zh-CN: "留在这个 Thread，底层会话重开"
+
+more.rename:
+  en: "Rename"
+  zh-CN: "重命名"
+
+more.archive:
+  en: "Archive"
+  zh-CN: "归档"
+
+scene.replay:
+  en: "Replay the recorded scene"
+  zh-CN: "重放实录场景"
+
+scene.replayHint:
+  en: "Plays the turn again on its recorded timeline"
+  zh-CN: "按录制时的时间轴重新播放这一轮"
+
+scene.replayManual:
+  en: "Replay and wait at the approval"
+  zh-CN: "重放并停在审批处"
+
+scene.replayManualHint:
+  en: "Continues after you allow the command"
+  zh-CN: "你允许命令后才继续"
+
+scene.jumpToEnd:
+  en: "Jump to the end"
+  zh-CN: "直接跳到结尾"
+
+scene.note:
+  en: "This build replays a recorded session and does not connect to a daemon"
+  zh-CN: "当前版本回放一段实录会话，不连接 Daemon"
+
+status.location:
+  en: "%{path} · %{transport}"
+  zh-CN: "%{path} · %{transport}"
+
+transport.local:
+  en: "Local"
+  zh-CN: "本机"
+
+transport.tailscale:
+  en: "Tailscale"
+  zh-CN: "Tailscale"
+
+transport.relay:
+  en: "Relay"
+  zh-CN: "中继"
+
+settings.title:
+  en: "Settings"
+  zh-CN: "设置"
+
+settings.sections:
+  en: "Settings sections"
+  zh-CN: "设置分区"
+
+settings.appearance:
+  en: "Appearance"
+  zh-CN: "外观"
+
+settings.environments:
+  en: "Environments"
+  zh-CN: "环境"
+
+settings.language:
+  en: "Language"
+  zh-CN: "语言"
+
+settings.theme:
+  en: "Theme"
+  zh-CN: "主题"
+
+settings.localScene:
+  en: "Replaying a recorded session, not connected to a daemon"
+  zh-CN: "正在回放实录会话，未连接 Daemon"
+
+language.en:
+  en: "English"
+  zh-CN: "English"
+
+language.zh:
+  en: "简体中文"
+  zh-CN: "简体中文"
+
+language.system:
+  en: "Follow system"
+  zh-CN: "跟随系统"
+
+theme.light:
+  en: "Light"
+  zh-CN: "浅色"
+
+theme.dark:
+  en: "Dark"
+  zh-CN: "深色"
+
+theme.system:
+  en: "Follow system"
+  zh-CN: "跟随系统"
+
+workbench.sections:
+  en: "Workbench sections"
+  zh-CN: "工作台分区"
+
+workbench.noChanges:
+  en: "No file changes in this thread"
+  zh-CN: "这个 Thread 没有改动文件"
+
+workbench.noSubagents:
+  en: "No subagents in this thread"
+  zh-CN: "这个 Thread 没有子任务"
+
+common.close:
+  en: "Close"
+  zh-CN: "关闭"
+
+toast.copied:
+  en: "Copied"
+  zh-CN: "已复制"
+
+toast.copyFailed:
+  en: "Could not copy"
+  zh-CN: "复制失败"
+
+failure.sceneReadOnly:
+  en: "This build replays a recorded session, so it cannot send or change anything"
+  zh-CN: "当前版本只回放实录会话，不能发送或修改"
+
+failure.sceneRecordsApproval:
+  en: "The recorded session only has an approval, so Deny cannot be replayed"
+  zh-CN: "实录会话里只有允许这一种结果，无法回放拒绝"
+
+failure.permissionNotPending:
+  en: "This approval was already answered"
+  zh-CN: "这条审批已经处理过了"
+
+failure.emptyMessage:
+  en: "Type a message first"
+  zh-CN: "先输入一条消息"
+
+failure.unknownThread:
+  en: "This thread is no longer available"
+  zh-CN: "这个 Thread 已不可用"
+
+failure.generic:
+  en: "Something went wrong"
+  zh-CN: "出了点问题"
+
+time.milliseconds:
+  en: "%{ms}ms"
+  zh-CN: "%{ms} 毫秒"
+
+time.seconds:
+  en: "%{s}s"
+  zh-CN: "%{s} 秒"
+
+time.minutesSeconds:
+  en: "%{m}m %{s}s"
+  zh-CN: "%{m} 分 %{s} 秒"
+
+time.hoursMinutes:
+  en: "%{h}h %{m}m"
+  zh-CN: "%{h} 小时 %{m} 分"
+
+time.justNow:
+  en: "Just now"
+  zh-CN: "刚刚"
+
+time.minutesAgo:
+  en: "%{n}m"
+  zh-CN: "%{n} 分钟"
+
+time.hoursAgo:
+  en: "%{n}h"
+  zh-CN: "%{n} 小时"
+
+time.daysAgo:
+  en: "%{n}d"
+  zh-CN: "%{n} 天"

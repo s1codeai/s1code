@@ -1,0 +1,165 @@
+import { expect, open, test } from "nsh/test";
+
+const wide = { width: 1200, height: 800 };
+
+function missingKeys(texts: string[]): string[] {
+  return texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."));
+}
+
+test("english replay ends with a collapsed turn, the answer and its files", async () => {
+  const app = await open("./App.tsx", wide);
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.waitFor("id:file-list");
+  const texts = app.texts();
+  expect(texts).toContain("fix parser");
+  expect(texts).toContain("Fix the failing parser test");
+  expect(texts).toContain("1 file changed");
+  expect(texts).toContain("src/parser.rs");
+  expect(texts).toContain("This Mac");
+  expect(texts).toContain("sandbox");
+  expect(texts).toContain("Approvals");
+  expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
+  expect(texts).not.toContain("Allow once");
+  expect(texts).not.toContain("Explored");
+  expect(app.shows("id:approval-dock")).toBe(false);
+  expect(app.shows("id:approvals-count")).toBe(false);
+  expect(app.shows("id:chip-changes")).toBe(true);
+  expect(missingKeys(texts)).toEqual([]);
+});
+
+test("expanding the turn shows step lines with merged exploration", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  await app.waitFor("id:worked");
+  await app.press("id:worked");
+  await app.waitFor("text:Explored");
+  const texts = app.texts();
+  for (const expected of ["Thought", "Plan", "3 items, 2 done", "1 file, 1 search", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
+    expect(texts).toContain(expected);
+  }
+  expect(texts.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
+  await app.press("text:Explored");
+  await app.waitFor("text:Read");
+  expect(app.texts()).toContain("Searched");
+  expect(app.texts()).toContain("2 matches in 2 files");
+  await app.press("text:Ran");
+  await app.waitFor("text:running 3 tests", { timeout: 3000 }).catch(() => undefined);
+  expect(app.texts().some((text) => text.includes("parser::trims_keys"))).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the live replay docks the approval above the composer, then clears it", async () => {
+  const app = await open("./App.tsx", wide);
+  await app.waitFor("id:approval-dock", { timeout: 6000 });
+  const texts = app.texts();
+  expect(texts).toContain("fake wants to run a command");
+  expect(texts).toContain("Deny");
+  expect(texts).toContain("Allow cargo test for session");
+  expect(texts).toContain("Allow once");
+  expect(texts).toContain("/work/sandbox $");
+  expect(texts).toContain("Waiting");
+  expect(texts).toContain("for your approval to run cargo test");
+  await app.waitFor("id:approval-dock", { state: "gone", timeout: 6000 });
+  await app.waitFor("text:Worked for", { timeout: 6000 });
+  expect(app.shows("id:approvals-count")).toBe(false);
+});
+
+test("the manual scene waits at the approval and continues after allow once", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "manual" } });
+  await app.waitFor("id:approval-once", { timeout: 6000 });
+  expect(app.texts()).toContain("1");
+  await app.wait(2500);
+  expect(app.shows("id:approval-dock")).toBe(true);
+  expect(app.shows("text:Worked for")).toBe(false);
+  await app.press("id:approval-deny");
+  await app.waitFor("text:The recorded session only has an approval, so Deny cannot be replayed");
+  expect(app.shows("id:approval-dock")).toBe(true);
+  await app.press("id:approval-once");
+  await app.waitFor("id:approval-dock", { state: "gone", timeout: 4000 });
+  await app.waitFor("text:Worked for", { timeout: 6000 });
+});
+
+test("the approvals list opens from the sidebar", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "manual" } });
+  await app.waitFor("id:approval-once", { timeout: 6000 });
+  await app.press("id:nav-approvals");
+  await app.waitFor("id:approvals-dialog");
+  await app.waitFor("text:1 waiting");
+  expect(app.count("id:approval-dock")).toBe(2);
+  await app.press("id:dialog-close");
+  await app.waitFor("text:1 waiting", { state: "gone" });
+});
+
+test("chinese replay is fully translated", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "final" } });
+  await app.waitFor("text:工作了", { timeout: 10000 });
+  const texts = app.texts();
+  for (const expected of ["本机", "审批", "设置", "1 个文件已更改", "变更", "新建 Thread"]) {
+    expect(texts).toContain(expected);
+  }
+  expect(texts).not.toContain("Worked for");
+  expect(missingKeys(texts)).toEqual([]);
+  await app.press("id:worked");
+  await app.waitFor("text:浏览");
+  for (const expected of ["思考", "计划", "3 项，已完成 2 项", "1 个文件，搜索 1 次", "编辑", "运行"]) {
+    expect(app.texts()).toContain(expected);
+  }
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("chinese approval dock", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "manual" } });
+  await app.waitFor("id:approval-once", { timeout: 6000 });
+  const texts = app.texts();
+  for (const expected of ["fake 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待", "你的审批后运行 cargo test"]) {
+    expect(texts).toContain(expected);
+  }
+  expect(missingKeys(texts)).toEqual([]);
+});
+
+test("settings switch the language at run time", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-dialog");
+  await app.press("id:locale-zh");
+  await app.waitFor("text:工作了");
+  expect(app.storage().locale).toBe("zh-CN");
+  await app.press("id:settings-environments");
+  await app.waitFor("text:正在回放实录会话，未连接 Daemon");
+  await app.press("id:settings-appearance");
+  await app.press("id:locale-en");
+  await app.waitFor("text:Worked for");
+});
+
+test("the narrow layout moves the sidebar into a drawer", async () => {
+  const app = await open("./App.tsx", { width: 420, height: 820, storage: { scene: "final" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:sidebar")).toBe(false);
+  await app.press("id:open-drawer");
+  await app.waitFor("id:sidebar");
+  await app.press("id:nav-settings");
+  await app.waitFor("id:settings-dialog");
+});
+
+test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
+  const app = await open("./App.tsx", { width: 760, height: 800, storage: { scene: "final" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.layout("id:sidebar")?.width).toBe(204);
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  await app.waitFor("id:workbench-diff");
+  expect(app.texts()).toContain("@@ -1,4 +1,4 @@");
+  await app.press("id:close-workbench");
+  await app.waitFor("id:workbench", { state: "gone" });
+});
+
+test("sending is refused politely while replaying", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.enabled("id:send")).toBe(false);
+  await app.type("id:composer-input", "Run the tests again");
+  expect(app.enabled("id:send")).toBe(true);
+  await app.press("id:send");
+  await app.waitFor("text:This build replays a recorded session, so it cannot send or change anything");
+  expect(app.value("id:composer-input")).toBe("Run the tests again");
+});

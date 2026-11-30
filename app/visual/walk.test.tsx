@@ -1,0 +1,99 @@
+import { open, test } from "nsh/test";
+
+const shots = "shots/walk";
+
+type Size = { width: number; height: number };
+
+const wide: Size = { width: 1200, height: 800 };
+const compact: Size = { width: 760, height: 800 };
+const narrow: Size = { width: 400, height: 820 };
+
+async function start(size: Size, storage: Record<string, string>) {
+  const app = await open("../App.tsx", { ...size, storage });
+  await app.wait(400);
+  return app;
+}
+
+async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Promise<boolean> {
+  try {
+    await app.screenshot(`${shots}-${name}.png`);
+    return true;
+  } catch (error) {
+    console.log(`[walk] screenshot ${name} failed: ${String(error)}`);
+    return false;
+  }
+}
+
+async function expandAll(app: Awaited<ReturnType<typeof open>>, worked: string, explored: string) {
+  await app.press("id:worked");
+  await app.waitFor(`text:${explored}`);
+  await app.press(`text:${explored}`);
+  await app.wait(150);
+  await app.press(`text:${worked}`);
+  await app.wait(250);
+}
+
+test("wide english, light and dark", async () => {
+  const app = await start(wide, { scene: "final" });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  if (!(await capture(app, "01-wide-light-en-final"))) return;
+  await expandAll(app, "Edited", "Explored");
+  await app.press("text:Ran");
+  await app.wait(250);
+  await capture(app, "02-wide-light-en-expanded");
+  await app.setColorScheme("dark");
+  await app.wait(400);
+  await capture(app, "03-wide-dark-en-expanded");
+  await app.press("id:chip-changes");
+  await app.wait(400);
+  await capture(app, "04-wide-dark-en-workbench");
+}, 120000);
+
+test("wide approval in both languages", async () => {
+  const app = await start(wide, { scene: "manual" });
+  await app.waitFor("id:approval-once", { timeout: 8000 });
+  if (!(await capture(app, "05-wide-light-en-approval"))) return;
+  await app.press("id:permission-menu");
+  await app.wait(300);
+  await capture(app, "06-wide-light-en-menu");
+  const zh = await start(wide, { scene: "manual", locale: "zh-CN" });
+  await zh.waitFor("id:approval-once", { timeout: 8000 });
+  await capture(zh, "07-wide-light-zh-approval");
+  await zh.setColorScheme("dark");
+  await zh.wait(400);
+  await capture(zh, "08-wide-dark-zh-approval");
+}, 120000);
+
+test("wide chinese expanded and settings", async () => {
+  const app = await start(wide, { scene: "final", locale: "zh-CN" });
+  await app.waitFor("text:工作了", { timeout: 10000 });
+  if (!(await capture(app, "09-wide-light-zh-final"))) return;
+  await expandAll(app, "编辑", "浏览");
+  await capture(app, "10-wide-light-zh-expanded");
+  await app.press("id:nav-settings");
+  await app.wait(400);
+  await capture(app, "11-wide-light-zh-settings");
+}, 120000);
+
+test("compact and narrow", async () => {
+  const app = await start(compact, { scene: "final" });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  if (!(await capture(app, "12-compact-light-en"))) return;
+  await app.press("id:chip-changes");
+  await app.wait(300);
+  await capture(app, "13-compact-light-en-workbench");
+  const phone = await start(narrow, { scene: "final" });
+  await phone.waitFor("text:Worked for", { timeout: 10000 });
+  await capture(phone, "14-narrow-light-en");
+  await phone.press("id:open-drawer");
+  await phone.wait(500);
+  await capture(phone, "15-narrow-light-en-drawer");
+  const phoneZh = await start(narrow, { scene: "manual", locale: "zh-CN" });
+  await phoneZh.waitFor("id:approval-once", { timeout: 8000 });
+  await phoneZh.setColorScheme("dark");
+  await phoneZh.wait(400);
+  await capture(phoneZh, "16-narrow-dark-zh-approval");
+  await phoneZh.press("id:permission-menu");
+  await phoneZh.wait(500);
+  await capture(phoneZh, "17-narrow-dark-zh-menu-sheet");
+}, 160000);

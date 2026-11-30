@@ -1,0 +1,197 @@
+import { signal, View } from "nsh";
+import { t } from "nsh/i18n";
+import {
+  approvalsFor,
+  cancelRun,
+  currentThread,
+  currentThreadId,
+  currentTurns,
+  item,
+  currentItemIds,
+  sendMessage,
+  updatePermission,
+} from "../../store/client";
+import { Chip } from "../../ui/Button";
+import { Frame } from "../../ui/Frame";
+import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
+import { Input } from "../../ui/Input";
+import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { showToast } from "../../ui/Toast";
+import { Txt } from "../../ui/Txt";
+import { draftOf, openWorkbench, setDraft } from "../shell/state";
+import { failureText } from "../shell/failures";
+import { DiffCounts } from "../thread/FileList";
+import { fileChanges } from "../thread/rows";
+import { ApprovalDock } from "./ApprovalDock";
+import { StatusLine } from "./StatusLine";
+
+const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+
+function permissionLabel(mode: string): string {
+  switch (mode) {
+    case "auto-accept-edits":
+      return t("permission.autoEdit");
+    case "full-access":
+      return t("permission.fullAccess");
+    default:
+      return t("permission.askEveryTime");
+  }
+}
+
+function permissionHint(mode: string): string {
+  switch (mode) {
+    case "auto-accept-edits":
+      return t("permission.autoEditHint");
+    case "full-access":
+      return t("permission.fullAccessHint");
+    default:
+      return t("permission.askEveryTimeHint");
+  }
+}
+
+function report(result: { ok: boolean; code?: string | null }) {
+  if (!result.ok) showToast(() => failureText(result.code));
+}
+
+function PermissionMenu() {
+  const mode = () => currentThread()?.permissionMode ?? "approval-required";
+  return (
+    <Menu
+      testID="permission-menu"
+      label={t("composer.permission")}
+      align="end"
+      placement="top"
+      width="wide"
+      trigger={<MenuTrigger testID="permission-menu" label={permissionLabel(mode())} />}
+    >
+      <Each of={[...permissionModes]}>
+        {(option) => (
+          <MenuItem
+            checkable
+            checked={mode() === option()}
+            label={permissionLabel(option())}
+            description={permissionHint(option())}
+            onSelect={() => {
+              if (option() !== mode()) report(updatePermission(option()));
+            }}
+          />
+        )}
+      </Each>
+      <MenuSeparator />
+      <MenuNote text={t("permission.inheritNote")} />
+    </Menu>
+  );
+}
+
+function AgentMenu() {
+  const agent = () => currentThread()?.agentId ?? "";
+  return (
+    <Menu testID="agent-menu" label={t("composer.agent")} align="end" placement="top" trigger={<MenuTrigger testID="agent-menu" label={agent()} />}>
+      <MenuItem checkable checked label={agent()} description={currentThread()?.modelId ?? t("agent.defaultModel")} />
+      <MenuSeparator />
+      <MenuNote text={t("agent.switchNote")} />
+    </Menu>
+  );
+}
+
+function PlusMenu() {
+  return (
+    <Menu
+      testID="plus-menu"
+      label={t("composer.add")}
+      placement="top"
+      trigger={
+        <View
+          testID="plus-menu"
+          class="group size-[26px] items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 aria-expanded:bg-surface-3"
+        >
+          <Icon name="plus" size={14} tone="2" hoverTone="1" />
+        </View>
+      }
+    >
+      <MenuItem label={t("composer.addFiles")} disabled />
+      <MenuItem label={t("composer.referenceFile")} disabled />
+    </Menu>
+  );
+}
+
+function Dock() {
+  const pending = () => approvalsFor(currentThreadId());
+  const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
+  const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
+  return (
+    <If
+      when={pending()[0]}
+      else={
+        <If when={changes().length > 0}>
+          <View class="flex-row flex-wrap gap-1.5">
+            <Chip accessibilityLabel={t("chip.changes")} onPress={() => openWorkbench("changes", changes()[0]?.path)} testID="chip-changes">
+              <Txt>{t("chip.changes")}</Txt>
+              <DiffCounts added={totals().added} removed={totals().removed} />
+            </Chip>
+          </View>
+        </If>
+      }
+    >
+      {(approval) => <ApprovalDock approval={approval()} />}
+    </If>
+  );
+}
+
+export function Composer() {
+  const composing = signal(false);
+  const busy = () => {
+    const status = currentThread()?.status;
+    const running = currentTurns().some((turn) => turn.endedAt == null);
+    return running && (status === "running" || status === "waiting_approval");
+  };
+  const draft = () => draftOf(currentThreadId());
+  const send = () => {
+    if (composing()) return;
+    const text = draft();
+    if (!text.trim()) return;
+    const result = sendMessage(text);
+    if (result.ok) setDraft(currentThreadId(), "");
+    else report(result);
+  };
+  return (
+    <View testID="composer" class="w-full max-w-[748px] self-center gap-2">
+      <Dock />
+      <Frame kind="composer">
+        <Input
+          testID="composer-input"
+          value={draft()}
+          placeholder={busy() ? t("composer.steer") : t("composer.followUp")}
+          onChange={(value) => setDraft(currentThreadId(), value)}
+          onSubmit={send}
+          onComposingChange={(active) => composing.set(active)}
+        />
+        <View class="flex-row items-center gap-0.5 pt-1">
+          <PlusMenu />
+          <View class="flex-1" />
+          <PermissionMenu />
+          <AgentMenu />
+          <View class="ml-1">
+            <If
+              when={busy()}
+              else={
+                <IconButton
+                  icon="arrow-up"
+                  variant="solid"
+                  label={t("composer.send")}
+                  disabled={!draft().trim()}
+                  onPress={send}
+                  testID="send"
+                />
+              }
+            >
+              <IconButton icon="stop" variant="solid" label={t("composer.stop")} onPress={() => report(cancelRun())} testID="stop" />
+            </If>
+          </View>
+        </View>
+      </Frame>
+      <StatusLine />
+    </View>
+  );
+}

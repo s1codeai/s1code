@@ -1,0 +1,36 @@
+import { View, type JSX } from "nsh";
+import { Sheet as BaseSheet } from "nsh/base";
+
+export type SheetProps = {
+  open: boolean;
+  side?: "bottom" | "left";
+  label: string;
+  testID?: string;
+  children?: JSX.Element;
+  onOpenChange: (open: boolean) => void;
+};
+
+export function Sheet(props: SheetProps) {
+  const side = () => props.side ?? "bottom";
+  return (
+    <BaseSheet
+      open={props.open}
+      side={side()}
+      accessibilityLabel={props.label}
+      closeOnSwipe={side() === "bottom"}
+      grabber={side() === "bottom"}
+      grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
+      onOpenChange={(event: { open: boolean }) => props.onOpenChange(event.open)}
+      backdropClass="bg-scrim"
+      popupClass={
+        side() === "bottom"
+          ? "max-h-[80%] rounded-t-[18px] border-t border-line-1 bg-raised pb-4 shadow-xl"
+          : "h-full w-[84%] max-w-[300px] bg-sidebar shadow-xl"
+      }
+    >
+      <View testID={props.testID} class="min-h-0 flex-col" classList={{ "flex-1 h-full": side() === "left" }}>
+        {props.children}
+      </View>
+    </BaseSheet>
+  );
+}
