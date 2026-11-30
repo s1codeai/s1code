@@ -5,6 +5,9 @@ members = [
     "crates/s1-protocol",
     "crates/s1-transport",
     "crates/s1-acp",
+    "crates/s1-provider",
+    "crates/s1-claude",
+    "crates/s1-codex",
     "crates/s1-daemon",
     "crates/s1-fake-agent",
     "crates/s1-client-core",
@@ -21,9 +24,12 @@ s1-wire = { path = "crates/s1-wire" }
 s1-protocol = { path = "crates/s1-protocol" }
 s1-transport = { path = "crates/s1-transport" }
 s1-acp = { path = "crates/s1-acp" }
+s1-provider = { path = "crates/s1-provider" }
+s1-claude = { path = "crates/s1-claude" }
+s1-codex = { path = "crates/s1-codex" }
 s1-fake-agent = { path = "crates/s1-fake-agent" }
 acp-schema = { package = "agent-client-protocol-schema", version = "1.22.0", default-features = false }
-nix = { version = "0.32.0", features = ["signal", "process"] }
+nix = { version = "0.32.0", features = ["signal", "process", "user"] }
 toml = "1.2.3"
 anyhow = "1.0.105"
 bytes = "1.12.2"
