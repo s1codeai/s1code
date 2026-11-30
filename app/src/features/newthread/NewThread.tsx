@@ -205,7 +205,7 @@ export function NewThread() {
           <IconButton icon="menu" iconSize={18} label={t("top.openSidebar")} onPress={() => setDrawerOpen(true)} testID="open-drawer" />
         </If>
         <Txt tone="2" lines={1}>
-          {t("nav.newThread")}
+          {t("nav.newChat")}
         </Txt>
       </TitleBar>
       <View class="flex-1 items-center justify-center pb-16" classList={{ "px-[22px]": !isNarrow(), "px-3": isNarrow() }}>
