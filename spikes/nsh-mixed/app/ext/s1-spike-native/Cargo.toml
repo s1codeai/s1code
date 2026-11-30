@@ -1,0 +1,14 @@
+[package]
+name = "s1-spike-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.7.2"
+demo-core = { path = "../../../crates/demo-core" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", features = ["sync", "net"] }

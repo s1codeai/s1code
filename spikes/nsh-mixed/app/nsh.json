@@ -1,0 +1,12 @@
+{
+  "name": "S1 Spike",
+  "id": "dev.s1code.spike",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "theme.json",
+  "dependencies": {
+    "s1-spike-native": {
+      "path": "ext/s1-spike-native"
+    }
+  }
+}
