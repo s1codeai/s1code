@@ -153,7 +153,7 @@ fn fake_driver(log: Log) -> DriverHandle {
                         usage: Usage::default(),
                     });
                 }
-                DriverCommand::SetMode(_) => {}
+                DriverCommand::SetMode(_) | DriverCommand::Configure(_) => {}
                 DriverCommand::Shutdown => break,
             }
         }
@@ -209,6 +209,7 @@ async fn harness() -> Harness {
             title: Some("native".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
+            effort: None,
             orchestration: false,
         })
         .await

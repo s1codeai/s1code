@@ -58,6 +58,7 @@ pub fn status_from_account(version: Option<String>, account: &Value, env: &Env) 
         version,
         authenticated,
         message,
+        models: Vec::new(),
     }
 }
 
@@ -71,9 +72,9 @@ async fn handshake(server: &AppServer) -> Result<(Option<String>, Value), RpcErr
     Ok((version, account))
 }
 
-pub async fn probe(env: &Env, program: &str) -> ProviderStatus {
+pub async fn probe(env: &Env, program: &str, extra: &[String]) -> ProviderStatus {
     let env = probe_env(env);
-    let server = match AppServer::spawn(program, &env) {
+    let server = match AppServer::spawn(program, extra, &env) {
         Ok(server) => server,
         Err(_) => {
             return ProviderStatus {
@@ -81,26 +82,42 @@ pub async fn probe(env: &Env, program: &str) -> ProviderStatus {
                 version: None,
                 authenticated: None,
                 message: Some(not_installed_message(program)),
+                models: Vec::new(),
             };
         }
     };
     let outcome = tokio::time::timeout(PROBE_TIMEOUT, handshake(&server)).await;
+    let models = match &outcome {
+        Ok(Ok((_, account)))
+            if status_from_account(None, account, &env).authenticated != Some(false) =>
+        {
+            server
+                .list_models()
+                .await
+                .map(|list| wire::model_infos(&list))
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
     tokio::spawn(stop_after_startup_work(server));
-    match outcome {
+    let status = match outcome {
         Err(_) => ProviderStatus {
             installed: true,
             version: None,
             authenticated: None,
             message: Some(TIMED_OUT_MESSAGE.to_owned()),
+            models: Vec::new(),
         },
         Ok(Err(error)) => ProviderStatus {
             installed: true,
             version: cli_version(&env, program).await,
             authenticated: None,
             message: Some(format!("Codex app-server provider probe failed: {error}.")),
+            models: Vec::new(),
         },
         Ok(Ok((version, account))) => status_from_account(version, &account, &env),
-    }
+    };
+    ProviderStatus { models, ..status }
 }
 
 async fn cli_version(env: &Env, program: &str) -> Option<String> {
@@ -171,7 +188,8 @@ mod tests {
                 installed: true,
                 version: Some("0.172.0".into()),
                 authenticated: Some(true),
-                message: None
+                message: None,
+                models: Vec::new(),
             }
         );
         let missing = status_from_account(

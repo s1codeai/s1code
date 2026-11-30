@@ -173,6 +173,7 @@ pub fn approval_seed() -> EnvSnapshot {
         threads: Vec::new(),
         permissions: Vec::new(),
         agents: Vec::new(),
+        settings: Default::default(),
     }
 }
 

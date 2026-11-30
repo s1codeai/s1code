@@ -6,6 +6,7 @@ pub mod model;
 pub mod ops;
 pub mod permission;
 pub mod rpc;
+pub mod settings;
 pub mod shell;
 pub mod version;
 
@@ -14,8 +15,12 @@ pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
 pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
 pub use item::{ActionCode, Item, ItemBody, ItemStatus};
 pub use model::{
-    AgentInfo, PendingPermission, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+    AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ServiceTier, ThreadStatus,
+    ThreadSummary, Timestamp, now_ms,
 };
 pub use permission::{Decision, PermissionMode, SessionScope, Verdict};
 pub use rpc::{ClientMessage, EventFrame, Op, Request, Response, ServerMessage, StreamId};
+pub use settings::{
+    AgentSettings, ChatDefaults, FollowUp, Maintenance, Settings, SettingsUpdateParams,
+};
 pub use version::{PROTOCOL_VERSION, ProtocolVersion};

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, SystemCode};
+use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
 use tokio::sync::mpsc;
 
@@ -13,9 +14,12 @@ pub struct SessionConfig {
     pub cwd: PathBuf,
     pub env: Env,
     pub program: String,
+    pub args: Vec<String>,
     pub mode: PermissionMode,
     pub resume: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
+    pub service_tier: Option<String>,
     pub title: Option<String>,
     pub client_name: String,
     pub client_version: String,
@@ -83,11 +87,29 @@ pub enum DriverCommand {
     },
     Interrupt,
     SetMode(PermissionMode),
+    Configure(TurnOptions),
     Answer {
         request_key: String,
         decision: Decision,
     },
     Shutdown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TurnOptions {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub service_tier: Option<String>,
+}
+
+impl TurnOptions {
+    pub fn of(config: &SessionConfig) -> Self {
+        Self {
+            model: config.model.clone(),
+            effort: config.effort.clone(),
+            service_tier: config.service_tier.clone(),
+        }
+    }
 }
 
 pub struct DriverHandle {
@@ -126,6 +148,7 @@ pub struct ProviderStatus {
     pub version: Option<String>,
     pub authenticated: Option<bool>,
     pub message: Option<String>,
+    pub models: Vec<ModelInfo>,
 }
 
 pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
@@ -133,6 +156,18 @@ pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 
 pub trait Provider: Send + Sync + 'static {
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
     fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus>;
+    fn probe_args(
+        &self,
+        env: Env,
+        program: String,
+        args: Vec<String>,
+    ) -> BoxFuture<ProviderStatus> {
+        let _ = args;
+        self.probe(env, program)
+    }
+    fn efforts(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn shutdown(&self) -> BoxFuture<()> {
         Box::pin(async {})
     }

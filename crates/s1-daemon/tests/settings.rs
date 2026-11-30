@@ -1,0 +1,392 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_client_core::net::DaemonClient;
+use s1_daemon::engine::{DaemonPaths, Engine};
+use s1_daemon::server::handle_connection;
+use s1_daemon::store::Store;
+use s1_protocol::event::{EnvEvent, ThreadEvent};
+use s1_protocol::ids::ClientMsgId;
+use s1_protocol::item::ItemBody;
+use s1_protocol::ops::{
+    AgentList, AgentRefresh, DaemonInfoGet, Empty, EnvSubscribe, MessageSend, MessageSendParams,
+    ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove, ProjectUpdate,
+    ProjectUpdateParams, SettingsGet, SettingsUpdate, ThreadCreate, ThreadCreateParams,
+    ThreadDelete, ThreadRef, ThreadSubscribe, ThreadSubscribeParams, ThreadUpdate,
+    ThreadUpdateParams,
+};
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::rpc::EventFrame;
+use s1_protocol::settings::{AgentSettings, ChatDefaults, FollowUp, SettingsUpdateParams};
+use s1_protocol::{ErrorCode, ProjectSummary, ThreadSummary};
+use s1_transport::Connection;
+use tokio::sync::mpsc;
+
+mod common;
+
+struct Harness {
+    engine: Arc<Engine>,
+    store: Arc<Store>,
+    client: DaemonClient,
+    events: mpsc::UnboundedReceiver<EventFrame>,
+    project: ProjectSummary,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness(pace: Duration) -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("settings").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: dir.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    Harness {
+        engine,
+        store,
+        client,
+        events,
+        project,
+        _dir: dir,
+    }
+}
+
+fn create(h: &Harness) -> ThreadCreateParams {
+    ThreadCreateParams {
+        project_id: h.project.project_id.clone(),
+        agent_id: "fake".into(),
+        title: Some("t".into()),
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        orchestration: false,
+    }
+}
+
+async fn thread(h: &Harness) -> ThreadSummary {
+    h.client.request::<ThreadCreate>(&create(h)).await.unwrap()
+}
+
+async fn update(h: &Harness, params: SettingsUpdateParams) {
+    h.client.request::<SettingsUpdate>(&params).await.unwrap();
+}
+
+async fn env_event(
+    events: &mut mpsc::UnboundedReceiver<EventFrame>,
+    pick: impl Fn(&EnvEvent) -> bool,
+) -> EnvEvent {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let frame = events.recv().await.expect("stream closed");
+            if let Some(event) = frame.env_event()
+                && pick(&event)
+            {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for env event")
+}
+
+async fn thread_event(
+    events: &mut mpsc::UnboundedReceiver<EventFrame>,
+    pick: impl Fn(&ThreadEvent) -> bool,
+) -> ThreadEvent {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let frame = events.recv().await.expect("stream closed");
+            if let Some((_, event)) = frame.thread_event()
+                && pick(&event)
+            {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for thread event")
+}
+
+#[tokio::test]
+async fn settings_round_trip_and_shape_new_threads() {
+    let mut h = harness(Duration::ZERO).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let mut fake = AgentSettings::new("fake");
+    fake.default_model = Some("m-large".into());
+    fake.default_effort = Some("high".into());
+    fake.custom_models = vec!["m-custom".into()];
+    update(
+        &h,
+        SettingsUpdateParams {
+            defaults: Some(ChatDefaults {
+                agent_id: Some("fake".into()),
+                permission_mode: Some(PermissionMode::AutoAcceptEdits),
+                follow_up: None,
+            }),
+            agents: vec![fake],
+            maintenance: None,
+        },
+    )
+    .await;
+    let EnvEvent::SettingsChanged { settings } = env_event(&mut h.events, |e| {
+        matches!(e, EnvEvent::SettingsChanged { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(settings.permission_mode(), PermissionMode::AutoAcceptEdits);
+    let fetched = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert_eq!(fetched, settings);
+    let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    assert_eq!(snapshot.settings, settings);
+    let agents = h.client.request::<AgentList>(&Empty {}).await.unwrap();
+    assert!(
+        agents[0]
+            .models
+            .iter()
+            .any(|m| m.model_id == "m-custom" && m.custom)
+    );
+    let created = thread(&h).await;
+    assert_eq!(created.permission_mode, PermissionMode::AutoAcceptEdits);
+    assert_eq!(created.model_id.as_deref(), Some("m-large"));
+    assert_eq!(created.effort.as_deref(), Some("high"));
+    let explicit = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: Some("m-small".into()),
+            effort: Some("low".into()),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    assert_eq!(explicit.permission_mode, PermissionMode::FullAccess);
+    assert_eq!(explicit.model_id.as_deref(), Some("m-small"));
+    let changed = h
+        .client
+        .request::<ThreadUpdate>(&ThreadUpdateParams {
+            thread_id: explicit.thread_id.clone(),
+            title: None,
+            permission_mode: None,
+            model_id: Some(String::new()),
+            effort: Some("max".into()),
+            agent_id: None,
+            archived: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed.model_id, None);
+    assert_eq!(changed.effort.as_deref(), Some("max"));
+    let bad = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            agents: vec![AgentSettings::new("nope")],
+            ..SettingsUpdateParams::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(bad.code, ErrorCode::AgentNotFound);
+}
+
+#[tokio::test]
+async fn disabled_agent_is_reported_and_refused() {
+    let h = harness(Duration::ZERO).await;
+    let existing = thread(&h).await;
+    let mut fake = AgentSettings::new("fake");
+    fake.enabled = false;
+    update(
+        &h,
+        SettingsUpdateParams {
+            agents: vec![fake],
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    let agents = h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    assert_eq!(agents[0].status.as_deref(), Some("disabled"));
+    assert!(!agents[0].enabled);
+    let refused = h
+        .client
+        .request::<ThreadCreate>(&create(&h))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::AgentDisabled);
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: existing.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: "hi".into(),
+        })
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let status = h.store.thread(&existing.thread_id).unwrap().status;
+        if status == s1_protocol::ThreadStatus::Failed {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "thread did not fail"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn delete_thread_and_manage_projects() {
+    let mut h = harness(Duration::ZERO).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let doomed = thread(&h).await;
+    h.client
+        .request::<ThreadDelete>(&ThreadRef {
+            thread_id: doomed.thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    let removed = env_event(&mut h.events, |e| {
+        matches!(e, EnvEvent::ThreadRemoved { .. })
+    })
+    .await;
+    assert_eq!(
+        removed,
+        EnvEvent::ThreadRemoved {
+            thread_id: doomed.thread_id.clone()
+        }
+    );
+    assert!(h.store.thread(&doomed.thread_id).is_err());
+    let kept = thread(&h).await;
+    let renamed = h
+        .client
+        .request::<ProjectUpdate>(&ProjectUpdateParams {
+            project_id: h.project.project_id.clone(),
+            name: Some(" renamed ".into()),
+            default_agent_id: Some("fake".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(renamed.name, "renamed");
+    assert_eq!(renamed.default_agent_id.as_deref(), Some("fake"));
+    let unknown = h
+        .client
+        .request::<ProjectUpdate>(&ProjectUpdateParams {
+            project_id: h.project.project_id.clone(),
+            name: None,
+            default_agent_id: Some("ghost".into()),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::AgentNotFound);
+    h.client
+        .request::<ProjectRemove>(&ProjectRef {
+            project_id: h.project.project_id.clone(),
+        })
+        .await
+        .unwrap();
+    env_event(&mut h.events, |e| {
+        matches!(e, EnvEvent::ProjectRemoved { .. })
+    })
+    .await;
+    assert!(h.store.thread(&kept.thread_id).is_err());
+    assert!(h.store.projects().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn daemon_info_reports_paths_and_process() {
+    let h = harness(Duration::ZERO).await;
+    h.engine.set_paths(DaemonPaths {
+        home: "/tmp/s1".into(),
+        socket: "/tmp/s1/run/daemon.sock".into(),
+        database: "/tmp/s1/s1code.db".into(),
+        log: None,
+    });
+    let info = h.client.request::<DaemonInfoGet>(&Empty {}).await.unwrap();
+    assert_eq!(info.pid, std::process::id());
+    assert_eq!(info.home, "/tmp/s1");
+    assert_eq!(info.database_path, "/tmp/s1/s1code.db");
+    assert_eq!(info.daemon_version, env!("CARGO_PKG_VERSION"));
+    assert!(info.started_at > 0);
+}
+
+async fn second_message_turn(follow_up: FollowUp) -> bool {
+    let mut h = harness(Duration::from_millis(150)).await;
+    update(
+        &h,
+        SettingsUpdateParams {
+            defaults: Some(ChatDefaults {
+                follow_up: Some(follow_up),
+                ..ChatDefaults::default()
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    let t = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            permission_mode: Some(PermissionMode::FullAccess),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: t.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let send = |text: &str| MessageSendParams {
+        thread_id: t.thread_id.clone(),
+        client_msg_id: ClientMsgId::new(),
+        text: text.into(),
+    };
+    h.client
+        .request::<MessageSend>(&send("first"))
+        .await
+        .unwrap();
+    let ThreadEvent::TurnStarted { turn_id: first, .. } = thread_event(&mut h.events, |e| {
+        matches!(e, ThreadEvent::TurnStarted { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    thread_event(&mut h.events, |e| matches!(e, ThreadEvent::UserMsg { .. })).await;
+    h.client
+        .request::<MessageSend>(&send("second"))
+        .await
+        .unwrap();
+    let ThreadEvent::UserMsg { item } = thread_event(&mut h.events, |e| {
+        matches!(e, ThreadEvent::UserMsg { item } if matches!(&item.body, ItemBody::UserMsg { text, .. } if text == "second"))
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    item.turn_id == first
+}
+
+#[tokio::test]
+async fn follow_ups_queue_by_default_and_steer_when_asked() {
+    assert!(
+        !second_message_turn(FollowUp::Queue).await,
+        "queued message should start its own turn"
+    );
+    assert!(
+        second_message_turn(FollowUp::Steer).await,
+        "steered message should join the running turn"
+    );
+}

@@ -1,6 +1,8 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
+
+const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE trusted_devices (
@@ -132,7 +134,13 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
     if version < 1 {
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA_V1)?;
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+    }
+    if version < 2 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V2)?;
+        tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
@@ -141,6 +149,17 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v1_database_gains_effort_column() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), 2);
+        conn.execute("UPDATE threads SET effort = 'high'", [])
+            .unwrap();
+    }
 
     #[test]
     fn migration_is_idempotent() {
@@ -156,6 +175,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 9);
+        let effort: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(effort, 1);
         let fk: i64 = conn
             .pragma_query_value(None, "foreign_keys", |r| r.get(0))
             .unwrap();

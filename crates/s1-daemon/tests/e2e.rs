@@ -73,6 +73,7 @@ async fn new_thread(h: &Harness) -> ThreadSummary {
             title: Some("fix parser".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
+            effort: None,
             orchestration: false,
         })
         .await
@@ -330,6 +331,7 @@ async fn messages_require_hello_and_unknown_ops_fail() {
             title: None,
             permission_mode: None,
             model_id: None,
+            effort: None,
             orchestration: false,
         })
         .await

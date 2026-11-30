@@ -149,6 +149,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
             title: Some("fix parser".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
+            effort: None,
             orchestration: false,
         })
         .await

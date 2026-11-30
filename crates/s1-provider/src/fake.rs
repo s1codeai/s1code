@@ -44,6 +44,7 @@ impl Provider for FakeProvider {
                 version: None,
                 authenticated: Some(true),
                 message: None,
+                models: Vec::new(),
             }
         })
     }
@@ -351,6 +352,9 @@ mod tests {
             cwd: PathBuf::from("/work/sandbox"),
             env: Env::new(),
             program: String::new(),
+            args: Vec::new(),
+            effort: None,
+            service_tier: None,
             mode: s1_protocol::permission::PermissionMode::ApprovalRequired,
             resume: None,
             model: None,

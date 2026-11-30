@@ -121,9 +121,15 @@ pub fn app_server_env(env: &s1_provider::Env) -> s1_provider::Env {
 }
 
 impl AppServer {
-    pub fn spawn(program: &str, env: &s1_provider::Env) -> io::Result<Arc<AppServer>> {
+    pub fn spawn(
+        program: &str,
+        extra: &[String],
+        env: &s1_provider::Env,
+    ) -> io::Result<Arc<AppServer>> {
         let env = app_server_env(env);
-        let mut child = spawn_command(program, &wire::APP_SERVER_ARGS, &env).spawn()?;
+        let mut args: Vec<&str> = wire::APP_SERVER_ARGS.to_vec();
+        args.extend(extra.iter().map(String::as_str));
+        let mut child = spawn_command(program, &args, &env).spawn()?;
         let stdin = child
             .stdin
             .take()
@@ -358,11 +364,7 @@ impl AppServer {
         Ok(user_agent)
     }
 
-    pub async fn default_model(&self) -> Option<String> {
-        let mut cache = self.default_model.lock().await;
-        if let Some(cached) = cache.as_ref() {
-            return cached.clone();
-        }
+    pub async fn list_models(&self) -> Option<Vec<Value>> {
         let mut models = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..100 {
@@ -384,6 +386,15 @@ impl AppServer {
                 break;
             }
         }
+        Some(models)
+    }
+
+    pub async fn default_model(&self) -> Option<String> {
+        let mut cache = self.default_model.lock().await;
+        if let Some(cached) = cache.as_ref() {
+            return cached.clone();
+        }
+        let models = self.list_models().await?;
         let picked = wire::pick_default_model(&models);
         *cache = Some(picked.clone());
         picked
