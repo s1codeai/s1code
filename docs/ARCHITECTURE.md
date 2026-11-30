@@ -365,7 +365,9 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 **本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。
 
-`~/.s1code/agents.toml` 可以改某个 Agent 的可执行文件路径或环境变量（相当于 T3 设置里的 binary path）：
+设置页（[SETTINGS.md](./SETTINGS.md)）写入 `~/.s1code/settings.json`：每个 Agent 的启用、可执行文件、配置目录（`CLAUDE_CONFIG_DIR` / `CODEX_HOME`）、启动参数、环境变量、自定义与隐藏的模型、默认模型、推理强度、速度，以及新对话默认值、追发方式（排队 / 插话）、健康检查间隔、运行时保持唤醒。Launcher 按「`agents.toml` → 设置文件」求出每个 Agent 的有效命令、参数与环境，探测与正式启动共用；启动配置变化时空闲对话立即断开、运行中的在本轮结束后断开，下一条消息用新配置以原会话恢复。模型目录：Claude 为命令行别名 `fable` / `opus` / `sonnet` / `haiku`，Codex 在探测时调用 `model/list`。每个 Thread 存 `model_id` 与 `effort`；Claude 传 `--model`、`--effort`，快速模式写入 `--settings` 的 `fastMode`，模型或强度变化时下一轮带 `--resume` 重启进程；Codex 每次 `turn/start` 带 `model`、`effort`、`serviceTier`。
+
+`~/.s1code/agents.toml` 仍可改某个 Agent 的可执行文件路径或环境变量，设置文件里的值优先：
 
 ```toml
 [[agents]]
@@ -465,6 +467,7 @@ CREATE TABLE threads (
     title                  TEXT NOT NULL,
     agent_id               TEXT NOT NULL,
     model_id               TEXT,
+    effort                 TEXT,
     permission_mode        TEXT NOT NULL,
     orchestration_enabled  INTEGER NOT NULL DEFAULT 0,
     agent_session_id       TEXT,
@@ -605,6 +608,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 | 状态 | `environments()`、`projects()`、`threads()`、`agents()`、`approvals()`、`turns(threadId)`、`scene()`，各配一个 `onX(cb) -> Stop` | 启动时取一次快照，之后 Rust 侧在变化时推送；`environments` 带连接状态（`connecting` / `online` / `offline`）与离线原因代码 |
 | 状态 | `threadItems(threadId)` + `onThreadItems`；`item(itemId)` + `onItem` | 前者只是条目 id 列表，仅在增删时推送；后者是单个条目，推送 `ItemUpdate { kind: full \| append }`：流式文本推追加的片段，整条只在结束或重连补齐时推一次。某个 Thread 的第一个 `onThreadItems` 监听即向 Daemon 订阅它，最后一个停止时退订；再次订阅带上已知的 `seq`，落后不多时只补事件 |
 | 动作（M1 已有） | `connectLocal`、`startScene`、`pickFolder`、`createProject`、`createThread`、`resolvePermission`、`sendMessage`、`cancelRun`、`updateThread`、`archiveThread`、`freshContext`、`loadOlder`（配 `hasOlder`） | 都返回 Promise，结果是 `{ ok, code, id }`；`id` 是新建对象或新消息的 id。固定场景下除审批外返回「只读回放」 |
+| 设置（v2.5） | `settings(envId)` + `onSettings`；`updateSettings(envId, patchJson)`、`refreshAgents`、`daemonInfo`、`restartDaemon`、`updateThreadModel`、`setArchived`、`deleteThread`、`renameProject`、`setProjectAgent`、`removeProject`、`revealPath`、`openPath`、`appVersion` | 写设置时 TSX 传 `SettingsUpdateParams` 的 JSON 字符串；`threads()` 带已归档的对话（`archived`），`src/store` 再分成两个列表 |
 | 动作（M3 起） | `pairEnvironment(uri)`、`removeEnvironment(envId)` | 返回 Promise |
 | 通知 | `onNotice(callback)` | 一次性提示，只带代码与参数，如重连完成与补齐的事件数 |
 
@@ -689,6 +693,8 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 ---
 
 ## 15. 变更记录
+
+**v2.5（2026-12-01）**：设置（[SETTINGS.md](./SETTINGS.md)）。Daemon 设置文件 `settings.json` 与 `settings.get/update`、`agent.refresh`、`daemon.info`、`thread.delete`、`project.update/remove`、`settings_changed` 事件；Agent 配置热更新、模型目录、每个 Thread 的模型与推理强度、速度、排队 / 插话、保持唤醒；schema v2 增加 `threads.effort`（§9.1、§11、§13.2）。
 
 **v2.4（2026-11-30）**：Claude Code 与 Codex 改为照 T3 Code 的方案直连已安装的 CLI（stream-json、`codex app-server`），完整移除 ACP（`s1-acp`、`s1-fake-agent` 与终端关口）；假 Agent 改为 `s1-provider` 里的 `FakeProvider`；Daemon 启动时读取登录 shell 的环境，并定期探测 Agent 的安装与登录状态（§9.1）。
 

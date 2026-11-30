@@ -23,6 +23,7 @@
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+./scripts/settings-shots.sh
 cargo xtask check-comments
 cargo xtask check-i18n
 cargo xtask ci
@@ -44,7 +45,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 - `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
 - 只支持 Claude Code 与 Codex，直接用本机安装的 `claude`、`codex`（照 T3 Code 的方式），Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
-- 可执行文件不在登录 shell 的 `PATH` 里时，在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1。
+- 可执行文件不在登录 shell 的 `PATH` 里时，在设置的 Agents 页填写路径（写入 `~/.s1code/settings.json`），或在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1 与 [SETTINGS.md](./SETTINGS.md)。
 
 ## 4. 测试分层
 
@@ -158,5 +159,6 @@ cargo xtask check-i18n
 - 所有无头用例都显式设置 `scene`，不会连接真实 Daemon；关窗不退出的用例以 `platform: "macos"` 打开。
 - `scripts/live-e2e.sh` 用 `nsh test App.tsx` 的标准输入步骤模式驱动真实连接，步骤在 `scripts/live-e2e.steps.js`；它在隔离的临时目录里起 Daemon，不碰 `~/.s1code`，也不占用 `nsh run` 的开发会话。
 - `App.test.tsx` 是无头用例，英文与中文各跑一遍（中文用 `open("./App.tsx", { storage: { locale: "zh-CN" } })`），覆盖回放结束后的条目与审批状态、三层展开、审批停靠、手动场景、三个宽度、语言切换，并断言没有 `en.` / `zh-CN.` 前缀的缺键文案。
+- `visual/settings.test.tsx` 连接真实 Daemon 截设置页，只能用 `scripts/settings-shots.sh` 运行（隔离的数据目录与假 Agent）；裸跑 `nsh test` 时它截不到图就直接返回，也不做任何修改操作。
 - `visual/walk.test.tsx` 在 macOS 与 Web 宿主上走一遍三个宽度、两种主题、两种语言并截图，文件写到 `app/shots/walk-*.png`（已在 `app/.gitignore` 里忽略）。截图用 `nsh test` 的窗口截图能力，只截应用自己的窗口；无头运行时截图不可用，用例直接结束。
 - 宿主实际使用的锁文件是 `app/.nsh/rust/Cargo.lock`，已纳入版本控制；`app/ext/s1-native/Cargo.lock` 只供在 crate 目录里 `cargo check`。
