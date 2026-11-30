@@ -1,5 +1,5 @@
 import { computed, List, View } from "nsh";
-import { currentItemIds, currentThreadId, currentTurns, item } from "../../store/client";
+import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
 import { isCompact, isNarrow } from "../../ui/layout";
 import { isExpanded } from "../shell/state";
 import { AgentText } from "./AgentText";
@@ -76,6 +76,7 @@ export function Conversation() {
       keyExtractor={(row) => row.key}
       alignment="bottom"
       estimatedItemSize={32}
+      onLoadMoreAtStart={() => void loadOlder()}
       contentClass="pt-2.5 pb-[26px]"
       class="flex-1"
     >

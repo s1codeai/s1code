@@ -7,7 +7,7 @@ function missingKeys(texts: string[]): string[] {
 }
 
 test("english replay ends with a collapsed turn, the answer and its files", async () => {
-  const app = await open("./App.tsx", wide);
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "live" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.waitFor("id:file-list");
   const texts = app.texts();
@@ -48,7 +48,7 @@ test("expanding the turn shows step lines with merged exploration", async () => 
 });
 
 test("the live replay docks the approval above the composer, then clears it", async () => {
-  const app = await open("./App.tsx", wide);
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "live" } });
   await app.waitFor("id:approval-dock", { timeout: 6000 });
   const texts = app.texts();
   expect(texts).toContain("fake wants to run a command");
@@ -163,3 +163,16 @@ test("sending is refused politely while replaying", async () => {
   await app.waitFor("text:This build replays a recorded session, so it cannot send or change anything");
   expect(app.value("id:composer-input")).toBe("Run the tests again");
 });
+
+test("closing the window keeps the app running until it is reopened", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { scene: "final" } });
+  await app.waitFor("text:fix parser");
+  expect(app.windowIds()).toEqual(["main"]);
+  await app.window("main").pressClose();
+  expect(app.windowIds()).toEqual([]);
+  expect(app.quit()).toBe(false);
+  await app.reopen();
+  await app.waitFor("text:fix parser");
+  expect(app.windowIds()).toEqual(["main"]);
+});
+

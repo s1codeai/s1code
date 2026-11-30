@@ -69,6 +69,11 @@ impl<K: Eq + Hash + Clone, T: CallbackArgs + Clone + 'static> Keyed<K, T> {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn keys(&self) -> impl Iterator<Item = &K> {
+        self.items.keys()
+    }
+
     pub fn has(&self, key: &K) -> bool {
         self.items.contains_key(key)
     }

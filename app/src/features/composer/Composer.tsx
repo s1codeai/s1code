@@ -26,9 +26,9 @@ import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
 import { StatusLine } from "./StatusLine";
 
-const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+export const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
 
-function permissionLabel(mode: string): string {
+export function permissionLabel(mode: string): string {
   switch (mode) {
     case "auto-accept-edits":
       return t("permission.autoEdit");
@@ -39,7 +39,7 @@ function permissionLabel(mode: string): string {
   }
 }
 
-function permissionHint(mode: string): string {
+export function permissionHint(mode: string): string {
   switch (mode) {
     case "auto-accept-edits":
       return t("permission.autoEditHint");
@@ -50,8 +50,12 @@ function permissionHint(mode: string): string {
   }
 }
 
-function report(result: { ok: boolean; code?: string | null }) {
+export function report(result: { ok: boolean; code?: string | null }) {
   if (!result.ok) showToast(() => failureText(result.code));
+}
+
+export function reportAsync(pending: Promise<{ ok: boolean; code?: string | null }>) {
+  pending.then(report).catch(() => showToast(() => failureText(null)));
 }
 
 function PermissionMenu() {
@@ -73,7 +77,7 @@ function PermissionMenu() {
             label={permissionLabel(option())}
             description={permissionHint(option())}
             onSelect={() => {
-              if (option() !== mode()) report(updatePermission(option()));
+              if (option() !== mode()) reportAsync(updatePermission(option()));
             }}
           />
         )}
@@ -141,19 +145,28 @@ function Dock() {
 
 export function Composer() {
   const composing = signal(false);
+  const sending = signal(false);
   const busy = () => {
     const status = currentThread()?.status;
     const running = currentTurns().some((turn) => turn.endedAt == null);
     return running && (status === "running" || status === "waiting_approval");
   };
   const draft = () => draftOf(currentThreadId());
-  const send = () => {
-    if (composing()) return;
+  const send = async () => {
+    if (composing() || sending()) return;
     const text = draft();
+    const threadId = currentThreadId();
     if (!text.trim()) return;
-    const result = sendMessage(text);
-    if (result.ok) setDraft(currentThreadId(), "");
-    else report(result);
+    sending.set(true);
+    try {
+      const result = await sendMessage(text);
+      if (result.ok) setDraft(threadId, "");
+      else report(result);
+    } catch {
+      report({ ok: false });
+    } finally {
+      sending.set(false);
+    }
   };
   return (
     <View testID="composer" class="w-full max-w-[748px] self-center gap-2">
@@ -164,7 +177,7 @@ export function Composer() {
           value={draft()}
           placeholder={busy() ? t("composer.steer") : t("composer.followUp")}
           onChange={(value) => setDraft(currentThreadId(), value)}
-          onSubmit={send}
+          onSubmit={() => void send()}
           onComposingChange={(active) => composing.set(active)}
         />
         <View class="flex-row items-center gap-0.5 pt-1">
@@ -180,13 +193,13 @@ export function Composer() {
                   icon="arrow-up"
                   variant="solid"
                   label={t("composer.send")}
-                  disabled={!draft().trim()}
-                  onPress={send}
+                  disabled={!draft().trim() || sending()}
+                  onPress={() => void send()}
                   testID="send"
                 />
               }
             >
-              <IconButton icon="stop" variant="solid" label={t("composer.stop")} onPress={() => report(cancelRun())} testID="stop" />
+              <IconButton icon="stop" variant="solid" label={t("composer.stop")} onPress={() => reportAsync(cancelRun())} testID="stop" />
             </If>
           </View>
         </View>
