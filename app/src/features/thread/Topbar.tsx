@@ -1,16 +1,14 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { approvals, archiveThread, currentThread, freshContext, source, startScene } from "../../store/client";
+import { archiveThread, currentThread, freshContext, source, startScene } from "../../store/client";
 import { reportAsync } from "../composer/Composer";
-import { Chip } from "../../ui/Button";
-import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { setApprovalsOpen, setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
+import { setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
 
 function Title() {
   return (
@@ -65,7 +63,6 @@ function MoreMenu() {
 }
 
 export function Topbar() {
-  const pending = () => approvals().length;
   return (
     <TitleBar>
       <If when={isNarrow()}>
@@ -73,12 +70,6 @@ export function Topbar() {
       </If>
       <Title />
       <View class="flex-1" />
-      <If when={isNarrow() && pending() > 0}>
-        <Chip accessibilityLabel={t("nav.approvals")} onPress={() => setApprovalsOpen(true)} testID="top-approvals">
-          <Glyph kind="warning" />
-          <Txt tabular>{String(pending())}</Txt>
-        </Chip>
-      </If>
       <MoreMenu />
       <IconButton
         icon="panel"

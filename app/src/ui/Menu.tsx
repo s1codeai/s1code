@@ -1,11 +1,14 @@
 import { context, signal, View, type JSX } from "nsh";
 import {
   Button as BaseButton,
+  ContextMenu as BaseContextMenu,
+  HoverCard as BaseHoverCard,
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
   MenuSeparator as BaseMenuSeparator,
 } from "nsh/base";
 import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
@@ -58,6 +61,57 @@ export function Menu(props: MenuProps) {
   );
 }
 
+export type ContextMenuProps = {
+  trigger: JSX.Element;
+  disabled?: boolean;
+  children: JSX.Element;
+  onOpenChange?: (open: boolean) => void;
+};
+
+export function ContextMenu(props: ContextMenuProps) {
+  return (
+    <BaseContextMenu
+      disabled={props.disabled}
+      offset={2}
+      trigger={props.trigger}
+      onOpenChange={(event) => props.onOpenChange?.(event.open)}
+      popupClass="rounded-(--radius-menu) border border-line-1 bg-raised p-[5px] shadow-lg transition-opacity duration-100"
+      popupStartingClass="opacity-0"
+      popupEndingClass="opacity-0"
+      backdropClass="bg-scrim"
+    >
+      <View class="w-[200px]">{props.children}</View>
+    </BaseContextMenu>
+  );
+}
+
+export type HoverCardProps = {
+  open: boolean;
+  trigger: JSX.Element;
+  children: JSX.Element;
+  onOpenChange: (open: boolean) => void;
+};
+
+export function HoverCard(props: HoverCardProps) {
+  return (
+    <BaseHoverCard
+      open={props.open}
+      onOpenChange={(event) => props.onOpenChange(event.open)}
+      placement="right"
+      align="start"
+      offset={10}
+      openDelay={550}
+      closeDelay={60}
+      trigger={props.trigger}
+      popupClass="rounded-(--radius-menu) border border-line-1 bg-raised px-3 py-2.5 shadow-lg transition-opacity duration-100"
+      popupStartingClass="opacity-0"
+      popupEndingClass="opacity-0"
+    >
+      <View class="w-[240px] gap-1.5">{props.children}</View>
+    </BaseHoverCard>
+  );
+}
+
 export type MenuTriggerProps = {
   label: string;
   leading?: JSX.Element;
@@ -84,6 +138,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
 
 export type MenuItemProps = {
   label: string;
+  icon?: IconName;
   description?: string;
   checked?: boolean;
   checkable?: boolean;
@@ -99,6 +154,18 @@ function Check(props: { on: boolean }) {
         <Icon name="check" size={12} tone="1" />
       </If>
     </View>
+  );
+}
+
+function Lead(props: MenuItemProps) {
+  return (
+    <If when={props.icon} else={<Check on={props.checked === true} />}>
+      {(name) => (
+        <View class="shrink-0 pt-0.5">
+          <Icon name={name()} size={14} tone="2" />
+        </View>
+      )}
+    </If>
   );
 }
 
@@ -128,7 +195,7 @@ export function MenuItem(props: MenuItemProps) {
           indicatorClass="hidden"
           class="group flex-row items-start gap-2 rounded-(--radius-row) px-[9px] py-1.5 hover:bg-surface-2 focus:bg-surface-2 active:bg-surface-3 disabled:opacity-40"
         >
-          <Check on={props.checked === true} />
+          <Lead {...props} />
           <ItemBody {...props} />
         </BaseMenuItem>
       }
@@ -144,7 +211,7 @@ export function MenuItem(props: MenuItemProps) {
         }}
         class="min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       >
-        <Check on={props.checked === true} />
+        <Lead {...props} />
         <ItemBody {...props} />
       </BaseButton>
     </If>

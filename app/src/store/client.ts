@@ -128,7 +128,8 @@ export function openThread(threadId: string, envId: string = LOCAL) {
   ];
 }
 
-export function startNewThread() {
+export function startNewThread(projectId?: string) {
+  if (projectId) preferredProjectSignal.set(projectId);
   releaseThread();
   selection.set(null);
   itemIdsSignal.set([]);
@@ -244,11 +245,12 @@ export async function freshContext(): Promise<ActionResult> {
   return Client.freshContext(selected.envId, selected.threadId);
 }
 
-export async function archiveThread(): Promise<ActionResult> {
+export async function archiveThread(thread?: ThreadView): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
-  const result = await Client.archiveThread(selected.envId, selected.threadId);
-  if (result.ok) startNewThread();
+  const target = thread ? { envId: thread.envId, threadId: thread.threadId } : selected;
+  if (!target) return failed("unknown_thread");
+  const result = await Client.archiveThread(target.envId, target.threadId);
+  if (result.ok && selected && selected.threadId === target.threadId && selected.envId === target.envId) startNewThread();
   return result;
 }
 
