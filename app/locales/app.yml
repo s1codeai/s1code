@@ -504,9 +504,6 @@ permission.inheritNote:
   en: "Subagents inherit this and cannot go higher"
   zh-CN: "子任务继承这里的权限，且不能更高"
 
-agent.defaultModel:
-  en: "default model"
-  zh-CN: "默认模型"
 
 agent.switchNote:
   en: "Switching agents starts a new context"
@@ -568,21 +565,9 @@ transport.relay:
   en: "Relay"
   zh-CN: "中继"
 
-settings.title:
-  en: "Settings"
-  zh-CN: "设置"
 
-settings.sections:
-  en: "Settings sections"
-  zh-CN: "设置分区"
 
-settings.appearance:
-  en: "Appearance"
-  zh-CN: "外观"
 
-settings.environments:
-  en: "Environments"
-  zh-CN: "环境"
 
 settings.language:
   en: "Language"
@@ -592,9 +577,6 @@ settings.theme:
   en: "Theme"
   zh-CN: "主题"
 
-settings.localScene:
-  en: "Replaying a recorded session, not connected to a daemon"
-  zh-CN: "正在回放实录会话，未连接 Daemon"
 
 language.en:
   en: "English"
@@ -791,3 +773,727 @@ new.agentChecking:
 new.agentSignedOut:
   en: "Not signed in, sign in from the terminal first"
   zh-CN: "未登录，请先在终端里登录"
+
+archive.confirmTitle:
+  en: "Archive this chat?"
+  zh-CN: "归档这个对话？"
+
+archive.confirmBody:
+  en: "“%{title}” moves to Archived in Settings. You can restore it there."
+  zh-CN: "「%{title}」会移到设置里的已归档，可以在那里恢复。"
+
+common.cancel:
+  en: "Cancel"
+  zh-CN: "取消"
+
+composer.queue:
+  en: "Queue a follow-up"
+  zh-CN: "排队发送下一条"
+
+failure.agentDisabled:
+  en: "This agent is turned off in Settings"
+  zh-CN: "这个 Agent 已在设置里停用"
+
+failure.invalidSetting:
+  en: "That value isn't valid"
+  zh-CN: "这个值无效"
+
+failure.restartFailed:
+  en: "Couldn't restart the daemon"
+  zh-CN: "无法重启 Daemon"
+
+settings.about.copy:
+  en: "Copy diagnostics"
+  zh-CN: "复制诊断信息"
+
+settings.about.daemon:
+  en: "Daemon"
+  zh-CN: "Daemon"
+
+settings.about.protocol:
+  en: "Protocol"
+  zh-CN: "协议"
+
+settings.agent.addVar:
+  en: "Add variable"
+  zh-CN: "添加变量"
+
+settings.agent.checkNow:
+  en: "Check now"
+  zh-CN: "立即检查"
+
+settings.agent.checkedAt:
+  en: "Last checked · %{age}"
+  zh-CN: "上次检查 · %{age}"
+
+settings.agent.configDir:
+  en: "Config directory"
+  zh-CN: "配置目录"
+
+settings.agent.configDirHint:
+  en: "Sets %{variable}. Empty uses %{path}"
+  zh-CN: "设置 %{variable}，留空用 %{path}"
+
+settings.agent.enabled:
+  en: "Enable %{agent}"
+  zh-CN: "启用 %{agent}"
+
+settings.agent.env:
+  en: "Environment variables"
+  zh-CN: "环境变量"
+
+settings.agent.envHint:
+  en: "Added to the agent process on top of your login shell"
+  zh-CN: "在登录 shell 的环境之上追加给 Agent 进程"
+
+settings.agent.envKey:
+  en: "Variable name"
+  zh-CN: "变量名"
+
+settings.agent.envValue:
+  en: "Variable value"
+  zh-CN: "变量值"
+
+settings.agent.executable:
+  en: "Executable"
+  zh-CN: "可执行文件"
+
+settings.agent.executableHint:
+  en: "Leave empty to use the one on your login shell PATH"
+  zh-CN: "留空时用登录 shell 的 PATH 里找到的那个"
+
+settings.agent.launchArgs:
+  en: "Launch arguments"
+  zh-CN: "启动参数"
+
+settings.agent.launchArgsHint:
+  en: "Extra arguments passed to the CLI, split like a shell"
+  zh-CN: "额外传给命令行的参数，按 shell 规则拆分"
+
+settings.agent.missingHint:
+  en: "Install the CLI or set its executable path"
+  zh-CN: "安装命令行，或填写可执行文件路径"
+
+settings.agent.none:
+  en: "No agents"
+  zh-CN: "没有 Agent"
+
+settings.agent.noneHint:
+  en: "Connect to the daemon to see Claude Code and Codex"
+  zh-CN: "连上 Daemon 后显示 Claude Code 与 Codex"
+
+settings.agent.removeVar:
+  en: "Remove variable"
+  zh-CN: "删除变量"
+
+settings.agent.signInHint:
+  en: "Run %{command} in a terminal, then check again"
+  zh-CN: "在终端运行 %{command} 后再检查"
+
+settings.agent.status:
+  en: "Status"
+  zh-CN: "状态"
+
+settings.agent.statusVersion:
+  en: "%{status} · %{version}"
+  zh-CN: "%{status} · %{version}"
+
+settings.agentsHint:
+  en: "s1code runs the Claude Code and Codex CLIs installed on this machine."
+  zh-CN: "s1code 直接运行这台机器上安装的 Claude Code 与 Codex 命令行。"
+
+settings.archived.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+settings.archived.deleteBody:
+  en: "“%{title}” and its history will be removed. This can't be undone."
+  zh-CN: "「%{title}」及其记录会被删除，无法恢复。"
+
+settings.archived.deleteTitle:
+  en: "Delete this chat?"
+  zh-CN: "删除这个对话？"
+
+settings.archived.meta:
+  en: "%{workspace} · %{when}"
+  zh-CN: "%{workspace} · %{when}"
+
+settings.archived.none:
+  en: "No archived chats"
+  zh-CN: "没有已归档的对话"
+
+settings.archived.noneHint:
+  en: "Archive a chat from the sidebar to keep it here."
+  zh-CN: "在左栏归档对话后会出现在这里。"
+
+settings.archived.restore:
+  en: "Restore"
+  zh-CN: "恢复"
+
+settings.archivedHint:
+  en: "Archived chats stay on this machine until you delete them."
+  zh-CN: "归档的对话保留在本机，直到你删除它。"
+
+settings.back:
+  en: "Back"
+  zh-CN: "返回"
+
+settings.checkAll:
+  en: "Check all agents"
+  zh-CN: "检查全部 Agent"
+
+settings.checkAllHint:
+  en: "Re-check installs, versions, sign-in and models now"
+  zh-CN: "立即重新检查安装、版本、登录与模型"
+
+settings.confirmArchive:
+  en: "Confirm before archiving"
+  zh-CN: "归档前确认"
+
+settings.confirmArchiveHint:
+  en: "Ask before a chat moves to Archived"
+  zh-CN: "对话移入已归档之前先询问"
+
+settings.confirmDelete:
+  en: "Confirm before deleting"
+  zh-CN: "删除前确认"
+
+settings.confirmDeleteHint:
+  en: "Ask before a chat is deleted for good"
+  zh-CN: "永久删除对话之前先询问"
+
+settings.defaultAgent:
+  en: "Default agent"
+  zh-CN: "默认 Agent"
+
+settings.defaultAgentHint:
+  en: "Selected when you start a new chat"
+  zh-CN: "新建对话时预先选中"
+
+settings.defaultPermission:
+  en: "Default permissions"
+  zh-CN: "默认权限"
+
+settings.defaultPermissionHint:
+  en: "Each chat can still change it from the composer"
+  zh-CN: "每个对话仍可在输入框里单独切换"
+
+settings.env.copy:
+  en: "Copy"
+  zh-CN: "复制"
+
+settings.env.dataDir:
+  en: "Data folder"
+  zh-CN: "数据目录"
+
+settings.env.database:
+  en: "Database"
+  zh-CN: "数据库"
+
+settings.env.keepAwake:
+  en: "Keep awake while agents work"
+  zh-CN: "Agent 运行时保持唤醒"
+
+settings.env.keepAwakeHint:
+  en: "Prevents idle sleep while any chat is running"
+  zh-CN: "有对话在运行时阻止系统空闲睡眠"
+
+settings.env.logs:
+  en: "Logs"
+  zh-CN: "日志"
+
+settings.env.offline:
+  en: "Offline"
+  zh-CN: "离线"
+
+settings.env.online:
+  en: "Online"
+  zh-CN: "在线"
+
+settings.env.onlineLine:
+  en: "%{state} · %{detail}"
+  zh-CN: "%{state} · %{detail}"
+
+settings.env.replay:
+  en: "Replaying a recorded session"
+  zh-CN: "正在回放录制的会话"
+
+settings.env.restart:
+  en: "Restart daemon"
+  zh-CN: "重启 Daemon"
+
+settings.env.reveal:
+  en: "Show in Finder"
+  zh-CN: "在 Finder 中显示"
+
+settings.env.settingsFile:
+  en: "Settings file"
+  zh-CN: "设置文件"
+
+settings.env.shellPathHint:
+  en: "Read from your login shell when the daemon starts"
+  zh-CN: "Daemon 启动时从登录 shell 读取"
+
+settings.env.socket:
+  en: "Socket"
+  zh-CN: "Socket"
+
+settings.env.statusLine:
+  en: "s1-daemon %{version} · PID %{pid} · up %{uptime}"
+  zh-CN: "s1-daemon %{version} · PID %{pid} · 已运行 %{uptime}"
+
+settings.env.thisMac:
+  en: "This Mac"
+  zh-CN: "这台 Mac"
+
+settings.environmentHint:
+  en: "The background daemon that runs your agents."
+  zh-CN: "在后台运行 Agent 的 Daemon。"
+
+settings.followQueue:
+  en: "Queue"
+  zh-CN: "排队"
+
+settings.followQueueHint:
+  en: "Send it after the current turn ends"
+  zh-CN: "等这一轮结束后再发送"
+
+settings.followSteer:
+  en: "Steer"
+  zh-CN: "插话"
+
+settings.followSteerHint:
+  en: "Hand it to the agent right away"
+  zh-CN: "立刻交给正在工作的 Agent"
+
+settings.followUp:
+  en: "Messages while working"
+  zh-CN: "运行中发送的消息"
+
+settings.followUpHint:
+  en: "What happens to a message sent while the agent is busy"
+  zh-CN: "Agent 正在工作时发出的消息如何处理"
+
+settings.group.composer:
+  en: "Composer"
+  zh-CN: "输入框"
+
+settings.group.confirmations:
+  en: "Confirmations"
+  zh-CN: "确认"
+
+settings.group.general:
+  en: "General"
+  zh-CN: "通用"
+
+settings.group.health:
+  en: "Health checks"
+  zh-CN: "健康检查"
+
+settings.group.newChats:
+  en: "New chats"
+  zh-CN: "新对话"
+
+settings.group.notifications:
+  en: "Notifications"
+  zh-CN: "通知"
+
+settings.group.paths:
+  en: "Paths"
+  zh-CN: "路径"
+
+settings.group.power:
+  en: "Power"
+  zh-CN: "电源"
+
+settings.group.preferences:
+  en: "Preferences"
+  zh-CN: "偏好"
+
+settings.group.shell:
+  en: "Login shell"
+  zh-CN: "登录 shell"
+
+settings.group.versions:
+  en: "Versions"
+  zh-CN: "版本"
+
+settings.healthInterval:
+  en: "Check interval"
+  zh-CN: "检查间隔"
+
+settings.healthIntervalHint:
+  en: "How often s1code re-checks installs and sign-in"
+  zh-CN: "多久重新检查一次安装与登录状态"
+
+settings.key.close:
+  en: "Close a dialog, menu or settings"
+  zh-CN: "关闭弹窗、菜单或设置"
+
+settings.key.newChat:
+  en: "New chat"
+  zh-CN: "新对话"
+
+settings.key.newline:
+  en: "New line"
+  zh-CN: "换行"
+
+settings.key.search:
+  en: "Search"
+  zh-CN: "搜索"
+
+settings.key.send:
+  en: "Send message"
+  zh-CN: "发送消息"
+
+settings.key.settings:
+  en: "Open settings"
+  zh-CN: "打开设置"
+
+settings.languageHint:
+  en: "Interface language"
+  zh-CN: "界面语言"
+
+settings.minutes:
+  en: "%{n} min"
+  zh-CN: "%{n} 分钟"
+
+settings.model.add:
+  en: "Add"
+  zh-CN: "添加"
+
+settings.model.addAs:
+  en: "Add “%{model}” as a custom model"
+  zh-CN: "把「%{model}」添加为自定义模型"
+
+settings.model.agentDefault:
+  en: "Agent default"
+  zh-CN: "Agent 默认"
+
+settings.model.custom:
+  en: "Custom"
+  zh-CN: "自定义"
+
+settings.model.default:
+  en: "Default model"
+  zh-CN: "默认模型"
+
+settings.model.defaultHint:
+  en: "Used by new chats with this agent"
+  zh-CN: "用这个 Agent 新建对话时使用"
+
+settings.model.effort:
+  en: "Reasoning effort"
+  zh-CN: "推理强度"
+
+settings.model.effortHint:
+  en: "How much the model thinks before answering"
+  zh-CN: "模型回答前思考的程度"
+
+settings.model.empty:
+  en: "No models yet"
+  zh-CN: "还没有模型"
+
+settings.model.emptyHint:
+  en: "Models appear after the agent is checked. Type a model ID above to add one."
+  zh-CN: "检查 Agent 后会列出模型，也可以在上方输入模型 ID 添加。"
+
+settings.model.fast:
+  en: "Fast mode"
+  zh-CN: "快速模式"
+
+settings.model.fastHint:
+  en: "Faster output on models that support it"
+  zh-CN: "支持的模型输出更快"
+
+settings.model.refresh:
+  en: "Refresh models"
+  zh-CN: "刷新模型"
+
+settings.model.remove:
+  en: "Remove custom model"
+  zh-CN: "删除自定义模型"
+
+settings.model.search:
+  en: "Add or search models"
+  zh-CN: "添加或搜索模型"
+
+settings.model.speed:
+  en: "Speed"
+  zh-CN: "速度"
+
+settings.model.speedHint:
+  en: "Service tier used for each turn"
+  zh-CN: "每一轮使用的服务层级"
+
+settings.model.standard:
+  en: "Standard"
+  zh-CN: "标准"
+
+settings.model.visible:
+  en: "Show %{model} in the model picker"
+  zh-CN: "在模型选择器里显示 %{model}"
+
+settings.modelsHint:
+  en: "Defaults for new chats and which models show up in the model picker."
+  zh-CN: "新对话的默认值，以及模型选择器里显示哪些模型。"
+
+settings.noResults:
+  en: "No settings match"
+  zh-CN: "没有匹配的设置"
+
+settings.notifyApproval:
+  en: "Approval requests"
+  zh-CN: "审批请求"
+
+settings.notifyApprovalHint:
+  en: "Notify when an agent is waiting for you and s1code is in the background"
+  zh-CN: "s1code 在后台时，有 Agent 等你审批就发通知"
+
+settings.notifyDone:
+  en: "Finished chats"
+  zh-CN: "对话完成"
+
+settings.notifyDoneHint:
+  en: "Notify when an agent finishes a turn and s1code is in the background"
+  zh-CN: "s1code 在后台时，Agent 完成一轮就发通知"
+
+settings.page.about:
+  en: "About"
+  zh-CN: "关于"
+
+settings.page.agents:
+  en: "Agents"
+  zh-CN: "Agent"
+
+settings.page.archived:
+  en: "Archived"
+  zh-CN: "已归档"
+
+settings.page.chat:
+  en: "Chat"
+  zh-CN: "对话"
+
+settings.page.environment:
+  en: "Environment"
+  zh-CN: "环境"
+
+settings.page.general:
+  en: "General"
+  zh-CN: "通用"
+
+settings.page.models:
+  en: "Models"
+  zh-CN: "模型"
+
+settings.page.shortcuts:
+  en: "Shortcuts"
+  zh-CN: "快捷键"
+
+settings.page.workspaces:
+  en: "Workspaces"
+  zh-CN: "工作区"
+
+settings.results:
+  en: "Results"
+  zh-CN: "结果"
+
+settings.search:
+  en: "Search settings"
+  zh-CN: "搜索设置"
+
+settings.sendEnter:
+  en: "Enter"
+  zh-CN: "Enter"
+
+settings.sendKey:
+  en: "Send with"
+  zh-CN: "发送方式"
+
+settings.sendKeyHint:
+  en: "The other key inserts a new line"
+  zh-CN: "另一个按键用来换行"
+
+settings.sendModEnter:
+  en: "⌘ Enter"
+  zh-CN: "⌘ Enter"
+
+settings.shortcutsHint:
+  en: "Keyboard shortcuts available in s1code."
+  zh-CN: "s1code 里可用的键盘快捷键。"
+
+settings.status.checking:
+  en: "Checking…"
+  zh-CN: "检查中…"
+
+settings.status.disabled:
+  en: "Turned off"
+  zh-CN: "已停用"
+
+settings.status.missing:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+settings.status.ready:
+  en: "Ready"
+  zh-CN: "就绪"
+
+settings.status.signedOut:
+  en: "Signed out"
+  zh-CN: "未登录"
+
+settings.themeHint:
+  en: "Light, dark, or follow the system"
+  zh-CN: "浅色、深色或跟随系统"
+
+settings.time12:
+  en: "12-hour · %{sample}"
+  zh-CN: "12 小时制 · %{sample}"
+
+settings.time24:
+  en: "24-hour · %{sample}"
+  zh-CN: "24 小时制 · %{sample}"
+
+settings.timeFormat:
+  en: "Time format"
+  zh-CN: "时间格式"
+
+settings.timeFormatHint:
+  en: "How times are shown under answers"
+  zh-CN: "回答下方时间的显示方式"
+
+settings.timeRelative:
+  en: "Relative · 3m"
+  zh-CN: "相对时间 · 3 分钟"
+
+settings.workspace.add:
+  en: "Add workspace"
+  zh-CN: "添加工作区"
+
+settings.workspace.agent:
+  en: "Default agent for this workspace"
+  zh-CN: "这个工作区的默认 Agent"
+
+settings.workspace.agentDefault:
+  en: "Default agent"
+  zh-CN: "默认 Agent"
+
+settings.workspace.agentDefaultNamed:
+  en: "Default · %{agent}"
+  zh-CN: "默认 · %{agent}"
+
+settings.workspace.more:
+  en: "More"
+  zh-CN: "更多"
+
+settings.workspace.none:
+  en: "No workspaces"
+  zh-CN: "没有工作区"
+
+settings.workspace.noneHint:
+  en: "Add a folder to start chats in it."
+  zh-CN: "添加一个文件夹，在里面新建对话。"
+
+settings.workspace.remove:
+  en: "Remove"
+  zh-CN: "移除"
+
+settings.workspace.removeBody.one:
+  en: "Its %{count} chat will be deleted. The folder on disk stays as it is."
+  zh-CN: "其中的 %{count} 个对话会被删除，磁盘上的文件夹保持不变。"
+
+settings.workspace.removeBody.other:
+  en: "Its %{count} chats will be deleted. The folder on disk stays as it is."
+  zh-CN: "其中的 %{count} 个对话会被删除，磁盘上的文件夹保持不变。"
+
+settings.workspace.removeTitle:
+  en: "Remove “%{name}”?"
+  zh-CN: "移除「%{name}」？"
+
+settings.workspace.rename:
+  en: "Rename"
+  zh-CN: "重命名"
+
+settings.workspace.reveal:
+  en: "Show in Finder"
+  zh-CN: "在 Finder 中显示"
+
+settings.workspacesHint:
+  en: "Folders s1code can start chats in."
+  zh-CN: "s1code 可以在这些文件夹里新建对话。"
+
+speed.fast:
+  en: "Fast"
+  zh-CN: "快速"
+
+thread.untitled:
+  en: "Untitled chat"
+  zh-CN: "未命名对话"
+
+time.dateTime:
+  en: "%{date}, %{time}"
+  zh-CN: "%{date} %{time}"
+
+effort.minimal:
+  en: "Minimal"
+  zh-CN: "最低"
+
+effort.none:
+  en: "None"
+  zh-CN: "关闭"
+
+effort.low:
+  en: "Low"
+  zh-CN: "低"
+
+effort.medium:
+  en: "Medium"
+  zh-CN: "中"
+
+effort.high:
+  en: "High"
+  zh-CN: "高"
+
+effort.xhigh:
+  en: "Extra high"
+  zh-CN: "很高"
+
+effort.max:
+  en: "Max"
+  zh-CN: "最高"
+
+effort.ultra:
+  en: "Ultra"
+  zh-CN: "极致"
+
+notify.done:
+  en: "%{agent} finished"
+  zh-CN: "%{agent} 已完成"
+
+notify.failed:
+  en: "%{agent} stopped with an error"
+  zh-CN: "%{agent} 出错停止"
+
+settings.agent.envKeyPlaceholder:
+  en: "KEY"
+  zh-CN: "KEY"
+
+settings.agent.envValuePlaceholder:
+  en: "value"
+  zh-CN: "值"
+
+settings.agent.envEquals:
+  en: "="
+  zh-CN: "="
+
+settings.env.path:
+  en: "PATH"
+  zh-CN: "PATH"
+
+settings.about.product:
+  en: "s1code"
+  zh-CN: "s1code"
+
+composer.effortDefault:
+  en: "Default effort"
+  zh-CN: "默认强度"

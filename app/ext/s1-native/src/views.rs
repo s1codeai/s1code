@@ -1,7 +1,9 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
-use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
+use s1_protocol::model::{AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary};
+use s1_protocol::ops::DaemonInfo;
+use s1_protocol::settings::{AgentSettings, Settings};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -15,12 +17,82 @@ pub struct EnvironmentView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TierView {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ModelView {
+    pub model_id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+    pub service_tiers: Vec<TierView>,
+    pub is_default: bool,
+    pub custom: bool,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AgentView {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
     pub status: String,
     pub version: Option<String>,
+    pub enabled: bool,
+    pub kind: String,
+    pub command: String,
+    pub efforts: Vec<String>,
+    pub models: Vec<ModelView>,
+    pub checked_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct EnvVarView {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AgentSettingsView {
+    pub agent_id: String,
+    pub enabled: bool,
+    pub binary_path: String,
+    pub home_dir: String,
+    pub launch_args: String,
+    pub env: Vec<EnvVarView>,
+    pub custom_models: Vec<String>,
+    pub hidden_models: Vec<String>,
+    pub default_model: String,
+    pub default_effort: String,
+    pub service_tier: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct SettingsView {
+    pub default_agent_id: String,
+    pub default_permission: String,
+    pub follow_up: String,
+    pub keep_awake: bool,
+    pub health_check_minutes: u32,
+    pub agents: Vec<AgentSettingsView>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DaemonInfoView {
+    pub daemon_name: String,
+    pub daemon_version: String,
+    pub protocol: String,
+    pub pid: u32,
+    pub started_at: f64,
+    pub home: String,
+    pub socket: String,
+    pub settings_path: String,
+    pub database_path: String,
+    pub log_path: String,
+    pub shell_path: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -29,6 +101,7 @@ pub struct ProjectView {
     pub project_id: String,
     pub name: String,
     pub workspace_root: String,
+    pub default_agent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -40,9 +113,11 @@ pub struct ThreadView {
     pub title: String,
     pub agent_id: String,
     pub model_id: Option<String>,
+    pub effort: Option<String>,
     pub permission_mode: String,
     pub orchestration_enabled: bool,
     pub status: String,
+    pub archived: bool,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -196,6 +271,27 @@ pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
         project_id: p.project_id.to_string(),
         name: p.name.clone(),
         workspace_root: p.workspace_root.clone(),
+        default_agent_id: p.default_agent_id.clone(),
+    }
+}
+
+fn model(m: &ModelInfo) -> ModelView {
+    ModelView {
+        model_id: m.model_id.clone(),
+        name: m.name.clone(),
+        efforts: m.efforts.clone(),
+        default_effort: m.default_effort.clone(),
+        service_tiers: m
+            .service_tiers
+            .iter()
+            .map(|t| TierView {
+                id: t.id.clone(),
+                name: t.name.clone(),
+            })
+            .collect(),
+        is_default: m.is_default,
+        custom: m.custom,
+        hidden: m.hidden,
     }
 }
 
@@ -213,6 +309,66 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             .to_owned()
         }),
         version: a.version.clone(),
+        enabled: a.enabled,
+        kind: a.kind.clone().unwrap_or_default(),
+        command: a.command.clone().unwrap_or_default(),
+        efforts: a.efforts.clone(),
+        models: a.models.iter().map(model).collect(),
+        checked_at: a.checked_at.map(|at| at as f64),
+    }
+}
+
+fn text(value: &Option<String>) -> String {
+    value.clone().unwrap_or_default()
+}
+
+fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
+    AgentSettingsView {
+        agent_id: a.agent_id.clone(),
+        enabled: a.enabled,
+        binary_path: text(&a.binary_path),
+        home_dir: text(&a.home_dir),
+        launch_args: text(&a.launch_args),
+        env: a
+            .env
+            .iter()
+            .map(|(key, value)| EnvVarView {
+                key: key.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+        custom_models: a.custom_models.clone(),
+        hidden_models: a.hidden_models.clone(),
+        default_model: text(&a.default_model),
+        default_effort: text(&a.default_effort),
+        service_tier: text(&a.service_tier),
+    }
+}
+
+pub fn settings(s: &Settings) -> SettingsView {
+    SettingsView {
+        default_agent_id: text(&s.defaults.agent_id),
+        default_permission: s.permission_mode().as_str().to_owned(),
+        follow_up: s.follow_up().as_str().to_owned(),
+        keep_awake: s.maintenance.keep_awake,
+        health_check_minutes: s.maintenance.health_check_minutes(),
+        agents: s.agents.iter().map(agent_settings).collect(),
+    }
+}
+
+pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
+    DaemonInfoView {
+        daemon_name: d.daemon_name.clone(),
+        daemon_version: d.daemon_version.clone(),
+        protocol: d.protocol.to_string(),
+        pid: d.pid,
+        started_at: d.started_at as f64,
+        home: d.home.clone(),
+        socket: d.socket.clone(),
+        settings_path: d.settings_path.clone(),
+        database_path: d.database_path.clone(),
+        log_path: text(&d.log_path),
+        shell_path: text(&d.shell_path),
     }
 }
 
@@ -225,9 +381,11 @@ pub fn thread(env_id: &str, t: &ThreadSummary) -> ThreadView {
         title: t.title.clone(),
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
+        effort: t.effort.clone(),
         permission_mode: t.permission_mode.as_str().to_owned(),
         orchestration_enabled: t.orchestration_enabled,
         status: t.status.as_str().to_owned(),
+        archived: t.archived,
         created_at: t.created_at as f64,
         updated_at: t.updated_at as f64,
     }

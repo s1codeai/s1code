@@ -7,3 +7,4 @@ node_modules/
 *.db-shm
 /spikes/**/dist
 /spikes/**/.nsh
+/docs/research/shots/

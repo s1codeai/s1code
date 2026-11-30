@@ -5,7 +5,6 @@ import { formatAge } from "../../i18n/format";
 import {
   agents,
   approvalsFor,
-  archiveThread,
   currentThread,
   currentThreadId,
   localEnvironment,
@@ -27,9 +26,9 @@ import { ContextMenu, HoverCard, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { reportAsync } from "../composer/Composer";
 import { pickProject } from "../newthread/actions";
 import { openSearch } from "../search/SearchPalette";
+import { archiveWithConfirm } from "../shell/archive";
 import { setDrawerOpen, setSettingsOpen } from "../shell/state";
 import { StatusGlyph } from "./StatusGlyph";
 
@@ -93,7 +92,7 @@ function ThreadRow(props: { thread: ThreadView; project: ProjectView }) {
   const child = () => props.thread.parentThreadId != null;
   const menuOpen = signal(false);
   const cardOpen = signal(false);
-  const archive = () => reportAsync(archiveThread(props.thread));
+  const archive = () => void archiveWithConfirm(props.thread);
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
