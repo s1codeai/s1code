@@ -601,6 +601,19 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 | `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置的 `mcp_servers.*` 用结构体序列化，`turn/start` 加 `additionalContext` |
 | `evals/mcp-tool-use` | 保持 TypeScript，放在仓库的 `evals/` 下，读取 s1code 的注入文本与工具定义 |
 
+### 13.1 尚未对齐 T3 的地方
+
+缺的都是 s1code 还没有的底层能力，接口与文案已照 T3，能力补上后行为随之对齐：
+
+- **附件**：`s1_attachment_prepare_upload`、`s1_attachment_discard`、`s1_thread_send_attachments` 未挂载，`s1_thread_launch` 的附件如实报未找到。需要消息协议与两个驱动支持附件后再接。
+- **标题生成**：`s1_thread_update` 的 `regenerate_title` 报不可用（s1code 没有生成标题的模型调用）。
+- **向用户提问**：s1code 的驱动还不转发 Claude 的 AskUserQuestion 与 Codex 的 user input 请求，`s1_pending_request` 列表恒为空。
+- **后台命令**：还没有跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 照 T3 文案报未匹配。
+- **workflow 与 setup 脚本**：没有 Claude workflow 与项目 setup 脚本，`s1_workflow_stop` 与 handoff 的 `setupScript` 照 T3 的「不在运行」「no-script」作答。
+- **搜索**：`s1_thread_search` 移植了打分的主体，暂未移植拼写容错与 Unicode 去重音。
+- **输入框**：`@` 菜单与模型 chip 先建在现有 Input 上（chip 显示在输入框上方）；行内 chip 的 RichEditor 版本随输入法 spike 一起做。
+- **评测执行器**：83 个用例已移植（`evals/mcp-tool-use`），跑真实模型的执行器待用 Rust 写。
+
 ---
 
 ## 14. 实施顺序
