@@ -6,9 +6,10 @@ use std::sync::Arc;
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use s1_client_core::net::DaemonClient;
-use s1_daemon::engine::Engine;
+use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::launcher::Launcher;
 use s1_daemon::server;
+use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::event::{DeltaChannel, EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ClientMsgId, ItemId};
@@ -108,7 +109,9 @@ fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
             "fake",
         ));
     }
+    let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
     Ok(Launcher::new(registry, env)
+        .with_settings(settings)
         .with_provider(
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),
@@ -171,10 +174,18 @@ async fn main() -> anyhow::Result<()> {
 async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(home)?;
     let listener = LocalListener::bind(socket).await?;
-    let store = Arc::new(Store::open(&home.join("s1code.db"))?);
+    let database = home.join("s1code.db");
+    let store = Arc::new(Store::open(&database)?);
     let launcher = Arc::new(launcher(home, child_env())?);
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
     let engine = Engine::new(store, launcher, &name);
+    let log = home.join("logs").join("daemon.log");
+    engine.set_paths(DaemonPaths {
+        home: home.to_owned(),
+        socket: socket.to_owned(),
+        database,
+        log: log.exists().then_some(log),
+    });
     let report = engine
         .recover()
         .map_err(|e| anyhow::anyhow!("recovery failed: {e}"))?;
@@ -185,6 +196,7 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     );
     tracing::info!(socket = %listener.path().display(), "listening");
     engine.spawn_agent_refresh();
+    s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         _ = server::serve(engine.clone(), listener) => {}
@@ -255,6 +267,7 @@ async fn chat(
             title: Some(title),
             permission_mode: Some(mode),
             model_id: None,
+            effort: None,
             orchestration: false,
         })
         .await

@@ -1,6 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
+  agents,
   approvalsFor,
   cancelRun,
   currentThread,
@@ -9,6 +10,8 @@ import {
   item,
   currentItemIds,
   sendMessage,
+  settings,
+  updateModel,
   updatePermission,
 } from "../../store/client";
 import { Chip } from "../../ui/Button";
@@ -21,6 +24,8 @@ import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { draftOf, openWorkbench, setDraft } from "../shell/state";
 import { failureText } from "../shell/failures";
+import { effortLabel, effortsFor, modelName, visibleModels } from "../settings/common";
+import { prefs } from "../settings/prefs";
 import { DiffCounts } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
@@ -88,14 +93,73 @@ function PermissionMenu() {
   );
 }
 
-function AgentMenu() {
-  const agent = () => currentThread()?.agentId ?? "";
+export function EffortMenu(props: { efforts: string[]; effort: string; testID: string; onChoose: (effort: string) => void }) {
   return (
-    <Menu testID="agent-menu" label={t("composer.agent")} align="end" placement="top" trigger={<MenuTrigger testID="agent-menu" label={agent()} />}>
-      <MenuItem checkable checked label={agent()} description={currentThread()?.modelId ?? t("agent.defaultModel")} />
-      <MenuSeparator />
-      <MenuNote text={t("agent.switchNote")} />
-    </Menu>
+    <If when={props.efforts.length > 0}>
+      <Menu
+        testID={props.testID}
+        label={t("settings.model.effort")}
+        align="end"
+        placement="top"
+        width="narrow"
+        trigger={<MenuTrigger testID={props.testID} label={props.effort ? effortLabel(props.effort) : t("composer.effortDefault")} />}
+      >
+        <MenuNote text={t("settings.model.effort")} />
+        <MenuItem
+          testID={`${props.testID}-default`}
+          checkable
+          checked={!props.effort}
+          label={t("settings.model.agentDefault")}
+          onSelect={() => props.onChoose("")}
+        />
+        <Each of={props.efforts}>
+          {(entry) => (
+            <MenuItem
+              testID={`${props.testID}-${entry()}`}
+              checkable
+              checked={props.effort === entry()}
+              label={effortLabel(entry())}
+              onSelect={() => props.onChoose(entry())}
+            />
+          )}
+        </Each>
+      </Menu>
+    </If>
+  );
+}
+
+function AgentMenu() {
+  const thread = () => currentThread();
+  const agent = () => agents().find((candidate) => candidate.agentId === thread()?.agentId);
+  const model = () => thread()?.modelId ?? "";
+  const effort = () => thread()?.effort ?? "";
+  const agentName = () => agent()?.name ?? thread()?.agentId ?? "";
+  const label = () => (model() ? modelName(agent(), model()) : agentName());
+  const choose = (nextModel: string, nextEffort: string) => {
+    const allowed = effortsFor(agent(), nextModel);
+    reportAsync(updateModel(nextModel, nextEffort && allowed.includes(nextEffort) ? nextEffort : ""));
+  };
+  return (
+    <>
+      <Menu testID="agent-menu" label={t("composer.agent")} align="end" placement="top" trigger={<MenuTrigger testID="agent-menu" label={label()} />}>
+        <MenuNote text={agentName()} />
+        <MenuItem testID="model-default" checkable checked={!model()} label={t("settings.model.agentDefault")} onSelect={() => choose("", effort())} />
+        <Each of={visibleModels(agent())} key={(entry) => entry.modelId}>
+          {(entry) => (
+            <MenuItem
+              testID={`model-${entry().modelId}`}
+              checkable
+              checked={model() === entry().modelId}
+              label={entry().name}
+              onSelect={() => choose(entry().modelId, effort())}
+            />
+          )}
+        </Each>
+        <MenuSeparator />
+        <MenuNote text={t("agent.switchNote")} />
+      </Menu>
+      <EffortMenu testID="effort-menu" efforts={effortsFor(agent(), model())} effort={effort()} onChoose={(next) => choose(model(), next)} />
+    </>
   );
 }
 
@@ -175,7 +239,8 @@ export function Composer() {
         <Input
           testID="composer-input"
           value={draft()}
-          placeholder={busy() ? t("composer.steer") : t("composer.followUp")}
+          placeholder={busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp")}
+          sendKey={prefs().sendKey}
           onChange={(value) => setDraft(currentThreadId(), value)}
           onSubmit={() => void send()}
           onComposingChange={(active) => composing.set(active)}

@@ -1,3 +1,4 @@
+import { keymap } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { isCompact } from "./layout";
 
@@ -6,6 +7,7 @@ export type InputProps = {
   placeholder: string;
   accessibilityLabel?: string;
   disabled?: boolean;
+  sendKey?: "enter" | "mod-enter";
   testID?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
@@ -13,6 +15,12 @@ export type InputProps = {
 };
 
 export function Input(props: InputProps) {
+  let unbind: (() => void) | null = null;
+  const modEnter = () => props.sendKey === "mod-enter" && props.onSubmit !== undefined;
+  const release = () => {
+    unbind?.();
+    unbind = null;
+  };
   return (
     <BaseInput
       testID={props.testID}
@@ -22,9 +30,14 @@ export function Input(props: InputProps) {
       readonly={props.disabled}
       multiline
       autoCorrect={false}
-      submitBehavior={props.onSubmit ? "submit" : "newline"}
+      submitBehavior={props.onSubmit && !modEnter() ? "submit" : "newline"}
       onChange={({ value }) => props.onChange(value)}
       onSubmit={() => props.onSubmit?.()}
+      onFocus={() => {
+        release();
+        if (modEnter()) unbind = keymap.bind("mod+enter", () => props.onSubmit?.(), { when: "always" });
+      }}
+      onBlur={release}
       onCompositionChange={({ composing }) => props.onComposingChange?.(composing)}
       class="min-h-9 max-h-[132px] px-2 pt-1.5 pb-0.5 text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       classList={{

@@ -1,0 +1,257 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::permission::PermissionMode;
+
+fn enabled_by_default() -> bool {
+    true
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FollowUp {
+    #[default]
+    Queue,
+    Steer,
+}
+
+impl FollowUp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queue => "queue",
+            Self::Steer => "steer",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "queue" => Some(Self::Queue),
+            "steer" => Some(Self::Steer),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up: Option<FollowUp>,
+}
+
+pub const HEALTH_CHECK_MINUTES: u32 = 5;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Maintenance {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_awake: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_check_minutes: Option<u32>,
+}
+
+impl Maintenance {
+    pub fn health_check_minutes(&self) -> u32 {
+        self.health_check_minutes
+            .filter(|m| *m > 0)
+            .unwrap_or(HEALTH_CHECK_MINUTES)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSettings {
+    pub agent_id: String,
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_args: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<String>,
+}
+
+impl AgentSettings {
+    pub fn new(agent_id: &str) -> Self {
+        Self {
+            agent_id: agent_id.to_owned(),
+            enabled: true,
+            binary_path: None,
+            home_dir: None,
+            env: BTreeMap::new(),
+            launch_args: None,
+            custom_models: Vec::new(),
+            hidden_models: Vec::new(),
+            default_model: None,
+            default_effort: None,
+            service_tier: None,
+        }
+    }
+
+    pub fn binary(&self) -> Option<&str> {
+        trimmed(self.binary_path.as_deref())
+    }
+
+    pub fn home(&self) -> Option<&str> {
+        trimmed(self.home_dir.as_deref())
+    }
+
+    pub fn args(&self) -> Option<&str> {
+        trimmed(self.launch_args.as_deref())
+    }
+
+    pub fn launch_differs(&self, other: &AgentSettings) -> bool {
+        self.enabled != other.enabled
+            || self.binary() != other.binary()
+            || self.home() != other.home()
+            || self.args() != other.args()
+            || self.env != other.env
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::new(&self.agent_id)
+    }
+}
+
+fn trimmed(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|v| !v.is_empty())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub defaults: ChatDefaults,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentSettings>,
+    #[serde(default)]
+    pub maintenance: Maintenance,
+}
+
+impl Settings {
+    pub fn agent(&self, agent_id: &str) -> Option<&AgentSettings> {
+        self.agents.iter().find(|a| a.agent_id == agent_id)
+    }
+
+    pub fn agent_or_default(&self, agent_id: &str) -> AgentSettings {
+        self.agent(agent_id)
+            .cloned()
+            .unwrap_or_else(|| AgentSettings::new(agent_id))
+    }
+
+    pub fn upsert(&mut self, agent: AgentSettings) {
+        match self
+            .agents
+            .iter_mut()
+            .find(|a| a.agent_id == agent.agent_id)
+        {
+            Some(existing) => *existing = agent,
+            None => self.agents.push(agent),
+        }
+        self.agents.retain(|a| !a.is_default());
+        self.agents.sort_by(|a, b| a.agent_id.cmp(&b.agent_id));
+    }
+
+    pub fn permission_mode(&self) -> PermissionMode {
+        self.defaults
+            .permission_mode
+            .unwrap_or(PermissionMode::ApprovalRequired)
+    }
+
+    pub fn follow_up(&self) -> FollowUp {
+        self.defaults.follow_up.unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsUpdateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<ChatDefaults>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<Maintenance>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "agents": [{ "agent_id": "codex", "binary_path": "/opt/codex" }]
+        }))
+        .unwrap();
+        let codex = settings.agent("codex").unwrap();
+        assert!(codex.enabled);
+        assert_eq!(codex.binary(), Some("/opt/codex"));
+        assert_eq!(settings.permission_mode(), PermissionMode::ApprovalRequired);
+        assert_eq!(
+            settings.agent_or_default("claude"),
+            AgentSettings::new("claude")
+        );
+    }
+
+    #[test]
+    fn upsert_drops_entries_back_at_defaults() {
+        let mut settings = Settings::default();
+        let mut claude = AgentSettings::new("claude");
+        claude.enabled = false;
+        settings.upsert(claude);
+        assert_eq!(settings.agents.len(), 1);
+        settings.upsert(AgentSettings::new("claude"));
+        assert!(settings.agents.is_empty());
+        let mut blank = AgentSettings::new("codex");
+        blank.binary_path = Some("   ".into());
+        assert_eq!(blank.binary(), None);
+    }
+
+    #[test]
+    fn serialized_form_omits_unset_values() {
+        let mut settings = Settings::default();
+        settings.defaults.permission_mode = Some(PermissionMode::AutoAcceptEdits);
+        let value = serde_json::to_value(&settings).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "defaults": { "permission_mode": "auto-accept-edits" },
+                "maintenance": {}
+            })
+        );
+        assert_eq!(settings.follow_up(), FollowUp::Queue);
+        assert_eq!(
+            settings.maintenance.health_check_minutes(),
+            HEALTH_CHECK_MINUTES
+        );
+    }
+
+    #[test]
+    fn launch_changes_ignore_model_choices() {
+        let base = AgentSettings::new("codex");
+        let mut models = base.clone();
+        models.default_model = Some("gpt-6.2-sol".into());
+        models.hidden_models = vec!["gpt-5.6-luna".into()];
+        assert!(!base.launch_differs(&models));
+        let mut args = base.clone();
+        args.launch_args = Some(" -c model=o3 ".into());
+        assert!(base.launch_differs(&args));
+        let mut blank = base.clone();
+        blank.launch_args = Some("  ".into());
+        assert!(!base.launch_differs(&blank));
+    }
+}

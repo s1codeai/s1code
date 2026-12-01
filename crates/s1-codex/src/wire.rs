@@ -1,3 +1,4 @@
+use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
 use serde_json::{Map, Value, json};
 
@@ -138,13 +139,18 @@ pub struct TurnStart<'a> {
     pub input: Vec<Value>,
     pub cwd: &'a str,
     pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    pub service_tier: Option<&'a str>,
     pub summary: &'a str,
     pub mode: PermissionMode,
 }
 
 pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
     let policy = turn_policy(turn.mode);
-    let effort = turn.model.and_then(default_reasoning_effort);
+    let effort = turn
+        .effort
+        .filter(|e| !e.is_empty())
+        .or_else(|| turn.model.and_then(default_reasoning_effort));
     let mut params = Map::new();
     params.insert("threadId".into(), json!(turn.thread_id));
     params.insert("input".into(), Value::Array(turn.input));
@@ -158,6 +164,9 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
     params.insert("sandboxPolicy".into(), policy.sandbox_policy);
     if let Some(effort) = effort {
         params.insert("effort".into(), json!(effort));
+    }
+    if let Some(tier) = turn.service_tier.filter(|t| !t.is_empty()) {
+        params.insert("serviceTier".into(), json!(tier));
     }
     if let Some(model) = turn.model {
         let mut settings = Map::new();
@@ -215,6 +224,49 @@ pub fn pick_default_model(models: &[Value]) -> Option<String> {
                 .find(|model| model.get("isDefault").and_then(Value::as_bool) == Some(true))
         })
         .and_then(slug)
+}
+
+pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+    models
+        .iter()
+        .filter_map(|model| {
+            let model_id = text(model, "model").or_else(|| text(model, "id"))?;
+            let name = text(model, "displayName")
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| model_id.clone());
+            let efforts = model
+                .get("supportedReasoningEfforts")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|e| text(e, "reasoningEffort"))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let service_tiers = model
+                .get("serviceTiers")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|tier| {
+                            let id = text(tier, "id")?;
+                            let name = text(tier, "name").unwrap_or_else(|| id.clone());
+                            Some(ServiceTier { id, name })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(ModelInfo {
+                default_effort: text(model, "defaultReasoningEffort"),
+                is_default: model.get("isDefault").and_then(Value::as_bool) == Some(true),
+                hidden: model.get("hidden").and_then(Value::as_bool) == Some(true),
+                efforts,
+                service_tiers,
+                ..ModelInfo::new(&model_id, &name)
+            })
+        })
+        .collect()
 }
 
 pub fn version_from_user_agent(user_agent: &str) -> Option<String> {
@@ -378,9 +430,59 @@ mod tests {
             input: text_input("hi"),
             cwd: "/w",
             model,
+            effort: None,
+            service_tier: None,
             summary: "auto",
             mode,
         })
+    }
+
+    #[test]
+    fn model_catalog_maps_efforts_and_tiers() {
+        let models = model_infos(&[
+            json!({
+                "id": "gpt-6.2-sol", "model": "gpt-6.2-sol", "displayName": "GPT-6.2-Sol",
+                "isDefault": true, "hidden": false, "defaultReasoningEffort": "low",
+                "supportedReasoningEfforts": [
+                    { "reasoningEffort": "low", "description": "" },
+                    { "reasoningEffort": "max", "description": "" }
+                ],
+                "serviceTiers": [{ "id": "priority", "name": "Fast", "description": "" }]
+            }),
+            json!({ "model": "bare", "displayName": " " }),
+            json!({ "displayName": "no id" }),
+        ]);
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].name, "GPT-6.2-Sol");
+        assert!(models[0].is_default);
+        assert_eq!(models[0].efforts, vec!["low", "max"]);
+        assert_eq!(models[0].default_effort.as_deref(), Some("low"));
+        assert_eq!(models[0].service_tiers[0].name, "Fast");
+        assert_eq!(models[1].name, "bare");
+        assert!(models[1].efforts.is_empty());
+    }
+
+    #[test]
+    fn explicit_effort_and_tier_override_defaults() {
+        let params = turn_start_params(TurnStart {
+            thread_id: "thr",
+            input: text_input("hi"),
+            cwd: "/w",
+            model: Some("gpt-6-astra"),
+            effort: Some("xhigh"),
+            service_tier: Some("priority"),
+            summary: "auto",
+            mode: PermissionMode::ApprovalRequired,
+        });
+        assert_eq!(params["effort"], "xhigh");
+        assert_eq!(params["serviceTier"], "priority");
+        assert_eq!(
+            params["collaborationMode"]["settings"]["reasoning_effort"],
+            "xhigh"
+        );
+        let fallback = turn(PermissionMode::ApprovalRequired, Some("gpt-6-astra"));
+        assert_eq!(fallback["effort"], "medium");
+        assert!(fallback.get("serviceTier").is_none());
     }
 
     #[test]

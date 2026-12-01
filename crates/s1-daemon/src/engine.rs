@@ -1,16 +1,18 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{ThreadStatus, now_ms};
+use s1_protocol::model::{ThreadStatus, Timestamp, now_ms};
 use s1_protocol::ops::{
-    AgentList, Empty, EnvSnapshot, Hello, HelloParams, HelloResult, MessageAccepted, MessageSend,
-    PermissionResolve, ProjectCreate, RunCancel, ThreadCreate, ThreadFreshContext, ThreadUpdate,
+    AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
+    HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
+    ProjectUpdate, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate, ThreadDelete,
+    ThreadFreshContext, ThreadUpdate,
 };
-use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::{Op, Request};
+use s1_protocol::settings::Settings;
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
@@ -20,13 +22,23 @@ use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
 use crate::store::{Enqueued, NewThread, RecoveryReport, Store};
 
-const AGENT_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(300);
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[derive(Clone, Debug, Default)]
+pub struct DaemonPaths {
+    pub home: PathBuf,
+    pub socket: PathBuf,
+    pub database: PathBuf,
+    pub log: Option<PathBuf>,
+}
 
 pub struct Engine {
     shared: Shared,
     runtimes: Mutex<HashMap<ThreadId, RuntimeHandle>>,
     name: String,
+    started_at: Timestamp,
+    paths: Mutex<DaemonPaths>,
+    refresh_now: tokio::sync::Notify,
 }
 
 impl Engine {
@@ -39,7 +51,101 @@ impl Engine {
             },
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
+            started_at: now_ms(),
+            paths: Mutex::new(DaemonPaths::default()),
+            refresh_now: tokio::sync::Notify::new(),
         })
+    }
+
+    pub fn set_paths(&self, paths: DaemonPaths) {
+        *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.shared.launcher.settings().get()
+    }
+
+    pub fn daemon_info(&self) -> DaemonInfo {
+        let paths = self.paths.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let text = |p: &Path| p.display().to_string();
+        DaemonInfo {
+            daemon_name: self.name.clone(),
+            daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+            protocol: PROTOCOL_VERSION,
+            pid: std::process::id(),
+            started_at: self.started_at,
+            home: text(&paths.home),
+            socket: text(&paths.socket),
+            settings_path: self
+                .shared
+                .launcher
+                .settings()
+                .path()
+                .map(text)
+                .unwrap_or_default(),
+            database_path: text(&paths.database),
+            log_path: paths.log.as_deref().map(text),
+            shell_path: self.shared.launcher.env().get("PATH").cloned(),
+        }
+    }
+
+    fn live_runtimes(&self) -> Vec<(ThreadId, RuntimeHandle)> {
+        self.runtimes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, h)| (id.clone(), h.clone()))
+            .collect()
+    }
+
+    async fn stop_runtime(&self, thread: &ThreadId) {
+        let handle = self
+            .runtimes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(thread);
+        if let Some(handle) = handle {
+            handle.shutdown().await;
+        }
+    }
+
+    fn publish_agents(&self) {
+        self.hub().publish_env(&EnvEvent::AgentsChanged {
+            agents: self.agents(),
+        });
+    }
+
+    async fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+        self.hub().publish_env(&EnvEvent::SettingsChanged {
+            settings: change.settings.clone(),
+        });
+        let threads = self.store().threads().unwrap_or_default();
+        for (id, handle) in self.live_runtimes() {
+            let agent = threads
+                .iter()
+                .find(|t| t.thread_id == id)
+                .map(|t| t.agent_id.as_str());
+            if agent.is_some_and(|a| change.relaunch.iter().any(|r| r == a)) {
+                handle.send(Command::Reload);
+            } else {
+                handle.send(Command::Configure);
+            }
+        }
+        for id in &change.relaunch {
+            self.shared.launcher.forget(id);
+        }
+        self.publish_agents();
+        if change.maintenance {
+            self.refresh_now.notify_one();
+        }
+        if !change.relaunch.is_empty() {
+            let engine = self.clone();
+            let ids = change.relaunch.clone();
+            tokio::spawn(async move {
+                engine.shared.launcher.refresh_only(Some(ids)).await;
+                engine.publish_agents();
+            });
+        }
     }
 
     pub fn store(&self) -> &Arc<Store> {
@@ -98,6 +204,7 @@ impl Engine {
             threads: self.store().threads()?,
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
+            settings: self.settings(),
         })
     }
 
@@ -122,20 +229,103 @@ impl Engine {
         tokio::spawn(async move {
             loop {
                 let settled = engine.refresh_agents().await;
+                let minutes = engine.settings().maintenance.health_check_minutes();
                 let delay = if settled {
-                    AGENT_REFRESH_INTERVAL
+                    std::time::Duration::from_secs(u64::from(minutes) * 60)
                 } else {
                     AGENT_RECHECK_DELAY
                 };
-                tokio::time::sleep(delay).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = engine.refresh_now.notified() => {}
+                }
             }
         });
     }
 
-    pub async fn handle(&self, request: &Request) -> Result<Value, RpcError> {
+    fn known_agent(&self, agent_id: &str) -> bool {
+        self.shared.launcher.registry().get(agent_id).is_some()
+    }
+
+    pub async fn handle(self: &Arc<Self>, request: &Request) -> Result<Value, RpcError> {
         match request.op.as_str() {
             Hello::NAME => to_value(self.hello(request.params::<Hello>()?)),
             AgentList::NAME => to_value(Ok(self.agents())),
+            AgentRefresh::NAME => {
+                request.params::<AgentRefresh>()?;
+                self.refresh_agents().await;
+                self.publish_agents();
+                to_value(Ok(self.agents()))
+            }
+            SettingsGet::NAME => to_value(Ok(self.settings())),
+            SettingsUpdate::NAME => {
+                let params = request.params::<SettingsUpdate>()?;
+                let change = self
+                    .shared
+                    .launcher
+                    .settings()
+                    .update(params, |id| self.known_agent(id))?;
+                let settings = change.settings.clone();
+                self.apply_settings_change(change).await;
+                to_value(Ok(settings))
+            }
+            DaemonInfoGet::NAME => to_value(Ok(self.daemon_info())),
+            ThreadDelete::NAME => {
+                let params = request.params::<ThreadDelete>()?;
+                self.store().thread(&params.thread_id)?;
+                self.stop_runtime(&params.thread_id).await;
+                let children = self.store().delete_thread(&params.thread_id)?;
+                self.hub().publish_env(&EnvEvent::ThreadRemoved {
+                    thread_id: params.thread_id,
+                });
+                for child in children {
+                    if let Ok(thread) = self.store().thread(&child) {
+                        self.hub().publish_env(&EnvEvent::ThreadUpserted { thread });
+                    }
+                }
+                to_value(Ok(Empty {}))
+            }
+            ProjectUpdate::NAME => {
+                let params = request.params::<ProjectUpdate>()?;
+                let name = params.name.as_deref().map(str::trim);
+                if name.is_some_and(str::is_empty) {
+                    return Err(RpcError::invalid_params("name is empty"));
+                }
+                if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
+                    && !self.known_agent(agent)
+                {
+                    return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", agent));
+                }
+                let project = self.store().update_project(
+                    &params.project_id,
+                    name,
+                    params.default_agent_id.as_deref(),
+                    now_ms(),
+                )?;
+                self.hub().publish_env(&EnvEvent::ProjectUpserted {
+                    project: project.clone(),
+                });
+                to_value(Ok(project))
+            }
+            ProjectRemove::NAME => {
+                let params = request.params::<ProjectRemove>()?;
+                self.store().project(&params.project_id)?;
+                let threads: Vec<ThreadId> = self
+                    .store()
+                    .threads()?
+                    .into_iter()
+                    .filter(|t| t.project_id == params.project_id)
+                    .map(|t| t.thread_id)
+                    .collect();
+                for thread in &threads {
+                    self.stop_runtime(thread).await;
+                }
+                self.store().remove_project(&params.project_id)?;
+                self.hub().publish_env(&EnvEvent::ProjectRemoved {
+                    project_id: params.project_id,
+                });
+                to_value(Ok(Empty {}))
+            }
             ProjectCreate::NAME => {
                 let params = request.params::<ProjectCreate>()?;
                 let root = canonical_dir(&params.workspace_root)?;
@@ -159,27 +349,30 @@ impl Engine {
             ThreadCreate::NAME => {
                 let params = request.params::<ThreadCreate>()?;
                 self.store().project(&params.project_id)?;
-                if self
-                    .shared
-                    .launcher
-                    .registry()
-                    .get(&params.agent_id)
-                    .is_none()
-                {
+                if !self.known_agent(&params.agent_id) {
                     return Err(
                         RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.agent_id)
                     );
                 }
+                if !self.shared.launcher.is_enabled(&params.agent_id) {
+                    return Err(
+                        RpcError::new(ErrorCode::AgentDisabled).with("agent_id", params.agent_id)
+                    );
+                }
+                let settings = self.settings();
+                let agent = settings.agent_or_default(&params.agent_id);
+                let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
                 let thread = self.store().create_thread(
                     NewThread {
                         project_id: params.project_id,
                         parent_thread_id: None,
                         title: params.title.unwrap_or_default(),
                         agent_id: params.agent_id,
-                        model_id: params.model_id,
+                        model_id: blank(params.model_id).or(agent.default_model.clone()),
+                        effort: blank(params.effort).or(agent.default_effort.clone()),
                         permission_mode: params
                             .permission_mode
-                            .unwrap_or(PermissionMode::ApprovalRequired),
+                            .unwrap_or_else(|| settings.permission_mode()),
                         orchestration_enabled: params.orchestration,
                     },
                     now_ms(),
@@ -209,6 +402,9 @@ impl Engine {
                 {
                     self.runtime(&params.thread_id)
                         .send(Command::ModeChanged(mode));
+                }
+                if thread.model_id != before.model_id || thread.effort != before.effort {
+                    self.runtime(&params.thread_id).send(Command::Configure);
                 }
                 self.hub().publish_env(&EnvEvent::ThreadUpserted {
                     thread: thread.clone(),

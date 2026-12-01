@@ -4,8 +4,8 @@ use s1_client_core::{ClientStore, Replay};
 
 use crate::listeners::{Keyed, Listeners};
 use crate::views::{
-    AgentView, ApprovalView, EnvironmentView, ItemUpdate, ProjectView, SceneView, ThreadView,
-    TurnView,
+    AgentView, ApprovalView, EnvironmentView, ItemUpdate, ProjectView, SceneView, SettingsView,
+    ThreadView, TurnView,
 };
 
 pub const LOCAL: &str = "local";
@@ -62,6 +62,7 @@ pub struct Subscribers {
     pub projects: Keyed<String, Vec<ProjectView>>,
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
+    pub settings: Keyed<String, SettingsView>,
     pub approvals: Listeners<Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,

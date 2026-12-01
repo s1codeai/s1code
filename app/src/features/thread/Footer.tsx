@@ -1,10 +1,11 @@
 import { Clipboard, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge } from "../../i18n/format";
+import { formatStamp } from "../../i18n/format";
 import { item } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
+import { prefs } from "../settings/prefs";
 
 export function Footer(props: { itemId: string; endedAt: number }) {
   const copy = () => {
@@ -16,7 +17,7 @@ export function Footer(props: { itemId: string; endedAt: number }) {
   return (
     <View class="flex-row items-center gap-2">
       <IconButton icon="copy" iconSize={14} size={24} label={t("thread.copy")} onPress={copy} testID="copy-answer" />
-      <Txt tone="4">{formatAge(props.endedAt, Date.now())}</Txt>
+      <Txt tone="4">{formatStamp(props.endedAt, prefs().timeFormat)}</Txt>
     </View>
   );
 }

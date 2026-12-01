@@ -164,15 +164,56 @@ test("settings switch the language at run time", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:nav-settings");
-  await app.waitFor("id:settings-dialog");
-  await app.press("id:locale-zh");
-  await app.waitFor("text:工作了");
+  await app.waitFor("id:settings-page-general");
+  expect(app.shows("id:sidebar")).toBe(false);
+  await app.press("id:setting-locale");
+  await app.press("id:setting-locale-zh-CN");
+  await app.waitFor("text:界面语言");
   expect(app.storage().locale).toBe("zh-CN");
-  await app.press("id:settings-environments");
-  await app.waitFor("text:正在回放实录会话，未连接 Daemon");
-  await app.press("id:settings-appearance");
-  await app.press("id:locale-en");
+  await app.press("id:settings-nav-environment");
+  await app.waitFor("text:正在回放录制的会话");
+  await app.press("id:settings-nav-general");
+  await app.press("id:setting-locale");
+  await app.press("id:setting-locale-en");
+  await app.waitFor("text:Interface language");
+  await app.press("id:settings-back");
   await app.waitFor("text:Worked for");
+  expect(app.shows("id:settings")).toBe(false);
+});
+
+const settingsPages = ["general", "agents", "models", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`every settings page renders in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { scene: "final", locale } });
+    await app.waitFor("id:sidebar", { timeout: 10000 });
+    await app.press("id:nav-settings");
+    for (const page of settingsPages) {
+      await app.press(`id:settings-nav-${page}`);
+      await app.waitFor(`id:settings-page-${page}`);
+      expect(missingKeys(app.texts())).toEqual([]);
+    }
+  });
+}
+
+test("client preferences persist and the settings search jumps to a page", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  await app.press("id:setting-notify-done");
+  await app.wait(300);
+  expect(JSON.parse(app.storage().prefs ?? "{}").notifyDone).toBe(true);
+  await app.press("id:settings-nav-chat");
+  await app.press("id:send-mod-enter");
+  await app.wait(300);
+  expect(JSON.parse(app.storage().prefs ?? "{}").sendKey).toBe("mod-enter");
+  await app.press("id:settings-nav-shortcuts");
+  await app.waitFor("id:settings-page-shortcuts");
+  await app.type("id:settings-search", "keep awake");
+  await app.waitFor("id:settings-results");
+  await app.press("id:settings-result-settings.env.keepAwake");
+  await app.waitFor("id:settings-page-environment");
+  expect(app.shows("id:setting-keep-awake")).toBe(true);
 });
 
 test("the narrow layout moves the sidebar into a drawer", async () => {
@@ -182,7 +223,11 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar");
   await app.press("id:nav-settings");
-  await app.waitFor("id:settings-dialog");
+  await app.waitFor("id:settings-nav");
+  await app.press("id:settings-nav-models");
+  await app.waitFor("id:settings-page-models");
+  await app.press("id:settings-narrow-back");
+  await app.waitFor("id:settings-nav");
 });
 
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {

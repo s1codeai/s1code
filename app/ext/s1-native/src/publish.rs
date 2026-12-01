@@ -4,7 +4,7 @@ use s1_protocol::ids::{ItemId, ThreadId};
 use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_scene, with_store};
 use crate::views::{
     self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView, SceneView,
-    ThreadView, TurnView,
+    SettingsView, ThreadView, TurnView,
 };
 
 pub fn environment_list() -> Vec<EnvironmentView> {
@@ -40,7 +40,6 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
         let mut list: Vec<ThreadView> = s
             .env()
             .threads()
-            .filter(|t| !t.archived)
             .map(|t| views::thread(env_id, t))
             .collect();
         list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
@@ -54,6 +53,14 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
         return Vec::new();
     }
     with_store(|s| s.env().agents().iter().map(views::agent).collect()).unwrap_or_default()
+}
+
+pub fn settings_view(env_id: &str) -> SettingsView {
+    if !local(env_id) {
+        return SettingsView::default();
+    }
+    with_store(|s| views::settings(s.env().settings()))
+        .unwrap_or_else(|| views::settings(&s1_protocol::settings::Settings::default()))
 }
 
 pub fn approval_list() -> Vec<ApprovalView> {
@@ -136,6 +143,7 @@ pub fn publish_all() {
     let projects = project_list(LOCAL);
     let threads = thread_list(LOCAL);
     let agents = agent_list(LOCAL);
+    let settings = settings_view(LOCAL);
     let approvals = approval_list();
     post_environments();
     SUBSCRIBERS.with(|s| {
@@ -143,6 +151,7 @@ pub fn publish_all() {
         s.projects.post(&env_key, &projects);
         s.threads.post(&env_key, &threads);
         s.agents.post(&env_key, &agents);
+        s.settings.post(&env_key, &settings);
         s.approvals.post(&approvals);
     });
     post_scene();
@@ -192,6 +201,10 @@ pub fn publish(change: &FrameChange) {
     if change.env.agents {
         let agents = agent_list(LOCAL);
         SUBSCRIBERS.with(|s| s.borrow().agents.post(&env_key, &agents));
+    }
+    if change.env.settings {
+        let settings = settings_view(LOCAL);
+        SUBSCRIBERS.with(|s| s.borrow().settings.post(&env_key, &settings));
     }
     let permissions =
         change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed);

@@ -2,7 +2,7 @@ import { Text, token, type JSX } from "nsh";
 import { isCompact } from "./layout";
 import type { Tone } from "./Icon";
 
-export type TxtSize = "ui" | "small" | "body" | "code" | "title";
+export type TxtSize = "ui" | "small" | "body" | "code" | "title" | "heading";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -10,7 +10,7 @@ export type TxtProps = {
   hoverTone?: "1" | "2" | "3";
   size?: TxtSize;
   weight?: "normal" | "medium" | "semibold";
-  lines?: 1 | 2;
+  lines?: 1 | 2 | 3;
   fade?: boolean;
   grow?: boolean;
   shrink?: boolean;
@@ -33,6 +33,7 @@ export function Txt(props: TxtProps) {
         "text-[14px] leading-[22px]": size() === "body" && isCompact(),
         "font-mono text-[12px] leading-[19px]": size() === "code",
         "text-[14px] leading-5": size() === "title",
+        "text-[17px] leading-[22px]": size() === "heading",
         "font-medium": props.weight === "medium",
         "font-semibold": props.weight === "semibold",
         "text-fg-1": tone() === "1",
@@ -48,6 +49,7 @@ export function Txt(props: TxtProps) {
         "group-hover:text-fg-3": props.hoverTone === "3",
         "line-clamp-1": props.lines === 1,
         "line-clamp-2": props.lines === 2,
+        "line-clamp-3": props.lines === 3,
         "text-clip": props.lines === 1 && props.fade === true,
         "flex-1 min-w-0": props.grow === true,
         "shrink min-w-0": props.shrink === true,

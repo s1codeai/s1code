@@ -12,8 +12,11 @@ use s1_protocol::item::{
 };
 use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
+use s1_protocol::settings::FollowUp;
 use s1_protocol::{ErrorCode, RpcError};
-use s1_provider::{ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError};
+use s1_provider::{
+    ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError, TurnOptions,
+};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -46,6 +49,8 @@ pub enum Command {
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     ModeChanged(PermissionMode),
+    Configure,
+    Reload,
     Shutdown {
         reply: oneshot::Sender<()>,
     },
@@ -115,6 +120,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         session_allow: HashSet::new(),
         plan: None,
         cwd: PathBuf::new(),
+        reload_pending: false,
     };
     tokio::spawn(runtime.run());
     RuntimeHandle { tx }
@@ -161,6 +167,7 @@ struct Runtime {
     session_allow: HashSet<String>,
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
+    reload_pending: bool,
 }
 
 impl Runtime {
@@ -316,14 +323,23 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if !self.shared.launcher.is_enabled(&thread.agent_id) {
+            return Err((
+                RpcError::new(ErrorCode::AgentDisabled).with("agent_id", thread.agent_id.clone()),
+                SystemCode::AgentError,
+            ));
+        }
         let config = SessionConfig {
             thread_key: self.thread_id.to_string(),
             cwd: self.cwd.clone(),
             env: Env::new(),
             program: String::new(),
+            args: Vec::new(),
             mode: thread.permission_mode,
             resume: self.store().agent_session(&self.thread_id).ok().flatten(),
             model: thread.model_id.clone(),
+            effort: thread.effort.clone(),
+            service_tier: None,
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
@@ -358,7 +374,20 @@ impl Runtime {
 
     fn on_command(&mut self, command: Command) {
         match command {
-            Command::Wake | Command::Shutdown { .. } => {}
+            Command::Wake => self.steer(),
+            Command::Shutdown { .. } => {}
+            Command::Configure => {
+                if let Some(options) = self.turn_options() {
+                    self.driver(DriverCommand::Configure(options));
+                }
+            }
+            Command::Reload => {
+                if self.turn.is_some() {
+                    self.reload_pending = true;
+                } else {
+                    self.drop_conn();
+                }
+            }
             Command::Cancel => self.cancel(),
             Command::Resolve {
                 request_id,
@@ -376,6 +405,55 @@ impl Runtime {
             Command::ModeChanged(mode) => {
                 self.forget_kind_allows();
                 self.driver(DriverCommand::SetMode(mode));
+            }
+        }
+    }
+
+    fn turn_options(&self) -> Option<TurnOptions> {
+        let thread = self.store().thread(&self.thread_id).ok()?;
+        let settings = self.shared.launcher.settings().get();
+        Some(TurnOptions {
+            model: thread.model_id,
+            effort: thread.effort,
+            service_tier: settings.agent_or_default(&thread.agent_id).service_tier,
+        })
+    }
+
+    fn steer(&mut self) {
+        let Some(turn_id) = self.turn.clone() else {
+            return;
+        };
+        if self.conn.is_none()
+            || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
+        {
+            return;
+        }
+        loop {
+            let entry = match self.store().next_queued(&self.thread_id) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return,
+                Err(err) => {
+                    tracing::error!(thread = %self.thread_id, "queue read failed: {err}");
+                    return;
+                }
+            };
+            let text = entry.text.clone();
+            match self.store().deliver_queued(&entry, &turn_id, now_ms()) {
+                Ok((seq, item)) => {
+                    self.shared.hub.publish_thread(
+                        &self.thread_id,
+                        seq,
+                        &ThreadEvent::UserMsg { item },
+                    );
+                }
+                Err(err) => {
+                    tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
+                    return;
+                }
+            }
+            self.end_stream();
+            if !self.driver(DriverCommand::Prompt { text }) {
+                return;
             }
         }
     }
@@ -924,6 +1002,9 @@ impl Runtime {
         self.tools.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
+        if std::mem::take(&mut self.reload_pending) {
+            self.drop_conn();
+        }
         self.set_status(match stop {
             StopReason::Cancelled => ThreadStatus::Cancelled,
             StopReason::Failed => ThreadStatus::Failed,

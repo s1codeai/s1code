@@ -39,7 +39,11 @@ impl CodexProvider {
     }
 
     pub async fn probe(&self, env: &Env, program: &str) -> ProviderStatus {
-        probe::probe(env, program).await
+        probe::probe(env, program, &[]).await
+    }
+
+    pub async fn probe_with(&self, env: &Env, program: &str, args: &[String]) -> ProviderStatus {
+        probe::probe(env, program, args).await
     }
 
     pub async fn start(&self, config: SessionConfig) -> Result<DriverHandle, StartError> {
@@ -125,8 +129,26 @@ struct Table {
     idle_since: Option<Instant>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Launch {
+    program: String,
+    args: Vec<String>,
+    env: Env,
+}
+
+impl Launch {
+    fn of(config: &SessionConfig) -> Self {
+        Self {
+            program: config.program.clone(),
+            args: config.args.clone(),
+            env: app_server_env(&config.env),
+        }
+    }
+}
+
 pub(crate) struct Inner {
     proc: tokio::sync::Mutex<Option<Arc<AppServer>>>,
+    launch: Mutex<Launch>,
     table: Mutex<Table>,
     next_session: AtomicU64,
     idle_timeout: Duration,
@@ -191,6 +213,7 @@ impl Inner {
     fn new(idle_timeout: Duration) -> Self {
         Self {
             proc: tokio::sync::Mutex::new(None),
+            launch: Mutex::new(Launch::default()),
             table: Mutex::new(Table::default()),
             next_session: AtomicU64::new(1),
             idle_timeout,
@@ -341,14 +364,35 @@ impl Inner {
         config: &SessionConfig,
     ) -> Result<Arc<AppServer>, StartError> {
         let mut proc = self.proc.lock().await;
+        let launch = Launch::of(config);
+        let same = *self.launch.lock().unwrap_or_else(|e| e.into_inner()) == launch;
         if let Some(server) = proc.as_ref()
             && server.is_alive()
         {
-            return Ok(server.clone());
+            if same
+                || self
+                    .table()
+                    .sessions
+                    .values()
+                    .any(|e| e.busy && e.attached_to == Some(server.id()))
+            {
+                return Ok(server.clone());
+            }
+            let server = server.clone();
+            let mut threads = Vec::new();
+            for entry in self.table().sessions.values_mut() {
+                if entry.attached_to == Some(server.id()) {
+                    entry.attached_to = None;
+                    threads.extend(entry.native_id.clone());
+                    let _ = entry.tx.send(Input::Released);
+                }
+            }
+            *proc = None;
+            tokio::spawn(release(server, threads));
         }
-        let env = app_server_env(&config.env);
-        let server =
-            AppServer::spawn(&config.program, &env).map_err(|e| spawn_error(&config.program, e))?;
+        let server = AppServer::spawn(&launch.program, &launch.args, &launch.env)
+            .map_err(|e| spawn_error(&config.program, e))?;
+        *self.launch.lock().unwrap_or_else(|e| e.into_inner()) = launch;
         self.watch_exit(&server);
         let params = wire::initialize_params(&config.client_version);
         match tokio::time::timeout(INITIALIZE_TIMEOUT, server.initialize(params)).await {
@@ -501,6 +545,16 @@ impl s1_provider::Provider for CodexProvider {
     fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
         let provider = self.clone();
         Box::pin(async move { CodexProvider::probe(&provider, &env, &program).await })
+    }
+
+    fn probe_args(
+        &self,
+        env: Env,
+        program: String,
+        args: Vec<String>,
+    ) -> s1_provider::BoxFuture<ProviderStatus> {
+        let provider = self.clone();
+        Box::pin(async move { CodexProvider::probe_with(&provider, &env, &program, &args).await })
     }
 
     fn shutdown(&self) -> s1_provider::BoxFuture<()> {

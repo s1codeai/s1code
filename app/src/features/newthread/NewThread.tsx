@@ -1,11 +1,13 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
+  agentSettings,
   agents,
   localEnvironment,
   preferredProject,
   projects,
   setPreferredProject,
+  settings,
   startThread,
   type AgentView,
   type ProjectView,
@@ -18,7 +20,9 @@ import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { permissionHint, permissionLabel, permissionModes, report } from "../composer/Composer";
+import { EffortMenu, permissionHint, permissionLabel, permissionModes, report } from "../composer/Composer";
+import { effortsFor, modelName, visibleModels } from "../settings/common";
+import { prefs } from "../settings/prefs";
 import { StatusLine } from "../composer/StatusLine";
 import { setDrawerOpen } from "../shell/state";
 import { environmentName } from "../sidebar/Sidebar";
@@ -26,7 +30,20 @@ import { pickProject } from "./actions";
 
 const draft = signal("");
 const agentChoice = signal<string | null>(null);
-const modeChoice = signal<string>("approval-required");
+const modeChoice = signal<string | null>(null);
+const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
+
+function chosenMode(): string {
+  return modeChoice() ?? settings().defaultPermission;
+}
+
+function chosenModel(agent: AgentView | undefined): { model: string; effort: string } {
+  if (!agent) return { model: "", effort: "" };
+  const picked = modelChoice();
+  if (picked && picked.agentId === agent.agentId) return { model: picked.model, effort: picked.effort };
+  const config = agentSettings(agent.agentId);
+  return { model: config.defaultModel, effort: config.defaultEffort };
+}
 
 function chosenProject(): ProjectView | undefined {
   const list = projects();
@@ -35,7 +52,12 @@ function chosenProject(): ProjectView | undefined {
 
 function chosenAgent(): AgentView | undefined {
   const ready = agents().filter((agent) => agent.available);
-  return ready.find((agent) => agent.agentId === agentChoice()) ?? ready[0];
+  const preferred = [agentChoice(), chosenProject()?.defaultAgentId, settings().defaultAgentId];
+  for (const id of preferred) {
+    const match = id ? ready.find((agent) => agent.agentId === id) : undefined;
+    if (match) return match;
+  }
+  return ready[0];
 }
 
 function ProjectMenu() {
@@ -64,6 +86,8 @@ function ProjectMenu() {
 
 function agentNote(agent: AgentView): string {
   switch (agent.status) {
+    case "disabled":
+      return t("settings.status.disabled");
     case "ready":
       return agent.version ? `${agent.agentId} ${agent.version}` : agent.agentId;
     case "checking":
@@ -84,9 +108,10 @@ function AgentMenu() {
       placement="top"
       trigger={<MenuTrigger testID="new-agent-menu" label={chosenAgent()?.name ?? t("new.noAgents")} />}
     >
-      <Each of={agents()} key={(agent) => agent.agentId}>
+      <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
         {(agent) => (
           <MenuItem
+            testID={`new-agent-${agent().agentId}`}
             checkable
             checked={chosenAgent()?.agentId === agent().agentId}
             disabled={!agent().available}
@@ -102,6 +127,54 @@ function AgentMenu() {
   );
 }
 
+function ModelMenu() {
+  const agent = () => chosenAgent();
+  const current = () => chosenModel(agent());
+  const choose = (model: string, effort: string) => {
+    const id = agent()?.agentId;
+    if (!id) return;
+    const allowed = effortsFor(agent(), model);
+    modelChoice.set({ agentId: id, model, effort: effort && allowed.includes(effort) ? effort : "" });
+  };
+  return (
+    <>
+      <If when={(agent()?.models.length ?? 0) > 0}>
+        <Menu
+          testID="new-model-menu"
+          label={t("settings.model.default")}
+          align="end"
+          placement="top"
+          trigger={
+            <MenuTrigger
+              testID="new-model-menu"
+              label={current().model ? modelName(agent(), current().model) : t("settings.model.agentDefault")}
+            />
+          }
+        >
+          <MenuItem checkable checked={!current().model} label={t("settings.model.agentDefault")} onSelect={() => choose("", current().effort)} />
+          <Each of={visibleModels(agent())} key={(entry) => entry.modelId}>
+            {(entry) => (
+              <MenuItem
+                testID={`new-model-${entry().modelId}`}
+                checkable
+                checked={current().model === entry().modelId}
+                label={entry().name}
+                onSelect={() => choose(entry().modelId, current().effort)}
+              />
+            )}
+          </Each>
+        </Menu>
+      </If>
+      <EffortMenu
+        testID="new-effort-menu"
+        efforts={effortsFor(agent(), current().model)}
+        effort={current().effort}
+        onChoose={(effort) => choose(current().model, effort)}
+      />
+    </>
+  );
+}
+
 function ModeMenu() {
   return (
     <Menu
@@ -110,13 +183,13 @@ function ModeMenu() {
       align="end"
       placement="top"
       width="wide"
-      trigger={<MenuTrigger testID="new-permission-menu" label={permissionLabel(modeChoice())} />}
+      trigger={<MenuTrigger testID="new-permission-menu" label={permissionLabel(chosenMode())} />}
     >
       <Each of={[...permissionModes]}>
         {(option) => (
           <MenuItem
             checkable
-            checked={modeChoice() === option()}
+            checked={chosenMode() === option()}
             label={permissionLabel(option())}
             description={permissionHint(option())}
             onSelect={() => modeChoice.set(option())}
@@ -150,7 +223,8 @@ function Compose() {
     if (!project || !agent) return;
     sending.set(true);
     try {
-      const result = await startThread(project.projectId, agent.agentId, modeChoice(), draft());
+      const { model, effort } = chosenModel(agent);
+      const result = await startThread({ projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
       if (result.ok) draft.set("");
       else report(result);
     } catch {
@@ -174,11 +248,13 @@ function Compose() {
           placeholder={t("new.placeholder")}
           onChange={(value) => draft.set(value)}
           onSubmit={() => void submit()}
+          sendKey={prefs().sendKey}
           onComposingChange={(active) => composing.set(active)}
         />
         <View class="flex-row items-center gap-0.5 pt-1">
           <View class="flex-1" />
           <ModeMenu />
+          <ModelMenu />
           <AgentMenu />
           <View class="ml-1">
             <IconButton
