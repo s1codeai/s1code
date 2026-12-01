@@ -1,0 +1,67 @@
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+
+use crate::live_tests;
+
+pub const OXLINT_VERSION: &str = "1.94.0";
+const CONFIG: &str = "app/.oxlintrc.json";
+
+fn installed_version() -> Option<String> {
+    let output = Command::new("oxlint")
+        .arg("--version")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.split_whitespace().last().map(str::to_owned)
+}
+
+fn has_npx() -> bool {
+    Command::new("npx")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn oxlint() -> Result<Command> {
+    if installed_version().as_deref() == Some(OXLINT_VERSION) {
+        return Ok(Command::new("oxlint"));
+    }
+    if has_npx() {
+        let mut command = Command::new("npx");
+        command.args(["--yes", &format!("oxlint@{OXLINT_VERSION}")]);
+        return Ok(command);
+    }
+    bail!(
+        "oxlint {OXLINT_VERSION} is required. Install Node.js so `npx` can fetch it, or put oxlint {OXLINT_VERSION} on PATH (https://oxc.rs/docs/guide/usage/linter.html)"
+    )
+}
+
+pub fn run(root: &Path) -> Result<bool> {
+    let status = oxlint()?
+        .args(["--config", CONFIG, "--deny-warnings", "app"])
+        .current_dir(root)
+        .status()
+        .context("starting oxlint")?;
+    if !status.success() {
+        eprintln!("lint-app: oxlint reported problems; see {CONFIG} for the rule set");
+    }
+    let live = live_tests::check(root)?;
+    for problem in &live {
+        eprintln!("{problem}");
+    }
+    let passed = status.success() && live.is_empty();
+    if passed {
+        println!("lint-app: ok");
+    } else if !live.is_empty() {
+        eprintln!("lint-app: {} live test problem(s)", live.len());
+    }
+    Ok(passed)
+}

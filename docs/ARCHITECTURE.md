@@ -1,9 +1,7 @@
 # s1code 架构设计文档
 
-> **状态**：定稿 v2.2（2026-11-30）。取舍过程见 [REVIEW.md](./REVIEW.md)，界面规格见 [FRONTEND.md](./FRONTEND.md)，实施顺序见 [ROADMAP.md](./ROADMAP.md)。
-> v2.1 依据 [Spike B](./spikes/spike-b.md)、[Spike C](./spikes/spike-c.md) 的实测与 M0 实现修订了 §5.1、§7.2、§7.3、§8.1、§9、§10、§11，变更见文末 §15。
-> **定位**：极简、轻量的多 Agent 编程工作台。无头 Daemon 跑在任意开发机上驱动 Claude Code 与 Codex，原生客户端在桌面与手机上看进度、点审批、发指令。
-> NSH 相关内容依据官方文档 v0.7.2，尚未在本机实测；需要实测确认的点集中列在 ROADMAP 的 Spike A。
+> **定位**：极简、轻量的多 Agent 编程工作台。无头 Daemon 跑在任意开发机上驱动本机 coding agent，原生客户端在桌面与手机上看进度、点审批、发指令。
+> Agent 开发护栏与接入红线见 [AGENTS.md](../AGENTS.md)，构建与测试见 [DEVELOPMENT.md](./DEVELOPMENT.md)，界面规格见 [FRONTEND.md](./FRONTEND.md)，设置规格见 [SETTINGS.md](./SETTINGS.md)，取舍过程见 [REVIEW.md](./REVIEW.md)，实施顺序见 [ROADMAP.md](./ROADMAP.md)。
 
 ---
 
@@ -50,7 +48,7 @@
 
 - **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
 - **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、编排调度、权限裁决与 SQLite 持久化。
-- **`s1-relay`**：极简中继，只按 `daemon_id` 转发密文帧。
+- **`s1-relay`**（规划中，尚未创建）：极简中继，只按 `daemon_id` 转发密文帧。
 
 ```mermaid
 flowchart LR
@@ -65,7 +63,7 @@ flowchart LR
     subgraph Net["传输（统一 Transport + Noise_IK）"]
         L["Local<br/>Unix Socket"]
         TS["Tailscale<br/>WebSocket"]
-        R["s1-relay<br/>WSS 密文转发"]
+        R["s1-relay（规划）<br/>WSS 密文转发"]
     end
 
     subgraph Host["开发机（Linux / macOS）"]
@@ -91,35 +89,6 @@ flowchart LR
 
 ## 5. 仓库结构
 
-```text
-s1code/
-├── Cargo.toml
-├── docs/
-├── crates/
-│   ├── s1-wire/
-│   ├── s1-protocol/
-│   ├── s1-transport/
-│   ├── s1-provider/
-│   ├── s1-claude/
-│   ├── s1-codex/
-│   ├── s1-daemon/
-│   ├── s1-relay/
-│   └── s1-client-core/
-├── app/
-│   ├── nsh.json
-│   ├── App.tsx
-│   ├── theme.json
-│   ├── locales/app.yml
-│   ├── assets/icons/
-│   ├── src/
-│   │   ├── ui/
-│   │   ├── features/
-│   │   ├── store/
-│   │   └── i18n/
-│   └── ext/s1-native/
-└── xtask/
-```
-
 | 路径 | 职责 |
 | :--- | :--- |
 | `crates/s1-wire` | 帧格式与路由头。中继只依赖它，不随业务协议变化 |
@@ -128,18 +97,20 @@ s1code/
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff，以及不联网的假驱动 `FakeProvider` |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
-| `crates/s1-daemon` | 无头 Daemon 及 `mcp-bridge` / `pair` / `devices` 子命令，SQLite，编排器 |
-| `crates/s1-relay` | 零知识中继 |
+| `crates/s1-daemon` | 无头 Daemon 及 `mcp-bridge` / `pair` / `devices` / `chat` 子命令，SQLite，编排器 |
+| `crates/s1-relay` | 零知识中继（规划中，尚未创建） |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态、固定场景数据源。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
-| `app/src/features` | 业务界面：thread、sidebar、approvals、composer、workbench、pairing、settings。只组合 `ui`，不直接写样式，也不直接引用 `nsh/base` |
+| `app/src/features` | 业务界面。只组合 `ui`，不直接写外观样式，也不直接引用 `nsh/base` |
 | `app/src/store` | 对 nshm 访问器与动作的薄封装；信号不外露，只导出读取函数与动作 |
 | `app/src/i18n` | 时长、相对时间、单复数的格式化辅助 |
 | `app/ext/s1-native` | nshm crate，只放 `#[module]` 胶水，逻辑全在 `s1-client-core` |
-| `xtask` | 检查任务：无注释、文案键完整性 |
+| `xtask` | 检查任务：`check-comments`、`check-i18n`、`check-deps`、`lint-app`、`check-app`、`ci` |
 
-NSH 的 mixed 模板让 `ext/` 下的 crate 自带空的 `[workspace]` 独立构建，因此根 workspace 排除 `app/ext`，`s1-native` 以路径依赖 `s1-client-core`（Spike A 验证两种方案都能构建，选路径依赖）。实际有三份锁文件：根 `Cargo.lock`；`app/ext/s1-native/Cargo.lock`，只供 `cargo check`；`app/.nsh/rust/Cargo.lock`，NSH 生成的宿主 workspace 用它，真正决定宿主与发布包的版本，重新生成时按最新版本解析。第三份默认在被忽略的 `.nsh/` 里。git 不能重新包含已排除目录下的文件，所以 `app/.gitignore` 要写四行：`.nsh/*`、`!.nsh/rust/`、`.nsh/rust/*`、`!.nsh/rust/Cargo.lock`；CI 比对它与根锁的共享依赖版本，`s1-native` 的关键依赖用 `=` 钉住。
+NSH 的 mixed 模板让 `ext/` 下的 crate 自带空的 `[workspace]` 独立构建，因此根 workspace 排除 `app/ext`，`s1-native` 以路径依赖 `s1-client-core` 与 `s1-protocol`。实际有三份锁文件：根 `Cargo.lock`；`app/ext/s1-native/Cargo.lock`，只供 `cargo check`；`app/.nsh/rust/Cargo.lock`，NSH 生成的宿主 workspace 用它，真正决定宿主与发布包的版本，重新生成时按最新版本解析。第三份默认在被忽略的 `.nsh/` 里。git 不能重新包含已排除目录下的文件，所以 `app/.gitignore` 要写四行：`.nsh/*`、`!.nsh/rust/`、`.nsh/rust/*`、`!.nsh/rust/Cargo.lock`；CI 比对它与根锁的共享依赖版本尚未实现，`s1-native` 的关键依赖用 `=` 钉住。
+
+内部 crate 的依赖方向由 `cargo xtask check-deps` 强制校验（同时覆盖根 workspace 与 `app/ext/s1-native`），新增内部依赖必须修改 `xtask` 中的允许表并说明理由。`s1-daemon → s1-client-core` 是正式依赖，供调试子命令 `chat` 使用 `DaemonClient`。
 
 ```mermaid
 flowchart TD
@@ -148,18 +119,22 @@ flowchart TD
     U --> NB["nsh/base"]
     S --> NA["app/ext/s1-native"]
     NA --> CC["s1-client-core"]
-    CC --> PR["s1-protocol"]
-    CC --> TR["s1-transport"]
-    DA["s1-daemon"] --> PR
-    DA --> TR
-    DA --> CL["s1-claude"]
+    NA --> PR["s1-protocol"]
+    CC --> PR
+    CC -.->|"可选"| TR["s1-transport"]
+    DA["s1-daemon"] --> CL["s1-claude"]
     DA --> CX["s1-codex"]
-    CL --> PV["s1-provider"]
+    DA --> PV["s1-provider"]
+    DA --> PR
+    DA --> TR
+    DA --> CC
+    CL --> PV
+    CL --> PR
     CX --> PV
+    CX --> PR
     PV --> PR
     TR --> WI["s1-wire"]
-    PR --> WI
-    RE["s1-relay"] --> WI
+    RE["s1-relay（规划）"] --> WI
 ```
 
 ### 5.1 第三方选型
@@ -193,7 +168,7 @@ Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`*
 
 Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
 
-**仅供 Web 目标开发使用的本机 WebSocket**：浏览器连不了 Unix Socket。Daemon 提供 `--dev-ws 127.0.0.1:<port>`，默认关闭，开启时必须校验一次性 token 与 `Origin`，否则任何网页都能驱动本机 Agent。发布构建不带这个开关。
+**仅供 Web 目标开发使用的本机 WebSocket**：浏览器连不了 Unix Socket。计划由 Daemon 提供 `--dev-ws 127.0.0.1:<port>`（尚未实现，Web 目标目前只用固定场景），默认关闭，开启时必须校验一次性 token 与 `Origin`，否则任何网页都能驱动本机 Agent。发布构建不带这个开关。
 
 ### 6.2 身份与配对
 
@@ -283,7 +258,7 @@ Thread 流的订阅规则：
 
 - `message.send` 带客户端生成的 `client_msg_id`，Daemon 去重，断线重发不会重复提问。
 - Thread 正在运行时到达的消息进入持久化队列。队列里用户消息与子任务唤醒通知同等排队，先到先发。
-- 客户端核心在写入界面状态前按 16 ms 再合并一次，避免高频更新穿过桥接。
+- 客户端核心不在引擎线程做定时合并，而是每次醒来把通道里积压的更新按批合并后再穿过桥接，见 §13.3。
 
 ### 7.5 多客户端
 
@@ -340,7 +315,7 @@ Thread 流的订阅规则：
 
 ### 9.1 接入方式与注册表
 
-Claude Code 与 Codex 照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3code）的做法直接驱动用户已安装的 CLI。只支持这两家，不再保留 ACP。依据是对 T3 源码的逐行调研（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现），不是推测。
+当前直连 Claude Code 与 Codex 两个本机已安装的 CLI，做法照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3code）源码逐行实现（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现，不是推测）。计划接入 agy（Gemini）与通用 ACP Agent，接入规则见根目录 [AGENTS.md](../AGENTS.md)。
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
@@ -365,7 +340,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 **本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。
 
-设置页（[SETTINGS.md](./SETTINGS.md)）写入 `~/.s1code/settings.json`：每个 Agent 的启用、可执行文件、配置目录（`CLAUDE_CONFIG_DIR` / `CODEX_HOME`）、启动参数、环境变量、自定义与隐藏的模型、默认模型、推理强度、速度，以及新对话默认值、追发方式（排队 / 插话）、健康检查间隔、运行时保持唤醒。Launcher 按「`agents.toml` → 设置文件」求出每个 Agent 的有效命令、参数与环境，探测与正式启动共用；启动配置变化时空闲对话立即断开、运行中的在本轮结束后断开，下一条消息用新配置以原会话恢复。模型目录：Claude 为命令行别名 `fable` / `opus` / `sonnet` / `haiku`，Codex 在探测时调用 `model/list`。每个 Thread 存 `model_id` 与 `effort`；Claude 传 `--model`、`--effort`，快速模式写入 `--settings` 的 `fastMode`，模型或强度变化时下一轮带 `--resume` 重启进程；Codex 每次 `turn/start` 带 `model`、`effort`、`serviceTier`。
+设置页（[SETTINGS.md](./SETTINGS.md)）写入 `~/.s1code/settings.json`。Launcher 按「`agents.toml` → 设置文件」合并出每个 Agent 的有效命令、参数与环境，探测与正式启动共用；启动配置变化时空闲对话立即断开、运行中的在本轮结束后断开，下一条消息用新配置以原会话恢复。每个 Thread 持久化自己的模型与推理强度：Claude 变化时下一轮带 `--resume` 重启进程，Codex 每次 `turn/start` 传入当前选择并由探测阶段的 `model/list` 提供模型目录。具体设置字段见 [SETTINGS.md](./SETTINGS.md)。
 
 `~/.s1code/agents.toml` 仍可改某个 Agent 的可执行文件路径或环境变量，设置文件里的值优先：
 
@@ -439,138 +414,24 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 ## 11. 数据模型
 
-单文件 `~/.s1code/s1code.db`，WAL 模式，开启外键，schema 版本记在 `PRAGMA user_version`。
+单文件 `~/.s1code/s1code.db`，WAL 模式，开启外键，schema 版本记在 `PRAGMA user_version`。完整建表与迁移见 `crates/s1-daemon/src/db.rs`。
 
-```sql
-CREATE TABLE trusted_devices (
-    device_id     TEXT PRIMARY KEY,
-    device_name   TEXT NOT NULL,
-    x25519_pub    BLOB NOT NULL,
-    paired_at     INTEGER NOT NULL,
-    last_seen_at  INTEGER NOT NULL,
-    revoked_at    INTEGER
-);
-
-CREATE TABLE projects (
-    project_id        TEXT PRIMARY KEY,
-    name              TEXT NOT NULL,
-    workspace_root    TEXT NOT NULL UNIQUE,
-    default_agent_id  TEXT,
-    created_at        INTEGER NOT NULL,
-    updated_at        INTEGER NOT NULL
-);
-
-CREATE TABLE threads (
-    thread_id              TEXT PRIMARY KEY,
-    project_id             TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
-    parent_thread_id       TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
-    title                  TEXT NOT NULL,
-    agent_id               TEXT NOT NULL,
-    model_id               TEXT,
-    effort                 TEXT,
-    permission_mode        TEXT NOT NULL,
-    orchestration_enabled  INTEGER NOT NULL DEFAULT 0,
-    agent_session_id       TEXT,
-    status                 TEXT NOT NULL,
-    worktree_path          TEXT,
-    branch                 TEXT,
-    last_seq               INTEGER NOT NULL DEFAULT 0,
-    archived_at            INTEGER,
-    created_at             INTEGER NOT NULL,
-    updated_at             INTEGER NOT NULL
-);
-
-CREATE TABLE thread_events (
-    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    seq           INTEGER NOT NULL,
-    event_type    TEXT NOT NULL,
-    item_id       TEXT,
-    payload_json  TEXT NOT NULL,
-    created_at    INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, seq)
-);
-
-CREATE TABLE thread_items (
-    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    item_id       TEXT NOT NULL,
-    turn_id       TEXT NOT NULL,
-    kind          TEXT NOT NULL,
-    payload_json  TEXT NOT NULL,
-    first_seq     INTEGER NOT NULL,
-    last_seq      INTEGER NOT NULL,
-    PRIMARY KEY (thread_id, item_id)
-);
-
-CREATE TABLE turns (
-    turn_id        TEXT PRIMARY KEY,
-    thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    trigger        TEXT NOT NULL,
-    stop_reason    TEXT,
-    input_tokens   INTEGER,
-    output_tokens  INTEGER,
-    started_at     INTEGER NOT NULL,
-    ended_at       INTEGER
-);
-
-CREATE TABLE thread_queue (
-    queue_id       TEXT PRIMARY KEY,
-    thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    kind           TEXT NOT NULL,
-    client_msg_id  TEXT,
-    payload_json   TEXT NOT NULL,
-    created_at     INTEGER NOT NULL,
-    UNIQUE (thread_id, client_msg_id)
-);
-
-CREATE TABLE delegations (
-    task_id           TEXT PRIMARY KEY,
-    parent_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    child_thread_id   TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    agent_id          TEXT NOT NULL,
-    prompt            TEXT NOT NULL,
-    access            TEXT NOT NULL,
-    isolation         TEXT NOT NULL,
-    depth             INTEGER NOT NULL,
-    permission_mode   TEXT NOT NULL,
-    status            TEXT NOT NULL,
-    final_summary     TEXT,
-    artifact_path     TEXT,
-    created_at        INTEGER NOT NULL,
-    completed_at      INTEGER
-);
-
-CREATE TABLE pending_permissions (
-    request_id    TEXT PRIMARY KEY,
-    thread_id     TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
-    tool_call_id  TEXT,
-    kind          TEXT NOT NULL,
-    scope_key     TEXT,
-    detail_json   TEXT NOT NULL,
-    options_json  TEXT NOT NULL,
-    status        TEXT NOT NULL,
-    resolved_by   TEXT,
-    created_at    INTEGER NOT NULL,
-    resolved_at   INTEGER
-);
-
-CREATE INDEX idx_threads_parent ON threads(parent_thread_id);
-CREATE INDEX idx_events_item ON thread_events(thread_id, item_id);
-CREATE INDEX idx_items_order ON thread_items(thread_id, first_seq);
-CREATE INDEX idx_pending_status ON pending_permissions(status);
-```
-
-| 字段 | 取值 |
+| 表 | 职责 |
 | :--- | :--- |
-| `threads.status` | `idle` / `running` / `waiting_children` / `waiting_approval` / `completed` / `failed` / `cancelled` / `interrupted` |
-| `thread_events.event_type` | `turn_started` / `turn_ended` / `user_msg` / `agent_delta` / `agent_msg` / `thought` / `plan` / `item` / `permission` / `context_reset` / `system` |
-| `thread_queue.kind` | `user_msg` / `wake` |
-| `turns.trigger` | `user` / `wake` / `resume` |
-| `delegations.status` | `queued` / `running` / `completed` / `failed` / `cancelled` |
-| `pending_permissions.status` | `pending` / `approved_once` / `approved_session` / `denied` / `expired` |
+| `trusted_devices` | 已配对客户端设备的 X25519 公钥与吊销状态 |
+| `projects` | 工作区路径与默认 Agent |
+| `threads` | Thread 元数据、父子关系、权限档位、模型/强度、原生会话 id、`last_seq` 与归档时间 |
+| `thread_events` | 只追加的事件日志，按 `(thread_id, seq)` 唯一 |
+| `thread_items` | 物化条目视图，保存每个条目最新状态及首末 `seq`；快照直接读它 |
+| `turns` | 每轮触发来源、结束原因与 token 统计 |
+| `thread_queue` | 持久化消息队列（用户消息与唤醒通知），按 `(thread_id, client_msg_id)` 去重 |
+| `delegations` | 编排委派任务状态、访问/隔离模式、最终摘要与落盘路径 |
+| `pending_permissions` | 挂起及已裁决的审批请求，保证断线重连后仍可呈现 |
 
-保留策略：消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
+不变量与保留策略：
 
-一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
+- 消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
+- 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
 
 ---
 
@@ -601,18 +462,13 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 ### 13.2 桥接契约
 
-`s1-native` 是一个 nshm 模块，对 TSX 暴露三类东西。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数。文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法是 main 分支 2026-11-29 合入的（#3652），0.7.2 编译不过（Spike A §3.1），所以状态读取写成「同步快照 + 变更监听」：
+`s1-native` 是一个 nshm 模块，对 TSX 暴露状态与动作两类接口（具体导出函数见 `app/ext/s1-native/src/client.rs`）。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数；文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法在 0.7.2 编译不过，因此状态读取采用「同步快照 + 变更监听」：
 
-| 类别 | 接口 | 说明 |
-| :--- | :--- | :--- |
-| 状态 | `environments()`、`projects()`、`threads()`、`agents()`、`approvals()`、`turns(threadId)`、`scene()`，各配一个 `onX(cb) -> Stop` | 启动时取一次快照，之后 Rust 侧在变化时推送；`environments` 带连接状态（`connecting` / `online` / `offline`）与离线原因代码 |
-| 状态 | `threadItems(threadId)` + `onThreadItems`；`item(itemId)` + `onItem` | 前者只是条目 id 列表，仅在增删时推送；后者是单个条目，推送 `ItemUpdate { kind: full \| append }`：流式文本推追加的片段，整条只在结束或重连补齐时推一次。某个 Thread 的第一个 `onThreadItems` 监听即向 Daemon 订阅它，最后一个停止时退订；再次订阅带上已知的 `seq`，落后不多时只补事件 |
-| 动作（M1 已有） | `connectLocal`、`startScene`、`pickFolder`、`createProject`、`createThread`、`resolvePermission`、`sendMessage`、`cancelRun`、`updateThread`、`archiveThread`、`freshContext`、`loadOlder`（配 `hasOlder`） | 都返回 Promise，结果是 `{ ok, code, id }`；`id` 是新建对象或新消息的 id。固定场景下除审批外返回「只读回放」 |
-| 设置（v2.5） | `settings(envId)` + `onSettings`；`updateSettings(envId, patchJson)`、`refreshAgents`、`daemonInfo`、`restartDaemon`、`updateThreadModel`、`setArchived`、`deleteThread`、`renameProject`、`setProjectAgent`、`removeProject`、`revealPath`、`openPath`、`appVersion` | 写设置时 TSX 传 `SettingsUpdateParams` 的 JSON 字符串；`threads()` 带已归档的对话（`archived`），`src/store` 再分成两个列表 |
-| 动作（M3 起） | `pairEnvironment(uri)`、`removeEnvironment(envId)` | 返回 Promise |
-| 通知 | `onNotice(callback)` | 一次性提示，只带代码与参数，如重连完成与补齐的事件数 |
+- **环境与列表状态**：启动时取一次快照，之后由 Rust 在变更时推送（环境、工作区、Thread 摘要、Agent、待审批、设置等），每个订阅返回 `Stop` 句柄并随 owner 自动释放。
+- **Thread 条目按需订阅**：`threadItems(threadId)` 只推条目 id 列表（增删时变化）；`item(itemId)` 推单个条目的 `ItemUpdate { kind: full | append }`，一批更新里某条目只有文字追加时只传追加的片段，其他变化（新建、状态或字段变化、结束、重连补齐）才推整条，避免高频全量穿过桥接。某 Thread 的首个 `onThreadItems` 监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
+- **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句；固定场景下除审批外返回只读回放错误码。`code` 的类型是 `s1-native` 的 `FailureCode`（`PropEnum`，TSX 里是字符串联合）：协议的 `ErrorCode` 经穷举的 `From` 映射进来，界面用 `Record<FailureCode, …>` 为每个码选文案，新增码时 Rust 编译与 `nsh check` 都会要求补齐两端。`revealPath`、`openPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
 
-所有失败以 `{ code, params }` 返回。TSX 的类型声明由 NSH 从 Rust 签名生成，不手写。`src/store` 把快照与推送镜像成 TSX signal，对 features 只导出读取函数与动作；日后升级到带 Accessor 的 NSH 版本时只改 `src/store`。`Stop` 随调用方的 owner 自动释放。
+TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作；日后升级到带 Rust Accessor 的 NSH 版本时只改 `src/store`。
 
 ### 13.3 线程模型
 
@@ -628,24 +484,22 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 ### 13.5 开发内环
 
-- 日常用 `nsh run App.tsx --target web`：TSX 热更新约 60 ms，Rust 改动约 3.5 s 且状态丢失。浏览器端的日志只在浏览器控制台，不在 `nsh run` 的终端。
-- Web 目标需要 rustup 的 `wasm32-unknown-unknown` 目标与 `llvm-ar`（Homebrew llvm，或 rustup `llvm-tools` 加 `AR_wasm32_unknown_unknown` 环境变量），`CC` 用 Apple clang 即可。
-- 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid`，它在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，`s1-client-core` 与 `s1-native` 以 `default-features = false` 引用；客户端需要生成 id 时（如 M1 的 `client_msg_id`）另行实现。
-- 浏览器端的 Rust 编译为 wasm，单线程，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 目标默认只接固定场景；需要连真实 Daemon 时走 §6.1 的开发用 WebSocket。
-- Web 是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空）。每个功能完成前在 macOS 原生目标上过一遍，不留到最后。
+- 日常可用 `nsh run App.tsx --target web --port 8798` 快速迭代 TSX；Rust 改动会重新编译并重置界面状态，浏览器端日志只在浏览器控制台。
+- Web 目标需要 `wasm32-unknown-unknown` 与 `llvm-ar`，见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.1。
+- 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid`，在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，`s1-client-core` 与 `s1-native` 以 `default-features = false` 引用。
+- 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 目标默认只接固定场景；需要连真实 Daemon 时走 §6.1 的开发用 WebSocket。
+- Web 是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空）。每个功能完成前必须在 macOS 原生目标上过一遍。
 
 ### 13.6 自建组件层
 
 `nsh/base` 只提供行为，外观由应用自己给。NSH 的设计指南也是这个要求：每个应用建立自己的 `ui` 层，业务界面只组合它。
 
-- 位置：`app/src/ui/`，一个文件一个组件或组件族，另有 `tokens`、`motion`、`icons`。
+- 位置：`app/src/ui/`，一个文件一个组件或组件族；业务组件放在 `app/src/features/`，不直接引 `nsh/base`，全仓不引 `nsh-longbridge`（由 `cargo xtask lint-app` 强制）。
 - 样式入口：主部件用 `class`，其余部件用 `<part>Class`（如 `popupClass`、`backdropClass`、`itemClass`）；状态用 Tailwind 变体（`hover:`、`active:`、`focus-visible:`、`selected:`、`checked:`、`aria-expanded:`、`disabled:`）。
 - 令牌：全部写在 `app/theme.json`，每个令牌有浅色与深色两个值；自定义令牌（如 `success`、`warning`）自动成为可用的类名。
 - 图标：`Icon` 组件渲染 `assets/icons/` 里的单色 SVG，用 `tintColor` 跟随文字颜色。
-- 通用组件：`Icon`、`Button`、`IconButton`、`Input`、`Switch`、`Menu`、`Popover`、`Tooltip`、`Dialog`、`Sheet`、`Tabs`、`Toast`、`ListItem`、`Separator`、`Spinner`、`Kbd`。
-- 领域组件放在 `features/`：`StepLine`、`DetailBox`、`DiffBlock`、`FileList`、`ApprovalDock`、`Bubble`、`Composer`、`StatusGlyph`。
 
-规格与每个组件的状态见 FRONTEND.md。
+组件清单、规格与状态见 [FRONTEND.md](./FRONTEND.md) §8。
 
 ### 13.7 国际化
 
@@ -681,7 +535,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 | 风险 | 影响 | 应对 |
 | :--- | :--- | :--- |
-| NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | Spike A 设通过标准；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
+| NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | 已通过 Spike A 验证；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
 | Claude / Codex CLI 协议变化 | 字段改名、新增请求类型 | 照 T3 Code 跟进；未知请求按 T3 的方式回 `-32601` 或取消；探测版本，T3 标记为不可用的版本拒绝启动 |
 | 子 Agent 失控 | 资源与账单 | 并发与深度上限；一键全部取消；轮询限流 |
 | 并行写入冲突 | 文件互相覆盖 | 共享工作区内可写子任务串行；Worktree 隔离 |
@@ -689,25 +543,4 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 | 中继滥用 | 内存与带宽被打满 | 帧上限、有界队列、注册鉴权、可选准入密钥 |
 | 文案键漂移 | 界面出现未翻译的键 | `xtask` 校验；测试覆盖两种语言 |
 | Web 与原生表现不一致 | 只在一端出现的问题被晚发现 | macOS 每日回归；验收以原生目标为准 |
-
----
-
-## 15. 变更记录
-
-**v2.5（2026-12-01）**：设置（[SETTINGS.md](./SETTINGS.md)）。Daemon 设置文件 `settings.json` 与 `settings.get/update`、`agent.refresh`、`daemon.info`、`thread.delete`、`project.update/remove`、`settings_changed` 事件；Agent 配置热更新、模型目录、每个 Thread 的模型与推理强度、速度、排队 / 插话、保持唤醒；schema v2 增加 `threads.effort`（§9.1、§11、§13.2）。
-
-**v2.4（2026-11-30）**：Claude Code 与 Codex 改为照 T3 Code 的方案直连已安装的 CLI（stream-json、`codex app-server`），完整移除 ACP（`s1-acp`、`s1-fake-agent` 与终端关口）；假 Agent 改为 `s1-provider` 里的 `FakeProvider`；Daemon 启动时读取登录 shell 的环境，并定期探测 Agent 的安装与登录状态（§9.1）。
-
-**v2.3（2026-11-30）**：依据 M1 实现。桥接动作按实际接口重写，环境带连接状态，Thread 订阅随监听自动开关（§13.2）；不做定时合并，改为按批合并；连接会话的线程与顺序保证（§13.3）；审批通知与关窗不退出的做法（§13.8）。
-
-**v2.2（2026-11-30）**：依据 [Spike A](./spikes/spike-a.md)。桥接改为「同步快照 + 变更监听」（§13.2）；线程模型写明自有线程的限制（§13.3）；三份锁文件与宿主锁入库（§5）；Web 内环的工具要求（§13.5）；国际化热更新与测试方式（§13.7）；无文档注释的 warn 处理（§2）。
-
-**v2.1（2026-11-30）**：依据 Spike B / C 与 M0 实现。
-
-1. ACP 连接层改为「官方 schema 类型 + 自写 JSON-RPC」（§5.1、§9.4）。
-2. 客户端额外声明 `_meta.terminal_output_delta`；`terminal/create` 关口对 Claude / Codex 不生效，安全边界改由 Agent 模式加沙箱或 Worktree 承担（§9.2、§10.2）。
-3. 三档权限改为逐 Agent 的 modeId 映射，会话建立后立即 `set_mode`；对 Agent 只回 `allow_once`，「本会话允许」由 Daemon 白名单实现（§10.1、§10.3）。
-4. 归一化改为按 `toolCallId` 增量合并、逐 Agent 规则、Shell 命令再归类、多文件 diff 拆条目（§9.3）。
-5. MCP bridge 的 `env` 改为数组，server 名固定为 `s1`（§8.1）。
-6. 事件类型增加 `turn_started` / `turn_ended`，`seq` 允许压缩产生的空洞，一轮结束后的状态明确（§11）。
 

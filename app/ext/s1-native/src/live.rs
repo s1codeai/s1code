@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 
 use crate::publish::{post_environments, previous_threads, publish, publish_reset};
 use crate::state::{STATE, SUBSCRIBERS, Source, replace};
-use crate::views::{self, ActionResult, DaemonInfoView};
+use crate::views::{self, ActionResult, DaemonInfoView, FailureCode};
 
 const HISTORY_PAGE: u32 = 50;
 
@@ -59,7 +59,7 @@ pub fn start() -> ActionResult {
         return ActionResult::ok();
     }
     let Some(home) = net::default_home() else {
-        return ActionResult::failed("home_unknown");
+        return ActionResult::failed(FailureCode::HomeUnknown);
     };
     let socket = std::env::var_os("S1_SOCKET")
         .filter(|v| !v.is_empty())
@@ -87,14 +87,14 @@ pub fn start() -> ActionResult {
             runtime.block_on(net::run(config, inbox, tx));
         });
     if thread.is_err() {
-        return ActionResult::failed("session_start_failed");
+        return ActionResult::failed(FailureCode::SessionStartFailed);
     }
     let previous = previous_threads();
-    let generation = replace(Source::Live(Live {
+    let generation = replace(Source::Live(Box::new(Live {
         store: ClientStore::default(),
         session,
         link: Link::Connecting,
-    }));
+    })));
     publish_reset(previous);
     let watched: Vec<String> = SUBSCRIBERS.with(|s| {
         s.borrow()
@@ -184,7 +184,7 @@ pub fn unwatch(thread_id: &str) {
 }
 
 fn failed(error: RpcError) -> ActionResult {
-    ActionResult::failed(error.code.as_str())
+    ActionResult::failed(error.code)
 }
 
 fn done<T>(result: Result<T, RpcError>) -> ActionResult {
@@ -229,7 +229,7 @@ pub async fn create_thread(session: SessionHandle, new: NewThread) -> ActionResu
         title,
     } = new;
     let Some(mode) = PermissionMode::parse(&permission_mode) else {
-        return ActionResult::failed("unknown_permission_mode");
+        return ActionResult::failed(FailureCode::UnknownPermissionMode);
     };
     let params = ThreadCreateParams {
         project_id: ProjectId::from_raw(project_id),
@@ -316,7 +316,7 @@ pub async fn delete_thread(session: SessionHandle, thread_id: String) -> ActionR
 
 pub async fn update_settings(session: SessionHandle, patch: String) -> ActionResult {
     let Ok(params) = serde_json::from_str::<SettingsUpdateParams>(&patch) else {
-        return ActionResult::failed("invalid_params");
+        return ActionResult::failed(FailureCode::InvalidParams);
     };
     done(session.request::<SettingsUpdate>(&params).await)
 }
@@ -362,7 +362,7 @@ pub async fn resolve(session: SessionHandle, request_id: String, decision: &str)
         "deny" => Decision::Deny,
         "allow_once" => Decision::AllowOnce,
         "allow_session" => Decision::AllowSession,
-        _ => return ActionResult::failed("unknown_decision"),
+        _ => return ActionResult::failed(FailureCode::UnknownDecision),
     };
     let params = PermissionResolveParams {
         request_id: RequestId::from_raw(request_id),

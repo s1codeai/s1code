@@ -13,6 +13,7 @@ import {
   settings,
   updateModel,
   updatePermission,
+  type ActionResult,
 } from "../../store/client";
 import { Chip } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
@@ -55,11 +56,11 @@ export function permissionHint(mode: string): string {
   }
 }
 
-export function report(result: { ok: boolean; code?: string | null }) {
+export function report(result: ActionResult) {
   if (!result.ok) showToast(() => failureText(result.code));
 }
 
-export function reportAsync(pending: Promise<{ ok: boolean; code?: string | null }>) {
+export function reportAsync(pending: Promise<ActionResult>) {
   pending.then(report).catch(() => showToast(() => failureText(null)));
 }
 

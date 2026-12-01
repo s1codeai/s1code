@@ -1,5 +1,4 @@
 import { keymap, signal, View, Scroll } from "nsh";
-import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import {
@@ -23,6 +22,7 @@ import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, HoverCard, MenuItem } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
@@ -228,11 +228,11 @@ function SectionHeader() {
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >
-      <BaseButton
+      <Pressable
         testID="workspaces-toggle"
-        accessibilityLabel={t("sidebar.workspaces")}
+        label={t("sidebar.workspaces")}
+        shape="fill"
         onPress={() => sectionOpen.set(!sectionOpen())}
-        class="group h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
       >
         <Txt tone="3" hoverTone="1" lines={1}>
           {t("sidebar.workspaces")}
@@ -240,7 +240,7 @@ function SectionHeader() {
         <If when={hovered() || !sectionOpen()}>
           <Icon name={sectionOpen() ? "chevron-down" : "chevron-right"} size={12} tone="4" hoverTone="2" />
         </If>
-      </BaseButton>
+      </Pressable>
       <If when={source() === "live"}>
         <IconButton
           icon="folder-plus"
