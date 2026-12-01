@@ -2,7 +2,7 @@ import { Text, token, type JSX } from "nsh";
 import { isCompact } from "./layout";
 import type { Tone } from "./Icon";
 
-export type TxtSize = "ui" | "small" | "body" | "code" | "title" | "heading";
+export type TxtSize = "ui" | "small" | "kbd" | "step" | "body" | "code" | "title" | "heading";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -29,6 +29,8 @@ export function Txt(props: TxtProps) {
       classList={{
         "text-[13px] leading-[18px]": size() === "ui",
         "text-[12px] leading-[18px]": size() === "small",
+        "text-[11px] leading-4": size() === "kbd",
+        "leading-[22px] text-[14px]": size() === "step",
         "text-[15px] leading-6": size() === "body" && !isCompact(),
         "text-[14px] leading-[22px]": size() === "body" && isCompact(),
         "font-mono text-[12px] leading-[19px]": size() === "code",

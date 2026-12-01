@@ -44,7 +44,5 @@ test("live settings pages", async () => {
   await app.press("id:new-agent-menu");
   await app.press("id:new-agent-codex");
   await app.wait(300);
-  await app.press("id:new-model-menu");
-  await app.wait(300);
   await capture(app, "07-new-chat-model-menu");
 }, 180000);

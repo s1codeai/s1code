@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import {
   agentSettings,
   agents,
-  localEnvironment,
   preferredProject,
   projects,
   setPreferredProject,
@@ -13,19 +12,18 @@ import {
   type ProjectView,
 } from "../../store/client";
 import { Button } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
-import { isNarrow } from "../../ui/layout";
-import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { gutter, isNarrow } from "../../ui/layout";
+import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { EffortMenu, permissionHint, permissionLabel, permissionModes, report } from "../composer/Composer";
-import { effortsFor, modelName, visibleModels } from "../settings/common";
+import { PlusButton, report, SendButton } from "../composer/Composer";
+import { EnvMenu } from "../composer/EnvBar";
+import { ModelPicker } from "../composer/ModelPicker";
+import { effortsFor } from "../settings/common";
 import { prefs } from "../settings/prefs";
-import { StatusLine } from "../composer/StatusLine";
 import { setDrawerOpen } from "../shell/state";
-import { environmentName } from "../sidebar/Sidebar";
 import { pickProject } from "./actions";
 
 const draft = signal("");
@@ -84,122 +82,6 @@ function ProjectMenu() {
   );
 }
 
-function agentNote(agent: AgentView): string {
-  switch (agent.status) {
-    case "disabled":
-      return t("settings.status.disabled");
-    case "ready":
-      return agent.version ? `${agent.agentId} ${agent.version}` : agent.agentId;
-    case "checking":
-      return t("new.agentChecking");
-    case "unauthenticated":
-      return t("new.agentSignedOut");
-    default:
-      return t("new.agentMissing");
-  }
-}
-
-function AgentMenu() {
-  return (
-    <Menu
-      testID="new-agent-menu"
-      label={t("composer.agent")}
-      align="end"
-      placement="top"
-      trigger={<MenuTrigger testID="new-agent-menu" label={chosenAgent()?.name ?? t("new.noAgents")} />}
-    >
-      <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
-        {(agent) => (
-          <MenuItem
-            testID={`new-agent-${agent().agentId}`}
-            checkable
-            checked={chosenAgent()?.agentId === agent().agentId}
-            disabled={!agent().available}
-            label={agent().name}
-            description={agentNote(agent())}
-            onSelect={() => agentChoice.set(agent().agentId)}
-          />
-        )}
-      </Each>
-      <MenuSeparator />
-      <MenuNote text={t("new.agentNote")} />
-    </Menu>
-  );
-}
-
-function ModelMenu() {
-  const agent = () => chosenAgent();
-  const current = () => chosenModel(agent());
-  const choose = (model: string, effort: string) => {
-    const id = agent()?.agentId;
-    if (!id) return;
-    const allowed = effortsFor(agent(), model);
-    modelChoice.set({ agentId: id, model, effort: effort && allowed.includes(effort) ? effort : "" });
-  };
-  return (
-    <>
-      <If when={(agent()?.models.length ?? 0) > 0}>
-        <Menu
-          testID="new-model-menu"
-          label={t("settings.model.default")}
-          align="end"
-          placement="top"
-          trigger={
-            <MenuTrigger
-              testID="new-model-menu"
-              label={current().model ? modelName(agent(), current().model) : t("settings.model.agentDefault")}
-            />
-          }
-        >
-          <MenuItem checkable checked={!current().model} label={t("settings.model.agentDefault")} onSelect={() => choose("", current().effort)} />
-          <Each of={visibleModels(agent())} key={(entry) => entry.modelId}>
-            {(entry) => (
-              <MenuItem
-                testID={`new-model-${entry().modelId}`}
-                checkable
-                checked={current().model === entry().modelId}
-                label={entry().name}
-                onSelect={() => choose(entry().modelId, current().effort)}
-              />
-            )}
-          </Each>
-        </Menu>
-      </If>
-      <EffortMenu
-        testID="new-effort-menu"
-        efforts={effortsFor(agent(), current().model)}
-        effort={current().effort}
-        onChoose={(effort) => choose(current().model, effort)}
-      />
-    </>
-  );
-}
-
-function ModeMenu() {
-  return (
-    <Menu
-      testID="new-permission-menu"
-      label={t("composer.permission")}
-      align="end"
-      placement="top"
-      width="wide"
-      trigger={<MenuTrigger testID="new-permission-menu" label={permissionLabel(chosenMode())} />}
-    >
-      <Each of={[...permissionModes]}>
-        {(option) => (
-          <MenuItem
-            checkable
-            checked={chosenMode() === option()}
-            label={permissionLabel(option())}
-            description={permissionHint(option())}
-            onSelect={() => modeChoice.set(option())}
-          />
-        )}
-      </Each>
-    </Menu>
-  );
-}
-
 function Empty() {
   return (
     <View testID="new-empty" class="items-center gap-3 px-4">
@@ -233,17 +115,23 @@ function Compose() {
       sending.set(false);
     }
   };
+  const choose = (model: string, effort: string) => {
+    const agent = chosenAgent();
+    if (!agent) return;
+    const allowed = effortsFor(agent, model);
+    modelChoice.set({ agentId: agent.agentId, model, effort: effort && allowed.includes(effort) ? effort : "" });
+  };
   return (
     <View class="w-full gap-2">
-      <View class="flex-row items-center gap-1 px-1">
+      <View class="flex-row items-center gap-0.5 pl-[5px]">
         <ProjectMenu />
-        <Txt tone="4" lines={1} shrink>
-          {environmentName(localEnvironment())}
-        </Txt>
+        <EnvMenu testID="new-env-menu" placement="bottom" />
       </View>
-      <Frame kind="composer">
+      <View class="w-full rounded-(--radius-input) border border-line-2 bg-raised px-[7px] pt-2.5 pb-[7px]">
         <Input
           testID="new-input"
+          variant="box"
+          autoFocus
           value={draft()}
           placeholder={t("new.placeholder")}
           onChange={(value) => draft.set(value)}
@@ -251,24 +139,23 @@ function Compose() {
           sendKey={prefs().sendKey}
           onComposingChange={(active) => composing.set(active)}
         />
-        <View class="flex-row items-center gap-0.5 pt-1">
+        <View class="flex-row items-center gap-1 pt-1.5">
+          <PlusButton testID="new-plus-menu" />
           <View class="flex-1" />
-          <ModeMenu />
-          <ModelMenu />
-          <AgentMenu />
-          <View class="ml-1">
-            <IconButton
-              icon="arrow-up"
-              variant="solid"
-              label={t("composer.send")}
-              disabled={!ready()}
-              onPress={() => void submit()}
-              testID="new-send"
-            />
-          </View>
+          <ModelPicker
+            testID="new-agent-menu"
+            agentId={chosenAgent()?.agentId}
+            model={chosenModel(chosenAgent()).model}
+            effort={chosenModel(chosenAgent()).effort}
+            permission={chosenMode()}
+            agentLocked={false}
+            onAgent={(id) => agentChoice.set(id)}
+            onModel={choose}
+            onPermission={(mode) => modeChoice.set(mode)}
+          />
+          <SendButton busy={false} disabled={!ready()} testID="new-send" onSend={() => void submit()} />
         </View>
-      </Frame>
-      <StatusLine />
+      </View>
     </View>
   );
 }
@@ -280,12 +167,9 @@ export function NewThread() {
         <If when={isNarrow()}>
           <IconButton icon="menu" iconSize={18} label={t("top.openSidebar")} onPress={() => setDrawerOpen(true)} testID="open-drawer" />
         </If>
-        <Txt tone="2" lines={1}>
-          {t("nav.newChat")}
-        </Txt>
       </TitleBar>
-      <View class="flex-1 items-center justify-center pb-16" classList={{ "px-[22px]": !isNarrow(), "px-3": isNarrow() }}>
-        <View class="w-full max-w-[748px]">
+      <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: gutter() }}>
+        <View class="w-full max-w-[640px]">
           <If when={projects().length > 0} else={<Empty />}>
             <Compose />
           </If>

@@ -40,7 +40,7 @@ function Changes() {
 export function Workbench() {
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
-      <View class="h-11 shrink-0 flex-row items-center gap-1 border-b border-line-1 px-2">
+      <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-line-1 px-2">
         <Tabs label={t("workbench.sections")}>
           <Tab
             testID="tab-changes"

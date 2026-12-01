@@ -71,6 +71,8 @@ test("wide approval in both languages", async () => {
   const app = await start(wide, { scene: "manual" });
   await app.waitFor("id:approval-once", { timeout: 8000 });
   if (!(await capture(app, "05-wide-light-en-approval"))) return;
+  await app.press("id:agent-menu");
+  await app.wait(300);
   await app.press("id:permission-menu");
   await app.wait(300);
   await capture(app, "06-wide-light-en-menu");
@@ -116,6 +118,8 @@ test("compact and narrow", async () => {
   await phoneZh.setColorScheme("dark");
   await phoneZh.wait(400);
   await capture(phoneZh, "16-narrow-dark-zh-approval");
+  await phoneZh.press("id:agent-menu");
+  await phoneZh.wait(300);
   await phoneZh.press("id:permission-menu");
   await phoneZh.wait(500);
   await capture(phoneZh, "17-narrow-dark-zh-menu-sheet");

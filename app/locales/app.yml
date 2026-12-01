@@ -472,9 +472,6 @@ composer.permission:
   en: "Permission"
   zh-CN: "权限"
 
-composer.agent:
-  en: "Agent"
-  zh-CN: "Agent"
 
 permission.askEveryTime:
   en: "Ask every time"
@@ -702,13 +699,7 @@ new.noAgents:
   en: "No agent available"
   zh-CN: "没有可用的 Agent"
 
-new.agentMissing:
-  en: "Not installed"
-  zh-CN: "未安装"
 
-new.agentNote:
-  en: "Uses the Claude Code and Codex installed on this Mac"
-  zh-CN: "直接使用本机安装的 Claude Code 与 Codex"
 
 new.emptyTitle:
   en: "Open a workspace to get started"
@@ -766,13 +757,7 @@ failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
 
-new.agentChecking:
-  en: "Checking…"
-  zh-CN: "检查中…"
 
-new.agentSignedOut:
-  en: "Not signed in, sign in from the terminal first"
-  zh-CN: "未登录，请先在终端里登录"
 
 archive.confirmTitle:
   en: "Archive this chat?"
@@ -1494,6 +1479,195 @@ settings.about.product:
   en: "s1code"
   zh-CN: "s1code"
 
-composer.effortDefault:
-  en: "Default effort"
-  zh-CN: "默认强度"
+
+state.attention:
+  en: "Needs Attention"
+  zh-CN: "需要处理"
+
+state.error:
+  en: "Error"
+  zh-CN: "出错"
+
+state.unread:
+  en: "Unread"
+  zh-CN: "未读"
+
+state.working:
+  en: "Working"
+  zh-CN: "进行中"
+
+state.draft:
+  en: "Draft"
+  zh-CN: "草稿"
+
+state.done:
+  en: "Done"
+  zh-CN: "已完成"
+
+thread.pin:
+  en: "Pin"
+  zh-CN: "置顶"
+
+thread.unpin:
+  en: "Unpin"
+  zh-CN: "取消置顶"
+
+thread.markRead:
+  en: "Mark as Read"
+  zh-CN: "标为已读"
+
+thread.markUnread:
+  en: "Mark as Unread"
+  zh-CN: "标为未读"
+
+thread.copyTitle:
+  en: "Copy Title"
+  zh-CN: "复制标题"
+
+thread.unarchive:
+  en: "Unarchive"
+  zh-CN: "取消归档"
+
+thread.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+thread.renameTitle:
+  en: "Rename Chat"
+  zh-CN: "重命名对话"
+
+thread.jumpTo:
+  en: "Jump to “%{text}”"
+  zh-CN: "跳到「%{text}」"
+
+thread.scrollToBottom:
+  en: "Scroll to bottom"
+  zh-CN: "滚动到底部"
+
+common.save:
+  en: "Save"
+  zh-CN: "保存"
+
+workspace.copyPath:
+  en: "Copy Path"
+  zh-CN: "复制路径"
+
+workspace.settings:
+  en: "Workspace Settings"
+  zh-CN: "工作区设置"
+
+sidebar.pinned:
+  en: "Pinned"
+  zh-CN: "置顶"
+
+sidebar.options:
+  en: "View options"
+  zh-CN: "视图选项"
+
+sidebar.grouping:
+  en: "Grouping"
+  zh-CN: "分组"
+
+sidebar.grouping.workspace:
+  en: "Workspace"
+  zh-CN: "工作区"
+
+sidebar.grouping.none:
+  en: "None"
+  zh-CN: "不分组"
+
+sidebar.ordering:
+  en: "Ordering"
+  zh-CN: "排序"
+
+sidebar.ordering.updated:
+  en: "Updated"
+  zh-CN: "最近更新"
+
+sidebar.ordering.created:
+  en: "Created"
+  zh-CN: "创建时间"
+
+sidebar.show:
+  en: "Show"
+  zh-CN: "显示"
+
+sidebar.show.five:
+  en: "5 per workspace"
+  zh-CN: "每个工作区 5 条"
+
+sidebar.show.ten:
+  en: "10 per workspace"
+  zh-CN: "每个工作区 10 条"
+
+sidebar.show.all:
+  en: "All"
+  zh-CN: "全部"
+
+sidebar.filters:
+  en: "Filters"
+  zh-CN: "筛选"
+
+sidebar.reset:
+  en: "Reset"
+  zh-CN: "重置"
+
+sidebar.status:
+  en: "Status"
+  zh-CN: "状态"
+
+sidebar.archived:
+  en: "Archived"
+  zh-CN: "已归档"
+
+sidebar.markAllRead:
+  en: "Mark All as Read"
+  zh-CN: "全部标为已读"
+
+step.briefly:
+  en: "briefly"
+  zh-CN: "片刻"
+
+context.percentUsed:
+  en: "%{used}% context used"
+  zh-CN: "已用 %{used}% 上下文"
+
+context.tokensUsed:
+  en: "%{used} tokens of context used"
+  zh-CN: "上下文已用 %{used} tokens"
+
+context.ofTokens:
+  en: "%{used} / %{max} tokens"
+  zh-CN: "%{used} / %{max} tokens"
+
+picker.search:
+  en: "Search models…"
+  zh-CN: "搜索模型…"
+
+picker.noMatch:
+  en: "No matching models"
+  zh-CN: "没有匹配的模型"
+
+picker.noEffort:
+  en: "This model has no reasoning levels."
+  zh-CN: "这个模型没有推理强度可选。"
+
+picker.default:
+  en: "Default"
+  zh-CN: "默认"
+
+picker.standard:
+  en: "Standard"
+  zh-CN: "标准"
+
+envbar.runOn:
+  en: "Run on"
+  zh-CN: "运行在"
+
+envbar.location:
+  en: "%{env} · %{path}"
+  zh-CN: "%{env} · %{path}"
+
+time.now:
+  en: "now"
+  zh-CN: "刚刚"

@@ -20,9 +20,9 @@ export function formatDuration(ms: number): string {
   return t("time.minutesSeconds", { m: minutes, s: pad(total % 60) });
 }
 
-export function formatAge(fromMs: number, nowMs: number): string {
+export function formatAge(fromMs: number, nowMs: number, compact = false): string {
   const seconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
-  if (seconds < 60) return t("time.justNow");
+  if (seconds < 60) return compact ? t("time.now") : t("time.justNow");
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return t("time.minutesAgo", { n: minutes });
   const hours = Math.floor(minutes / 60);

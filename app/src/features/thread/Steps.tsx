@@ -30,7 +30,7 @@ function PlanList(props: { value: ItemView }) {
                   "border-success bg-success": entry().status === "completed",
                 }}
               />
-              <Txt size="body" tone={entry().status === "in_progress" ? "1" : "3"}>
+              <Txt size="step" tone={entry().status === "in_progress" ? "1" : "3"}>
                 {entry().content}
               </Txt>
             </View>
@@ -71,7 +71,7 @@ function Detail(props: { value: ItemView }) {
     <>
       <If when={props.value.kind === "thought"}>
         <Note>
-          <Txt size="small" tone="3">
+          <Txt size="step" tone="3">
             {props.value.text}
           </Txt>
         </Note>
@@ -166,8 +166,8 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; open: bo
 
 export function ThinkingStep() {
   return (
-    <View class="min-h-6 flex-row items-center gap-2">
-      <Txt size="body" tone="2" pulse testID="thinking">
+    <View class="min-h-[22px] flex-row items-center gap-2">
+      <Txt size="step" tone="3" pulse testID="thinking">
         {t("step.thinking")}
       </Txt>
     </View>

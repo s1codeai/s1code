@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Txt } from "../../ui/Txt";
+import { Input as BaseInput } from "nsh/base";
 
 export type ConfirmRequest = { title: string; body: string; action: string; destructive?: boolean };
 
@@ -46,6 +47,59 @@ export function ConfirmHost() {
             onPress={() => settle(true)}
             testID="confirm-accept"
           />
+        </View>
+      </View>
+    </Dialog>
+  );
+}
+
+export type PromptRequest = { title: string; value: string; placeholder?: string; action: string };
+
+type PendingPrompt = PromptRequest & { resolve: (value: string | null) => void };
+
+const prompt = signal<PendingPrompt | null>(null);
+const promptDraft = signal("");
+
+export function askText(request: PromptRequest): Promise<string | null> {
+  prompt()?.resolve(null);
+  promptDraft.set(request.value);
+  return new Promise((resolve) => prompt.set({ ...request, resolve }));
+}
+
+function settlePrompt(accept: boolean) {
+  const current = prompt();
+  prompt.set(null);
+  const value = promptDraft().trim();
+  current?.resolve(accept && value ? value : null);
+}
+
+export function PromptHost() {
+  return (
+    <Dialog
+      testID="prompt-dialog"
+      open={prompt() !== null}
+      title={prompt()?.title ?? ""}
+      closeLabel={t("common.close")}
+      onOpenChange={(open) => {
+        if (!open) settlePrompt(false);
+      }}
+    >
+      <View class="gap-4 px-1.5 pb-1">
+        <BaseInput
+          testID="prompt-input"
+          value={promptDraft()}
+          placeholder={prompt()?.placeholder ?? ""}
+          accessibilityLabel={prompt()?.title ?? ""}
+          autoFocus
+          autoCorrect={false}
+          submitBehavior="submit"
+          onChange={({ value }) => promptDraft.set(value)}
+          onSubmit={() => settlePrompt(true)}
+          class="h-8 rounded-(--radius-row) border border-line-2 bg-raised px-2.5 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
+        />
+        <View class="flex-row justify-end gap-2">
+          <Button variant="outline" label={t("common.cancel")} onPress={() => settlePrompt(false)} testID="prompt-cancel" />
+          <Button variant="solid" label={prompt()?.action ?? ""} disabled={!promptDraft().trim()} onPress={() => settlePrompt(true)} testID="prompt-accept" />
         </View>
       </View>
     </Dialog>
