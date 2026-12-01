@@ -8,8 +8,12 @@ socket="/tmp/s1e2e-$$.sock"
 log="$work/run.log"
 daemon="$root/target/debug/s1-daemon"
 
+daemon_pid=""
+
 stop_daemons() {
-  pkill -9 -f "s1-daemon --home $work/home" 2>/dev/null || true
+  for pid in $daemon_pid $(lsof -t -- "$socket" 2>/dev/null || true); do
+    kill -9 "$pid" 2>/dev/null || true
+  done
 }
 
 cleanup() {
@@ -22,7 +26,8 @@ trap cleanup EXIT
 cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
 export S1_FAKE_AGENT=1
 mkdir -p "$work/home" "$work/project"
-("$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &)
+("$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 & echo $! >"$work/daemon.pid")
+daemon_pid="$(cat "$work/daemon.pid")"
 for _ in $(seq 1 50); do
   [ -S "$socket" ] && break
   sleep 0.1
@@ -37,7 +42,7 @@ for _ in $(seq 1 900); do
   kill -0 "$runner" 2>/dev/null || break
   sleep 0.2
 done
-stop_daemons
+kill -9 "$daemon_pid" 2>/dev/null || true
 status=0
 wait "$runner" || status=$?
 grep -E '^STEP|✓|✗|^    ' "$log" | cut -c1-300 || true
