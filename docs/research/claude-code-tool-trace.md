@@ -79,7 +79,7 @@ The normalized model already represents read/search locations, file hunks, comma
 
 ## s1code fixed-scene comparison
 
-The final scene was opened at a height of 820 pt and the elapsed-time disclosure expanded before capture. The before images show the first-pass fixture. The after fixture adds a completed Claude child-tool result and a Codex exit-7 command to the second segment. The fixtures share the original prose break, final answer and file list. Screenshots are lossless WebP exports of the platform captures.
+The final scene was opened at a height of 820 pt and the elapsed-time disclosure expanded before capture. The before images show the first-pass fixture. The after fixture adds a completed Claude child-tool result and a Codex exit-7 command to the second segment. The fixtures share the original prose break, final answer and file list. Screenshots are lossless WebP exports of the platform captures. The manual replay also exercised the single-use approval and the expanded failed command on both renderers. [Permission and failure details](claude-code-shots/replay/approval-and-failure.webp)
 
 | Width | Language | Appearance | macOS | Web |
 | --- | --- | --- | --- | --- |
