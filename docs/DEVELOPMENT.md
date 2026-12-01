@@ -100,7 +100,8 @@ macOS 原生窗口（先编出 Daemon，开发构建会在 `target/debug/` 里�
 ```sh
 cargo build -p s1-daemon
 cd app
-S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)" S1_SOCKET=/tmp/s1dev.sock nsh run --port 8797
+export S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)"
+nsh run --port 8797
 ```
 
 | 环境变量 | 作用 |
@@ -109,7 +110,7 @@ S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)" S1_SOCKET=/tmp/s1dev.sock nsh run --por
 | `S1_SOCKET` | socket 路径，默认 `<数据目录>/run/daemon.sock`；数据目录较深时用它缩短路径 |
 | `S1_DAEMON_BIN` | 指定 `s1-daemon` 的位置；不设时依次找应用可执行文件旁边、开发构建的 `target/debug` 与 `target/release`、`PATH` |
 
-不设 `S1_HOME` 时客户端会连 `~/.s1code` 的真实数据；默认端口 `8790` 留给开发者自己的日常会话，所以示例都用临时目录和别的端口。
+不设 `S1_HOME` 时客户端会连 `~/.s1code` 的真实数据；socket 默认在数据目录里，每个临时目录各用各的 Daemon，不要多个会话共用一个固定的 `S1_SOCKET`。默认端口 `8790` 留给开发者自己的日常会话，所以示例都用临时目录和别的端口。
 
 Web 目标（只用固定场景，不连 Daemon）：
 
@@ -151,7 +152,7 @@ cargo xtask lint-app
 ./scripts/settings-shots.sh
 ```
 
-- **不要运行不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包含连接真实 Daemon 的可视测试；可视测试只能通过 `scripts/settings-shots.sh` 这类隔离脚本运行。
+- **不要运行不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包含连接真实 Daemon 的可视测试。连真实 Daemon 的测试登记在 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`（目前只有 `visual/settings.test.tsx`），只能通过 `scripts/settings-shots.sh` 这类隔离脚本运行；只用固定场景的可视测试（如 `visual/walk.test.tsx`）可以像上面那样显式指定文件运行。
 - 所有无头用例都显式设置 `scene`，不会连接真实 Daemon；关窗不退出的用例以 `platform: "macos"` 打开。
 - `scripts/live-e2e.sh` 用 `nsh test App.tsx` 的标准输入步骤模式驱动真实连接，步骤在 `scripts/live-e2e.steps.js`；它在隔离的临时目录里起 Daemon，不碰 `~/.s1code`，也不占用 `nsh run` 的开发会话。
 - `App.test.tsx` 是无头用例，英文与中文各跑一遍（中文用 `open("./App.tsx", { storage: { locale: "zh-CN", scene: "final" } })`），覆盖回放结束后的条目与审批状态、三层展开、审批停靠、手动场景、三个宽度、语言切换，并断言没有 `en.` / `zh-CN.` 前缀的缺键文案。

@@ -49,6 +49,11 @@ done
 if ! grep -q READY_TO_KILL "$log"; then
   echo "live-e2e: the steps never reached READY_TO_KILL" >&2
   kill "$runner" 2>/dev/null || true
+  for _ in $(seq 1 50); do
+    kill -0 "$runner" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -9 "$runner" 2>/dev/null || true
   wait "$runner" 2>/dev/null || true
   tail -n 40 "$log" >&2 || true
   exit 1
