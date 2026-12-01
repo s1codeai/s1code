@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { docToDraft, draftToDoc, mentionId, mentionText } from "./richDraft";
+import { docToDraft, draftToDoc, mentionId, mentionText, messageSegments } from "./richDraft";
 
 const label = (instanceId: string, model: string) => `${instanceId}:${model}`;
 
@@ -21,4 +21,20 @@ test("mentions serialize to the tokens agents read", () => {
 
 test("hard breaks become newlines", () => {
   expect(docToDraft({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "a" }, { type: "hardBreak" }, { type: "text", text: "b" }] }] })).toBe("a\nb");
+});
+
+test("sent messages split into text and mention segments that rejoin to the original", () => {
+  const text = "Ask model:claude/opus about [Fix login](s1-context://v1/thread/thr_A).\nThen model:codex/gpt-6.2-sol";
+  const segments = messageSegments(text);
+  expect(segments).toEqual([
+    { kind: "text", text: "Ask " },
+    { kind: "model", text: "model:claude/opus", agentId: "claude", modelId: "opus" },
+    { kind: "text", text: " about " },
+    { kind: "thread", text: "[Fix login](s1-context://v1/thread/thr_A)", threadId: "thr_A", title: "Fix login" },
+    { kind: "text", text: ".\nThen " },
+    { kind: "model", text: "model:codex/gpt-6.2-sol", agentId: "codex", modelId: "gpt-6.2-sol" },
+  ]);
+  expect(segments.map((segment) => segment.text).join("")).toBe(text);
+  expect(messageSegments("plain text")).toEqual([{ kind: "text", text: "plain text" }]);
+  expect(messageSegments("")).toEqual([]);
 });

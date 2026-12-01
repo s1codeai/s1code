@@ -69,7 +69,7 @@ One group per enabled Agent, followed by its model list.
 | Model list | Search box + per-row toggle | Daemon | Stored in `hidden_models`; hidden models do not appear in the composer or new-chat model menus |
 | Custom models | Type a model ID in the search box and press Enter or click Add | Daemon | Stored in `custom_models`, merged with the catalog, removable; IDs cannot contain whitespace |
 
-Model catalogs: Claude uses CLI aliases `fable` / `opus` / `sonnet` / `haiku` (tracking the latest versions in Claude Code); Codex calls `model/list` during probing to obtain display names, supported efforts, default effort, and service tiers.
+Model catalogs: Claude lists the CLI aliases (`opus`, `fable`, `sonnet`, `haiku`, tracking the latest versions) from the `models` of the `initialize` response its probe already sends, named after the display name the CLI reports with a `Claude` prefix (`Claude Opus 5.5`), with per-model efforts and fast mode; when that probe fails it falls back to the bare aliases without versions. Codex calls `model/list` during probing to obtain display names, supported efforts, default effort, and service tiers.
 
 Speed and Fast mode are Agent-level settings; changes take effect on the next turn of every conversation.
 

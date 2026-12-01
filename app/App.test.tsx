@@ -50,7 +50,7 @@ test("the live replay docks the approval above the composer, then clears it", as
   const app = await open("./App.tsx", { ...wide, storage: { scene: "live" } });
   await app.waitFor("id:approval-dock", { timeout: 6000 });
   const texts = app.texts();
-  expect(texts).toContain("fake wants to run a command");
+  expect(texts).toContain("Fake Agent wants to run a command");
   expect(texts).toContain("Deny");
   expect(texts).toContain("Allow cargo test for session");
   expect(texts).toContain("Allow once");
@@ -153,7 +153,7 @@ test("chinese approval dock", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "manual" } });
   await app.waitFor("id:approval-once", { timeout: 6000 });
   const texts = app.texts();
-  for (const expected of ["fake 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待你的审批后运行", "cargo test"]) {
+  for (const expected of ["Fake Agent 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待你的审批后运行", "cargo test"]) {
     expect(texts).toContain(expected);
   }
   expect(missingKeys(texts)).toEqual([]);

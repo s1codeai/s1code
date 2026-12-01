@@ -1,10 +1,30 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { item } from "../../store/client";
+import { agents, item, openThread } from "../../store/client";
+import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Txt } from "../../ui/Txt";
+import { messageSegments, type MessageSegment } from "../composer/richDraft";
+
+function part(segment: MessageSegment): MessagePart {
+  if (segment.kind === "thread") {
+    const threadId = segment.threadId;
+    return { kind: "mention", mention: "thread", label: segment.title, copyText: segment.text, onPress: () => openThread(threadId) };
+  }
+  if (segment.kind === "model") {
+    const agent = agents().find((candidate) => candidate.agentId === segment.agentId);
+    const model = agent?.models.find((candidate) => candidate.modelId === segment.modelId);
+    if (agent && model) return { kind: "mention", mention: "model", label: model.name, copyText: segment.text, agentKind: agent.kind };
+  }
+  return { kind: "text", text: segment.text };
+}
+
+export function messageParts(text: string): MessagePart[] {
+  return messageSegments(text).map(part);
+}
 
 export function Bubble(props: { itemId: string }) {
   const value = () => item(props.itemId);
+  const parts = () => messageParts(value()?.text ?? "");
   return (
     <View class="w-full items-end gap-1">
       <If when={value()?.delegatedBy}>
@@ -16,7 +36,7 @@ export function Bubble(props: { itemId: string }) {
       </If>
       <If when={(value()?.text ?? "").length > 0}>
         <View testID={`bubble-${props.itemId}`} class="max-w-[86%] rounded-(--radius-bubble) bg-bubble px-3 py-2">
-          <Txt size="body">{value()?.text ?? ""}</Txt>
+          <MessageText parts={parts()} testID={`bubble-text-${props.itemId}`} />
         </View>
       </If>
       <If when={(value()?.attachments.length ?? 0) > 0}>

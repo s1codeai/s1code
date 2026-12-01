@@ -614,6 +614,10 @@ permission.inheritNote:
   zh-CN: "子任务继承这里的权限，且不能更高"
 
 
+permission.childLimit:
+  en: "Can't go broader than the parent chat"
+  zh-CN: "不能超过父对话的权限"
+
 agent.switchNote:
   en: "Switching agents starts a new context"
   zh-CN: "中途切换 Agent 会开启新的上下文"
@@ -1760,6 +1764,18 @@ picker.noMatch:
 picker.noEffort:
   en: "This model has no reasoning levels."
   zh-CN: "这个模型没有推理强度可选。"
+
+picker.reasoning:
+  en: "Reasoning"
+  zh-CN: "推理强度"
+
+picker.agentDefaultHint:
+  en: "Passes no model, so %{agent} uses its own configuration"
+  zh-CN: "不指定模型，由 %{agent} 按自己的配置决定"
+
+picker.speed:
+  en: "Speed"
+  zh-CN: "速度"
 
 picker.default:
   en: "Default"

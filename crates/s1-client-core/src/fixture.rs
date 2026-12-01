@@ -79,6 +79,7 @@ impl Fixture {
 }
 
 pub const APPROVAL: &str = include_str!("../fixtures/approval.jsonl");
+pub const AGENTS: &str = include_str!("../fixtures/agents.json");
 
 #[cfg(test)]
 mod tests {

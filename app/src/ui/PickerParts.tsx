@@ -1,0 +1,114 @@
+import { View, type JSX } from "nsh";
+import { Icon } from "./Icon";
+import { Kbd } from "./Kbd";
+import { Pressable } from "./Pressable";
+import { Txt } from "./Txt";
+
+export type RailTileProps = {
+  label: string;
+  selected: boolean;
+  disabled?: boolean;
+  tooltip?: JSX.Element;
+  testID?: string;
+  children: JSX.Element;
+  onPress: () => void;
+};
+
+export function RailTile(props: RailTileProps) {
+  return (
+    <View class="relative w-full items-center">
+      <Pressable
+        testID={props.testID}
+        label={props.label}
+        shape="tile"
+        selected={props.selected}
+        disabled={props.disabled}
+        tooltip={props.tooltip}
+        onPress={props.onPress}
+      >
+        {props.children}
+      </Pressable>
+      <If when={props.selected}>
+        <View class="absolute right-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-fg-1" />
+      </If>
+    </View>
+  );
+}
+
+export type PickerRowProps = {
+  label: string;
+  leading?: JSX.Element;
+  note?: string;
+  checked: boolean;
+  shortcut?: string;
+  shortcutColumn?: boolean;
+  highlight?: boolean;
+  tooltip?: JSX.Element;
+  testID?: string;
+  onPress: () => void;
+};
+
+export function PickerRow(props: PickerRowProps) {
+  return (
+    <Pressable
+      testID={props.testID}
+      label={props.label}
+      shape="option"
+      selected={props.checked}
+      highlightSelected={props.highlight !== false}
+      tooltip={props.tooltip}
+      onPress={props.onPress}
+    >
+      <If when={props.leading}>
+        <View class="size-4 shrink-0 items-center justify-center">{props.leading}</View>
+      </If>
+      <Txt grow lines={1}>
+        {props.label}
+      </Txt>
+      <If when={props.note}>
+        {(note) => (
+          <Txt size="small" tone="4" lines={1}>
+            {note()}
+          </Txt>
+        )}
+      </If>
+      <View class="w-3 shrink-0 items-center">
+        <If when={props.checked}>
+          <Icon name="check" size={12} tone="1" />
+        </If>
+      </View>
+      <If when={props.shortcutColumn}>
+        <View class="w-9 shrink-0 flex-row justify-end">
+          <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
+        </View>
+      </If>
+    </Pressable>
+  );
+}
+
+export function PickerHeader(props: { title: string; detail?: string }) {
+  return (
+    <View class="h-9 shrink-0 flex-row items-center justify-between gap-3 border-b border-line-1 px-1">
+      <Txt tone="3" lines={1}>
+        {props.title}
+      </Txt>
+      <If when={props.detail}>
+        {(detail) => (
+          <Txt size="small" tone="4" lines={1} shrink>
+            {detail()}
+          </Txt>
+        )}
+      </If>
+    </View>
+  );
+}
+
+export function PickerNote(props: { text: string }) {
+  return (
+    <View class="h-8 justify-center px-2.5">
+      <Txt size="small" tone="4">
+        {props.text}
+      </Txt>
+    </View>
+  );
+}
