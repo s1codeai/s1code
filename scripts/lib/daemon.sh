@@ -1,0 +1,51 @@
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export PATH="$HOME/.nsh/bin:$PATH"
+work="$(mktemp -d /tmp/s1.XXXXXX)"
+socket="$work/daemon.sock"
+daemon="$root/target/debug/s1-daemon"
+daemon_pid=""
+
+stop_daemons() {
+  if [ -n "$daemon_pid" ]; then
+    { kill -9 "$daemon_pid" && wait "$daemon_pid"; } 2>/dev/null || true
+    daemon_pid=""
+  fi
+  for pid in $(lsof -t -- "$socket" 2>/dev/null || true); do
+    kill -9 "$pid" 2>/dev/null || true
+  done
+}
+
+cleanup() {
+  stop_daemons
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+start_daemon() {
+  cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
+  export S1_FAKE_AGENT=1
+  mkdir -p "$work/home"
+  "$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &
+  daemon_pid=$!
+  for _ in $(seq 1 50); do
+    [ -S "$socket" ] && return 0
+    kill -0 "$daemon_pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  echo "$(basename "$0"): the daemon did not open $socket" >&2
+  tail -n 40 "$work/daemon.log" >&2 || true
+  exit 1
+}
+
+seed() {
+  local project="$1"
+  shift
+  mkdir -p "$work/$project"
+  for prompt in "$@"; do
+    if ! "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/$project" --approve once "$prompt" >"$work/seed.log" 2>&1; then
+      echo "$(basename "$0"): seeding \"$prompt\" failed" >&2
+      tail -n 40 "$work/seed.log" "$work/daemon.log" >&2 || true
+      exit 1
+    fi
+  done
+}
