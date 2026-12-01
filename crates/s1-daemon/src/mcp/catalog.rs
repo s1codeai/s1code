@@ -1,12 +1,16 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use rmcp::model::Tool;
-use serde_json::Value;
 
 use super::registry::{Capability, Scope};
-use super::tools::IMPLEMENTED;
+use super::tools::ToolName;
 
 const TOOLS_JSON: &str = include_str!("../../../../docs/orchestration-tools.json");
+
+static DEFINITIONS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
+    serde_json::from_str(TOOLS_JSON)
+        .expect("docs/orchestration-tools.json holds MCP tool definitions")
+});
 
 const LINKED_ENVIRONMENT_TOOLS: &[&str] = &[
     "s1_environment_links",
@@ -15,53 +19,45 @@ const LINKED_ENVIRONMENT_TOOLS: &[&str] = &[
     "s1_thread_handoff",
 ];
 
-pub fn definitions() -> &'static [Value] {
-    static DEFINITIONS: OnceLock<Vec<Value>> = OnceLock::new();
-    DEFINITIONS.get_or_init(|| serde_json::from_str(TOOLS_JSON).expect("orchestration-tools.json"))
-}
-
-fn name_of(definition: &Value) -> &str {
-    definition["name"].as_str().unwrap_or_default()
+pub fn definitions() -> &'static [Tool] {
+    &DEFINITIONS
 }
 
 fn visible_to(name: &str, scope: &Scope) -> bool {
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
-        name if LINKED_ENVIRONMENT_TOOLS.contains(&name) => false,
-        _ => true,
+        name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
 
-pub fn is_callable(name: &str, scope: &Scope) -> bool {
-    IMPLEMENTED.contains(&name) && visible_to(name, scope)
+pub fn resolve(name: &str, scope: &Scope) -> Option<ToolName> {
+    ToolName::parse(name).filter(|_| visible_to(name, scope))
 }
 
 pub fn visible(scope: &Scope) -> Vec<Tool> {
     definitions()
         .iter()
-        .filter(|definition| is_callable(name_of(definition), scope))
-        .filter_map(|definition| serde_json::from_value::<Tool>(definition.clone()).ok())
+        .filter(|tool| resolve(&tool.name, scope).is_some())
+        .cloned()
         .collect()
 }
 
 pub fn advertised_bytes() -> usize {
     definitions()
         .iter()
-        .map(|definition| {
+        .map(|tool| {
             let entry = serde_json::json!({
-                "name": definition["name"],
-                "description": definition["description"],
-                "inputSchema": definition["inputSchema"],
+                "name": tool.name,
+                "description": tool.description,
+                "inputSchema": tool.input_schema,
             });
-            serde_json::to_string(&entry).map(|s| s.len()).unwrap_or(0)
+            entry.to_string().len()
         })
         .sum()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use s1_protocol::ids::ThreadId;
 
     use super::*;
@@ -72,15 +68,18 @@ mod tests {
             provider_session_id: "p".into(),
             agent_id: "claude".into(),
             subagent: false,
-            capabilities: capabilities.iter().copied().collect::<BTreeSet<_>>(),
+            capabilities: capabilities.iter().copied().collect(),
         }
     }
 
     #[test]
-    fn every_definition_parses_as_an_mcp_tool() {
+    fn every_implemented_tool_has_a_definition() {
         assert_eq!(definitions().len(), 33);
-        for definition in definitions() {
-            serde_json::from_value::<Tool>(definition.clone()).unwrap();
+        for tool in ToolName::IMPLEMENTED {
+            assert!(
+                definitions().iter().any(|d| d.name == tool.as_str()),
+                "{tool:?}"
+            );
         }
     }
 
@@ -94,6 +93,6 @@ mod tests {
         let plain = visible(&scope(&[Capability::Orchestration]));
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
         assert!(!plain.iter().any(|t| t.name == "s1_environment_links"));
-        assert!(!is_callable("s1_background_wait", &scope(&[])));
+        assert_eq!(resolve("s1_background_wait", &scope(&[])), None);
     }
 }

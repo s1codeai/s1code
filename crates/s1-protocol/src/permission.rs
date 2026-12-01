@@ -1,15 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::item::ActionCode;
+use crate::macros::string_enum;
 use crate::shell::{effective_words, is_compound, program};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PermissionMode {
-    ApprovalRequired,
-    AutoAcceptEdits,
-    Auto,
-    FullAccess,
+string_enum! {
+    #[derive(PartialOrd, Ord)]
+    pub enum PermissionMode {
+        ApprovalRequired => "approval-required",
+        AutoAcceptEdits => "auto-accept-edits",
+        Auto => "auto",
+        FullAccess => "full-access",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,25 +36,6 @@ pub struct SessionScope {
 }
 
 impl PermissionMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ApprovalRequired => "approval-required",
-            Self::AutoAcceptEdits => "auto-accept-edits",
-            Self::Auto => "auto",
-            Self::FullAccess => "full-access",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        Some(match value {
-            "approval-required" => Self::ApprovalRequired,
-            "auto-accept-edits" => Self::AutoAcceptEdits,
-            "auto" => Self::Auto,
-            "full-access" => Self::FullAccess,
-            _ => return None,
-        })
-    }
-
     pub fn narrow(self, requested: PermissionMode) -> PermissionMode {
         self.min(requested)
     }

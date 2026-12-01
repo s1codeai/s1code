@@ -1,6 +1,7 @@
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
 use s1_provider::{Instruction, McpServerConfig};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 pub const CLIENT_NAME: &str = "s1code";
@@ -34,6 +35,25 @@ fn client_info(version: &str) -> Value {
     json!({ "name": CLIENT_NAME, "title": CLIENT_NAME, "version": version })
 }
 
+#[derive(Clone, Copy, Serialize)]
+struct McpHeaders<'a> {
+    #[serde(rename = "Authorization")]
+    authorization: &'a str,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct McpServerEntry<'a> {
+    url: &'a str,
+    tool_timeout_sec: u64,
+    http_headers: McpHeaders<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled_tools: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled_tools: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    omit_tools_from: Option<&'static [&'static str]>,
+}
+
 pub fn thread_config(mcp: Option<&McpServerConfig>) -> Value {
     let mut config = Map::new();
     config.insert("tools.update_plan.enabled".into(), json!(true));
@@ -43,28 +63,27 @@ pub fn thread_config(mcp: Option<&McpServerConfig>) -> Value {
         json!(true),
     );
     if let Some(mcp) = mcp {
-        let server = |extra: Value| {
-            let mut entry = json!({
-                "url": mcp.url,
-                "tool_timeout_sec": mcp.timeout_secs,
-                "http_headers": { "Authorization": mcp.authorization },
-            });
-            if let (Some(entry), Value::Object(extra)) = (entry.as_object_mut(), extra) {
-                entry.extend(extra);
-            }
-            entry
+        let server = McpServerEntry {
+            url: &mcp.url,
+            tool_timeout_sec: mcp.timeout.as_secs(),
+            http_headers: McpHeaders {
+                authorization: &mcp.authorization,
+            },
+            disabled_tools: None,
+            enabled_tools: None,
+            omit_tools_from: None,
         };
-        config.insert(
-            format!("mcp_servers.{}", mcp.name),
-            server(json!({ "disabled_tools": mcp.direct_tools })),
-        );
-        config.insert(
-            format!("mcp_servers.{}", mcp.direct_name),
-            server(json!({
-                "enabled_tools": mcp.direct_tools,
-                "omit_tools_from": ["code_mode", "deferred"],
-            })),
-        );
+        let shared = McpServerEntry {
+            disabled_tools: Some(&mcp.direct_tools),
+            ..server
+        };
+        let direct = McpServerEntry {
+            enabled_tools: Some(&mcp.direct_tools),
+            omit_tools_from: Some(&["code_mode", "deferred"]),
+            ..server
+        };
+        config.insert(format!("mcp_servers.{}", mcp.name), json!(shared));
+        config.insert(format!("mcp_servers.{}", mcp.direct_name), json!(direct));
     }
     Value::Object(config)
 }
@@ -509,7 +528,7 @@ mod tests {
             url: "http://127.0.0.1:4100/mcp".into(),
             authorization: "Bearer abc".into(),
             direct_tools: vec!["s1_thread_wait".into(), "delegate_task".into()],
-            timeout_secs: 3900,
+            timeout: std::time::Duration::from_secs(3900),
         };
         let config = thread_config(Some(&mcp));
         let main = &config["mcp_servers.s1code"];

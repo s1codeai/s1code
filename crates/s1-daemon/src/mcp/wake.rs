@@ -1,0 +1,230 @@
+use std::sync::Arc;
+
+use s1_protocol::event::StopReason;
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::item::{DelegationStatus, ItemBody};
+use s1_protocol::model::now_ms;
+use s1_protocol::task::CompletionDelivery;
+
+use super::notices::Notice;
+use crate::engine::Engine;
+use crate::store::{DelegatedTask, StoreResult, TaskUpdate};
+
+pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
+const INLINE_RESULT_BYTES: usize = 16_000;
+
+pub fn spawn(engine: Arc<Engine>) {
+    let Some(mut notices) = engine.notices().take_receiver() else {
+        tracing::warn!("orchestration wakes already running");
+        return;
+    };
+    tokio::spawn(async move {
+        if let Err(err) = deliver_pending(&engine) {
+            tracing::warn!("delivering pending completion wakes failed: {err}");
+        }
+        while let Some(notice) = notices.recv().await {
+            let result = match &notice {
+                Notice::TurnEnded { thread, stop } => on_turn_ended(&engine, thread, *stop),
+            };
+            if let Err(err) = result {
+                tracing::warn!(?notice, "completion wake failed: {err}");
+            }
+        }
+    });
+}
+
+fn settled_status(stop: StopReason) -> DelegationStatus {
+    match stop {
+        StopReason::Cancelled => DelegationStatus::Cancelled,
+        StopReason::Failed => DelegationStatus::Failed,
+        StopReason::EndTurn
+        | StopReason::MaxTokens
+        | StopReason::MaxTurnRequests
+        | StopReason::Refusal => DelegationStatus::Completed,
+    }
+}
+
+fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String>> {
+    let Some(turn) = engine
+        .store()
+        .runs(child)?
+        .into_iter()
+        .rev()
+        .find(|run| run.ended_at.is_some())
+        .map(|run| run.turn_id)
+    else {
+        return Ok(None);
+    };
+    Ok(engine
+        .store()
+        .timeline(child)?
+        .into_iter()
+        .rev()
+        .find_map(|item| match item.body {
+            ItemBody::AgentMsg { text } if item.turn_id == turn => Some(text),
+            _ => None,
+        }))
+}
+
+fn on_turn_ended(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
+    let result = settle_child(engine, thread, stop);
+    engine.notices().status_changed();
+    result
+}
+
+fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
+    let Some(task) = engine.store().task_for_child(thread)? else {
+        return Ok(());
+    };
+    if task.status.is_terminal() || engine.store().queue_len(thread)? > 0 {
+        return Ok(());
+    }
+    let disposed = task.completion_delivery == Some(CompletionDelivery::Disposed);
+    engine.store().update_task(
+        &task.task_id,
+        TaskUpdate {
+            status: Some(settled_status(stop)),
+            summary: final_message(engine, thread)?,
+            completion_delivery: Some(if disposed {
+                CompletionDelivery::Disposed
+            } else {
+                CompletionDelivery::Pending
+            }),
+            ..TaskUpdate::default()
+        },
+        now_ms(),
+    )?;
+    deliver(engine, &task.parent_thread_id)
+}
+
+pub fn wake_text(tasks: &[DelegatedTask]) -> String {
+    let mut remaining = INLINE_RESULT_BYTES;
+    tasks
+        .iter()
+        .map(|task| {
+            let thread = task
+                .child_thread_id
+                .as_ref()
+                .map(|child| format!(" in child thread {child}"))
+                .unwrap_or_default();
+            let label = format!(
+                "Delegated task {} ({}){thread} [{}]",
+                task.task_id, task.title, task.status
+            );
+            if let Some(result) = &task.summary {
+                let detail = format!("{label}:\n{result}");
+                if detail.len() <= remaining {
+                    remaining -= detail.len();
+                    return detail;
+                }
+            }
+            format!(
+                "{label}. Use task_status with taskId {} to read the result.",
+                task.task_id
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+pub fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
+    let due: Vec<DelegatedTask> = engine
+        .store()
+        .tasks_for_parent(parent)?
+        .into_iter()
+        .filter(DelegatedTask::awaits_wake)
+        .collect();
+    if due.is_empty() {
+        return Ok(());
+    }
+    let key = due
+        .iter()
+        .map(|task| task.task_id.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    engine.store().enqueue_message(
+        parent,
+        &ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}{key}")),
+        &wake_text(&due),
+        now_ms(),
+    )?;
+    let at = now_ms();
+    for task in &due {
+        engine.store().update_task(
+            &task.task_id,
+            TaskUpdate::delivery(CompletionDelivery::Delivered),
+            at,
+        )?;
+    }
+    engine.wake(parent);
+    Ok(())
+}
+
+fn deliver_pending(engine: &Engine) -> StoreResult<()> {
+    for parent in engine.store().parents_awaiting_wakes()? {
+        deliver(engine, &parent)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::ids::TaskId;
+    use s1_protocol::permission::PermissionMode;
+    use s1_protocol::task::{CompletionWake, DelegationMode, InteractionMode, Isolation};
+
+    use super::*;
+
+    fn task(id: &str, status: DelegationStatus, summary: Option<&str>) -> DelegatedTask {
+        DelegatedTask {
+            task_id: TaskId::from_raw(id),
+            parent_thread_id: ThreadId::from_raw("thr_p"),
+            parent_run_id: None,
+            child_thread_id: Some(ThreadId::from_raw(format!("thr_{id}"))),
+            title: "Review auth".into(),
+            task: "t".into(),
+            role: None,
+            isolation: Isolation::Shared,
+            mode: DelegationMode::Async,
+            provider_instance_id: "codex".into(),
+            model: None,
+            options: Vec::new(),
+            runtime_mode: PermissionMode::FullAccess,
+            interaction_mode: InteractionMode::Default,
+            status,
+            completion_wake: CompletionWake::Always,
+            completion_delivery: Some(CompletionDelivery::Pending),
+            summary: summary.map(str::to_owned),
+            client_request_id: None,
+            created_at: 0,
+            updated_at: 0,
+            completed_at: None,
+        }
+    }
+
+    #[test]
+    fn wake_text_matches_t3_and_respects_the_inline_budget() {
+        let big = "x".repeat(INLINE_RESULT_BYTES);
+        let text = wake_text(&[
+            task("a", DelegationStatus::Completed, Some("All good")),
+            task("b", DelegationStatus::Failed, Some(&big)),
+        ]);
+        assert_eq!(
+            text,
+            "Delegated task a (Review auth) in child thread thr_a [completed]:\nAll good\n\nDelegated task b (Review auth) in child thread thr_b [failed]. Use task_status with taskId b to read the result."
+        );
+    }
+
+    #[test]
+    fn interrupted_turns_settle_as_t3_statuses() {
+        assert_eq!(
+            settled_status(StopReason::Cancelled),
+            DelegationStatus::Cancelled
+        );
+        assert_eq!(settled_status(StopReason::Failed), DelegationStatus::Failed);
+        assert_eq!(
+            settled_status(StopReason::MaxTokens),
+            DelegationStatus::Completed
+        );
+    }
+}

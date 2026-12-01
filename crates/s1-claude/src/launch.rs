@@ -75,20 +75,34 @@ pub fn auto_mode_disabled(env: &Env, cwd: &Path) -> bool {
     sources.iter().any(|path| settings_disable_auto(path))
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoModeSettings {
+    disable_auto_mode: Option<String>,
+    permissions: Option<AutoModePermissions>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoModePermissions {
+    disable_auto_mode: Option<String>,
+}
+
+impl AutoModeSettings {
+    fn disables_auto(&self) -> bool {
+        let permissions = self
+            .permissions
+            .as_ref()
+            .and_then(|p| p.disable_auto_mode.as_deref());
+        [self.disable_auto_mode.as_deref(), permissions].contains(&Some("disable"))
+    }
+}
+
 fn settings_disable_auto(path: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return false;
-    };
-    let disabled = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()) == Some("disable");
-    disabled(value.get("disableAutoMode"))
-        || disabled(
-            value
-                .get("permissions")
-                .and_then(|p| p.get("disableAutoMode")),
-        )
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<AutoModeSettings>(&text).ok())
+        .is_some_and(|settings| settings.disables_auto())
 }
 
 pub fn claude_environment(base: &Env) -> Env {
@@ -240,11 +254,13 @@ pub fn mcp_allowed_tools(server: &str, mode: PermissionMode) -> Vec<String> {
     }
 }
 
-pub fn split_append_system_prompt(
-    args: &[String],
-    cwd: &Path,
-    env: &Env,
-) -> (Vec<String>, Vec<String>) {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchArgs {
+    pub rest: Vec<String>,
+    pub append_system_prompt: Vec<String>,
+}
+
+pub fn split_append_system_prompt(args: &[String], cwd: &Path, env: &Env) -> LaunchArgs {
     let mut rest = Vec::new();
     let mut inline = Vec::new();
     let mut files = Vec::new();
@@ -266,22 +282,20 @@ pub fn split_append_system_prompt(
             target.push(value);
         }
     }
-    let mut texts: Vec<String> = files
+    let mut append_system_prompt: Vec<String> = files
         .iter()
         .filter_map(|file| {
             let path = PathBuf::from(expand_home(file, env));
-            let path = if path.is_absolute() {
-                path
-            } else {
-                cwd.join(path)
-            };
-            std::fs::read_to_string(path).ok()
+            std::fs::read_to_string(cwd.join(path)).ok()
         })
         .map(|text| text.strip_suffix('\n').map(str::to_owned).unwrap_or(text))
         .collect();
-    texts.extend(inline);
-    texts.retain(|text| !text.is_empty());
-    (rest, texts)
+    append_system_prompt.extend(inline);
+    append_system_prompt.retain(|text| !text.is_empty());
+    LaunchArgs {
+        rest,
+        append_system_prompt,
+    }
 }
 
 pub fn expand_home(program: &str, env: &Env) -> String {
@@ -500,9 +514,12 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let (rest, texts) = split_append_system_prompt(&args, dir.path(), &Env::new());
-        assert_eq!(rest, vec!["--verbose".to_owned()]);
-        assert_eq!(texts, vec!["from file".to_owned(), "inline".to_owned()]);
+        let split = split_append_system_prompt(&args, dir.path(), &Env::new());
+        assert_eq!(split.rest, vec!["--verbose".to_owned()]);
+        assert_eq!(
+            split.append_system_prompt,
+            vec!["from file".to_owned(), "inline".to_owned()]
+        );
     }
 
     #[test]

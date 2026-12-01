@@ -49,7 +49,6 @@ impl Engine {
                 hub: Arc::new(Hub::new()),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::default()),
-                notices: Arc::new(crate::mcp::delegation::Notices::default()),
             },
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
@@ -155,14 +154,11 @@ impl Engine {
     }
 
     pub async fn start_mcp(self: &Arc<Self>) -> std::io::Result<String> {
-        crate::mcp::delegation::start(self.clone());
-        let endpoint = crate::mcp::server::start(self.clone()).await?;
-        self.shared.mcp.set_endpoint(endpoint.clone());
-        Ok(endpoint)
+        crate::mcp::start(self).await
     }
 
-    pub fn notices(&self) -> &Arc<crate::mcp::delegation::Notices> {
-        &self.shared.notices
+    pub fn notices(&self) -> &crate::mcp::Notices {
+        &self.shared.mcp.notices
     }
 
     pub fn home(&self) -> PathBuf {
@@ -179,10 +175,6 @@ impl Engine {
 
     pub fn interrupt(&self, thread: &ThreadId) {
         self.runtime(thread).send(Command::Cancel);
-    }
-
-    pub fn agent_infos(&self) -> Vec<s1_protocol::model::AgentInfo> {
-        self.agents()
     }
 
     pub fn store(&self) -> &Arc<Store> {
@@ -245,7 +237,7 @@ impl Engine {
         })
     }
 
-    fn agents(&self) -> Vec<s1_protocol::model::AgentInfo> {
+    pub fn agents(&self) -> Vec<s1_protocol::model::AgentInfo> {
         self.shared.launcher.agents()
     }
 
@@ -477,7 +469,13 @@ impl Engine {
                 let params = request.params::<RunCancel>()?;
                 self.store().thread(&params.thread_id)?;
                 self.runtime(&params.thread_id).send(Command::Cancel);
-                crate::mcp::delegation::cancel_children(self, &params.thread_id);
+                if let Err(err) = crate::mcp::tools::tasks::stop_children(
+                    self,
+                    &params.thread_id,
+                    s1_protocol::item::DelegationStatus::Interrupted,
+                ) {
+                    tracing::warn!(thread = %params.thread_id, "stopping delegated tasks failed: {err}");
+                }
                 to_value(Ok(Empty {}))
             }
             ThreadFreshContext::NAME => {

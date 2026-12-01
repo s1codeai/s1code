@@ -2,12 +2,14 @@ pub mod error;
 pub mod event;
 pub mod ids;
 pub mod item;
+mod macros;
 pub mod model;
 pub mod ops;
 pub mod permission;
 pub mod rpc;
 pub mod settings;
 pub mod shell;
+pub mod task;
 pub mod version;
 
 pub use error::{ErrorCode, RpcError};

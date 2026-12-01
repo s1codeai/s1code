@@ -353,7 +353,7 @@ impl Session {
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
-        let (launch_args, launch_append) = crate::launch::split_append_system_prompt(
+        let launch = crate::launch::split_append_system_prompt(
             &self.config.args,
             &self.config.cwd,
             &self.config.env,
@@ -363,7 +363,7 @@ impl Session {
             .instructions
             .iter()
             .map(|instruction| instruction.text.clone())
-            .chain(launch_append)
+            .chain(launch.append_system_prompt)
             .collect::<Vec<_>>()
             .join("\n\n");
         let spec = LaunchSpec {
@@ -377,7 +377,7 @@ impl Session {
             fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
             auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
             mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
-            extra: launch_args,
+            extra: launch.rest,
         };
         let args = session_args(&spec);
         let spec_auto_disabled = spec.auto_disabled;

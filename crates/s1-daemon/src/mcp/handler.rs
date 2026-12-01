@@ -6,10 +6,11 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
-use serde_json::{Value, json};
 
+use super::catalog;
+use super::error::FailurePayload;
 use super::registry::Scope;
-use super::{catalog, tools};
+use super::tools::{self, Context};
 use crate::engine::Engine;
 
 #[derive(Clone)]
@@ -17,17 +18,13 @@ pub struct Handler {
     pub engine: Arc<Engine>,
 }
 
-fn scope_of(context: &RequestContext<RoleServer>) -> Option<Scope> {
+fn scope_of(context: &RequestContext<RoleServer>) -> Result<Scope, McpError> {
     context
         .extensions
-        .get::<http::request::Parts>()?
-        .extensions
-        .get::<Scope>()
+        .get::<http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<Scope>())
         .cloned()
-}
-
-fn unauthenticated() -> McpError {
-    McpError::invalid_request("thread_credential_required", None)
+        .ok_or_else(|| McpError::invalid_request("thread_credential_required", None))
 }
 
 impl ServerHandler for Handler {
@@ -44,7 +41,7 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = scope_of(&context).ok_or_else(unauthenticated)?;
+        let scope = scope_of(&context)?;
         Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
     }
 
@@ -53,23 +50,25 @@ impl ServerHandler for Handler {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let scope = scope_of(&context).ok_or_else(unauthenticated)?;
-        let name = request.name.as_ref();
-        if !catalog::is_callable(name, &scope) {
+        let scope = scope_of(&context)?;
+        let Some(tool) = catalog::resolve(&request.name, &scope) else {
             return Err(McpError::invalid_params(
-                format!("Unknown tool: {name}"),
+                format!("Unknown tool: {}", request.name),
                 None,
             ));
-        }
+        };
         self.engine.mcp().registry.touch(&scope.thread_id);
-        let arguments = Value::Object(request.arguments.unwrap_or_default());
-        let result = match tools::call(&self.engine, &scope, name, arguments).await {
+        let cx = Context {
+            engine: &self.engine,
+            scope: &scope,
+        };
+        let result = match tools::call(&cx, tool, request.arguments.unwrap_or_default()).await {
             Ok(value) => CallToolResult::structured(value),
-            Err(failure) => CallToolResult::structured_error(json!({
-                "_tag": "OrchestratorMcpFailure",
-                "code": failure.code,
-                "message": failure.message,
-            })),
+            Err(error) => {
+                let payload = serde_json::to_value(FailurePayload::from(&error))
+                    .map_err(|err| McpError::internal_error(err.to_string(), None))?;
+                CallToolResult::structured_error(payload)
+            }
         };
         Ok(result.into())
     }

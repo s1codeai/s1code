@@ -580,18 +580,25 @@ ARCHITECTURE、ROADMAP、FRONTEND、SETTINGS 已同步。
 
 ## 13. Rust 移植
 
-T3 是 TypeScript + Effect，s1code 是 Rust。代码不能逐行搬，但工具定义、参数、返回字段、错误码与文案、状态机、注入文本都是数据，原样移植；行为按 T3 的源码一一对应实现。
+T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行为，不是代码：工具名、参数、返回字段、错误码、状态值、文案、注入文本逐字一致，行为对照 T3 源码实现；代码本身按 Rust 的惯常写法组织，不把 TS 的写法翻译过来。
 
 | T3 | s1code |
 | :--- | :--- |
-| `effect/ai` 的 `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) 作为唯一来源，Daemon 编译时嵌入；入参用 serde 结构体解码（照 T3 的宽进：`target`、`schedule` 等接受 JSON 字符串形式） |
-| `McpHttpServer`（Effect HTTP） | `rmcp` 的 `StreamableHttpService`（无状态、JSON 响应）挂在 `hyper` 上，路由 `/mcp`；处理函数从请求的 `http::request::Parts` 读 `Authorization` |
-| `McpSessionRegistry` | `s1-daemon/src/mcp/registry.rs`：32 字节随机 token、只存 SHA-256、作用域与能力集、活跃窗口 |
-| `McpToolExposure`、`EnabledWhen` | `tools/list` 时按作用域过滤 |
-| `OrchestratorMcpService` | `s1-daemon/src/mcp/orchestrator.rs`：对 `Engine` 与 `Store` 调用 |
-| `Orchestrator` 的投影与命令 | `Store` 的表与 `runtime` 的命令；唤醒批次存在父 run 上 |
-| `ClaudeAdapterV2` 的注入 | `s1-claude`：`initialize` 加 `appendSystemPrompt`，会话开始后发 `mcp_set_servers` |
-| `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置加 `mcp_servers.s1code` 与 `s1code-direct`，`turn/start` 加 `additionalContext` 与 `collaborationMode` |
+| `effect/ai` 的 `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) 作为唯一来源，编译时嵌入并一次解析成 `rmcp::model::Tool` |
+| `packages/contracts/src/orchestratorMcp.ts` 的入参 Schema | 每个工具一个 `#[derive(Deserialize)]` 结构体；T3 的边界规则做成类型：`Text<MAX>`（去空白、非空、长度上限）、`Limit<MAX>`（正整数，超过上限截断）、`Options`（数组或对象两种写法）、`json_or_text`（`target` 接受 JSON 字符串）、`Inheritable<T>`（`"inherit"` 或具体值） |
+| 返回值 Schema | 每个结果一个 `#[derive(Serialize)]` 结构体，字段顺序照 T3；时间用 `IsoTime` 序列化成 `toISOString` 的格式 |
+| 字符串字面量联合 | 枚举：`DelegationStatus`、`CompletionWake`、`CompletionDelivery`、`Isolation`、`DelegationMode`、`InteractionMode`、`WorkState`（`s1-protocol::task`），由 `string_enum!` 生成 serde 名、`as_str`、`parse`，保证三者一致 |
+| `OrchestratorMcpFailure` | `ToolError { code: FailureCode, message }`（`thiserror`），T3 的 16 个错误码全部是枚举成员；`StoreError` 与 serde 错误经 `From` 转换，工具里直接用 `?` |
+| `McpHttpServer`（Effect HTTP） | `rmcp` 的 `StreamableHttpService`（无状态、JSON 响应）挂在 `hyper` 上，路由 `/mcp` |
+| `McpSessionRegistry` | `mcp/registry.rs`：32 字节随机 token，以 SHA-256 摘要（`[u8; 32]`）为键，会话 id 用 `uuid` |
+| `McpToolExposure`、`EnabledWhen` | `ToolName` 枚举即已实现的工具集；`catalog::resolve` 按作用域决定可见与可调 |
+| `OrchestratorMcpService` | `mcp/tools/`：`capabilities`、`tasks`、`threads`、`projects` 各一个模块，统一接收 `Context { engine, scope }` |
+| `DelegatedCompletionDelivery` | `mcp/wake.rs`：子线程一轮结束经 `Notices` 的通道串行处理，合并唤醒；显式取消与停止父线程把交付标为 `disposed`，不唤醒 |
+| 等待（`wait` 模式） | `tokio::sync::watch` 订阅状态变化，`timeout_at` 到期即升级唤醒，不存在漏通知的窗口 |
+| worktree 准备 | `mcp/worktree.rs` 用 `tokio::process` 调 git，不阻塞运行时 |
+| 子任务表 | `store/tasks.rs`：`DelegatedTask` 全部字段带类型，未知取值读出时报错而不是静默兜底；部分更新用 `TaskUpdate` |
+| `ClaudeAdapterV2` 的注入 | `s1-claude`：`initialize` 加 `appendSystemPrompt`，会话开始后发 `mcp_set_servers`；Claude 设置用结构体解析 |
+| `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置的 `mcp_servers.*` 用结构体序列化，`turn/start` 加 `additionalContext` |
 | `evals/mcp-tool-use` | 保持 TypeScript，放在仓库的 `evals/` 下，读取 s1code 的注入文本与工具定义 |
 
 ---

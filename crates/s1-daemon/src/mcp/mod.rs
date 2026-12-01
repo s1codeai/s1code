@@ -1,40 +1,88 @@
+pub mod args;
 pub mod catalog;
-pub mod delegation;
+pub mod error;
 pub mod handler;
 pub mod instructions;
+pub mod notices;
 pub mod registry;
 pub mod server;
 pub mod time;
 pub mod tools;
+pub mod wake;
+pub mod worktree;
 
-use std::sync::Mutex;
+use std::collections::BTreeSet;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::ThreadSummary;
+use s1_provider::{AgentKind, Instruction, McpServerConfig};
+
+pub use notices::Notices;
 pub use registry::{Capability, Registry, Scope};
+
+use crate::engine::Engine;
 
 pub const SERVER_NAME: &str = "s1code";
 pub const DIRECT_SERVER_NAME: &str = "s1code-direct";
 pub const DIRECT_TOOLS: [&str; 2] = ["s1_thread_wait", "delegate_task"];
-pub const TOOL_TIMEOUT_SECS: u64 = 65 * 60;
+pub const TOOL_TIMEOUT: Duration = Duration::from_secs(65 * 60);
 
 #[derive(Default)]
 pub struct Mcp {
     pub registry: Registry,
-    endpoint: Mutex<Option<String>>,
+    pub notices: Notices,
+    endpoint: OnceLock<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mount {
+    pub server: McpServerConfig,
+    pub instructions: Vec<Instruction>,
 }
 
 impl Mcp {
-    pub fn endpoint(&self) -> Option<String> {
-        self.endpoint
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    pub fn endpoint(&self) -> Option<&str> {
+        self.endpoint.get().map(String::as_str)
     }
 
-    pub fn set_endpoint(&self, endpoint: String) {
-        *self.endpoint.lock().unwrap_or_else(|e| e.into_inner()) = Some(endpoint);
+    pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind) -> Option<Mount> {
+        let url = self.endpoint()?.to_owned();
+        let mut capabilities: BTreeSet<Capability> =
+            [Capability::Orchestration, Capability::Worktree].into();
+        if kind == AgentKind::Claude {
+            capabilities.insert(Capability::BackgroundWait);
+        }
+        let (_, token) = self.registry.issue(
+            &thread.thread_id,
+            &thread.agent_id,
+            thread.parent_thread_id.is_some(),
+            capabilities,
+        );
+        Some(Mount {
+            server: McpServerConfig {
+                name: SERVER_NAME.into(),
+                direct_name: DIRECT_SERVER_NAME.into(),
+                url,
+                authorization: format!("Bearer {token}"),
+                direct_tools: DIRECT_TOOLS.map(str::to_owned).to_vec(),
+                timeout: TOOL_TIMEOUT,
+            },
+            instructions: instructions::for_agent(kind),
+        })
     }
 }
 
-pub fn thread_link(thread_id: &str) -> String {
+pub async fn start(engine: &Arc<Engine>) -> std::io::Result<String> {
+    if let Some(endpoint) = engine.mcp().endpoint() {
+        return Ok(endpoint.to_owned());
+    }
+    wake::spawn(engine.clone());
+    let endpoint = server::start(engine.clone()).await?;
+    Ok(engine.mcp().endpoint.get_or_init(|| endpoint).clone())
+}
+
+pub fn thread_link(thread_id: &ThreadId) -> String {
     format!("<s1-thread://v1/{thread_id}>")
 }
