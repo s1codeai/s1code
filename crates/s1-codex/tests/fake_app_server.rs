@@ -1,5 +1,6 @@
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use s1_codex::CodexProvider;
@@ -13,6 +14,24 @@ use tempfile::TempDir;
 const SCRIPT: &str = include_str!("support/fake_app_server.py");
 const WAIT: Duration = Duration::from_secs(15);
 
+static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| install_script("fake-codex", SCRIPT));
+
+fn install_script(name: &str, contents: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let path = dir.join(name);
+    let current = std::fs::read_to_string(&path).ok();
+    let executable =
+        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
+    if current.as_deref() == Some(contents) && executable {
+        return path;
+    }
+    let staging = dir.join(format!("{name}.{}", std::process::id()));
+    std::fs::write(&staging, contents).unwrap();
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staging, &path).unwrap();
+    path
+}
+
 struct Fake {
     dir: TempDir,
     program: String,
@@ -21,12 +40,9 @@ struct Fake {
 
 fn fake() -> Fake {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("fake-codex");
-    std::fs::write(&script, SCRIPT).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = dir.path().join("log.jsonl");
     Fake {
-        program: script.display().to_string(),
+        program: PROGRAM.display().to_string(),
         log,
         dir,
     }
@@ -259,6 +275,8 @@ async fn handshake_prompt_approval_and_completion() {
             assert_eq!(*failure, None);
             assert_eq!(usage.input_tokens, Some(150));
             assert_eq!(usage.output_tokens, Some(15));
+            assert_eq!(usage.context_tokens, Some(50));
+            assert_eq!(usage.context_window, Some(258400));
         }
         other => panic!("unexpected {other:?}"),
     }

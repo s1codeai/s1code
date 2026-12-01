@@ -12,7 +12,7 @@ use s1_protocol::model::ThreadStatus;
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
-    ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription,
+    ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
@@ -85,6 +85,47 @@ async fn next_event(events: &mut mpsc::UnboundedReceiver<EventFrame>) -> EventFr
         .await
         .expect("timed out waiting for an event")
         .expect("event stream closed")
+}
+
+#[tokio::test]
+async fn pin_is_persisted_and_broadcast() {
+    let mut h = harness().await;
+    let thread = new_thread(&h).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let patch = |pinned| ThreadUpdateParams {
+        thread_id: thread.thread_id.clone(),
+        title: None,
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        agent_id: None,
+        archived: None,
+        pinned: Some(pinned),
+    };
+    let pinned = h
+        .client
+        .request::<ThreadUpdate>(&patch(true))
+        .await
+        .unwrap();
+    assert!(pinned.pinned_at.is_some());
+    assert_eq!(pinned.updated_at, thread.updated_at);
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread: t }) =
+            next_event(&mut h.events).await.env_event()
+            && t.thread_id == thread.thread_id
+        {
+            assert_eq!(t.pinned_at, pinned.pinned_at);
+            break;
+        }
+    }
+    let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    assert_eq!(snapshot.threads[0].pinned_at, pinned.pinned_at);
+    let unpinned = h
+        .client
+        .request::<ThreadUpdate>(&patch(false))
+        .await
+        .unwrap();
+    assert_eq!(unpinned.pinned_at, None);
 }
 
 #[tokio::test]
@@ -176,7 +217,29 @@ async fn approval_flow_runs_end_to_end() {
     );
 
     match thread_events.last().unwrap() {
-        ThreadEvent::TurnEnded { stop_reason, .. } => assert_eq!(*stop_reason, StopReason::EndTurn),
+        ThreadEvent::TurnEnded {
+            stop_reason, usage, ..
+        } => {
+            assert_eq!(*stop_reason, StopReason::EndTurn);
+            assert!(usage.context_tokens.is_some_and(|t| t > 0));
+            assert_eq!(usage.context_window, Some(200_000));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    match h
+        .client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: thread.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap()
+    {
+        ThreadSubscription::Snapshot { turns, .. } => {
+            assert_eq!(turns.len(), 1);
+            assert!(turns[0].context_tokens.is_some_and(|t| t > 0));
+            assert_eq!(turns[0].context_window, Some(200_000));
+        }
         other => panic!("unexpected {other:?}"),
     }
     assert!(thread_events.iter().any(|e| matches!(

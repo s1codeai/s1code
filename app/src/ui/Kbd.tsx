@@ -1,20 +1,19 @@
-import { keymap, View } from "nsh";
+import { View } from "nsh";
+import { keyParts } from "./keys";
 import { Txt } from "./Txt";
-
-function label(keys: string): string {
-  try {
-    return keymap.label(keys);
-  } catch {
-    return keys;
-  }
-}
 
 export function Kbd(props: { keys: string; testID?: string }) {
   return (
-    <View testID={props.testID} class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] border border-line-2 bg-raised px-1.5">
-      <Txt size="small" tone="2" tabular>
-        {label(props.keys)}
-      </Txt>
+    <View testID={props.testID} class="shrink-0 flex-row items-center gap-0.5">
+      <Each of={keyParts(props.keys)}>
+        {(part) => (
+          <View class="h-4 min-w-4 items-center justify-center rounded-(--radius-kbd) bg-kbd px-[3px]">
+            <Txt size="kbd" tone="2">
+              {part()}
+            </Txt>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }

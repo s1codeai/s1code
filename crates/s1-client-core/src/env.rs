@@ -178,6 +178,7 @@ mod tests {
             worktree_path: None,
             branch: None,
             archived: false,
+            pinned_at: None,
             created_at: 0,
             updated_at,
         }

@@ -198,6 +198,7 @@ impl Store {
             worktree_path: None,
             branch: None,
             archived: false,
+            pinned_at: None,
             created_at: at,
             updated_at: at,
         };
@@ -281,6 +282,13 @@ impl Store {
         patch: &ThreadUpdateParams,
         at: Timestamp,
     ) -> StoreResult<ThreadSummary> {
+        let pin_only = patch.pinned.is_some()
+            && patch.title.is_none()
+            && patch.permission_mode.is_none()
+            && patch.model_id.is_none()
+            && patch.effort.is_none()
+            && patch.agent_id.is_none()
+            && patch.archived.is_none();
         let changed = self.lock().execute(
             "UPDATE threads SET
                 title = COALESCE(?2, title),
@@ -288,8 +296,9 @@ impl Store {
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
-                updated_at = ?7,
-                effort = NULLIF(COALESCE(?8, effort), '')
+                updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
+                effort = NULLIF(COALESCE(?8, effort), ''),
+                pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
              WHERE thread_id = ?1",
             params![
                 patch.thread_id.as_str(),
@@ -299,7 +308,9 @@ impl Store {
                 patch.agent_id,
                 patch.archived,
                 at,
-                patch.effort
+                patch.effort,
+                patch.pinned,
+                pin_only
             ],
         )?;
         if changed == 0 {
@@ -547,14 +558,17 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5
+            "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5,
+                context_tokens = ?6, context_window = ?7
              WHERE turn_id = ?1",
             params![
                 turn.as_str(),
                 stop.as_str(),
                 usage.input_tokens.map(|v| v as i64),
                 usage.output_tokens.map(|v| v as i64),
-                at
+                at,
+                usage.context_tokens.map(|v| v as i64),
+                usage.context_window.map(|v| v as i64)
             ],
         )?;
         Ok(())
@@ -566,7 +580,7 @@ impl Store {
         ids.dedup();
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT turn_id, trigger, started_at, ended_at FROM turns
+            "SELECT turn_id, trigger, started_at, ended_at, context_tokens, context_window FROM turns
              WHERE thread_id = ?1 AND turn_id = ?2",
         )?;
         let mut out = Vec::new();
@@ -578,10 +592,14 @@ impl Store {
                         r.get::<_, String>(1)?,
                         r.get::<_, i64>(2)?,
                         r.get::<_, Option<i64>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
                     ))
                 })
                 .optional()?;
-            if let Some((turn_id, trigger, started_at, ended_at)) = row {
+            if let Some((turn_id, trigger, started_at, ended_at, context_tokens, context_window)) =
+                row
+            {
                 out.push(TurnSummary {
                     turn_id: TurnId::from_raw(turn_id),
                     trigger: match trigger.as_str() {
@@ -591,6 +609,8 @@ impl Store {
                     },
                     started_at,
                     ended_at,
+                    context_tokens: context_tokens.map(|v| v.max(0) as u64),
+                    context_window: context_window.map(|v| v.max(0) as u64),
                 });
             }
         }
@@ -893,7 +913,7 @@ impl Store {
 const THREAD_SELECT: &str =
     "SELECT thread_id, project_id, parent_thread_id, title, agent_id, model_id,
     permission_mode, orchestration_enabled, status, last_seq, worktree_path, branch, archived_at,
-    created_at, updated_at, effort FROM threads";
+    created_at, updated_at, effort, pinned_at FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -926,6 +946,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
+        pinned_at: r.get(16)?,
     })
 }
 
@@ -1035,6 +1056,7 @@ mod tests {
             effort: None,
             agent_id: None,
             archived: None,
+            pinned: None,
         }
     }
 
@@ -1059,6 +1081,55 @@ mod tests {
         let cleared = store.update_thread(&clear, 4).unwrap();
         assert_eq!(cleared.model_id, None);
         assert_eq!(cleared.effort, None);
+    }
+
+    #[test]
+    fn pin_sets_and_clears_without_touching_order() {
+        let (store, thread) = setup();
+        let mut pin = patch(&thread);
+        pin.pinned = Some(true);
+        let pinned = store.update_thread(&pin, 5).unwrap();
+        assert_eq!(pinned.pinned_at, Some(5));
+        assert_eq!(pinned.updated_at, thread.updated_at);
+        let again = store.update_thread(&pin, 9).unwrap();
+        assert_eq!(again.pinned_at, Some(5));
+        let mut archive = patch(&thread);
+        archive.archived = Some(true);
+        let archived = store.update_thread(&archive, 10).unwrap();
+        assert!(archived.archived);
+        assert_eq!(archived.pinned_at, Some(5));
+        let mut unpin = patch(&thread);
+        unpin.pinned = Some(false);
+        let cleared = store.update_thread(&unpin, 11).unwrap();
+        assert_eq!(cleared.pinned_at, None);
+        assert_eq!(store.threads().unwrap()[0].pinned_at, None);
+    }
+
+    #[test]
+    fn end_turn_persists_context_usage() {
+        let (store, thread) = setup();
+        let turn = TurnId::new();
+        store
+            .start_turn(&thread.thread_id, &turn, TurnTrigger::User, 2)
+            .unwrap();
+        let item = agent_item(&turn, "hi", ItemStatus::Completed);
+        store
+            .append(&thread.thread_id, &ThreadEvent::for_item(item.clone()), 3)
+            .unwrap();
+        let usage = Usage {
+            input_tokens: Some(30_000),
+            output_tokens: Some(400),
+            context_tokens: Some(21_000),
+            context_window: Some(200_000),
+        };
+        store
+            .end_turn(&turn, StopReason::EndTurn, usage, 4)
+            .unwrap();
+        let turns = store.turns_for(&thread.thread_id, &[item]).unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].context_tokens, Some(21_000));
+        assert_eq!(turns[0].context_window, Some(200_000));
+        assert_eq!(turns[0].ended_at, Some(4));
     }
 
     #[test]

@@ -173,6 +173,7 @@ export const preferredProject = () => preferredProjectSignal();
 export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
 export const source = () => sourceSignal();
 export const threads = () => threadsSignal().filter((thread) => !thread.archived);
+export const allThreads = () => threadsSignal();
 export const archivedThreads = () => threadsSignal().filter((thread) => thread.archived);
 export const approvals = () => approvalsSignal();
 export const scene = () => sceneSignal();
@@ -264,6 +265,8 @@ export const setProjectAgent = (project: ProjectView, agentId: string) =>
   Client.setProjectAgent(project.envId, project.projectId, agentId);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
 export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
+export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
+export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
 
 export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   const result = await Client.deleteThread(thread.envId, thread.threadId);
@@ -285,6 +288,10 @@ export function projectOf(thread: ThreadView | undefined): ProjectView | undefin
 
 export function threadsOf(project: ProjectView): ThreadView[] {
   return threads().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
+}
+
+export function allThreadsOf(project: ProjectView): ThreadView[] {
+  return threadsSignal().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
 }
 
 export function approvalsFor(threadId: string | null): ApprovalView[] {

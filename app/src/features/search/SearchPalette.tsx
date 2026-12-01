@@ -5,6 +5,7 @@ import { openThread, projects, source, startNewThread, threads, type ThreadView 
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
+import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { searchOpen, setSearchOpen, setSettingsOpen } from "../shell/state";
@@ -81,13 +82,7 @@ function Row(props: { entry: CommandEntry }) {
           </Txt>
         )}
       </If>
-      <If when={props.entry.shortcutLabel}>
-        {(keys) => (
-          <Txt size="small" tone="4">
-            {keys()}
-          </Txt>
-        )}
-      </If>
+      <If when={props.entry.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
     </View>
   );
 }

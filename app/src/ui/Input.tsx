@@ -1,12 +1,13 @@
 import { keymap } from "nsh";
 import { Input as BaseInput } from "nsh/base";
-import { isCompact } from "./layout";
 
 export type InputProps = {
   value: string;
   placeholder: string;
   accessibilityLabel?: string;
   disabled?: boolean;
+  autoFocus?: boolean;
+  variant?: "pill" | "box";
   sendKey?: "enter" | "mod-enter";
   testID?: string;
   onChange: (value: string) => void;
@@ -28,6 +29,7 @@ export function Input(props: InputProps) {
       placeholder={props.placeholder}
       accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
       readonly={props.disabled}
+      autoFocus={props.autoFocus}
       multiline
       autoCorrect={false}
       submitBehavior={props.onSubmit && !modEnter() ? "submit" : "newline"}
@@ -39,10 +41,10 @@ export function Input(props: InputProps) {
       }}
       onBlur={release}
       onCompositionChange={({ composing }) => props.onComposingChange?.(composing)}
-      class="min-h-9 max-h-[132px] px-2 pt-1.5 pb-0.5 text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
+      class="text-[15px] leading-6 text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       classList={{
-        "text-[15px] leading-6": !isCompact(),
-        "text-[14px] leading-[22px]": isCompact(),
+        "min-w-0 flex-1 min-h-6 max-h-[384px] py-0 px-2": props.variant !== "box",
+        "w-full min-h-[56px] max-h-[384px] px-1": props.variant === "box",
       }}
     />
   );
