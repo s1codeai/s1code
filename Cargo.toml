@@ -49,6 +49,7 @@ unused_must_use = "deny"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
 todo = "warn"
 

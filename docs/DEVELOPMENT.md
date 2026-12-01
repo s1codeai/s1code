@@ -21,7 +21,10 @@ cargo test -p s1-daemon
 - `cargo xtask ci`：全量检查，包含 fmt、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
 - `cargo xtask check-deps`：校验内部 crate 依赖方向（允许表在 `xtask`，见 ARCHITECTURE §5）。
 - `cargo xtask lint-app`：用 oxlint 检查 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX（配置 `app/.oxlintrc.json`），并拦截没有字面量 `scene` 的测试 `open()`；需本机有 `oxlint` 或 Node 的 `npx`。
-- `cargo xtask check-app`：运行 `nsh check app` 与 `s1-native` 扩展检查，需本机安装 NSH（macOS CI 同步运行）。
+- `cargo xtask check-app`：依次运行 `s1-native` 的 `cargo fmt --check`、`nsh check app`、`nsh build app`、`s1-native` 的 clippy，以及 `app/` 下除 `visual/` 与 `LIVE_TESTS` 外的 `nsh test`（目前是 `App.test.tsx`）；需本机安装 NSH 0.7.2（macOS CI 同步运行）。
+  - `nsh build` 的 `warn`（未知 class、在参数里解构 props 等）按 NSH 文档一律算失败；唯一放行的是「导出缺少文档注释」，因为本仓库不写注释，代价是 TSX 声明里没有说明文字。
+  - TS 严格选项照 T3 Code：`noUncheckedIndexedAccess`、`noImplicitOverride`、`verbatimModuleSyntax`、`erasableSyntaxOnly`。`exactOptionalPropertyTypes` 暂不开启：NSH 0.7.2 生成的 `nsh/base` 声明里可选属性不带 `| undefined`，透传 `testID={props.testID}` 这类惯用写法会整片报错；等上游声明补齐再开。
+  - `s1-native` 的 clippy 与 NSH 共用 `app/target`，避免同一份依赖编译两遍。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为测试在 `app/` 下运行 `nsh test App.test.tsx`（不要跑不带参数的 `nsh test`）。
 
 ## 3. 运行 Daemon
