@@ -252,7 +252,6 @@ pub enum DelegationStatus {
 #[serde(rename_all = "snake_case")]
 pub enum ContextResetReason {
     UserRequested,
-    AgentChanged,
     ResumeFailed,
 }
 
@@ -263,11 +262,6 @@ pub enum SystemCode {
     AgentExited,
     AgentError,
     AgentAuthRequired,
-    PermissionExpired,
-    PermissionDenied,
-    TurnCancelled,
-    WaitingChildren,
-    ChildrenReceived,
 }
 
 #[cfg(test)]

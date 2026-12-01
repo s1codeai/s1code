@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn string_forms_match_serde_names() {
         round_trip(
-            &every!(ThreadStatus: Idle, Running, WaitingChildren, WaitingApproval, Completed, Failed, Cancelled, Interrupted),
+            &every!(ThreadStatus: Idle, Running, WaitingApproval, Completed, Failed, Cancelled, Interrupted),
             ThreadStatus::as_str,
         );
         round_trip(
@@ -237,17 +237,14 @@ mod tests {
             ActionCode::as_str,
         );
         round_trip(
-            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, InvalidRequest, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, ThreadReadOnly, AlreadyResolved, PermissionExpired, Unauthorized, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, AgentCrashed, AgentError, LimitExceeded, Disconnected, Cancelled, Internal),
+            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, Disconnected, Internal),
             ErrorCode::as_str,
         );
         round_trip(
             &every!(StopReason: EndTurn, MaxTokens, MaxTurnRequests, Refusal, Cancelled, Failed),
             StopReason::as_str,
         );
-        round_trip(
-            &every!(TurnTrigger: User, Wake, Resume),
-            TurnTrigger::as_str,
-        );
+        round_trip(&every!(TurnTrigger: User), TurnTrigger::as_str);
         round_trip(
             &every!(PermissionOutcome: ApprovedOnce, ApprovedSession, Denied, Expired, Cancelled),
             PermissionOutcome::as_str,

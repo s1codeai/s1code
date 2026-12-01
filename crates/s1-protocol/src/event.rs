@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
-use crate::names::{tag_name, unit_name};
+use crate::names::{from_unit_name, tag_name, unit_name};
 use crate::settings::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,13 +17,15 @@ pub enum DeltaChannel {
 #[serde(rename_all = "snake_case")]
 pub enum TurnTrigger {
     User,
-    Wake,
-    Resume,
 }
 
 impl TurnTrigger {
     pub fn as_str(self) -> &'static str {
         unit_name(&self)
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
     }
 }
 
