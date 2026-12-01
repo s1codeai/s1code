@@ -1,149 +1,149 @@
-# s1code Implementation Roadmap
+# s1code 实施路线图
 
-> **Historical snapshot note**: M0/M1 acceptance records below reflect their 2026-11-30 checkpoints, and M2 checkboxes lag implemented daemon/orchestration work; see [ARCHITECTURE.md](./ARCHITECTURE.md) and [ORCHESTRATION.md](./ORCHESTRATION.md) for current shipped behavior.
-> **Status**: Finalized v2 (2026-11-30), companion to [ARCHITECTURE.md](./ARCHITECTURE.md).
-> Frontend and backend run in parallel starting from M0: backend advances from M0 → M4, while frontend develops first on NSH's Web target with fixed fixture scenes and connects to the real Daemon in M1.
+> **历史快照说明**：下方 M0/M1 验收记录反映其 2026-11-30 节点状态，M2 勾选框滞后于已实现的 Daemon 与编排工作；当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
+> **状态**：定稿 v2（2026-11-30），与 [ARCHITECTURE.md](./ARCHITECTURE.md) 配套。
+> 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
 >
-> **Progress (2026-11-30)**: All three Spikes are complete, continuing with the `mixed` approach; M0 frontend and backend are complete and accepted; M1 pipeline is wired end-to-end with the client connected to the local Daemon, and all acceptance items except a few requiring manual confirmation are verified automatically (see M1 Acceptance). Next up is M2. See [DEVELOPMENT.md](./DEVELOPMENT.md) for development and run instructions.
+> **进度（2026-11-30）**：三个 Spike 完成，`mixed` 方案继续；M0 前后端完成并通过验收；M1 链路已打通，客户端接入本机 Daemon，验收项除需人工确认的几处外都已自动化验证（见 M1 验收）。下一步是 M2。开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 
 ---
 
-## Pre-Work Spikes
+## 前置 Spike
 
-Validate the true boundaries of three external dependencies with minimal demos before building the skeleton.
+先用最小 Demo 确认三个外部依赖的真实边界，再动手搭骨架。
 
-### Spike A: NSH `mixed` Validation (2–3 days) ✅ [Report](./spikes/spike-a.md) (Items 5, 6, and feel pending manual confirmation; see Report §6)
+### Spike A：NSH `mixed` 验证（2–3 天）　✅ [报告](./spikes/spike-a.md)（第 5、6 项与手感待人工确认，步骤见报告 §6）
 
-Create an `nsh init --template mixed` project with one screen: streaming Markdown, a Diff, a multiline input box, and a 500-item variable-height list. Record results item by item.
+建一个 `nsh init --template mixed` 工程，做一屏：流式 Markdown、一个 Diff、多行输入框、500 条变高列表。逐项记录结果。
 
-| # | Verification Item | Pass Criteria |
+| # | 验证项 | 通过标准 |
 | :--- | :--- | :--- |
-| 1 | Rust background thread pushes 60 batches/sec to UI | No frame drops during scrolling or typing |
-| 2 | Whether a self-owned thread can push directly back to UI | Record conclusion; if not, follow the `background` + `spawn` model |
-| 3 | `List` with 500 variable-height rows, stick-to-bottom, upward history load | No scroll position jump |
-| 4 | `TextView` streaming Markdown, including code blocks | Streams incrementally without full reflow |
-| 5 | `DiffView` with 2,000 lines | Smooth scrolling |
-| 6 | Multiline `Input` with macOS Chinese IME | Candidate window and composition state work normally |
-| 7 | nshm under `ext/` depends on crates in root workspace; whether it can be a workspace member | Builds cleanly; document lockfile approach |
-| 8 | Same project runs with `--target web`, networking code gated via `cfg` | Fixture scene works in browser; TSX hot reload works |
-| 9 | `locales/app.yml` hot reload, runtime language switching, missing key rendering | Matches ARCHITECTURE §13.7 |
-| 10 | Custom `ui/Button`, `ui/Menu`, `ui/Dialog` | Sufficient state variants and per-part class name entry points |
-| 11 | Text fade mask, opacity pulse | Record support across targets |
-| 12 | Edit one TSX line to seeing result; edit one Rust line to seeing result | Record both timings |
+| 1 | Rust 后台线程每秒 60 批更新写入界面 | 滚动与输入不掉帧 |
+| 2 | 能否从自有线程直接回推界面 | 记录结论；不可行则按 `background` + `spawn` 的模型 |
+| 3 | `List` 500 条变高行，贴底跟随，向上加载更早内容 | 位置不跳动 |
+| 4 | `TextView` 流式 Markdown，含代码块 | 逐段出现，不整段重排 |
+| 5 | `DiffView` 2000 行 | 滚动流畅 |
+| 6 | `Input` 多行，macOS 中文输入法 | 候选词与组合态正常 |
+| 7 | `ext/` 下的 nshm 依赖根 workspace 里的 crate；能否成为 workspace 成员 | 能构建；记录锁文件方案 |
+| 8 | 同一工程 `--target web` 运行，联网代码按 `cfg` 裁剪 | 固定场景在浏览器里可用，TSX 热更新生效 |
+| 9 | `locales/app.yml` 热更新、运行时切换语言、缺键的显示 | 与 ARCHITECTURE §13.7 一致 |
+| 10 | 自建 `ui/Button`、`ui/Menu`、`ui/Dialog` | 状态变体与各部件的类名入口够用 |
+| 11 | 文字渐隐遮罩、透明度脉动 | 记录各目标的支持情况 |
+| 12 | 改一行 TSX 到看见结果、改一行 Rust 到看见结果 | 记录两个时间 |
 
-**Fallback if failed**: If any of items 1, 3, 4, or 6 cannot pass without a workaround, re-test the same screen with NSH's pure Rust template; if still unacceptable, evaluate GPUI. Because all business state lives in `s1-client-core`, only the view layer changes.
+**不通过的处理**：1、3、4、6 任一项无法达标且没有绕法，改用 NSH 的纯 Rust 模板重测同一屏；仍不行则评估 GPUI。因为业务状态全在 `s1-client-core`，更换的只是视图层。
 
-### Spike B: ACP Compatibility Matrix (1–2 days) ✅ [Report](./spikes/spike-b.md)
+### Spike B：ACP 兼容矩阵（1–2 天）　✅ [报告](./spikes/spike-b.md)
 
-Against 2–3 locally installable ACP CLIs, empirically test `initialize`, `session/new` (with stdio `mcpServers`), `session/prompt`, `session/update`, `session/request_permission`, `session/set_mode`, and `session/load`.
+对本机可装的 2–3 个 ACP CLI，实测 `initialize`、`session/new`（带 stdio `mcpServers`）、`session/prompt`、`session/update`、`session/request_permission`、`session/set_mode`、`session/load`。
 
-- Deliverable 1: One-row-per-Agent compatibility matrix (which operations prompt, whether commands go through client terminal, which methods are supported).
-- Deliverable 2: Raw message transcripts saved as test fixtures for `s1-fake-agent` replay.
+- 产出一：每个 Agent 一行的兼容矩阵（哪些操作会询问、命令是否走客户端终端、支持哪些方法）。
+- 产出二：原始报文存为测试 Fixture，供 `s1-fake-agent` 回放。
 
-### Spike C: `rmcp` stdio Connectivity (0.5 day) ✅ [Report](./spikes/spike-c.md)
+### Spike C：`rmcp` stdio 连通（半天）　✅ [报告](./spikes/spike-c.md)
 
-Write a 50-line stdio tool server using `rmcp`, inject it via `session/new`'s `mcpServers`, verify the Agent discovers and calls it, and verify tokens can be passed via environment variables.
-
----
-
-## Phase 1: MVP
-
-### M0: Skeleton, Protocol Core, Headless Single Agent
-
-**Backend**
-
-- [x] Cargo workspace and crate directories with unified lints and logging.
-- [x] `xtask`: zero-comment check and i18n key completeness check, wired into CI.
-- [x] `s1-protocol`: RPC envelope, error codes, normalized items (including action codes), 3-tier permission enum, version negotiation.
-- [x] `s1-acp`: single-Agent subprocess launch, handshake, new session, streaming receive, cancel; Tool Normalizer; headless terminal. (Later removed entirely in favor of connecting directly to Claude Code and Codex following T3 Code's approach.)
-- [x] `s1-fake-agent`: scripted replay of Spike B transcripts. (Replaced by `FakeProvider` in `s1-provider`.)
-- [x] `s1-daemon`: SQLite init and migrations; event persistence, delta coalescing, materialized items; `LocalTransport`; debug CLI chat.
-- [x] Completed early (originally M1): snapshot + tail and catch-up, history pagination, message idempotency, persistent queue, 3-tier permission evaluation and per-session allowlist, `pending_permissions`, restart reconciliation.
-
-**Frontend (in parallel)**
-
-- [x] `app/` project, `theme.json` tokens, `locales/app.yml`, language settings.
-- [x] `ui/` shared components: `Icon`, `Button`, `IconButton`, `Input`, `Menu`, `Dialog`, `Sheet`, `Tabs`, `Toast`, `ListItem`.
-- [x] Fixed fixture scene data source in `s1-client-core` and accessor interface in `s1-native`.
-- [x] Conversation page: step rows with 3-level expansion, detail box, file list, composer; two languages, light/dark themes, three width breakpoints.
-
-**Acceptance**
-
-- ✅ (2026-11-30 snapshot; `s1-acp` later removed per M0 above in favor of direct Claude/Codex drivers) Sending a command from CLI to Daemon launches a real ACP CLI (tested with both Claude and Codex), streams normalized items, and persists strictly increasing `seq` with coalesced deltas in SQLite (compaction leaves gaps; see ARCHITECTURE §11).
-- ✅ Fake Agent runs the same flow with tests independent of real CLIs (`s1-daemon` E2E tests).
-- ✅ Browser shows a conversation page matching the prototype using fixture scenes, complete in both English and Chinese with no untranslated keys (verified in ego-browser; 15 headless and 15 Web test cases passing in `nsh test`).
-- ✅ (2026-11-30 snapshot; `nsh test` now runs in the conditional `App` CI job via `cargo xtask check-app`) CI zero-comment check and i18n key check pass. `nsh test` is not yet in CI (CI runners do not have NSH installed).
-
-### M1: Client Connected to Local Daemon, Permissions & Approvals
-
-- [x] `s1-native`: spawn and supervise local Daemon, `LocalTransport`, batch coalescing (replacing timed 16 ms coalescing).
-- [x] Environment stream and Thread stream: snapshot + tail, reconnect catch-up, upward history pagination, message idempotency (fresh `client_msg_id` per send), persistent queue.
-- [x] 3-tier permission engine: `session/set_mode` mapping, permission request evaluation, `terminal/create` gate, per-session allow scope keys, `pending_permissions` (completed in M0).
-- [x] UI: sidebar (new Thread, add project), new-thread screen, approval dock and approval list, status bar (connecting / online / offline with reason). Settings page carries over M0 (language, theme); Environments and Agents sections are deferred to M2.
-- [x] Restart and crash recovery reconciliation; unfinished items from the interrupted turn are marked cancelled.
-- [x] System notifications for approvals; close window without quitting.
-
-**Acceptance**
-
-- ✅ `nsh run` launches the macOS client, auto-connects to the local Daemon (spawning it if not running), and creates multiple Threads. Adding a project uses the native folder picker and requires one manual confirmation.
-- ✅ Under `approval-required`, triggering a Shell command surfaces an approval above the composer; approving it shows execution and output (verified with both fake Agent and real Claude).
-- ✅ Force-killing the Daemon mid-run: client auto-restarts it, Thread shows interrupted, pending approvals expire, and queued messages execute normally after recovery (`tests/session.rs` and `scripts/live-e2e.sh`).
-- ✅ Closing and reopening the client restores conversations from snapshots without replaying full history.
-- ✅ Closing the window does not quit; `reopen` brings the window back (`App.test.tsx`). System notifications require manual confirmation in the packaged app.
-
-### M2: Multi-Agent, Orchestration, Write Isolation
-
-- [ ] `agents.toml` and `PATH` probing; Agent and model selection, with model lists sourced from Agent declarations. (Completed early: Claude Code and Codex connect directly to installed CLIs following T3 Code's approach, with login-shell environment probing and installation/login status checks; model and reasoning-effort selection and the Agent configuration settings page were completed on 2026-12-01, see SETTINGS.md.)
-- [ ] Orchestration (ported from T3; see ORCHESTRATION.md §13): local HTTP `/mcp` with per-session credentials, 29 tools (4 multi-environment tools ship with M3), wakeup batches and delivery, 4-tier permissions and plan mode, Claude and Codex injection, budget tests, ported T3 orchestration evals.
-- [ ] Worktree: following T3's `isolation: "worktree"` and `workspaceStrategy`, created from the parent checkout's commit.
-- [ ] New context; switching Agents is equivalent to a new context.
-- [ ] UI: delegation rows, child Threads, workbench Changes and Subtasks tabs.
-
-**Acceptance**
-
-- In a Thread with orchestration enabled, ask Agent A to delegate two subtasks concurrently (one read-only audit, one writable); subtask approvals can be handled above the parent Thread's composer; once both complete, the parent Thread wakes up once and summarizes.
-- Two writable subtasks run concurrently with `isolation: "worktree"` without interfering with each other; in a Claude thread, typing `@` to pick a Codex model and requesting a review causes the parent Agent to delegate to that model via `delegate_task`.
-- After starting a new context, the Agent no longer remembers prior turns while the UI stays in the same Thread.
-
-### M3: Remote Connections (Part 1) — Pairing, Noise, Tailscale
-
-- [ ] X25519 identity keys; `s1://pair` URL encoding/decoding; pairing handshake (`code` as PSK) with failure rate limiting.
-- [ ] `s1-daemon pair`, `devices list`, `devices revoke`.
-- [ ] Linked environments (following T3 peer link): OAuth pairing login to peer `/mcp`, credential store, `S1-Mode-Limit`, forwarding, remote subtasks, handoff and `thread_import`, `@machine`, and the 4 environment tools.
-- [ ] Noise_IK wrapper layer; `TailscaleTransport`; exponential-backoff reconnect.
-- [ ] Messages, item updates, subtask completions, and pending approvals occurring during disconnect all catch up cleanly.
-- [ ] UI: pairing modal, multi-environment sidebar, connection status and reconnect prompts.
-
-**Acceptance**
-
-- Running `pair` on a remote Linux host and pasting the link into the macOS client connects immediately; revoking the device disconnects immediately.
-- While a long-running orchestration runs remotely, quitting the client or dropping the network for 30 seconds and reconnecting catches up all events and pending approvals automatically.
-
-### M4: Remote Connections (Part 2) — Relay, Packaging
-
-- [ ] `s1-relay`: registration handshake, tunneling by `daemon_id`, ciphertext passthrough, frame size cap, bounded queues, optional admission key.
-- [ ] `RelayTransport`; prefer direct connection when both Tailscale and Relay are configured, fail over automatically when direct is unreachable, show active path in UI.
-- [ ] Move private key storage on macOS and iOS to Keychain.
-- [ ] Integration tests: network drop/reconnect, tampered ciphertext rejected at relay, device revocation, subprocess reclamation.
-- [ ] Packaging: macOS app; static Linux `s1-daemon` and `s1-relay`.
-
-**Acceptance**
-
-- Relay deployed on a small public VPS; remote and local machines on different private networks without Tailscale maintain a stable connection via the relay; packet captures show only ciphertext; restarting the relay lets both sides recover automatically without losing state.
+用 `rmcp` 写一个 50 行的 stdio 工具服务，通过 `session/new` 的 `mcpServers` 注入，确认 Agent 能识别并调用；确认 token 可以经环境变量传入。
 
 ---
 
-## Phase 2: Multi-Platform & Deep Workflows
+## Phase 1：MVP
 
-1. **iOS / Android**: reuse the same TSX and `s1-native` (mobile does not supervise a local Daemon; connects only over Tailscale and Relay); QR-code pairing; touch targets at least 44pt.
-2. **Full Worktree workflow**: UI for merging, conflict indicators, and cleanup.
-3. **Interactive terminal & project Scripts**: integrate PTY and configure project Dev / Test scripts.
-4. **More transports**: direct HTTPS (with certificate fingerprint pinning) and LAN discovery.
-5. **Workbench expansion**: file browser, full Diff review, commit and push.
+### M0：骨架、协议内核、无头单 Agent
 
-## Phase 3: Ecosystem & Automation
+**后端**
 
-- TUI target, plus Linux / Windows desktop packaging.
-- PR / Issue linking, with CI failures and review comments waking the corresponding Thread.
-- Scheduled tasks and Webhook triggers.
-- Dynamic Agent UI: load TSX modules inside the NSH sandbox so Agents can render controlled interactive cards.
+- [x] Cargo workspace 与各 crate 目录，统一 lint 与日志。
+- [x] `xtask`：无注释检查、文案键完整性检查，接入 CI。
+- [x] `s1-protocol`：RPC 信封、错误码、归一化条目（含动作代码）、3 档权限枚举、版本协商。
+- [x] `s1-acp`：单 Agent 子进程启动、握手、新建会话、流式接收、取消；Tool Normalizer；无头终端。（之后已整体移除，改为照 T3 Code 直连 Claude Code 与 Codex。）
+- [x] `s1-fake-agent`：按脚本回放 Spike B 的报文。（已由 `s1-provider` 的 `FakeProvider` 取代。）
+- [x] `s1-daemon`：SQLite 初始化与迁移；事件落盘、增量合并、物化条目；`LocalTransport`；调试用的命令行对话。
+- [x] 提前完成（原属 M1）：快照加尾随与补帧、历史分页、消息幂等、持久化队列、3 档权限裁决与本会话白名单、`pending_permissions`、重启对账。
+
+**前端（并行）**
+
+- [x] `app/` 工程、`theme.json` 令牌、`locales/app.yml`、语言设置。
+- [x] `ui/` 通用组件：`Icon`、`Button`、`IconButton`、`Input`、`Menu`、`Dialog`、`Sheet`、`Tabs`、`Toast`、`ListItem`。
+- [x] `s1-client-core` 的固定场景数据源与 `s1-native` 的访问器接口。
+- [x] 对话页：步骤行与三层展开、细节框、文件列表、输入区；两种语言、深浅主题、三个宽度档位。
+
+**验收**
+
+- ✅（2026-11-30 快照；按上文 M0 说明，`s1-acp` 后已移除，改为直连 Claude / Codex 驱动）命令行向 Daemon 发一条指令，拉起真实 ACP CLI（Claude、Codex 均已实测），流式打印归一化条目，SQLite 中 `seq` 严格递增且增量已合并（压缩会留下空洞，见 ARCHITECTURE §11）。
+- ✅ 假 Agent 跑通同一流程，测试不依赖真实 CLI（`s1-daemon` 的端到端测试）。
+- ✅ 浏览器里用固定场景看到与原型一致的对话页，英文与中文都完整，没有未翻译的键（ego-browser 实测，`nsh test` 无头与 Web 各 15 个用例通过）。
+- ✅（2026-11-30 快照；`nsh test` 现已通过 `cargo xtask check-app` 在条件触发的 `App` CI 任务中运行）CI 的无注释检查与文案键检查通过。`nsh test` 暂未进 CI（CI 机器上没有 NSH）。
+
+### M1：客户端接入本机 Daemon，权限与审批
+
+- [x] `s1-native`：拉起并托管本机 Daemon，`LocalTransport`，按批合并（替代定时的 16 ms 合并）。
+- [x] 环境流与 Thread 流：快照加尾随、断线重连补齐、历史向上分页、消息幂等（每次发送带新的 `client_msg_id`）、持久化队列。
+- [x] 3 档权限引擎：`session/set_mode` 映射、权限请求裁决、`terminal/create` 关口、本会话允许的范围键、`pending_permissions`（M0 已完成）。
+- [x] 界面：左栏（新建 Thread、添加项目）、新建页、审批停靠与审批列表、状态行（连接中 / 在线 / 离线及原因）。设置页沿用 M0（语言、主题），环境与 Agents 两节留到 M2。
+- [x] 重启与崩溃恢复的对账；中断那一轮里未结束的条目标为已取消。
+- [x] 审批系统通知；关窗不退出。
+
+**验收**
+
+- ✅ `nsh run` 启动 macOS 客户端，自动连上本机 Daemon（没在运行就拉起），可新建多个 Thread。添加项目走系统文件夹选择框，需人工确认一次。
+- ✅ `approval-required` 下触发 Shell 命令，审批出现在输入框上方；允许后看到执行与结果（假 Agent 与真实 Claude 均已实测）。
+- ✅ 运行中强杀 Daemon：客户端自动重新拉起它，Thread 显示已中断，待审批过期，队列里的消息在恢复后照常执行（`tests/session.rs` 与 `scripts/live-e2e.sh`）。
+- ✅ 关闭再打开客户端，对话从快照恢复，不重放全部历史。
+- ✅ 关窗不退出，`reopen` 后窗口回来（`App.test.tsx`）。系统通知需在打包后的应用里人工确认。
+
+### M2：多 Agent、编排、写入隔离
+
+- [ ] `agents.toml` 与 `PATH` 探测；Agent 与模型选择，模型列表取自 Agent 声明。（已提前完成：Claude Code 与 Codex 照 T3 Code 的方案直连已安装的 CLI，登录 shell 环境探测，安装与登录状态检查；模型与推理强度选择、Agent 配置的设置页已于 2026-12-01 完成，见 SETTINGS.md。）
+- [ ] 编排（照搬 T3，见 ORCHESTRATION.md §13）：本机 HTTP `/mcp` 与每会话凭证、29 个工具（多环境 4 个随 M3）、唤醒批次与交付、四档权限与 plan 模式、Claude 与 Codex 注入、预算测试、移植 T3 的编排评测。
+- [ ] Worktree：照 T3 的 `isolation: "worktree"` 与 `workspaceStrategy`，从父 checkout 的提交创建。
+- [ ] 新上下文；更换 Agent 等同新上下文。
+- [ ] 界面：委派行、子 Thread、工作台的变更与子任务标签。
+
+**验收**
+
+- 开启编排的 Thread 里，让 Agent A 同时委派两个子任务（一个只读审计、一个可写）；子任务的审批可在父 Thread 的输入框上方处理；两个都结束后父 Thread 被唤醒一次并汇总。
+- 两个可写子任务用 `isolation: "worktree"` 并行执行且互不影响；在 Claude 线程里输入 `@` 选择 Codex 模型并要求审查，父 Agent 用 `delegate_task` 派给该模型。
+- 新上下文后 Agent 不再记得之前的内容，界面仍在同一个 Thread。
+
+### M3：远程连接（一）配对、Noise、Tailscale
+
+- [ ] X25519 身份密钥；`s1://pair` 链接编解码；配对握手（`code` 作为预共享密钥）与失败限速。
+- [ ] `s1-daemon pair`、`devices list`、`devices revoke`。
+- [ ] 关联环境（照 T3 peer link）：OAuth 配对登录对方 `/mcp`、密钥库、`S1-Mode-Limit`、转发、远程子任务、移交与 `thread_import`、`@机器`、4 个环境工具。
+- [ ] Noise_IK 包装层；`TailscaleTransport`；指数退避重连。
+- [ ] 断线期间的消息、条目更新、子任务结束、待审批全部能补齐。
+- [ ] 界面：配对弹窗、多环境左栏、连接状态与重连提示。
+
+**验收**
+
+- 远端 Linux 上执行 `pair`，把链接粘贴进 macOS 客户端即接入；吊销设备后立即断开。
+- 远端跑耗时编排任务时，客户端退出或断网 30 秒再恢复，自动补齐全部事件与待审批。
+
+### M4：远程连接（二）中继、打包
+
+- [ ] `s1-relay`：注册握手、按 `daemon_id` 建隧、密文透传、帧上限、有界队列、可选准入密钥。
+- [ ] `RelayTransport`；同时配置 Tailscale 与中继时优先直连，不通自动切换，界面显示当前路径。
+- [ ] macOS 与 iOS 的私钥改存 Keychain。
+- [ ] 集成测试：断网重连、中继篡改密文被拒、设备吊销、子进程回收。
+- [ ] 打包：macOS 应用；Linux 静态 `s1-daemon` 与 `s1-relay`。
+
+**验收**
+
+- 中继部署在公网小 VPS 上；处于不同内网、没有 Tailscale 的远端与本机通过中继稳定连接；抓包只见密文；重启中继后双方自动恢复且不丢状态。
+
+---
+
+## Phase 2：多端与深度工作流
+
+1. **iOS / Android**：复用同一套 TSX 与 `s1-native`（移动端不托管本机 Daemon，只走 Tailscale 与中继）；扫码配对；触控目标不小于 44pt。
+2. **完整 Worktree 工作流**：合并、冲突提示、清理的界面。
+3. **交互式终端与项目 Scripts**：接入 PTY，为项目配置 Dev / Test 脚本。
+4. **更多传输**：直连 HTTPS（证书指纹校验）与局域网发现。
+5. **工作台扩展**：文件浏览、完整 Diff 审阅、提交与推送。
+
+## Phase 3：生态与自动化
+
+- TUI 目标，以及 Linux / Windows 桌面打包。
+- PR / Issue 关联，CI 失败与评审评论唤醒对应 Thread。
+- 定时任务与 Webhook 触发。
+- Agent 动态界面：利用 NSH 沙盒加载 TSX 模块，让 Agent 渲染受控的交互卡片。
