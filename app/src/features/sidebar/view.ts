@@ -21,14 +21,22 @@ type Seen = { since: number; threads: Record<string, number> };
 
 const viewKey = "sidebar.view";
 const seenKey = "sidebar.seen";
+const collapsedKey = "sidebar.collapsed";
 
 export const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
 
 const viewState = signal<SidebarView>(defaultView);
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
+const collapsedState = signal(false);
 let seenLoaded = false;
 
 export const sidebarView = () => viewState();
+export const sidebarCollapsed = () => collapsedState();
+
+export function setSidebarCollapsed(collapsed: boolean) {
+  collapsedState.set(collapsed);
+  Storage.setItem(collapsedKey, collapsed ? "1" : "0").catch(() => {});
+}
 
 function saveView() {
   Storage.setItem(viewKey, JSON.stringify(viewState())).catch(() => {});
@@ -98,11 +106,13 @@ function parseSeen(raw: string | null): Seen {
 }
 
 export async function restoreSidebar() {
-  const [view, seen] = await Promise.all([
+  const [view, seen, collapsed] = await Promise.all([
     Storage.getItem(viewKey).catch(() => null),
     Storage.getItem(seenKey).catch(() => null),
+    Storage.getItem(collapsedKey).catch(() => null),
   ]);
   viewState.set(parseView(view));
+  collapsedState.set(collapsed === "1");
   const restored = parseSeen(seen);
   seenState.update((current) => ({ since: restored.since, threads: { ...restored.threads, ...current.threads } }));
   seenLoaded = true;

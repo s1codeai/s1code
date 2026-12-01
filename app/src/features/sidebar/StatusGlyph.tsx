@@ -1,6 +1,5 @@
 import { t } from "nsh/i18n";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
-import type { IconName } from "../../ui/icons";
 import type { RowState } from "./view";
 
 export function glyphOf(state: RowState): GlyphKind {
@@ -17,23 +16,6 @@ export function glyphOf(state: RowState): GlyphKind {
       return "ring";
     default:
       return "idle";
-  }
-}
-
-export function stateIcon(state: RowState): IconName {
-  switch (state) {
-    case "attention":
-      return "alert-circle";
-    case "error":
-      return "x-circle";
-    case "unread":
-      return "bell";
-    case "working":
-      return "loader";
-    case "draft":
-      return "dashed-circle";
-    default:
-      return "check-circle";
   }
 }
 

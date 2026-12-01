@@ -88,6 +88,26 @@ top.openSidebar:
   en: "Open sidebar"
   zh-CN: "打开左栏"
 
+chrome.showSidebar:
+  en: "Show sidebar"
+  zh-CN: "显示左栏"
+
+chrome.hideSidebar:
+  en: "Hide sidebar"
+  zh-CN: "隐藏左栏"
+
+chrome.back:
+  en: "Back"
+  zh-CN: "后退"
+
+chrome.forward:
+  en: "Forward"
+  zh-CN: "前进"
+
+top.environment:
+  en: "Runs on %{name}"
+  zh-CN: "运行环境：%{name}"
+
 thread.none:
   en: "No chat selected"
   zh-CN: "未选择对话"
@@ -597,14 +617,6 @@ permission.inheritNote:
 agent.switchNote:
   en: "Switching agents starts a new context"
   zh-CN: "中途切换 Agent 会开启新的上下文"
-
-more.freshContext:
-  en: "New context"
-  zh-CN: "新上下文"
-
-more.freshContextHint:
-  en: "Stay in this chat, restart the session"
-  zh-CN: "留在这个对话，底层会话重开"
 
 more.rename:
   en: "Rename"
@@ -1200,9 +1212,17 @@ settings.healthIntervalHint:
   en: "How often s1code re-checks installs and sign-in"
   zh-CN: "多久重新检查一次安装与登录状态"
 
+settings.key.back:
+  en: "Go back"
+  zh-CN: "后退"
+
 settings.key.close:
   en: "Close a dialog, menu or settings"
   zh-CN: "关闭弹窗、菜单或设置"
+
+settings.key.forward:
+  en: "Go forward"
+  zh-CN: "前进"
 
 settings.key.newChat:
   en: "New chat"
@@ -1223,6 +1243,10 @@ settings.key.send:
 settings.key.settings:
   en: "Open settings"
   zh-CN: "打开设置"
+
+settings.key.toggleSidebar:
+  en: "Show or hide the sidebar"
+  zh-CN: "显示或隐藏左栏"
 
 settings.languageHint:
   en: "Interface language"
@@ -1621,10 +1645,6 @@ thread.delete:
   en: "Delete"
   zh-CN: "删除"
 
-thread.renameTitle:
-  en: "Rename Chat"
-  zh-CN: "重命名对话"
-
 thread.jumpTo:
   en: "Jump to “%{text}”"
   zh-CN: "跳到「%{text}」"
@@ -1636,10 +1656,6 @@ thread.scrollToBottom:
 thread.more:
   en: "Chat actions"
   zh-CN: "对话操作"
-
-common.save:
-  en: "Save"
-  zh-CN: "保存"
 
 workspace.copyPath:
   en: "Copy Path"

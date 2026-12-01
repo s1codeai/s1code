@@ -92,7 +92,7 @@ Archived conversations in reverse chronological order: title, workspace · time,
 
 ### 3.7 Shortcuts
 
-Read-only: `⌘N` new chat, `⌘K` search, `⌘,` settings, `Esc` dismiss; send and newline keys reflect "Send with."
+Read-only: `⌘N` new chat, `⌘K` search, `⌘,` settings, `⌘B` show or hide the sidebar, `⌘[` back, `⌘]` forward, `Esc` dismiss; send and newline keys reflect "Send with."
 
 ### 3.8 Environment
 

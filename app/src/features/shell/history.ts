@@ -1,0 +1,36 @@
+export type Place = { kind: "thread"; envId: string; threadId: string } | { kind: "new" };
+
+export type History = { entries: Place[]; index: number };
+
+const limit = 100;
+
+export const emptyHistory: History = { entries: [], index: -1 };
+
+export function samePlace(a: Place, b: Place): boolean {
+  if (a.kind === "new" || b.kind === "new") return a.kind === b.kind;
+  return a.envId === b.envId && a.threadId === b.threadId;
+}
+
+export function current(history: History): Place | null {
+  return history.entries[history.index] ?? null;
+}
+
+export function push(history: History, place: Place): History {
+  const now = current(history);
+  if (now && samePlace(now, place)) return history;
+  const entries = [...history.entries.slice(0, history.index + 1), place].slice(-limit);
+  return { entries, index: entries.length - 1 };
+}
+
+function step(history: History, exists: (place: Place) => boolean, direction: 1 | -1): History | null {
+  for (let index = history.index + direction; index >= 0 && index < history.entries.length; index += direction) {
+    const place = history.entries[index];
+    if (place && exists(place)) return { entries: history.entries, index };
+  }
+  return null;
+}
+
+export const back = (history: History, exists: (place: Place) => boolean) => step(history, exists, -1);
+export const forward = (history: History, exists: (place: Place) => boolean) => step(history, exists, 1);
+export const canGoBack = (history: History, exists: (place: Place) => boolean) => back(history, exists) !== null;
+export const canGoForward = (history: History, exists: (place: Place) => boolean) => forward(history, exists) !== null;

@@ -228,32 +228,16 @@ export type MenuItemProps = {
   onSelect?: () => void;
 };
 
-function Check(props: { on: boolean }) {
-  return (
-    <View class="w-3 shrink-0 items-center justify-center pt-[3px]">
-      <If when={props.on}>
-        <Icon name="check" size={12} tone="1" />
-      </If>
-    </View>
-  );
-}
-
 function Lead(props: MenuItemProps) {
   return (
     <If when={props.leading === undefined} else={<View class="w-3.5 shrink-0 items-center justify-center pt-0.5">{props.leading}</View>}>
-      <IconLead {...props} />
-    </If>
-  );
-}
-
-function IconLead(props: MenuItemProps) {
-  return (
-    <If when={props.icon} else={<Check on={props.checked === true} />}>
-      {(name) => (
-        <View class="shrink-0 pt-0.5">
-          <Icon name={name()} size={14} tone={props.destructive ? "destructive" : "2"} />
-        </View>
-      )}
+      <If when={props.icon}>
+        {(name) => (
+          <View class="shrink-0 pt-0.5">
+            <Icon name={name()} size={14} tone={props.destructive ? "destructive" : "2"} />
+          </View>
+        )}
+      </If>
     </If>
   );
 }
@@ -268,7 +252,7 @@ function ItemBody(props: MenuItemProps) {
       <If when={props.trailing}>
         <View class="shrink-0 flex-row items-center gap-1.5 self-center">{props.trailing}</View>
       </If>
-      <If when={props.leading !== undefined && props.checkable === true}>
+      <If when={props.checkable === true}>
         <View class="w-3 shrink-0 items-center justify-center self-center">
           <If when={props.checked === true}>
             <Icon name="check" size={12} tone="1" />
