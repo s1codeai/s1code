@@ -168,15 +168,6 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     args
 }
 
-pub fn expand_home(program: &str, env: &Env) -> String {
-    let home = env.get("HOME").filter(|h| !h.is_empty());
-    match (program, home) {
-        ("~", Some(home)) => home.clone(),
-        (p, Some(home)) if p.starts_with("~/") => format!("{home}{}", &p[1..]),
-        (p, _) => p.to_owned(),
-    }
-}
-
 pub fn wrapper_cwd(cwd: &Path) -> String {
     let text = cwd.display().to_string();
     if text.starts_with('/') {
@@ -474,12 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn home_expansion_and_tail_and_exit_text() {
-        let env: Env = [("HOME".to_owned(), "/Users/u".to_owned())]
-            .into_iter()
-            .collect();
-        assert_eq!(expand_home("~/bin/claude", &env), "/Users/u/bin/claude");
-        assert_eq!(expand_home("claude", &env), "claude");
+    fn tail_and_exit_text() {
         let mut tail = String::new();
         push_tail(&mut tail, &"a".repeat(3000));
         push_tail(&mut tail, "end");

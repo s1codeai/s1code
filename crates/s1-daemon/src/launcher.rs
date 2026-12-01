@@ -5,10 +5,12 @@ use s1_protocol::model::{AgentInfo, AgentKind, AgentStatus, ModelInfo, Timestamp
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
     AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, Provider, ProviderStatus,
-    SessionConfig, StartError,
+    SessionConfig, StartError, expand_home,
 };
 
-use crate::settings::{SettingsStore, split_args};
+use s1_protocol::shell::split_words;
+
+use crate::settings::SettingsStore;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
@@ -34,16 +36,6 @@ fn home_var(kind: AgentKind) -> Option<&'static str> {
         AgentKind::Claude => Some("CLAUDE_CONFIG_DIR"),
         AgentKind::Codex => Some("CODEX_HOME"),
         AgentKind::Fake => None,
-    }
-}
-
-fn expand(path: &str, env: &Env) -> String {
-    match env.get("HOME").filter(|h| !h.is_empty()) {
-        Some(home) if path == "~" => home.clone(),
-        Some(home) if path.starts_with("~/") => {
-            format!("{}/{}", home.trim_end_matches('/'), &path[2..])
-        }
-        _ => path.to_owned(),
     }
 }
 
@@ -135,7 +127,7 @@ impl Launcher {
             env.insert(key.clone(), value.clone());
         }
         if let (Some(var), Some(home)) = (home_var(spec.kind), settings.home()) {
-            let home = expand(home, &env);
+            let home = expand_home(home, &env);
             env.insert(var.to_owned(), home);
         }
         for (key, value) in &settings.env {
@@ -143,9 +135,9 @@ impl Launcher {
         }
         let program = settings
             .binary()
-            .map(|p| expand(p, &env))
+            .map(|p| expand_home(p, &env))
             .unwrap_or_else(|| spec.command.clone());
-        let args = settings.args().and_then(split_args).unwrap_or_default();
+        let args = settings.args().and_then(split_words).unwrap_or_default();
         Effective { program, args, env }
     }
 

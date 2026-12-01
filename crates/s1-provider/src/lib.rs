@@ -11,4 +11,4 @@ pub use driver::{
 };
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};
-pub use shell_env::Env;
+pub use shell_env::{Env, expand_home};

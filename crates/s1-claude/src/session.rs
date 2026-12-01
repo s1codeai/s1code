@@ -11,7 +11,7 @@ use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
-    TurnOptions,
+    TurnOptions, expand_home,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -19,8 +19,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::launch::{
-    ExitInfo, LaunchSpec, expand_home, permission_mode_flag, push_tail, schedule_close_escalation,
-    session_args, session_environment, signal_group, spawn_group,
+    ExitInfo, LaunchSpec, permission_mode_flag, push_tail, schedule_close_escalation, session_args,
+    session_environment, signal_group, spawn_group,
 };
 use crate::normalize::{
     Ctx, TailRequest, TaskState, Turn, conversation_missing, signed_out_message,
