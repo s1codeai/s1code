@@ -1,5 +1,6 @@
 # s1code Implementation Roadmap
 
+> **Historical snapshot note**: M0/M1 acceptance records below reflect their 2026-11-30 checkpoints, and M2 checkboxes lag implemented daemon/orchestration work; see [ARCHITECTURE.md](./ARCHITECTURE.md) and [ORCHESTRATION.md](./ORCHESTRATION.md) for current shipped behavior.
 > **Status**: Finalized v2 (2026-11-30), companion to [ARCHITECTURE.md](./ARCHITECTURE.md).
 > Frontend and backend run in parallel starting from M0: backend advances from M0 → M4, while frontend develops first on NSH's Web target with fixed fixture scenes and connects to the real Daemon in M1.
 >
@@ -68,10 +69,10 @@ Write a 50-line stdio tool server using `rmcp`, inject it via `session/new`'s `m
 
 **Acceptance**
 
-- ✅ Sending a command from CLI to Daemon launches a real ACP CLI (tested with both Claude and Codex), streams normalized items, and persists strictly increasing `seq` with coalesced deltas in SQLite (compaction leaves gaps; see ARCHITECTURE §11).
+- ✅ (2026-11-30 snapshot; `s1-acp` later removed per M0 above in favor of direct Claude/Codex drivers) Sending a command from CLI to Daemon launches a real ACP CLI (tested with both Claude and Codex), streams normalized items, and persists strictly increasing `seq` with coalesced deltas in SQLite (compaction leaves gaps; see ARCHITECTURE §11).
 - ✅ Fake Agent runs the same flow with tests independent of real CLIs (`s1-daemon` E2E tests).
 - ✅ Browser shows a conversation page matching the prototype using fixture scenes, complete in both English and Chinese with no untranslated keys (verified in ego-browser; 15 headless and 15 Web test cases passing in `nsh test`).
-- ✅ CI zero-comment check and i18n key check pass. `nsh test` is not yet in CI (CI runners do not have NSH installed).
+- ✅ (2026-11-30 snapshot; `nsh test` now runs in the conditional `App` CI job via `cargo xtask check-app`) CI zero-comment check and i18n key check pass. `nsh test` is not yet in CI (CI runners do not have NSH installed).
 
 ### M1: Client Connected to Local Daemon, Permissions & Approvals
 

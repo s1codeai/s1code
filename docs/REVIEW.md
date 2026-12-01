@@ -1,5 +1,6 @@
 # s1code Design Review
 
+> **Historical snapshot (2026-11-30)**: Pre-implementation v1 review; its original assumptions (ACP, 3-tool orchestration, missing sync pieces, unverified NSH) are superseded—use [ARCHITECTURE.md](./ARCHITECTURE.md) and [DEVELOPMENT.md](./DEVELOPMENT.md) for current architecture and commands.
 > Subject: v1 ARCHITECTURE.md and ROADMAP.md · Date: 2026-11-30
 > NSH-related conclusions are based on the official v0.7.2 documentation and skill docs in the repository, **not verified locally** (`nsh` is not yet installed on this machine).
 > This document is a review record. All decisions have been incorporated into the v2 specification; [ARCHITECTURE.md](./ARCHITECTURE.md), [ROADMAP.md](./ROADMAP.md), and [FRONTEND.md](./FRONTEND.md) are authoritative.

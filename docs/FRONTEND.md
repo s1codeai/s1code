@@ -23,10 +23,10 @@
 | Thread | Click in sidebar | Title, conversation, approval dock, composer, environment status line | `#scene=parent` |
 | Child thread | Expanded delegation link, sidebar, workbench | Same as above; first message notes delegation source; agent and permissions are read-only | `#scene=child` |
 | New conversation | First sidebar item, hover `+` on workspace row, `⌘N` | Centered composer with workspace & environment picker above and three quick actions below | `#scene=new` |
-| First launch | When no workspaces exist | Same view, with quick actions swapped for opening a local workspace and pairing a remote environment | `#scene=empty` |
+| First launch | When no workspaces exist | Same view, with quick actions swapped for opening a local workspace (remote pairing planned in ARCHITECTURE §6) | `#scene=empty` |
 | Settings | Bottom of sidebar, `⌘,` | Sidebar switches to settings navigation; right side shows settings content. See [SETTINGS.md](./SETTINGS.md) | [prototype/settings.html](./prototype/settings.html) |
 | Search | Second sidebar item, `⌘K` | Centered command palette: conversations, workspaces (new conversation inside), actions; type to filter, Enter to execute, Esc to close | — |
-| Pair remote environment | Quick action, Settings, `s1://` link | Paste link, verify fingerprint, finish | `#ov=pair` |
+| Pair remote environment (prototype / planned) | Quick action, Settings, `s1://` link | Paste link, verify fingerprint, finish (design only; see ARCHITECTURE §6) | `#ov=pair` |
 | Workbench | Top-right header (with diff stats), file list | Two tabs: Changes and Subtasks | `#panel=changes` |
 
 Prototype URL hash parameters: `#scene=`, `#lang=en|zh`, `#theme=light|dark`, `#ov=pair|approvals`, `#panel=changes|tasks`, `#open=g1,diff,check` (pre-expand specific steps), `#auto=once|session|denied` (auto-answer the first approval and play the rest), `#offline=1`. Combine with `&`.
@@ -238,10 +238,10 @@ The conversation list changes only when items are added or removed; streaming te
 
 ## 12. Development Workflow
 
-- **Fixed scenes and inner loop**: See [DEVELOPMENT.md](./DEVELOPMENT.md) §6.2 and §6.3 for scene values, the Web target, and hot reload.
-- **Regression**: Verify every feature on the macOS native target before finishing.
-- **Acceptance matrix**: Check every page across 3 width tiers × 2 themes × 2 locales; verify states against §6.
-- **Screenshot regression**: `scripts/shots.sh polish` (conversation UI) and `scripts/shots.sh settings` (settings page); see DEVELOPMENT §6.4.
+- **Default inner loop**: Start with the narrowest check in [DEVELOPMENT.md §2](./DEVELOPMENT.md#2-common-commands)—`./scripts/web.sh` for fixed-scene UI iteration and `cargo xtask test-app app/App.test.tsx` for headless `en` / `zh-CN` verification (see §6.2 and §6.3 for scene values and hot reload).
+- **Native macOS check**: Run `./scripts/native.sh <port>` (or `./scripts/shots.sh`) when a change touches macOS window chrome, focus, shortcuts, IME, platform widgets, or live-daemon behavior; pure fixed-scene layout tweaks do not require a native build on every iteration.
+- **Broad regression matrix**: For major page or layout changes, verify across 3 width tiers × 2 themes × 2 locales (`cargo xtask test-app app/visual/walk.test.tsx --target macos` or `--target web`) and check affected states against §6.
+- **Live screenshot regression**: `./scripts/shots.sh polish` (conversation UI) and `./scripts/shots.sh settings` (settings page); see DEVELOPMENT §6.4.
 
 ## 13. Out of Scope
 
