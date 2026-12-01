@@ -1,6 +1,6 @@
 import { View } from "nsh";
 
-export type GlyphKind = "idle" | "spin" | "warning" | "hollow" | "focus" | "destructive" | "success";
+export type GlyphKind = "idle" | "spin" | "warning" | "hollow" | "focus" | "destructive" | "success" | "plan";
 
 export function Glyph(props: { kind: GlyphKind; testID?: string }) {
   return (
@@ -14,6 +14,7 @@ export function Glyph(props: { kind: GlyphKind; testID?: string }) {
           "size-[7px] rounded-full bg-focus": props.kind === "focus",
           "size-[7px] rounded-full bg-destructive": props.kind === "destructive",
           "size-1.5 rounded-full bg-success": props.kind === "success",
+          "size-2 rounded-full border-[1.5px] border-focus": props.kind === "plan",
         }}
       />
     </View>
