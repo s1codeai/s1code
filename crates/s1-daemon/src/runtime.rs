@@ -25,7 +25,7 @@ use tokio::time::Instant;
 
 use crate::hub::Hub;
 use crate::launcher::Launcher;
-use crate::store::{QueuedMessage, Store};
+use crate::store::{PermissionStatus, QueuedMessage, Store};
 
 const DELTA_FLUSH: Duration = Duration::from_millis(75);
 const TOOL_FLUSH: Duration = Duration::from_millis(250);
@@ -149,6 +149,8 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
+        interrupting: false,
+        rejected: Vec::new(),
     };
     tokio::spawn(runtime.run());
     RuntimeHandle { tx }
@@ -197,6 +199,13 @@ struct Runtime {
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
+    interrupting: bool,
+    rejected: Vec<(String, Vec<SavedAttachment>)>,
+}
+
+enum Next {
+    Queued(Box<QueuedMessage>),
+    Rejected(String, Vec<SavedAttachment>),
 }
 
 impl Runtime {
@@ -287,6 +296,17 @@ impl Runtime {
     }
 
     async fn start_next(&mut self) {
+        if !self.rejected.is_empty() {
+            let (texts, attachments): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut self.rejected).into_iter().unzip();
+            let text = texts.join("\n\n");
+            self.start_turn(Next::Rejected(
+                text,
+                attachments.into_iter().flatten().collect(),
+            ))
+            .await;
+            return;
+        }
         let entry = match self.store().next_queued(&self.thread_id) {
             Ok(Some(entry)) => entry,
             Ok(None) => return,
@@ -295,29 +315,31 @@ impl Runtime {
                 return;
             }
         };
-        self.start_turn(entry).await;
+        self.start_turn(Next::Queued(Box::new(entry))).await;
     }
 
-    async fn start_turn(&mut self, entry: QueuedMessage) {
-        let turn_id = entry.turn_id.clone();
-        if entry.fresh_context
-            && let Err(err) = self.fresh_context()
-        {
-            tracing::warn!(thread = %self.thread_id, "fresh context before turn failed: {err}");
+    async fn start_turn(&mut self, next: Next) {
+        let (turn_id, fresh, schema) = match &next {
+            Next::Queued(entry) => (
+                entry.turn_id.clone(),
+                entry.fresh_context,
+                entry.output_schema.as_ref(),
+            ),
+            Next::Rejected(..) => (TurnId::new(), false, None),
+        };
+        if fresh && let Err(err) = self.fresh_context() {
+            tracing::warn!(thread=%self.thread_id,"fresh context before turn failed: {err}");
         }
         let at = now_ms();
         if let Err(err) = self
             .store()
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
-            .and_then(|()| {
-                self.store().record_turn_request(
-                    &turn_id,
-                    entry.fresh_context,
-                    entry.output_schema.as_ref(),
-                )
-            })
+            .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
+            if let Next::Rejected(text, attachments) = next {
+                self.rejected.push((text, attachments));
+            }
             return;
         }
         self.emit(ThreadEvent::TurnStarted {
@@ -325,16 +347,25 @@ impl Runtime {
             trigger: TurnTrigger::User,
             at,
         });
-        match self.store().deliver_queued(&entry, &turn_id, at) {
-            Ok((seq, item)) => {
-                self.shared.hub.publish_thread(
-                    &self.thread_id,
-                    seq,
-                    &ThreadEvent::UserMsg { item },
-                );
+        let (mut text, attachments) = match next {
+            Next::Queued(entry) => {
+                match self.store().deliver_queued(&entry, &turn_id, at) {
+                    Ok((seq, item)) => {
+                        self.shared.hub.publish_thread(
+                            &self.thread_id,
+                            seq,
+                            &ThreadEvent::UserMsg { item },
+                        );
+                    }
+                    Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
+                }
+                (
+                    crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id)),
+                    self.saved_attachments(&entry),
+                )
             }
-            Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
-        }
+            Next::Rejected(text, attachments) => (text, attachments),
+        };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
         if let Err((error, code)) = self.ensure_conn().await {
@@ -347,13 +378,11 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        let mut text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
         match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
             Ok(Some(context)) => text = format!("{context}\n\n{text}"),
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
-        let attachments = self.saved_attachments(&entry);
         if !self.driver(DriverCommand::Prompt { text, attachments }) {
             self.conn = None;
             self.end_turn(
@@ -503,6 +532,7 @@ impl Runtime {
             return;
         };
         if self.conn.is_none()
+            || self.interrupting
             || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
         {
             return;
@@ -562,7 +592,6 @@ impl Runtime {
 
     fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
         let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
-        let attachments = self.saved_attachments(&entry);
         match self.store().deliver_queued(&entry, turn_id, now_ms()) {
             Ok((seq, item)) => {
                 self.shared.hub.publish_thread(
@@ -578,6 +607,7 @@ impl Runtime {
         }
         self.shared.mcp.notices.status_changed();
         self.end_stream();
+        let attachments = self.saved_attachments(&entry);
         self.driver(DriverCommand::Prompt { text, attachments })
     }
 
@@ -596,9 +626,12 @@ impl Runtime {
                 self.shared.mcp.notices.status_changed();
             }
             DriverEvent::Ready { native_id } => {
-                let _ = self
+                if let Err(err) = self
                     .store()
-                    .set_agent_session(&self.thread_id, Some(&native_id));
+                    .set_agent_session(&self.thread_id, Some(&native_id))
+                {
+                    tracing::error!(thread = %self.thread_id, "agent session save failed: {err}");
+                }
             }
             DriverEvent::ResumeFailed { detail } => {
                 tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
@@ -637,6 +670,10 @@ impl Runtime {
             DriverEvent::Approval(request) => self.on_approval(request),
             DriverEvent::ApprovalWithdrawn { request_key } => {
                 self.on_approval_withdrawn(&request_key)
+            }
+            DriverEvent::SteerRejected { text, attachments } => {
+                tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
+                self.rejected.push((text, attachments));
             }
             DriverEvent::TurnEnded {
                 stop,
@@ -886,10 +923,11 @@ impl Runtime {
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::Item { item })
             && status.is_terminal()
-        {
-            let _ = self
+            && let Err(err) = self
                 .store()
-                .compact_item_events(&self.thread_id, &item_id, seq);
+                .compact_item_events(&self.thread_id, &item_id, seq)
+        {
+            tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
         }
     }
 
@@ -1106,9 +1144,7 @@ impl Runtime {
     ) -> Result<(), RpcError> {
         let Some(pending) = self.permissions.remove(request_id) else {
             return Err(match self.store().permission(request_id) {
-                Ok((_, status)) if status == "pending" => {
-                    RpcError::new(ErrorCode::PermissionExpired)
-                }
+                Ok((_, PermissionStatus::Pending)) => RpcError::new(ErrorCode::PermissionExpired),
                 Ok(_) => RpcError::new(ErrorCode::AlreadyResolved),
                 Err(err) => err.into(),
             });
@@ -1203,7 +1239,9 @@ impl Runtime {
 
     fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        let _ = self.store().end_turn(turn, stop, usage, at);
+        if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
+            tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
+        }
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -1222,6 +1260,7 @@ impl Runtime {
             usage,
         });
         self.turn = None;
+        self.interrupting = false;
         self.tools.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
@@ -1240,6 +1279,7 @@ impl Runtime {
         if self.turn.is_none() {
             return;
         }
+        self.interrupting = true;
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);
         self.cancel_questions();

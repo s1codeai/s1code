@@ -8,7 +8,7 @@ import { openLink } from "./open";
 export function PlanCard(props: { itemId: string }) {
   const value = () => item(props.itemId);
   return (
-    <View testID={`plan-${props.itemId}`} class="w-full gap-1.5 rounded-(--radius-panel) border border-line-2 px-3 py-2.5">
+    <View testID={`plan-${props.itemId}`} class="w-full gap-1.5 rounded-(--radius-card) border border-line-2 px-3 py-2.5">
       <Txt size="small" tone="3" weight="medium">
         {t("plan.proposed")}
       </Txt>

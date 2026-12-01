@@ -39,7 +39,7 @@ pub fn background_wait(
         .agents()
         .iter()
         .find(|agent| agent.agent_id == thread.agent_id)
-        .is_some_and(|agent| agent.kind.as_deref() == Some("claude"));
+        .is_some_and(|agent| agent.kind == s1_protocol::AgentKind::Claude);
     if !claude {
         return Err(ToolError::invalid(
             "This provider cannot mark background work as awaited.",

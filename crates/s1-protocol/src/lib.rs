@@ -5,6 +5,7 @@ pub mod ids;
 pub mod item;
 mod macros;
 pub mod model;
+pub mod names;
 pub mod ops;
 pub mod permission;
 pub mod rpc;
@@ -18,8 +19,8 @@ pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
 pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
 pub use item::{ActionCode, Item, ItemBody, ItemStatus};
 pub use model::{
-    AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ServiceTier, ThreadStatus,
-    ThreadSummary, Timestamp, now_ms,
+    AgentInfo, AgentKind, AgentStatus, ModelInfo, PendingPermission, ProjectSummary, ServiceTier,
+    ThreadStatus, ThreadSummary, Timestamp, now_ms,
 };
 pub use permission::{Decision, PermissionMode, SessionScope, Verdict};
 pub use rpc::{ClientMessage, EventFrame, Op, Request, Response, ServerMessage, StreamId};

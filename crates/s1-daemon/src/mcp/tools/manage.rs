@@ -129,6 +129,8 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<UpdateResu
             let thread = cx
                 .engine
                 .update_thread(&ThreadUpdateParams {
+                    pinned: None,
+
                     thread_id: id.clone(),
                     title: Some(title),
                     permission_mode: None,
@@ -489,6 +491,8 @@ async fn archive(
     let thread = cx
         .engine
         .update_thread(&ThreadUpdateParams {
+            pinned: None,
+
             thread_id: id.clone(),
             title: None,
             permission_mode: None,
@@ -614,6 +618,8 @@ pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<Conf
     let thread = cx
         .engine
         .update_thread(&ThreadUpdateParams {
+            pinned: None,
+
             thread_id: id.clone(),
             title: None,
             permission_mode: None,

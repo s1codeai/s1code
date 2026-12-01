@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
-use crate::macros::string_enum;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
+use crate::names::{from_unit_name, tag_name, unit_name};
 use crate::settings::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,28 +17,35 @@ pub enum DeltaChannel {
 #[serde(rename_all = "snake_case")]
 pub enum TurnTrigger {
     User,
-    Wake,
-    Resume,
 }
 
 impl TurnTrigger {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Wake => "wake",
-            Self::Resume => "resume",
-        }
+        unit_name(&self)
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
     }
 }
 
-string_enum! {
-    pub enum StopReason {
-        EndTurn => "end_turn",
-        MaxTokens => "max_tokens",
-        MaxTurnRequests => "max_turn_requests",
-        Refusal => "refusal",
-        Cancelled => "cancelled",
-        Failed => "failed",
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    EndTurn,
+    MaxTokens,
+    MaxTurnRequests,
+    Refusal,
+    Cancelled,
+    Failed,
+}
+
+impl StopReason {
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
+    }
+    pub fn as_str(self) -> &'static str {
+        unit_name(&self)
     }
 }
 
@@ -48,6 +55,10 @@ pub struct Usage {
     pub input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,13 +73,11 @@ pub enum PermissionOutcome {
 
 impl PermissionOutcome {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ApprovedOnce => "approved_once",
-            Self::ApprovedSession => "approved_session",
-            Self::Denied => "denied",
-            Self::Expired => "expired",
-            Self::Cancelled => "cancelled",
-        }
+        unit_name(&self)
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
     }
 }
 
@@ -122,20 +131,8 @@ pub enum ThreadEvent {
 }
 
 impl ThreadEvent {
-    pub fn event_type(&self) -> &'static str {
-        match self {
-            Self::TurnStarted { .. } => "turn_started",
-            Self::TurnEnded { .. } => "turn_ended",
-            Self::UserMsg { .. } => "user_msg",
-            Self::AgentDelta { .. } => "agent_delta",
-            Self::AgentMsg { .. } => "agent_msg",
-            Self::Thought { .. } => "thought",
-            Self::Plan { .. } => "plan",
-            Self::Item { .. } => "item",
-            Self::Permission { .. } => "permission",
-            Self::ContextReset { .. } => "context_reset",
-            Self::System { .. } => "system",
-        }
+    pub fn event_type(&self) -> String {
+        tag_name(self)
     }
 
     pub fn item(&self) -> Option<&Item> {

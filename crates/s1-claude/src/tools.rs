@@ -4,7 +4,7 @@ use s1_protocol::item::{
     ActionCode, CommandOutput, DiffHunk, ItemBody, PlanEntry, PlanEntryStatus,
 };
 use s1_protocol::permission::command_is_delete;
-use s1_protocol::shell::{effective_words, is_compound, program};
+use s1_protocol::shell::{CommandClass, classify};
 use s1_provider::HeadTail;
 use s1_provider::diff::{count_lines, line_diff};
 use s1_provider::output;
@@ -486,23 +486,12 @@ impl ToolView<'_> {
     }
 
     fn reclassify(&self, command: &str) -> Option<ItemBody> {
-        if command.is_empty() || is_compound(command) {
-            return None;
-        }
-        let words = effective_words(command)?;
-        let name = program(&words)?.to_owned();
-        let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
-        let operands: Vec<&str> = args
-            .iter()
-            .copied()
-            .filter(|a| !a.starts_with('-'))
-            .collect();
-        match name.as_str() {
-            "grep" | "rg" | "ag" | "egrep" | "fgrep" => {
+        Some(match classify(command)? {
+            CommandClass::Search { target } => {
                 let text = self.output_text();
-                Some(ItemBody::ReadSearch {
+                ItemBody::ReadSearch {
                     action: ActionCode::Search,
-                    target: operands.first().map(|p| (*p).to_owned()).unwrap_or(name),
+                    target,
                     locations: Vec::new(),
                     lines: None,
                     matches: text
@@ -510,32 +499,23 @@ impl ToolView<'_> {
                         .map(|t| t.lines().filter(|l| !l.trim().is_empty()).count() as u32),
                     files: None,
                     preview: text.map(|t| truncate(&t)),
-                })
+                }
             }
-            "cat" | "head" | "tail" | "less" | "bat" | "nl" => {
-                Some(self.read_target(ActionCode::Read, operands.last().map(|p| self.rel(p))))
+            CommandClass::Read { path } => {
+                self.read_target(ActionCode::Read, path.map(|p| self.rel(&p)))
             }
-            "sed" if args.first() == Some(&"-n") => {
-                Some(self.read_target(ActionCode::Read, operands.last().map(|p| self.rel(p))))
-            }
-            "ls" | "tree" | "find" | "fd" => Some(self.read_target(
+            CommandClass::List { path } => self.read_target(
                 ActionCode::List,
-                Some(operands.first().map(|p| self.rel(p)).unwrap_or(".".into())),
-            )),
-            "git" if args.first() == Some(&"ls-files") => {
-                Some(self.read_target(ActionCode::List, Some(".".into())))
+                Some(path.map(|p| self.rel(&p)).unwrap_or_else(|| ".".into())),
+            ),
+            CommandClass::Delete { paths } => {
+                let paths: Vec<String> = paths.iter().map(|p| self.rel(p)).collect();
+                simple_path(ActionCode::Delete, paths.join(" "), None)
             }
-            "rm" | "unlink" if !operands.is_empty() => {
-                let paths: Vec<String> = operands.iter().map(|p| self.rel(p)).collect();
-                Some(simple_path(ActionCode::Delete, paths.join(" "), None))
+            CommandClass::Move { from, to } => {
+                simple_path(ActionCode::Move, self.rel(&from), Some(self.rel(&to)))
             }
-            "mv" if operands.len() == 2 => Some(simple_path(
-                ActionCode::Move,
-                self.rel(operands[0]),
-                Some(self.rel(operands[1])),
-            )),
-            _ => None,
-        }
+        })
     }
 
     fn read_target(&self, action: ActionCode, target: Option<String>) -> ItemBody {
@@ -890,6 +870,24 @@ mod tests {
                 assert!(output.head.contains("no such file"));
             }
             other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_delete_program_renders_as_a_delete() {
+        for command in [
+            "rm -rf /work/build",
+            "rmdir /work/build",
+            "shred -u /work/build",
+        ] {
+            let input = json!({ "command": command });
+            match view("Bash", &input, None).body() {
+                ItemBody::EditDiff { action, path, .. } => {
+                    assert_eq!(action, ActionCode::Delete, "{command}");
+                    assert_eq!(path, "build");
+                }
+                other => panic!("{command}: unexpected {other:?}"),
+            }
         }
     }
 

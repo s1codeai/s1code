@@ -7,7 +7,6 @@ export function DetailBox(props: { children: JSX.Element; follow?: string; flush
   let scroll: ScrollRef | undefined;
   effect(() => {
     if (props.follow === undefined) return;
-    props.follow;
     requestAnimationFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
   });
   return (

@@ -45,7 +45,7 @@ impl From<ThreadStatus> for Status {
             ThreadStatus::Idle => Self::Idle,
             ThreadStatus::Running => Self::Running,
             ThreadStatus::WaitingApproval => Self::Waiting,
-            ThreadStatus::WaitingChildren | ThreadStatus::Completed => Self::Completed,
+            ThreadStatus::Completed => Self::Completed,
             ThreadStatus::Failed => Self::Failed,
             ThreadStatus::Cancelled => Self::Cancelled,
             ThreadStatus::Interrupted => Self::Interrupted,

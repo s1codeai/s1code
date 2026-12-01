@@ -1,4 +1,4 @@
-import type { RichNodeJSON } from "nsh/base";
+import type { RichNodeJSON } from "../../ui/RichEditor";
 
 export type MentionAttrs = { id: string; label: string };
 
@@ -45,8 +45,8 @@ function lineNodes(line: string, modelLabel: (instanceId: string, model: string)
     const start = match.index ?? 0;
     if (start > cursor) nodes.push({ type: "text", text: line.slice(cursor, start) });
     const attrs: MentionAttrs = match[1]
-      ? { id: match[0], label: modelLabel(match[1], match[2]) }
-      : { id: `${THREAD_ID}${match[4]}`, label: match[3] };
+      ? { id: match[0], label: modelLabel(match[1], match[2] ?? "") }
+      : { id: `${THREAD_ID}${match[4]}`, label: match[3] ?? "" };
     nodes.push({ type: "mention", attrs });
     cursor = start + match[0].length;
   }

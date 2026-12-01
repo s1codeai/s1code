@@ -12,7 +12,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SavedAttachment, SessionConfig,
-    StartError, TurnOptions,
+    StartError, TurnOptions, expand_home,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -21,8 +21,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget};
 use crate::launch::{
-    ExitInfo, LaunchSpec, expand_home, push_tail, schedule_close_escalation, session_args,
-    session_environment, signal_group, spawn_group,
+    ExitInfo, LaunchSpec, push_tail, schedule_close_escalation, session_args, session_environment,
+    signal_group, spawn_group,
 };
 use crate::normalize::{
     Ctx, TailRequest, TaskState, Turn, conversation_missing, signed_out_message,
@@ -689,6 +689,17 @@ impl Session {
 
     fn on_prompt(&mut self, text: &str, attachments: &[SavedAttachment]) -> Flow {
         self.idle_epoch += 1;
+        if self
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.interrupted || self.process.as_ref().is_none_or(|p| p.closing))
+        {
+            self.emit(DriverEvent::SteerRejected {
+                attachments: attachments.to_vec(),
+                text: text.to_owned(),
+            });
+            return Flow::Continue;
+        }
         let content = attachments::content(text, attachments, &mut self.attachment_budget);
         if let Some(turn) = self.turn.as_mut() {
             if self.process.as_ref().is_some_and(|p| !p.closing) && !turn.interrupted {
@@ -699,7 +710,13 @@ impl Session {
                         turn.pending_steers.insert(uuid.clone());
                         self.write(user_message_frame(&content, &uuid, true));
                     }
-                    Err(error) => tracing::warn!("steer dropped: {error}"),
+                    Err(error) => {
+                        tracing::warn!("steer rejected: {error}");
+                        self.emit(DriverEvent::SteerRejected {
+                            text: text.to_owned(),
+                            attachments: attachments.to_vec(),
+                        });
+                    }
                 }
             }
             return Flow::Continue;

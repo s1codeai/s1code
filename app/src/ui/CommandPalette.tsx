@@ -1,0 +1,55 @@
+import { View, type JSX } from "nsh";
+import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
+import { Icon } from "./Icon";
+
+export type { CommandEntry, CommandItem };
+
+export type CommandPaletteProps = {
+  open: boolean;
+  items: CommandItem[];
+  query: string;
+  placeholder: string;
+  accessibilityLabel: string;
+  empty: JSX.Element;
+  testID?: string;
+  listTestID?: string;
+  renderItem: (entry: CommandEntry) => JSX.Element;
+  onOpenChange: (open: boolean) => void;
+  onQueryChange: (query: string) => void;
+  onSelect: (id: string) => void;
+};
+
+export function CommandPalette(props: CommandPaletteProps) {
+  return (
+    <BaseDialog
+      testID={props.testID}
+      open={props.open}
+      animation="fade"
+      accessibilityLabel={props.accessibilityLabel}
+      onOpenChange={(event) => props.onOpenChange(event.open)}
+      class="mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-xl"
+      backdropClass="bg-scrim"
+    >
+      <Command
+        testID={props.listTestID}
+        items={props.items}
+        query={props.query}
+        autoFocus
+        separator={false}
+        placeholder={props.placeholder}
+        accessibilityLabel={props.accessibilityLabel}
+        searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
+        searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
+        listClass="max-h-[344px] p-[5px]"
+        itemClass="rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
+        groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
+        searchPrefix={<Icon name="search" tone="3" />}
+        empty={<View class="items-center py-7">{props.empty}</View>}
+        renderItem={props.renderItem}
+        onQueryChange={(event) => props.onQueryChange(event.query)}
+        onSelect={(event) => props.onSelect(event.id)}
+        onCancel={() => props.onOpenChange(false)}
+      />
+    </BaseDialog>
+  );
+}

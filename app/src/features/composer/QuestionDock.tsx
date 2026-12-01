@@ -1,8 +1,8 @@
 import { signal, View } from "nsh";
-import { Input as BaseInput } from "nsh/base";
+import { Input } from "../../ui/Input";
 import { t } from "nsh/i18n";
 import { answerQuestion, currentThread, type ItemView } from "../../store/client";
-import { Button, Chip } from "../../ui/Button";
+import { Button } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
 import { Glyph } from "../../ui/Glyph";
 import { showToast } from "../../ui/Toast";
@@ -59,31 +59,27 @@ export function QuestionDock(props: QuestionDockProps) {
               <View class="flex-row flex-wrap gap-1.5">
                 <Each of={question().options} key={(option) => option.label}>
                   {(option) => (
-                    <Chip
+                    <Button
+                      label={option().label}
                       selected={draftOf(question().id).selected.includes(option().label)}
                       accessibilityLabel={option().description}
                       onPress={() => toggle(question().id, option().label, question().multiSelect)}
                       testID="question-option"
-                    >
-                      <Txt>{option().label}</Txt>
-                    </Chip>
+                    />
                   )}
                 </Each>
               </View>
             </If>
-            <BaseInput
+            <Input
               testID="question-custom"
               value={draftOf(question().id).custom}
               placeholder={question().options.length > 0 ? t("question.other") : t("question.answer")}
               accessibilityLabel={question().question}
-              autoCorrect={false}
-              submitBehavior="submit"
-              onChange={({ value }) => {
+              onChange={(value) => {
                 const current = draftOf(question().id);
                 update(question().id, { selected: question().multiSelect ? current.selected : [], custom: value });
               }}
               onSubmit={submit}
-              class="h-7 min-w-0 rounded-(--radius-row) border border-line-2 bg-raised px-[9px] text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
             />
           </View>
         )}

@@ -1,6 +1,6 @@
 import { keymap, View } from "nsh";
 import { t } from "nsh/i18n";
-import { isCompact, isNarrow, isWide } from "../../ui/layout";
+import { composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
@@ -12,7 +12,7 @@ import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, source, startNewThread } from "../../store/client";
-import { ConfirmHost } from "./confirm";
+import { ConfirmHost, PromptHost } from "./confirm";
 import { drawerOpen, openSettings, setDrawerOpen, setSettingsOpen, settingsOpen, workbenchTab } from "./state";
 
 function Main() {
@@ -21,7 +21,7 @@ function Main() {
       <View testID="main" class="h-full min-w-0 flex-1 flex-col bg-background">
         <Topbar />
         <Conversation />
-        <View class="shrink-0 pb-2.5" classList={{ "px-[22px]": isWide(), "px-4": isCompact(), "px-3": isNarrow() }}>
+        <View class="shrink-0 pb-1.5" style={{ paddingHorizontal: composerGutter() }}>
           <Composer />
         </View>
       </View>
@@ -50,6 +50,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <ConfirmHost />
+      <PromptHost />
       <ToastHost />
     </View>
   );
@@ -59,7 +60,7 @@ function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
       <If when={!isNarrow()}>
-        <View class="h-full shrink-0" classList={{ "w-[240px]": isWide(), "w-[204px]": isCompact() }}>
+        <View class="h-full shrink-0" classList={{ "w-[260px]": isWide(), "w-[220px]": isCompact() }}>
           <Sidebar />
         </View>
       </If>

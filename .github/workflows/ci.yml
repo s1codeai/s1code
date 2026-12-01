@@ -23,3 +23,22 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask ci
+
+  app:
+    name: app (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            app/ext/s1-native -> ../../target
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.7.2 sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: cargo xtask check-app

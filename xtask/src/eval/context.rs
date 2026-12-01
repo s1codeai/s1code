@@ -197,9 +197,9 @@ mod tests {
 
     fn thread() -> ContextRecord {
         ContextRecord::Thread(ThreadContext {
-            version: 1,
+            _version: 1,
             context_id: "thread_deploy-api".into(),
-            label: "Deploy the API".into(),
+            _label: "Deploy the API".into(),
             environment_id: "environment-vps".into(),
             thread_id: "thread-deploy-api".into(),
             title: "Deploy the API".into(),

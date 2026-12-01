@@ -231,8 +231,7 @@ pub(super) fn resolve_agent<'a>(
     let found = match (&target.provider_instance_id, &target.driver_kind) {
         (Some(id), _) => agents.iter().find(|agent| agent.agent_id == id.as_str()),
         (None, Some(kind)) => agents.iter().find(|agent| {
-            driver_kind(agent).as_str() == kind.as_str()
-                || agent.kind.as_deref() == Some(kind.as_str())
+            driver_kind(agent).as_str() == kind.as_str() || agent.kind.as_str() == kind.as_str()
         }),
         (None, None) => agents
             .iter()

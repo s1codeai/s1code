@@ -16,31 +16,31 @@ export type StepLineProps = {
 function Line(props: StepLineProps) {
   const open = () => props.open === true;
   return (
-    <View class="min-h-6 max-w-full flex-row items-center gap-[7px]">
-      <Txt size="body" tone={open() ? "1" : props.text.live ? "2" : "3"} pulse={props.text.live} hoverTone={open() ? undefined : "2"}>
+    <View class="min-h-[22px] max-w-full flex-row items-center gap-1.5">
+      <Txt size="step" tone={open() ? "2" : props.text.live ? "2" : "3"} pulse={props.text.live}>
         {props.text.verb}
       </Txt>
       <If when={props.text.who}>
         {(who) => (
-          <Txt size="body" tone="2">
+          <Txt size="step" tone="2">
             {who()}
           </Txt>
         )}
       </If>
       <If when={props.text.object}>
         {(object) => (
-          <Txt size="body" tone={open() ? "3" : "4"} hoverTone="3" lines={1} shrink>
+          <Txt size="step" tone="4" lines={1} shrink>
             {object()}
           </Txt>
         )}
       </If>
       <If when={props.text.added != null}>
         <View class="shrink-0 flex-row gap-[5px]">
-          <Txt size="body" tone="success" tabular>
+          <Txt size="step" tone="success" tabular>
             {t("diff.added", { count: props.text.added ?? 0 })}
           </Txt>
           <If when={(props.text.removed ?? 0) > 0}>
-            <Txt size="body" tone="destructive" tabular>
+            <Txt size="step" tone="destructive" tabular>
               {t("diff.removed", { count: props.text.removed ?? 0 })}
             </Txt>
           </If>
@@ -48,7 +48,7 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.text.trailer}>
         {(trailer) => (
-          <Txt size="body" tone={props.text.trailerTone ?? "4"} hoverTone={props.text.trailerTone === "4" ? "3" : undefined} tabular>
+          <Txt size="step" tone={props.text.trailerTone ?? "4"} tabular>
             {trailer()}
           </Txt>
         )}
@@ -71,7 +71,7 @@ export function StepLine(props: StepLineProps) {
       {(toggle) => (
         <Pressable
           testID={props.testID}
-          label={props.text.object ? `${props.text.verb} ${props.text.object}` : props.text.verb}
+          label={props.text.object ? t("step.label", { verb: props.text.verb, object: props.text.object }) : props.text.verb}
           expanded={props.open}
           onPress={() => toggle()()}
         >

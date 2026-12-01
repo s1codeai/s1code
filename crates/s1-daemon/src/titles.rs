@@ -551,6 +551,8 @@ async fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome:
     match outcome {
         Outcome::Renamed(title) => {
             let params = ThreadUpdateParams {
+                pinned: None,
+
                 thread_id: thread.clone(),
                 title: Some(title),
                 permission_mode: None,

@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use s1_provider::{DriverEvent, DriverHandle, Env, ProviderStatus, SessionConfig, StartError};
+use s1_provider::{
+    DriverEvent, DriverHandle, Env, LaunchCommand, ProviderStatus, SessionConfig, StartError,
+};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -38,12 +40,8 @@ impl CodexProvider {
         }
     }
 
-    pub async fn probe(&self, env: &Env, program: &str) -> ProviderStatus {
-        probe::probe(env, program, &[]).await
-    }
-
-    pub async fn probe_with(&self, env: &Env, program: &str, args: &[String]) -> ProviderStatus {
-        probe::probe(env, program, args).await
+    pub async fn probe(&self, command: &LaunchCommand) -> ProviderStatus {
+        probe::probe(command).await
     }
 
     pub async fn start(&self, config: SessionConfig) -> Result<DriverHandle, StartError> {
@@ -552,19 +550,9 @@ impl s1_provider::Provider for CodexProvider {
         Box::pin(async move { CodexProvider::start(&provider, config).await })
     }
 
-    fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
+    fn probe(&self, command: LaunchCommand) -> s1_provider::BoxFuture<ProviderStatus> {
         let provider = self.clone();
-        Box::pin(async move { CodexProvider::probe(&provider, &env, &program).await })
-    }
-
-    fn probe_args(
-        &self,
-        env: Env,
-        program: String,
-        args: Vec<String>,
-    ) -> s1_provider::BoxFuture<ProviderStatus> {
-        let provider = self.clone();
-        Box::pin(async move { CodexProvider::probe_with(&provider, &env, &program, &args).await })
+        Box::pin(async move { CodexProvider::probe(&provider, &command).await })
     }
 
     fn shutdown(&self) -> s1_provider::BoxFuture<()> {

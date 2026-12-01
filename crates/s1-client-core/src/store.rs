@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::item::Item;
+use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use s1_protocol::ops::{EnvSnapshot, ThreadSubscription};
 use s1_protocol::rpc::EventFrame;
 
@@ -42,6 +43,26 @@ impl ClientStore {
             .find_map(|(thread, state)| state.item(id).map(|item| (thread, item)))
     }
 
+    pub fn status(&self, summary: &ThreadSummary) -> ThreadStatus {
+        if !summary.status.is_busy() {
+            return summary.status;
+        }
+        self.threads
+            .get(&summary.thread_id)
+            .and_then(ThreadState::settled_status)
+            .unwrap_or(summary.status)
+    }
+
+    fn status_of(&self, id: &ThreadId) -> Option<ThreadStatus> {
+        self.env.thread(id).map(|summary| self.status(summary))
+    }
+
+    fn note_status(&self, change: &mut FrameChange, id: &ThreadId, before: Option<ThreadStatus>) {
+        if self.status_of(id) != before && !change.env.threads.contains(id) {
+            change.env.threads.push(id.clone());
+        }
+    }
+
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
         self.env = EnvState::from_snapshot(snapshot);
         FrameChange {
@@ -66,6 +87,7 @@ impl ClientStore {
         if let Some(env_event) = frame.env_event() {
             change.env = self.env.apply(frame.seq, env_event);
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
+            let before = self.status_of(&thread_id);
             let state = self
                 .threads
                 .entry(thread_id.clone())
@@ -80,6 +102,7 @@ impl ClientStore {
                 });
             }
             let thread_change = state.apply(frame.seq, thread_event);
+            self.note_status(&mut change, &thread_id, before);
             change.threads.push((thread_id, thread_change));
         }
         change
@@ -90,16 +113,19 @@ impl ClientStore {
         thread_id: ThreadId,
         subscription: ThreadSubscription,
     ) -> FrameChange {
+        let before = self.status_of(&thread_id);
         let state = self
             .threads
             .entry(thread_id.clone())
             .or_insert_with(|| ThreadState::new(thread_id.clone()));
         let thread_change = state.apply_subscription(subscription);
-        FrameChange {
+        let mut change = FrameChange {
             frames: 1,
-            threads: vec![(thread_id, thread_change)],
             ..FrameChange::default()
-        }
+        };
+        self.note_status(&mut change, &thread_id, before);
+        change.threads.push((thread_id, thread_change));
+        change
     }
 
     pub fn prepend_history(
@@ -123,9 +149,10 @@ impl ClientStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::event::DeltaChannel;
-    use s1_protocol::ids::TurnId;
+    use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, TurnTrigger};
+    use s1_protocol::ids::{ProjectId, TurnId};
     use s1_protocol::item::{ItemBody, ItemStatus};
+    use s1_protocol::permission::PermissionMode;
 
     fn delta(thread: &ThreadId, seq: u64, text: &str) -> EventFrame {
         EventFrame::thread(
@@ -173,5 +200,77 @@ mod tests {
         assert!(replaced.thread(&thread).unwrap().list_changed);
         assert_eq!(store.thread(&thread).unwrap().item_ids().len(), 1);
         assert_eq!(store.thread(&thread).unwrap().last_seq, 9);
+    }
+
+    fn upserted(thread: &ThreadId, seq: u64, status: ThreadStatus) -> EventFrame {
+        EventFrame::env(
+            seq,
+            &EnvEvent::ThreadUpserted {
+                thread: ThreadSummary {
+                    thread_id: thread.clone(),
+                    project_id: ProjectId::from_raw("prj_1"),
+                    parent_thread_id: None,
+                    title: "t".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: PermissionMode::ApprovalRequired,
+                    interaction_mode: Default::default(),
+                    status,
+                    last_seq: 0,
+                    worktree_path: None,
+                    branch: None,
+                    archived: false,
+                    organization: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                    created_at: 1,
+                    updated_at: seq as i64,
+                },
+            },
+        )
+    }
+
+    fn turn(thread: &ThreadId, seq: u64, ended: Option<StopReason>) -> EventFrame {
+        let turn_id = TurnId::from_raw("trn_1");
+        let event = match ended {
+            None => ThreadEvent::TurnStarted {
+                turn_id,
+                trigger: TurnTrigger::User,
+                at: 10,
+            },
+            Some(stop_reason) => ThreadEvent::TurnEnded {
+                turn_id,
+                stop_reason,
+                at: 20,
+                usage: Default::default(),
+            },
+        };
+        EventFrame::thread(thread.clone(), seq, &event)
+    }
+
+    fn status(store: &ClientStore, thread: &ThreadId) -> ThreadStatus {
+        store.status(store.env().thread(thread).unwrap())
+    }
+
+    #[test]
+    fn a_turn_end_settles_a_busy_status_before_the_env_update_arrives() {
+        let mut store = ClientStore::default();
+        let thread = ThreadId::from_raw("thr_1");
+        store.apply_frame(&upserted(&thread, 1, ThreadStatus::Running));
+        let started = store.apply_frame(&turn(&thread, 1, None));
+        assert!(started.env.threads.is_empty());
+        assert_eq!(status(&store, &thread), ThreadStatus::Running);
+
+        let ended = store.apply_frame(&turn(&thread, 2, Some(StopReason::Cancelled)));
+        assert_eq!(ended.env.threads, vec![thread.clone()]);
+        assert_eq!(status(&store, &thread), ThreadStatus::Cancelled);
+
+        store.apply_frame(&upserted(&thread, 2, ThreadStatus::WaitingApproval));
+        assert_eq!(status(&store, &thread), ThreadStatus::Cancelled);
+
+        let settled = store.apply_frame(&upserted(&thread, 3, ThreadStatus::Idle));
+        assert_eq!(settled.env.threads, vec![thread.clone()]);
+        assert_eq!(status(&store, &thread), ThreadStatus::Idle);
     }
 }

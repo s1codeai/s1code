@@ -11,6 +11,7 @@ use s1_protocol::event::{
 };
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ActionCode, CommandOutput, ItemBody, ItemStatus};
+use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
@@ -19,8 +20,8 @@ use s1_protocol::ops::{
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
 use s1_provider::{
-    AgentKind, AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent,
-    DriverHandle, Env, Provider, ProviderStatus, SessionConfig,
+    AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
+    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -39,7 +40,7 @@ impl Provider for ScriptedProvider {
         Box::pin(async move { Ok(fake_driver(log)) })
     }
 
-    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async { ProviderStatus::default() })
     }
 }
@@ -143,6 +144,8 @@ fn fake_driver(log: Log) -> DriverHandle {
                         usage: Usage {
                             input_tokens: Some(10),
                             output_tokens: Some(5),
+                            context_tokens: Some(8),
+                            context_window: Some(1000),
                         },
                     });
                 }
@@ -313,6 +316,8 @@ async fn native_turn_streams_items_and_routes_the_approval() {
         } => {
             assert_eq!(*stop_reason, StopReason::EndTurn);
             assert_eq!(usage.output_tokens, Some(5));
+            assert_eq!(usage.context_tokens, Some(8));
+            assert_eq!(usage.context_window, Some(1000));
         }
         other => panic!("unexpected {other:?}"),
     }

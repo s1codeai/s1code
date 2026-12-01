@@ -20,18 +20,18 @@ static EMPTY_WORLD: LazyLock<World> = LazyLock::new(World::default);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Case {
     pub id: String,
-    #[expect(dead_code)]
-    pub area: String,
+    #[serde(rename = "area")]
+    _area: String,
     pub kind: Kind,
     pub pattern: String,
-    #[expect(dead_code)]
-    pub experience: String,
+    #[serde(rename = "experience")]
+    _experience: String,
     #[serde(default)]
-    #[expect(dead_code)]
-    pub rule: Option<String>,
+    #[serde(rename = "rule")]
+    _rule: Option<String>,
     #[serde(default)]
-    #[expect(dead_code)]
-    pub privacy: Option<Privacy>,
+    #[serde(rename = "privacy")]
+    _privacy: Option<Privacy>,
     pub setup: Setup,
     pub prompt: String,
     #[serde(default)]
@@ -40,11 +40,11 @@ pub struct Case {
     #[serde(default)]
     pub max_steps: Option<NonZeroUsize>,
     #[serde(default)]
-    #[expect(dead_code)]
-    pub source: Option<Map<String, Value>>,
+    #[serde(rename = "source")]
+    _source: Option<Map<String, Value>>,
     #[serde(default)]
-    #[expect(dead_code)]
-    pub notes: Option<String>,
+    #[serde(rename = "notes")]
+    _notes: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,11 +188,11 @@ pub enum ContextRecord {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadContext {
-    #[expect(dead_code)]
-    pub version: u32,
+    #[serde(rename = "version")]
+    pub(super) _version: u32,
     pub context_id: String,
-    #[expect(dead_code)]
-    pub label: String,
+    #[serde(rename = "label")]
+    pub(super) _label: String,
     pub environment_id: String,
     pub thread_id: String,
     pub title: String,

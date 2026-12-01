@@ -6,8 +6,8 @@ const label = (instanceId: string, model: string) => `${instanceId}:${model}`;
 test("drafts round-trip through the editor document", () => {
   const draft = "Ask model:claude/claude-opus-5-5 about [Fix login](s1-context://v1/thread/thr_A)\nthen report";
   const doc = draftToDoc(draft, label);
-  expect(doc.content?.[0].content?.[1]).toEqual({ type: "mention", attrs: { id: "model:claude/claude-opus-5-5", label: "claude:claude-opus-5-5" } });
-  expect(doc.content?.[0].content?.[3]).toEqual({ type: "mention", attrs: { id: "thread:thr_A", label: "Fix login" } });
+  expect(doc.content?.[0]?.content?.[1]).toEqual({ type: "mention", attrs: { id: "model:claude/claude-opus-5-5", label: "claude:claude-opus-5-5" } });
+  expect(doc.content?.[0]?.content?.[3]).toEqual({ type: "mention", attrs: { id: "thread:thr_A", label: "Fix login" } });
   expect(docToDraft(doc)).toBe(draft);
   expect(docToDraft(draftToDoc("", label))).toBe("");
 });

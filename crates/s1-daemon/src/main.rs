@@ -14,6 +14,7 @@ use s1_daemon::store::Store;
 use s1_protocol::event::{DeltaChannel, EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ClientMsgId, ItemId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
+use s1_protocol::model::{AgentKind, AgentStatus};
 use s1_protocol::ops::{
     AgentList, Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
@@ -22,7 +23,7 @@ use s1_protocol::ops::{
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::{ErrorCode, PendingPermission};
 use s1_provider::fake::FakeProvider;
-use s1_provider::{AgentKind, AgentRegistry, AgentSpec};
+use s1_provider::{AgentRegistry, AgentSpec};
 use s1_transport::{LocalListener, default_socket_path};
 
 #[derive(Parser)]
@@ -146,7 +147,7 @@ async fn main() -> anyhow::Result<()> {
                 println!(
                     "{}\t{}\t{}\t{}",
                     info.agent_id,
-                    info.status.as_deref().unwrap_or(""),
+                    info.status.as_str(),
                     info.version.as_deref().unwrap_or("-"),
                     info.name
                 );
@@ -233,7 +234,7 @@ async fn chat(
         let agents = client.request::<AgentList>(&Empty {}).await.map_err(rpc)?;
         let checking = agents
             .iter()
-            .any(|a| a.agent_id == agent && a.status.as_deref() == Some("checking"));
+            .any(|a| a.agent_id == agent && a.status == AgentStatus::Checking);
         if !checking || std::time::Instant::now() >= deadline {
             break agents;
         }

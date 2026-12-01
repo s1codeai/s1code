@@ -30,7 +30,7 @@ test("model suggestions follow the T3 prefix rules", async () => {
 
 test("thread suggestions carry a clean context link", async () => {
   const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]" }], "auth");
-  expect(thread.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
+  expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
   expect(logoColor("claude")).toBe("#d97757");
   expect(logoColor("codex")).toBe(null);
 });

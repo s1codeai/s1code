@@ -307,26 +307,19 @@ impl DriverKind {
 }
 
 pub fn driver_kind(agent: &AgentInfo) -> DriverKind {
-    match agent.kind.as_deref() {
-        Some("claude") => DriverKind::ClaudeAgent,
-        Some("codex") => DriverKind::Codex,
-        _ => DriverKind::Fake,
+    match agent.kind {
+        s1_protocol::AgentKind::Claude => DriverKind::ClaudeAgent,
+        s1_protocol::AgentKind::Codex => DriverKind::Codex,
+        s1_protocol::AgentKind::Fake => DriverKind::Fake,
     }
 }
 
 pub fn agent_ready(agent: &AgentInfo) -> bool {
-    agent.available
-        && agent
-            .status
-            .as_deref()
-            .is_none_or(|status| status == "ready")
+    agent.available && agent.status == s1_protocol::AgentStatus::Ready
 }
 
 pub fn unavailable_reason(agent: &AgentInfo) -> String {
-    match agent.status.as_deref() {
-        Some(status) => format!("{} is unavailable ({status})", agent.name),
-        None => format!("{} is unavailable", agent.name),
-    }
+    format!("{} is unavailable ({})", agent.name, agent.status.as_str())
 }
 
 pub fn effective_model(engine: &Engine, thread: &ThreadSummary) -> Option<String> {

@@ -137,6 +137,8 @@ pub struct Turn {
     tools: HashMap<String, ToolTrack>,
     tool_order: Vec<String>,
     plan_tools: HashSet<String>,
+    context_tokens: Option<u64>,
+    model: Option<String>,
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -175,7 +177,43 @@ pub fn usage_from_result(frame: &Value) -> Usage {
     Usage {
         input_tokens: input,
         output_tokens: field("output_tokens"),
+        ..Usage::default()
     }
+}
+
+fn request_context(usage: Option<&Value>) -> Option<u64> {
+    let usage = usage?;
+    let total: u64 = [
+        "input_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ]
+    .iter()
+    .filter_map(|k| usage.get(*k).and_then(Value::as_u64))
+    .sum();
+    (total > 0).then_some(total)
+}
+
+fn context_window(frame: &Value, model: Option<&str>) -> Option<u64> {
+    let entries = frame.get("modelUsage")?.as_object()?;
+    let window = |v: &Value| {
+        v.get("contextWindow")
+            .and_then(Value::as_u64)
+            .filter(|w| *w > 0)
+    };
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        if let Some(w) = entries.get(model).and_then(window) {
+            return Some(w);
+        }
+        if let Some(w) = entries
+            .iter()
+            .filter(|(k, _)| k.starts_with(model) || model.starts_with(k.as_str()))
+            .find_map(|(_, v)| window(v))
+        {
+            return Some(w);
+        }
+    }
+    entries.values().filter_map(window).max()
 }
 
 fn terminal_result_error(reason: Option<&str>, hint: Option<&str>) -> Option<String> {
@@ -433,10 +471,11 @@ impl Turn {
         let index = event.get("index").and_then(Value::as_u64);
         match str_field(event, "type") {
             Some("message_start") => {
-                self.stream_message = event
-                    .get("message")
-                    .and_then(|m| str_field(m, "id"))
-                    .map(str::to_owned);
+                let message = event.get("message");
+                if let Some(tokens) = request_context(message.and_then(|m| m.get("usage"))) {
+                    self.context_tokens = Some(tokens);
+                }
+                self.stream_message = message.and_then(|m| str_field(m, "id")).map(str::to_owned);
                 self.stream_blocks.clear();
             }
             Some("content_block_start") => {
@@ -496,6 +535,12 @@ impl Turn {
         };
         let message_id = str_field(message, "id").unwrap_or_default().to_owned();
         let model = str_field(message, "model").unwrap_or_default().to_owned();
+        if !model.is_empty() && model != "<synthetic>" {
+            self.model = Some(model.clone());
+        }
+        if let Some(tokens) = request_context(message.get("usage")) {
+            self.context_tokens = Some(tokens);
+        }
         let uuid = str_field(frame, "uuid").unwrap_or_default().to_owned();
         let content: Vec<Value> = message
             .get("content")
@@ -924,7 +969,9 @@ impl Turn {
                 (StopReason::Failed, Some((code, detail)))
             }
         };
-        self.finish(stop, failure, usage_from_result(frame), cwd, out);
+        let mut usage = usage_from_result(frame);
+        usage.context_window = context_window(frame, self.model.as_deref());
+        self.finish(stop, failure, usage, cwd, out);
         true
     }
 
@@ -955,6 +1002,10 @@ impl Turn {
             .collect();
         for key in keys {
             self.complete(&key, None, out);
+        }
+        let mut usage = usage;
+        if usage.context_tokens.is_none() {
+            usage.context_tokens = self.context_tokens;
         }
         out.push(DriverEvent::TurnEnded {
             stop,
@@ -1018,7 +1069,7 @@ mod tests {
     fn streams_thinking_and_text_then_completes_from_snapshot() {
         let mut f = Fixture::new();
         f.feed(stream(
-            json!({"type": "message_start", "message": {"id": "msg_1", "usage": {}}}),
+            json!({"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 3, "cache_creation_input_tokens": 1200, "cache_read_input_tokens": 18000, "output_tokens": 1}}}),
         ));
         f.feed(stream(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}})));
         f.feed(stream(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "The"}})));
@@ -1060,7 +1111,7 @@ mod tests {
                 },
             ]
         );
-        let ended = f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "auto mode", "uuid": "r1", "usage": {"input_tokens": 4, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 6, "output_tokens": 185}}));
+        let ended = f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "auto mode", "uuid": "r1", "usage": {"input_tokens": 4, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 6, "output_tokens": 185}, "modelUsage": {"claude-haiku-4-5": {"contextWindow": 100000}, "claude-sonnet-4-6": {"inputTokens": 4, "contextWindow": 1000000}}}));
         assert!(ended);
         assert_eq!(
             f.take(),
@@ -1069,10 +1120,51 @@ mod tests {
                 failure: None,
                 usage: Usage {
                     input_tokens: Some(20),
-                    output_tokens: Some(185)
+                    output_tokens: Some(185),
+                    context_tokens: Some(19203),
+                    context_window: Some(1_000_000),
                 }
             }]
         );
+    }
+
+    #[test]
+    fn context_follows_the_latest_top_level_request() {
+        let mut f = Fixture::new();
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-opus-4-7", "id": "a", "usage": {"input_tokens": 2, "cache_read_input_tokens": 10000}, "content": []}, "parent_tool_use_id": null, "uuid": "a1"}));
+        f.feed(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "c", "usage": {"input_tokens": 90000}}}, "parent_tool_use_id": "toolu_agent"}));
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-haiku-4-5", "id": "c", "usage": {"input_tokens": 90000}, "content": []}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
+        f.feed(stream(json!({"type": "message_start", "message": {"id": "b", "usage": {"input_tokens": 5, "cache_creation_input_tokens": 300, "cache_read_input_tokens": 10002}}})));
+        f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "", "uuid": "r", "usage": {"input_tokens": 7}, "modelUsage": {"claude-opus-4-7[1m]": {"contextWindow": 1000000}, "claude-haiku-4-5": {"contextWindow": 200000}}}));
+        match f.take().last() {
+            Some(DriverEvent::TurnEnded { usage, .. }) => {
+                assert_eq!(usage.context_tokens, Some(10307));
+                assert_eq!(usage.context_window, Some(1_000_000));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cancelled_turn_keeps_context_without_window() {
+        let mut f = Fixture::new();
+        f.feed(stream(
+            json!({"type": "message_start", "message": {"id": "b", "usage": {"input_tokens": 40}}}),
+        ));
+        f.turn.finish(
+            StopReason::Cancelled,
+            None,
+            Usage::default(),
+            Path::new("/tmp"),
+            &mut f.out,
+        );
+        match f.take().last() {
+            Some(DriverEvent::TurnEnded { usage, .. }) => {
+                assert_eq!(usage.context_tokens, Some(40));
+                assert_eq!(usage.context_window, None);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
     }
 
     #[test]
@@ -1183,7 +1275,8 @@ mod tests {
                 failure: Some((SystemCode::AgentAuthRequired, "signed out".into())),
                 usage: Usage {
                     input_tokens: Some(0),
-                    output_tokens: Some(0)
+                    output_tokens: Some(0),
+                    ..Usage::default()
                 }
             })
         );

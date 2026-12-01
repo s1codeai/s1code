@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../i18n/format";
-import { approvals, currentThreadId, item, projectOf, currentThread, type ItemView } from "../../store/client";
+import { approvals, currentThreadId, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
@@ -27,11 +27,11 @@ function PlanList(props: { value: ItemView }) {
                 class="size-[11px] shrink-0 rounded-full border-[1.5px]"
                 classList={{
                   "border-fg-4": entry().status === "pending",
-                  "border-fg-1 border-t-transparent animate-spin": entry().status === "in_progress",
+                  "border-fg-1 border-t-transparent animate-spin": entry().status === "inProgress",
                   "border-success bg-success": entry().status === "completed",
                 }}
               />
-              <Txt size="body" tone={entry().status === "in_progress" ? "1" : "3"}>
+              <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
                 {entry().content}
               </Txt>
             </View>
@@ -72,7 +72,7 @@ function Detail(props: { value: ItemView }) {
     <>
       <If when={props.value.kind === "thought"}>
         <Note>
-          <Txt size="small" tone="3">
+          <Txt size="step" tone="3">
             {props.value.text}
           </Txt>
         </Note>
@@ -80,20 +80,20 @@ function Detail(props: { value: ItemView }) {
       <If when={props.value.kind === "plan"}>
         <PlanList value={props.value} />
       </If>
-      <If when={props.value.kind === "read_search" && props.value.action === "read"}>
+      <If when={props.value.kind === "readSearch" && props.value.action === "read"}>
         <DetailBox>
           <CodeText text={props.value.preview.replace(/\n$/, "")} />
         </DetailBox>
       </If>
-      <If when={props.value.kind === "read_search" && props.value.action !== "read"}>
+      <If when={props.value.kind === "readSearch" && props.value.action !== "read"}>
         <SearchMatches value={props.value} root={root()} />
       </If>
-      <If when={props.value.kind === "edit_diff"}>
+      <If when={props.value.kind === "editDiff"}>
         <DetailBox flush>
           <DiffBlock hunks={props.value.hunks} />
         </DetailBox>
       </If>
-      <If when={props.value.kind === "exec_command"}>
+      <If when={props.value.kind === "execCommand"}>
         <DetailBox follow={props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
           <CommandOutput
             command={props.value.command}
@@ -103,7 +103,7 @@ function Detail(props: { value: ItemView }) {
           />
         </DetailBox>
       </If>
-      <If when={props.value.kind === "user_msg"}>
+      <If when={props.value.kind === "userMsg"}>
         <Note>
           <Txt size="small" tone="3">
             {props.value.text}
@@ -135,7 +135,7 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
       {(current) => {
         const approval = () => approvalFor(current());
         const text = () => describeItem(current(), approval());
-        const forced = () => current().kind === "exec_command" && current().status === "running";
+        const forced = () => current().kind === "execCommand" && current().status === "running";
         const open = () => forced() || isExpanded(currentThreadId(), itemKey(props.itemId));
         return (
           <View class="w-full" classList={{ "pl-3": props.nested }}>
@@ -181,20 +181,26 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; open: bo
 
 export function ThinkingStep() {
   return (
-    <View class="min-h-6 flex-row items-center gap-2">
-      <Txt size="body" tone="2" pulse testID="thinking">
+    <View class="min-h-[22px] flex-row items-center gap-2">
+      <Txt size="step" tone="3" pulse testID="thinking">
         {t("step.thinking")}
       </Txt>
     </View>
   );
 }
 
-export function ContextRule() {
+const resetTexts: Record<ContextResetReason, () => string> = {
+  userRequested: () => t("thread.newContext"),
+  resumeFailed: () => t("thread.newContextResumeFailed"),
+};
+
+export function ContextRule(props: { itemId: string }) {
+  const reason = () => item(props.itemId)?.resetReason ?? "userRequested";
   return (
     <View class="flex-row items-center gap-3">
       <View class="h-px flex-1 bg-line-1" />
       <Txt size="small" tone="4">
-        {t("thread.newContext")}
+        {resetTexts[reason()]()}
       </Txt>
       <View class="h-px flex-1 bg-line-1" />
     </View>
