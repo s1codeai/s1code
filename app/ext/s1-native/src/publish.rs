@@ -40,7 +40,7 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
         let mut list: Vec<ThreadView> = s
             .env()
             .threads()
-            .map(|t| views::thread(env_id, t))
+            .map(|t| views::thread(env_id, t, s.status(t)))
             .collect();
         list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
         list

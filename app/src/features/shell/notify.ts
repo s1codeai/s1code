@@ -16,7 +16,6 @@ import { agentName } from "./names";
 const prefix = "approval:";
 const donePrefix = "done:";
 const finished = new Set(["completed", "failed"]);
-const working = new Set(["running", "waiting_approval"]);
 let focused = true;
 let allowed: boolean | null = null;
 
@@ -70,11 +69,8 @@ export function watchApprovals(reveal: () => void) {
 }
 
 export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
-  const before = new Map(previous.map((thread) => [thread.threadId, thread.status]));
-  return next.filter((thread) => {
-    const was = before.get(thread.threadId);
-    return was !== undefined && working.has(was) && finished.has(thread.status) && !thread.parentThreadId;
-  });
+  const busy = new Set(previous.filter((thread) => thread.busy).map((thread) => thread.threadId));
+  return next.filter((thread) => busy.has(thread.threadId) && finished.has(thread.status) && !thread.parentThreadId);
 }
 
 export function watchFinished(reveal: () => void) {

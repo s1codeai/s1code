@@ -6,7 +6,6 @@ import {
   cancelRun,
   currentThread,
   currentThreadId,
-  currentTurns,
   projectOf,
   sendMessage,
   settings,
@@ -93,11 +92,7 @@ function ThreadPicker() {
 export function Composer() {
   const composing = signal(false);
   const sending = signal(false);
-  const busy = () => {
-    const status = currentThread()?.status;
-    const running = currentTurns().some((turn) => turn.endedAt == null);
-    return running && (status === "running" || status === "waiting_approval");
-  };
+  const busy = () => currentThread()?.busy ?? false;
   const draft = () => draftOf(currentThreadId());
   const send = async () => {
     if (composing() || sending()) return;
