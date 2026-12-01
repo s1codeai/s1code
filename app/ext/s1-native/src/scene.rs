@@ -6,7 +6,7 @@ use s1_protocol::ids::RequestId;
 
 use crate::publish::{post_scene, previous_threads, publish, publish_reset};
 use crate::state::{Mode, Scene, Source, generation, replace, with_scene};
-use crate::views::ActionResult;
+use crate::views::{ActionResult, FailureCode};
 
 const APPROVAL_SCENE: &str = "approval";
 
@@ -67,10 +67,10 @@ fn schedule(expected: u64, base_ms: u64) {
 
 pub fn start(name: &str, mode: Mode) -> ActionResult {
     if name != APPROVAL_SCENE {
-        return ActionResult::failed("unknown_scene");
+        return ActionResult::failed(FailureCode::UnknownScene);
     }
     let Ok(mut replay) = Replay::approval() else {
-        return ActionResult::failed("scene_unreadable");
+        return ActionResult::failed(FailureCode::SceneUnreadable);
     };
     if mode == Mode::Final {
         replay.play_to_end();
@@ -100,10 +100,10 @@ pub fn resolve(request_id: &str, decision: &str) -> ActionResult {
     })
     .unwrap_or(false);
     if !pending {
-        return ActionResult::failed("permission_not_pending");
+        return ActionResult::failed(FailureCode::PermissionNotPending);
     }
     if decision == "deny" {
-        return ActionResult::failed("scene_records_approval");
+        return ActionResult::failed(FailureCode::SceneRecordsApproval);
     }
     let expected = crate::state::STATE.with(|s| {
         let mut s = s.borrow_mut();

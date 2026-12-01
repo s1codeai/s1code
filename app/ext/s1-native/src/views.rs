@@ -1,5 +1,6 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
+use s1_protocol::ErrorCode;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
 use s1_protocol::model::{AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::DaemonInfo;
@@ -225,10 +226,79 @@ pub struct SceneView {
     pub held: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum FailureCode {
+    ProtocolMismatch,
+    HandshakeRequired,
+    InvalidRequest,
+    UnknownOp,
+    InvalidParams,
+    NotFound,
+    AlreadyExists,
+    ThreadBusy,
+    ThreadReadOnly,
+    AlreadyResolved,
+    PermissionExpired,
+    Unauthorized,
+    AgentNotFound,
+    AgentDisabled,
+    AgentStartFailed,
+    AgentAuthRequired,
+    AgentCrashed,
+    AgentError,
+    LimitExceeded,
+    Disconnected,
+    Cancelled,
+    Internal,
+    EmptyMessage,
+    HomeUnknown,
+    LiveUnavailable,
+    PermissionNotPending,
+    RestartFailed,
+    SceneReadOnly,
+    SceneRecordsApproval,
+    SceneUnreadable,
+    SessionStartFailed,
+    UnknownDecision,
+    UnknownEnvironment,
+    UnknownPermissionMode,
+    UnknownScene,
+    UnknownThread,
+}
+
+impl From<ErrorCode> for FailureCode {
+    fn from(code: ErrorCode) -> Self {
+        match code {
+            ErrorCode::ProtocolMismatch => Self::ProtocolMismatch,
+            ErrorCode::HandshakeRequired => Self::HandshakeRequired,
+            ErrorCode::InvalidRequest => Self::InvalidRequest,
+            ErrorCode::UnknownOp => Self::UnknownOp,
+            ErrorCode::InvalidParams => Self::InvalidParams,
+            ErrorCode::NotFound => Self::NotFound,
+            ErrorCode::AlreadyExists => Self::AlreadyExists,
+            ErrorCode::ThreadBusy => Self::ThreadBusy,
+            ErrorCode::ThreadReadOnly => Self::ThreadReadOnly,
+            ErrorCode::AlreadyResolved => Self::AlreadyResolved,
+            ErrorCode::PermissionExpired => Self::PermissionExpired,
+            ErrorCode::Unauthorized => Self::Unauthorized,
+            ErrorCode::AgentNotFound => Self::AgentNotFound,
+            ErrorCode::AgentDisabled => Self::AgentDisabled,
+            ErrorCode::AgentStartFailed => Self::AgentStartFailed,
+            ErrorCode::AgentAuthRequired => Self::AgentAuthRequired,
+            ErrorCode::AgentCrashed => Self::AgentCrashed,
+            ErrorCode::AgentError => Self::AgentError,
+            ErrorCode::LimitExceeded => Self::LimitExceeded,
+            ErrorCode::Disconnected => Self::Disconnected,
+            ErrorCode::Cancelled => Self::Cancelled,
+            ErrorCode::Internal => Self::Internal,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ActionResult {
     pub ok: bool,
-    pub code: Option<String>,
+    pub code: Option<FailureCode>,
     pub id: Option<String>,
 }
 
@@ -249,10 +319,10 @@ impl ActionResult {
         }
     }
 
-    pub fn failed(code: &str) -> Self {
+    pub fn failed(code: impl Into<FailureCode>) -> Self {
         Self {
             ok: false,
-            code: Some(code.to_owned()),
+            code: Some(code.into()),
             id: None,
         }
     }
