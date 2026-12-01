@@ -46,9 +46,11 @@ export function isExploration(item: ItemView): boolean {
   return item.kind === "readSearch" || (item.kind === "generic" && item.action === "fetch");
 }
 
-function isExplorationAt(items: ItemView[], index: number): boolean {
-  const item = items[index];
-  return item !== undefined && isExploration(item);
+function traceGroup(item: ItemView | undefined): "exploration" | "commands" | undefined {
+  if (!item || item.status === "failed" || item.status === "cancelled") return undefined;
+  if (isExploration(item)) return "exploration";
+  if (item.kind === "execCommand" && item.status === "completed") return "commands";
+  return undefined;
 }
 
 export function isLive(item: ItemView): boolean {
@@ -62,7 +64,7 @@ export const exploreKey = (firstId: string) => `explore:${firstId}`;
 export function fileChanges(items: ItemView[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const item of items) {
-    if (item.kind !== "editDiff") continue;
+    if (item.kind !== "editDiff" || item.status !== "completed") continue;
     const path = item.newPath ?? item.path;
     const entry = byPath.get(path) ?? { path, added: 0, removed: 0, itemIds: [] };
     entry.added += item.added;
@@ -113,9 +115,10 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
   while (index < items.length) {
     const current = items[index];
     if (!current) break;
-    if (isExploration(current)) {
+    const group = traceGroup(current);
+    if (group) {
       let end = index;
-      while (end + 1 < items.length && isExplorationAt(items, end + 1)) end += 1;
+      while (traceGroup(items[end + 1]) === group) end += 1;
       const run = items.slice(index, end + 1);
       if (run.length > 1) {
         const key = exploreKey(current.itemId);
@@ -152,7 +155,7 @@ export function buildRows(input: RowInput): Row[] {
     const final = ended ? answers.at(-1) : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && !plans.includes(i));
-    if (ended && turn) {
+    if (ended && turn && process.length > 0) {
       const key = turnKey(turn.turnId);
       const open = input.isOpen(key);
       builder.step({

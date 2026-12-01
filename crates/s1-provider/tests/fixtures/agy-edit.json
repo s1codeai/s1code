@@ -1,0 +1,58 @@
+[
+  {
+    "sessionUpdate": "tool_call",
+    "toolCallId": "call_11474981788682347894",
+    "status": "in_progress",
+    "kind": "edit",
+    "title": "File alpha.txt",
+    "locations": [
+      {
+        "path": "/private/tmp/s1trace.lrTxy5/acp/alpha.txt"
+      }
+    ]
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_11474981788682347894",
+    "status": "pending",
+    "kind": "edit",
+    "title": "File alpha.txt",
+    "locations": [
+      {
+        "path": "/private/tmp/s1trace.lrTxy5/acp/alpha.txt"
+      }
+    ]
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_11474981788682347894",
+    "status": "in_progress",
+    "kind": "edit",
+    "title": "File alpha.txt",
+    "locations": [
+      {
+        "path": "/private/tmp/s1trace.lrTxy5/acp/alpha.txt"
+      }
+    ]
+  },
+  {
+    "sessionUpdate": "tool_call_update",
+    "toolCallId": "call_11474981788682347894",
+    "status": "completed",
+    "kind": "edit",
+    "title": "File alpha.txt",
+    "locations": [
+      {
+        "path": "/private/tmp/s1trace.lrTxy5/acp/alpha.txt"
+      }
+    ],
+    "content": [
+      {
+        "type": "diff",
+        "path": "/private/tmp/s1trace.lrTxy5/acp/alpha.txt",
+        "newText": "ALPHA MARKER\nBETA MARKER\ngamma\n",
+        "oldText": "alpha marker\nbeta marker\ngamma\n"
+      }
+    ]
+  }
+]

@@ -148,10 +148,6 @@ step.explored:
   en: "Explored"
   zh-CN: "浏览"
 
-step.exploring:
-  en: "Exploring"
-  zh-CN: "正在浏览"
-
 step.read:
   en: "Read"
   zh-CN: "读取"
@@ -288,6 +284,10 @@ step.calling:
   en: "Calling"
   zh-CN: "正在调用"
 
+step.awaitingApproval:
+  en: "Awaiting approval"
+  zh-CN: "等待审批"
+
 step.waitApproval:
   en: "Waiting for your approval to run %{command}"
   zh-CN: "等待你的审批后运行 %{command}"
@@ -331,6 +331,14 @@ step.exitCode:
 step.failed:
   en: "failed"
   zh-CN: "失败"
+
+explore.commands.one:
+  en: "%{count} command"
+  zh-CN: "%{count} 条命令"
+
+explore.commands.other:
+  en: "%{count} commands"
+  zh-CN: "%{count} 条命令"
 
 explore.files.one:
   en: "%{count} file"

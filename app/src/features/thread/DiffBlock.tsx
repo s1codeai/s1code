@@ -1,6 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import type { HunkView } from "../../store/client";
+import { DiffLine } from "../../ui/DiffLine";
 import { Txt } from "../../ui/Txt";
 
 type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; text: string };
@@ -39,10 +40,7 @@ export function DiffBlock(props: { hunks: HunkView[]; testID?: string }) {
     <View testID={props.testID} class="w-full py-[5px]">
       <Each of={diffRows(props.hunks)} key="index">
         {(row) => (
-          <View
-            class="w-full flex-row"
-            classList={{ "bg-success/10": row().kind === "add", "bg-destructive/10": row().kind === "del" }}
-          >
+          <DiffLine change={row().kind}>
             <View class="w-[38px] shrink-0 items-end pr-2">
               <Txt size="code" tone="4" tabular>
                 {row().number}
@@ -51,7 +49,7 @@ export function DiffBlock(props: { hunks: HunkView[]; testID?: string }) {
             <Txt size="code" tone={row().kind === "hunk" ? "4" : "2"} lines={1} grow>
               {row().text}
             </Txt>
-          </View>
+          </DiffLine>
         )}
       </Each>
     </View>

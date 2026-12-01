@@ -8,7 +8,7 @@ import type { StepText } from "./describe";
 export type StepLineProps = {
   text: StepText;
   open?: boolean;
-  head?: boolean;
+  nested?: boolean;
   testID?: string;
   onToggle?: () => void;
 };
@@ -16,8 +16,13 @@ export type StepLineProps = {
 function Line(props: StepLineProps) {
   const open = () => props.open === true;
   return (
-    <View class="min-h-[22px] max-w-full flex-row items-center gap-1.5">
-      <Txt size="step" tone={open() ? "2" : props.text.live ? "2" : "3"} pulse={props.text.live}>
+    <View class="max-w-full flex-row items-center gap-1.5" classList={{ "min-h-9": props.nested, "min-h-7": !props.nested }}>
+      <If when={props.text.live}>
+        <View class="animate-spin">
+          <Icon name="loader" size={12} tone="3" />
+        </View>
+      </If>
+      <Txt size="step" tone={open() || props.text.live ? "2" : "3"} pulse={props.text.live}>
         {props.text.verb}
       </Txt>
       <If when={props.text.who}>
@@ -29,7 +34,7 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.text.object}>
         {(object) => (
-          <Txt size="step" tone="4" lines={1} shrink>
+          <Txt size="step" tone="2" lines={1} shrink>
             {object()}
           </Txt>
         )}
@@ -55,10 +60,10 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.onToggle}>
         <View
-          class="shrink-0 transition-opacity duration-100"
-          classList={{ "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100": !open() && props.head !== true }}
+          class="shrink-0 transition-transform duration-150 ease-out"
+          classList={{ "rotate-90": open() }}
         >
-          <Icon name={open() ? "chevron-down" : "chevron-right"} size={14} tone="4" />
+          <Icon name="chevron-right" size={12} tone="4" />
         </View>
       </If>
     </View>
