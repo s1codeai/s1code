@@ -34,6 +34,7 @@ pub struct Shared {
     pub store: Arc<Store>,
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
+    pub mcp: Arc<crate::mcp::Mcp>,
 }
 
 pub enum Command {
@@ -329,6 +330,7 @@ impl Runtime {
                 SystemCode::AgentError,
             ));
         }
+        let (mcp, instructions) = self.mcp_session(&thread);
         let config = SessionConfig {
             thread_key: self.thread_id.to_string(),
             cwd: self.cwd.clone(),
@@ -343,8 +345,8 @@ impl Runtime {
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
-            mcp: None,
-            instructions: Vec::new(),
+            mcp,
+            instructions,
         };
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
@@ -372,6 +374,44 @@ impl Runtime {
             events: handle.events,
         });
         Ok(())
+    }
+
+    fn mcp_session(
+        &self,
+        thread: &s1_protocol::model::ThreadSummary,
+    ) -> (
+        Option<s1_provider::McpServerConfig>,
+        Vec<s1_provider::Instruction>,
+    ) {
+        use crate::mcp::{self, Capability};
+        let Some(endpoint) = self.shared.mcp.endpoint() else {
+            return (None, Vec::new());
+        };
+        let Some(spec) = self.shared.launcher.registry().get(&thread.agent_id) else {
+            return (None, Vec::new());
+        };
+        let mut capabilities: std::collections::BTreeSet<Capability> =
+            [Capability::Orchestration, Capability::Worktree]
+                .into_iter()
+                .collect();
+        if spec.kind == s1_provider::AgentKind::Claude {
+            capabilities.insert(Capability::BackgroundWait);
+        }
+        let (_, token) = self.shared.mcp.registry.issue(
+            &self.thread_id,
+            &thread.agent_id,
+            thread.parent_thread_id.is_some(),
+            capabilities,
+        );
+        let config = s1_provider::McpServerConfig {
+            name: mcp::SERVER_NAME.into(),
+            direct_name: mcp::DIRECT_SERVER_NAME.into(),
+            url: endpoint,
+            authorization: format!("Bearer {token}"),
+            direct_tools: mcp::DIRECT_TOOLS.iter().map(|t| (*t).to_owned()).collect(),
+            timeout_secs: mcp::TOOL_TIMEOUT_SECS,
+        };
+        (Some(config), mcp::instructions::for_agent(spec.kind))
     }
 
     fn on_command(&mut self, command: Command) {

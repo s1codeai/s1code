@@ -197,6 +197,10 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
         "recovered"
     );
     tracing::info!(socket = %listener.path().display(), "listening");
+    match engine.start_mcp().await {
+        Ok(endpoint) => tracing::info!(%endpoint, "mcp listening"),
+        Err(err) => tracing::warn!("mcp server failed to start: {err}"),
+    }
     engine.spawn_agent_refresh();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;

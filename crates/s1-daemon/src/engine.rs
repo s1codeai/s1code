@@ -48,6 +48,7 @@ impl Engine {
                 store,
                 hub: Arc::new(Hub::new()),
                 launcher,
+                mcp: Arc::new(crate::mcp::Mcp::default()),
             },
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
@@ -146,6 +147,20 @@ impl Engine {
                 engine.publish_agents();
             });
         }
+    }
+
+    pub fn mcp(&self) -> &Arc<crate::mcp::Mcp> {
+        &self.shared.mcp
+    }
+
+    pub async fn start_mcp(self: &Arc<Self>) -> std::io::Result<String> {
+        let endpoint = crate::mcp::server::start(self.clone()).await?;
+        self.shared.mcp.set_endpoint(endpoint.clone());
+        Ok(endpoint)
+    }
+
+    pub fn agent_infos(&self) -> Vec<s1_protocol::model::AgentInfo> {
+        self.agents()
     }
 
     pub fn store(&self) -> &Arc<Store> {
