@@ -155,7 +155,7 @@ Both Tailscale and Relay wrap traffic in **`Noise_IK_25519_ChaChaPoly_BLAKE2s`**
 
 When Phase 2 adds direct HTTPS or LAN transports, only a new implementation in `s1-transport` is needed; the business protocol and client stay unchanged.
 
-**Local WebSocket for Web-target development only**: Browsers cannot connect to Unix sockets. The plan is for the daemon to offer `--dev-ws 127.0.0.1:<port>`, disabled by default; when enabled it must verify a one-time token and `Origin`, otherwise any webpage could drive local agents. Release builds exclude this flag.
+**Local WebSocket for Web-target development only**: Browsers cannot connect to Unix sockets. Follow [T3 Code's same-origin development proxy](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767) so the browser can use one local origin for the NSH page and the daemon connection. The planned daemon listener binds to loopback, is opt-in through `--dev-ws`, and verifies a one-time token and `Origin` before accepting a connection. The browser uses the same protocol and state reducer as the native client. The development daemon uses an isolated data directory and can register Fake Agent alongside installed providers. Release builds exclude the development listener.
 
 ### 6.2 Identity and Pairing
 

@@ -40,7 +40,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
 - **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`）。
-- **日常用 Web**：日常开发在浏览器里做，不构建或安装 macOS 原生 app。`./scripts/web.sh` 当前支持固定场景与 TSX 热更新；真实 Agent 与 Fake Agent（`S1_FAKE_AGENT=1`，发 `/help` 看场景目录）都应通过隔离的开发 Daemon 在浏览器里验证，Web 直连（`--dev-ws`）尚未实现。仅原生窗口、焦点、快捷键、IME 改动才用 `./scripts/native.sh <port>`。
+- **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh` 当前支持固定场景与 TSX 热更新；真实 Agent 与 Fake Agent（`S1_FAKE_AGENT=1`，发 `/help` 看场景目录）都应通过隔离的开发 Daemon 在浏览器里验证，Web 直连（`--dev-ws`）尚未实现。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`（检查 `nsh build` 警告，两项豁免见 `docs/DEVELOPMENT.md` §2）；只在复现 CI 失败或开发者要求时本地跑。
 - **测试原则**：在最低层测会坏的行为，优先扩展已有用例；修逻辑、状态、协议 bug 先写失败复现再修；纯视觉问题用前后截图验证；不用真实 `sleep`/轮询/retry，改等具体事件或信号。
