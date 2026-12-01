@@ -44,9 +44,9 @@ pub struct Scene {
 
 pub enum Source {
     Idle,
-    Scene(Scene),
+    Scene(Box<Scene>),
     #[cfg(not(target_arch = "wasm32"))]
-    Live(crate::live::Live),
+    Live(Box<crate::live::Live>),
 }
 
 pub struct State {

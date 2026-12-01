@@ -90,11 +90,11 @@ pub fn start() -> ActionResult {
         return ActionResult::failed("session_start_failed");
     }
     let previous = previous_threads();
-    let generation = replace(Source::Live(Live {
+    let generation = replace(Source::Live(Box::new(Live {
         store: ClientStore::default(),
         session,
         link: Link::Connecting,
-    }));
+    })));
     publish_reset(previous);
     let watched: Vec<String> = SUBSCRIBERS.with(|s| {
         s.borrow()
