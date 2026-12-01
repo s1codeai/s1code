@@ -346,6 +346,8 @@ mod tests {
                     effort: None,
                     permission_mode: PermissionMode::FullAccess,
                     interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
                 },
                 0,
             )

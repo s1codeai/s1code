@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use crate::item::ActionCode;
+use crate::macros::string_enum;
 use crate::permission::{PermissionMode, SessionScope};
 use crate::task::InteractionMode;
 
@@ -71,6 +72,71 @@ pub struct ProjectSummary {
     pub updated_at: Timestamp,
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum Actor {
+        #[default]
+        User => "user",
+        Agent => "agent",
+        System => "system",
+    }
+}
+
+string_enum! {
+    #[derive(Default)]
+    pub enum CreationSource {
+        #[default]
+        Web => "web",
+        Mobile => "mobile",
+        Mcp => "mcp",
+        Provider => "provider",
+        Server => "server",
+    }
+}
+
+string_enum! {
+    pub enum SettledOverride {
+        Settled => "settled",
+        Active => "active",
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Organization {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_order_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_override: Option<SettledOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsettled_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_snooze_wake_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_visited_at: Option<Timestamp>,
+}
+
+impl Organization {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn settled(&self) -> bool {
+        self.settled_override == Some(SettledOverride::Settled)
+    }
+
+    pub fn snoozed(&self, now: Timestamp) -> bool {
+        self.snoozed_until.is_some_and(|until| until > now)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThreadSummary {
     pub thread_id: ThreadId,
@@ -94,6 +160,12 @@ pub struct ThreadSummary {
     pub branch: Option<String>,
     #[serde(default)]
     pub archived: bool,
+    #[serde(default)]
+    pub created_by: Actor,
+    #[serde(default)]
+    pub creation_source: CreationSource,
+    #[serde(default, skip_serializing_if = "Organization::is_default")]
+    pub organization: Organization,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
