@@ -1983,6 +1983,7 @@ dependencies = [
  "pulldown-cmark",
  "ra-ap-rustc_lexer",
  "saphyr",
+ "serde_json",
  "tempfile",
 ]
 

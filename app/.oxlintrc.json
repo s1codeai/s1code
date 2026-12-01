@@ -1,0 +1,72 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/oxlint_v1.94.0/npm/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "oxc", "unicorn", "typescript"],
+  "categories": {
+    "correctness": "warn",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "ignorePatterns": [".nsh/**", "ext/**", "shots/**"],
+  "rules": {
+    "oxc/no-accumulating-spread": "error",
+    "eslint/no-control-regex": "off",
+    "typescript/no-this-alias": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/prefer-string-starts-ends-with": "off",
+    "unicorn/prefer-set-has": "off",
+    "unicorn/prefer-array-find": "off",
+    "unicorn/no-new-array": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "oxc/no-map-spread": "off",
+    "typescript/no-extraneous-class": "error",
+    "eslint/no-empty-pattern": "error",
+    "eslint/no-new": "error",
+    "unicorn/no-useless-spread": "error",
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }
+    ],
+    "eslint/no-unsafe-optional-chaining": "error",
+    "eslint/no-unneeded-ternary": "error",
+    "unicorn/no-useless-fallback-in-spread": "error",
+    "unicorn/require-module-specifiers": "error",
+    "eslint/no-shadow": "off",
+    "eslint/no-await-in-loop": "off",
+    "eslint/no-underscore-dangle": "off",
+    "eslint/no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "nsh-longbridge",
+            "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
+          },
+          {
+            "name": "nsh/base",
+            "message": "Only app/src/ui imports nsh/base. Use the matching component from app/src/ui, or add one there."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/ui/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "nsh-longbridge",
+                "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
