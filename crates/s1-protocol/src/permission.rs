@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::item::ActionCode;
 use crate::names::{from_unit_name, unit_name};
-use crate::shell::{effective_words, is_compound, program};
+use crate::shell::{DELETE_PROGRAMS, effective_words, is_compound, program};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -61,7 +61,6 @@ impl PermissionMode {
     }
 }
 
-const DELETE_PROGRAMS: &[&str] = &["rm", "rmdir", "unlink", "shred"];
 const NEVER_SESSION_PROGRAMS: &[&str] = &[
     "sudo", "su", "doas", "dd", "mkfs", "eval", "exec", "sh", "bash", "zsh", "fish", "dash",
     "xargs",
