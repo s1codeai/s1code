@@ -1,7 +1,8 @@
 # Spike A：NSH mixed 验证
 
 > **日期**：2026-11-30
-> **范围**：ROADMAP「Spike A」的 12 个验证项。工程在 `spikes/nsh-mixed/`，只是一次性 Demo，不进主线。
+> **范围**：ROADMAP「Spike A」的 12 个验证项。
+> **实验归档**：本文中的 `spikes/nsh-mixed/` 路径指向 Git 提交 `1563bbc5e06b4489dbea648fcc0fc08727351bdc` 中的 Demo 和截图。
 > **环境**：macOS 27.2（arm64，Mac mini），rustc 1.100.0，Xcode Command Line Tools（未装完整 Xcode）。
 > **NSH 版本**：`nsh 0.7.2 (0c29b5e)`，2026-11-27 发布；crates 为 crates.io 上的 `nsh-core` / `nsh-base` 0.7.2。安装方式见 §4.1。
 
@@ -48,7 +49,7 @@ spikes/nsh-mixed/
     └── ext/s1-spike-native/      nshm crate：Stream、Timeline、Probe、Fixtures 四个模块
 ```
 
-文中提到的截图编号对应 `spikes/nsh-mixed/shots/` 下的文件（03、04、05、08、10、12、21、22、41、45 已保留，其余只在测试时生成）。
+归档提交中的 `spikes/nsh-mixed/shots/` 保存了编号为 03、04、05、08、10、12、21、22、41、45 的截图，其余只在测试时生成。
 
 一屏包含：左侧 501 行变高 `List`（500 行历史 + 1 行流式回复，`alignment="bottom"`，`onLoadMoreAtStart` 每次前插 50 行），最后一行是 `TextView` 流式 Markdown；左下多行 `Input`；右侧 2000 行 `DiffView`（unified，`expandAll`）；顶栏是带 `maskImage` 渐隐的长标题、带 `animate-pulse` 的运行状态、自建 Button / Menu / Dialog；底部状态栏显示 Rust 与 JS 两侧的批次速率、端到端延迟、线程名、行数、构建标记、Socket 探测和三条 i18n 探针。
 
@@ -350,7 +351,7 @@ macOS 宿主（`nsh test --target macos --fps -v`，窗口 1200 × 800）上的�
 
 ## 6. 需要用户手动确认的步骤
 
-准备：第一条命令打开 macOS 原生窗口（1200 × 800）；需要看帧率时改用第二条，它的浮层会挡住顶栏右侧的按钮。
+在归档提交的检出目录中运行。`nsh run` 打开 macOS 原生窗口（1200 × 800）。需要看帧率时改用 `nsh run --fps`，它的浮层会挡住顶栏右侧的按钮。
 
 ```sh
 cd spikes/nsh-mixed/app
