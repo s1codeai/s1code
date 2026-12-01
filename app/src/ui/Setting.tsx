@@ -50,6 +50,7 @@ export type SettingRowProps = {
   top?: boolean;
   dense?: boolean;
   clamp?: boolean;
+  editor?: JSX.Element;
   testID?: string;
   children?: JSX.Element;
 };
@@ -69,7 +70,9 @@ export function SettingRow(props: SettingRowProps) {
       >
         {props.leading}
         <View class="min-w-0 flex-1 gap-0.5" classList={{ "min-w-[160px]": isNarrow() }}>
-          <Txt>{props.title}</Txt>
+          <If when={props.editor} else={<Txt>{props.title}</Txt>}>
+            {(editor) => editor()}
+          </If>
           <If when={props.description}>
             {(text) => (
               <Txt size="small" tone="3" lines={props.clamp ? 1 : undefined} fade={props.clamp}>

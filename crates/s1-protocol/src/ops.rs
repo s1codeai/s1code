@@ -245,7 +245,6 @@ op!(
     MessageAccepted
 );
 op!(RunCancel, "run.cancel", ThreadRef, Empty);
-op!(ThreadFreshContext, "thread.fresh_context", ThreadRef, Empty);
 op!(
     PermissionResolve,
     "permission.resolve",

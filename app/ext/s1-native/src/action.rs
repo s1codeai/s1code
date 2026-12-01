@@ -4,8 +4,8 @@ use s1_protocol::ops::{
     AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
     ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
-    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadRef,
-    ThreadUpdate, ThreadUpdateParams,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadRef, ThreadUpdate,
+    ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -63,9 +63,6 @@ pub enum Action {
     CancelRun {
         thread_id: String,
     },
-    FreshContext {
-        thread_id: String,
-    },
     Answer {
         thread_id: String,
         request_id: String,
@@ -84,8 +81,7 @@ impl Action {
             | Self::UpdateThread { thread_id, .. }
             | Self::DeleteThread { thread_id }
             | Self::SendMessage { thread_id, .. }
-            | Self::CancelRun { thread_id }
-            | Self::FreshContext { thread_id } => Some(thread_id),
+            | Self::CancelRun { thread_id } => Some(thread_id),
             Self::UpdateSettings(_)
             | Self::RefreshAgents
             | Self::RestartDaemon
@@ -167,11 +163,6 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
         }
-        Action::FreshContext { thread_id } => done(
-            session
-                .request::<ThreadFreshContext>(&thread_ref(thread_id))
-                .await,
-        ),
         Action::Answer {
             thread_id,
             request_id,

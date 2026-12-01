@@ -9,7 +9,9 @@ import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { pickProject } from "../../newthread/actions";
 import { persist, reveal } from "../../shell/feedback";
 import { shortPath } from "../../shell/names";
-import { removeWorkspace, renameWorkspace } from "../../sidebar/actions";
+import { InlineInput } from "../../../ui/InlineInput";
+import { isRenaming, startRename } from "../../shell/state";
+import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const live = () => source() === "live";
@@ -19,6 +21,16 @@ function WorkspaceRow(props: { project: ProjectView }) {
       title={props.project.name}
       description={shortPath(props.project.workspaceRoot)}
       clamp
+      editor={
+        isRenaming(props.project.projectId, "settings") ? (
+          <InlineInput
+            testID={`workspace-${props.project.projectId}-rename`}
+            value={props.project.name}
+            label={t("settings.workspace.rename")}
+            onDone={(value) => finishWorkspaceRename(props.project, value)}
+          />
+        ) : undefined
+      }
       testID={`workspace-${props.project.projectId}`}
       leading={<Icon name="folder" size={16} tone="3" />}
     >
@@ -42,7 +54,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} />}
         testID={`workspace-${props.project.projectId}-more`}
       >
-        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => void renameWorkspace(props.project)} />
+        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
         <MenuSeparator />
         <MenuItem

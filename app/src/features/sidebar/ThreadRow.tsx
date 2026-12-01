@@ -1,17 +1,18 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId, localEnvironment, openThread, projectOf, source, type ThreadView } from "../../store/client";
+import { currentThreadId, environmentOf, openThread, projectOf, source, type ThreadView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
+import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, HoverCard, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentName, environmentName, shortPath } from "../shell/names";
-import { setDrawerOpen } from "../shell/state";
-import { toggleArchive, togglePin } from "./actions";
+import { isRenaming, setDrawerOpen } from "../shell/state";
+import { finishThreadRename, threadKey, toggleArchive, togglePin } from "./actions";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
 import { rowState } from "./view";
@@ -32,7 +33,7 @@ function ThreadCard(props: { thread: ThreadView }) {
             {shortPath(project()?.workspaceRoot ?? "")}
           </Txt>
           <Txt size="small" tone="3" lines={1}>
-            {t("sidebar.threadSource", { agent: agentName(props.thread.agentId), env: environmentName(localEnvironment()) })}
+            {t("sidebar.threadSource", { agent: agentName(props.thread.agentId), env: environmentName(environmentOf(props.thread.envId)) })}
           </Txt>
         </View>
       </View>
@@ -74,7 +75,7 @@ function NarrowActions(props: { thread: ThreadView }) {
       width="narrow"
       trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} variant="row" testID={`thread-more-${props.thread.threadId}`} />}
     >
-      <ThreadMenu thread={props.thread} />
+      <ThreadMenu thread={props.thread} renameIn="row" />
     </Menu>
   );
 }
@@ -95,6 +96,16 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
       label={props.thread.title || t("thread.untitled")}
       tooltip={plan() ? <Tip label={t("sidebar.planReady")} placement="right" /> : undefined}
       indent={props.nested === true}
+      editor={
+        isRenaming(threadKey(props.thread), "row") ? (
+          <InlineInput
+            testID={`thread-rename-${props.thread.threadId}`}
+            value={props.thread.title}
+            label={t("more.rename")}
+            onDone={(value) => finishThreadRename(props.thread, value)}
+          />
+        ) : undefined
+      }
       tone={props.thread.archived || child() ? "3" : "2"}
       selected={currentThreadId() === props.thread.threadId}
       leading={
@@ -128,7 +139,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
           </HoverCard>
         }
       >
-        <ThreadMenu thread={props.thread} />
+        <ThreadMenu thread={props.thread} renameIn="row" />
       </ContextMenu>
     </If>
   );

@@ -43,18 +43,25 @@ Breakpoints compare window width, not device type.
 
 Exact dimensions live in code: sidebar width in `app/src/features/shell/Shell.tsx`, max conversation column width and per-tier padding in `app/src/ui/layout.ts`. Both conversation and composer are centered; the composer is slightly wider on each side than the prose column so the left edge of `+` aligns with prose left and the right edge of Send aligns with user-bubble right. On narrow screens, every interactive target has at least a 44pt touch area even when the drawn control is smaller.
 
-**Sidebar** has no border, separated from the main pane solely by background tint, mirroring Cursor's Agents window. Top to bottom: New conversation (trailing `⌘N`, highlighted when on the new-conversation page), Search (trailing `⌘K`), Pinned group, Workspaces group, Settings. The UI drops the separate "Projects" and "Approvals list" concepts: projects are called workspaces everywhere, and pending approvals are handled inside their own threads.
+**Sidebar** has no border, separated from the main pane solely by background tint, mirroring Cursor's Agents window. Its title bar holds the window controls, left to right after the macOS traffic lights: the logo mark, the sidebar toggle (`⌘B`), Back (`⌘[`), and Forward (`⌘]`). Top to bottom below it: New conversation (trailing `⌘N`, highlighted when on the new-conversation page), Search (trailing `⌘K`), Pinned group, Workspaces group, Settings. The UI drops the separate "Projects" and "Approvals list" concepts: projects are called workspaces everywhere, and pending approvals are handled inside their own threads.
 
 - Hovering the "Workspaces" section header reveals a collapse chevron to fold the whole section; the folder-plus button on the right opens a local folder as a workspace.
 - Each workspace row shows a folder icon + name (open-folder icon when expanded); on hover the icon swaps to a collapse chevron and a trailing `+` appears (start a new conversation in that workspace); clicking the row toggles collapse. Right-click or hover `⋯` opens the workspace menu (New conversation, Reveal in Finder, Copy path, Rename, Default agent, Workspace settings, Remove).
+- Rename never opens a dialog: it turns the name into an inline field with the text selected, wherever it is chosen (the title pill for the open thread, the sidebar row for a row's menu, the settings row for a workspace in Settings). Enter or blur commits, Esc cancels, and empty or unchanged input changes nothing.
 - Thread rows left-align with workspace rows: leading status symbol (§6.1), trailing relative time in tabular numerals. Each workspace shows the most recent few threads by default with the rest under "More", while the active thread stays visible; child threads indent one level.
-- Hovering a thread row replaces the timestamp with pin and archive buttons, and resting briefly pops a detail card on the right (full title, workspace path, agent, environment). The thread menu (Pin, Rename, Mark read / unread, Copy title, Archive / Unarchive, Delete) is shared across right-click, trailing `⋯` on narrow layouts, and the header More menu.
+- Hovering a thread row replaces the timestamp with pin and archive buttons, and resting briefly pops a detail card on the right (full title, workspace path, agent, environment). The thread menu (Pin, Rename, Mark read / unread, Copy title, Archive / Unarchive, Delete) is shared by a row's right-click, the row's trailing `⋯` on narrow layouts, and the title pill's right-click.
 - Pinned threads move into the top "Pinned" group and no longer appear under their workspace; pinning does not alter `updatedAt`.
 - View menu: grouping (Workspace / None), ordering (Updated / Created), items shown per group, status filter, show archived, mark all read. Unread state is client-side only; opening a thread marks it read, and "Mark all read" resets the baseline timestamp.
 - All icon buttons have hover tooltips, showing keyboard shortcuts alongside when present.
 - Transport mode never appears in the sidebar; it is shown only in the menu on the status line below the composer and in Settings.
 
-**Top bar** contains only the title (child threads include the parent thread name as a link back), diff stats (`+N −M`, opening the Changes tab in the workbench), the More menu, and the workbench toggle.
+**Window controls** follow the sidebar: while it is open they sit in its title bar; when it is collapsed (wide and compact, remembered across launches) they move to the left of the main top bar so the toggle never disappears. On narrow widths the same toggle icon opens the drawer, and the drawer's title bar carries the full controls. Back and Forward walk the main view's history of threads and the new-conversation page: opening a thread from the sidebar, `⌘K`, a delegation link or a notification, and `⌘N`, push an entry; Back and Forward never push, are disabled when there is nowhere to go, and skip threads that were deleted. Settings is not part of the history; its navigation shows only the logo, it has its own Back to app, and `⌘[`, `⌘]` and `⌘B` do nothing while it is open. The Web target has no traffic lights, so the controls start at the left edge.
+
+**Top bar** contains only the title pill (child threads include the parent thread name as a link back), the environment indicator, diff stats (`+N −M`, opening the Changes tab in the workbench), the More menu, and the workbench toggle.
+
+- Double-clicking the title pill renames the thread in place; right-clicking it opens the thread menu.
+- The environment indicator sits right of the title: an icon chosen by the thread's own environment kind, the environment name as text on wide widths, and the name in its tooltip. It turns amber while that environment is reconnecting or offline, and opens Settings › Environment.
+- On wide and compact widths the More menu holds only Archive / Unarchive and Delete (plus the replay items in scene mode); the rest of the thread menu is on the title's right-click. Narrow widths have no right-click, so the More menu there shows the whole thread menu.
 
 **Input area**, top to bottom: approval dock (only when an approval is pending), composer, environment status line.
 
@@ -93,7 +100,7 @@ Merging and summarizing are pure presentation rules computed by the view layer f
 | First message from delegation | Same bubble, with a small line above noting who delegated it and from which thread |
 | Agent response | Plain body text with no avatar or bubble; trailing caret while streaming |
 | Below response | Copy button + timestamp in tier-4 ink |
-| New context | Centered hairline + `New context` + handoff note |
+| New context | Centered hairline + `New context` + handoff note; written when the agent session restarts (switching agents, an orchestration `freshContext` send, a failed resume). The UI has no action of its own to start one |
 
 ## 5. Approvals
 
@@ -155,6 +162,7 @@ One file per component or component family; see ARCHITECTURE §13.6 for styling 
 
 - Icons use the custom `Icon` component (monochrome SVGs in `assets/icons/` tinted to match text color); never substitute characters for icons.
 - Shortcuts are split into individual keycaps (`Kbd`) with spacing between label text and keycaps inside tooltips.
+- Every popup of a menu is either all-icons or no-icons: in an icon menu every row, submenu triggers included, has a leading icon; in a plain menu none does, and `ui/Menu` reserves no leading slot, so every label starts at the same x. Check marks always sit at the trailing edge, never in the leading slot. A submenu is its own popup and follows the rule on its own.
 
 Implementation notes:
 

@@ -2,10 +2,11 @@ import { t } from "nsh/i18n";
 import { source, type ThreadView } from "../../store/client";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { copyText } from "../shell/feedback";
-import { deleteWithConfirm, renameWithPrompt, toggleArchive, togglePin } from "./actions";
+import { startRename, type RenamePlace } from "../shell/state";
+import { deleteWithConfirm, threadKey, toggleArchive, togglePin } from "./actions";
 import { isUnread, markSeen, markUnread } from "./view";
 
-export function ThreadMenu(props: { thread: ThreadView }) {
+export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace }) {
   const live = () => source() === "live";
   return (
     <>
@@ -16,7 +17,7 @@ export function ThreadMenu(props: { thread: ThreadView }) {
         disabled={!live()}
         onSelect={() => togglePin(props.thread)}
       />
-      <MenuItem testID="thread-menu-rename" icon="pencil" label={t("more.rename")} disabled={!live()} onSelect={() => void renameWithPrompt(props.thread)} />
+      <MenuItem testID="thread-menu-rename" icon="pencil" label={t("more.rename")} disabled={!live()} onSelect={() => startRename(threadKey(props.thread), props.renameIn)} />
       <MenuItem
         testID="thread-menu-unread"
         icon="bell"
@@ -25,6 +26,15 @@ export function ThreadMenu(props: { thread: ThreadView }) {
       />
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
       <MenuSeparator />
+      <ThreadRemoveItems thread={props.thread} />
+    </>
+  );
+}
+
+export function ThreadRemoveItems(props: { thread: ThreadView }) {
+  const live = () => source() === "live";
+  return (
+    <>
       <MenuItem
         testID="thread-menu-archive"
         icon={props.thread.archived ? "unarchive" : "archive"}

@@ -2,6 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agents, allThreads, allThreadsOf, currentThread, projects, setProjectAgent, settings, source, type ProjectView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
+import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
@@ -9,8 +10,8 @@ import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../shell/feedback";
-import { openSettings } from "../shell/state";
-import { newChat, removeWorkspace, renameWorkspace } from "./actions";
+import { isRenaming, openSettings, startRename } from "../shell/state";
+import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow, withChildren } from "./ThreadRow";
@@ -40,7 +41,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
       <MenuItem icon="compose" label={t("nav.newChat")} disabled={!live()} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
       <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
-      <MenuItem icon="pencil" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => void renameWorkspace(props.project)} testID="workspace-menu-rename" />
+      <MenuItem icon="pencil" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
       <SubMenu
         icon="cube"
         label={t("settings.workspace.agent")}
@@ -107,6 +108,16 @@ function Workspace(props: { project: ProjectView }) {
       label={props.project.name}
       icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
+      editor={
+        isRenaming(id(), "row") ? (
+          <InlineInput
+            testID={`workspace-rename-${id()}`}
+            value={props.project.name}
+            label={t("settings.workspace.rename")}
+            onDone={(value) => finishWorkspaceRename(props.project, value)}
+          />
+        ) : undefined
+      }
       actions={
         <>
           <Menu

@@ -9,7 +9,7 @@ use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
     ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate,
-    ThreadDelete, ThreadFreshContext, ThreadUpdate, ThreadUpdateParams,
+    ThreadDelete, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -454,12 +454,6 @@ impl Engine {
                 let params = request.params::<RunCancel>()?;
                 self.store().thread(&params.thread_id)?;
                 self.stop_run(&params.thread_id);
-                to_value(Ok(Empty {}))
-            }
-            ThreadFreshContext::NAME => {
-                let params = request.params::<ThreadFreshContext>()?;
-                self.store().thread(&params.thread_id)?;
-                self.runtime(&params.thread_id).fresh_context().await?;
                 to_value(Ok(Empty {}))
             }
             QuestionAnswer::NAME => {

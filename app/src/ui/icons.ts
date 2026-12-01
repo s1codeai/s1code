@@ -14,6 +14,7 @@ import back from "../../assets/icons/back.svg";
 import check from "../../assets/icons/check.svg";
 import chevronDown from "../../assets/icons/chevron-down.svg";
 import chevronRight from "../../assets/icons/chevron-right.svg";
+import chevronLeft from "../../assets/icons/chevron-left.svg";
 import close from "../../assets/icons/close.svg";
 import compose from "../../assets/icons/compose.svg";
 import copy from "../../assets/icons/copy.svg";
@@ -25,6 +26,7 @@ import fork from "../../assets/icons/fork.svg";
 import menu from "../../assets/icons/menu.svg";
 import more from "../../assets/icons/more.svg";
 import panel from "../../assets/icons/panel.svg";
+import sidebar from "../../assets/icons/sidebar.svg";
 import plus from "../../assets/icons/plus.svg";
 import replay from "../../assets/icons/replay.svg";
 import search from "../../assets/icons/search.svg";
@@ -76,6 +78,7 @@ export const icons = {
   check,
   "chevron-down": chevronDown,
   "chevron-right": chevronRight,
+  "chevron-left": chevronLeft,
   close,
   compose,
   copy,
@@ -87,6 +90,7 @@ export const icons = {
   menu,
   more,
   panel,
+  sidebar,
   plus,
   replay,
   search,

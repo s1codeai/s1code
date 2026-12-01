@@ -1,4 +1,4 @@
-import { keymap, View } from "nsh";
+import { effect, keymap, View } from "nsh";
 import { t } from "nsh/i18n";
 import { composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
@@ -8,11 +8,13 @@ import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { SettingsView } from "../settings/SettingsView";
 import { Sidebar } from "../sidebar/Sidebar";
+import { sidebarCollapsed } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, source, startNewThread } from "../../store/client";
-import { ConfirmHost, PromptHost } from "./confirm";
+import { ConfirmHost } from "./confirm";
+import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import { drawerOpen, openSettings, setDrawerOpen, setSettingsOpen, settingsOpen, workbenchTab } from "./state";
 
 function Main() {
@@ -30,7 +32,11 @@ function Main() {
 }
 
 export function Shell() {
+  effect(recordPlace);
   keymap.bind({
+    "mod+[": goBack,
+    "mod+]": goForward,
+    "mod+b": toggleSidebar,
     "mod+k": toggleSearch,
     "mod+n": () => {
       if (source() !== "live") return;
@@ -50,7 +56,6 @@ export function Shell() {
       </If>
       <SearchPalette />
       <ConfirmHost />
-      <PromptHost />
       <ToastHost />
     </View>
   );
@@ -59,7 +64,7 @@ export function Shell() {
 function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
-      <If when={!isNarrow()}>
+      <If when={!isNarrow() && !sidebarCollapsed()}>
         <View class="h-full shrink-0" classList={{ "w-[260px]": isWide(), "w-[220px]": isCompact() }}>
           <Sidebar />
         </View>

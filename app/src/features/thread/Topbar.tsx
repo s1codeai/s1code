@@ -1,17 +1,19 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, freshContext, item, source, startScene } from "../../store/client";
+import { currentItemIds, currentThread, item, source, startScene, type ThreadView } from "../../store/client";
 import { Tip } from "../../ui/Tip";
 import { DiffCounts } from "./FileList";
 import { fileChanges } from "./rows";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
-import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { TitleBar, TitleLabel } from "../../ui/TitleBar";
-import { reportAsync } from "../shell/feedback";
-import { ThreadMenu } from "../sidebar/ThreadMenu";
-import { openWorkbench, setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
+import { MainBarLead } from "../shell/Chrome";
+import { isRenaming, openWorkbench, startRename, toggleWorkbench, workbenchTab } from "../shell/state";
+import { finishThreadRename, threadKey } from "../sidebar/actions";
+import { ThreadMenu, ThreadRemoveItems } from "../sidebar/ThreadMenu";
+import { EnvIndicator } from "./EnvIndicator";
 
 function titleText(): string {
   const thread = currentThread();
@@ -39,20 +41,11 @@ function MoreMenu() {
         <MenuItem testID="menu-final" icon="arrow-down" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
         <MenuSeparator />
       </If>
-      <MenuItem
-        testID="menu-fresh"
-        icon="refresh"
-        label={t("more.freshContext")}
-        description={t("more.freshContextHint")}
-        disabled={source() !== "live"}
-        onSelect={() => reportAsync(freshContext())}
-      />
       <If when={currentThread()}>
         {(thread) => (
-          <>
-            <MenuSeparator />
-            <ThreadMenu thread={thread()} />
-          </>
+          <If when={isNarrow()} else={<ThreadRemoveItems thread={thread()} />}>
+            <ThreadMenu thread={thread()} renameIn="title" />
+          </If>
         )}
       </If>
       <If when={source() === "scene"}>
@@ -81,13 +74,41 @@ function ChangesButton() {
   );
 }
 
+function ThreadTitle(props: { thread: ThreadView }) {
+  const editing = () => isRenaming(threadKey(props.thread), "title");
+  const label = () => (
+    <TitleLabel
+      testID="thread-title"
+      text={titleText()}
+      editing={editing()}
+      editLabel={t("more.rename")}
+      onDoublePress={() => {
+        if (source() === "live") startRename(threadKey(props.thread), "title");
+      }}
+      onEditDone={(value) => finishThreadRename(props.thread, value)}
+    />
+  );
+  return (
+    <If when={!isNarrow() && !editing()} else={label()}>
+      <ContextMenu trigger={label()}>
+        <ThreadMenu thread={props.thread} renameIn="title" />
+      </ContextMenu>
+    </If>
+  );
+}
+
 export function Topbar() {
   return (
     <TitleBar>
-      <If when={isNarrow()}>
-        <IconButton icon="menu" iconSize={18} label={t("top.openSidebar")} onPress={() => setDrawerOpen(true)} testID="open-drawer" />
+      <MainBarLead />
+      <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
+        {(thread) => (
+          <>
+            <ThreadTitle thread={thread()} />
+            <EnvIndicator envId={thread().envId} />
+          </>
+        )}
       </If>
-      <TitleLabel testID="thread-title" text={titleText()} />
       <View class="flex-1" />
       <ChangesButton />
       <MoreMenu />
