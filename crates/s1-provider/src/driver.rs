@@ -141,24 +141,21 @@ pub struct ProviderStatus {
     pub installed: bool,
     pub version: Option<String>,
     pub authenticated: Option<bool>,
-    pub message: Option<String>,
     pub models: Vec<ModelInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchCommand {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Env,
 }
 
 pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
 pub trait Provider: Send + Sync + 'static {
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
-    fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus>;
-    fn probe_args(
-        &self,
-        env: Env,
-        program: String,
-        args: Vec<String>,
-    ) -> BoxFuture<ProviderStatus> {
-        let _ = args;
-        self.probe(env, program)
-    }
+    fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
     fn efforts(&self) -> Vec<String> {
         Vec::new()
     }

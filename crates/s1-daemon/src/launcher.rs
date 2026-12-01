@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use s1_protocol::model::{AgentInfo, AgentKind, AgentStatus, ModelInfo, Timestamp, now_ms};
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
-    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, Provider, ProviderStatus,
-    SessionConfig, StartError, expand_home,
+    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+    ProviderStatus, SessionConfig, StartError, expand_home,
 };
 
 use s1_protocol::shell::split_words;
@@ -13,13 +13,6 @@ use s1_protocol::shell::split_words;
 use crate::settings::SettingsStore;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Effective {
-    pub program: String,
-    pub args: Vec<String>,
-    pub env: Env,
-}
 
 type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
 
@@ -121,7 +114,7 @@ impl Launcher {
             .is_none_or(|a| a.enabled)
     }
 
-    pub fn effective(&self, spec: &AgentSpec, settings: &AgentSettings) -> Effective {
+    pub fn effective(&self, spec: &AgentSpec, settings: &AgentSettings) -> LaunchCommand {
         let mut env = self.env.clone();
         for (key, value) in &spec.env {
             env.insert(key.clone(), value.clone());
@@ -138,7 +131,7 @@ impl Launcher {
             .map(|p| expand_home(p, &env))
             .unwrap_or_else(|| spec.command.clone());
         let args = settings.args().and_then(split_words).unwrap_or_default();
-        Effective { program, args, env }
+        LaunchCommand { program, args, env }
     }
 
     pub fn start(&self, agent_id: &str, mut config: SessionConfig) -> Option<Start> {
@@ -229,10 +222,9 @@ impl Launcher {
                     return None;
                 }
                 let provider = self.providers.get(&spec.kind)?;
-                let effective = self.effective(spec, &agent);
                 Some((
                     spec.id.clone(),
-                    provider.probe_args(effective.env, effective.program, effective.args),
+                    provider.probe(self.effective(spec, &agent)),
                 ))
             })
             .collect();
@@ -290,17 +282,11 @@ mod tests {
             Box::pin(async { Err(StartError::Failed("static".into())) })
         }
 
-        fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus> {
-            self.probe_args(env, program, Vec::new())
-        }
-
-        fn probe_args(
-            &self,
-            env: Env,
-            program: String,
-            args: Vec<String>,
-        ) -> BoxFuture<ProviderStatus> {
-            self.1.lock().unwrap().push((program, args, env));
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            self.1
+                .lock()
+                .unwrap()
+                .push((command.program, command.args, command.env));
             let status = self.0.clone();
             Box::pin(async move { status })
         }
@@ -316,7 +302,6 @@ mod tests {
                 installed: true,
                 version: Some(version.into()),
                 authenticated: Some(authenticated),
-                message: None,
                 models: vec![
                     ModelInfo::new("opus", "Opus"),
                     ModelInfo::new("haiku", "Haiku"),

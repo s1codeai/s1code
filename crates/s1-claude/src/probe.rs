@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
-use s1_provider::{Env, ProviderStatus, expand_home};
+use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -19,22 +19,12 @@ use crate::wire::{control_request_id, probe_initialize_frame};
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 pub const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(25);
 const PROBE_FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
+const MCP_CONFIG_FLAG: &str = "--mcp-config";
 const MANAGED_MCP_CONFIG: &str = if cfg!(target_os = "macos") {
     "/Library/Application Support/ClaudeCode/managed-mcp.json"
 } else {
     "/etc/claude-code/managed-mcp.json"
 };
-
-pub const NOT_FOUND_MESSAGE: &str = "Claude Agent CLI (`claude`) was not found on PATH.";
-pub const HEALTH_CHECK_FAILED_MESSAGE: &str = "Failed to execute Claude Agent CLI health check.";
-pub const VERSION_TIMEOUT_MESSAGE: &str =
-    "Claude Agent CLI is installed but failed to run. Timed out while running command.";
-pub const FAILED_TO_RUN_MESSAGE: &str = "Claude Agent CLI is installed but failed to run.";
-pub const UNAUTHENTICATED_MESSAGE: &str =
-    "Claude Code is not authenticated. Run `claude auth login` and try again.";
-pub const ACCOUNT_FAILED_MESSAGE: &str = "Claude Agent CLI failed while checking account status.";
-pub const ACCOUNT_UNVERIFIED_MESSAGE: &str =
-    "Could not verify Claude authentication status from initialization result.";
 
 pub fn probe_environment(base: &Env) -> Env {
     let mut env = claude_environment(base);
@@ -141,7 +131,7 @@ async fn run_version(program: &str, env: &Env) -> VersionOutcome {
     }
 }
 
-pub fn capabilities_args(managed_mcp: bool) -> Vec<String> {
+pub fn capabilities_args(managed_mcp: Option<&Path>, launch_args: &[String]) -> Vec<String> {
     let mut args: Vec<String> = [
         "--output-format",
         "stream-json",
@@ -153,13 +143,36 @@ pub fn capabilities_args(managed_mcp: bool) -> Vec<String> {
     .into_iter()
     .map(str::to_owned)
     .collect();
-    if !managed_mcp {
-        args.push("--strict-mcp-config".into());
+    args.extend(without_mcp_configs(launch_args));
+    args.push("--strict-mcp-config".into());
+    if let Some(managed) = managed_mcp {
+        args.push("--mcp-config".into());
+        args.push(managed.display().to_string());
     }
     args.push("--no-session-persistence".into());
     args.push("--settings".into());
     args.push("{\"disableAllHooks\":true}".into());
     args
+}
+
+fn without_mcp_configs(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut in_mcp_config = false;
+    for arg in args {
+        if arg == MCP_CONFIG_FLAG {
+            in_mcp_config = true;
+            continue;
+        }
+        if in_mcp_config && !arg.starts_with('-') {
+            continue;
+        }
+        in_mcp_config = false;
+        if arg.starts_with(MCP_CONFIG_FLAG) && arg[MCP_CONFIG_FLAG.len()..].starts_with('=') {
+            continue;
+        }
+        kept.push(arg.clone());
+    }
+    kept
 }
 
 pub fn capabilities_environment(base: &Env) -> Env {
@@ -178,12 +191,13 @@ enum AccountOutcome {
     Failed,
 }
 
-async fn probe_account(program: &str, base: &Env) -> AccountOutcome {
-    let managed = Path::new(MANAGED_MCP_CONFIG).exists();
+async fn probe_account(program: &str, base: &Env, launch_args: &[String]) -> AccountOutcome {
+    let managed = Path::new(MANAGED_MCP_CONFIG);
+    let managed = managed.exists().then_some(managed);
     let env = capabilities_environment(base);
     let mut command = Command::new(program);
     command
-        .args(capabilities_args(managed))
+        .args(capabilities_args(managed, launch_args))
         .env_clear()
         .envs(&env)
         .stdin(Stdio::piped())
@@ -292,37 +306,16 @@ pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
     (!host.is_empty() && host != "api.anthropic.com").then_some(host)
 }
 
-pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
-    let env = probe_environment(env);
-    let program = expand_home(program, &env);
+pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
+    let env = probe_environment(&launch.env);
+    let program = expand_home(&launch.program, &env);
+    let installed = ProviderStatus {
+        installed: true,
+        ..ProviderStatus::default()
+    };
     let (code, stdout, stderr) = match run_version(&program, &env).await {
-        VersionOutcome::Missing => {
-            return ProviderStatus {
-                installed: false,
-                version: None,
-                authenticated: None,
-                message: Some(NOT_FOUND_MESSAGE.into()),
-                models: Vec::new(),
-            };
-        }
-        VersionOutcome::SpawnFailed => {
-            return ProviderStatus {
-                installed: true,
-                version: None,
-                authenticated: None,
-                message: Some(HEALTH_CHECK_FAILED_MESSAGE.into()),
-                models: Vec::new(),
-            };
-        }
-        VersionOutcome::TimedOut => {
-            return ProviderStatus {
-                installed: true,
-                version: None,
-                authenticated: None,
-                message: Some(VERSION_TIMEOUT_MESSAGE.into()),
-                models: Vec::new(),
-            };
-        }
+        VersionOutcome::Missing => return ProviderStatus::default(),
+        VersionOutcome::SpawnFailed | VersionOutcome::TimedOut => return installed,
         VersionOutcome::Ran {
             code,
             stdout,
@@ -330,63 +323,25 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
         } => (code, stdout, stderr),
     };
     if code != Some(0) {
-        return ProviderStatus {
-            installed: true,
-            version: None,
-            authenticated: None,
-            message: Some(FAILED_TO_RUN_MESSAGE.into()),
-            models: Vec::new(),
-        };
+        return installed;
     }
     let version = parse_version(&format!("{stdout}\n{stderr}"));
-    let account = match probe_account(&program, &env).await {
+    let account = match probe_account(&program, &env, &launch.args).await {
         AccountOutcome::Account(account) => account,
-        AccountOutcome::TimedOut => {
+        AccountOutcome::TimedOut | AccountOutcome::Failed => {
             return ProviderStatus {
-                installed: true,
                 version,
-                authenticated: None,
-                message: Some(format!(
-                    "Timed out after {}s while checking Claude account status.",
-                    CAPABILITIES_TIMEOUT.as_secs()
-                )),
-                models: Vec::new(),
-            };
-        }
-        AccountOutcome::Failed => {
-            return ProviderStatus {
-                installed: true,
-                version,
-                authenticated: None,
-                message: Some(ACCOUNT_FAILED_MESSAGE.into()),
-                models: Vec::new(),
+                ..installed
             };
         }
     };
     let custom_endpoint =
         custom_endpoint_host(env.get("ANTHROPIC_BASE_URL").map(String::as_str)).is_some();
-    if !custom_endpoint && !account_authenticated(account.as_ref()) {
-        let message = match env.get("CLAUDE_CONFIG_DIR") {
-            Some(dir) => crate::normalize::signed_out_message(
-                Some(dir),
-                &std::env::current_dir().unwrap_or_else(|_| "/".into()),
-            ),
-            None => UNAUTHENTICATED_MESSAGE.to_owned(),
-        };
-        return ProviderStatus {
-            installed: true,
-            version,
-            authenticated: Some(false),
-            message: Some(message),
-            models: Vec::new(),
-        };
-    }
+    let authenticated = custom_endpoint || account_authenticated(account.as_ref());
     ProviderStatus {
-        installed: true,
         version,
-        authenticated: Some(true),
-        message: None,
-        models: Vec::new(),
+        authenticated: Some(authenticated),
+        ..installed
     }
 }
 
@@ -431,10 +386,16 @@ mod tests {
     #[test]
     fn probe_argv_and_env() {
         assert_eq!(
-            capabilities_args(false).join(" "),
+            capabilities_args(None, &[]).join(" "),
             "--output-format stream-json --verbose --input-format stream-json --setting-sources=user,project,local --strict-mcp-config --no-session-persistence --settings {\"disableAllHooks\":true}"
         );
-        assert!(!capabilities_args(true).contains(&"--strict-mcp-config".to_owned()));
+        let managed = capabilities_args(Some(Path::new("/etc/managed-mcp.json")), &[]);
+        assert!(managed.contains(&"--strict-mcp-config".to_owned()));
+        assert!(
+            managed
+                .windows(2)
+                .any(|w| w == ["--mcp-config", "/etc/managed-mcp.json"])
+        );
         let base: Env = [
             ("FORCE_CODE_TERMINAL".to_owned(), "1".to_owned()),
             ("CLAUDECODE".to_owned(), "1".to_owned()),
@@ -449,6 +410,38 @@ mod tests {
         assert_eq!(env["CLAUDE_CODE_ENTRYPOINT"], "s1code");
         assert!(!env.contains_key("FORCE_CODE_TERMINAL"));
         assert!(!env.contains_key("CLAUDECODE"));
+    }
+
+    #[test]
+    fn probe_keeps_launch_args_but_never_their_mcp_configs() {
+        let launch: Vec<String> = [
+            "--fallback-model",
+            "sonnet",
+            "--mcp-config",
+            "a.json",
+            "b.json",
+            "--mcp-config=c.json",
+            "--add-dir",
+            "/x",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let args = capabilities_args(None, &launch);
+        assert!(args.windows(2).any(|w| w == ["--fallback-model", "sonnet"]));
+        assert!(args.windows(2).any(|w| w == ["--add-dir", "/x"]));
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("mcp-config") && a != "--strict-mcp-config")
+        );
+        assert!(!args.iter().any(|a| a.ends_with(".json")));
+        let strict = args
+            .iter()
+            .position(|a| a == "--strict-mcp-config")
+            .unwrap();
+        let fallback = args.iter().position(|a| a == "--fallback-model").unwrap();
+        assert!(fallback < strict);
     }
 
     #[test]
@@ -470,8 +463,12 @@ mod tests {
         let env: Env = [("PATH".to_owned(), "/nonexistent".to_owned())]
             .into_iter()
             .collect();
-        let status = check_status(&env, "claude-definitely-missing").await;
+        let status = check_status(&LaunchCommand {
+            program: "claude-definitely-missing".into(),
+            args: Vec::new(),
+            env,
+        })
+        .await;
         assert!(!status.installed);
-        assert_eq!(status.message.as_deref(), Some(NOT_FOUND_MESSAGE));
     }
 }

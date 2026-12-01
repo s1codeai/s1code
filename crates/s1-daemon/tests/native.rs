@@ -21,7 +21,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
 use s1_provider::{
     AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
-    Env, Provider, ProviderStatus, SessionConfig,
+    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -40,7 +40,7 @@ impl Provider for ScriptedProvider {
         Box::pin(async move { Ok(fake_driver(log)) })
     }
 
-    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async { ProviderStatus::default() })
     }
 }

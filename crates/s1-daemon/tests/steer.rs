@@ -19,8 +19,8 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::settings::{ChatDefaults, FollowUp, SettingsUpdateParams};
 use s1_provider::{
-    AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Env, Provider,
-    ProviderStatus, SessionConfig,
+    AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Env,
+    LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -76,7 +76,7 @@ impl Provider for ManualProvider {
         Box::pin(async move { Ok(DriverHandle { commands, events }) })
     }
 
-    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async { ProviderStatus::default() })
     }
 }
