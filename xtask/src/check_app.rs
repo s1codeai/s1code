@@ -15,7 +15,10 @@ const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
 const TARGET_DIR: &str = "app/target";
 const BUILD_OUT: &str = "app/.nsh/out";
 const ON_DEMAND: [&str; 3] = ["ext", ".nsh", "visual"];
-const UNDOCUMENTED_EXPORTS: &str = "without a doc comment, which TSX sees in its declarations";
+const EXPECTED_WARNINGS: [&str; 2] = [
+    "without a doc comment, which TSX sees in its declarations",
+    "WebKitGTK 6.0 is not installed",
+];
 
 fn install_hint() -> String {
     format!(
@@ -77,7 +80,12 @@ fn build(root: &Path) -> Result<bool> {
     let warnings: Vec<&str> = log
         .lines()
         .map(str::trim_start)
-        .filter(|line| line.starts_with("warn ") && !line.contains(UNDOCUMENTED_EXPORTS))
+        .filter(|line| {
+            line.starts_with("warn ")
+                && !EXPECTED_WARNINGS
+                    .iter()
+                    .any(|expected| line.contains(expected))
+        })
         .collect();
     for warning in &warnings {
         eprintln!(
