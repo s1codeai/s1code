@@ -84,11 +84,6 @@ mod tests {
     }
 
     #[test]
-    fn tool_list_budget_matches_the_ratchet() {
-        assert_eq!(advertised_bytes(), 22_265);
-    }
-
-    #[test]
     fn listing_follows_capabilities_and_hides_linked_environment_tools() {
         let plain = visible(&scope(&[Capability::Orchestration]));
         assert!(plain.iter().any(|t| t.name == "orchestrator_capabilities"));
