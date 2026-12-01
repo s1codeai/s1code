@@ -169,6 +169,27 @@ pub struct PlanEntryView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct QuestionOptionView {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct QuestionView {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    pub options: Vec<QuestionOptionView>,
+    pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AnswerView {
+    pub question_id: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
     pub turn_id: String,
@@ -203,6 +224,9 @@ pub struct ItemView {
     pub wake: bool,
     pub tool: String,
     pub code: String,
+    pub request_id: String,
+    pub questions: Vec<QuestionView>,
+    pub answers: Vec<AnswerView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -467,6 +491,38 @@ pub fn item(i: &Item) -> ItemView {
                 .collect();
         }
         ItemBody::ProposedPlan { text } => view.text = text.clone(),
+        ItemBody::Question {
+            request_id,
+            questions,
+            answers,
+        } => {
+            view.request_id = request_id.to_string();
+            view.questions = questions
+                .iter()
+                .map(|q| QuestionView {
+                    id: q.id.clone(),
+                    header: q.header.clone(),
+                    question: q.question.clone(),
+                    options: q
+                        .options
+                        .iter()
+                        .map(|o| QuestionOptionView {
+                            label: o.label.clone(),
+                            description: o.description.clone(),
+                        })
+                        .collect(),
+                    multi_select: q.multi_select,
+                })
+                .collect();
+            view.answers = answers
+                .iter()
+                .flatten()
+                .map(|(question_id, values)| AnswerView {
+                    question_id: question_id.clone(),
+                    values: values.clone(),
+                })
+                .collect();
+        }
         ItemBody::ReadSearch {
             target,
             locations,

@@ -1,4 +1,5 @@
-use s1_protocol::ids::{TaskId, ThreadId, TurnId};
+use s1_protocol::ids::{RequestId, TaskId, ThreadId, TurnId};
+use s1_protocol::item::{ItemBody, ItemStatus, Question};
 use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::CompletionDelivery;
 use serde::{Deserialize, Serialize};
@@ -283,38 +284,180 @@ pub struct PendingArgs {
     action: PendingAction,
     environment_id: Option<String>,
     thread_id: Option<ThreadId>,
-    request_id: Option<String>,
+    request_id: Option<RequestId>,
     answers: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PendingList {
-    request_ids: Vec<String>,
+pub struct QuestionView {
+    id: String,
+    header: String,
+    question: String,
+    options: Vec<OptionView>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    multi_select: bool,
 }
 
-pub fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingList> {
+#[derive(Debug, Serialize)]
+pub struct OptionView {
+    label: String,
+    description: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PendingResult {
+    #[serde(rename_all = "camelCase")]
+    List {
+        request_ids: Vec<RequestId>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Read {
+        request_id: RequestId,
+        questions: Vec<QuestionView>,
+    },
+    Responded {
+        sequence: u64,
+    },
+}
+
+struct Asked {
+    status: ItemStatus,
+    questions: Vec<Question>,
+}
+
+fn questions_in(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<(RequestId, Asked)>> {
+    Ok(cx
+        .store()
+        .timeline(thread)?
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::Question {
+                request_id,
+                questions,
+                ..
+            } => Some((
+                request_id,
+                Asked {
+                    status: item.status,
+                    questions,
+                },
+            )),
+            _ => None,
+        })
+        .collect())
+}
+
+fn pending_question(
+    cx: &Context<'_>,
+    thread: &ThreadId,
+    request_id: &RequestId,
+) -> ToolResult<Vec<Question>> {
+    let asked = questions_in(cx, thread)?
+        .into_iter()
+        .find(|(id, _)| id == request_id)
+        .map(|(_, asked)| asked)
+        .ok_or_else(|| ToolError::invalid("The pending user-input request was not found."))?;
+    match asked.status {
+        ItemStatus::Pending | ItemStatus::Running => Ok(asked.questions),
+        ItemStatus::Completed => Err(ToolError::invalid(
+            "The user-input request was already answered.",
+        )),
+        ItemStatus::Failed => Err(ToolError::invalid(
+            "The user-input request is no longer pending (expired).",
+        )),
+        ItemStatus::Cancelled => Err(ToolError::invalid(
+            "The user-input request is no longer pending (cancelled).",
+        )),
+    }
+}
+
+fn answer_values(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::String(text) => Some(vec![text.clone()]),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect(),
+        Value::Object(map) => map.get("answers").and_then(answer_values),
+        _ => None,
+    }
+}
+
+pub fn has_pending_question(cx: &crate::engine::Engine, thread: &ThreadId) -> bool {
+    cx.store().timeline(thread).is_ok_and(|items| {
+        items.iter().any(|item| {
+            matches!(item.body, ItemBody::Question { .. })
+                && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
+        })
+    })
+}
+
+pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingResult> {
     ensure_local(args.environment_id.as_deref())?;
     if args.action == PendingAction::Respond {
         let caller = cx.live_caller()?;
         let thread = target_thread(cx, args.thread_id.as_ref())?;
         cx.within_limits(&caller, &thread)?;
-        required(args.request_id, "requestId")?;
-        required(args.answers, "answers")?;
-        return Err(ToolError::invalid(
-            "The pending user-input request was not found.",
-        ));
+        let request_id = required(args.request_id, "requestId")?;
+        let answers = required(args.answers, "answers")?;
+        let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+        let mut decoded = std::collections::BTreeMap::new();
+        for (id, value) in answers {
+            if !questions.iter().any(|question| question.id == id) {
+                continue;
+            }
+            let values = answer_values(&value).ok_or_else(|| {
+                ToolError::new(
+                    FailureCode::OrchestrationError,
+                    "The operation could not be completed.",
+                )
+            })?;
+            decoded.insert(id, values);
+        }
+        cx.engine
+            .answer_question(&thread.thread_id, request_id, decoded)
+            .await
+            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
+        return Ok(PendingResult::Responded {
+            sequence: cx.store().thread(&thread.thread_id)?.last_seq,
+        });
     }
-    target_thread(cx, args.thread_id.as_ref())?;
+    let thread = target_thread(cx, args.thread_id.as_ref())?;
     match args.action {
-        PendingAction::List => Ok(PendingList {
-            request_ids: Vec::new(),
+        PendingAction::List => Ok(PendingResult::List {
+            request_ids: questions_in(cx, &thread.thread_id)?
+                .into_iter()
+                .filter(|(_, asked)| {
+                    matches!(asked.status, ItemStatus::Pending | ItemStatus::Running)
+                })
+                .map(|(id, _)| id)
+                .collect(),
         }),
         _ => {
-            required(args.request_id, "requestId")?;
-            Err(ToolError::invalid(
-                "The pending user-input request was not found.",
-            ))
+            let request_id = required(args.request_id, "requestId")?;
+            let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+            Ok(PendingResult::Read {
+                request_id,
+                questions: questions
+                    .into_iter()
+                    .map(|question| QuestionView {
+                        id: question.id,
+                        header: question.header,
+                        question: question.question,
+                        options: question
+                            .options
+                            .into_iter()
+                            .map(|option| OptionView {
+                                label: option.label,
+                                description: option.description,
+                            })
+                            .collect(),
+                        multi_select: question.multi_select,
+                    })
+                    .collect(),
+            })
         }
     }
 }

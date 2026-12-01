@@ -236,7 +236,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadInterrupt => encode(messaging::interrupt(cx, decode(args)?)),
         ToolName::SubmitOutput => encode(messaging::submit_output(cx, decode(args)?)),
         ToolName::Queue => encode(queue::queue(cx, decode(args)?)),
-        ToolName::PendingRequest => encode(queue::pending_request(cx, decode(args)?)),
+        ToolName::PendingRequest => encode(queue::pending_request(cx, decode(args)?).await),
         ToolName::ThreadLaunch => encode(launch::launch(cx, decode(args)?).await),
         ToolName::CreateThreads => encode(launch::create_threads(cx, decode(args)?).await),
         ToolName::ThreadUpdate => encode(manage::update(cx, decode(args)?).await),

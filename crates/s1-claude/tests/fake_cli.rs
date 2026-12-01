@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::inherited;
 use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig};
@@ -139,6 +139,15 @@ while True:
         tool_turn("req-1", False)
     elif text == "cancel":
         tool_turn("req-2", True)
+    elif text == "ask":
+        init()
+        ask = {"questions": [{"question": "Which database?", "header": "Storage", "options": [{"label": "SQLite", "description": "Local file"}, {"label": "Postgres"}], "multiSelect": False}]}
+        out({"type": "assistant", "message": {"id": "msg_ask", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_ask", "name": "AskUserQuestion", "input": ask}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-ask"})
+        out({"type": "control_request", "request_id": "req-ask", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": ask, "tool_use_id": "toolu_ask"}})
+        reply = wait_response("req-ask")
+        answers = reply.get("updatedInput", {}).get("answers", {})
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
+        result("answered")
     elif text == "wait":
         init()
         stream(0, "msg_wait", ["working"])
@@ -494,6 +503,63 @@ async fn withdrawn_approval_is_answered_with_the_cancel_body() {
     assert_eq!(
         harness.raw_log("responses.jsonl")[0],
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-2","response":{"behavior":"deny","message":"User cancelled tool execution.","toolUseID":"toolu_1","decisionClassification":"user_reject","interrupt":true}}}"#
+    );
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_user_question_round_trips_the_answers() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::Prompt { text: "ask".into() });
+    let events = until(&mut handle, |e| matches!(e, DriverEvent::Question { .. })).await;
+    let Some(DriverEvent::Question {
+        request_key,
+        questions,
+        ..
+    }) = events.last()
+    else {
+        panic!("question event");
+    };
+    assert_eq!(request_key, "req-ask");
+    assert_eq!(
+        questions,
+        &vec![Question {
+            id: "Which database?".into(),
+            header: "Storage".into(),
+            question: "Which database?".into(),
+            options: vec![
+                QuestionOption {
+                    label: "SQLite".into(),
+                    description: "Local file".into(),
+                },
+                QuestionOption {
+                    label: "Postgres".into(),
+                    description: "Postgres".into(),
+                },
+            ],
+            multi_select: false,
+        }]
+    );
+    handle.send(DriverCommand::AnswerQuestion {
+        request_key: request_key.clone(),
+        answers: [("Which database?".to_owned(), vec!["SQLite".to_owned()])].into(),
+    });
+    until(&mut handle, turn_ended).await;
+    let response = &harness.log("responses.jsonl")[0]["response"]["response"];
+    assert_eq!(response["behavior"], "allow");
+    assert_eq!(response["toolUseID"], "toolu_ask");
+    assert_eq!(
+        response["updatedInput"]["answers"]["Which database?"],
+        "SQLite"
+    );
+    assert_eq!(
+        response["updatedInput"]["questions"][0]["header"],
+        "Storage"
     );
     shutdown(handle).await;
 }

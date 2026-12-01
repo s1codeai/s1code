@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use s1_protocol::event::{
 };
 use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{
-    ActionCode, ContextResetReason, Item, ItemBody, ItemStatus, PlanEntry, SystemCode,
+    ActionCode, ContextResetReason, Item, ItemBody, ItemStatus, PlanEntry, Question, SystemCode,
 };
 use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
@@ -53,6 +53,11 @@ pub enum Command {
     ModeChanged(PermissionMode),
     InteractionModeChanged(InteractionMode),
     Steer(TurnId),
+    AnswerQuestion {
+        request_id: RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
     Configure,
     Reload,
     Shutdown {
@@ -81,6 +86,23 @@ impl RuntimeHandle {
             request_id,
             decision,
             by,
+            reply,
+        }) {
+            return Err(RpcError::new(ErrorCode::Internal));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(RpcError::new(ErrorCode::Internal)))
+    }
+
+    pub async fn answer_question(
+        &self,
+        request_id: RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+    ) -> Result<(), RpcError> {
+        let (reply, rx) = oneshot::channel();
+        if !self.send(Command::AnswerQuestion {
+            request_id,
+            answers,
             reply,
         }) {
             return Err(RpcError::new(ErrorCode::Internal));
@@ -122,6 +144,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         permissions: HashMap::new(),
         approved_tools: HashSet::new(),
         session_allow: HashSet::new(),
+        questions: HashMap::new(),
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
@@ -169,6 +192,7 @@ struct Runtime {
     permissions: HashMap<RequestId, Pending>,
     approved_tools: HashSet<String>,
     session_allow: HashSet<String>,
+    questions: HashMap<RequestId, (String, Item)>,
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
@@ -452,6 +476,13 @@ impl Runtime {
                 self.driver(DriverCommand::SetInteractionMode(mode));
             }
             Command::Steer(turn) => self.steer_queued(&turn),
+            Command::AnswerQuestion {
+                request_id,
+                answers,
+                reply,
+            } => {
+                let _ = reply.send(self.answer_question(&request_id, answers));
+            }
         }
     }
 
@@ -527,6 +558,14 @@ impl Runtime {
 
     fn on_driver_event(&mut self, event: DriverEvent) {
         match event {
+            DriverEvent::Question {
+                request_key,
+                tool_key: _,
+                questions,
+            } => self.on_question(request_key, questions),
+            DriverEvent::QuestionWithdrawn { request_key } => {
+                self.on_question_withdrawn(&request_key)
+            }
             DriverEvent::BackgroundTasks(tasks) => {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
                 self.shared.mcp.notices.status_changed();
@@ -842,6 +881,84 @@ impl Runtime {
         SessionScope::for_request(action, request.command.as_deref())
     }
 
+    fn on_question(&mut self, request_key: String, questions: Vec<Question>) {
+        let Some(turn) = self.turn.clone() else {
+            self.driver(DriverCommand::AnswerQuestion {
+                request_key,
+                answers: BTreeMap::new(),
+            });
+            return;
+        };
+        self.end_stream();
+        let request_id = RequestId::new();
+        let item = Item::new(
+            turn,
+            ItemStatus::Pending,
+            ItemBody::Question {
+                request_id: request_id.clone(),
+                questions,
+                answers: None,
+            },
+            now_ms(),
+        );
+        self.emit(ThreadEvent::for_item(item.clone()));
+        self.questions
+            .insert(request_id.clone(), (request_key, item));
+        self.set_status(ThreadStatus::WaitingApproval);
+        self.shared
+            .mcp
+            .notices
+            .question_asked(&self.thread_id, &request_id);
+    }
+
+    fn settle_question(
+        &mut self,
+        request_id: &RequestId,
+        status: ItemStatus,
+        answers: Option<BTreeMap<String, Vec<String>>>,
+    ) -> Option<String> {
+        let (request_key, mut item) = self.questions.remove(request_id)?;
+        if let ItemBody::Question {
+            answers: stored, ..
+        } = &mut item.body
+        {
+            *stored = answers;
+        }
+        item.status = status;
+        item.updated_at = now_ms();
+        self.emit(ThreadEvent::for_item(item));
+        if self.turn.is_some() && self.questions.is_empty() && self.permissions.is_empty() {
+            self.set_status(ThreadStatus::Running);
+        }
+        Some(request_key)
+    }
+
+    fn answer_question(
+        &mut self,
+        request_id: &RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+    ) -> Result<(), RpcError> {
+        let request_key = self
+            .settle_question(request_id, ItemStatus::Completed, Some(answers.clone()))
+            .ok_or_else(|| RpcError::new(ErrorCode::NotFound).with("kind", "question"))?;
+        self.driver(DriverCommand::AnswerQuestion {
+            request_key,
+            answers,
+        });
+        Ok(())
+    }
+
+    fn on_question_withdrawn(&mut self, request_key: &str) {
+        let found = self
+            .questions
+            .iter()
+            .find(|(_, (key, _))| key == request_key)
+            .map(|(id, _)| id.clone());
+        if let Some(request_id) = found {
+            self.settle_question(&request_id, ItemStatus::Cancelled, None);
+        }
+    }
+
     fn on_approval(&mut self, request: ApprovalRequest) {
         if self.turn.is_none() {
             self.driver(DriverCommand::Answer {
@@ -1023,6 +1140,13 @@ impl Runtime {
         self.emit_tool(tool_key);
     }
 
+    fn cancel_questions(&mut self) {
+        let pending: Vec<RequestId> = self.questions.keys().cloned().collect();
+        for request_id in pending {
+            self.settle_question(&request_id, ItemStatus::Cancelled, None);
+        }
+    }
+
     fn cancel_permissions(&mut self, outcome_code: PermissionOutcome) {
         let pending: Vec<Pending> = self.permissions.drain().map(|(_, p)| p).collect();
         for p in pending {
@@ -1045,6 +1169,7 @@ impl Runtime {
             return;
         };
         self.cancel_permissions(PermissionOutcome::Cancelled);
+        self.cancel_questions();
         if let Some((code, text)) = failure {
             self.system_item(&turn, code, detail(&text));
         }
@@ -1092,6 +1217,7 @@ impl Runtime {
         }
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);
+        self.cancel_questions();
     }
 
     fn fresh_context(&mut self) -> Result<(), RpcError> {

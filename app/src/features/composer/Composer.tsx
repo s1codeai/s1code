@@ -30,6 +30,8 @@ import { prefs } from "../settings/prefs";
 import { DiffCounts } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
+import { QuestionDock } from "./QuestionDock";
+import { pendingQuestion } from "./questions";
 import { activeMention, insertSuggestion, modelSuggestions, threadSuggestions, type Suggestion } from "./mentions";
 import { MentionList, ModelChips } from "./MentionPanel";
 import { StatusLine } from "./StatusLine";
@@ -193,19 +195,27 @@ function PlusMenu() {
 
 function Dock() {
   const pending = () => approvalsFor(currentThreadId());
+  const question = () => pendingQuestion(currentItemIds().map((id) => item(id)));
   const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
   const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
   return (
     <If
       when={pending()[0]}
       else={
-        <If when={changes().length > 0}>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Chip accessibilityLabel={t("chip.changes")} onPress={() => openWorkbench("changes", changes()[0]?.path)} testID="chip-changes">
-              <Txt>{t("chip.changes")}</Txt>
-              <DiffCounts added={totals().added} removed={totals().removed} />
-            </Chip>
-          </View>
+        <If
+          when={question()}
+          else={
+            <If when={changes().length > 0}>
+              <View class="flex-row flex-wrap gap-1.5">
+                <Chip accessibilityLabel={t("chip.changes")} onPress={() => openWorkbench("changes", changes()[0]?.path)} testID="chip-changes">
+                  <Txt>{t("chip.changes")}</Txt>
+                  <DiffCounts added={totals().added} removed={totals().removed} />
+                </Chip>
+              </View>
+            </If>
+          }
+        >
+          {(value) => <QuestionDock question={value()} />}
         </If>
       }
     >

@@ -662,7 +662,8 @@ fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreRes
         options: task.options.clone(),
         summary,
         result_context_transfer_id: None,
-        has_pending_question: false,
+        has_pending_question: child
+            .is_some_and(|child| super::queue::has_pending_question(engine, child)),
         pending_approval,
         wait_timed_out,
         next: (!terminal && task.completion_wake == CompletionWake::Always)

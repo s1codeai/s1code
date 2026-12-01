@@ -26,7 +26,7 @@ export type RowInput = {
   isOpen: (key: string) => boolean;
 };
 
-const stepKinds = new Set(["thought", "plan", "read_search", "edit_diff", "exec_command", "delegation", "generic", "system"]);
+const stepKinds = new Set(["thought", "plan", "read_search", "edit_diff", "exec_command", "delegation", "question", "generic", "system"]);
 
 export function isExploration(item: ItemView): boolean {
   return item.kind === "read_search" || (item.kind === "generic" && item.action === "fetch");

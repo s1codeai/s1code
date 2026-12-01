@@ -393,6 +393,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
         ItemBody::ProposedPlan { .. } => "proposed_plan",
+        ItemBody::Question { .. } => "user_input_request",
         ItemBody::ReadSearch { .. } => "file_search",
         ItemBody::EditDiff { .. } => "file_change",
         ItemBody::ExecCommand { .. } => "command_execution",
@@ -415,6 +416,13 @@ fn item_text(body: &ItemBody) -> Option<String> {
                 .join("\n"),
         ),
         ItemBody::ProposedPlan { text } => Some(text.clone()),
+        ItemBody::Question { questions, .. } => Some(
+            questions
+                .iter()
+                .map(|question| question.question.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         ItemBody::ReadSearch { target, .. } => Some(target.clone()),
         ItemBody::EditDiff {
             path,
@@ -571,7 +579,14 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         .pending_permissions()?
         .iter()
         .filter(|p| p.thread_id == thread.thread_id)
-        .count();
+        .count()
+        + timeline
+            .iter()
+            .filter(|item| {
+                matches!(item.body, ItemBody::Question { .. })
+                    && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
+            })
+            .count();
     let run_limit = Limit::or(args.run_limit, DEFAULT_RUN_LIMIT);
     let recent_runs: Vec<Run> = facts
         .runs

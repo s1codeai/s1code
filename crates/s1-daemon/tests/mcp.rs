@@ -348,6 +348,126 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
 }
 
 #[tokio::test]
+async fn delegated_questions_wake_the_parent_and_answer_through_pending_request() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Pick storage\nask:Which database?" }),
+    )
+    .await;
+    let task_id = started["taskId"].as_str().unwrap().to_owned();
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    let child = s1_protocol::ids::ThreadId::from_raw(child_id.clone());
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+    wait_until(|| {
+        store.queued(&parent).unwrap().iter().any(|entry| {
+            entry
+                .client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:question:"))
+        })
+    })
+    .await;
+    let wake = store
+        .queued(&parent)
+        .unwrap()
+        .into_iter()
+        .find(|entry| {
+            entry
+                .client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:question:"))
+        })
+        .unwrap();
+    assert!(wake.text.starts_with(&format!(
+        "Delegated task {task_id} is blocked on a question and cannot continue until it is answered."
+    )));
+
+    let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
+    assert_eq!(status["hasPendingQuestion"], true);
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": child_id }),
+    )
+    .await;
+    assert_eq!(read["thread"]["pendingRequestCount"], 1);
+
+    let listed = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "list", "threadId": child_id }),
+    )
+    .await;
+    let request_id = listed["requestIds"][0].as_str().unwrap().to_owned();
+    assert!(wake.text.contains(&format!("requestId {request_id}")));
+    let question = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
+    )
+    .await;
+    assert_eq!(question["questions"][0]["question"], "Which database?");
+    assert_eq!(question["questions"][0]["header"], "Question");
+
+    let answered = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({
+            "action": "respond",
+            "threadId": child_id,
+            "requestId": request_id,
+            "answers": { "Which database?": "SQLite" }
+        }),
+    )
+    .await;
+    assert!(answered["sequence"].is_u64(), "{answered}");
+    let again = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
+    )
+    .await;
+    assert_eq!(
+        again["message"],
+        "The user-input request was already answered."
+    );
+
+    let task_key = TaskId::from_raw(task_id.clone());
+    wait_until(|| {
+        store
+            .task(&task_key)
+            .unwrap()
+            .is_some_and(|t| t.status == DelegationStatus::Completed)
+    })
+    .await;
+    let row = store.task(&task_key).unwrap().unwrap();
+    assert_eq!(row.summary.as_deref(), Some("Answer: SQLite"));
+    let answers = store
+        .timeline(&child)
+        .unwrap()
+        .into_iter()
+        .find_map(|item| match item.body {
+            s1_protocol::item::ItemBody::Question { answers, .. } => answers,
+            _ => None,
+        });
+    assert_eq!(
+        answers,
+        Some([("Which database?".to_owned(), vec!["SQLite".to_owned()])].into())
+    );
+}
+
+#[tokio::test]
 async fn delegation_refuses_wider_modes_and_needs_an_active_parent_run() {
     let h = paced_harness(Duration::from_millis(40), PermissionMode::AutoAcceptEdits).await;
     let token = token(&h);

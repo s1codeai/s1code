@@ -8,8 +8,8 @@ use s1_protocol::model::{ThreadStatus, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
-    ProjectUpdate, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate, ThreadDelete,
-    ThreadFreshContext, ThreadUpdate, ThreadUpdateParams,
+    ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate,
+    ThreadDelete, ThreadFreshContext, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -176,6 +176,17 @@ impl Engine {
 
     pub fn interrupt(&self, thread: &ThreadId) {
         self.runtime(thread).send(Command::Cancel);
+    }
+
+    pub async fn answer_question(
+        &self,
+        thread: &ThreadId,
+        request_id: RequestId,
+        answers: std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Result<(), RpcError> {
+        self.runtime(thread)
+            .answer_question(request_id, answers)
+            .await
     }
 
     pub fn reload(&self, thread: &ThreadId) {
@@ -444,6 +455,14 @@ impl Engine {
                 let params = request.params::<ThreadFreshContext>()?;
                 self.store().thread(&params.thread_id)?;
                 self.runtime(&params.thread_id).fresh_context().await?;
+                to_value(Ok(Empty {}))
+            }
+            QuestionAnswer::NAME => {
+                let params = request.params::<QuestionAnswer>()?;
+                self.store().thread(&params.thread_id)?;
+                self.runtime(&params.thread_id)
+                    .answer_question(params.request_id, params.answers)
+                    .await?;
                 to_value(Ok(Empty {}))
             }
             PermissionResolve::NAME => {

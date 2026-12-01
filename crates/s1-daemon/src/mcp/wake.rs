@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use s1_protocol::event::StopReason;
-use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::item::{DelegationStatus, ItemBody};
 use s1_protocol::model::now_ms;
 use s1_protocol::task::CompletionDelivery;
@@ -25,6 +25,9 @@ pub fn spawn(engine: Arc<Engine>) {
         while let Some(notice) = notices.recv().await {
             let result = match &notice {
                 Notice::TurnEnded { thread, stop } => on_turn_ended(&engine, thread, *stop),
+                Notice::QuestionAsked { thread, request_id } => {
+                    on_question(&engine, thread, request_id)
+                }
             };
             if let Err(err) = result {
                 tracing::warn!(?notice, "completion wake failed: {err}");
@@ -95,6 +98,31 @@ fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreRe
         now_ms(),
     )?;
     deliver(engine, &task.parent_thread_id)
+}
+
+pub fn question_text(task: &DelegatedTask, child: &ThreadId, request_id: &RequestId) -> String {
+    format!(
+        "Delegated task {} is blocked on a question and cannot continue until it is answered. Read it with s1_pending_request action read, threadId {child}, and requestId {request_id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.",
+        task.task_id
+    )
+}
+
+fn on_question(engine: &Engine, thread: &ThreadId, request_id: &RequestId) -> StoreResult<()> {
+    engine.notices().status_changed();
+    let Some(task) = engine.store().task_for_child(thread)? else {
+        return Ok(());
+    };
+    if task.status.is_terminal() || task.completion_delivery == Some(CompletionDelivery::Disposed) {
+        return Ok(());
+    }
+    engine.store().enqueue_message(
+        &task.parent_thread_id,
+        &ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}question:{request_id}")),
+        &question_text(&task, thread, request_id),
+        now_ms(),
+    )?;
+    engine.wake(&task.parent_thread_id);
+    Ok(())
 }
 
 pub fn wake_text(tasks: &[DelegatedTask]) -> String {
