@@ -34,7 +34,7 @@ pub struct McpServerConfig {
     pub url: String,
     pub authorization: String,
     pub direct_tools: Vec<String>,
-    pub timeout_secs: u64,
+    pub timeout: std::time::Duration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -36,8 +36,10 @@ struct Record {
     expired: bool,
 }
 
+type TokenHash = [u8; 32];
+
 pub struct Registry {
-    records: Mutex<HashMap<String, Record>>,
+    records: Mutex<HashMap<TokenHash, Record>>,
     liveness: Duration,
 }
 
@@ -55,7 +57,7 @@ impl Registry {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Record>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<TokenHash, Record>> {
         self.records.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -70,7 +72,7 @@ impl Registry {
         let raw = random_token();
         let scope = Scope {
             thread_id: thread_id.clone(),
-            provider_session_id: random_uuid(),
+            provider_session_id: uuid::Uuid::new_v4().to_string(),
             agent_id: agent_id.to_owned(),
             subagent,
             capabilities,
@@ -87,9 +89,6 @@ impl Registry {
     }
 
     pub fn resolve(&self, raw: &str) -> Option<Scope> {
-        if raw.is_empty() {
-            return None;
-        }
         let mut records = self.lock();
         let record = records.get_mut(&hash_token(raw))?;
         if record.expired || record.last_alive.elapsed() > self.liveness {
@@ -115,36 +114,14 @@ impl Registry {
     }
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).expect("system randomness unavailable");
-    bytes
-}
-
 fn random_token() -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<32>())
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("system randomness unavailable");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn random_uuid() -> String {
-    let mut b = random_bytes::<16>();
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
-
-fn hash_token(raw: &str) -> String {
-    Sha256::digest(raw.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn hash_token(raw: &str) -> TokenHash {
+    Sha256::digest(raw.as_bytes()).into()
 }
 
 #[cfg(test)]

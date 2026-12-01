@@ -77,6 +77,16 @@ fn plain(status: StatusCode, body: &'static str) -> Response<BoxBody<Bytes, Infa
     response
 }
 
+fn bearer_token(headers: &http::HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+}
+
 async fn route(
     engine: Arc<Engine>,
     service: Service,
@@ -85,15 +95,9 @@ async fn route(
     if request.uri().path() != "/mcp" {
         return Ok(plain(StatusCode::NOT_FOUND, "not found"));
     }
-    let token = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_owned();
-    let Some(scope) = engine.mcp().registry.resolve(&token) else {
+    let scope =
+        bearer_token(request.headers()).and_then(|token| engine.mcp().registry.resolve(token));
+    let Some(scope) = scope else {
         return Ok(plain(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
     request.extensions_mut().insert(scope);

@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 
+mod tasks;
+
+pub use tasks::{DelegatedTask, TaskUpdate};
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error(transparent)]
@@ -41,6 +45,16 @@ impl From<StoreError> for RpcError {
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
+
+fn parse_column<T>(index: usize, text: &str, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    parse(text).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            format!("unknown value {text:?}").into(),
+        )
+    })
+}
 
 #[derive(Clone, Debug)]
 pub struct NewThread {
@@ -79,63 +93,10 @@ pub enum Enqueued {
     Duplicate(ItemId),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct TaskRow {
-    pub task_id: String,
-    pub parent_thread_id: ThreadId,
-    pub parent_run_id: Option<String>,
-    pub child_thread_id: Option<ThreadId>,
-    pub title: Option<String>,
-    pub task: String,
-    pub role: Option<String>,
-    pub isolation: String,
-    pub mode: String,
-    pub provider_instance_id: String,
-    pub model: Option<String>,
-    pub options: serde_json::Value,
-    pub runtime_mode: String,
-    pub interaction_mode: String,
-    pub status: String,
-    pub completion_wake: String,
-    pub completion_delivery: String,
-    pub summary: Option<String>,
-    pub client_request_id: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub completed_at: Option<i64>,
-}
-
-fn task_row(r: &Row<'_>) -> rusqlite::Result<TaskRow> {
-    Ok(TaskRow {
-        task_id: r.get(0)?,
-        parent_thread_id: ThreadId::from_raw(r.get::<_, String>(1)?),
-        parent_run_id: r.get(2)?,
-        child_thread_id: r.get::<_, Option<String>>(3)?.map(ThreadId::from_raw),
-        title: r.get(4)?,
-        task: r.get(5)?,
-        role: r.get(6)?,
-        isolation: r.get(7)?,
-        mode: r.get(8)?,
-        provider_instance_id: r.get(9)?,
-        model: r.get(10)?,
-        options: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or(serde_json::Value::Null),
-        runtime_mode: r.get(12)?,
-        interaction_mode: r.get(13)?,
-        status: r.get(14)?,
-        completion_wake: r.get(15)?,
-        completion_delivery: r.get(16)?,
-        summary: r.get(17)?,
-        client_request_id: r.get(18)?,
-        created_at: r.get(19)?,
-        updated_at: r.get(20)?,
-        completed_at: r.get(21)?,
-    })
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRow {
     pub turn_id: TurnId,
-    pub stop_reason: Option<String>,
+    pub stop_reason: Option<StopReason>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
 }
@@ -642,7 +603,10 @@ impl Store {
         let rows = stmt.query_map(params![thread.as_str()], |r| {
             Ok(RunRow {
                 turn_id: TurnId::from_raw(r.get::<_, String>(0)?),
-                stop_reason: r.get(1)?,
+                stop_reason: r
+                    .get::<_, Option<String>>(1)?
+                    .map(|reason| parse_column(1, &reason, StopReason::parse))
+                    .transpose()?,
                 started_at: r.get(2)?,
                 ended_at: r.get(3)?,
             })
@@ -803,106 +767,6 @@ impl Store {
             "DELETE FROM thread_queue WHERE thread_id = ?1",
             [thread.as_str()],
         )?)
-    }
-
-    pub fn insert_task(&self, task: &TaskRow) -> StoreResult<()> {
-        self.lock().execute(
-            "INSERT INTO delegated_tasks (task_id, parent_thread_id, parent_run_id, child_thread_id,
-                 title, task, role, isolation, mode, provider_instance_id, model, options_json,
-                 runtime_mode, interaction_mode, status, completion_wake, completion_delivery,
-                 summary, client_request_id, created_at, updated_at, completed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22)",
-            params![
-                task.task_id,
-                task.parent_thread_id.as_str(),
-                task.parent_run_id,
-                task.child_thread_id.as_ref().map(|t| t.as_str()),
-                task.title,
-                task.task,
-                task.role,
-                task.isolation,
-                task.mode,
-                task.provider_instance_id,
-                task.model,
-                task.options.to_string(),
-                task.runtime_mode,
-                task.interaction_mode,
-                task.status,
-                task.completion_wake,
-                task.completion_delivery,
-                task.summary,
-                task.client_request_id,
-                task.created_at,
-                task.updated_at,
-                task.completed_at,
-            ],
-        )?;
-        Ok(())
-    }
-
-    fn tasks_where(&self, clause: &str, value: &str) -> StoreResult<Vec<TaskRow>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT task_id, parent_thread_id, parent_run_id, child_thread_id, title, task, role,
-                 isolation, mode, provider_instance_id, model, options_json, runtime_mode,
-                 interaction_mode, status, completion_wake, completion_delivery, summary,
-                 client_request_id, created_at, updated_at, completed_at
-             FROM delegated_tasks WHERE {clause} ORDER BY created_at, rowid"
-        ))?;
-        let rows = stmt.query_map([value], task_row)?;
-        rows.map(|r| Ok(r?)).collect()
-    }
-
-    pub fn task(&self, task_id: &str) -> StoreResult<Option<TaskRow>> {
-        Ok(self
-            .tasks_where("task_id = ?1", task_id)?
-            .into_iter()
-            .next())
-    }
-
-    pub fn tasks_for_parent(&self, parent: &ThreadId) -> StoreResult<Vec<TaskRow>> {
-        self.tasks_where("parent_thread_id = ?1", parent.as_str())
-    }
-
-    pub fn task_for_child(&self, child: &ThreadId) -> StoreResult<Option<TaskRow>> {
-        Ok(self
-            .tasks_where("child_thread_id = ?1", child.as_str())?
-            .into_iter()
-            .last())
-    }
-
-    pub fn update_task(
-        &self,
-        task_id: &str,
-        status: Option<&str>,
-        summary: Option<&str>,
-        completion_wake: Option<&str>,
-        completion_delivery: Option<&str>,
-        at: Timestamp,
-    ) -> StoreResult<()> {
-        let terminal = status
-            .is_some_and(|s| matches!(s, "completed" | "failed" | "cancelled" | "interrupted"));
-        self.lock().execute(
-            "UPDATE delegated_tasks SET
-                 status = COALESCE(?2, status),
-                 summary = COALESCE(?3, summary),
-                 completion_wake = COALESCE(?4, completion_wake),
-                 completion_delivery = COALESCE(?5, completion_delivery),
-                 completed_at = CASE WHEN ?6 THEN ?7 ELSE completed_at END,
-                 updated_at = ?7
-             WHERE task_id = ?1",
-            params![
-                task_id,
-                status,
-                summary,
-                completion_wake,
-                completion_delivery,
-                terminal,
-                at
-            ],
-        )?;
-        Ok(())
     }
 
     pub fn deliver_queued(

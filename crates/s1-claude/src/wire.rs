@@ -105,7 +105,7 @@ pub fn mcp_set_servers_frame(request_id: &str, mcp: &s1_provider::McpServerConfi
                     "type": "http",
                     "url": mcp.url,
                     "headers": { "Authorization": mcp.authorization },
-                    "timeout": mcp.timeout_secs * 1000,
+                    "timeout": mcp.timeout.as_millis(),
                 }
             }
         }),
@@ -482,7 +482,7 @@ mod tests {
             url: "http://127.0.0.1:4100/mcp".into(),
             authorization: "Bearer abc".into(),
             direct_tools: Vec::new(),
-            timeout_secs: 3900,
+            timeout: std::time::Duration::from_secs(3900),
         };
         let frame: serde_json::Value =
             serde_json::from_str(&mcp_set_servers_frame("r1", &mcp)).unwrap();

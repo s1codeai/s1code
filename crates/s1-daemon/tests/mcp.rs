@@ -7,8 +7,11 @@ use std::time::Duration;
 use s1_daemon::engine::Engine;
 use s1_daemon::mcp::Capability;
 use s1_daemon::store::{NewThread, Store};
+use s1_protocol::ids::TaskId;
+use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::{CompletionDelivery, CompletionWake};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -287,16 +290,16 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     assert_eq!(child.permission_mode, PermissionMode::FullAccess);
 
     let store = h.engine.store().clone();
-    let task_key = task_id.clone();
+    let task_key = TaskId::from_raw(task_id.clone());
     wait_until(|| {
         store
             .task(&task_key)
             .unwrap()
-            .is_some_and(|t| t.completion_delivery == "delivered")
+            .is_some_and(|t| t.completion_delivery == Some(CompletionDelivery::Delivered))
     })
     .await;
-    let row = h.engine.store().task(&task_id).unwrap().unwrap();
-    assert_eq!(row.status, "completed");
+    let row = h.engine.store().task(&task_key).unwrap().unwrap();
+    assert_eq!(row.status, DelegationStatus::Completed);
     assert!(row.summary.is_some());
 
     let parent = h.thread.thread_id.clone();
@@ -354,9 +357,14 @@ async fn wait_mode_times_out_without_cancelling_and_upgrades_the_wake() {
     .await;
     assert_eq!(waited["waitTimedOut"], true);
     let task_id = waited["taskId"].as_str().unwrap();
-    let row = h.engine.store().task(task_id).unwrap().unwrap();
-    assert_eq!(row.completion_wake, "always");
-    assert!(!matches!(row.status.as_str(), "cancelled"));
+    let row = h
+        .engine
+        .store()
+        .task(&TaskId::from_raw(task_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.completion_wake, CompletionWake::Always);
+    assert_ne!(row.status, DelegationStatus::Cancelled);
     let cancelled = call(&h, &token, "task_cancel", json!({ "taskId": task_id })).await;
     assert!(matches!(
         cancelled["status"].as_str(),

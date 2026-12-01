@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
+use crate::macros::string_enum;
 use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
 use crate::settings::Settings;
 
@@ -30,27 +31,14 @@ impl TurnTrigger {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StopReason {
-    EndTurn,
-    MaxTokens,
-    MaxTurnRequests,
-    Refusal,
-    Cancelled,
-    Failed,
-}
-
-impl StopReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::EndTurn => "end_turn",
-            Self::MaxTokens => "max_tokens",
-            Self::MaxTurnRequests => "max_turn_requests",
-            Self::Refusal => "refusal",
-            Self::Cancelled => "cancelled",
-            Self::Failed => "failed",
-        }
+string_enum! {
+    pub enum StopReason {
+        EndTurn => "end_turn",
+        MaxTokens => "max_tokens",
+        MaxTurnRequests => "max_turn_requests",
+        Refusal => "refusal",
+        Cancelled => "cancelled",
+        Failed => "failed",
     }
 }
 

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::ids::{ClientMsgId, ItemId, TaskId, ThreadId, TurnId};
+use crate::macros::string_enum;
 use crate::model::Timestamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -261,14 +262,26 @@ impl CommandOutput {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DelegationStatus {
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Cancelled,
+string_enum! {
+    pub enum DelegationStatus {
+        Queued => "queued",
+        Starting => "starting",
+        Running => "running",
+        Waiting => "waiting",
+        Completed => "completed",
+        Failed => "failed",
+        Interrupted => "interrupted",
+        Cancelled => "cancelled",
+    }
+}
+
+impl DelegationStatus {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Interrupted | Self::Cancelled
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
