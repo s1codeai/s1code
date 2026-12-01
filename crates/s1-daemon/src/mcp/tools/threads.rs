@@ -316,7 +316,7 @@ pub struct Detail {
     runtime_mode: PermissionMode,
     interaction_mode: InteractionMode,
     linked_pull_request: Option<()>,
-    title_regeneration: Option<()>,
+    title_regeneration: Option<crate::titles::TitleRegeneration>,
     branch: Option<String>,
     worktree_path: Option<String>,
     parent_thread_id: Option<ThreadId>,
@@ -596,8 +596,10 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         .take(run_limit)
         .map(|(index, run)| run_entry(&thread, &facts.model, index + 1, run))
         .collect();
+    let mut thread_detail = detail(&thread, &facts, pending_requests);
+    thread_detail.title_regeneration = cx.engine.mcp().titles.current(&thread.thread_id);
     let mut result = ThreadRead {
-        thread: detail(&thread, &facts, pending_requests),
+        thread: thread_detail,
         recent_runs,
         items: Vec::new(),
         next_position: None,

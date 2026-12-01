@@ -6,10 +6,12 @@ use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, S
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
+use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::attachment::SavedAttachment;
 use crate::shell_env::Env;
+use crate::text::{TextError, TextRequest};
 
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
@@ -222,6 +224,17 @@ pub trait Provider: Send + Sync + 'static {
     }
     fn efforts(&self) -> Vec<String> {
         Vec::new()
+    }
+    fn text_model(&self) -> Option<&'static str> {
+        None
+    }
+    fn generate(&self, request: TextRequest) -> BoxFuture<Result<Value, TextError>> {
+        let _ = request;
+        Box::pin(async {
+            Err(TextError::new(
+                "Text generation is not supported by this provider.",
+            ))
+        })
     }
     fn shutdown(&self) -> BoxFuture<()> {
         Box::pin(async {})

@@ -672,6 +672,22 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: thread.clone(),
     });
+    if args.generate_title {
+        let request_id = format!("s1-launch:{}:title", thread.thread_id);
+        cx.engine
+            .mcp()
+            .titles
+            .start(&thread.thread_id, &request_id, now_ms());
+        crate::titles::spawn(
+            cx.engine.clone(),
+            thread.thread_id.clone(),
+            request_id,
+            crate::titles::Kind::Initial(crate::titles::Context {
+                message: message.clone(),
+                attachments: claimed.clone(),
+            }),
+        );
+    }
     let run_id = if has_message {
         let accepted = cx.engine.send_message(
             &thread.thread_id,

@@ -1,3 +1,4 @@
+use crate::titles::{self, TitleRegeneration};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -92,7 +93,7 @@ pub struct UpdateResult {
     command_id: String,
     sequence: u64,
     title: String,
-    title_regeneration: Option<()>,
+    title_regeneration: Option<TitleRegeneration>,
     linked_pull_request: Option<()>,
     updated_at: String,
 }
@@ -121,33 +122,48 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<UpdateResu
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }
-    let Some(title) = args.title else {
-        return Err(refused(format!(
-            "Unable to {action_name} for thread {id}: title generation is not available in this environment."
-        )));
+    let (thread, title_regeneration) = match args.title {
+        Some(title) => {
+            let title = first_line_title(&title).unwrap_or_else(|| title.into_string());
+            cx.engine.mcp().titles.cancel(&id);
+            let thread = cx
+                .engine
+                .update_thread(&ThreadUpdateParams {
+                    thread_id: id.clone(),
+                    title: Some(title),
+                    permission_mode: None,
+                    model_id: None,
+                    effort: None,
+                    agent_id: None,
+                    archived: None,
+                    interaction_mode: None,
+                })
+                .await
+                .map_err(|err| {
+                    refused(format!("Unable to {action_name} for thread {id}: {err}"))
+                })?;
+            (thread, None)
+        }
+        None => {
+            let job = cx.engine.mcp().titles.start(&id, &command, now_ms());
+            titles::spawn(
+                cx.engine.clone(),
+                id.clone(),
+                command.clone(),
+                titles::Kind::Regenerate {
+                    previous: target.title.clone(),
+                },
+            );
+            (target.clone(), Some(job))
+        }
     };
-    let title = first_line_title(&title).unwrap_or_else(|| title.into_string());
-    let thread = cx
-        .engine
-        .update_thread(&ThreadUpdateParams {
-            thread_id: id.clone(),
-            title: Some(title),
-            permission_mode: None,
-            model_id: None,
-            effort: None,
-            agent_id: None,
-            archived: None,
-            interaction_mode: None,
-        })
-        .await
-        .map_err(|err| refused(format!("Unable to {action_name} for thread {id}: {err}")))?;
     let result = UpdateResult {
         thread_id: id,
         action: args.action,
         command_id: command.clone(),
         sequence: thread.last_seq,
         title: thread.title.clone(),
-        title_regeneration: None,
+        title_regeneration,
         linked_pull_request: None,
         updated_at: IsoTime(thread.updated_at).format(),
     };
@@ -451,6 +467,7 @@ async fn archive(
 ) -> ToolResult<OrganizeResult> {
     let id = &target.thread_id;
     if archive {
+        cx.engine.mcp().titles.cancel(id);
         if target.archived {
             return Err(refused(format!("Thread {id} is already archived.")));
         }

@@ -5,6 +5,7 @@ pub mod normalize;
 pub mod probe;
 pub mod session;
 pub mod tail;
+pub mod text;
 pub mod tools;
 pub mod wire;
 
@@ -73,6 +74,17 @@ impl s1_provider::Provider for ClaudeProvider {
 
     fn efforts(&self) -> Vec<String> {
         EFFORTS.iter().map(|e| (*e).to_owned()).collect()
+    }
+
+    fn text_model(&self) -> Option<&'static str> {
+        Some(text::TEXT_MODEL)
+    }
+
+    fn generate(
+        &self,
+        request: s1_provider::TextRequest,
+    ) -> s1_provider::BoxFuture<Result<serde_json::Value, s1_provider::TextError>> {
+        Box::pin(text::generate(request))
     }
 }
 
