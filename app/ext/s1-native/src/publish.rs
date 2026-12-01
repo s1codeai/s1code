@@ -1,21 +1,23 @@
 use s1_client_core::FrameChange;
 use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::settings::Settings;
 
-use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_scene, with_store};
+use crate::codes::{EnvironmentKind, ItemUpdateKind, Transport};
+use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_store};
 use crate::views::{
-    self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView, SceneView,
+    self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
     SettingsView, ThreadView, TurnView,
 };
 
 pub fn environment_list() -> Vec<EnvironmentView> {
-    let (connection, error) = crate::state::connection();
+    let link = crate::state::link();
     vec![EnvironmentView {
         env_id: LOCAL.into(),
-        kind: "local".into(),
-        name: String::new(),
-        connection: connection.into(),
-        transport: "local".into(),
-        error,
+        kind: EnvironmentKind::Local,
+        connection: link.connection,
+        transport: Transport::Local,
+        error: link.error,
+        rejection: link.rejection,
     }]
 }
 
@@ -40,7 +42,7 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
         let mut list: Vec<ThreadView> = s
             .env()
             .threads()
-            .map(|t| views::thread(env_id, t))
+            .map(|t| views::thread(env_id, t, s.status(t)))
             .collect();
         list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
         list
@@ -56,11 +58,11 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
 }
 
 pub fn settings_view(env_id: &str) -> SettingsView {
+    let fallback = || views::settings(&Settings::default());
     if !local(env_id) {
-        return SettingsView::default();
+        return fallback();
     }
-    with_store(|s| views::settings(s.env().settings()))
-        .unwrap_or_else(|| views::settings(&s1_protocol::settings::Settings::default()))
+    with_store(|s| views::settings(s.env().settings())).unwrap_or_else(fallback)
 }
 
 pub fn approval_list() -> Vec<ApprovalView> {
@@ -111,31 +113,9 @@ pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
     .flatten()
 }
 
-pub fn scene_view() -> SceneView {
-    with_scene(|scene| {
-        let r = &scene.replay;
-        SceneView {
-            name: scene.name.clone(),
-            mode: scene.mode.as_str().into(),
-            frame: r.cursor() as u32,
-            frames: r.len() as u32,
-            position_ms: r.position_ms() as f64,
-            duration_ms: r.duration_ms() as f64,
-            finished: r.is_finished(),
-            held: scene.held,
-        }
-    })
-    .unwrap_or_default()
-}
-
 pub fn post_environments() {
     let environments = environment_list();
     SUBSCRIBERS.with(|s| s.borrow().environments.post(&environments));
-}
-
-pub fn post_scene() {
-    let scene = scene_view();
-    SUBSCRIBERS.with(|s| s.borrow().scene.post(&scene));
 }
 
 pub fn publish_all() {
@@ -154,7 +134,6 @@ pub fn publish_all() {
         s.settings.post(&env_key, &settings);
         s.approvals.post(&approvals);
     });
-    post_scene();
     let keys: Vec<ThreadKey> = with_store(|s| {
         s.thread_ids()
             .map(|t| (LOCAL.to_owned(), t.to_string()))
@@ -229,12 +208,12 @@ pub fn publish(change: &FrameChange) {
             }
             let update = match change.delta(item_id) {
                 Some(text) => ItemUpdate {
-                    kind: "append".into(),
+                    kind: ItemUpdateKind::Append,
                     item: None,
                     text: text.to_owned(),
                 },
                 None => ItemUpdate {
-                    kind: "full".into(),
+                    kind: ItemUpdateKind::Full,
                     item: item_view(LOCAL, item_id.as_str()),
                     text: String::new(),
                 },

@@ -1,0 +1,278 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use s1_client_core::net::DaemonClient;
+use s1_daemon::engine::Engine;
+use s1_daemon::launcher::{Launcher, Start};
+use s1_daemon::server::handle_connection;
+use s1_daemon::store::Store;
+use s1_protocol::event::{StopReason, ThreadEvent, Usage};
+use s1_protocol::ids::{ClientMsgId, ThreadId, TurnId};
+use s1_protocol::item::ItemBody;
+use s1_protocol::model::AgentKind;
+use s1_protocol::ops::{
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, RunCancel, SettingsUpdate,
+    ThreadCreate, ThreadCreateParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUpdate, ThreadUpdateParams,
+};
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::rpc::EventFrame;
+use s1_protocol::settings::{ChatDefaults, FollowUp, SettingsUpdateParams};
+use s1_provider::{
+    AgentRegistry, AgentSpec, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Env,
+    LaunchCommand, Provider, ProviderStatus, SessionConfig,
+};
+use s1_transport::Connection;
+use tokio::sync::mpsc;
+
+struct Driver {
+    commands: mpsc::UnboundedReceiver<DriverCommand>,
+    events: mpsc::UnboundedSender<DriverEvent>,
+}
+
+impl Driver {
+    async fn next(&mut self) -> DriverCommand {
+        tokio::time::timeout(Duration::from_secs(10), self.commands.recv())
+            .await
+            .expect("timed out waiting for a driver command")
+            .expect("driver closed")
+    }
+
+    async fn until_set_mode(&mut self) -> Vec<DriverCommand> {
+        let mut seen = Vec::new();
+        loop {
+            match self.next().await {
+                DriverCommand::SetMode(_) => return seen,
+                other => seen.push(other),
+            }
+        }
+    }
+
+    fn emit(&self, event: DriverEvent) {
+        self.events.send(event).unwrap();
+    }
+
+    fn end_turn(&self, stop: StopReason) {
+        self.emit(DriverEvent::TurnEnded {
+            stop,
+            failure: None,
+            usage: Usage::default(),
+        });
+    }
+}
+
+struct ManualProvider {
+    drivers: Mutex<mpsc::UnboundedSender<Driver>>,
+}
+
+impl Provider for ManualProvider {
+    fn start(&self, _config: SessionConfig) -> Start {
+        let (commands, command_rx) = mpsc::unbounded_channel();
+        let (event_tx, events) = mpsc::unbounded_channel();
+        let _ = self.drivers.lock().unwrap().send(Driver {
+            commands: command_rx,
+            events: event_tx,
+        });
+        Box::pin(async move { Ok(DriverHandle { commands, events }) })
+    }
+
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+        Box::pin(async { ProviderStatus::default() })
+    }
+}
+
+struct Harness {
+    client: DaemonClient,
+    events: mpsc::UnboundedReceiver<EventFrame>,
+    drivers: mpsc::UnboundedReceiver<Driver>,
+    thread: ThreadId,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness() -> Harness {
+    let (driver_tx, drivers) = mpsc::unbounded_channel();
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("man", "Manual", AgentKind::Fake, "man")),
+            Env::new(),
+        )
+        .with_provider(
+            AgentKind::Fake,
+            Arc::new(ManualProvider {
+                drivers: Mutex::new(driver_tx),
+            }),
+        ),
+    );
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store, launcher, "test");
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("steer").await.unwrap();
+    client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            defaults: Some(ChatDefaults {
+                follow_up: Some(FollowUp::Steer),
+                ..ChatDefaults::default()
+            }),
+            ..SettingsUpdateParams::default()
+        })
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: dir.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let thread = client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: project.project_id,
+            agent_id: "man".into(),
+            title: Some("steer".into()),
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: None,
+            effort: None,
+            orchestration: false,
+        })
+        .await
+        .unwrap();
+    client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: thread.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    Harness {
+        client,
+        events,
+        drivers,
+        thread: thread.thread_id,
+        _dir: dir,
+    }
+}
+
+impl Harness {
+    async fn send(&self, text: &str) {
+        self.client
+            .request::<MessageSend>(&MessageSendParams {
+                thread_id: self.thread.clone(),
+                client_msg_id: ClientMsgId::new(),
+                text: text.into(),
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn driver(&mut self) -> Driver {
+        tokio::time::timeout(Duration::from_secs(10), self.drivers.recv())
+            .await
+            .expect("timed out waiting for a driver")
+            .expect("provider dropped")
+    }
+
+    async fn fence(&self, mode: PermissionMode) {
+        self.client
+            .request::<ThreadUpdate>(&ThreadUpdateParams {
+                thread_id: self.thread.clone(),
+                title: None,
+                permission_mode: Some(mode),
+                model_id: None,
+                effort: None,
+                agent_id: None,
+                archived: None,
+                pinned: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn event(&mut self, pick: impl Fn(&ThreadEvent) -> bool) -> ThreadEvent {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let frame = self.events.recv().await.expect("stream closed");
+                if let Some((_, event)) = frame.thread_event()
+                    && pick(&event)
+                {
+                    return event;
+                }
+            }
+        })
+        .await
+        .expect("timed out waiting for thread event")
+    }
+
+    async fn turn_started(&mut self) -> TurnId {
+        match self
+            .event(|e| matches!(e, ThreadEvent::TurnStarted { .. }))
+            .await
+        {
+            ThreadEvent::TurnStarted { turn_id, .. } => turn_id,
+            _ => unreachable!(),
+        }
+    }
+
+    async fn user_msg_turn(&mut self, wanted: &str) -> TurnId {
+        let wanted = wanted.to_owned();
+        match self
+            .event(move |e| {
+                matches!(e, ThreadEvent::UserMsg { item }
+                    if matches!(&item.body, ItemBody::UserMsg { text, .. } if *text == wanted))
+            })
+            .await
+        {
+            ThreadEvent::UserMsg { item } => item.turn_id,
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn prompt(text: &str) -> DriverCommand {
+    DriverCommand::Prompt { text: text.into() }
+}
+
+#[tokio::test]
+async fn message_typed_after_stop_waits_for_the_next_turn() {
+    let mut h = harness().await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    assert_eq!(driver.next().await, prompt("first"));
+    let first = h.turn_started().await;
+    h.client
+        .request::<RunCancel>(&ThreadRef {
+            thread_id: h.thread.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(driver.next().await, DriverCommand::Interrupt);
+    h.send("second").await;
+    h.fence(PermissionMode::AutoAcceptEdits).await;
+    assert_eq!(driver.until_set_mode().await, Vec::new());
+    driver.end_turn(StopReason::Cancelled);
+    assert_eq!(driver.next().await, prompt("second"));
+    let second = h.user_msg_turn("second").await;
+    assert_ne!(second, first);
+}
+
+#[tokio::test]
+async fn rejected_steer_is_sent_as_the_next_prompt() {
+    let mut h = harness().await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    assert_eq!(driver.next().await, prompt("first"));
+    let first = h.turn_started().await;
+    h.send("steer me").await;
+    assert_eq!(h.user_msg_turn("steer me").await, first);
+    assert_eq!(driver.next().await, prompt("steer me"));
+    driver.emit(DriverEvent::SteerRejected {
+        text: "steer me".into(),
+    });
+    driver.end_turn(StopReason::EndTurn);
+    assert_eq!(driver.next().await, prompt("steer me"));
+    let next = h.turn_started().await;
+    assert_ne!(next, first);
+}

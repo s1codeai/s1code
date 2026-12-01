@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use s1_protocol::ids::ThreadId;
+use s1_protocol::names::unit_name;
 use s1_protocol::ops::{
     Empty, EnvSnapshot, EnvSubscribe, Hello, HelloParams, ThreadRef, ThreadSubscribe,
     ThreadSubscribeParams, ThreadSubscription, ThreadUnsubscribe,
@@ -11,6 +12,7 @@ use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamI
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, ConnectionWriter, TransportError, connect_local};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -29,11 +31,31 @@ pub struct SessionConfig {
     pub client_version: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OfflineReason {
+    DaemonUnreachable,
+    DaemonMissing,
+    DaemonStartFailed,
+    DaemonStartTimeout,
+    Disconnected,
+    Rejected(ErrorCode),
+}
+
+impl OfflineReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rejected(code) => code.as_str(),
+            other => unit_name(&other),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
     Connecting,
     Online,
-    Offline(String),
+    Offline(OfflineReason),
 }
 
 #[derive(Debug)]
@@ -42,6 +64,7 @@ pub enum Update {
     Snapshot(EnvSnapshot),
     Event(EventFrame),
     Subscribed(ThreadId, ThreadSubscription),
+    SubscribeFailed(ThreadId, RpcError),
 }
 
 enum Command {
@@ -104,7 +127,7 @@ enum Pending {
 
 enum Outcome {
     Closed,
-    Failed(String),
+    Failed(OfflineReason),
 }
 
 type Watched = HashMap<ThreadId, Option<u64>>;
@@ -131,13 +154,13 @@ pub async fn run(
                 }
                 outcome
             }
-            Err(code) => Outcome::Failed(code),
+            Err(reason) => Outcome::Failed(reason),
         };
-        let code = match outcome {
+        let reason = match outcome {
             Outcome::Closed => return,
-            Outcome::Failed(code) => code,
+            Outcome::Failed(reason) => reason,
         };
-        if updates.send(Update::Link(Link::Offline(code))).is_err() {
+        if updates.send(Update::Link(Link::Offline(reason))).is_err() {
             return;
         }
         failures = failures.saturating_add(1);
@@ -173,17 +196,17 @@ async fn wait(delay: Duration, inbox: &mut SessionInbox, watched: &mut Watched) 
     }
 }
 
-async fn open(config: &SessionConfig) -> Result<Connection, String> {
+async fn open(config: &SessionConfig) -> Result<Connection, OfflineReason> {
     if let Ok(conn) = connect_local(&config.socket).await {
         return Ok(conn);
     }
     let Some(launch) = &config.launch else {
-        return Err("daemon_unreachable".into());
+        return Err(OfflineReason::DaemonUnreachable);
     };
     if !launch.program.is_file() {
-        return Err("daemon_missing".into());
+        return Err(OfflineReason::DaemonMissing);
     }
-    spawn_daemon(launch, &config.socket).map_err(|_| "daemon_start_failed".to_owned())?;
+    spawn_daemon(launch, &config.socket).map_err(|_| OfflineReason::DaemonStartFailed)?;
     let deadline = Instant::now() + START_TIMEOUT;
     while Instant::now() < deadline {
         tokio::time::sleep(POLL).await;
@@ -191,7 +214,7 @@ async fn open(config: &SessionConfig) -> Result<Connection, String> {
             return Ok(conn);
         }
     }
-    Err("daemon_start_timeout".into())
+    Err(OfflineReason::DaemonStartTimeout)
 }
 
 struct Wire {
@@ -283,13 +306,13 @@ impl Wire {
         if !self.send_op::<Hello>(&hello, Pending::Hello).await
             || !self.send_op::<EnvSubscribe>(&Empty {}, Pending::Env).await
         {
-            return Outcome::Failed("disconnected".into());
+            return Outcome::Failed(OfflineReason::Disconnected);
         }
         let resume: Vec<(ThreadId, Option<u64>)> =
             watched.iter().map(|(t, s)| (t.clone(), *s)).collect();
         for (thread, after) in resume {
             if !self.subscribe(thread, after).await {
-                return Outcome::Failed("disconnected".into());
+                return Outcome::Failed(OfflineReason::Disconnected);
             }
         }
         loop {
@@ -299,17 +322,17 @@ impl Wire {
                         return Outcome::Closed;
                     };
                     if !self.on_command(command, watched).await {
-                        return Outcome::Failed("disconnected".into());
+                        return Outcome::Failed(OfflineReason::Disconnected);
                     }
                 }
                 message = self.inbound.recv() => {
                     let Some(message) = message else {
-                        return Outcome::Failed("disconnected".into());
+                        return Outcome::Failed(OfflineReason::Disconnected);
                     };
                     match self.on_message(message, updates, watched) {
                         Ok(true) => {}
                         Ok(false) => return Outcome::Closed,
-                        Err(code) => return Outcome::Failed(code),
+                        Err(reason) => return Outcome::Failed(reason),
                     }
                 }
             }
@@ -343,7 +366,7 @@ impl Wire {
         message: ServerMessage,
         updates: &mpsc::UnboundedSender<Update>,
         watched: &mut Watched,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, OfflineReason> {
         match message {
             ServerMessage::Response(response) => {
                 let Some(pending) = self.pending.remove(&response.id) else {
@@ -368,16 +391,16 @@ impl Wire {
         response: Response,
         updates: &mpsc::UnboundedSender<Update>,
         watched: &mut Watched,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, OfflineReason> {
         match pending {
             Pending::Hello => response
                 .decode::<Hello>()
                 .map(|_| true)
-                .map_err(|e| e.code.as_str().to_owned()),
+                .map_err(|e| OfflineReason::Rejected(e.code)),
             Pending::Env => {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
-                    .map_err(|e| e.code.as_str().to_owned())?;
+                    .map_err(|e| OfflineReason::Rejected(e.code))?;
                 if updates.send(Update::Snapshot(snapshot)).is_err() {
                     return Ok(false);
                 }
@@ -400,9 +423,9 @@ impl Wire {
                         .send(Update::Subscribed(thread, subscription))
                         .is_ok())
                 }
-                Err(_) => {
+                Err(error) => {
                     watched.remove(&thread);
-                    Ok(true)
+                    Ok(updates.send(Update::SubscribeFailed(thread, error)).is_ok())
                 }
             },
             Pending::Reply(reply) => {
@@ -410,6 +433,28 @@ impl Wire {
                 Ok(true)
             }
             Pending::Ignore => Ok(true),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_reasons_keep_their_wire_strings() {
+        for (reason, text) in [
+            (OfflineReason::DaemonUnreachable, "daemon_unreachable"),
+            (OfflineReason::DaemonMissing, "daemon_missing"),
+            (OfflineReason::DaemonStartFailed, "daemon_start_failed"),
+            (OfflineReason::DaemonStartTimeout, "daemon_start_timeout"),
+            (OfflineReason::Disconnected, "disconnected"),
+            (
+                OfflineReason::Rejected(ErrorCode::ProtocolMismatch),
+                "protocol_mismatch",
+            ),
+        ] {
+            assert_eq!(reason.as_str(), text);
         }
     }
 }

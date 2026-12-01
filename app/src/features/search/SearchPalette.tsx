@@ -1,13 +1,14 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { openThread, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
+import { agentName } from "../shell/names";
 import { searchOpen, setSearchOpen, setSettingsOpen } from "../shell/state";
 
 const query = signal("");
@@ -30,8 +31,8 @@ function items(): CommandItem[] {
   const live = source() === "live";
   const chats = threads().map((thread) => ({
     id: `thread:${thread.threadId}`,
-    label: thread.title,
-    keywords: [thread.agentId, projects().find((project) => project.projectId === thread.projectId)?.name ?? ""],
+    label: thread.title || t("thread.untitled"),
+    keywords: [agentName(thread.agentId), projectOf(thread)?.name ?? ""],
     group: t("search.chats"),
   }));
   const workspaces = projects().map((project) => ({

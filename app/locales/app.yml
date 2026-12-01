@@ -108,6 +108,10 @@ thread.newContext:
   en: "New context"
   zh-CN: "新上下文"
 
+thread.newContextResumeFailed:
+  en: "New context, the previous session could not be resumed"
+  zh-CN: "新上下文，之前的会话无法恢复"
+
 thread.delegatedBy:
   en: "Delegated by %{agent}"
   zh-CN: "由 %{agent} 委派"
@@ -236,13 +240,13 @@ step.calling:
   en: "Calling"
   zh-CN: "正在调用"
 
-step.waiting:
-  en: "Waiting"
-  zh-CN: "等待"
-
 step.waitApproval:
-  en: "for your approval to run %{command}"
-  zh-CN: "你的审批后运行 %{command}"
+  en: "Waiting for your approval to run %{command}"
+  zh-CN: "等待你的审批后运行 %{command}"
+
+step.label:
+  en: "%{verb} %{object}"
+  zh-CN: "%{verb} %{object}"
 
 step.lines.one:
   en: "%{count} line"
@@ -344,26 +348,6 @@ system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要你先登录"
 
-system.permissionExpired:
-  en: "An approval expired before it was answered"
-  zh-CN: "有一条审批在回答前过期了"
-
-system.permissionDenied:
-  en: "Denied by you"
-  zh-CN: "已被你拒绝"
-
-system.turnCancelled:
-  en: "Stopped by you"
-  zh-CN: "已被你停止"
-
-system.waitingChildren:
-  en: "Waiting for subagents, continues when all finish"
-  zh-CN: "等待子任务，全部结束后自动继续"
-
-system.childrenReceived:
-  en: "Received subagent results"
-  zh-CN: "收到子任务的结果"
-
 system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
@@ -412,6 +396,26 @@ approval.generic:
   en: "%{agent} wants to use a tool"
   zh-CN: "%{agent} 请求使用工具"
 
+approval.subject.execute:
+  en: "A command"
+  zh-CN: "一条命令"
+
+approval.subject.delete:
+  en: "Files to delete"
+  zh-CN: "要删除的文件"
+
+approval.subject.edit:
+  en: "File changes"
+  zh-CN: "文件改动"
+
+approval.subject.fetch:
+  en: "A web page"
+  zh-CN: "一个网页"
+
+approval.subject.generic:
+  en: "A tool call"
+  zh-CN: "一次工具调用"
+
 approval.cwdPrompt:
   en: "%{cwd} $"
   zh-CN: "%{cwd} $"
@@ -431,6 +435,10 @@ approval.allowSessionShort:
 approval.allowOnce:
   en: "Allow once"
   zh-CN: "允许一次"
+
+approval.afterReconnect:
+  en: "Available after reconnect"
+  zh-CN: "重连后可用"
 
 chip.changes:
   en: "Changes"
@@ -551,14 +559,6 @@ transport.local:
   en: "Local"
   zh-CN: "本机"
 
-transport.tailscale:
-  en: "Tailscale"
-  zh-CN: "Tailscale"
-
-transport.relay:
-  en: "Relay"
-  zh-CN: "中继"
-
 
 
 
@@ -619,6 +619,10 @@ toast.copied:
 toast.copyFailed:
   en: "Could not copy"
   zh-CN: "复制失败"
+
+toast.revealFailed:
+  en: "Couldn't show this location"
+  zh-CN: "无法显示这个位置"
 
 failure.sceneReadOnly:
   en: "This build replays a recorded session, so it cannot send or change anything"
@@ -729,6 +733,10 @@ connection.protocolMismatch:
 notify.approval:
   en: "%{agent} needs your approval"
   zh-CN: "%{agent} 需要你的审批"
+
+notify.approvalBody:
+  en: "%{thread} · %{subject}"
+  zh-CN: "%{thread} · %{subject}"
 
 failure.disconnected:
   en: "Not connected to the daemon"
@@ -1541,6 +1549,10 @@ thread.scrollToBottom:
   en: "Scroll to bottom"
   zh-CN: "滚动到底部"
 
+thread.more:
+  en: "Chat actions"
+  zh-CN: "对话操作"
+
 common.save:
   en: "Save"
   zh-CN: "保存"
@@ -1652,6 +1664,10 @@ picker.noEffort:
 picker.default:
   en: "Default"
   zh-CN: "默认"
+
+picker.speedScope:
+  en: "Default for %{agent}"
+  zh-CN: "%{agent} 的默认值"
 
 picker.standard:
   en: "Standard"

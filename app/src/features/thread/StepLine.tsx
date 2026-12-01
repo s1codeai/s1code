@@ -71,7 +71,7 @@ export function StepLine(props: StepLineProps) {
       {(toggle) => (
         <Pressable
           testID={props.testID}
-          label={props.text.object ? `${props.text.verb} ${props.text.object}` : props.text.verb}
+          label={props.text.object ? t("step.label", { verb: props.text.verb, object: props.text.object }) : props.text.verb}
           expanded={props.open}
           onPress={() => toggle()()}
         >

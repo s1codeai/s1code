@@ -3,22 +3,14 @@ use std::path::PathBuf;
 use nsh_core::prelude::*;
 use s1_client_core::net::{self, DaemonLaunch, Link, SessionConfig, SessionHandle, Update};
 use s1_client_core::{ClientStore, FrameChange};
-use s1_protocol::RpcError;
-use s1_protocol::ids::{ClientMsgId, ProjectId, RequestId, ThreadId};
-use s1_protocol::ops::{
-    AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
-    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, RunCancel, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadHistory, ThreadHistoryParams,
-    ThreadRef, ThreadUpdate, ThreadUpdateParams,
-};
-use s1_protocol::permission::{Decision, PermissionMode};
-use s1_protocol::settings::SettingsUpdateParams;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{ThreadHistory, ThreadHistoryParams};
 use tokio::sync::mpsc;
 
+use crate::action::failed;
+use crate::failure::{ActionResult, FailureCode};
 use crate::publish::{post_environments, previous_threads, publish, publish_reset};
 use crate::state::{STATE, SUBSCRIBERS, Source, replace};
-use crate::views::{self, ActionResult, DaemonInfoView, FailureCode};
 
 const HISTORY_PAGE: u32 = 50;
 
@@ -149,6 +141,7 @@ fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
                 Update::Subscribed(thread, subscription) => {
                     live.store.apply_subscription(thread, subscription)
                 }
+                Update::SubscribeFailed(..) => continue,
             };
             change.merge(next);
         }
@@ -181,196 +174,6 @@ pub fn watch(thread_id: &str) {
 
 pub fn unwatch(thread_id: &str) {
     with_live(|live| live.session.unwatch(ThreadId::from_raw(thread_id)));
-}
-
-fn failed(error: RpcError) -> ActionResult {
-    ActionResult::failed(error.code)
-}
-
-fn done<T>(result: Result<T, RpcError>) -> ActionResult {
-    match result {
-        Ok(_) => ActionResult::ok(),
-        Err(error) => failed(error),
-    }
-}
-
-pub async fn create_project(session: SessionHandle, workspace_root: String) -> ActionResult {
-    let params = ProjectCreateParams {
-        workspace_root,
-        name: None,
-        default_agent_id: None,
-    };
-    match session.request::<ProjectCreate>(&params).await {
-        Ok(project) => ActionResult::with_id(project.project_id.to_string()),
-        Err(error) => failed(error),
-    }
-}
-
-fn optional(value: String) -> Option<String> {
-    Some(value).filter(|v| !v.trim().is_empty())
-}
-
-pub struct NewThread {
-    pub project_id: String,
-    pub agent_id: String,
-    pub permission_mode: String,
-    pub model: String,
-    pub effort: String,
-    pub title: String,
-}
-
-pub async fn create_thread(session: SessionHandle, new: NewThread) -> ActionResult {
-    let NewThread {
-        project_id,
-        agent_id,
-        permission_mode,
-        model,
-        effort,
-        title,
-    } = new;
-    let Some(mode) = PermissionMode::parse(&permission_mode) else {
-        return ActionResult::failed(FailureCode::UnknownPermissionMode);
-    };
-    let params = ThreadCreateParams {
-        project_id: ProjectId::from_raw(project_id),
-        agent_id,
-        title: Some(title).filter(|t| !t.trim().is_empty()),
-        permission_mode: Some(mode),
-        model_id: optional(model),
-        effort: optional(effort),
-        orchestration: false,
-    };
-    match session.request::<ThreadCreate>(&params).await {
-        Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
-        Err(error) => failed(error),
-    }
-}
-
-pub async fn send_message(session: SessionHandle, thread_id: String, text: String) -> ActionResult {
-    let params = MessageSendParams {
-        thread_id: ThreadId::from_raw(thread_id),
-        client_msg_id: ClientMsgId::new(),
-        text,
-    };
-    match session.request::<MessageSend>(&params).await {
-        Ok(accepted) => ActionResult::with_id(accepted.item_id.to_string()),
-        Err(error) => failed(error),
-    }
-}
-
-pub async fn cancel_run(session: SessionHandle, thread_id: String) -> ActionResult {
-    done(
-        session
-            .request::<RunCancel>(&ThreadRef {
-                thread_id: ThreadId::from_raw(thread_id),
-            })
-            .await,
-    )
-}
-
-pub async fn fresh_context(session: SessionHandle, thread_id: String) -> ActionResult {
-    done(
-        session
-            .request::<ThreadFreshContext>(&ThreadRef {
-                thread_id: ThreadId::from_raw(thread_id),
-            })
-            .await,
-    )
-}
-
-#[derive(Default)]
-pub struct ThreadPatch {
-    pub permission_mode: Option<PermissionMode>,
-    pub title: Option<String>,
-    pub archived: Option<bool>,
-    pub pinned: Option<bool>,
-    pub model_id: Option<String>,
-    pub effort: Option<String>,
-}
-
-pub async fn update_thread(
-    session: SessionHandle,
-    thread_id: String,
-    patch: ThreadPatch,
-) -> ActionResult {
-    let params = ThreadUpdateParams {
-        thread_id: ThreadId::from_raw(thread_id),
-        title: patch.title,
-        permission_mode: patch.permission_mode,
-        model_id: patch.model_id,
-        effort: patch.effort,
-        agent_id: None,
-        archived: patch.archived,
-        pinned: patch.pinned,
-    };
-    done(session.request::<ThreadUpdate>(&params).await)
-}
-
-pub async fn delete_thread(session: SessionHandle, thread_id: String) -> ActionResult {
-    done(
-        session
-            .request::<ThreadDelete>(&ThreadRef {
-                thread_id: ThreadId::from_raw(thread_id),
-            })
-            .await,
-    )
-}
-
-pub async fn update_settings(session: SessionHandle, patch: String) -> ActionResult {
-    let Ok(params) = serde_json::from_str::<SettingsUpdateParams>(&patch) else {
-        return ActionResult::failed(FailureCode::InvalidParams);
-    };
-    done(session.request::<SettingsUpdate>(&params).await)
-}
-
-pub async fn refresh_agents(session: SessionHandle) -> ActionResult {
-    done(session.request::<AgentRefresh>(&Empty {}).await)
-}
-
-pub async fn daemon_info(session: SessionHandle) -> Option<DaemonInfoView> {
-    session
-        .request::<DaemonInfoGet>(&Empty {})
-        .await
-        .ok()
-        .map(|info| views::daemon_info(&info))
-}
-
-pub async fn update_project(
-    session: SessionHandle,
-    project_id: String,
-    name: Option<String>,
-    default_agent_id: Option<String>,
-) -> ActionResult {
-    let params = ProjectUpdateParams {
-        project_id: ProjectId::from_raw(project_id),
-        name,
-        default_agent_id,
-    };
-    done(session.request::<ProjectUpdate>(&params).await)
-}
-
-pub async fn remove_project(session: SessionHandle, project_id: String) -> ActionResult {
-    done(
-        session
-            .request::<ProjectRemove>(&ProjectRef {
-                project_id: ProjectId::from_raw(project_id),
-            })
-            .await,
-    )
-}
-
-pub async fn resolve(session: SessionHandle, request_id: String, decision: &str) -> ActionResult {
-    let decision = match decision {
-        "deny" => Decision::Deny,
-        "allow_once" => Decision::AllowOnce,
-        "allow_session" => Decision::AllowSession,
-        _ => return ActionResult::failed(FailureCode::UnknownDecision),
-    };
-    let params = PermissionResolveParams {
-        request_id: RequestId::from_raw(request_id),
-        decision,
-    };
-    done(session.request::<PermissionResolve>(&params).await)
 }
 
 pub async fn load_older(session: SessionHandle, thread_id: String) -> ActionResult {

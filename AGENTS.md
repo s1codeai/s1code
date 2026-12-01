@@ -52,12 +52,12 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 ## 6. 验证
 
-本地按改动跑对应检查，CI 跑全量：
+本地按改动跑对应检查，CI 跑全量（各命令的范围与依赖见 `docs/DEVELOPMENT.md` §2）：
 
-- `cargo xtask ci`：fmt 检查、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
-- `cargo xtask check-deps`：校验 crate 依赖方向（允许表在 `xtask`，见 `docs/ARCHITECTURE.md` §5）。
-- `cargo xtask lint-app`：用 oxlint 检查 `app/` 的 TSX（配置 `app/.oxlintrc.json`，规则照 T3 Code 选：correctness / suspicious / perf 与导入边界），并拦截没有 `scene` 的测试；范围是 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX；需本机安装 `oxlint` 或 Node 的 `npx`。TSX 里不能写 lint 豁免注释，报错就改代码。
-- `cargo xtask check-app`：按 NSH 官方验证流程运行 `s1-native` 的 fmt 与 clippy、`nsh check app`（TS 严格选项与 T3 Code 相同，`exactOptionalPropertyTypes` 除外）、`nsh build app`（任何 `warn` 都算失败）和 `app/` 下除 `visual/` 与 `LIVE_TESTS` 外的无头测试；需本机安装 NSH 0.7.2，macOS CI 同步运行。
+- `cargo xtask ci`：全量检查，与 CI 一致。
+- `cargo xtask check-deps`：crate 依赖方向。
+- `cargo xtask lint-app`：`app/` 的 TSX lint 与测试 `scene` 检查；TSX 里不能写 lint 豁免注释，报错就改代码。
+- `cargo xtask check-app`：NSH 官方验证流程（`s1-native` 的 fmt 与 clippy、`nsh check`、`nsh build`、无头测试），任何 `warn` 都算失败。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为 `cd app && nsh test App.test.tsx`；真实桥接 `./scripts/live-e2e.sh`。
 
 测试原则：
@@ -72,14 +72,14 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 | 改什么 | 先读 |
 | :--- | :--- |
-| 仓库分层、依赖方向、锁文件 | `docs/ARCHITECTURE.md` §5 |
+| 仓库分层与依赖方向 | `docs/ARCHITECTURE.md` §5 |
 | 传输、配对、加密与中继 | `docs/ARCHITECTURE.md` §6 |
 | 同步协议、事件流与数据模型 | `docs/ARCHITECTURE.md` §7、§11 |
 | 多 Agent 编排与 MCP 桥 | `docs/ARCHITECTURE.md` §8 |
 | Agent 驱动、归一化与权限 | `docs/ARCHITECTURE.md` §9、§10 |
 | 客户端桥接、线程模型与 i18n | `docs/ARCHITECTURE.md` §13 |
-| 构建、Daemon 运行、测试分层、已知问题 | `docs/DEVELOPMENT.md` |
-| 界面规格、令牌、组件层与状态 | `docs/FRONTEND.md` |
+| 构建、Daemon 运行、测试分层、锁文件、已知问题 | `docs/DEVELOPMENT.md` |
+| 界面规格、视觉与交互规则、状态 | `docs/FRONTEND.md` |
 | 设置项与配置热更新 | `docs/SETTINGS.md` |
 
 写文档原则：

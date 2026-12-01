@@ -9,6 +9,8 @@ import {
   saveMaintenance,
   settings,
   source,
+  type AgentKind,
+  type AgentStatus,
   type AgentView,
 } from "../../../store/client";
 import { Button } from "../../../ui/Button";
@@ -19,7 +21,8 @@ import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } f
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { persist, statusGlyph, statusText } from "../common";
+import { persist } from "../../shell/feedback";
+import { statusGlyph, statusText } from "../common";
 
 const checking = signal(false);
 
@@ -28,35 +31,32 @@ function checkAll() {
   persist(refreshAgents().finally(() => checking.set(false)));
 }
 
-function homeVariable(agent: AgentView): string | null {
-  if (agent.kind === "claude") return "CLAUDE_CONFIG_DIR";
-  if (agent.kind === "codex") return "CODEX_HOME";
-  return null;
+type KindDetails = { homeVariable: string | null; homePlaceholder: string; argsPlaceholder: string; signInCommand: string };
+
+const kindDetails: Record<AgentKind, KindDetails> = {
+  claude: { homeVariable: "CLAUDE_CONFIG_DIR", homePlaceholder: "~/.claude", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
+  codex: { homeVariable: "CODEX_HOME", homePlaceholder: "~/.codex", argsPlaceholder: "-c model_verbosity=low", signInCommand: "codex login" },
+  fake: { homeVariable: null, homePlaceholder: "~/.codex", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
+};
+
+const homeVariable = (agent: AgentView) => kindDetails[agent.kind].homeVariable;
+const homePlaceholder = (agent: AgentView) => kindDetails[agent.kind].homePlaceholder;
+const argsPlaceholder = (agent: AgentView) => kindDetails[agent.kind].argsPlaceholder;
+
+function checkedHint(agent: AgentView): string {
+  return agent.checkedAt != null ? t("settings.agent.checkedAt", { age: formatAge(agent.checkedAt, Date.now()) }) : "";
 }
 
-function homePlaceholder(agent: AgentView): string {
-  return agent.kind === "claude" ? "~/.claude" : "~/.codex";
-}
-
-function argsPlaceholder(agent: AgentView): string {
-  return agent.kind === "codex" ? "-c model_verbosity=low" : "--fallback-model sonnet";
-}
-
-function signInCommand(agent: AgentView): string {
-  return agent.kind === "codex" ? "codex login" : "claude /login";
-}
+const statusHints: Record<AgentStatus, (agent: AgentView) => string> = {
+  unauthenticated: (agent) => t("settings.agent.signInHint", { command: kindDetails[agent.kind].signInCommand }),
+  notInstalled: () => t("settings.agent.missingHint"),
+  checking: () => t("settings.status.checking"),
+  ready: checkedHint,
+  disabled: checkedHint,
+};
 
 function statusHint(agent: AgentView): string {
-  switch (agent.status) {
-    case "unauthenticated":
-      return t("settings.agent.signInHint", { command: signInCommand(agent) });
-    case "not_installed":
-      return t("settings.agent.missingHint");
-    case "checking":
-      return t("settings.status.checking");
-    default:
-      return agent.checkedAt != null ? t("settings.agent.checkedAt", { age: formatAge(agent.checkedAt, Date.now()) }) : "";
-  }
+  return statusHints[agent.status](agent);
 }
 
 function Status(props: { agent: AgentView }) {
@@ -64,7 +64,7 @@ function Status(props: { agent: AgentView }) {
     <View class="flex-row items-center gap-1.5">
       <Glyph kind={statusGlyph(props.agent)} />
       <Txt size="small" tone="3" lines={1} shrink>
-        {props.agent.version && props.agent.status !== "not_installed"
+        {props.agent.version && props.agent.status !== "notInstalled"
           ? t("settings.agent.statusVersion", { status: statusText(props.agent), version: props.agent.version })
           : statusText(props.agent)}
       </Txt>
@@ -182,7 +182,7 @@ function AgentCard(props: { agent: AgentView }) {
             mono
             testID={`agent-${id()}-binary`}
             label={t("settings.agent.executable")}
-            placeholder={props.agent.kind || id()}
+            placeholder={props.agent.kind}
             value={config().binaryPath}
             onCommit={(value) => persist(saveAgentSettings(id(), { binaryPath: value }))}
           />

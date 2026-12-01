@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
+use s1_provider::expand_home;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
@@ -28,10 +29,13 @@ pub type Route = mpsc::UnboundedSender<Input>;
 
 static NEXT_SERVER_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RpcError {
+    #[error("{message}")]
     Remote { code: i64, message: String },
+    #[error("{0}")]
     Closed(String),
+    #[error("{0}")]
     Unresponsive(String),
 }
 
@@ -46,12 +50,6 @@ impl RpcError {
 
     pub fn outcome_unknown(&self) -> bool {
         matches!(self, Self::Closed(_) | Self::Unresponsive(_))
-    }
-}
-
-impl std::fmt::Display for RpcError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
     }
 }
 
@@ -100,17 +98,6 @@ pub fn spawn_command(program: &str, args: &[&str], env: &s1_provider::Env) -> Co
         .process_group(0)
         .kill_on_drop(true);
     command
-}
-
-pub fn expand_home(program: &str, env: &s1_provider::Env) -> String {
-    let home = env.get("HOME").filter(|h| !h.is_empty());
-    match (program, home) {
-        ("~", Some(home)) => home.clone(),
-        (p, Some(home)) if p.starts_with("~/") => {
-            format!("{}/{}", home.trim_end_matches('/'), &p[2..])
-        }
-        (p, _) => p.to_owned(),
-    }
 }
 
 pub fn app_server_env(env: &s1_provider::Env) -> s1_provider::Env {
@@ -959,11 +946,9 @@ mod tests {
     }
 
     #[test]
-    fn home_expansion_and_env() {
+    fn app_server_env_sets_originator() {
         let mut env = s1_provider::Env::new();
         env.insert("HOME".into(), "/Users/me".into());
-        assert_eq!(expand_home("~/bin/codex", &env), "/Users/me/bin/codex");
-        assert_eq!(expand_home("codex", &env), "codex");
         let merged = app_server_env(&env);
         assert_eq!(merged[wire::ORIGINATOR_ENV], "s1code");
         env.insert(wire::ORIGINATOR_ENV.into(), "mine".into());

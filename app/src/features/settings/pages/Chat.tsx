@@ -5,7 +5,7 @@ import { Segmented } from "../../../ui/Segmented";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { permissionHint, permissionLabel, permissionModes } from "../../composer/Composer";
-import { persist } from "../common";
+import { persist } from "../../shell/feedback";
 import { prefs, setPref, type SendKey } from "../prefs";
 
 export function ChatPage() {

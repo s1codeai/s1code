@@ -128,24 +128,87 @@ export function HoverCard(props: HoverCardProps) {
 
 export type MenuTriggerProps = {
   label: string;
+  variant?: "pill" | "picker" | "control" | "inline";
+  icon?: IconName;
   leading?: JSX.Element;
+  detail?: string;
+  detailTone?: "3" | "warning";
+  detailTestID?: string;
   testID?: string;
-  hideChevron?: boolean;
 };
 
 export function MenuTrigger(props: MenuTriggerProps) {
+  const variant = () => props.variant ?? "pill";
+  const clipped = () => variant() === "picker" || variant() === "inline";
   return (
     <View
       testID={props.testID}
-      class="group h-[26px] shrink-0 flex-row items-center gap-1.5 rounded-full px-2 hover:bg-surface-2 aria-expanded:bg-surface-2"
+      class="group flex-row items-center"
+      classList={{
+        "h-[26px] shrink-0 gap-1.5 rounded-full px-2 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "pill",
+        "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "picker",
+        "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "control",
+        "-mx-1.5 h-6 min-w-0 shrink gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "inline",
+      }}
     >
+      <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
       {props.leading}
-      <Txt tone="2" hoverTone="1">
-        {props.label}
-      </Txt>
-      <If when={!props.hideChevron}>
-        <Icon name="chevron-down" size={12} tone="4" hoverTone="2" />
+      <If
+        when={clipped()}
+        else={
+          <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
+            {props.label}
+          </Txt>
+        }
+      >
+        <Txt tone="2" lines={1} shrink>
+          {props.label}
+        </Txt>
       </If>
+      <If when={props.detail}>
+        {(detail) => (
+          <Txt size={props.detailTone === "warning" ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={props.detailTone === "warning" ? 1 : undefined} testID={props.detailTestID}>
+            {detail()}
+          </Txt>
+        )}
+      </If>
+      <Icon name="chevron-down" size={12} tone={clipped() ? "3" : "4"} hoverTone={variant() === "pill" ? "2" : undefined} />
+    </View>
+  );
+}
+
+export type MenuIconTriggerProps = {
+  icon: IconName;
+  size?: 24 | 26 | 28;
+  iconSize?: 14 | 16;
+  variant?: "plain" | "row" | "round";
+  active?: boolean;
+  testID?: string;
+};
+
+export function MenuIconTrigger(props: MenuIconTriggerProps) {
+  const variant = () => props.variant ?? "plain";
+  const size = () => props.size ?? 28;
+  return (
+    <View
+      testID={props.testID}
+      class="group shrink-0 items-center justify-center"
+      classList={{
+        "size-7": size() === 28,
+        "size-[26px]": size() === 26,
+        "size-6": size() === 24,
+        "rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "plain",
+        "bg-surface-2": variant() === "plain" && props.active === true,
+        "rounded-(--radius-row) hover:bg-surface-3 aria-expanded:bg-surface-3": variant() === "row",
+        "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4": variant() === "round",
+      }}
+    >
+      <Icon
+        name={props.icon}
+        size={props.iconSize ?? 16}
+        tone={props.active === true ? "1" : "3"}
+        hoverTone={variant() === "round" ? "2" : "1"}
+      />
     </View>
   );
 }

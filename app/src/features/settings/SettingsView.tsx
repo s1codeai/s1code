@@ -4,7 +4,7 @@ import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
 import { isCompact, isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
-import { SearchField } from "../../ui/SearchField";
+import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
@@ -108,15 +108,17 @@ export function closeSettings() {
 
 function Search() {
   return (
-    <SearchField
-      testID="settings-search"
-      value={query()}
-      placeholder={t("settings.search")}
-      onChange={(value) => {
-        query.set(value);
-        if (value) narrowNav.set(false);
-      }}
-    />
+    <View class="mb-2.5 flex-row">
+      <SearchField
+        testID="settings-search"
+        value={query()}
+        placeholder={t("settings.search")}
+        onChange={(value) => {
+          query.set(value);
+          if (value) narrowNav.set(false);
+        }}
+      />
+    </View>
   );
 }
 

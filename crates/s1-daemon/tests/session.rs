@@ -3,10 +3,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_client_core::ClientStore;
-use s1_client_core::net::{Link, SessionConfig, SessionHandle, Update, channel, run};
+use s1_client_core::net::{
+    Link, OfflineReason, SessionConfig, SessionHandle, Update, channel, run,
+};
 use s1_daemon::engine::Engine;
 use s1_daemon::server;
 use s1_daemon::store::Store;
+use s1_protocol::ErrorCode;
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ItemBody, SystemCode};
 use s1_protocol::model::ThreadStatus;
@@ -64,6 +67,7 @@ struct Client {
     store: ClientStore,
     link: Link,
     links: Vec<Link>,
+    failed: Vec<(ThreadId, ErrorCode)>,
 }
 
 impl Client {
@@ -83,6 +87,7 @@ impl Client {
             store: ClientStore::default(),
             link: Link::Connecting,
             links: Vec::new(),
+            failed: Vec::new(),
         }
     }
 
@@ -105,6 +110,9 @@ impl Client {
                 }
                 Update::Subscribed(thread, subscription) => {
                     self.store.apply_subscription(thread, subscription);
+                }
+                Update::SubscribeFailed(thread, error) => {
+                    self.failed.push((thread, error.code));
                 }
             }
         }
@@ -237,15 +245,38 @@ async fn unreachable_daemon_reports_offline_and_requests_fail_fast() {
     let mut client = Client::connect(&dir.path().join("missing.sock"));
     client
         .until("offline", |c| {
-            c.link == Link::Offline("daemon_unreachable".into())
+            c.link == Link::Offline(OfflineReason::DaemonUnreachable)
         })
         .await;
     let result = client
         .handle
         .request::<s1_protocol::ops::AgentList>(&s1_protocol::ops::Empty {})
         .await;
+    assert_eq!(result.unwrap_err().code, ErrorCode::Disconnected);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_thread_subscription_is_reported_and_can_be_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock");
+    let daemon = Daemon::start(&dir.path().join("s1code.db"), &socket);
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
+    let missing = ThreadId::from_raw("thr_missing");
+    client.handle.watch(missing.clone(), None);
+    client
+        .until("subscribe failure", |c| c.failed.len() == 1)
+        .await;
+    client.handle.watch(missing.clone(), None);
+    client
+        .until("second subscribe failure", |c| c.failed.len() == 2)
+        .await;
     assert_eq!(
-        result.unwrap_err().code,
-        s1_protocol::ErrorCode::Disconnected
+        client.failed,
+        vec![
+            (missing.clone(), ErrorCode::NotFound),
+            (missing, ErrorCode::NotFound)
+        ]
     );
+    drop(daemon);
 }
