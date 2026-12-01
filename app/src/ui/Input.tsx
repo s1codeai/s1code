@@ -41,10 +41,10 @@ export function Input(props: InputProps) {
       }}
       onBlur={release}
       onCompositionChange={({ composing }) => props.onComposingChange?.(composing)}
-      class="text-[14px] leading-[22px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
+      class="text-[15px] leading-6 text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       classList={{
-        "min-w-0 flex-1 min-h-7 max-h-[358px] py-[3px] px-1": props.variant !== "box",
-        "w-full min-h-[76px] max-h-[358px] px-1.5 pt-1": props.variant === "box",
+        "min-w-0 flex-1 min-h-6 max-h-[384px] py-0 px-2": props.variant !== "box",
+        "w-full min-h-[56px] max-h-[384px] px-1": props.variant === "box",
       }}
     />
   );

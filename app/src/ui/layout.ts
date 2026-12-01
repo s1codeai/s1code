@@ -14,7 +14,7 @@ export const isCompact = () => widthClass() === "compact";
 export const isWide = () => widthClass() === "wide";
 
 export const columnWidth = 760;
-export const composerInset = 8;
+export const composerInset = 9;
 
 export function gutter(): number {
   switch (widthClass()) {

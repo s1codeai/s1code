@@ -17,7 +17,7 @@ function Line(props: StepLineProps) {
   const open = () => props.open === true;
   return (
     <View class="min-h-[22px] max-w-full flex-row items-center gap-1.5">
-      <Txt size="step" tone={open() ? "2" : props.text.live ? "2" : "3"} pulse={props.text.live} hoverTone={open() ? undefined : "2"}>
+      <Txt size="step" tone={open() ? "2" : props.text.live ? "2" : "3"} pulse={props.text.live}>
         {props.text.verb}
       </Txt>
       <If when={props.text.who}>
@@ -29,7 +29,7 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.text.object}>
         {(object) => (
-          <Txt size="step" tone="4" hoverTone="3" lines={1} shrink>
+          <Txt size="step" tone="4" lines={1} shrink>
             {object()}
           </Txt>
         )}
@@ -48,7 +48,7 @@ function Line(props: StepLineProps) {
       </If>
       <If when={props.text.trailer}>
         {(trailer) => (
-          <Txt size="step" tone={props.text.trailerTone ?? "4"} hoverTone={props.text.trailerTone === "4" ? "3" : undefined} tabular>
+          <Txt size="step" tone={props.text.trailerTone ?? "4"} tabular>
             {trailer()}
           </Txt>
         )}

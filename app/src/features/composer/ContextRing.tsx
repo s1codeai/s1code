@@ -35,7 +35,7 @@ function Ring(props: { usage: ContextUsage }) {
     const value = share() ?? 0;
     if (value >= 90) return color("destructive");
     if (value >= 80) return color("warning");
-    return color("fg-3");
+    return color("fg-2");
   };
   return (
     <Canvas

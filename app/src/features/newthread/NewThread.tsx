@@ -127,7 +127,7 @@ function Compose() {
         <ProjectMenu />
         <EnvMenu testID="new-env-menu" placement="bottom" />
       </View>
-      <View class="w-full rounded-(--radius-input) border border-line-2 bg-raised px-[7px] pt-2.5 pb-[7px]">
+      <View class="w-full rounded-(--radius-input) border border-line-1 bg-raised px-2 pt-2.5 pb-2">
         <Input
           testID="new-input"
           variant="box"
@@ -139,7 +139,7 @@ function Compose() {
           sendKey={prefs().sendKey}
           onComposingChange={(active) => composing.set(active)}
         />
-        <View class="flex-row items-center gap-1 pt-1.5">
+        <View class="flex-row items-center gap-1 pt-2">
           <PlusButton testID="new-plus-menu" />
           <View class="flex-1" />
           <ModelPicker
