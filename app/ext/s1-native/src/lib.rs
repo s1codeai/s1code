@@ -12,8 +12,8 @@ use nsh_core::prelude::*;
 pub use client::Client;
 pub use views::{
     ActionResult, AgentSettingsView, AgentView, ApprovalView, DaemonInfoView, EnvVarView,
-    EnvironmentView, HunkView, ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView,
-    ProjectView, SceneView, SettingsView, ThreadView, TierView, TurnView,
+    EnvironmentView, FailureCode, HunkView, ItemUpdate, ItemView, LocationView, ModelView,
+    PlanEntryView, ProjectView, SceneView, SettingsView, ThreadView, TierView, TurnView,
 };
 
 #[native_module("s1-native")]

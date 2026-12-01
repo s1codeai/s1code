@@ -7,6 +7,7 @@ import {
   type ApprovalView,
   type DaemonInfoView,
   type EnvironmentView,
+  type FailureCode,
   type ItemUpdate,
   type ItemView,
   type ProjectView,
@@ -23,6 +24,7 @@ export type {
   ApprovalView,
   DaemonInfoView,
   EnvironmentView,
+  FailureCode,
   HunkView,
   ItemView,
   ModelView,
@@ -272,7 +274,7 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
 
 export async function updateModel(model: string, effort: string): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
+  if (!selected) return failed("unknownThread");
   return Client.updateThreadModel(selected.envId, selected.threadId, model, effort);
 }
 
@@ -324,7 +326,7 @@ export async function boot() {
   await startScene(saved ?? "live");
 }
 
-function failed(code: string): ActionResult {
+function failed(code: FailureCode): ActionResult {
   return { ok: false, code };
 }
 
@@ -334,32 +336,32 @@ export function resolveApproval(approval: ApprovalView, decision: Decision): Pro
 
 export async function sendMessage(text: string): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
+  if (!selected) return failed("unknownThread");
   return Client.sendMessage(selected.envId, selected.threadId, text);
 }
 
 export async function cancelRun(): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
+  if (!selected) return failed("unknownThread");
   return Client.cancelRun(selected.envId, selected.threadId);
 }
 
 export async function updatePermission(mode: string): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
+  if (!selected) return failed("unknownThread");
   return Client.updateThread(selected.envId, selected.threadId, mode);
 }
 
 export async function freshContext(): Promise<ActionResult> {
   const selected = selection();
-  if (!selected) return failed("unknown_thread");
+  if (!selected) return failed("unknownThread");
   return Client.freshContext(selected.envId, selected.threadId);
 }
 
 export async function archiveThread(thread?: ThreadView): Promise<ActionResult> {
   const selected = selection();
   const target = thread ? { envId: thread.envId, threadId: thread.threadId } : selected;
-  if (!target) return failed("unknown_thread");
+  if (!target) return failed("unknownThread");
   const result = await Client.archiveThread(target.envId, target.threadId);
   if (result.ok && selected && selected.threadId === target.threadId && selected.envId === target.envId) startNewThread();
   return result;
@@ -381,7 +383,7 @@ function titleFrom(text: string): string {
 export type ThreadChoice = { projectId: string; agentId: string; mode: string; model: string; effort: string };
 
 export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
-  if (!text.trim()) return failed("empty_message");
+  if (!text.trim()) return failed("emptyMessage");
   const { projectId, agentId, mode, model, effort } = choice;
   const created = await Client.createThread(LOCAL, projectId, agentId, mode, model, effort, titleFrom(text));
   if (!created.ok || !created.id) return created;
