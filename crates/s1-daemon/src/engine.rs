@@ -3,14 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{ThreadStatus, Timestamp, now_ms};
+use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
+use s1_protocol::item::DelegatedFrom;
+use s1_protocol::model::{ThreadStatus, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
     ProjectUpdate, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate, ThreadDelete,
-    ThreadFreshContext, ThreadUpdate,
+    ThreadFreshContext, ThreadUpdate, ThreadUpdateParams,
 };
+use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
 use s1_protocol::version::PROTOCOL_VERSION;
@@ -413,69 +415,21 @@ impl Engine {
             }
             ThreadUpdate::NAME => {
                 let params = request.params::<ThreadUpdate>()?;
-                let before = self.store().thread(&params.thread_id)?;
-                if params
-                    .agent_id
-                    .as_ref()
-                    .is_some_and(|a| *a != before.agent_id)
-                {
-                    if before.status.is_busy() {
-                        return Err(RpcError::new(ErrorCode::ThreadBusy));
-                    }
-                    self.runtime(&params.thread_id).fresh_context().await?;
-                }
-                let thread = self.store().update_thread(&params, now_ms())?;
-                if let Some(mode) = params
-                    .permission_mode
-                    .filter(|m| *m != before.permission_mode)
-                {
-                    self.runtime(&params.thread_id)
-                        .send(Command::ModeChanged(mode));
-                }
-                if thread.model_id != before.model_id || thread.effort != before.effort {
-                    self.runtime(&params.thread_id).send(Command::Configure);
-                }
-                self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                    thread: thread.clone(),
-                });
-                to_value(Ok(thread))
+                to_value(self.update_thread(&params).await)
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
-                let thread = self.store().thread(&params.thread_id)?;
-                let busy =
-                    thread.status.is_busy() || self.store().queue_len(&thread.thread_id)? > 0;
-                let accepted = match self.store().enqueue_message(
+                to_value(self.send_message(
                     &params.thread_id,
                     &params.client_msg_id,
                     &params.text,
-                    now_ms(),
-                )? {
-                    Enqueued::New(entry) => MessageAccepted {
-                        item_id: entry.item_id,
-                        queued: busy,
-                        duplicate: false,
-                    },
-                    Enqueued::Duplicate(item_id) => MessageAccepted {
-                        item_id,
-                        queued: false,
-                        duplicate: true,
-                    },
-                };
-                self.runtime(&params.thread_id).send(Command::Wake);
-                to_value(Ok(accepted))
+                    None,
+                ))
             }
             RunCancel::NAME => {
                 let params = request.params::<RunCancel>()?;
                 self.store().thread(&params.thread_id)?;
-                self.runtime(&params.thread_id).send(Command::Cancel);
-                if let Err(err) = crate::mcp::tools::tasks::stop_children(
-                    self,
-                    &params.thread_id,
-                    s1_protocol::item::DelegationStatus::Interrupted,
-                ) {
-                    tracing::warn!(thread = %params.thread_id, "stopping delegated tasks failed: {err}");
-                }
+                self.stop_run(&params.thread_id);
                 to_value(Ok(Empty {}))
             }
             ThreadFreshContext::NAME => {
@@ -486,17 +440,101 @@ impl Engine {
             }
             PermissionResolve::NAME => {
                 let params = request.params::<PermissionResolve>()?;
-                let (permission, status) = self.store().permission(&params.request_id)?;
-                if status != "pending" {
-                    return Err(RpcError::new(ErrorCode::AlreadyResolved));
-                }
-                self.runtime(&permission.thread_id)
-                    .resolve(params.request_id, params.decision, None)
+                self.resolve_permission(params.request_id, params.decision, None)
                     .await?;
                 to_value(Ok(Empty {}))
             }
             other => Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
         }
+    }
+
+    pub async fn update_thread(
+        &self,
+        params: &ThreadUpdateParams,
+    ) -> Result<ThreadSummary, RpcError> {
+        let before = self.store().thread(&params.thread_id)?;
+        if params
+            .agent_id
+            .as_ref()
+            .is_some_and(|agent| *agent != before.agent_id)
+        {
+            if before.status.is_busy() {
+                return Err(RpcError::new(ErrorCode::ThreadBusy));
+            }
+            self.runtime(&params.thread_id).fresh_context().await?;
+        }
+        let thread = self.store().update_thread(params, now_ms())?;
+        if let Some(mode) = params
+            .permission_mode
+            .filter(|mode| *mode != before.permission_mode)
+        {
+            self.runtime(&params.thread_id)
+                .send(Command::ModeChanged(mode));
+        }
+        if thread.model_id != before.model_id || thread.effort != before.effort {
+            self.runtime(&params.thread_id).send(Command::Configure);
+        }
+        self.hub().publish_env(&EnvEvent::ThreadUpserted {
+            thread: thread.clone(),
+        });
+        Ok(thread)
+    }
+
+    pub fn send_message(
+        &self,
+        thread_id: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        text: &str,
+        delegated_from: Option<DelegatedFrom>,
+    ) -> Result<MessageAccepted, RpcError> {
+        let thread = self.store().thread(thread_id)?;
+        let busy = thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
+        let accepted = match self.store().enqueue_message_from(
+            thread_id,
+            client_msg_id,
+            text,
+            delegated_from,
+            now_ms(),
+        )? {
+            Enqueued::New(entry) => MessageAccepted {
+                item_id: entry.item_id,
+                queued: busy,
+                duplicate: false,
+            },
+            Enqueued::Duplicate(item_id) => MessageAccepted {
+                item_id,
+                queued: false,
+                duplicate: true,
+            },
+        };
+        self.wake(thread_id);
+        Ok(accepted)
+    }
+
+    pub fn stop_run(&self, thread_id: &ThreadId) {
+        self.interrupt(thread_id);
+        if let Err(err) = crate::mcp::tools::tasks::stop_children(
+            self,
+            thread_id,
+            s1_protocol::item::DelegationStatus::Interrupted,
+        ) {
+            tracing::warn!(thread = %thread_id, "stopping delegated tasks failed: {err}");
+        }
+    }
+
+    pub async fn resolve_permission(
+        &self,
+        request_id: RequestId,
+        decision: Decision,
+        by: Option<String>,
+    ) -> Result<(), RpcError> {
+        let (permission, status) = self.store().permission(&request_id)?;
+        if status != "pending" {
+            return Err(RpcError::new(ErrorCode::AlreadyResolved));
+        }
+        self.runtime(&permission.thread_id)
+            .resolve(request_id, decision, by)
+            .await
     }
 
     pub fn thread_status(&self, thread: &ThreadId) -> Option<ThreadStatus> {
