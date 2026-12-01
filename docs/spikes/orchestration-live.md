@@ -1,25 +1,25 @@
-# 编排实测：真实 Claude Code 与 Codex
+# Live Orchestration Test: Real Claude Code and Codex
 
-日期 2026-12-01。分支 `t3/research-t3code-agent-orchestration`，提交 `981a02e` 的 Daemon 构建。用隔离的 `--home`（scratchpad 临时目录）与单独的 socket 启动，不触碰用户正在运行的 `~/.s1code` Daemon。本机 Claude Code 2.1.332、Codex 0.172.0，均已登录。
+Date: 2026-12-01. Branch `t3/research-t3code-agent-orchestration`, daemon build from commit `981a02e`. Started with an isolated `--home` (temporary scratchpad directory) and a separate socket without touching the user's running `~/.s1code` daemon. Local Claude Code 2.1.332 and Codex 0.172.0, both signed in.
 
-## 结果
+## Results
 
-| 场景 | 过程 | 结论 |
+| Scenario | Flow | Conclusion |
 | :--- | :--- | :--- |
-| Claude 调用 `orchestrator_capabilities` | Claude 按注入的规则先用 ToolSearch 加载延迟工具，再通过 HTTP `/mcp`（Bearer）调用，返回 `claude, codex` | `initialize` 的 `appendSystemPrompt`、`mcp_set_servers` 注册 HTTP 服务、凭证校验都生效 |
-| Claude → Codex，`mode: wait` | Claude 照规则先调一次能力，再以 wait 模式派给 Codex；Codex 子线程回复 PONG，结果在同一轮返回；Claude 用原样的 `link` 提到子线程 | 跨 provider 委派、wait 等待、子线程链接都照 T3 工作 |
-| Claude → Codex，`mode: async` | Claude 派发后说明「不轮询，完成会唤醒」并结束本轮；Codex 回复 PING；Daemon 把 `Delegated task … [completed]:\nPING` 作为唤醒消息投给父线程；Claude 被唤醒后回复 `GOT PING` | 异步委派、`next` 文案、唤醒投递、交付状态 `delivered` 全部生效 |
-| Codex → Claude（haiku），`mode: wait` | Codex 通过 `s1code` 调能力，通过 `s1code-direct` 调 `delegate_task`；Claude 子线程回复 PANG；Codex 回复 `GOT PANG` | Codex 的 `additionalContext` 注入、HTTP `mcp_servers` 配置、direct 注册都生效 |
+| Claude calls `orchestrator_capabilities` | Following the injected rules, Claude first loaded the deferred tool via ToolSearch, then called it over HTTP `/mcp` (Bearer) and got `claude, codex` | `initialize`'s `appendSystemPrompt`, `mcp_set_servers` HTTP server registration, and credential verification all work |
+| Claude → Codex, `mode: wait` | Following the rules, Claude called capabilities once, then delegated to Codex in wait mode; the Codex child thread replied `PONG`, returned in the same turn; Claude referenced the child thread using its verbatim `link` | Cross-provider delegation, wait blocking, and child-thread links all work as in T3 |
+| Claude → Codex, `mode: async` | After delegating, Claude noted "do not poll; completion will wake me" and ended its turn; Codex replied `PING`; the daemon delivered `Delegated task … [completed]:\nPING` as a wake-up message to the parent thread; Claude woke up and replied `GOT PING` | Async delegation, `next` wording, wake-up delivery, and `delivered` delivery state all work |
+| Codex → Claude (`haiku`), `mode: wait` | Codex called capabilities via `s1code` and called `delegate_task` via `s1code-direct`; the Claude child thread replied `PANG`; Codex replied `GOT PANG` | Codex `additionalContext` injection, HTTP `mcp_servers` configuration, and direct registration all work |
 
-## 任务表记录
+## Task Table Records
 
 ```text
 tsk_01M8QWJRHESX8MM70Y6RDFAQVM|completed|always|delivered|codex|PING
 tsk_01M8QWJ0QMNHY3993P0SDQK8S6|completed|settled_only|delivered|codex|PONG
 ```
 
-## 观察
+## Observations
 
-- 两个 Agent 都严格遵守了「每线程首次委派前先调一次 `orchestrator_capabilities`」与「不轮询」两条规则，说明 T3 的原文规则在 s1code 上同样有效。
-- Codex 读取用户的 AGENTS.md（含 rtk 说明）不影响编排。
-- 界面还没有把 `delegate_task` 渲染成委派行，目前显示为通用工具调用；唤醒消息显示为用户消息。这两项在前端实现时处理。
+- Both agents strictly followed both rules ("call `orchestrator_capabilities` once before the first delegation in a thread" and "do not poll"), confirming that T3's verbatim rules work identically in s1code.
+- Codex reading the user's `AGENTS.md` (including `rtk` instructions) did not interfere with orchestration.
+- The UI does not yet render `delegate_task` as a delegation row and currently shows it as a generic tool call; wake-up messages render as user messages. Both will be handled during frontend implementation.

@@ -301,24 +301,24 @@ button.st:hover .d,button.st:hover .x{color:var(--t3)}
 <body>
 <div class="board">
   <div class="bar">
-    <span class="lbl">页面</span>
+    <span class="lbl">Page</span>
     <div class="seg" id="scenes">
-      <button data-scene="parent">主 Thread</button><button data-scene="child">子 Thread</button><button data-scene="new">新建</button><button data-scene="empty">首次启动</button><button data-scene="settings">设置</button>
+      <button data-scene="parent">Main thread</button><button data-scene="child">Subagent thread</button><button data-scene="new">New</button><button data-scene="empty">First launch</button><button data-scene="settings">Settings</button>
     </div>
-    <span class="lbl">语言</span>
+    <span class="lbl">Language</span>
     <div class="seg" id="langs"><button data-lang="en">English</button><button data-lang="zh">中文</button></div>
-    <span class="lbl">主题</span>
-    <div class="seg" id="themes"><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
-    <button class="bbtn" id="offline">模拟断线重连</button>
-    <button class="bbtn" id="reset">重置演示</button>
+    <span class="lbl">Theme</span>
+    <div class="seg" id="themes"><button data-theme="light">Light</button><button data-theme="dark">Dark</button></div>
+    <button class="bbtn" id="offline">Simulate disconnect &amp; reconnect</button>
+    <button class="bbtn" id="reset">Reset demo</button>
   </div>
   <div class="stage"><div class="win"><div class="s1-frame" id="desk"></div></div></div>
-  <div class="cap">可交互：点输入框上方的 Allow once，看 审批、子任务执行、主 Thread 自动继续并汇总 的闭环；点任意灰色的过程行可逐层展开；点 Changes 打开右侧工作台。界面默认英文，上方可切中文。</div>
+  <div class="cap">Interactive: click Allow once above the composer to see the loop of approval, subagent execution, and the main thread automatically resuming and summarizing; click any gray step row to expand it layer by layer; click Changes to open the right workbench. The UI defaults to English; switch to Chinese above.</div>
   <div class="stage phones">
     <div class="phone"><div class="s1-frame" id="ph1"></div></div>
     <div class="phone"><div class="s1-frame" id="ph2"></div></div>
   </div>
-  <div class="cap">窄屏与移动端是同一套组件：左栏变抽屉，菜单与弹窗变底部抽屉，审批始终停在输入框上方。</div>
+  <div class="cap">Narrow and mobile viewports use the same components: the left sidebar becomes a drawer, menus and dialogs become bottom sheets, and approvals stay docked above the composer.</div>
 </div>
 
 <script>

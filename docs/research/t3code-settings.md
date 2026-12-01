@@ -1,362 +1,362 @@
-# T3 Code 设置调研
+# T3 Code Settings Research
 
-取证日期为 2026-12-01。开源 main 浅克隆固定在 `f072e60e3d7313169d2ab5bafbafc06bbc0673bb`。本机 T3 Code (Beta) 的 bundle 版本为 `0.1.13`，解包了 `Contents/Resources/app.asar`，检查了 `apps/server/dist/client/assets` 及服务端包。安装包以实际 bundle 内容为准，版本号无法证明对应公开 tag。没有启动或驱动界面，也没有读取用户设置值。s1code 对照 `docs/ARCHITECTURE.md:339` 及当前驱动源码。
+Evidence date: 2026-12-01. The open-source `main` shallow clone is pinned at `f072e60e3d7313169d2ab5bafbafc06bbc0673bb`. The local T3 Code (Beta) bundle version is `0.1.13`; `Contents/Resources/app.asar` was unpacked to inspect `apps/server/dist/client/assets` and the server bundle. Findings for the installed app are based on actual bundle contents—version numbers alone do not prove correspondence to a public tag. The UI was neither launched nor driven, and user setting values were not read. s1code comparisons reference `docs/ARCHITECTURE.md:339` and current driver source code.
 
-## 入口、顺序和数量
+## Entry Points, Order, and Counts
 
-桌面菜单 **Settings…**，macOS 快捷键 **⌘+,**，其他桌面平台 **Ctrl+,**，也可以通过工作区设置入口进入。路由是 `/settings`，无子路由时重定向到 `/settings/general`。设置内用 **/** 或 **⌘/Ctrl+F** 搜索。桌面菜单见 `apps/desktop/src/window/DesktopApplicationMenu.ts:252`，重定向见 `apps/web/src/routes/_chat.settings.tsx:222`。
+Desktop menu **Settings…**, macOS shortcut **⌘+,**, other desktop platforms **Ctrl+,**, or via workspace settings entry. Route is `/settings`, redirecting to `/settings/general` when no sub-route is specified. In-settings search uses **/** or **⌘/Ctrl+F**. See `apps/desktop/src/window/DesktopApplicationMenu.ts:252` for the desktop menu and `apps/web/src/routes/_chat.settings.tsx:222` for the redirect.
 
-| 侧栏分组 | 顺序 |
+| Sidebar Group | Order |
 |---|---|
-| Preferences（标题隐藏） | General → Appearance → Chat → Diffs & pull requests → Keybindings → Voice → SnapShots |
+| Preferences (hidden title) | General → Appearance → Chat → Diffs & pull requests → Keybindings → Voice → SnapShots |
 | Agents | Providers → Threads → Browser → Devices → Scheduled tasks |
 | Code | Projects → Source control & issues → Worktrees |
 | Connections | Environments → Sharing & access → Secrets |
-| More（标题隐藏） | Maintenance → Labs → About → Archive |
+| More (hidden title) | Maintenance → Labs → About → Archive |
 
-两版均有 **22 个侧栏入口**，Secrets 需当前连接的环境支持 secret providers，因此常态可能是 21 个。Diagnostics 与 Open source licenses 分别从 Maintenance 与 About 进入。直接数路由文件会把子页、重定向等一起计入。下方逐条对照了 **173 个固定设置搜索索引条目**，其中安装包索引匹配 **171 个**。条目包括分区锚点、只读状态和按钮。动态实例、逐命令快捷键和模型能力由数据生成，控件总数会随环境变化。固定索引对照没有发现安装版独有项。开源索引另含 `mcp-url` 和 `sidebar-row-layout`，这个差异只证明搜索入口差异。页面具体控件与索引并非一一对应。
+Both builds have **22 sidebar entries**; Secrets requires the connected environment to support secret providers, so 21 is common in practice. Diagnostics and Open source licenses are entered from Maintenance and About respectively. Counting route files directly would also include subpages and redirects. Below is a row-by-row comparison of **173 static settings search index entries**, of which **171** match the installer bundle index. Entries include section anchors, read-only statuses, and action buttons. Dynamic instances, per-command keybindings, and model capabilities are data-driven, so total control count varies by environment. Static index comparison found no installer-only items. The open-source index additionally contains `mcp-url` and `sidebar-row-layout`; this difference only proves a search-entry difference, as on-page controls do not map 1:1 to index entries.
 
-开源入口见 `apps/web/src/components/settings/settingsSearch.ts:99`、`apps/web/src/components/settings/SettingsSidebarNav.tsx:96`。安装包证据为 `settingsSearch-x0nNMZmd.js:1`、`_chat.settings-HSK2JkV-.js:2`。公开源码可按固定提交查看。[T3 Code main 源码](https://github.com/pingdotgg/t3code/tree/f072e60e3d7313169d2ab5bafbafc06bbc0673bb)
+Open-source entry points: `apps/web/src/components/settings/settingsSearch.ts:99`, `apps/web/src/components/settings/SettingsSidebarNav.tsx:96`. Installer evidence: `settingsSearch-x0nNMZmd.js:1`, `_chat.settings-HSK2JkV-.js:2`. Public source at pinned commit: [T3 Code main source](https://github.com/pingdotgg/t3code/tree/f072e60e3d7313169d2ab5bafbafc06bbc0673bb).
 
-## 持久化与作用域
+## Persistence and Scopes
 
-| 简写 | 位置与用途 | 源码 |
+| Shorthand | Location & Purpose | Source |
 |---|---|---|
-| 客户端 | Electron 使用 T3 状态目录下 `client-settings.json`。Web 持久化键 `t3code:client-settings:v1`。当前客户端偏好通过设置 hook 读写。Chromium `~/Library/Application Support/t3code-v2/` 有 Preferences、Local/Session Storage 与缓存目录，它是 profile 目录 | `apps/desktop/src/app/DesktopEnvironment.ts:202`、`apps/desktop/src/settings/DesktopClientSettings.ts:77`、`apps/web/src/hooks/useSettings.ts:1` |
-| 桌面 | 同目录 `desktop-settings.json`，桌面壳与更新等设置 | `apps/desktop/src/settings/DesktopAppSettings.ts:392` |
-| 服务端 | 默认 `~/.t3/userdata/settings.json`，实际根随环境及运行模式变化。服务端解码、默认值回填并发布有效设置，客户端通过 `server.updateSettings` 更新，服务端持久化后通过变更流发布（`apps/server/src/ws.ts:2947`、`apps/server/src/serverSettings.ts:1622`）。项目覆盖通过 `projectSettingsOverrides[projectId]` 等字段保存 | `apps/server/src/config.ts:150`、`apps/server/src/serverSettings.ts:970`、`packages/contracts/src/settings.ts:1269` |
-| 工作区 | 项目 checkout 中的 `t3.json` 可声明共享项目配置，部分设置按项目覆盖→环境默认→仓库配置或内置 fallback 求值，具体顺序看字段。例如 submodule 默认取仓库配置，再回退 recursive | `packages/shared/src/projectSettings.ts:1`、`packages/contracts/src/settings.ts:1597` |
-| 快捷键 | 同环境状态目录 `keybindings.json` | `apps/server/src/config.ts:162` |
-| SQLite | 状态库 `statev2.sqlite` 保存运行状态，例如项目、线程和会话状态。全局设置 schema 对应 JSON 文件 | `apps/server/src/config.ts:154` |
-| 凭证 | schema 标注的密钥通过独立的服务端秘密存储。返回给客户端的是已配置状态。引用类型可由配置的 secret provider 解析 | `packages/contracts/src/settings.ts:698`、`apps/server/src/settingsSecrets.ts:1` |
+| Client | Electron uses `client-settings.json` under the T3 state directory. Web persists under key `t3code:client-settings:v1`. Client preferences are read/written through the settings hook. Chromium `~/Library/Application Support/t3code-v2/` holds Preferences, Local/Session Storage, and caches as the browser profile directory | `apps/desktop/src/app/DesktopEnvironment.ts:202`, `apps/desktop/src/settings/DesktopClientSettings.ts:77`, `apps/web/src/hooks/useSettings.ts:1` |
+| Desktop | `desktop-settings.json` in the same directory; desktop shell, updates, and related settings | `apps/desktop/src/settings/DesktopAppSettings.ts:392` |
+| Server | Defaults to `~/.t3/userdata/settings.json`; actual root varies by environment and run mode. The server decodes, backfills defaults, and publishes effective settings; clients update via `server.updateSettings`, and the server persists and broadcasts via the change stream (`apps/server/src/ws.ts:2947`, `apps/server/src/serverSettings.ts:1622`). Project overrides live in fields such as `projectSettingsOverrides[projectId]` | `apps/server/src/config.ts:150`, `apps/server/src/serverSettings.ts:970`, `packages/contracts/src/settings.ts:1269` |
+| Workspace | `t3.json` in a project checkout declares shared project config; some settings resolve along project override → environment default → repo config or built-in fallback depending on field (e.g., submodules defaults to repo config, then falls back to `recursive`) | `packages/shared/src/projectSettings.ts:1`, `packages/contracts/src/settings.ts:1597` |
+| Keybindings | `keybindings.json` in the same environment state directory | `apps/server/src/config.ts:162` |
+| SQLite | State database `statev2.sqlite` stores runtime state such as projects, threads, and sessions. Global settings schemas map to JSON files | `apps/server/src/config.ts:154` |
+| Secrets | Schema-annotated secrets are stored in a separate server secret store; clients receive only configured status. Reference values can be resolved by configured secret providers | `packages/contracts/src/settings.ts:698`, `apps/server/src/settingsSecrets.ts:1` |
 
-## 核心设置逐项对照
+## Core Settings Comparison
 
-安装包中 Provider 表单的附加证据见 `ProviderSettingsForm-DNiD_SbK.js:1`、`network-DUK9MIbu.js:1` 与服务端 `model-BI7kj950.mjs`。
+Additional installer evidence for provider forms: `ProviderSettingsForm-DNiD_SbK.js:1`, `network-DUK9MIbu.js:1`, and server `model-BI7kj950.mjs`.
 
-源码列的 `S` 是 `packages/contracts/src/settings.ts`，`UI` 是 `apps/web/src/components/settings/`。本表条目开源均有。安装包固定索引对照见文末。布尔控件取值均为开/关。
+In the Source column, `S` denotes `packages/contracts/src/settings.ts` and `UI` denotes `apps/web/src/components/settings/`. Every row in this table exists in open-source `main`; see the end of this document for the static installer index comparison. All boolean toggles take on/off values.
 
-| 分组 | key | 界面文案 | 控件 | 取值与默认 | 存储 | 生效 | 源码 | 开源 | s1code 现状 / 后端改动 |
+| Group | Key | UI Label | Control | Values & Default | Storage | Effect | Source | Open Source | s1code Status / Backend Changes |
 |---|---|---|---|---|---|---|---|---|---|
-| General | notificationMode | Thread notifications | 下拉 | off / notifications / sound / notifications-and-sound，默认 off | 客户端 | 线程状态事件触发系统通知或声音 | S:280、425，UI NotificationSettings.tsx:83 | 有 | 用已有线程事件，客户端做权限、聚焦抑制和去重 |
-| General | inAppNotificationsEnabled | In-app notifications | 开关 | false | 客户端 | 应用内通知 | S:428 | 有 | 客户端订阅事件 |
-| General | language | Language | 下拉 | locale 码或 system，默认 en | 客户端 | i18n | S:627 | 有 | 客户端 |
-| General | timestampFormat | Time format | 下拉 | locale / 12-hour / 24-hour，默认 locale | 客户端 | 时间格式化 | S:75、597 | 有 | 客户端 |
-| General | confirmThreadDelete | Delete confirmation | 开关 | true | 客户端 | 删除聊天前确认 | S:495 | 有 | 保留删除协议，增加客户端偏好 |
-| General | confirmThreadArchive | Archive confirmation | 开关 | false | 客户端 | 内联归档二次确认 | S:493 | 有 | 客户端 |
-| General | confirmThreadUnpin | Unpin confirmation | 开关 | false | 客户端 | 取消置顶确认 | S:496 | 有 | s1code 不做，侧边栏杂项 |
-| General | confirmTerminalClose | Terminal close confirmation | 开关 | true | 客户端 | 关终端前确认 | S:494 | 有 | 客户端 |
-| General | confirmQuit | Quit shortcut | 下拉 | direct / hold / double-click，默认 hold | 客户端 | 桌面壳拦截退出快捷键 | S:288、490 | 有 | 客户端 |
-| Chat | sendShortcut | Send shortcut | 下拉 | enter / mod-enter-multiline / mod-enter，默认 enter | 客户端 | 多行和单行发送策略，Shift+Enter 换行 | S:544 | 有 | 客户端 |
-| Chat | followUpBehavior | Follow-up behavior | 下拉 | queue / steer，默认 steer | 客户端 | 当前轮运行时，排队或发送 steering | S:547 | 有 | 需核对各驱动能力并经协议公开，支持队列和 steering 才显示对应选项 |
-| Chat | composerRichTextEnabled | Rich text composer | 开关 | true | 客户端 | 编辑器渲染与交互 | S:543 | 有 | 客户端 |
-| Chat | toolCallVisibility | Tool calls in chat | 下拉 | showAll / hideSuccessful / hideAll / zen，默认 showAll | 客户端 | 根据工具条目状态过滤渲染 | S:371、559 | 有 | 已有归一化工具条目，接客户端 |
-| Chat | showSkillsInSlashMenu | Show skills in slash menu | 开关 | true | 客户端 | 过滤斜杠菜单 | S:554 | 有 | 依赖 provider 技能列表能力 |
-| Chat | screenReaderAnnouncements / screenReaderWindowTitle | Screen reader announcements / window title | 下拉 / 开关 | status / messages / everything，默认 status；标题默认 false | 客户端 | 控制辅助技术播报和窗口标题 | S:562 | 有 | 客户端 |
-| Diffs | diffLayout | Diff layout | 下拉 | stacked / split，默认 stacked | 客户端 | 更改 diff 双栏或上下布局 | S:79、499 | 有 | 已有 diff 数据，客户端 |
-| Diffs | diffColorScheme | Diff colors | 下拉 | red-green / blue-orange，默认 red-green | 客户端 | 增删颜色 | S:429 | 有 | 客户端 |
-| Diffs | diffIgnoreWhitespace | Hide whitespace changes | 开关 | true | 客户端 | 忽略纯空白变化 | S:498 | 有 | 客户端展示，若由 daemon 生成过滤后的 diff 则增加请求选项 |
-| Diffs | diffFilesCollapsed | Default diff file state | 下拉 | true → Collapsed，false → Expanded | 客户端 | 文件初始展开状态 | S:497 | 有 | 客户端 |
-| Diffs | proactivePanelsEnabled / pullRequestLinksOpenInApp | Open pull requests and changes panels proactively / Open pull requests in T3 Code | 开关 | false / true | 客户端 | 打开变化或 PR 面板、决定 PR 链接目标 | S:540、553 | 有 | 客户端 |
-| Threads | defaultModelSelection / fallbackModelSelection | Model / Fallback model | 模型选择 | null / null，显式值含 instanceId、model、options | 服务端/项目 | 新线程默认选型，fallback 是另一项独立配置 | S:1501，UI ProjectDefaultsSettings.tsx:144 | 有 | 已可按轮选模型，需保存默认和覆盖并处理实例不可用 |
-| Threads | defaultRuntimeMode | Permissions | 下拉 | approval-required / auto-accept-edits / auto / full-access，默认 full-access | 服务端/项目 | 新线程权限模式，由 driver 映射 | S:1506，packages/contracts/src/providerPolicy.ts:25 | 有 | 已有三档，缺 default 写入及 auto 档 |
-| Threads | defaultThreadEnvMode | Workspace | 下拉 | 未设继承 t3.json，最终 local，可选 worktree | 服务端/项目 | 选择直接 checkout 或 worktree | S:1597，UI ProjectDefaultsSettings.tsx:229 | 有 | 已有工作区策略，增加项目默认 |
-| Threads | responseStreamingMode | Response streaming | 下拉 | turn / paragraph，默认 paragraph | 服务端 | agent 增量输出发放策略 | S:1446 | 有 | 已有增量，需加按模式聚合 |
-| Threads | sidebarAutoSettleAfterDays / sidebarAutoSettleOnMerge / sidebarAutoSettleKeepPullRequests | Auto-settle inactive threads / Auto-settle merged threads / Keep threads with a PR | 数字与开关 | 7 天 / true / false | 服务端 | 基于活动时间与 PR 状态自动归整 | S:107、1526、1565 | 有 | s1code 不做，侧边栏杂项 |
-| Threads | snoozePresets / snoozeLimitedThreads / autoResumeLimitedThreads | Snooze options / Snooze until limits reset / Resume after usage limits | 列表 / 开关 | 1 小时、3 小时、今天 18:00、明天 09:00、周一 09:00 / false / false | 服务端 | 使用额度重置及延后时间恢复线程 | S:136、1533 | 有 | 若做额度恢复，增加重置事件与持久化任务；手动侧栏延后不做 |
-| Threads | addProjectBaseDirectory / ghqCloneLayout | Add project starts in / Clone into host folders | 路径 / 开关 | 空 / false | 服务端 | 文件选择起点及 host/owner/repo 克隆结构 | S:1607 | 有 | 增加环境路径默认与克隆目录规则 |
-| Threads | textGenerationModelSelection / threadTitleInstructions | Text generation model / Thread title instructions | 模型选择 / 文本 | Codex gpt-6-luna，low / 空 | 服务端/项目 | 独立给标题等轻量任务生成文本 | S:1610，packages/contracts/src/model.ts:140 | 有 | 建议统一文本生成配置与覆写 |
-| Source control | defaultAutoPull / projectAutoPullOverrides | Automatically pull | 下拉/开关 | false / 空字典 | 服务端/项目 | 在适用工作区自动 pull | S:1491，UI ProjectDefaultsSettings.tsx:448 | 有 | Git 调度、分支状态与失败事件 |
-| Source control | sourceControlWritingStyle / sourceControlWriterModelSelection | Commit and pull request writing / Source control writer model | 文本/模型选择 | 空对象 / null，未配模型继承普通生成模型 | 服务端/项目 | 将指令和实际变更送给文本生成器，产生 commit/PR 草稿 | S:1104、1631，UI SourceControlWritingSettings.tsx:1 | 有 | 增加生成接口、项目提示词与模型选择 |
-| Source control | removeAgentCreditsOnMerge / pullRequestMergeMethod | Remove agent credits when merging / Default merge method | 开关/下拉 | false / null；merge、squash、rebase 受仓库能力约束 | 服务端/项目 | 合并时选策略、处理生成的署名 | S:1630、1643 | 有 | 接合并命令和项目默认 |
-| Source control | reviewGuidesEnabled / reviewGuideModelSelection / reviewGuideInstructions | Review guides / Review guide model / Review guide instructions | 开关/选择/文本 | false / null / 空 | 服务端/项目 | 生成 review guide | S:1637 | 有 | P2，复用文本生成和 diff 读取 |
-| Worktrees | worktreesDirectory | Worktree location | 路径 | 空表示 T3 home 下 worktrees | 服务端 | 新工作树落点，记录旧根用于识别 | S:1440，apps/server/src/config.ts:166，apps/server/src/worktreesDirectory.ts:12 | 有 | 已有 worktree，新增长期根目录设置及旧根识别 |
-| Worktrees | newWorktreesStartFromOrigin | Start from remote | 开关 | true | 服务端 | 新工作树选远程基线 | S:1599，UI WorktreesSettings.tsx:52 | 有 | 已有工作区策略的远程起点能力，增加默认 |
-| Worktrees | worktreeSubmodules | Submodules | 下拉 | recursive / top-level / none；未设继承项目，最终 recursive | 服务端/项目 | 创建后按模式初始化子模块 | S:1604，UI ProjectDefaultsSettings.tsx:609 | 有 | 增加策略枚举并传给 git checkout/worktree 流程 |
-| Worktrees | branchNamingMode / branchNamePrefix / branchNameInstructions | Worktree branch naming | 下拉 / 文本 / 文本 | static / t3 / 空 | 服务端/项目 | static / semantic / custom 控制固定前缀或生成分支名 | S:1625，UI BranchNamingSettings.tsx:1 | 有 | 复用命名与生成服务，检查 Git ref 冲突 |
-| Worktrees | worktreeCleanup / storageCleanup.worktree* | Worktree cleanup / Keep worktrees with local changes | 策略编辑器 | null 继承，off 或 custom；日期保留默认 null，合并、删除、未变化开关默认 false，本地保护默认 uncommitted-changes，可选 any-local-files、tracked-changes | 服务端/项目 | 清理任务按生命周期、Git 状态与保护选项判断 | S:1200、1395、1439 | 有 | 增加保留策略、扫描、去重与清理结果 |
-| Worktrees | fastWorktreeCheckout | Fast worktree checkout | 开关 | false，macOS beta | 服务端 | 从缓存 checkout 克隆文件 | S:1442 | 有 | 可后置，需专门缓存与失效策略 |
-| Maintenance | automaticGitFetchInterval | Git fetch interval | 秒数 | 30 秒 | 服务端 | 周期刷新远程分支状态 | S:1145、1572 | 有 | 增加可配置调度 |
-| Maintenance | enableProviderUpdateChecks / continueThreadsAfterServerUpdate / keepAwakeWhileAgentsWork | Provider update checks / Continue threads after restarts / Keep awake while agents work | 开关 | true / true / true | 服务端 | 控制 CLI 更新检查、重启后恢复、运行期间防休眠 | S:1452 | 有 | 已可恢复原生会话；自动续跑、更新检查、电源抑制分别实现 |
-| Maintenance | backgroundActivity / backgroundActivityProfile | Background activity | 策略编辑器 | 使用内置电源配置 | 服务端 | 前台状态和供电条件决定周期任务可否运行 | S:1176、1570 | 有 | 合并健康、Git 与后台调度策略 |
-| Labs | promptSuggestionsEnabled | Suggest next prompt | 开关 | false | 服务端 | Codex 即时生效，Claude 下次重启生效 | S:1564，ClaudeAdapterV2.ts:2741 | 有 | 增加能力探测与建议事件 |
+| General | notificationMode | Thread notifications | Dropdown | off / notifications / sound / notifications-and-sound, default off | Client | Thread state events trigger system notification or sound | S:280, 425; UI NotificationSettings.tsx:83 | Yes | Use existing thread events; client handles permissions, focus suppression, and deduplication |
+| General | inAppNotificationsEnabled | In-app notifications | Toggle | false | Client | In-app notifications | S:428 | Yes | Client subscribes to events |
+| General | language | Language | Dropdown | locale code or system, default en | Client | i18n | S:627 | Yes | Client |
+| General | timestampFormat | Time format | Dropdown | locale / 12-hour / 24-hour, default locale | Client | Timestamp formatting | S:75, 597 | Yes | Client |
+| General | confirmThreadDelete | Delete confirmation | Toggle | true | Client | Confirm before deleting a chat | S:495 | Yes | Keep delete protocol; add client preference |
+| General | confirmThreadArchive | Archive confirmation | Toggle | false | Client | Confirm inline archive action | S:493 | Yes | Client |
+| General | confirmThreadUnpin | Unpin confirmation | Toggle | false | Client | Confirm unpin action | S:496 | Yes | Out of scope for s1code (sidebar misc) |
+| General | confirmTerminalClose | Terminal close confirmation | Toggle | true | Client | Confirm before closing terminal | S:494 | Yes | Client |
+| General | confirmQuit | Quit shortcut | Dropdown | direct / hold / double-click, default hold | Client | Desktop shell intercepts quit shortcut | S:288, 490 | Yes | Client |
+| Chat | sendShortcut | Send shortcut | Dropdown | enter / mod-enter-multiline / mod-enter, default enter | Client | Single-line and multiline send behavior; Shift+Enter inserts newline | S:544 | Yes | Client |
+| Chat | followUpBehavior | Follow-up behavior | Dropdown | queue / steer, default steer | Client | Queue or send as steering while current turn runs | S:547 | Yes | Verify each driver's capability and expose over protocol; show options only when queue/steer is supported |
+| Chat | composerRichTextEnabled | Rich text composer | Toggle | true | Client | Editor rendering and interaction | S:543 | Yes | Client |
+| Chat | toolCallVisibility | Tool calls in chat | Dropdown | showAll / hideSuccessful / hideAll / zen, default showAll | Client | Filter rendered tool items by status | S:371, 559 | Yes | Normalized tool items already exist; wire in client |
+| Chat | showSkillsInSlashMenu | Show skills in slash menu | Toggle | true | Client | Filter slash menu | S:554 | Yes | Depends on provider skill-listing capability |
+| Chat | screenReaderAnnouncements / screenReaderWindowTitle | Screen reader announcements / window title | Dropdown / Toggle | status / messages / everything, default status; title default false | Client | Control assistive announcements and window title | S:562 | Yes | Client |
+| Diffs | diffLayout | Diff layout | Dropdown | stacked / split, default stacked | Client | Switch between stacked and split diff layouts | S:79, 499 | Yes | Diff data already exists; client |
+| Diffs | diffColorScheme | Diff colors | Dropdown | red-green / blue-orange, default red-green | Client | Addition/deletion colors | S:429 | Yes | Client |
+| Diffs | diffIgnoreWhitespace | Hide whitespace changes | Toggle | true | Client | Ignore whitespace-only changes | S:498 | Yes | Client display; add request option if daemon produces filtered diffs |
+| Diffs | diffFilesCollapsed | Default diff file state | Dropdown | true → Collapsed, false → Expanded | Client | Initial expanded state of diff files | S:497 | Yes | Client |
+| Diffs | proactivePanelsEnabled / pullRequestLinksOpenInApp | Open pull requests and changes panels proactively / Open pull requests in T3 Code | Toggle | false / true | Client | Open changes/PR panels automatically; choose PR link target | S:540, 553 | Yes | Client |
+| Threads | defaultModelSelection / fallbackModelSelection | Model / Fallback model | Model picker | null / null; explicit value includes instanceId, model, options | Server/Project | Default model for new threads; fallback is a separate setting | S:1501; UI ProjectDefaultsSettings.tsx:144 | Yes | Per-turn model selection exists; need to persist defaults/overrides and handle unavailable instances |
+| Threads | defaultRuntimeMode | Permissions | Dropdown | approval-required / auto-accept-edits / auto / full-access, default full-access | Server/Project | Permission mode for new threads, mapped by driver | S:1506; packages/contracts/src/providerPolicy.ts:25 | Yes | Three tiers exist; missing default persistence and `auto` tier |
+| Threads | defaultThreadEnvMode | Workspace | Dropdown | Unset inherits `t3.json`, ultimately `local`; optional `worktree` | Server/Project | Choose direct checkout vs. worktree | S:1597; UI ProjectDefaultsSettings.tsx:229 | Yes | Workspace strategy exists; add project default |
+| Threads | responseStreamingMode | Response streaming | Dropdown | turn / paragraph, default paragraph | Server | Delivery strategy for incremental agent output | S:1446 | Yes | Streaming exists; add mode-based aggregation |
+| Threads | sidebarAutoSettleAfterDays / sidebarAutoSettleOnMerge / sidebarAutoSettleKeepPullRequests | Auto-settle inactive threads / Auto-settle merged threads / Keep threads with a PR | Number & Toggle | 7 days / true / false | Server | Auto-settle threads based on inactivity and PR state | S:107, 1526, 1565 | Yes | Out of scope for s1code (sidebar misc) |
+| Threads | snoozePresets / snoozeLimitedThreads / autoResumeLimitedThreads | Snooze options / Snooze until limits reset / Resume after usage limits | List / Toggle | 1 h, 3 h, today 18:00, tomorrow 09:00, Monday 09:00 / false / false | Server | Restore threads when usage limits reset or snooze expires | S:136, 1533 | Yes | If quota recovery is added, add reset events and persisted jobs; skip manual sidebar snooze |
+| Threads | addProjectBaseDirectory / ghqCloneLayout | Add project starts in / Clone into host folders | Path / Toggle | empty / false | Server | File picker starting path and `host/owner/repo` clone layout | S:1607 | Yes | Add environment default path and clone directory rules |
+| Threads | textGenerationModelSelection / threadTitleInstructions | Text generation model / Thread title instructions | Model picker / Text | Codex gpt-6-luna, low / empty | Server/Project | Dedicated model for lightweight text generation like titles | S:1610; packages/contracts/src/model.ts:140 | Yes | Recommend unified text-generation config and overrides |
+| Source control | defaultAutoPull / projectAutoPullOverrides | Automatically pull | Dropdown/Toggle | false / empty map | Server/Project | Auto-pull in eligible workspaces | S:1491; UI ProjectDefaultsSettings.tsx:448 | Yes | Git scheduling, branch state, and failure events |
+| Source control | sourceControlWritingStyle / sourceControlWriterModelSelection | Commit and pull request writing / Source control writer model | Text/Model picker | empty object / null; unset inherits general text-gen model | Server/Project | Pass instructions and diff to text generator to produce commit/PR drafts | S:1104, 1631; UI SourceControlWritingSettings.tsx:1 | Yes | Add generation API, project prompts, and model selection |
+| Source control | removeAgentCreditsOnMerge / pullRequestMergeMethod | Remove agent credits when merging / Default merge method | Toggle/Dropdown | false / null; merge, squash, rebase constrained by repo capabilities | Server/Project | Choose merge strategy and handle generated attribution | S:1630, 1643 | Yes | Wire merge command and project defaults |
+| Source control | reviewGuidesEnabled / reviewGuideModelSelection / reviewGuideInstructions | Review guides / Review guide model / Review guide instructions | Toggle/Picker/Text | false / null / empty | Server/Project | Generate review guides | S:1637 | Yes | P2; reuse text generation and diff reading |
+| Worktrees | worktreesDirectory | Worktree location | Path | Empty means `worktrees` under T3 home | Server | Target directory for new worktrees; records previous roots for recognition | S:1440; apps/server/src/config.ts:166; apps/server/src/worktreesDirectory.ts:12 | Yes | Worktrees exist; add persistent root setting and legacy root recognition |
+| Worktrees | newWorktreesStartFromOrigin | Start from remote | Toggle | true | Server | Base new worktrees on remote ref | S:1599; UI WorktreesSettings.tsx:52 | Yes | Remote-start capability exists in workspace strategy; add default |
+| Worktrees | worktreeSubmodules | Submodules | Dropdown | recursive / top-level / none; unset inherits project, ultimately recursive | Server/Project | Initialize submodules per mode after creation | S:1604; UI ProjectDefaultsSettings.tsx:609 | Yes | Add strategy enum and pass to git checkout/worktree flow |
+| Worktrees | branchNamingMode / branchNamePrefix / branchNameInstructions | Worktree branch naming | Dropdown / Text / Text | static / t3 / empty | Server/Project | `static` / `semantic` / `custom` controls fixed prefix or generated branch names | S:1625; UI BranchNamingSettings.tsx:1 | Yes | Reuse naming/generation service; check Git ref collisions |
+| Worktrees | worktreeCleanup / storageCleanup.worktree* | Worktree cleanup / Keep worktrees with local changes | Policy editor | null inherits, off or custom; retention days default null; on-merge/on-delete/unchanged toggles default false; local protection default `uncommitted-changes` (options: `any-local-files`, `tracked-changes`) | Server/Project | Cleanup job evaluates lifecycle, Git state, and protection options | S:1200, 1395, 1439 | Yes | Add retention policy, scanner, deduplication, and cleanup reporting |
+| Worktrees | fastWorktreeCheckout | Fast worktree checkout | Toggle | false, macOS beta | Server | Clone files from a cached checkout | S:1442 | Yes | Deferrable; requires dedicated cache and invalidation policy |
+| Maintenance | automaticGitFetchInterval | Git fetch interval | Seconds | 30 s | Server | Periodically refresh remote branch state | S:1145, 1572 | Yes | Add configurable scheduler |
+| Maintenance | enableProviderUpdateChecks / continueThreadsAfterServerUpdate / keepAwakeWhileAgentsWork | Provider update checks / Continue threads after restarts / Keep awake while agents work | Toggle | true / true / true | Server | Control CLI update checks, post-restart continuation, and sleep prevention while running | S:1452 | Yes | Native session resume exists; implement auto-continue, update checks, and power assertion separately |
+| Maintenance | backgroundActivity / backgroundActivityProfile | Background activity | Policy editor | Uses built-in power profile | Server | Foreground state and power source decide whether periodic jobs may run | S:1176, 1570 | Yes | Unify health, Git, and background scheduling policies |
+| Labs | promptSuggestionsEnabled | Suggest next prompt | Toggle | false | Server | Immediate on Codex; takes effect on next restart for Claude | S:1564; ClaudeAdapterV2.ts:2741 | Yes | Add capability probing and suggestion events |
 
-## Provider 设置与传输
+## Provider Settings and Transport
 
-Provider 页以环境和实例为作用域。实例信封是 `providerInstances[id]`，含 driver、displayName、accentColor、enabled、environment、usageAccess 与 driver 专属 config。两个相同 driver 的实例可以使用不同配置。模型选项在会话和新线程默认中的 `ModelSelection.options` 保存，支持项来自 catalog，和实例配置各有生命周期。
+The Providers page is scoped by environment and instance. The instance envelope is `providerInstances[id]`, containing `driver`, `displayName`, `accentColor`, `enabled`, `environment`, `usageAccess`, and driver-specific `config`. Two instances of the same driver can hold independent configs. Model options live in `ModelSelection.options` on sessions and new-thread defaults; supported options come from the catalog and follow a separate lifecycle from instance config.
 
-| 分组 | key | 界面文案 | 控件 | 取值与默认 | 存储 | 生效 | 源码 | 开源 | s1code 现状 / 后端改动 |
+| Group | Key | UI Label | Control | Values & Default | Storage | Effect | Source | Open Source | s1code Status / Backend Changes |
 |---|---|---|---|---|---|---|---|---|---|
-| 实例 | displayName / accentColor / enabled | Name / Accent color / Enable | 文本 / 颜色 / 开关 | 名称和颜色可省略，内置 driver 启用 | 服务端 | 更改实例显示及可用性 | packages/contracts/src/providerInstance.ts:79，UI ProviderInstanceCard.tsx:1 | 有 | `agents.toml` 已有 name/id；加启停 API。颜色属于外观，s1code 不做 |
-| 实例 | environment | Environment variables | 键值列表 | 省略表示无覆盖；每行可标 sensitive 或引用秘密 | 服务端，敏感值独立 | 合并进实例子进程环境，探测与正式运行共用有效配置 | packages/contracts/src/providerInstance.ts:43、64、79，UI ProviderSettingsForm.tsx:1 | 有 | 已有 `agents.env`；增加覆盖顺序、脱敏读写、敏感引用与按实例重启 |
-| 实例 | usageAccess | Usage access | 授权操作 | allowed / denied，未设代表尚未询问 | 服务端 | 控制读取 provider 本地使用记录及登录状态 | packages/contracts/src/providerInstance.ts:74 | 有 | 若做用量仪表板需专门权限与采集 |
-| Claude / Codex | config.binaryPath | Binary path | 文本 | 裁剪空白，空回退 claude / codex | 服务端 | 同一 executable 用于 probe 与正式启动 | S:746、825 | 有 | 已有 `agents.toml` command；加编辑、验证与刷新 |
-| Claude | config.homePath | CLAUDE_CONFIG_DIR path | 路径 | 空默认继承 env，最终 ~/.claude | 服务端 | 展开 ~；自定义目录给 `CLAUDE_CONFIG_DIR` | S:839，apps/server/src/provider/Drivers/ClaudeHome.ts:17 | 有 | `agents.env.CLAUDE_CONFIG_DIR` 可用，增加专门字段和优先级 |
-| Codex | config.homePath / config.shadowHomePath | CODEX_HOME path / Shadow home path | 路径 | 两者默认空；普通 home 最终 ~/.codex | 服务端 | 有效 home 经 `CODEX_HOME`；shadow 分离账号 auth 并共享适用的状态，调整启动配置 | S:760，apps/server/src/provider/Drivers/CodexDriver.ts:198，CodexHomeLayout.ts | 有 | `agents.env.CODEX_HOME` 可用；多账号 home 隔离需设计 |
-| Codex | config.setupMode | Use existing / managed | 引导流程 | existing / managed，未配置时可省略 | 服务端 | 现有 CLI/登录与 T3 管理安装或登录的路径不同 | S:748，UI CodexSetupSection.tsx:1 | 有 | 本机 CLI 与登录探测已有；托管安装与登录需另做 |
-| Claude / Codex | config.launchArgs | Launch arguments | 参数编辑器 | 字符串，空 | 服务端 | Claude 解析到 SDK 字段与 extraArgs；Codex 解析后追加为单独 argv | S:777、850，ClaudeAdapterV2.ts:2640，apps/server/src/provider/codexLaunchArgs.ts:6 | 有 | 需 `Vec<String>` 或等价结构和两条驱动接入，探测消费相同参数 |
-| Claude / Codex | config.customModels | Models / Custom models | 列表 | []，用户填写模型 ID 并可配置能力 | 服务端 | 与探测 catalog 合并，选择后进入模型字段 | S:784、846，UI ProviderModelsSection.tsx:1 | 有 | 已能选模型和探测；缺合并、能力验证与持久编辑 |
-| Claude / Codex | favorites / providerModelPreferences | 模型收藏、排序、隐藏 | 交互列表 | 服务端 null 表示未迁移，客户端初始 [] / {} | 服务端 + 兼容客户端 | 模型选择器过滤排序 | S:386、531、1433 | 有 | 模型目录已有，增加设置 |
-| Claude | config.autoCompactWindow | Auto-compact after | 文本 | 空使用 Claude 默认，否则 100000–1000000 token | 服务端 | SDK settings.env 的 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | S:861，ClaudeAdapterV2.ts:2717 | 有 | `agents.env` 可传变量，专门字段需合并 SDK settings |
-| Claude | config.idleCompaction / idleCompaction | Compact idle threads | 下拉 | 实例 default；全局 onReturn / beforeCacheExpires / off，旧开关默认 false | 服务端 | 环境默认可被实例覆盖，长时间闲置并超过阈值后安排压缩 | S:795、874、1529、1772 | 有 | 需 idle 调度、上下文计量和压缩生命周期 |
-| Claude | ModelSelection.options.effort / thinking | Effort / Thinking | 模型选择器 | 由模型声明；Default 让 Claude 选择，thinking 能力随模型变化 | 线程状态 / 环境或项目默认 | SDK effort、thinking、settings；运行中适用时更新 effort，切换 thinking 或清空 effort 重启会话 | ClaudeAdapterV2.ts:2441、2742、14238，ClaudeModelCatalog.ts:217 | 有 | 已用 adaptive summaries；缺每轮参数、动态能力和重启策略 |
-| Claude | ModelSelection.options.fastMode | Fast mode | 模型选择器开关 | 由模型声明，未选沿用当前设置 | 线程状态 / 环境或项目默认 | SDK flag settings，可更新现存会话 | ClaudeAdapterV2.ts:2454、14238 | 有 | 加模型能力与 SDK 控制等价实现 |
-| Codex | ModelSelection.options.reasoningEffort | Reasoning | 模型选择器 | `model/list` 的 supportedReasoningEfforts，默认 catalog defaultReasoningEffort，T3 可覆写少数模型 | 线程状态 / 环境或项目默认 | `turn/start.effort`，Plan 的 settings.reasoning_effort 与之一致 | apps/server/src/provider/CodexProvider.ts:262，CodexAdapterV2.ts:983、1045 | 有 | 当前 wire 只有少数模型的固定 effort；需接受并验证用户选择 |
-| Codex | ModelSelection.options.serviceTier / 旧 fastMode | Service Tier | 模型选择器 | Standard + catalog 返回层级，兼容旧 additionalSpeedTiers；可由 config.toml 提供有效值 | 线程状态 / 环境或项目默认 | `turn/start.serviceTier`；活跃会话可 `thread/settings/update`；订阅共享路径省略 | CodexProvider.ts:277、430、823，CodexAdapterV2.ts:986、8664 | 有 | 增加能力描述、字段和兼容处理 |
-| Claude / Codex | defaultRuntimeMode | Permissions | 下拉 | 四档见下表 | 服务端/项目/线程 | Claude SDK permissionMode；Codex JSON-RPC 权限字段 | packages/contracts/src/providerPolicy.ts:25，ClaudeAdapterV2.ts:3908，CodexAdapterV2.ts:868 | 有 | 已有三档，需 Auto 档与默认配置 |
-| Provider 高级 | providerHealthRefreshInterval | Health check interval | 秒数 | 默认 300 秒 | 服务端 | 调度刷新 CLI、认证和可用模型；可手动刷新 | S:1146、1577，UI ProviderSettingsPanel.tsx | 有 | 已有 5 分钟探测，增加可配间隔及立即刷新 |
-| Provider | 状态（派生） | Provider status / Refresh provider status | 状态及按钮 | 版本、可用性、登录状态、能力随探测变化 | 状态聚合，凭证仍在 provider 或独立秘密存储 | Claude 版本和 SDK 初始化；Codex 短命 app-server 读 account 和 model | apps/server/src/provider/ClaudeProvider.ts:696、817，CodexProvider.ts:763、990 | 有 | 已有 probe 与 `AgentInfo.status`，可补版本、错误详情及能力列表 |
-| Provider | textGenerators / usageLimitSources | Text generators / Usage providers | 动态实例列表 | {} / {} | 服务端，密钥单独保存 | 独立文本生成 service、HTTP 用量来源或 CLIProxyAPI hub | S:1659，`_chat.settings.providers-CEsjrXd8.js:1` | 有 | 保留为后续范围，文本生成可先复用现有两个 driver |
+| Instance | displayName / accentColor / enabled | Name / Accent color / Enable | Text / Color / Toggle | Name and color optional; built-in drivers enabled | Server | Change instance display and availability | packages/contracts/src/providerInstance.ts:79; UI ProviderInstanceCard.tsx:1 | Yes | `agents.toml` has name/id; add enable/disable API. Accent color is cosmetic and out of scope for s1code |
+| Instance | environment | Environment variables | Key-value list | Omitted means no override; each row may be marked sensitive or reference a secret | Server (sensitive values stored separately) | Merged into instance subprocess env; probing and real runs share effective config | packages/contracts/src/providerInstance.ts:43, 64, 79; UI ProviderSettingsForm.tsx:1 | Yes | `agents.env` exists; add precedence order, masked read/write, secret refs, and per-instance restart |
+| Instance | usageAccess | Usage access | Auth action | allowed / denied; unset means not yet asked | Server | Control reading local provider usage logs and login state | packages/contracts/src/providerInstance.ts:74 | Yes | Requires dedicated consent and collector if building a usage dashboard |
+| Claude / Codex | config.binaryPath | Binary path | Text | Trimmed; empty falls back to `claude` / `codex` | Server | Same executable used for probing and live launch | S:746, 825 | Yes | `agents.toml` command exists; add editing, validation, and refresh |
+| Claude | config.homePath | CLAUDE_CONFIG_DIR path | Path | Empty inherits env, ultimately `~/.claude` | Server | Expands `~`; custom dir passed as `CLAUDE_CONFIG_DIR` | S:839; apps/server/src/provider/Drivers/ClaudeHome.ts:17 | Yes | `agents.env.CLAUDE_CONFIG_DIR` works; add dedicated field and precedence |
+| Codex | config.homePath / config.shadowHomePath | CODEX_HOME path / Shadow home path | Path | Both default empty; regular home falls back to `~/.codex` | Server | Effective home passed via `CODEX_HOME`; shadow separates account auth while sharing applicable state and adjusting launch config | S:760; apps/server/src/provider/Drivers/CodexDriver.ts:198; CodexHomeLayout.ts | Yes | `agents.env.CODEX_HOME` works; multi-account home isolation needs design |
+| Codex | config.setupMode | Use existing / managed | Guided flow | existing / managed; optional when unconfigured | Server | Diverges between existing CLI/login and T3-managed install or login | S:748; UI CodexSetupSection.tsx:1 | Yes | Local CLI and login probing exist; managed install/login would be separate work |
+| Claude / Codex | config.launchArgs | Launch arguments | Arg editor | String, empty | Server | Claude parses into SDK fields + `extraArgs`; Codex parses and appends as individual argv entries | S:777, 850; ClaudeAdapterV2.ts:2640; apps/server/src/provider/codexLaunchArgs.ts:6 | Yes | Needs `Vec<String>` or equivalent wired into both drivers, consumed identically by probes |
+| Claude / Codex | config.customModels | Models / Custom models | List | `[]`; user enters model IDs and optional capabilities | Server | Merged with probed catalog; selected values populate model fields | S:784, 846; UI ProviderModelsSection.tsx:1 | Yes | Model selection and probing exist; missing merging, capability validation, and persistent editing |
+| Claude / Codex | favorites / providerModelPreferences | Model favorites, ordering, hiding | Interactive list | Server `null` means unmigrated; client initializes `[]` / `{}` | Server + legacy client | Filter and sort model picker | S:386, 531, 1433 | Yes | Model catalog exists; add settings |
+| Claude | config.autoCompactWindow | Auto-compact after | Text | Empty uses Claude default; otherwise 100000–1000000 tokens | Server | Passed via SDK `settings.env` as `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | S:861; ClaudeAdapterV2.ts:2717 | Yes | `agents.env` can pass env var; dedicated field requires merging SDK settings |
+| Claude | config.idleCompaction / idleCompaction | Compact idle threads | Dropdown | Instance `default`; global `onReturn` / `beforeCacheExpires` / `off`; legacy toggle default `false` | Server | Environment default overridable per instance; schedules compaction after prolonged idle above threshold | S:795, 874, 1529, 1772 | Yes | Needs idle scheduling, context metering, and compaction lifecycle |
+| Claude | ModelSelection.options.effort / thinking | Effort / Thinking | Model picker | Declared per model; `Default` lets Claude choose; thinking capability varies by model | Thread state / env or project default | SDK `effort`, `thinking`, `settings`; updates effort live where supported; toggling thinking or clearing effort restarts session | ClaudeAdapterV2.ts:2441, 2742, 14238; ClaudeModelCatalog.ts:217 | Yes | Uses adaptive summaries; missing per-turn params, dynamic capabilities, and restart policy |
+| Claude | ModelSelection.options.fastMode | Fast mode | Model picker toggle | Declared per model; unset keeps current setting | Thread state / env or project default | SDK flag settings; updatable on live session | ClaudeAdapterV2.ts:2454, 14238 | Yes | Add model capability and equivalent SDK control |
+| Codex | ModelSelection.options.reasoningEffort | Reasoning | Model picker | `supportedReasoningEfforts` from `model/list`, defaulting to catalog `defaultReasoningEffort` (T3 overrides a few models) | Thread state / env or project default | `turn/start.effort`; Plan mode `settings.reasoning_effort` stays aligned | apps/server/src/provider/CodexProvider.ts:262; CodexAdapterV2.ts:983, 1045 | Yes | Wire currently hardcodes effort for a few models; needs to accept and validate user choice |
+| Codex | ModelSelection.options.serviceTier / legacy fastMode | Service Tier | Model picker | Standard + catalog tiers, compatible with legacy `additionalSpeedTiers`; effective value may come from `config.toml` | Thread state / env or project default | `turn/start.serviceTier`; active sessions use `thread/settings/update`; omitted on shared subscription paths | CodexProvider.ts:277, 430, 823; CodexAdapterV2.ts:986, 8664 | Yes | Add capability metadata, field, and compatibility handling |
+| Claude / Codex | defaultRuntimeMode | Permissions | Dropdown | Four tiers; see table below | Server/Project/Thread | Claude SDK `permissionMode`; Codex JSON-RPC permission fields | packages/contracts/src/providerPolicy.ts:25; ClaudeAdapterV2.ts:3908; CodexAdapterV2.ts:868 | Yes | Three tiers exist; need `auto` tier and default persistence |
+| Provider advanced | providerHealthRefreshInterval | Health check interval | Seconds | Default 300 s | Server | Scheduled refresh of CLI, auth, and available models; supports manual refresh | S:1146, 1577; UI ProviderSettingsPanel.tsx | Yes | 5-minute probe exists; add configurable interval and manual trigger |
+| Provider | Status (derived) | Provider status / Refresh provider status | Status & button | Version, availability, login status, capabilities updated by probe | Aggregated state; credentials remain in provider or secret store | Claude version + SDK init; Codex ephemeral `app-server` reads account and models | apps/server/src/provider/ClaudeProvider.ts:696, 817; CodexProvider.ts:763, 990 | Yes | Probe and `AgentInfo.status` exist; can add version, error details, and capability list |
+| Provider | textGenerators / usageLimitSources | Text generators / Usage providers | Dynamic instance list | `{}` / `{}` | Server (secrets stored separately) | Dedicated text-gen service, HTTP usage sources, or CLIProxyAPI hub | S:1659; `_chat.settings.providers-CEsjrXd8.js:1` | Yes | Deferred; text generation can initially reuse the two existing drivers |
 
-### 命令与消息边界
+### Command and Message Boundaries
 
-- **Claude Code**。公开 main 由 `ClaudeAdapterV2` 调用 Claude Agent SDK。driver 解析实际 executable 和环境，adapter 编译 model 为 API 模型 ID，给 SDK 的 `pathToClaudeCodeExecutable`、`env`、`model`、`effort`、`thinking`、`permissionMode` 等。额外参数中的 `--add-dir`、`--plugin-dir`、`--settings`、`--append-system-prompt` 有专门转换，其余经 `extraArgs` 交给 SDK。T3 在初始化时给 SDK system prompt 附加片段。s1code 当前直接启动 CLI，已有 `--output-format stream-json --input-format stream-json`、`--model=…`、`--permission-mode=…`、`--resume=…`。新增选项时要复核 SDK 实际会生成的 argv 或控制消息。公开 main 的 SDK 调用与 s1code 的直接实现分别见 `ClaudeAdapterV2.ts:2638` 与 `crates/s1-claude/src/launch.rs:117`。
-  安装包 SDK 中已核对实际线格式：初始 argv 包括 `--effort=<值>`、`--thinking=adaptive` 或 `--thinking=disabled`、`--thinking-display=<值>`、`--model=<ID>`、`--permission-mode=<值>` 与必要的 `--settings`。运行期 SDK 发 stream-json 控制请求，子类型 `apply_flag_settings` 携带 effortLevel / fastMode，另有 `set_model` 和 `set_permission_mode`。证据为 `apps/server/dist/sdk-DZX4LfOe.mjs:45083、45131、46157、46218、46232`。
+- **Claude Code.** Open-source `main` calls the Claude Agent SDK from `ClaudeAdapterV2`. The driver resolves the executable and environment, and the adapter maps the model to an API model ID, passing `pathToClaudeCodeExecutable`, `env`, `model`, `effort`, `thinking`, `permissionMode`, etc. to the SDK. Extra flags `--add-dir`, `--plugin-dir`, `--settings`, and `--append-system-prompt` undergo specialized conversion, while remaining flags pass through `extraArgs`. T3 appends fragments to the SDK system prompt during initialization. s1code currently launches the CLI directly with `--output-format stream-json --input-format stream-json`, `--model=…`, `--permission-mode=…`, and `--resume=…`. When adding options, re-verify the actual argv or control messages produced by the SDK. Compare `ClaudeAdapterV2.ts:2638` (open-source SDK call) and `crates/s1-claude/src/launch.rs:117` (s1code direct launch).
+  Wire format verified in the installer SDK bundle: initial argv includes `--effort=<value>`, `--thinking=adaptive` or `--thinking=disabled`, `--thinking-display=<value>`, `--model=<ID>`, `--permission-mode=<value>`, and `--settings` where needed. At runtime, the SDK sends stream-json control requests with subtype `apply_flag_settings` carrying `effortLevel` / `fastMode`, plus `set_model` and `set_permission_mode`. Evidence: `apps/server/dist/sdk-DZX4LfOe.mjs:45083, 45131, 46157, 46218, 46232`.
 
-- **Codex**。启动向量为 `<binary> app-server -c thread_unload_delay_secs=0 …`，额外参数为 tokenized argv，非空 `T3CODE_CODEX_LAUNCH_ARGS` 优先于实例文本。T3 在 strict config 且版本未知或低于 0.154.0 时省略内置 unload-delay 配置。有效实例环境提供 `CODEX_HOME`。启动后先 `initialize`，调用 `thread/start` 或 `thread/resume` 绑定原生会话，`turn/start` 发送所选模型、effort、serviceTier、approvalPolicy、approvalsReviewer、sandboxPolicy 等。检查路径用 `account/read`、`model/list` 获取账号及能力。当前 s1code 的 app-server 跨线程共享，新增多个 Codex 实例时，应按有效实例配置隔离进程池，并保持原生 thread ID 归属。见 `apps/server/src/provider/codexLaunchArgs.ts:6`、`CodexAdapterV2.ts:1035、2077`、`crates/s1-codex/src/rpc.rs:96、369`、`crates/s1-codex/src/wire.rs:147`。
-- **默认模型与每轮选项**。项目或环境设置给新线程提供选择，已开始线程保留自身选择。模型能力控制 effort、thinking、Service Tier 的可见性。指定模型时 Claude 经 SDK，Codex 经 JSON-RPC 字段。实例 home 控制 provider 自己配置的默认值，与 T3 的新线程默认选择独立。
-- **安装包中核实名称的其他 Provider**。Antigravity、Cursor、OpenCode、Kiro、Muse Code、Pi、Grok、fx、ACP Registry。ACP Registry 的具体名单由注册表加载。名称证据为安装包 `utils-BRWZdN09.js:1` 的驱动元数据，以及 `_chat.settings.providers-CEsjrXd8.js:1` 和其他 Provider UI chunk。s1code 保持 Claude/Codex 两家。
+- **Codex.** Launch vector is `<binary> app-server -c thread_unload_delay_secs=0 …`, with additional args tokenized into argv; non-empty `T3CODE_CODEX_LAUNCH_ARGS` overrides instance text. T3 omits the built-in unload-delay override under strict config when version is unknown or below 0.154.0. Effective instance env provides `CODEX_HOME`. After startup, T3 sends `initialize`, binds native sessions via `thread/start` or `thread/resume`, and sends selected `model`, `effort`, `serviceTier`, `approvalPolicy`, `approvalsReviewer`, and `sandboxPolicy` on `turn/start`. Probing uses `account/read` and `model/list` for account and capability data. Today s1code shares one `app-server` across threads; supporting multiple Codex instances requires isolating process pools per effective instance config while preserving native thread ID ownership. See `apps/server/src/provider/codexLaunchArgs.ts:6`, `CodexAdapterV2.ts:1035, 2077`, `crates/s1-codex/src/rpc.rs:96, 369`, `crates/s1-codex/src/wire.rs:147`.
+- **Default model and per-turn options.** Project or environment settings initialize new threads; existing threads keep their own selection. Model capabilities govern visibility of `effort`, `thinking`, and `Service Tier`. Model selection flows through the SDK for Claude and JSON-RPC fields for Codex. Instance home controls the provider's own config defaults independently from T3's new-thread defaults.
+- **Other providers verified by name in installer bundle.** Antigravity, Cursor, OpenCode, Kiro, Muse Code, Pi, Grok, fx, ACP Registry (specific entries loaded from the registry). Name evidence comes from driver metadata in `utils-BRWZdN09.js:1`, `_chat.settings.providers-CEsjrXd8.js:1`, and other provider UI chunks. s1code stays focused on Claude and Codex.
 
-| T3 RuntimeMode | Claude SDK 权限路径 | Codex turn/start |
+| T3 RuntimeMode | Claude SDK Permission Path | Codex `turn/start` |
 |---|---|---|
 | approval-required | default | untrusted / user / readOnly |
 | auto-accept-edits | acceptEdits | on-request / user / workspaceWrite |
 | auto | auto | on-request / auto_review / workspaceWrite |
-| full-access | bypassPermissions，且 SDK 启用对应授权标志 | granular（保留 MCP elicitation）/ user / dangerFullAccess |
+| full-access | bypassPermissions (with matching SDK authorization flag enabled) | granular (preserving MCP elicitation) / user / dangerFullAccess |
 
-权限表来自 `ClaudeAdapterV2.ts:3872、3908` 和 `CodexAdapterV2.ts:868`。s1code 当前三档见 [架构 §9.1](../ARCHITECTURE.md#91-接入方式与注册表)。新增默认项时要区分新线程初始化、已打开线程切换与原生会话 resume。
+Permission table derived from `ClaudeAdapterV2.ts:3872, 3908` and `CodexAdapterV2.ts:868`. See [ARCHITECTURE.md §9.1](../ARCHITECTURE.md#91-integration-and-registry) for s1code's current three tiers. When adding defaults, distinguish new-thread initialization, live switching on open threads, and native session resume.
 
-### 提交说明与 PR 模板
+### Commit Messages and PR Templates
 
-`sourceControlWritingStyle.mode` 取 `repo_conventions`（默认）、`conventional_commits`、`custom`，`customInstructions` 默认空，`followChangeRequestTemplates` 默认 true，可在项目层覆盖。旧版本的纯字符串解码为自定义指令。参见 `S:1098–1134`。这些字段调节生成稿的提示内容，Git 仓库中的模板与 commit/PR 最终操作各自照常生效。
+`sourceControlWritingStyle.mode` accepts `repo_conventions` (default), `conventional_commits`, and `custom`; `customInstructions` defaults to empty and `followChangeRequestTemplates` defaults to `true`, all overridable per project. Legacy plain strings decode as custom instructions (`S:1098–1134`). These fields shape prompts for generated drafts while repository templates and actual commit/PR operations continue as normal.
 
-## 键盘快捷键
+## Keybindings
 
-Settings → Keybindings 可以搜索、录入、取消绑定、恢复默认，及打开环境里的 `keybindings.json`。格式为按序 JSON 数组，每条 `{ "key": "mod+j", "command": "terminal.toggle", "when": "terminalOpen && !terminalFocus" }`，`when` 可选。条件接受 `!`、`&&`、`||` 和括号。同一按键最后一条匹配规则获胜。默认规则可随升级补入，保留用户自定义。macOS 的 mod 是 Cmd，Windows/Linux 是 Ctrl。配置修改需要时可用客户端本地文件；只有要跨客户端共享环境规则时才需 daemon 的校验、写入和变更通知。源码见 `packages/shared/src/keybindings.ts:58`、`packages/contracts/src/keybindings.ts:1`、`apps/server/src/keybindings.ts:1`、`docs/user/keybindings.md:48`。
+Settings → Keybindings supports searching, recording, unbinding, resetting to defaults, and opening the environment's `keybindings.json`. Format is an ordered JSON array of entries like `{ "key": "mod+j", "command": "terminal.toggle", "when": "terminalOpen && !terminalFocus" }` (`when` is optional). Conditions support `!`, `&&`, `||`, and parentheses. For identical keys, the last matching rule wins. Default rules can be merged in across upgrades without overwriting user customizations. `mod` is Cmd on macOS and Ctrl on Windows/Linux. Edits can live in a client-local file if needed; daemon validation, writes, and change notifications are only required if sharing environment rules across clients. Sources: `packages/shared/src/keybindings.ts:58`, `packages/contracts/src/keybindings.ts:1`, `apps/server/src/keybindings.ts:1`, `docs/user/keybindings.md:48`.
 
-| 分类 | 默认绑定摘要 |
+| Category | Default Bindings Summary |
 |---|---|
-| Workspace | mod+b 侧栏，F6 / Shift+F6（也有 mod 变体）移动焦点，mod+[ / mod+] 导航，mod+alt+b 右面板，mod+alt+e 最大化，mod+shift+b 线程面板 |
-| 终端 | mod+j 显隐；聚焦 terminal 时 mod+n 新建、mod+w 关闭、mod+d / mod+shift+d 分屏；Mac cmd+shift+[ / ] 切换，非 Mac ctrl+alt+[ / ] |
-| 右面板和 diff | mod+t 新页（右面板已打开时），mod+w 关闭，mod+shift+t 重开，mod+d 切换 diff（终端外） |
-| 命令与查找 | mod+k 命令面板，mod+p 文件选择，mod+shift+f 项目搜索，mod+f 聊天搜索（终端和预览外），mod+o 打开常用编辑器 |
-| 输入与新线程 | mod+n / mod+shift+o 新建，mod+shift+n 新建本地，mod+alt+n 无项目新建；mod+Enter 运行时相反的 queue/steer 或草稿后台发送；mod+alt+Enter 后台发送或发完新建，mod+shift+Enter 发送队首，alt+↑ 编辑队列 |
-| 选择 | mod+shift+m 模型，+h 环境，+e effort，+a 权限，+x 工作区，+g Git 分支，+l 上一工作树；模型选择器内 mod+shift+↑/↓ 切换 provider |
-| 线程 | mod+shift+[ / ] 上/下一条，mod+shift+c 复制引用，mod+shift+k 复制 PR 号，mod+shift+s 归整，mod+shift+p 置顶，mod+z 撤销；桌面 mod+1–9 按上下文跳线程或模型 |
-| 用量 | mod+u 打开；用量页 c / t / l 切视图，mod+shift+1–4 切周期 |
-| s1code 不做 | 预览 mod+shift+j、聚焦时 mod+r / l / f / = / + / - / 0；主题 mod+alt+a、mod+alt+shift+a / t；语音 mod+shift+d |
+| Workspace | `mod+b` sidebar, `F6` / `Shift+F6` (plus `mod` variants) move focus, `mod+[` / `mod+]` navigate, `mod+alt+b` right panel, `mod+alt+e` maximize, `mod+shift+b` threads panel |
+| Terminal | `mod+j` toggle; while terminal focused: `mod+n` new, `mod+w` close, `mod+d` / `mod+shift+d` split; `cmd+shift+[` / `]` switch on macOS, `ctrl+alt+[` / `]` on non-macOS |
+| Right panel & diff | `mod+t` new tab (when right panel open), `mod+w` close, `mod+shift+t` reopen, `mod+d` toggle diff (outside terminal) |
+| Command & search | `mod+k` command palette, `mod+p` file picker, `mod+shift+f` project search, `mod+f` chat search (outside terminal/preview), `mod+o` open in preferred editor |
+| Composer & new thread | `mod+n` / `mod+shift+o` new, `mod+shift+n` new local, `mod+alt+n` new without project; `mod+Enter` opposite of queue/steer while running or background-send draft; `mod+alt+Enter` background-send or send-and-new, `mod+shift+Enter` send queue head, `alt+↑` edit queue |
+| Pickers | `mod+shift+m` model, `+h` environment, `+e` effort, `+a` permissions, `+x` workspace, `+g` Git branch, `+l` previous worktree; inside model picker `mod+shift+↑/↓` switches provider |
+| Threads | `mod+shift+[` / `]` prev/next, `mod+shift+c` copy reference, `mod+shift+k` copy PR number, `mod+shift+s` settle, `mod+shift+p` pin, `mod+z` undo; desktop `mod+1–9` jumps threads or models depending on context |
+| Usage | `mod+u` open; on usage page `c` / `t` / `l` switch view, `mod+shift+1–4` switch period |
+| Out of scope for s1code | Preview `mod+shift+j`, focused `mod+r / l / f / = / + / - / 0`; themes `mod+alt+a`, `mod+alt+shift+a / t`; voice `mod+shift+d` |
 
-## s1code 不做的类别
+## Categories Excluded from s1code
 
-- **主题 / 外观主题**。配色、主题导入与社区主题、玻璃透明度、字体主题、外观关联的微调、面板动画。
-- **侧边栏杂项功能**。项目分组和顺序、Working 区、行布局、多行行、侧栏自动归整、置顶确认。
-- **快照**。SnapShots、全局截图键、读取辅助功能文字、闪光、音效和动画。
-- **语音**。麦克风、听写键、本地与云端转录、模型/硬件/语言、词典、降噪及清理。
-- **设备**。设备来源、模拟器、EAS、Simlock、Agent 设备访问。
-- **浏览器**。浏览器 profile、录制、打开方式、搜索引擎、Agent 浏览器访问。
-- **预览窗口**。HTML 预览宽度、浮窗、默认 viewport/zoom/appearance、预览隧道及浏览器预览快捷键。
+- **Themes / Appearance theming.** Color palettes, theme import and community themes, glass opacity, font themes, appearance-linked tweaks, panel animations.
+- **Sidebar miscellaneous features.** Project grouping and ordering, Working section, row layouts, multiline rows, sidebar auto-settle, unpin confirmation.
+- **SnapShots.** SnapShots, global capture shortcut, reading accessibility text, capture flash, sound, and animations.
+- **Voice.** Microphone, dictation shortcut, local and cloud transcription, model/hardware/language, dictionary, noise reduction, and cleanup.
+- **Devices.** Device sources, simulators, EAS, Simlock, agent device access.
+- **Browser.** Browser profiles, recording, link targets, search engine, agent browser access.
+- **Preview windows.** HTML preview width, floating preview, default viewport/zoom/appearance, preview tunnel, and browser preview shortcuts.
 
-## s1code 当前分支已有协议骨架
+## Existing Protocol Skeleton in Current s1code Branch
 
-`crates/s1-protocol/src/settings.rs:11` 已定义 Agent 和权限默认值，缺权限值时回退到 `approval-required`。同文件 :20 已声明实例 enabled、binary_path、home_dir、env、custom_models、hidden_models、default_model、default_effort 与 service_tier。 `crates/s1-protocol/src/ops.rs:242` 声明了 `settings.get` 和 `settings.update`，`crates/s1-protocol/src/event.rs:214` 声明了 SettingsChanged。当前 checkout 搜索这些符号只发现协议声明，尚未看到 daemon 的 handler 或实际存储。 `crates/s1-provider/src/driver.rs:101` 已有 session options 载体，Codex wire 当前仍从模型推导固定 effort。实施时优先接通这些结构并补缺字段；动态更新还需要与 `agents.toml` 的优先级和兼容规则。
+`crates/s1-protocol/src/settings.rs:11` already defines agent and permission defaults, falling back to `approval-required` when unset. Line 20 of the same file declares instance `enabled`, `binary_path`, `home_dir`, `env`, `custom_models`, `hidden_models`, `default_model`, `default_effort`, and `service_tier`. `crates/s1-protocol/src/ops.rs:242` declares `settings.get` and `settings.update`, and `crates/s1-protocol/src/event.rs:214` declares `SettingsChanged`. Searching the current checkout finds only these protocol declarations—no daemon handlers or storage yet. `crates/s1-provider/src/driver.rs:101` already has a session options carrier, while Codex wire still derives fixed effort from the model. Implementation should wire these structures first and fill missing fields; live updates also require precedence and compatibility rules with `agents.toml`.
 
-## 可借鉴行为和后端优先级
+## Adoptable Behaviors and Backend Priorities
 
-- **Git 文案**。把 commit/PR 写作提示词、专用模型、仓库模板和 PR review 文案建模为可继承配置，加一个返回草稿的文本生成接口。
-- **Worktree**。创建前求值分支命名、工作树根、远程起点和子模块，清理时结合 thread 状态与 Git 本地改动保护。
-- **Git 后台动作**。fetch 与 pull 各自维护策略，避免后台拉取与用户操作或 agent 工作交错。
-- **通知**。通过已有线程事件驱动客户端系统通知、声音及应用内提示。
-- **发送键与运行中追发**。发送快捷键在客户端处理，排队和 steer 由 daemon 根据 provider 能力决定。
-- **时间戳、确认和 diff**。这些偏好主要影响渲染和操作入口；复用现有事件和数据。
-- **优先实现后端**。先提供有作用域的设置读写与变更事件、实例配置/probe 一致性、模型能力与参数透传，再加项目 Git/worktree 默认、独立文本生成和后台任务。多个 Codex 实例需会话和进程隔离，配置写入需原子化并保留旧格式迁移。
+- **Git writing.** Model commit/PR writing prompts, dedicated model, repo templates, and PR review copy as inheritable settings, paired with a text-generation API returning drafts.
+- **Worktrees.** Resolve branch naming, worktree root, remote base, and submodules before creation; combine thread state and local-change protection during cleanup.
+- **Git background actions.** Keep fetch and pull policies separate to avoid background pulls colliding with user operations or agent work.
+- **Notifications.** Drive client system notifications, sound, and in-app alerts from existing thread events.
+- **Send shortcut and mid-turn follow-ups.** Handle send shortcuts client-side; let the daemon decide queue vs. steer based on provider capabilities.
+- **Timestamps, confirmations, and diffs.** These preferences mainly affect rendering and action triggers; reuse existing events and data.
+- **Backend first.** Deliver scoped settings read/write + change events, instance config/probe consistency, and model capability + parameter pass-through first; then add project Git/worktree defaults, standalone text generation, and background jobs. Multiple Codex instances need session and process isolation, and config writes must be atomic while preserving legacy migration.
 
-## 固定设置搜索索引对照
+## Static Settings Search Index Comparison
 
-下表记录两份产物的固定搜索条目，用于定位分区、可见设置或操作。ID 是 UI 搜索锚点。上方核心表给出已追踪的持久化 key 与协议。索引中的动态快捷命令、驱动和主机表单不展开。每项位置指 `apps/web/src/components/settings/settingsSearch.ts` 中的注册行；安装证据为 `settingsSearch-x0nNMZmd.js:1`。开源独有搜寻项的可见控件差异仍需进一步确认。其余尚未逐一核实的控件默认、服务端消费和 s1code 映射以此索引保留证据，不从 ID 推断。
+The table below records static search entries from both artifacts to locate sections, visible settings, or actions. IDs are UI search anchors. The core table above lists tracked persisted keys and protocols. Dynamic keybinding commands, drivers, and host forms in the index are not expanded. Line numbers refer to registration lines in `apps/web/src/components/settings/settingsSearch.ts`; installer evidence is `settingsSearch-x0nNMZmd.js:1`. Visible control differences for open-source-only search entries still need further verification. For entries not individually verified above, control defaults, server consumption, and s1code mappings remain documented via this index without inferring from IDs.
 
-| 页面 | 搜索 ID | 文案 | 开源行 | 安装包索引 |
+| Page | Search ID | Label | Open-Source Line | Installer Index |
 |---|---|---|---|---|
-| general | `project-grouping` | Project grouping | 487 | 有 |
-| general | `project-order` | Project order | 493 | 有 |
-| general | `working-shelf` | Working section | 519 | 有 |
-| general | `thread-notifications` | Thread notifications | 778 | 有 |
-| general | `in-app-notifications` | In-app notifications | 784 | 有 |
-| general | `language` | Language | 790 | 有 |
-| general | `time-format` | Time format | 800 | 有 |
-| general | `unpin-confirmation` | Unpin confirmation | 946 | 有 |
-| general | `archive-confirmation` | Archive confirmation | 952 | 有 |
-| general | `delete-confirmation` | Delete confirmation | 958 | 有 |
-| general | `terminal-close-confirmation` | Terminal close confirmation | 964 | 有 |
-| general | `quit-confirmation` | Quit shortcut | 970 | 有 |
-| appearance | `color-scheme` | Color scheme | 347 | 有 |
-| appearance | `theme` | Themes | 354 | 有 |
-| appearance | `setting-appearance-contrast` | Contrast | 362 | 有 |
-| appearance | `setting-glass-opacity` | Glass opacity | 369 | 有 |
-| appearance | `chat-width` | Chat width | 383 | 有 |
-| appearance | `html-preview-width` | HTML preview width | 389 | 有 |
-| appearance | `thread-details-items` | Thread details | 395 | 有 |
-| appearance | `sidebar-row-layout` | Sidebar thread rows | 405 | 无同 ID |
-| appearance | `effort-display` | Effort display | 415 | 有 |
-| appearance | `math-rendering` | Render math | 421 | 有 |
-| appearance | `panel-animations` | Panel animations | 427 | 有 |
-| appearance | `environment-identification` | Environment identification | 432 | 有 |
-| appearance | `interface-font` | Interface font | 439 | 有 |
-| appearance | `prompt-font` | Prompt font | 445 | 有 |
-| appearance | `code-font` | Code font | 451 | 有 |
-| appearance | `terminal-font` | Terminal font | 457 | 有 |
-| appearance | `separate-fonts` | Separate fonts | 463 | 有 |
-| appearance | `font-smoothing` | Font smoothing | 469 | 有 |
-| appearance | `word-wrap` | Word wrap | 476 | 有 |
-| appearance | `composer-context` | Composer context | 482 | 有 |
-| chat | `tool-call-visibility` | Tool calls in chat | 540 | 有 |
-| chat | `screen-reader-announcements` | Screen reader announcements | 550 | 有 |
-| chat | `screen-reader-window-title` | Screen reader window title | 560 | 有 |
-| chat | `skills-in-slash-menu` | Show skills in slash menu | 839 | 有 |
-| chat | `composer-rich-text` | Rich text composer | 845 | 有 |
-| chat | `send-shortcut` | Send shortcut | 851 | 有 |
-| chat | `follow-up-behavior` | Follow-up behavior | 857 | 有 |
-| chat | `side-thread-open-target` | Open subagents and side chats in | 863 | 有 |
-| diffs | `diff-color-scheme` | Diff colors | 375 | 有 |
-| diffs | `hide-whitespace-changes` | Hide whitespace changes | 813 | 有 |
-| diffs | `default-diff-file-state` | Default diff file state | 819 | 有 |
-| diffs | `diff-layout` | Diff layout | 825 | 有 |
-| diffs | `proactive-panels` | Open pull requests and changes panels proactively | 831 | 有 |
-| diffs | `pull-request-links-open-in-app` | Open pull requests in T3 Code | 1258 | 有 |
-| keybindings | `keybindings` | Keybindings | 1067 | 有 |
-| voice | `voice-transcription-destination` | Transcribe with | 624 | 有 |
-| voice | `voice-microphone` | Microphone | 634 | 有 |
-| voice | `dictation-shortcut-mode` | Dictation shortcut | 640 | 有 |
-| voice | `speech-language` | Transcription language | 646 | 有 |
-| voice | `speech-dictionary` | Dictionary | 652 | 有 |
-| voice | `speech-project-dictionary` | Project dictionary | 661 | 有 |
-| voice | `speech-post-processing-model` | Cleanup model | 670 | 有 |
-| voice | `speech-correction-word` | Correction cue | 677 | 有 |
-| voice | `speech-silence-filtering` | Silence filtering | 683 | 有 |
-| voice | `remove-filler-words` | Remove filler words | 689 | 有 |
-| voice | `speech-post-processing` | Clean up transcripts | 695 | 有 |
-| voice | `speech-models` | Transcription models | 701 | 有 |
-| voice | `speech-hardware` | Transcription hardware and model unloading | 711 | 有 |
-| voice | `speech-streaming` | Streaming transcription | 717 | 有 |
-| voice | `microphone-test` | Test microphone | 725 | 有 |
-| voice | `transcription-test` | Test model | 731 | 有 |
-| snap-shot | `snap-shot-enabled` | SnapShots | 1074 | 有 |
-| snap-shot | `snap-shot-accessibility` | Include app text | 1080 | 有 |
-| snap-shot | `snap-shot-shortcut` | Capture shortcut | 1089 | 有 |
-| snap-shot | `snap-shot-sound` | Capture sound | 1095 | 有 |
-| snap-shot | `snap-shot-flash` | Capture flash | 1101 | 有 |
-| snap-shot | `snap-shot-animations` | Capture animations | 1107 | 有 |
-| providers | `compact-idle-threads` | Compact idle threads | 745 | 有 |
-| providers | `providers` | Providers | 1113 | 有 |
-| providers | `usage-providers` | Usage providers | 1124 | 有 |
-| providers | `text-generators` | Text generators | 1135 | 有 |
-| providers | `provider-health-check-interval` | Health check interval | 1147 | 有 |
-| threads | `project-defaults` | Project defaults and overrides | 306 | 有 |
-| threads | `default-model` | Default model | 323 | 有 |
-| threads | `fallback-model` | Fallback model | 330 | 有 |
-| threads | `default-permissions` | Permissions | 338 | 有 |
-| threads | `snooze-options` | Snooze options | 499 | 有 |
-| threads | `snooze-limited-threads` | Snooze until limits reset | 507 | 有 |
-| threads | `auto-resume-limited-threads` | Resume after usage limits | 513 | 有 |
-| threads | `auto-settle-inactive-threads` | Auto-settle inactive threads | 737 | 有 |
-| threads | `auto-settle-merged-threads` | Auto-settle merged threads | 752 | 有 |
-| threads | `keep-threads-with-pull-requests` | Keep threads with a PR | 760 | 有 |
-| threads | `days-before-auto-settle` | Days of inactivity before auto-settle | 769 | 有 |
-| threads | `response-streaming` | Response streaming | 806 | 有 |
-| threads | `new-threads` | New threads | 911 | 有 |
-| threads | `add-project-starts-in` | Add project starts in | 932 | 有 |
-| threads | `ghq-clone-layout` | Clone into host folders | 939 | 有 |
-| threads | `text-generation-model` | Text generation model | 977 | 有 |
-| threads | `thread-title-instructions` | Thread title instructions | 984 | 有 |
-| browser | `agent-browser-access` | Agent browser access | 1161 | 有 |
-| browser | `browser-profiles` | Browser profiles | 1199 | 有 |
-| browser | `browser-default-profile` | Default browser profile | 1205 | 有 |
-| browser | `browser-default-viewport` | Default browser viewport | 1211 | 有 |
-| browser | `browser-default-zoom` | Default browser zoom | 1217 | 有 |
-| browser | `browser-default-appearance` | Default browser appearance | 1223 | 有 |
-| browser | `browser-recording-frame-rate` | Browser recording frame rate | 1229 | 有 |
-| browser | `browser-recording-key-presses` | Show key presses in recordings | 1234 | 有 |
-| browser | `browser-recording-mouse-presses` | Show mouse presses in recordings | 1240 | 有 |
-| browser | `browser-link-target` | Open links in | 1246 | 有 |
-| browser | `browser-search-engine` | Search engine | 1252 | 有 |
-| browser | `browser-auto-show-floating-preview` | Auto-show floating preview | 1266 | 有 |
-| devices | `device-sources` | Device sources | 1168 | 有 |
-| devices | `agent-device-access` | Agents can use devices | 1178 | 有 |
-| devices | `device-hub` | Use devices | 1185 | 有 |
-| devices | `device-platform-support` | Local simulators | 1192 | 有 |
-| scheduled-tasks | `scheduled-tasks` | Scheduled tasks | 1156 | 有 |
-| projects | `project-overview` | Project overview | 313 | 有 |
-| projects | `project-actions` | Actions | 1387 | 有 |
-| projects | `project-repositories` | Repositories | 1394 | 有 |
-| source-control | `automatic-pull` | Automatically pull | 1272 | 有 |
-| source-control | `remove-agent-credits-on-merge` | Remove agent credits when merging | 1279 | 有 |
-| source-control | `pull-request-merge-method` | Default merge method | 1288 | 有 |
-| source-control | `issue-trackers` | Issue trackers | 1295 | 有 |
-| source-control | `source-control` | Source control | 1302 | 有 |
-| source-control | `source-control-writing-style` | Commit and pull request writing | 1331 | 有 |
-| source-control | `follow-change-request-templates` | Follow pull request templates | 1342 | 有 |
-| source-control | `source-control-writer-model` | Source control writer model | 1351 | 有 |
-| source-control | `review-guides` | Review guides (beta) | 1361 | 有 |
-| source-control | `review-guide-model` | Review guide model | 1368 | 有 |
-| source-control | `review-guide-instructions` | Review guide instructions | 1378 | 有 |
-| worktrees | `storage-worktree-keep-when` | Keep worktrees with local changes | 257 | 有 |
-| worktrees | `storage-worktrees` | Worktree cleanup | 276 | 有 |
-| worktrees | `storage-worktrees-location` | Worktree location | 288 | 有 |
-| worktrees | `worktree-submodules` | Submodules | 918 | 有 |
-| worktrees | `start-from-origin` | Start from remote | 925 | 有 |
-| worktrees | `worktree-branch-naming` | Worktree branch naming | 1322 | 有 |
-| connections | `local-environment` | Local environment | 1407 | 有 |
-| connections | `linked-environments` | Linked environments | 1512 | 有 |
-| connections | `remote-environments` | Environments | 1520 | 有 |
-| connections | `load-balancing` | Load balancing | 1526 | 有 |
-| connections | `pull-request-routing` | Pull request sharing | 1536 | 有 |
-| access | `environment-icon` | Environment icon | 1400 | 有 |
-| access | `network-access` | Network access | 1414 | 有 |
-| access | `tailscale-https` | Tailscale HTTPS | 1422 | 有 |
-| access | `wsl-backend` | WSL backend | 1431 | 有 |
-| access | `t3-connect` | T3 Connect | 1445 | 有 |
-| access | `mcp-url` | MCP URL | 1455 | 无同 ID |
-| access | `connect-device-approval` | Require approval for new devices | 1463 | 有 |
-| access | `hold-webhooks-while-offline` | Hold webhooks while offline | 1474 | 有 |
-| access | `publish-agent-activity` | Publish agent activity | 1484 | 有 |
-| access | `preview-tunnel` | Preview tunnel | 1493 | 有 |
-| access | `connections-environment` | This machine | 1502 | 有 |
-| secrets | `secret-providers` | Secret providers | 1544 | 有 |
-| secrets | `secret-providers-add` | Add secret provider | 1551 | 有 |
-| maintenance | `storage-delete-now` | Delete now | 269 | 有 |
-| maintenance | `storage-artifacts` | Artifacts and logs | 295 | 有 |
-| maintenance | `provider-update-checks` | Provider update checks | 873 | 有 |
-| maintenance | `continue-threads-after-server-update` | Continue threads after restarts | 882 | 有 |
-| maintenance | `keep-awake-while-agents-work` | Keep awake while agents work | 893 | 有 |
-| maintenance | `background-activity` | Background activity | 900 | 有 |
-| maintenance | `diagnostics` | Diagnostics | 1038 | 有 |
-| maintenance | `git-fetch-interval` | Git fetch interval | 1311 | 有 |
-| diagnostics | `telemetry-export` | OpenTelemetry export | 1030 | 有 |
-| labs | `boring-sidebar` | Boring sidebar (group by project) | 525 | 有 |
-| labs | `boring-sidebar-multiline` | Two-line folder rows | 531 | 有 |
-| labs | `guest-links` | Guest links | 570 | 有 |
-| labs | `linked-environments-beta` | Linked environments | 577 | 有 |
-| labs | `workflows-beta` | Workflows | 584 | 有 |
-| labs | `workflow-skipped-runs` | Skipped runs kept | 591 | 有 |
-| labs | `prompt-suggestions-beta` | Suggest next prompt | 600 | 有 |
-| labs | `simlock-hosts` | Simlock device hosts (alpha) | 607 | 有 |
-| labs | `worktree-fast-checkout` | Fast worktree checkout | 616 | 有 |
-| labs | `agent-feedback` | Agent feedback | 1051 | 有 |
-| about | `app-version` | Version | 991 | 有 |
-| about | `update-track` | Update track | 997 | 有 |
-| about | `cli-command` | t3 command | 1004 | 有 |
-| about | `mobile-app` | Mobile app | 1011 | 有 |
-| about | `welcome-page` | Welcome page | 1017 | 有 |
-| about | `privacy-policy` | Privacy policy | 1024 | 有 |
-| about | `open-source-licenses` | Open source licenses | 1061 | 有 |
-| archived | `archive` | Archived threads | 1559 | 有 |
+| general | `project-grouping` | Project grouping | 487 | Yes |
+| general | `project-order` | Project order | 493 | Yes |
+| general | `working-shelf` | Working section | 519 | Yes |
+| general | `thread-notifications` | Thread notifications | 778 | Yes |
+| general | `in-app-notifications` | In-app notifications | 784 | Yes |
+| general | `language` | Language | 790 | Yes |
+| general | `time-format` | Time format | 800 | Yes |
+| general | `unpin-confirmation` | Unpin confirmation | 946 | Yes |
+| general | `archive-confirmation` | Archive confirmation | 952 | Yes |
+| general | `delete-confirmation` | Delete confirmation | 958 | Yes |
+| general | `terminal-close-confirmation` | Terminal close confirmation | 964 | Yes |
+| general | `quit-confirmation` | Quit shortcut | 970 | Yes |
+| appearance | `color-scheme` | Color scheme | 347 | Yes |
+| appearance | `theme` | Themes | 354 | Yes |
+| appearance | `setting-appearance-contrast` | Contrast | 362 | Yes |
+| appearance | `setting-glass-opacity` | Glass opacity | 369 | Yes |
+| appearance | `chat-width` | Chat width | 383 | Yes |
+| appearance | `html-preview-width` | HTML preview width | 389 | Yes |
+| appearance | `thread-details-items` | Thread details | 395 | Yes |
+| appearance | `sidebar-row-layout` | Sidebar thread rows | 405 | No matching ID |
+| appearance | `effort-display` | Effort display | 415 | Yes |
+| appearance | `math-rendering` | Render math | 421 | Yes |
+| appearance | `panel-animations` | Panel animations | 427 | Yes |
+| appearance | `environment-identification` | Environment identification | 432 | Yes |
+| appearance | `interface-font` | Interface font | 439 | Yes |
+| appearance | `prompt-font` | Prompt font | 445 | Yes |
+| appearance | `code-font` | Code font | 451 | Yes |
+| appearance | `terminal-font` | Terminal font | 457 | Yes |
+| appearance | `separate-fonts` | Separate fonts | 463 | Yes |
+| appearance | `font-smoothing` | Font smoothing | 469 | Yes |
+| appearance | `word-wrap` | Word wrap | 476 | Yes |
+| appearance | `composer-context` | Composer context | 482 | Yes |
+| chat | `tool-call-visibility` | Tool calls in chat | 540 | Yes |
+| chat | `screen-reader-announcements` | Screen reader announcements | 550 | Yes |
+| chat | `screen-reader-window-title` | Screen reader window title | 560 | Yes |
+| chat | `skills-in-slash-menu` | Show skills in slash menu | 839 | Yes |
+| chat | `composer-rich-text` | Rich text composer | 845 | Yes |
+| chat | `send-shortcut` | Send shortcut | 851 | Yes |
+| chat | `follow-up-behavior` | Follow-up behavior | 857 | Yes |
+| chat | `side-thread-open-target` | Open subagents and side chats in | 863 | Yes |
+| diffs | `diff-color-scheme` | Diff colors | 375 | Yes |
+| diffs | `hide-whitespace-changes` | Hide whitespace changes | 813 | Yes |
+| diffs | `default-diff-file-state` | Default diff file state | 819 | Yes |
+| diffs | `diff-layout` | Diff layout | 825 | Yes |
+| diffs | `proactive-panels` | Open pull requests and changes panels proactively | 831 | Yes |
+| diffs | `pull-request-links-open-in-app` | Open pull requests in T3 Code | 1258 | Yes |
+| keybindings | `keybindings` | Keybindings | 1067 | Yes |
+| voice | `voice-transcription-destination` | Transcribe with | 624 | Yes |
+| voice | `voice-microphone` | Microphone | 634 | Yes |
+| voice | `dictation-shortcut-mode` | Dictation shortcut | 640 | Yes |
+| voice | `speech-language` | Transcription language | 646 | Yes |
+| voice | `speech-dictionary` | Dictionary | 652 | Yes |
+| voice | `speech-project-dictionary` | Project dictionary | 661 | Yes |
+| voice | `speech-post-processing-model` | Cleanup model | 670 | Yes |
+| voice | `speech-correction-word` | Correction cue | 677 | Yes |
+| voice | `speech-silence-filtering` | Silence filtering | 683 | Yes |
+| voice | `remove-filler-words` | Remove filler words | 689 | Yes |
+| voice | `speech-post-processing` | Clean up transcripts | 695 | Yes |
+| voice | `speech-models` | Transcription models | 701 | Yes |
+| voice | `speech-hardware` | Transcription hardware and model unloading | 711 | Yes |
+| voice | `speech-streaming` | Streaming transcription | 717 | Yes |
+| voice | `microphone-test` | Test microphone | 725 | Yes |
+| voice | `transcription-test` | Test model | 731 | Yes |
+| snap-shot | `snap-shot-enabled` | SnapShots | 1074 | Yes |
+| snap-shot | `snap-shot-accessibility` | Include app text | 1080 | Yes |
+| snap-shot | `snap-shot-shortcut` | Capture shortcut | 1089 | Yes |
+| snap-shot | `snap-shot-sound` | Capture sound | 1095 | Yes |
+| snap-shot | `snap-shot-flash` | Capture flash | 1101 | Yes |
+| snap-shot | `snap-shot-animations` | Capture animations | 1107 | Yes |
+| providers | `compact-idle-threads` | Compact idle threads | 745 | Yes |
+| providers | `providers` | Providers | 1113 | Yes |
+| providers | `usage-providers` | Usage providers | 1124 | Yes |
+| providers | `text-generators` | Text generators | 1135 | Yes |
+| providers | `provider-health-check-interval` | Health check interval | 1147 | Yes |
+| threads | `project-defaults` | Project defaults and overrides | 306 | Yes |
+| threads | `default-model` | Default model | 323 | Yes |
+| threads | `fallback-model` | Fallback model | 330 | Yes |
+| threads | `default-permissions` | Permissions | 338 | Yes |
+| threads | `snooze-options` | Snooze options | 499 | Yes |
+| threads | `snooze-limited-threads` | Snooze until limits reset | 507 | Yes |
+| threads | `auto-resume-limited-threads` | Resume after usage limits | 513 | Yes |
+| threads | `auto-settle-inactive-threads` | Auto-settle inactive threads | 737 | Yes |
+| threads | `auto-settle-merged-threads` | Auto-settle merged threads | 752 | Yes |
+| threads | `keep-threads-with-pull-requests` | Keep threads with a PR | 760 | Yes |
+| threads | `days-before-auto-settle` | Days of inactivity before auto-settle | 769 | Yes |
+| threads | `response-streaming` | Response streaming | 806 | Yes |
+| threads | `new-threads` | New threads | 911 | Yes |
+| threads | `add-project-starts-in` | Add project starts in | 932 | Yes |
+| threads | `ghq-clone-layout` | Clone into host folders | 939 | Yes |
+| threads | `text-generation-model` | Text generation model | 977 | Yes |
+| threads | `thread-title-instructions` | Thread title instructions | 984 | Yes |
+| browser | `agent-browser-access` | Agent browser access | 1161 | Yes |
+| browser | `browser-profiles` | Browser profiles | 1199 | Yes |
+| browser | `browser-default-profile` | Default browser profile | 1205 | Yes |
+| browser | `browser-default-viewport` | Default browser viewport | 1211 | Yes |
+| browser | `browser-default-zoom` | Default browser zoom | 1217 | Yes |
+| browser | `browser-default-appearance` | Default browser appearance | 1223 | Yes |
+| browser | `browser-recording-frame-rate` | Browser recording frame rate | 1229 | Yes |
+| browser | `browser-recording-key-presses` | Show key presses in recordings | 1234 | Yes |
+| browser | `browser-recording-mouse-presses` | Show mouse presses in recordings | 1240 | Yes |
+| browser | `browser-link-target` | Open links in | 1246 | Yes |
+| browser | `browser-search-engine` | Search engine | 1252 | Yes |
+| browser | `browser-auto-show-floating-preview` | Auto-show floating preview | 1266 | Yes |
+| devices | `device-sources` | Device sources | 1168 | Yes |
+| devices | `agent-device-access` | Agents can use devices | 1178 | Yes |
+| devices | `device-hub` | Use devices | 1185 | Yes |
+| devices | `device-platform-support` | Local simulators | 1192 | Yes |
+| scheduled-tasks | `scheduled-tasks` | Scheduled tasks | 1156 | Yes |
+| projects | `project-overview` | Project overview | 313 | Yes |
+| projects | `project-actions` | Actions | 1387 | Yes |
+| projects | `project-repositories` | Repositories | 1394 | Yes |
+| source-control | `automatic-pull` | Automatically pull | 1272 | Yes |
+| source-control | `remove-agent-credits-on-merge` | Remove agent credits when merging | 1279 | Yes |
+| source-control | `pull-request-merge-method` | Default merge method | 1288 | Yes |
+| source-control | `issue-trackers` | Issue trackers | 1295 | Yes |
+| source-control | `source-control` | Source control | 1302 | Yes |
+| source-control | `source-control-writing-style` | Commit and pull request writing | 1331 | Yes |
+| source-control | `follow-change-request-templates` | Follow pull request templates | 1342 | Yes |
+| source-control | `source-control-writer-model` | Source control writer model | 1351 | Yes |
+| source-control | `review-guides` | Review guides (beta) | 1361 | Yes |
+| source-control | `review-guide-model` | Review guide model | 1368 | Yes |
+| source-control | `review-guide-instructions` | Review guide instructions | 1378 | Yes |
+| worktrees | `storage-worktree-keep-when` | Keep worktrees with local changes | 257 | Yes |
+| worktrees | `storage-worktrees` | Worktree cleanup | 276 | Yes |
+| worktrees | `storage-worktrees-location` | Worktree location | 288 | Yes |
+| worktrees | `worktree-submodules` | Submodules | 918 | Yes |
+| worktrees | `start-from-origin` | Start from remote | 925 | Yes |
+| worktrees | `worktree-branch-naming` | Worktree branch naming | 1322 | Yes |
+| connections | `local-environment` | Local environment | 1407 | Yes |
+| connections | `linked-environments` | Linked environments | 1512 | Yes |
+| connections | `remote-environments` | Environments | 1520 | Yes |
+| connections | `load-balancing` | Load balancing | 1526 | Yes |
+| connections | `pull-request-routing` | Pull request sharing | 1536 | Yes |
+| access | `environment-icon` | Environment icon | 1400 | Yes |
+| access | `network-access` | Network access | 1414 | Yes |
+| access | `tailscale-https` | Tailscale HTTPS | 1422 | Yes |
+| access | `wsl-backend` | WSL backend | 1431 | Yes |
+| access | `t3-connect` | T3 Connect | 1445 | Yes |
+| access | `mcp-url` | MCP URL | 1455 | No matching ID |
+| access | `connect-device-approval` | Require approval for new devices | 1463 | Yes |
+| access | `hold-webhooks-while-offline` | Hold webhooks while offline | 1474 | Yes |
+| access | `publish-agent-activity` | Publish agent activity | 1484 | Yes |
+| access | `preview-tunnel` | Preview tunnel | 1493 | Yes |
+| access | `connections-environment` | This machine | 1502 | Yes |
+| secrets | `secret-providers` | Secret providers | 1544 | Yes |
+| secrets | `secret-providers-add` | Add secret provider | 1551 | Yes |
+| maintenance | `storage-delete-now` | Delete now | 269 | Yes |
+| maintenance | `storage-artifacts` | Artifacts and logs | 295 | Yes |
+| maintenance | `provider-update-checks` | Provider update checks | 873 | Yes |
+| maintenance | `continue-threads-after-server-update` | Continue threads after restarts | 882 | Yes |
+| maintenance | `keep-awake-while-agents-work` | Keep awake while agents work | 893 | Yes |
+| maintenance | `background-activity` | Background activity | 900 | Yes |
+| maintenance | `diagnostics` | Diagnostics | 1038 | Yes |
+| maintenance | `git-fetch-interval` | Git fetch interval | 1311 | Yes |
+| diagnostics | `telemetry-export` | OpenTelemetry export | 1030 | Yes |
+| labs | `boring-sidebar` | Boring sidebar (group by project) | 525 | Yes |
+| labs | `boring-sidebar-multiline` | Two-line folder rows | 531 | Yes |
+| labs | `guest-links` | Guest links | 570 | Yes |
+| labs | `linked-environments-beta` | Linked environments | 577 | Yes |
+| labs | `workflows-beta` | Workflows | 584 | Yes |
+| labs | `workflow-skipped-runs` | Skipped runs kept | 591 | Yes |
+| labs | `prompt-suggestions-beta` | Suggest next prompt | 600 | Yes |
+| labs | `simlock-hosts` | Simlock device hosts (alpha) | 607 | Yes |
+| labs | `worktree-fast-checkout` | Fast worktree checkout | 616 | Yes |
+| labs | `agent-feedback` | Agent feedback | 1051 | Yes |
+| about | `app-version` | Version | 991 | Yes |
+| about | `update-track` | Update track | 997 | Yes |
+| about | `cli-command` | t3 command | 1004 | Yes |
+| about | `mobile-app` | Mobile app | 1011 | Yes |
+| about | `welcome-page` | Welcome page | 1017 | Yes |
+| about | `privacy-policy` | Privacy policy | 1024 | Yes |
+| about | `open-source-licenses` | Open source licenses | 1061 | Yes |
+| archived | `archive` | Archived threads | 1559 | Yes |
 
-## Schema 字段索引
+## Schema Field Index
 
-以下为核心表与搜索索引之外的补充审计资料。逐行保留开源配置 schema 的类型及默认表达式，包括兼容、派生、只可通过配置文件编辑的字段。类型引用保留源码名称，表达式中的常量在同一文件或其 import 指向的文件展开。此附录按存储分类，与前面的 UI 项计数分开。
+Supplemental audit reference beyond the core table and search index above. Preserves types and default expressions line by line from the open-source config schema, including compatibility, derived, and config-file-only fields. Type references keep their source names, and constants in expressions resolve within the same file or its imports. This appendix is grouped by storage layer and counted separately from UI items above.
 
-### ClientSettingsSchema（客户端）
+### ClientSettingsSchema (Client)
 
-| 字段 | 类型与默认表达式 | settings.ts 行 |
+| Field | Type & Default Expression | `settings.ts` Line |
 |---|---|---|
 | `notificationMode` | `NotificationMode.pipe( Schema.withDecodingDefault(Effect.succeed("off" as const)), )` | 425 |
 | `inAppNotificationsEnabled` | `Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false)))` | 428 |
@@ -448,9 +448,9 @@ Settings → Keybindings 可以搜索、录入、取消绑定、恢复默认，�
 | `wordWrap` | `Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true)))` | 634 |
 | `mathRenderingEnabled` | `Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false)))` | 637 |
 
-### ServerSettings（服务端）
+### ServerSettings (Server)
 
-| 字段 | 类型与默认表达式 | settings.ts 行 |
+| Field | Type & Default Expression | `settings.ts` Line |
 |---|---|---|
 | `favorites` | `Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null)))` | 1435 |
 | `providerModelPreferences` | `Schema.NullOr(ProviderModelPreferences).pipe( Schema.withDecodingDefault(Effect.succeed(null)), )` | 1436 |
@@ -545,9 +545,9 @@ Settings → Keybindings 可以搜索、录入、取消绑定、恢复默认，�
 | `mcpServers` | `McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({})))` | 1685 |
 | `disabledSkills` | `DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([])))` | 1687 |
 
-### ProjectSettingsOverrides（服务端项目覆盖）
+### ProjectSettingsOverrides (Server Project Overrides)
 
-| 字段 | 类型与默认表达式 | settings.ts 行 |
+| Field | Type & Default Expression | `settings.ts` Line |
 |---|---|---|
 | `worktreeCleanup` | `Schema.optionalKey(WorktreeCleanup)` | 1270 |
 | `defaultModelSelection` | `Schema.optionalKey(Schema.NullOr(ModelSelection))` | 1271 |
@@ -587,9 +587,9 @@ Settings → Keybindings 可以搜索、录入、取消绑定、恢复默认，�
 | `canReclaim` | `Schema.optionalKey(Schema.Boolean)` | 1344 |
 | `reclaimFailure` | `Schema.optionalKey(Schema.String)` | 1346 |
 
-### StorageCleanupSettings（服务端 storageCleanup）
+### StorageCleanupSettings (Server `storageCleanup`)
 
-| 字段 | 类型与默认表达式 | settings.ts 行 |
+| Field | Type & Default Expression | `settings.ts` Line |
 |---|---|---|
 | `worktreeKeepWhen` | `WorktreeKeepWhen.pipe( Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")), )` | 1396 |
 | `worktreeAfterDays` | `StorageRetentionDays.pipe(Schema.withDecodingDefault(Effect.succeed(null)))` | 1399 |

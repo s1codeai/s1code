@@ -1,170 +1,170 @@
-# s1code 前端页面规格
+# s1code Frontend Page Specification
 
-> 与 [ARCHITECTURE.md](./ARCHITECTURE.md) §13 配套。
-> 可交互原型：[prototype/index.html](./prototype/index.html)，浏览器直接打开，无需构建。界面默认英文，可切中文。
-> 实现方式已定：TSX 视图 + 自建 `ui` 层（基于 `nsh/base`）+ Rust 侧状态。
-> 设计语言参考了 cursor.com/agents 的极简做法（实际走查过，包括跑了一条测试对话），布局与概念按 s1code 自己的模型重新设计；对话界面细节的实测数据与截图见 [research/cursor-chat-ui.md](./research/cursor-chat-ui.md)。
+> Companion to [ARCHITECTURE.md](./ARCHITECTURE.md) §13.
+> Interactive prototype: [prototype/index.html](./prototype/index.html) — open directly in a browser, no build required. Default UI language is English, switchable to Chinese.
+> Settled implementation stack: TSX views + custom `ui` layer (on top of `nsh/base`) + Rust-side state.
+> The visual language draws inspiration from `cursor.com/agents`'s minimalism (audited hands-on, including a live test conversation), while layout and concepts are redesigned for s1code's own model; empirical measurements and screenshots of Cursor's chat UI live in [research/cursor-chat-ui.md](./research/cursor-chat-ui.md).
 
-## 1. 设计原则
+## 1. Design Principles
 
-1. **正文是主角，过程是一行灰字。** Agent 的回答用最大的字号和最深的颜色；读文件、搜索、编辑、运行命令都只是一行「动词 + 对象」的灰色文字，没有图标、没有边框、没有卡片。
-2. **三层渐进展开。** 一轮工作收成一句 `Worked for 2m 08s`；点开是步骤列表；再点某一步才看到命令输出或 Diff。默认停在信息量最小的一层。
-3. **只有一种墨色。** 文字层级、底色与分割线都是同一种墨色加不同透明度，取值见 `app/theme.json`。颜色只留给状态：需要你（琥珀）、增（绿）、删与失败（红）。
-4. **容器极少。** 整个对话里带边框的只有三样：单步的细节框、一轮结束时的文件列表、审批。
-5. **输入框周围保持干净。** 输入框上方只在需要审批时出现审批停靠，审批不混在对话里随内容滚走；改动数等入口放在顶栏，不浮在输入框上方。
-6. **细节去右侧工作台。** 完整 Diff、子任务总览在右侧面板按需打开，不挤占对话。
-7. **英文先行。** 所有布局先在英文下成立，再检查中文。英文文案普遍比中文长，按钮与单行文字以英文宽度为准。
+1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and darkest ink; reading files, searching, editing, and running commands each appear as a single gray `"verb + target"` line with no icons, borders, or cards.
+2. **Three-level progressive disclosure.** A turn's work collapses into `Worked for 2m 08s`; clicking expands the step list; clicking a step reveals command output or a diff. Default stays at the minimal level.
+3. **One ink color only.** Text hierarchy, surfaces, and dividers are all the same ink color at varying opacities (see `app/theme.json`). Hue is reserved for status: needs attention (amber), additions (green), deletions and failures (red).
+4. **Minimal containers.** Only three elements in the entire conversation carry borders: a single step's detail box, the end-of-turn file list, and the approval block.
+5. **Keep the area around the composer clean.** Above the composer, only the approval dock appears when an approval is pending, so approvals never scroll away with conversation content; change counts and other triggers live in the top bar instead of floating above the composer.
+6. **Details belong in the right workbench.** Full diffs and subtask overviews open on demand in the right panel without crowding the conversation.
+7. **English first.** Every layout must hold up in English first, then be checked in Chinese. English copy is generally longer than Chinese, so button widths and single-line text are sized for English.
 
-## 2. 页面清单
+## 2. Page Inventory
 
-| 页面 | 入口 | 内容 | 原型 |
+| Page | Entry Point | Contents | Prototype |
 | :--- | :--- | :--- | :--- |
-| 主框架 | 启动 | 左栏 + 对话；右侧工作台按需出现 | 所有场景 |
-| Thread | 左栏点击 | 标题、对话、审批停靠、输入框、环境状态行 | `#scene=parent` |
-| 子 Thread | 委派行展开后的链接、左栏、工作台 | 同上；首条消息标注委派来源，Agent 与权限只读 | `#scene=child` |
-| 新对话 | 左栏第一项、工作区行悬停时的加号、`⌘N` | 居中的输入框，上方选工作区与环境，下方三条快捷入口 | `#scene=new` |
-| 首次启动 | 没有任何工作区时 | 同一个页面，快捷入口换成打开本机工作区与配对远程环境 | `#scene=empty` |
-| 设置 | 左栏底部、`⌘,` | 左栏换成设置导航，右侧是内容列。规格见 [SETTINGS.md](./SETTINGS.md) | [prototype/settings.html](./prototype/settings.html) |
-| 搜索 | 左栏第二项、`⌘K` | 居中的命令面板：对话、工作区（在其中新建对话）、操作；输入即过滤，回车执行，Esc 关闭 | — |
-| 配对远程环境 | 快捷入口、设置、`s1://` 链接 | 粘贴链接、核对指纹、完成 | `#ov=pair` |
-| 工作台 | 顶栏右上角（带改动数）、文件列表 | 变更、子任务两个标签 | `#panel=changes` |
+| Main shell | Launch | Sidebar + conversation; right workbench opens on demand | All scenes |
+| Thread | Click in sidebar | Title, conversation, approval dock, composer, environment status line | `#scene=parent` |
+| Child thread | Expanded delegation link, sidebar, workbench | Same as above; first message notes delegation source; agent and permissions are read-only | `#scene=child` |
+| New conversation | First sidebar item, hover `+` on workspace row, `⌘N` | Centered composer with workspace & environment picker above and three quick actions below | `#scene=new` |
+| First launch | When no workspaces exist | Same view, with quick actions swapped for opening a local workspace and pairing a remote environment | `#scene=empty` |
+| Settings | Bottom of sidebar, `⌘,` | Sidebar switches to settings navigation; right side shows settings content. See [SETTINGS.md](./SETTINGS.md) | [prototype/settings.html](./prototype/settings.html) |
+| Search | Second sidebar item, `⌘K` | Centered command palette: conversations, workspaces (new conversation inside), actions; type to filter, Enter to execute, Esc to close | — |
+| Pair remote environment | Quick action, Settings, `s1://` link | Paste link, verify fingerprint, finish | `#ov=pair` |
+| Workbench | Top-right header (with diff stats), file list | Two tabs: Changes and Subtasks | `#panel=changes` |
 
-原型地址栏参数：`#scene=`、`#lang=en|zh`、`#theme=light|dark`、`#ov=pair|approvals`、`#panel=changes|tasks`、`#open=g1,diff,check`（预先展开某些步骤）、`#auto=once|session|denied`（自动回答第一条审批并播放后续流程）、`#offline=1`。可用 `&` 组合。
+Prototype URL hash parameters: `#scene=`, `#lang=en|zh`, `#theme=light|dark`, `#ov=pair|approvals`, `#panel=changes|tasks`, `#open=g1,diff,check` (pre-expand specific steps), `#auto=once|session|denied` (auto-answer the first approval and play the rest), `#offline=1`. Combine with `&`.
 
-## 3. 布局与断点
+## 3. Layout and Breakpoints
 
-断点比较的是窗口宽度，不是设备类型。
+Breakpoints compare window width, not device type.
 
-| 档位 | 宽度 | 左栏 | 工作台 | 浮层 |
+| Tier | Width | Sidebar | Workbench | Overlays |
 | :--- | :--- | :--- | :--- | :--- |
-| 宽 | ≥ 900 | 固定宽度 | 与对话并排 | 下拉菜单、居中弹窗 |
-| 紧凑 | 600–899 | 固定宽度，比宽档窄 | 盖住对话 | 同上 |
-| 窄 | < 600 | 抽屉 | 盖住对话 | 全部改为底部抽屉 |
+| Wide | ≥ 900 | Fixed width | Side-by-side with conversation | Dropdown menus, centered dialogs |
+| Compact | 600–899 | Fixed width, narrower than Wide | Overlays conversation | Same as above |
+| Narrow | < 600 | Drawer | Overlays conversation | All become bottom sheets |
 
-具体宽度以代码为准：左栏在 `app/src/features/shell/Shell.tsx`，对话列最大宽度与各档留白在 `app/src/ui/layout.ts`。对话与输入框都居中；输入框比正文列两侧各宽一点，使「+」左缘与正文左缘对齐、发送键右缘与用户气泡右缘对齐。窄屏上所有可点元素的触控区域不小于 44pt，即使画出来的控件更小。
+Exact dimensions live in code: sidebar width in `app/src/features/shell/Shell.tsx`, max conversation column width and per-tier padding in `app/src/ui/layout.ts`. Both conversation and composer are centered; the composer is slightly wider on each side than the prose column so the left edge of `+` aligns with prose left and the right edge of Send aligns with user-bubble right. On narrow screens, every interactive target has at least a 44pt touch area even when the drawn control is smaller.
 
-**左栏**没有边线，只靠底色与主区分开，交互照 Cursor 的 Agents 窗口。自上而下：新对话（行尾 `⌘N`，停在新对话页时为选中态）、搜索（行尾 `⌘K`）、置顶组、「工作区」分组、设置。界面上不再有「项目」与「审批列表」两个概念：项目统一叫工作区，待审批只在所属对话里处理。
+**Sidebar** has no border, separated from the main pane solely by background tint, mirroring Cursor's Agents window. Top to bottom: New conversation (trailing `⌘N`, highlighted when on the new-conversation page), Search (trailing `⌘K`), Pinned group, Workspaces group, Settings. The UI drops the separate "Projects" and "Approvals list" concepts: projects are called workspaces everywhere, and pending approvals are handled inside their own threads.
 
-- 分组标题「工作区」悬停时出现折叠箭头，点击折叠整个分组；右侧的文件夹加号打开一个本机文件夹作为工作区。
-- 工作区行是文件夹图标 + 名称，展开时图标是打开的文件夹；悬停时图标换成折叠箭头，行尾出现加号（在该工作区新建对话）；点击行折叠或展开。右键或悬停的 ⋯ 打开工作区菜单（新对话、在访达中显示、复制路径、重命名、默认 Agent、工作区设置、移除）。
-- 对话行与工作区行左对齐：行首是状态符号（§6.1），行尾是相对时间，时间列用等宽数字。每个工作区默认显示最近几条，其余收在「更多」里，当前对话始终可见；子对话缩进一级。
-- 对话行悬停时时间换成置顶、归档按钮，停留片刻后在右侧弹出卡片（完整标题、工作区路径、Agent 与环境）。对话菜单（置顶、重命名、已读 / 未读、复制标题、归档 / 取消归档、删除）由右键、窄布局行尾的 ⋯ 与顶栏的更多菜单共用同一份。
-- 置顶的对话放在顶部「置顶」组，不再出现在工作区下；置顶不改 `updatedAt`。
-- 视图菜单：分组（工作区 / 不分组）、排序（更新 / 创建）、每组显示条数、状态筛选、显示已归档、全部标为已读。未读只记在客户端，打开对话即已读，「全部标为已读」重置基准时间。
-- 图标按钮都有悬停提示，带快捷键的同时显示按键。
-- 传输方式不在左栏出现，只在输入框下方那一行的菜单和设置里显示。
+- Hovering the "Workspaces" section header reveals a collapse chevron to fold the whole section; the folder-plus button on the right opens a local folder as a workspace.
+- Each workspace row shows a folder icon + name (open-folder icon when expanded); on hover the icon swaps to a collapse chevron and a trailing `+` appears (start a new conversation in that workspace); clicking the row toggles collapse. Right-click or hover `⋯` opens the workspace menu (New conversation, Reveal in Finder, Copy path, Rename, Default agent, Workspace settings, Remove).
+- Thread rows left-align with workspace rows: leading status symbol (§6.1), trailing relative time in tabular numerals. Each workspace shows the most recent few threads by default with the rest under "More", while the active thread stays visible; child threads indent one level.
+- Hovering a thread row replaces the timestamp with pin and archive buttons, and resting briefly pops a detail card on the right (full title, workspace path, agent, environment). The thread menu (Pin, Rename, Mark read / unread, Copy title, Archive / Unarchive, Delete) is shared across right-click, trailing `⋯` on narrow layouts, and the header More menu.
+- Pinned threads move into the top "Pinned" group and no longer appear under their workspace; pinning does not alter `updatedAt`.
+- View menu: grouping (Workspace / None), ordering (Updated / Created), items shown per group, status filter, show archived, mark all read. Unread state is client-side only; opening a thread marks it read, and "Mark all read" resets the baseline timestamp.
+- All icon buttons have hover tooltips, showing keyboard shortcuts alongside when present.
+- Transport mode never appears in the sidebar; it is shown only in the menu on the status line below the composer and in Settings.
 
-**顶栏**只有标题（子 Thread 带上父 Thread 名，可点回去）、改动数（+N −M，点开工作台的变更面板）、更多菜单和工作台开关。
+**Top bar** contains only the title (child threads include the parent thread name as a link back), diff stats (`+N −M`, opening the Changes tab in the workbench), the More menu, and the workbench toggle.
 
-**输入区**从上到下：审批停靠（只在有待审批时出现）；输入框；环境状态行。
+**Input area**, top to bottom: approval dock (only when an approval is pending), composer, environment status line.
 
-- 输入框在对话内是全圆角圆条，细边线、无阴影；左下角「+」，右下角模型选择与发送。最多长到若干行后内部滚动。新对话页是更大的圆角框，上方一行放工作区与运行位置。
-- 模型选择照 T3 Code 收在一个弹层里：左侧 Agent 栏（已有对话锁定 Agent），中间可搜索的模型列表（⌘1–⌘9），右侧推理强度，底部速度档与权限档。
-- 环境状态行只写「项目名 · 运行位置」，完整路径放进它的菜单；它紧贴输入框，左右缩进与输入框对齐，右端是上下文环。
-- 上下文环取最近一轮结束时 Agent 报告的上下文占用与窗口，接近上限依次变黄、变红（阈值见 `app/src/features/composer/ContextRing.tsx`）。
+- Inside a conversation, the composer is a pill-shaped bar with a hairline border and no shadow: `+` at bottom-left, model picker and Send at bottom-right. It grows up to a few lines before scrolling internally. On the new-conversation page it is a larger rounded box with workspace and run-location pickers on a row above.
+- The model picker mirrors T3 Code inside a single popover: agent column on the left (locked on existing conversations), searchable model list in the middle (`⌘1–⌘9`), reasoning effort on the right, and speed/permission tiers along the bottom.
+- The environment status line shows only `project · location`, tucking the full path into its menu; it sits flush under the composer, aligned horizontally with the composer edges, with the context ring at its right end.
+- The context ring reflects the context usage and window reported by the agent at the end of the latest turn, turning yellow then red as it approaches the limit (see `app/src/features/composer/ContextRing.tsx` for thresholds).
 
-**消息导航**：对话左侧每条用户消息一根短条，当前条最深；悬停显示用户消息与回复首行，点击跳转。离开底部一段距离后出现「滚动到底部」。
+**Message minimap**: A short tick on the left of the conversation for each user message, darkest for the active one; hovering shows the user message and first line of the reply, clicking jumps to it. Scrolling away from the bottom shows a "Scroll to bottom" button.
 
-## 4. 对话的语法
+## 4. Conversation Grammar
 
-### 4.1 步骤行
+### 4.1 Step Lines
 
-每个工具调用是一行：`动词 对象 尾注`。动词用第三级墨色，对象与尾注用第四级；悬停或展开后各加深一级。
+Every tool call is a single line: `verb target suffix`. The verb uses ink tier 3, while target and suffix use tier 4; hovering or expanding darkens each by one tier.
 
-Daemon 只下发动作代码与数据（ARCHITECTURE §9.2），动词文字由视图层按动作代码与语言从 `app/locales/app.yml` 取。对象是文件名、目录、关键词、命令、网址或 Agent 名；尾注是行数、匹配数、增删行数（`+6 −4`）、用时或状态，命令非零退出与失败时在尾注里写出。展开后显示这一步的细节：文件片段、匹配列表、行级 Diff（完整文件去工作台）、命令与输出、子任务结论、结构化结果。运行中的命令自动展开并跟随输出。
+The daemon emits only action codes and structured data (ARCHITECTURE §9.2); the view layer looks up localized verbs from `app/locales/app.yml` by action code and locale. Target is a filename, directory, query, command, URL, or agent name; suffix is line count, match count, line diff (`+6 −4`), duration, or status (non-zero command exits and failures appear in the suffix). Expanding reveals that step's details: file excerpt, match list, line-level diff (full file goes to the workbench), command and output, subtask summary, or structured result. Running commands auto-expand and tail their output.
 
-进行态换成现在分词：`Running`、`Thinking`、`Editing`（中文：正在运行、思考中、正在编辑），并让动词做缓慢的透明度脉动。这是整个界面里唯一持续运动的元素。NSH 在 iOS 上不支持渐变裁字，所以不用流光。
+In-progress states switch to progressive participles: `Running`, `Thinking`, `Editing` (zh-CN: `正在运行`, `思考中`, `正在编辑`), with a slow opacity pulse on the verb. This is the only continuous motion in the entire UI. Because NSH does not support gradient text clipping on iOS, no shimmer effect is used.
 
-另有三种状态行沿用同一样式：`Waiting for 1 subagent, continues when all finish`、`Received 2 subagent results`、`Waiting for your approval to run …`。
+Three additional status lines share the same styling: `Waiting for 1 subagent, continues when all finish`, `Received 2 subagent results`, and `Waiting for your approval to run …`.
 
-### 4.2 汇总
+### 4.2 Summaries
 
-- 连续的读与搜合并为一行，如 `Explored 3 files, 1 search, 1 web page`，点开才列出每一步。中文动词用「浏览」，避免与单步的「读取」重名。
-- 一轮结束后，在这一轮顶部出现 `Worked for 2m 08s`，过程默认收起，只留最终回答；点它展开步骤列表。
-- 一轮里改过文件时，回答下方出现文件列表（文件名、增删行数，由子 Agent 改的标注 Agent 名），点任一行在工作台打开 Diff。
+- Consecutive read and search steps merge into a single line such as `Explored 3 files, 1 search, 1 web page`, expanding to list individual steps. For `zh-CN`, the verb uses `浏览` to avoid colliding with the single-step `读取`.
+- Once a turn finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list.
+- When files were modified during a turn, a file list appears below the answer (filename, diff counts, and agent name if modified by a subagent); clicking any row opens its diff in the workbench.
 
-合并与总结是纯展示规则，由视图层根据相邻条目的类别计算，不进协议。
+Merging and summarizing are pure presentation rules computed by the view layer from adjacent item kinds and do not enter the protocol.
 
-### 4.3 其他元素
+### 4.3 Other Elements
 
-| 元素 | 形态 |
+| Element | Presentation |
 | :--- | :--- |
-| 用户消息 | 右对齐气泡 |
-| 委派来的首条消息 | 同样是气泡，上方一行小字标注由谁委派、来自哪个 Thread |
-| Agent 回答 | 无头像、无气泡的正文；流式时末尾有光标 |
-| 回答下方 | 复制按钮 + 时间，第四级墨色 |
-| 新上下文 | 居中细线 + `New context` + 交接说明 |
+| User message | Right-aligned bubble |
+| First message from delegation | Same bubble, with a small line above noting who delegated it and from which thread |
+| Agent response | Plain body text with no avatar or bubble; trailing caret while streaming |
+| Below response | Copy button + timestamp in tier-4 ink |
+| New context | Centered hairline + `New context` + handoff note |
 
-## 5. 审批
+## 5. Approvals
 
-1. 当前 Thread 或它的子 Thread 有待审批时，审批块停靠在输入框上方，共三行：谁请求做什么及来源；带工作目录前缀的命令；三个右对齐的操作。对话里对应位置只留一行灰字。
-2. 三个操作从左到右：**Deny**、**Allow `cargo test` for session**、**Allow once**。只有 Allow once 是实心按钮。
-3. 本会话允许的按钮上直接写出放行范围（可执行名或命令前缀），不扩大到同类别的其他命令。窄屏放不下时隐藏范围，只留 `Allow for session`。
-4. 删除类操作不提供本会话允许。
-5. 回答后审批块消失，输入框上方恢复干净；对话里那行灰字变为实际执行的步骤行。
-6. 其他对话的待审批不打扰当前对话：左栏对应的对话行首出现琥珀色圆点，点进该对话处理。没有跨对话的审批列表。
-7. 环境断线时，该环境的审批按钮禁用，来源处改为琥珀色的 `Available after reconnect`。
-8. 窗口不在前台时发系统通知。
-9. 子 Thread 的权限菜单里，高于主 Thread 的选项禁用并说明原因；子 Thread 的 Agent 不能中途更换。
+1. When the active thread or any of its child threads has a pending approval, the approval block docks above the composer in three lines: who wants to do what and from where; the command prefixed with working directory; and three right-aligned actions. In the conversation stream, only a single gray line stays in place.
+2. The three actions from left to right: **Deny**, **Allow `cargo test` for session**, **Allow once**. Only **Allow once** is a solid button.
+3. The session-allow button states the exact allowed scope (executable name or command prefix) directly on the button without broadening to other commands in the same category. On narrow screens where it does not fit, drop the scope and show `Allow for session`.
+4. Delete operations do not offer Allow for session.
+5. After answering, the approval block disappears and the space above the composer is clean again; the gray line in the conversation becomes the actual executing step line.
+6. Pending approvals in other threads never interrupt the current thread: an amber dot appears at the start of that thread's row in the sidebar, and clicking into it handles the approval. There is no cross-thread approvals list.
+7. When an environment disconnects, approval buttons for that environment are disabled and the source label changes to amber `Available after reconnect`.
+8. When the window is not frontmost, an OS notification is sent.
+9. In a child thread's permission menu, options broader than the parent thread are disabled with an explanation; a child thread's agent cannot be changed mid-session.
 
-## 6. 状态
+## 6. States
 
 ### 6.1 Thread
 
-左栏行首的状态符号在固定宽度的槽位里，映射见 `app/src/features/sidebar/view.ts` 的 `rowState`。
+Leading status symbols in the sidebar sit in a fixed-width slot; see `rowState` in `app/src/features/sidebar/view.ts` for the mapping.
 
-| 状态 | 左栏行首 | 对话里 | 输入框 |
+| State | Sidebar Leading Indicator | In Conversation | Composer |
 | :--- | :--- | :--- | :--- |
-| `idle`、已读的 `completed` | 灰点 | — | `Send a follow-up` |
-| `running` | 点阵逐格明暗 | 进行态步骤行脉动 | 运行中占位文字随「Messages while working」设置变为排队或插话，发送键变停止键 |
-| `waiting_approval` | 琥珀色圆点 | 一行 `Waiting for your approval to run …` | 上方出现审批块 |
-| 未读的 `completed` | 蓝色圆点 | — | — |
-| `failed` / `interrupted` | 红色圆点 | 委派行尾注 `not finished` 或 `stopped` | — |
-| 有草稿 | 空心圆 | — | — |
+| `idle`, read `completed` | Gray dot | — | `Send a follow-up` |
+| `running` | Dot matrix pulsing cell by cell | Active step line pulses | Placeholder reflects "Messages while working" (queue or steer); Send turns into Stop |
+| `waiting_approval` | Amber dot | Line `Waiting for your approval to run …` | Approval block appears above |
+| Unread `completed` | Blue dot | — | — |
+| `failed` / `interrupted` | Red dot | Delegation line suffix `not finished` or `stopped` | — |
+| Has draft | Hollow circle | — | — |
 
-### 6.2 连接
+### 6.2 Connection
 
-| 状态 | 左栏小标题 | 输入框下方状态行 |
+| State | Sidebar Subtitle | Status Line Below Composer |
 | :--- | :--- | :--- |
-| 在线 | 环境名 | 绿点 + 环境名 + 工作目录 + 传输方式与延迟 |
-| 重连中 | 环境名 + `reconnecting`（琥珀色） | 旋转环 + `Reconnecting to …, will catch up from seq N` |
-| 离线 | 环境名 + `offline`，整组弱化 | — |
+| Online | Environment name | Green dot + environment name + working directory + transport and latency |
+| Reconnecting | Environment name + `reconnecting` (amber) | Spinner + `Reconnecting to …, will catch up from seq N` |
+| Offline | Environment name + `offline`, whole group dimmed | — |
 
-不使用横幅。重连成功后给一条提示，说明补齐了多少条事件；远端任务不受客户端断线影响。
+No banners are used. After reconnecting, a brief toast notes how many events were caught up; remote tasks continue unaffected by client disconnects.
 
-## 7. 设计令牌
+## 7. Design Tokens
 
-墨色是唯一的基色，其余层级全部由它加透明度得到。令牌全部写在 `app/theme.json`，每个都有浅色与深色两个值，取值以该文件为准；界面代码不写原始色值与调色板类名，只用令牌。
+Ink is the sole base color; all other tiers derive from it via opacity. All tokens live in `app/theme.json`, each with light and dark values (that file is the source of truth). UI code never uses raw color values or palette class names—only tokens.
 
-`theme.json` 是 shadcn 的 `cssVars` 格式（`theme` / `light` / `dark`），值必须是 CSS 颜色：`ink` 写 `rgb(28 28 30)`，层级写 `rgb(28 28 30 / 0.74)`，也可以只定义 `ink`，在界面里用 `text-ink/74` 这类透明度修饰。shadcn 自带的 `foreground`、`muted-foreground`、`muted`、`border`、`primary`、`popover` 一并指向墨色体系，`TextView` 与 `DiffView` 的默认外观就会跟着走。命名上要避开两处冲突：文字层级叫 `fg-1…4`（叫 `text-1…4` 类名会变成 `text-text-1`）；键盘焦点色叫 `focus`（shadcn 的 `accent` 是悬停底色，语义不同）。
+`theme.json` uses shadcn's `cssVars` format (`theme` / `light` / `dark`), and values must be CSS colors: `ink` is `rgb(28 28 30)`, tiers are `rgb(28 28 30 / 0.74)`, or you can define just `ink` and use opacity modifiers like `text-ink/74`. Built-in shadcn tokens (`foreground`, `muted-foreground`, `muted`, `border`, `primary`, `popover`) also point to the ink scale so `TextView` and `DiffView` defaults match automatically. Naming avoids two collisions: text tiers are named `fg-1…4` (naming them `text-1…4` would generate `text-text-1`), and keyboard focus color is named `focus` (shadcn's `accent` means hover surface, a different semantic).
 
-- **文字层级**：`fg-1` 正文、`fg-2` 次要、`fg-3` 步骤动词与分组标题、`fg-4` 步骤对象。左栏行文字用第二级，只有选中行是第一级。
-- **底色与线**：`surface-*` 是悬停、选中、当前项的逐级底色，`line-*` 是分割线与输入框、审批描边，都是墨色低透明度。
-- **状态色**：`warning`（审批、等待、重连）、`success`（`+N`、新增行、在线）、`destructive`（`−N`、删除行、失败）、`focus`（未读圆点、键盘焦点环）。
-- **交互态只改底色**：悬停、按下、选中、菜单展开只换 `surface-*` 底色，不改文字与图标颜色。过程行（Worked for、Thought）悬停没有任何变化，只露出展开箭头。
-- **字号与圆角**：字号档位在 `app/src/ui/Txt.tsx`（界面、对话正文、过程行、代码等，紧凑档正文缩一档），圆角令牌是 `theme.json` 的 `radius-*`；按钮全圆角。
-- 主按钮是墨色实心，没有品牌色。
+- **Text tiers**: `fg-1` body, `fg-2` secondary, `fg-3` step verbs and section headings, `fg-4` step targets. Sidebar row text uses tier 2, with only the selected row using tier 1.
+- **Surfaces and lines**: `surface-*` are graduated fills for hover, selection, and active states; `line-*` are dividers and composer/approval strokes—all low-opacity ink.
+- **Status colors**: `warning` (approvals, waiting, reconnecting), `success` (`+N`, added lines, online), `destructive` (`−N`, deleted lines, failed), `focus` (unread dot, keyboard focus ring).
+- **Interactive states change background only**: Hover, active, selected, and open-menu states swap only `surface-*` fill without changing text or icon color. Process lines (`Worked for`, `Thought`) show no hover change other than revealing the expand chevron.
+- **Type scale and radii**: Font-size tiers live in `app/src/ui/Txt.tsx` (chrome, conversation body, process lines, code, etc.; compact tier steps body text down by one), radius tokens are `radius-*` in `theme.json`; buttons are fully rounded pills.
+- Primary buttons are solid ink—no brand accent color.
 
-## 8. 组件层
+## 8. Component Layer
 
-`nsh/base` 只提供行为，外观全部由 `app/src/ui/` 给出，导入边界见 [AGENTS.md](../AGENTS.md) §4。`features` 可以写布局类名（flex、gap、padding），颜色、字号、圆角等外观一律收进 `ui`。
+`nsh/base` provides only behavior; all appearance comes from `app/src/ui/`. See [AGENTS.md](../AGENTS.md) §4 for import boundaries. `features` may use layout classes (`flex`, `gap`, `padding`), while colors, typography, radii, and other visual styling stay inside `ui`.
 
-### 8.1 通用组件（`src/ui/`）
+### 8.1 Shared Components (`src/ui/`)
 
-一个文件一个组件或组件族；样式入口（`class` 与 `<part>Class`）与状态变体见 ARCHITECTURE §13.6。
+One file per component or component family; see ARCHITECTURE §13.6 for styling props (`class` and `<part>Class`) and state variants.
 
-- 图标用自建的 `Icon`（`assets/icons/` 里的单色 SVG，颜色跟随文字），不用字符充当图标。
-- 快捷键一律拆成单独的键帽（`Kbd`），提示框里文字与键帽之间留出间距。
+- Icons use the custom `Icon` component (monochrome SVGs in `assets/icons/` tinted to match text color); never substitute characters for icons.
+- Shortcuts are split into individual keycaps (`Kbd`) with spacing between label text and keycaps inside tooltips.
 
-实现要点：
+Implementation notes:
 
-- 窗口宽度小于 600 时，`ui/Menu` 改用 `Sheet` 呈现。NSH 的 `Menu` 只在手机形态才变成底部抽屉，不看窗口宽度。
-- `ToastStack` 必须给宽度（`w-full`），否则提示条宽度为 0。
-- `TitleBar` 的 padding 写在内层 `View` 上；写在 `TitleBar` 本身会覆盖它给窗口按钮留的避让。
+- Below 600px window width, `ui/Menu` switches to `Sheet`. NSH's own `Menu` turns into a bottom sheet only on mobile form factors, ignoring window width.
+- `ToastStack` must be given an explicit width (`w-full`), otherwise toasts render at width 0.
+- Apply `TitleBar` padding to an inner `View`; putting padding on `TitleBar` itself overwrites its traffic-light inset.
 
-### 8.2 领域组件（`src/features/`）
+### 8.2 Domain Components (`src/features/`)
 
-领域组件按区域放在 `app/src/features/<area>/`。每个组件都要有悬停、按下、键盘焦点、选中、禁用几种可见状态。
+Domain components are grouped by area under `app/src/features/<area>/`. Every interactive component must visibly render hover, active, keyboard focus, selected, and disabled states.
 
 ## 9. 文案与国际化
 
@@ -176,48 +176,48 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.2），动词文字由�
 - 中文用全角标点，中文与英文、数字之间留空格。
 - 原型里的消息表与正式工程的 `locales/app.yml` 用同一种占位符与缺键表现，可直接迁移。
 
-## 10. NSH 组件映射
+## 10. NSH Component Mapping
 
-组件名来自 NSH 文档，已按 [Spike A](./spikes/spike-a.md) 在 0.7.2 上实测。NSH 文档站跟随 main 分支，比发布版超前，写代码前以已安装的 crate 为准。
+Component names come from NSH docs and were verified on 0.7.2 in [Spike A](./spikes/spike-a.md). Because the NSH docs site tracks `main` ahead of released versions, always verify against the installed crate before writing code.
 
-| 界面部件 | NSH 组件 | 备注 |
+| UI Part | NSH Component | Notes |
 | :--- | :--- | :--- |
-| 对话 + 工作台并排 | `ResizablePanelGroup` | 紧凑档以下工作台盖住对话 |
-| 窄屏抽屉、底部抽屉 | `Sheet` | — |
-| 左栏列表 | `List` | 只有两级缩进，不需要 `Tree` |
-| 对话 | `List` | 变高行；`alignment="bottom"` 贴底跟随，`onLoadMoreAtStart` 加载更早历史（实测前插不跳动）；前插的条目在 store 里去重 |
-| 步骤行 | `Text` 组合 | 纯文字 |
-| Agent 正文 | `TextView` | Markdown；流式时开启 `options.streaming` 与 `streamingCaret`，`classes` 按部件给样式 |
-| 行级 Diff | 自绘的行（对话内与工作台） | `DiffView` 是滚动容器，放进列表行需要固定高度，所以对话里的内联 Diff 用自绘的行。完整文件的 Diff 以后在工作台里用 `DiffView`（已验证 `oldValue`、`newValue`、`language`、`layout`、`expandAll`、`fontSize`、`lineHeight`），2000 行全部展开时滚动有偶发长帧，默认折叠 |
-| 命令输出 | 等宽 `Text` + `Scroll` | 也可评估 `Terminal`（待验证） |
-| 输入框 | `Input`（`nsh/base`） | 输入法组合态用 `onCompositionChange`；macOS 中文输入法待人工确认 |
-| 搜索面板 | `Command` 放在 `Dialog` 里 | 封装在 `ui/CommandPalette.tsx`；快捷键 `mod+k` 由 `keymap.bind` 绑定 |
-| 系统通知 | `Notifications` | 见 `features/shell/notify.ts` |
-| 托盘 | `Tray` | 规划，打包时再做 |
+| Conversation + Workbench side-by-side | `ResizablePanelGroup` | Workbench overlays conversation below Compact |
+| Narrow drawer, bottom sheet | `Sheet` | — |
+| Sidebar list | `List` | Only two indentation levels; `Tree` is unnecessary |
+| Conversation | `List` | Variable-height rows; `alignment="bottom"` pins to bottom, `onLoadMoreAtStart` loads earlier history (verified prepend without scroll jump); prepended items deduplicate in store |
+| Step line | `Text` composition | Plain text |
+| Agent body | `TextView` | Markdown; enables `options.streaming` and `streamingCaret` while streaming, styled per part via `classes` |
+| Line-level diff | Custom rows (in conversation & workbench) | `DiffView` is a scroll container requiring a fixed height inside list rows, so inline conversation diffs use custom rows. Full-file diffs in the workbench will use `DiffView` (verified `oldValue`, `newValue`, `language`, `layout`, `expandAll`, `fontSize`, `lineHeight`); expanding all 2000 lines causes occasional long frames while scrolling, so collapse by default |
+| Command output | Monospace `Text` + `Scroll` | May also evaluate `Terminal` (TBD) |
+| Composer | `Input` (`nsh/base`) | IME composition state via `onCompositionChange`; macOS Chinese IME needs manual verification |
+| Search palette | `Command` inside `Dialog` | Wrapped in `ui/CommandPalette.tsx`; shortcut `mod+k` bound via `keymap.bind` |
+| System notifications | `Notifications` | See `features/shell/notify.ts` |
+| Tray | `Tray` | Planned; defer until packaging |
 
-效果与样式的实测结论：
+Empirical findings on effects and styling:
 
-- 渐隐：`style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` 配合 `line-clamp-1 text-clip`，macOS 与 Web 生效；Windows 与 GPUI 不绘制遮罩，在这些目标上改回 `text-ellipsis`。Web 上英文会按单词断开后整词裁掉，若在意也改回省略号。
-- 进行态的透明度脉动用 `animate-pulse`，用 `classList` 按状态开关。
-- `Text` 的行数限制用 `line-clamp-*` 类，不是属性。
-- `Menu` 的 `backdropClass` 只在以底部抽屉呈现时生效。
-- Web 目标上 `active:` 不输出样式（[Spike A §7](./spikes/spike-a.md)）：按下时连悬停底色也会被清掉，app 里的 Button、ListItem 实测同样如此，原生端是否生效待确认。焦点环在 app 的步骤行上实测可见；Spike A Demo 的按钮上没有，原因未查清，MVP 之后统一核对。
-- Tailwind 不支持 `before:` / `after:`；默认文字颜色在深浅模式下都是黑色，必须显式设置。
+- Text fade: `style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` paired with `line-clamp-1 text-clip` works on macOS and Web; Windows and GPUI do not draw masks, so fall back to `text-ellipsis` there. On Web, English wraps at word boundaries and clips whole words—fall back to ellipsis if that becomes distracting.
+- In-progress opacity pulse uses `animate-pulse`, toggled via `classList` by state.
+- `Text` line clamping uses `line-clamp-*` classes rather than a prop.
+- `Menu`'s `backdropClass` takes effect only when presented as a bottom sheet.
+- On the Web target, `active:` emits no styles ([Spike A §7](./spikes/spike-a.md)): pressing even clears the hover background, confirmed on `Button` and `ListItem` in the app; native behavior still needs confirmation. Focus rings are confirmed visible on step lines in the app, though missing on Spike A demo buttons for an uninvestigated reason—reconcile after MVP.
+- Tailwind does not support `before:` / `after:`; default text color is black in both light and dark modes, so always set it explicitly.
 
-## 11. 状态归属
+## 11. State Ownership
 
-- **业务状态**（环境、项目、Thread 及其状态、对话条目、待审批）：全部在 Rust 客户端核心，经 `s1-native` 以只读访问器暴露，`src/store` 只做薄封装。
-- **界面状态**（哪一步展开、抽屉与工作台是否打开、输入框草稿、滚动位置、语言与主题选择）：留在视图层，按 Thread 记忆。
+- **Business state** (environments, projects, threads and their statuses, conversation items, pending approvals): lives entirely in the Rust client core, exposed as read-only accessors through `s1-native`, with `src/store` as a thin wrapper.
+- **UI state** (which step is expanded, whether drawer/workbench is open, composer drafts, scroll position, locale and theme choices): stays in the view layer, remembered per thread.
 
-对话的列表数据只在条目增删时变化；流式文本与命令输出更新的是单个条目自己的访问器。
+The conversation list changes only when items are added or removed; streaming text and command output update only the individual item's own accessor.
 
-## 12. 开发方式
+## 12. Development Workflow
 
-- **固定场景与内环**：场景取值、Web 目标与热更新的用法见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.2、§6.3。
-- **回归**：每个功能完成前在 macOS 原生目标上过一遍。
-- **验收矩阵**：每个页面过 3 个宽度档位 × 2 种主题 × 2 种语言；状态以第 6 节的表为准。
-- **截图回归**：`scripts/shots.sh polish`（对话界面）与 `scripts/shots.sh settings`（设置页），见 DEVELOPMENT §6.4。
+- **Fixed scenes and inner loop**: See [DEVELOPMENT.md](./DEVELOPMENT.md) §6.2 and §6.3 for scene values, the Web target, and hot reload.
+- **Regression**: Verify every feature on the macOS native target before finishing.
+- **Acceptance matrix**: Check every page across 3 width tiers × 2 themes × 2 locales; verify states against §6.
+- **Screenshot regression**: `scripts/shots.sh polish` (conversation UI) and `scripts/shots.sh settings` (settings page); see DEVELOPMENT §6.4.
 
-## 13. 未覆盖
+## 13. Out of Scope
 
-以下属于 Phase 2 及之后：交互式终端、项目 Scripts、Worktree 管理界面、扫码配对、工作台里的文件浏览。
+Deferred to Phase 2 and beyond: interactive terminal, project scripts, worktree management UI, QR-code pairing, and file browsing in the workbench.
