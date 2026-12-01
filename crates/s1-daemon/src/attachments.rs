@@ -1,0 +1,764 @@
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hmac::{Hmac, Mac};
+use s1_protocol::attachment::{Attachment, AttachmentKind};
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::Timestamp;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const PENDING_SEGMENT: &str = "pending";
+pub const UPLOAD_PREFIX: &str = "/api/attachments/upload/";
+const UPLOAD_TTL_MS: i64 = 600_000;
+const OWNER_TTL_MS: i64 = (24 * 60 + 10) * 60 * 1000;
+const PENDING_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const PARTIAL_MAX_AGE: Duration = Duration::from_secs(60 * 60);
+const SWEEP_EVERY: Duration = Duration::from_secs(15 * 60);
+const THREAD_SEGMENT_MAX: usize = 80;
+const IMAGE_EXTENSIONS: [&str; 12] = [
+    ".avif", ".bmp", ".gif", ".heic", ".heif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".tiff",
+    ".webp",
+];
+
+type HmacSha256 = Hmac<Sha256>;
+
+pub fn dir(home: &Path) -> PathBuf {
+    if home.as_os_str().is_empty() {
+        std::env::temp_dir().join("s1code-attachments")
+    } else {
+        home.join("attachments")
+    }
+}
+
+fn image_extension_for_mime(mime_type: &str) -> Option<&'static str> {
+    Some(match mime_type.to_ascii_lowercase().as_str() {
+        "image/avif" => ".avif",
+        "image/bmp" => ".bmp",
+        "image/gif" => ".gif",
+        "image/heic" => ".heic",
+        "image/heif" => ".heif",
+        "image/jpeg" | "image/jpg" => ".jpg",
+        "image/png" => ".png",
+        "image/svg+xml" => ".svg",
+        "image/tiff" => ".tiff",
+        "image/webp" => ".webp",
+        _ => return None,
+    })
+}
+
+fn image_extension(mime_type: &str, name: &str) -> String {
+    if let Some(extension) = image_extension_for_mime(mime_type) {
+        return extension.to_owned();
+    }
+    let from_name = name
+        .trim()
+        .rsplit_once('.')
+        .map(|(_, ext)| format!(".{}", ext.to_ascii_lowercase()))
+        .filter(|ext| ext.len() <= 9 && ext[1..].bytes().all(|b| b.is_ascii_alphanumeric()));
+    match from_name {
+        Some(ext) if IMAGE_EXTENSIONS.contains(&ext.as_str()) => ext,
+        _ => ".bin".to_owned(),
+    }
+}
+
+pub fn file_extension(name: &str) -> String {
+    let extension = Path::new(name)
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy().to_ascii_lowercase()));
+    match extension {
+        Some(ext)
+            if ext != ".part"
+                && (2..=11).contains(&ext.len())
+                && ext[1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) =>
+        {
+            ext
+        }
+        _ => ".bin".to_owned(),
+    }
+}
+
+fn id_suffix(extension: Option<&str>) -> String {
+    match extension {
+        None => String::new(),
+        Some(ext) => {
+            let normalized = ext.trim_start_matches('.').to_ascii_lowercase();
+            if (1..=10).contains(&normalized.len())
+                && normalized
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            {
+                format!("-{normalized}")
+            } else {
+                "-bin".to_owned()
+            }
+        }
+    }
+}
+
+pub fn thread_segment(thread: &ThreadId) -> Option<String> {
+    let lowered = thread.as_str().trim().to_lowercase();
+    let mut segment = String::new();
+    for ch in lowered.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            if ch == '-' && segment.ends_with('-') {
+                continue;
+            }
+            segment.push(ch);
+        } else if !segment.ends_with('-') {
+            segment.push('-');
+        }
+    }
+    let trimmed: String = segment
+        .trim_matches(|c| c == '-' || c == '_')
+        .chars()
+        .take(THREAD_SEGMENT_MAX)
+        .collect();
+    let trimmed = trimmed.trim_end_matches(['-', '_']);
+    match trimmed {
+        "" => None,
+        PENDING_SEGMENT => Some("_pending".to_owned()),
+        other => Some(other.to_owned()),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedId {
+    segment: String,
+    extension: Option<String>,
+}
+
+fn is_segment(text: &str) -> bool {
+    !text.is_empty()
+        && text.split('-').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
+fn is_uuid(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    parts.len() == 5
+        && parts
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(part, len)| part.len() == len && part.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn parse_id(id: &str) -> Option<ParsedId> {
+    if id.is_empty() || id.contains(['/', '.', '\\']) {
+        return None;
+    }
+    let lowered = id.to_ascii_lowercase();
+    let parts: Vec<&str> = lowered.split('-').collect();
+    for uuid_at in (1..parts.len()).rev() {
+        if uuid_at + 5 > parts.len() {
+            continue;
+        }
+        let uuid = parts[uuid_at..uuid_at + 5].join("-");
+        let rest = &parts[uuid_at + 5..];
+        let extension = match rest {
+            [] => None,
+            [ext]
+                if (1..=10).contains(&ext.len())
+                    && ext.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+            {
+                Some((*ext).to_owned())
+            }
+            _ => continue,
+        };
+        let segment = parts[..uuid_at].join("-");
+        if is_uuid(&uuid) && is_segment(&segment) {
+            return Some(ParsedId { segment, extension });
+        }
+    }
+    None
+}
+
+pub fn is_pending(id: &str) -> bool {
+    parse_id(id).is_some_and(|parsed| parsed.segment == PENDING_SEGMENT)
+}
+
+pub fn relative_path(attachment: &Attachment) -> String {
+    match attachment.kind {
+        AttachmentKind::Image => format!(
+            "{}{}",
+            attachment.id,
+            image_extension(&attachment.mime_type, &attachment.name)
+        ),
+        AttachmentKind::File => format!("{}{}", attachment.id, file_extension(&attachment.name)),
+    }
+}
+
+pub fn path_of(dir: &Path, attachment: &Attachment) -> Option<PathBuf> {
+    parse_id(&attachment.id)?;
+    Some(dir.join(relative_path(attachment)))
+}
+
+pub fn path_by_id(dir: &Path, id: &str) -> Option<PathBuf> {
+    let parsed = parse_id(id)?;
+    if let Some(ext) = parsed.extension {
+        let path = dir.join(format!("{id}.{ext}"));
+        return path.exists().then_some(path);
+    }
+    IMAGE_EXTENSIONS
+        .iter()
+        .chain(std::iter::once(&".bin"))
+        .map(|ext| dir.join(format!("{id}{ext}")))
+        .find(|path| path.exists())
+}
+
+pub fn ensure_svg_name(name: &str, mime_type: &str) -> String {
+    let svg = mime_type.eq_ignore_ascii_case("image/svg+xml")
+        || name.to_ascii_lowercase().ends_with(".svg");
+    if svg && !name.to_ascii_lowercase().ends_with(".svg") {
+        format!("{name}.svg")
+    } else {
+        name.to_owned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upload {
+    pub kind: AttachmentKind,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Claims {
+    version: u8,
+    kind: String,
+    #[serde(rename = "type")]
+    pub upload_kind: AttachmentKind,
+    pub attachment_id: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: u64,
+    pub expires_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prepared {
+    pub attachment_id: String,
+    pub relative_url: String,
+    pub expires_at: Timestamp,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DiscardError {
+    #[error("Only the caller that prepared a pending upload can discard it.")]
+    NotOwner,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ClaimError {
+    #[error("Duplicate attachment ids are not allowed.")]
+    Duplicate,
+    #[error("Attachment '{name}' cannot be sent: {reason}.")]
+    Rejected { name: String, reason: &'static str },
+    #[error("Failed to claim attachment '{0}' for this thread.")]
+    Copy(String),
+}
+
+struct Owner {
+    key: String,
+    issued_at: Timestamp,
+}
+
+#[derive(Default)]
+struct State {
+    owners: HashMap<String, Owner>,
+    swept: HashMap<PathBuf, Instant>,
+}
+
+#[derive(Default)]
+pub struct Attachments {
+    home: Mutex<PathBuf>,
+    key: OnceLock<[u8; 32]>,
+    state: Mutex<State>,
+}
+
+fn random_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).expect("system randomness unavailable");
+    key
+}
+
+fn load_key(home: &Path) -> [u8; 32] {
+    if home.as_os_str().is_empty() {
+        return random_key();
+    }
+    let path = home.join("secrets").join("asset-access-signing-key");
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice())
+    {
+        return key;
+    }
+    let key = random_key();
+    let written = std::fs::create_dir_all(path.parent().unwrap_or(home)).and_then(|()| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&path)?.write_all(&key)
+    });
+    if let Err(err) = written {
+        tracing::warn!("attachment signing key not persisted: {err}");
+    }
+    key
+}
+
+impl Attachments {
+    pub fn with_home(home: impl Into<PathBuf>) -> Self {
+        let attachments = Self::default();
+        attachments.set_home(home.into());
+        attachments
+    }
+
+    pub fn set_home(&self, home: PathBuf) {
+        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = home;
+    }
+
+    fn home(&self) -> PathBuf {
+        self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn dir(&self) -> PathBuf {
+        dir(&self.home())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn mac(&self) -> HmacSha256 {
+        let key = self.key.get_or_init(|| load_key(&self.home()));
+        HmacSha256::new_from_slice(key).expect("hmac accepts any key length")
+    }
+
+    pub fn prepare(&self, owner: &str, upload: Upload, now: Timestamp) -> Prepared {
+        let dir = self.dir();
+        self.sweep(&dir);
+        let name = match upload.kind {
+            AttachmentKind::File => ensure_svg_name(&upload.name, &upload.mime_type),
+            AttachmentKind::Image => upload.name,
+        };
+        let suffix = match upload.kind {
+            AttachmentKind::Image => String::new(),
+            AttachmentKind::File => id_suffix(Some(&file_extension(&name))),
+        };
+        let attachment_id = format!("{PENDING_SEGMENT}-{}{suffix}", uuid::Uuid::new_v4());
+        let expires_at = now + UPLOAD_TTL_MS;
+        let claims = Claims {
+            version: 1,
+            kind: "attachment-upload".into(),
+            upload_kind: upload.kind,
+            attachment_id: attachment_id.clone(),
+            name,
+            mime_type: upload.mime_type,
+            size_bytes: upload.size_bytes,
+            expires_at,
+        };
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap_or_default());
+        let mut mac = self.mac();
+        mac.update(payload.as_bytes());
+        let signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        let mut state = self.lock();
+        state
+            .owners
+            .retain(|_, owner| now - owner.issued_at <= OWNER_TTL_MS);
+        state.owners.insert(
+            attachment_id.clone(),
+            Owner {
+                key: owner.to_owned(),
+                issued_at: now,
+            },
+        );
+        Prepared {
+            attachment_id,
+            relative_url: format!("{UPLOAD_PREFIX}{payload}.{signature}"),
+            expires_at,
+        }
+    }
+
+    pub fn verify(&self, token: &str, now: Timestamp) -> Option<Claims> {
+        let (payload, signature) = token.split_once('.')?;
+        if payload.is_empty() || signature.contains('.') {
+            return None;
+        }
+        let mut mac = self.mac();
+        mac.update(payload.as_bytes());
+        mac.verify_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?)
+            .ok()?;
+        let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+        (claims.version == 1 && claims.kind == "attachment-upload" && claims.expires_at > now)
+            .then_some(claims)
+    }
+
+    pub fn discard(&self, owner: &str, id: &str) -> Result<(), DiscardError> {
+        let mut state = self.lock();
+        if state.owners.get(id).is_none_or(|entry| entry.key != owner) {
+            return Err(DiscardError::NotOwner);
+        }
+        if is_pending(id)
+            && let Some(path) = path_by_id(&self.dir(), id)
+        {
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(sidecar(&path));
+        }
+        state.owners.remove(id);
+        Ok(())
+    }
+
+    fn sweep(&self, dir: &Path) {
+        {
+            let mut state = self.lock();
+            let now = Instant::now();
+            if state
+                .swept
+                .get(dir)
+                .is_some_and(|last| now.duration_since(*last) < SWEEP_EVERY)
+            {
+                return;
+            }
+            state.swept.insert(dir.to_path_buf(), now);
+        }
+        sweep_stale(dir, SystemTime::now());
+    }
+}
+
+fn sidecar(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".txt");
+    PathBuf::from(name)
+}
+
+fn id_of_entry(entry: &str) -> Option<&str> {
+    let base = match entry.strip_suffix(".txt") {
+        Some(stem) if stem.contains('.') => stem,
+        _ => entry,
+    };
+    let (id, _) = base.rsplit_once('.')?;
+    (!id.is_empty() && !id.contains('.')).then_some(id)
+}
+
+pub fn sweep_stale(dir: &Path, now: SystemTime) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut deleted = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let partial = name.ends_with(".part");
+        if !partial && !id_of_entry(&name).is_some_and(is_pending) {
+            continue;
+        }
+        let max_age = if partial {
+            PARTIAL_MAX_AGE
+        } else {
+            PENDING_MAX_AGE
+        };
+        let stale = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age > max_age);
+        if stale && std::fs::remove_file(entry.path()).is_ok() {
+            deleted += 1;
+        }
+    }
+    deleted
+}
+
+pub fn final_path(dir: &Path, claims: &Claims) -> PathBuf {
+    let attachment = Attachment {
+        kind: claims.upload_kind,
+        id: claims.attachment_id.clone(),
+        name: claims.name.clone(),
+        mime_type: claims.mime_type.clone(),
+        size_bytes: claims.size_bytes,
+        source: None,
+    };
+    dir.join(relative_path(&attachment))
+}
+
+pub fn same_file(path: &Path, size: u64, digest: &[u8]) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| {
+        bytes.len() as u64 == size && Sha256::digest(&bytes).as_slice() == digest
+    })
+}
+
+pub fn claim(
+    dir: &Path,
+    thread: &ThreadId,
+    attachments: &[Attachment],
+) -> Result<Vec<Attachment>, ClaimError> {
+    let mut seen = std::collections::HashSet::new();
+    if !attachments
+        .iter()
+        .all(|attachment| seen.insert(attachment.id.as_str()))
+    {
+        return Err(ClaimError::Duplicate);
+    }
+    let mut copied: Vec<PathBuf> = Vec::new();
+    let result = attachments
+        .iter()
+        .map(|attachment| claim_one(dir, thread, attachment, &mut copied))
+        .collect::<Result<Vec<_>, _>>();
+    if result.is_err() {
+        for path in copied {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    result
+}
+
+fn claim_one(
+    dir: &Path,
+    thread: &ThreadId,
+    attachment: &Attachment,
+    copied: &mut Vec<PathBuf>,
+) -> Result<Attachment, ClaimError> {
+    let reject = |reason: &'static str| ClaimError::Rejected {
+        name: attachment.name.clone(),
+        reason,
+    };
+    let parsed = parse_id(&attachment.id).ok_or_else(|| reject("invalid attachment id"))?;
+    let segment = thread_segment(thread).ok_or_else(|| reject("invalid thread id"))?;
+    if parsed.segment != PENDING_SEGMENT {
+        return Err(reject("attachment must be a pending upload"));
+    }
+    let current = path_by_id(dir, &attachment.id)
+        .ok_or_else(|| reject("attachment not found (removed or expired)"))?;
+    let final_id = format!(
+        "{segment}-{}{}",
+        uuid::Uuid::new_v4(),
+        id_suffix(parsed.extension.as_deref())
+    );
+    let current_ext = current
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    let planned = dir.join(format!("{final_id}{current_ext}"));
+    let size = std::fs::metadata(&current)
+        .map_err(|_| ClaimError::Rejected {
+            name: attachment.name.clone(),
+            reason: "attachment not found",
+        })?
+        .len();
+    if size != attachment.size_bytes {
+        return Err(reject("stored size does not match"));
+    }
+    let name = match attachment.kind {
+        AttachmentKind::File => ensure_svg_name(&attachment.name, &attachment.mime_type),
+        AttachmentKind::Image => attachment.name.clone(),
+    };
+    let normalized = Attachment {
+        id: final_id,
+        name,
+        mime_type: attachment.mime_type.to_ascii_lowercase(),
+        ..attachment.clone()
+    };
+    if dir.join(relative_path(&normalized)) != planned {
+        return Err(reject("attachment type does not match the upload"));
+    }
+    std::fs::copy(&current, &planned).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
+    copied.push(planned.clone());
+    let text = sidecar(&current);
+    if text.exists() {
+        let target = sidecar(&planned);
+        std::fs::copy(&text, &target).map_err(|_| ClaimError::Copy(attachment.name.clone()))?;
+        copied.push(target);
+    }
+    Ok(normalized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upload(kind: AttachmentKind, name: &str, mime_type: &str) -> Upload {
+        Upload {
+            kind,
+            name: name.into(),
+            mime_type: mime_type.into(),
+            size_bytes: 3,
+        }
+    }
+
+    #[test]
+    fn pending_ids_follow_t3() {
+        let home = tempfile::tempdir().unwrap();
+        let attachments = Attachments::with_home(home.path());
+        let image = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::Image, "a.png", "image/png"),
+            1_000,
+        );
+        assert!(is_pending(&image.attachment_id));
+        assert_eq!(image.attachment_id.len(), "pending-".len() + 36);
+        assert_eq!(image.expires_at, 601_000);
+        let file = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::File, "Notes.MD", "text/markdown"),
+            1_000,
+        );
+        assert!(
+            file.attachment_id.ends_with("-md"),
+            "{}",
+            file.attachment_id
+        );
+        let odd = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::File, "x.part", "text/plain"),
+            1_000,
+        );
+        assert!(odd.attachment_id.ends_with("-bin"));
+        let svg = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::File, "logo", "image/svg+xml"),
+            1_000,
+        );
+        assert!(svg.attachment_id.ends_with("-svg"));
+    }
+
+    #[test]
+    fn tokens_verify_and_expire() {
+        let home = tempfile::tempdir().unwrap();
+        let attachments = Attachments::with_home(home.path());
+        let prepared = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::Image, "a.png", "image/png"),
+            1_000,
+        );
+        let token = prepared.relative_url.strip_prefix(UPLOAD_PREFIX).unwrap();
+        let claims = attachments.verify(token, 2_000).unwrap();
+        assert_eq!(claims.attachment_id, prepared.attachment_id);
+        assert!(attachments.verify(token, prepared.expires_at).is_none());
+        let (payload, _) = token.split_once('.').unwrap();
+        assert!(
+            attachments
+                .verify(&format!("{payload}.AAAA"), 2_000)
+                .is_none()
+        );
+        assert!(attachments.verify(payload, 2_000).is_none());
+        assert_eq!(
+            std::fs::read(home.path().join("secrets/asset-access-signing-key"))
+                .unwrap()
+                .len(),
+            32
+        );
+    }
+
+    #[test]
+    fn only_the_preparer_discards() {
+        let home = tempfile::tempdir().unwrap();
+        let attachments = Attachments::with_home(home.path());
+        let prepared = attachments.prepare(
+            "thr_a",
+            upload(AttachmentKind::File, "n.txt", "text/plain"),
+            1_000,
+        );
+        let path = dir(home.path()).join(format!("{}.txt", prepared.attachment_id));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "abc").unwrap();
+        assert_eq!(
+            attachments.discard("thr_b", &prepared.attachment_id),
+            Err(DiscardError::NotOwner)
+        );
+        attachments
+            .discard("thr_a", &prepared.attachment_id)
+            .unwrap();
+        assert!(!path.exists());
+        assert_eq!(
+            attachments.discard("thr_a", &prepared.attachment_id),
+            Err(DiscardError::NotOwner)
+        );
+    }
+
+    #[test]
+    fn thread_segments_are_safe() {
+        assert_eq!(
+            thread_segment(&ThreadId::from_raw("thr_ABC")).as_deref(),
+            Some("thr_abc")
+        );
+        assert_eq!(
+            thread_segment(&ThreadId::from_raw("--a b//c__")).as_deref(),
+            Some("a-b-c")
+        );
+        assert_eq!(
+            thread_segment(&ThreadId::from_raw("pending")).as_deref(),
+            Some("_pending")
+        );
+        assert_eq!(thread_segment(&ThreadId::from_raw("///")), None);
+    }
+
+    #[test]
+    fn claims_copy_pending_files_into_the_thread() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = dir(home.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = format!("pending-{}-md", uuid::Uuid::new_v4());
+        std::fs::write(dir.join(format!("{id}.md")), "abc").unwrap();
+        let pending = Attachment {
+            kind: AttachmentKind::File,
+            id: id.clone(),
+            name: "notes.md".into(),
+            mime_type: "Text/Markdown".into(),
+            size_bytes: 3,
+            source: None,
+        };
+        let thread = ThreadId::from_raw("thr_X1");
+        let claimed = claim(&dir, &thread, std::slice::from_ref(&pending)).unwrap();
+        assert!(claimed[0].id.starts_with("thr_x1-") && claimed[0].id.ends_with("-md"));
+        assert_eq!(claimed[0].mime_type, "text/markdown");
+        assert_eq!(
+            std::fs::read_to_string(path_of(&dir, &claimed[0]).unwrap()).unwrap(),
+            "abc"
+        );
+        assert!(dir.join(format!("{id}.md")).exists());
+        assert_eq!(
+            claim(&dir, &thread, &[pending.clone(), pending.clone()]),
+            Err(ClaimError::Duplicate)
+        );
+        let wrong = Attachment {
+            size_bytes: 9,
+            ..pending
+        };
+        assert_eq!(
+            claim(&dir, &thread, &[wrong]).unwrap_err().to_string(),
+            "Attachment 'notes.md' cannot be sent: stored size does not match."
+        );
+        assert_eq!(
+            claim(&dir, &thread, &[claimed[0].clone()])
+                .unwrap_err()
+                .to_string(),
+            "Attachment 'notes.md' cannot be sent: attachment must be a pending upload."
+        );
+    }
+
+    #[test]
+    fn sweeps_only_stale_pending_files() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = dir(home.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let pending = format!("pending-{}.png", uuid::Uuid::new_v4());
+        let kept = format!("thr_a-{}.png", uuid::Uuid::new_v4());
+        std::fs::write(dir.join(&pending), "x").unwrap();
+        std::fs::write(dir.join(&kept), "x").unwrap();
+        std::fs::write(dir.join("a.png.1234.part"), "x").unwrap();
+        let later = SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60);
+        assert_eq!(sweep_stale(&dir, later), 2);
+        assert!(dir.join(kept).exists());
+    }
+}

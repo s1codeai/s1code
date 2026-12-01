@@ -328,9 +328,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
         serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false})
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "hello".into(),
-    });
+    handle.send(DriverCommand::prompt("hello"));
     let events = until(&mut handle, turn_ended).await;
     let deltas: Vec<String> = events
         .iter()
@@ -365,7 +363,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert_eq!(prompt["parent_tool_use_id"], Value::Null);
     assert_eq!(prompt["uuid"].as_str().unwrap().len(), 36);
 
-    handle.send(DriverCommand::Prompt { text: "run".into() });
+    handle.send(DriverCommand::prompt("run"));
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Approval(_))).await;
     assert!(events.iter().any(|e| matches!(
         e,
@@ -408,9 +406,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"behavior":"allow","updatedInput":{"command":"echo hi","description":"say hi"},"toolUseID":"toolu_1","decisionClassification":"user_temporary"}}}"#
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "wait".into(),
-    });
+    handle.send(DriverCommand::prompt("wait"));
     until(
         &mut handle,
         |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
@@ -446,9 +442,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert!(!group_alive(first_pgid), "closed CLI group is gone");
 
     handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
-    handle.send(DriverCommand::Prompt {
-        text: "hello".into(),
-    });
+    handle.send(DriverCommand::prompt("hello"));
     let events = until(&mut handle, turn_ended).await;
     assert!(matches!(
         events.last(),
@@ -480,9 +474,7 @@ async fn withdrawn_approval_is_answered_with_the_cancel_body() {
         .await
         .expect("start");
     assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
-    handle.send(DriverCommand::Prompt {
-        text: "cancel".into(),
-    });
+    handle.send(DriverCommand::prompt("cancel"));
     let events = until(&mut handle, turn_ended).await;
     assert!(
         events
@@ -515,7 +507,7 @@ async fn ask_user_question_round_trips_the_answers() {
         .await
         .expect("start");
     assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
-    handle.send(DriverCommand::Prompt { text: "ask".into() });
+    handle.send(DriverCommand::prompt("ask"));
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Question { .. })).await;
     let Some(DriverEvent::Question {
         request_key,

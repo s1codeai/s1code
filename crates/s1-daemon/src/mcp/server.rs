@@ -92,6 +92,14 @@ async fn route(
     service: Service,
     mut request: Request<Incoming>,
 ) -> Result<Response<BoxBody<Bytes, Infallible>>, Infallible> {
+    if let Some(token) = request
+        .uri()
+        .path()
+        .strip_prefix(crate::attachments::UPLOAD_PREFIX)
+        .map(str::to_owned)
+    {
+        return Ok(super::upload::receive(&engine, &token, request).await);
+    }
     if request.uri().path() != "/mcp" {
         return Ok(plain(StatusCode::NOT_FOUND, "not found"));
     }

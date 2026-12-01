@@ -248,6 +248,14 @@ question.dismissed:
   en: "Dismissed"
   zh-CN: "已撤回"
 
+attachment.image:
+  en: "Image"
+  zh-CN: "图片"
+
+attachment.file:
+  en: "File"
+  zh-CN: "文件"
+
 plan.proposed:
   en: "Plan"
   zh-CN: "计划"

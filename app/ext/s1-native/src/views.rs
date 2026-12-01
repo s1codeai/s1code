@@ -190,6 +190,14 @@ pub struct AnswerView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AttachmentView {
+    pub kind: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
     pub turn_id: String,
@@ -227,6 +235,7 @@ pub struct ItemView {
     pub request_id: String,
     pub questions: Vec<QuestionView>,
     pub answers: Vec<AnswerView>,
+    pub attachments: Vec<AttachmentView>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -469,8 +478,18 @@ pub fn item(i: &Item) -> ItemView {
             text,
             delegated_from,
             client_msg_id,
+            attachments,
         } => {
             view.text = text.clone();
+            view.attachments = attachments
+                .iter()
+                .map(|a| AttachmentView {
+                    kind: a.kind.as_str().to_owned(),
+                    name: a.name.clone(),
+                    mime_type: a.mime_type.clone(),
+                    size_bytes: a.size_bytes as f64,
+                })
+                .collect();
             view.delegated_by = delegated_from.as_ref().map(|d| d.agent_id.clone());
             view.wake = client_msg_id
                 .as_ref()

@@ -11,14 +11,15 @@ use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
-    TurnOptions,
+    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SavedAttachment, SessionConfig,
+    StartError, TurnOptions,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::attachments::{self, Budget};
 use crate::launch::{
     ExitInfo, LaunchSpec, expand_home, push_tail, schedule_close_escalation, session_args,
     session_environment, signal_group, spawn_group,
@@ -149,6 +150,7 @@ pub struct Session {
     tasks: TaskState,
     tails: HashMap<String, TailHandle>,
     idle_epoch: u64,
+    attachment_budget: Budget,
     signed_out: String,
     task_root: PathBuf,
 }
@@ -325,6 +327,7 @@ impl Session {
             tasks,
             tails: HashMap::new(),
             idle_epoch: 0,
+            attachment_budget: Budget::default(),
             signed_out,
             task_root,
             config,
@@ -593,6 +596,7 @@ impl Session {
     fn reset_session(&mut self) {
         self.session_id = uuid_v4();
         self.has_turns = false;
+        self.attachment_budget = Budget::default();
         self.tasks = TaskState {
             known: false,
             list: None,
@@ -648,7 +652,7 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) -> Flow {
         match command {
-            DriverCommand::Prompt { text } => self.on_prompt(text),
+            DriverCommand::Prompt { text, attachments } => self.on_prompt(&text, &attachments),
             DriverCommand::Interrupt => {
                 self.on_interrupt();
                 Flow::Continue
@@ -683,18 +687,36 @@ impl Session {
         }
     }
 
-    fn on_prompt(&mut self, text: String) -> Flow {
+    fn on_prompt(&mut self, text: &str, attachments: &[SavedAttachment]) -> Flow {
         self.idle_epoch += 1;
+        let content = attachments::content(text, attachments, &mut self.attachment_budget);
         if let Some(turn) = self.turn.as_mut() {
             if self.process.as_ref().is_some_and(|p| !p.closing) && !turn.interrupted {
-                let uuid = uuid_v4();
-                turn.steered = true;
-                turn.pending_steers.insert(uuid.clone());
-                self.write(user_message_frame(&text, &uuid, true));
+                match content {
+                    Ok(content) => {
+                        let uuid = uuid_v4();
+                        turn.steered = true;
+                        turn.pending_steers.insert(uuid.clone());
+                        self.write(user_message_frame(&content, &uuid, true));
+                    }
+                    Err(error) => tracing::warn!("steer dropped: {error}"),
+                }
             }
             return Flow::Continue;
         }
-        self.turn = Some(Turn::new(text.clone()));
+        let content = match content {
+            Ok(content) => content,
+            Err(error) => {
+                self.turn = Some(Turn::default());
+                self.finish_turn(
+                    StopReason::Failed,
+                    Some((SystemCode::AgentError, error.to_string())),
+                    Usage::default(),
+                );
+                return Flow::Continue;
+            }
+        };
+        self.turn = Some(Turn::new(content.clone()));
         let needs_new = match &self.process {
             None => true,
             Some(process) => {
@@ -715,7 +737,7 @@ impl Session {
                 return self.fail_hard(format!("Failed to spawn Claude Code process: {error}"));
             }
         }
-        self.write(user_message_frame(&text, &uuid_v4(), false));
+        self.write(user_message_frame(&content, &uuid_v4(), false));
         Flow::Continue
     }
 

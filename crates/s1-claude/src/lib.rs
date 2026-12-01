@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod background;
 pub mod launch;
 pub mod normalize;

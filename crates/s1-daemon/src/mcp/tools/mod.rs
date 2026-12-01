@@ -1,3 +1,4 @@
+pub mod attachments;
 pub mod background;
 pub mod capabilities;
 pub mod launch;
@@ -51,6 +52,9 @@ pub enum ToolName {
     WorktreeStatus,
     WorktreeList,
     WorktreeHandoff,
+    AttachmentPrepareUpload,
+    AttachmentDiscard,
+    ThreadSendAttachments,
     BackgroundWait,
     WorkflowStop,
 }
@@ -81,6 +85,9 @@ impl ToolName {
         Self::WorktreeStatus,
         Self::WorktreeList,
         Self::WorktreeHandoff,
+        Self::AttachmentPrepareUpload,
+        Self::AttachmentDiscard,
+        Self::ThreadSendAttachments,
         Self::BackgroundWait,
         Self::WorkflowStop,
     ];
@@ -111,6 +118,9 @@ impl ToolName {
             Self::WorktreeStatus => "s1_worktree_status",
             Self::WorktreeList => "s1_worktree_list",
             Self::WorktreeHandoff => "s1_worktree_handoff",
+            Self::AttachmentPrepareUpload => "s1_attachment_prepare_upload",
+            Self::AttachmentDiscard => "s1_attachment_discard",
+            Self::ThreadSendAttachments => "s1_thread_send_attachments",
             Self::BackgroundWait => "s1_background_wait",
             Self::WorkflowStop => "s1_workflow_stop",
         }
@@ -247,6 +257,9 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?)),
         ToolName::WorktreeList => encode(worktrees::list(cx, decode(args)?).await),
         ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),
+        ToolName::AttachmentPrepareUpload => encode(attachments::prepare_upload(cx, decode(args)?)),
+        ToolName::AttachmentDiscard => encode(attachments::discard(cx, decode(args)?)),
+        ToolName::ThreadSendAttachments => encode(attachments::send_attachments(cx, decode(args)?)),
         ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
         ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
     }
