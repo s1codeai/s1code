@@ -6,6 +6,7 @@ pub mod tail;
 pub mod tools;
 pub mod wire;
 
+use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_provider::{DriverHandle, Env, ProviderStatus, SessionConfig, StartError};
 
 #[derive(Clone, Default)]
@@ -27,6 +28,29 @@ impl ClaudeProvider {
     }
 }
 
+pub const FAST_TIER: &str = "fast";
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+const MODELS: [(&str, &str); 4] = [
+    ("fable", "Fable"),
+    ("opus", "Opus"),
+    ("sonnet", "Sonnet"),
+    ("haiku", "Haiku"),
+];
+
+pub fn catalog() -> Vec<ModelInfo> {
+    MODELS
+        .iter()
+        .map(|(id, name)| ModelInfo {
+            efforts: EFFORTS.iter().map(|e| (*e).to_owned()).collect(),
+            service_tiers: vec![ServiceTier {
+                id: FAST_TIER.to_owned(),
+                name: "Fast".to_owned(),
+            }],
+            ..ModelInfo::new(id, name)
+        })
+        .collect()
+}
+
 impl s1_provider::Provider for ClaudeProvider {
     fn start(
         &self,
@@ -36,6 +60,30 @@ impl s1_provider::Provider for ClaudeProvider {
     }
 
     fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
-        Box::pin(async move { probe::check_status(&env, &program).await })
+        Box::pin(async move {
+            let mut status = probe::check_status(&env, &program).await;
+            if status.installed {
+                status.models = catalog();
+            }
+            status
+        })
+    }
+
+    fn efforts(&self) -> Vec<String> {
+        EFFORTS.iter().map(|e| (*e).to_owned()).collect()
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_uses_cli_aliases_with_efforts_and_fast_tier() {
+        let models = catalog();
+        let ids: Vec<&str> = models.iter().map(|m| m.model_id.as_str()).collect();
+        assert_eq!(ids, ["fable", "opus", "sonnet", "haiku"]);
+        assert!(models.iter().all(|m| m.efforts.len() == EFFORTS.len()));
+        assert_eq!(models[0].service_tiers[0].id, FAST_TIER);
     }
 }

@@ -115,6 +115,9 @@ pub struct LaunchSpec {
     pub resume: bool,
     pub mode: PermissionMode,
     pub model: Option<String>,
+    pub effort: Option<String>,
+    pub fast: bool,
+    pub extra: Vec<String>,
 }
 
 pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
@@ -132,6 +135,9 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     .collect();
     if let Some(model) = spec.model.as_deref().filter(|m| !m.is_empty()) {
         args.push(format!("--model={model}"));
+    }
+    if let Some(effort) = spec.effort.as_deref().filter(|e| !e.is_empty()) {
+        args.push(format!("--effort={effort}"));
     }
     args.push("--permission-prompt-tool=stdio".into());
     if spec.resume {
@@ -153,7 +159,12 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     args.push("--thinking-display".into());
     args.push("summarized".into());
     args.push("--settings".into());
-    args.push("{\"showThinkingSummaries\":true}".into());
+    args.push(if spec.fast {
+        "{\"showThinkingSummaries\":true,\"fastMode\":true}".into()
+    } else {
+        "{\"showThinkingSummaries\":true}".into()
+    });
+    args.extend(spec.extra.iter().cloned());
     args
 }
 
@@ -338,6 +349,9 @@ mod tests {
             resume,
             mode,
             model: Some("claude-opus-5-5".into()),
+            effort: None,
+            fast: false,
+            extra: Vec::new(),
         }
     }
 
@@ -358,6 +372,34 @@ mod tests {
         );
         assert_eq!(args[args.len() - 1], "{\"showThinkingSummaries\":true}");
         assert_eq!(args[args.len() - 2], "--settings");
+    }
+
+    #[test]
+    fn effort_follows_model() {
+        let mut s = spec(false, PermissionMode::ApprovalRequired);
+        s.effort = Some("xhigh".into());
+        let args = session_args(&s);
+        let model = args
+            .iter()
+            .position(|a| a == "--model=claude-opus-5-5")
+            .unwrap();
+        assert_eq!(args[model + 1], "--effort=xhigh");
+        s.effort = Some(String::new());
+        assert!(!session_args(&s).iter().any(|a| a.starts_with("--effort")));
+    }
+
+    #[test]
+    fn fast_mode_and_extra_args_come_last() {
+        let mut s = spec(false, PermissionMode::ApprovalRequired);
+        s.fast = true;
+        s.extra = vec!["--fallback-model".into(), "sonnet".into()];
+        let args = session_args(&s);
+        let n = args.len();
+        assert_eq!(
+            args[n - 3],
+            "{\"showThinkingSummaries\":true,\"fastMode\":true}"
+        );
+        assert_eq!(&args[n - 2..], ["--fallback-model", "sonnet"]);
     }
 
     #[test]

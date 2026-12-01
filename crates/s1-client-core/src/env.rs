@@ -4,6 +4,7 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
+use s1_protocol::settings::Settings;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
@@ -12,6 +13,7 @@ pub struct EnvChange {
     pub thread_list: bool,
     pub permissions: bool,
     pub agents: bool,
+    pub settings: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -21,6 +23,7 @@ pub struct EnvState {
     threads: BTreeMap<ThreadId, ThreadSummary>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
+    settings: Settings,
 }
 
 impl EnvState {
@@ -43,6 +46,7 @@ impl EnvState {
                 .map(|p| (p.request_id.clone(), p))
                 .collect(),
             agents: snapshot.agents,
+            settings: snapshot.settings,
         }
     }
 
@@ -95,6 +99,10 @@ impl EnvState {
         &self.agents
     }
 
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if seq != 0 && seq <= self.env_seq {
@@ -137,6 +145,10 @@ impl EnvState {
                 self.agents = agents;
                 change.agents = true;
             }
+            EnvEvent::SettingsChanged { settings } => {
+                change.settings = self.settings != settings;
+                self.settings = settings;
+            }
         }
         change
     }
@@ -158,6 +170,7 @@ mod tests {
             title: id.into(),
             agent_id: "claude".into(),
             model_id: None,
+            effort: None,
             permission_mode: PermissionMode::ApprovalRequired,
             orchestration_enabled: false,
             status: ThreadStatus::Idle,
@@ -234,5 +247,17 @@ mod tests {
         assert_eq!(env.permissions().count(), 0);
         let stale = env.apply(5, EnvEvent::AgentsChanged { agents: vec![] });
         assert!(!stale.agents);
+        let mut settings = Settings::default();
+        settings.maintenance.keep_awake = true;
+        let changed = env.apply(
+            6,
+            EnvEvent::SettingsChanged {
+                settings: settings.clone(),
+            },
+        );
+        assert!(changed.settings);
+        assert!(env.settings().maintenance.keep_awake);
+        let same = env.apply(7, EnvEvent::SettingsChanged { settings });
+        assert!(!same.settings);
     }
 }

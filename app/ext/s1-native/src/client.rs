@@ -6,13 +6,13 @@ use s1_protocol::permission::PermissionMode;
 use crate::live;
 use crate::publish::{
     agent_list, approval_list, environment_list, item_ids, item_view, project_list, scene_view,
-    thread_list, turn_list,
+    settings_view, thread_list, turn_list,
 };
 use crate::scene;
 use crate::state::{Mode, SUBSCRIBERS, is_scene, local};
 use crate::views::{
-    ActionResult, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
-    SceneView, ThreadView, TurnView,
+    ActionResult, AgentView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
+    ProjectView, SceneView, SettingsView, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
@@ -82,6 +82,101 @@ impl Client {
     pub fn on_agents(env_id: String, #[args(agents)] listener: Callback<Vec<AgentView>>) -> Stop {
         let id = SUBSCRIBERS.with(|s| s.borrow_mut().agents.add(env_id.clone(), listener));
         Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().agents.remove(&env_id, id)))
+    }
+
+    pub fn settings(env_id: String) -> SettingsView {
+        settings_view(&env_id)
+    }
+
+    pub fn on_settings(env_id: String, #[args(settings)] listener: Callback<SettingsView>) -> Stop {
+        let id = SUBSCRIBERS.with(|s| s.borrow_mut().settings.add(env_id.clone(), listener));
+        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().settings.remove(&env_id, id)))
+    }
+
+    pub fn app_version() -> String {
+        env!("CARGO_PKG_VERSION").to_owned()
+    }
+
+    pub async fn update_settings(env_id: String, patch: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::update_settings(session, patch).await;
+        }
+        let _ = patch;
+        offline_code()
+    }
+
+    pub async fn refresh_agents(env_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::refresh_agents(session).await;
+        }
+        offline_code()
+    }
+
+    pub async fn daemon_info(env_id: String) -> Option<DaemonInfoView> {
+        if !local(&env_id) {
+            return None;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::daemon_info(session).await;
+        }
+        None
+    }
+
+    pub async fn restart_daemon(env_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            let Some(info) = live::daemon_info(session).await else {
+                return ActionResult::failed("disconnected");
+            };
+            let status = std::process::Command::new("kill")
+                .arg("-TERM")
+                .arg(info.pid.to_string())
+                .status();
+            return match status {
+                Ok(s) if s.success() => ActionResult::ok(),
+                _ => ActionResult::failed("restart_failed"),
+            };
+        }
+        offline_code()
+    }
+
+    pub fn reveal_path(path: String) -> bool {
+        #[cfg(target_os = "macos")]
+        return std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
+            .is_ok();
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = path;
+            false
+        }
+    }
+
+    pub fn open_path(path: String) -> bool {
+        #[cfg(target_os = "macos")]
+        return std::process::Command::new("open")
+            .arg(&path)
+            .spawn()
+            .is_ok();
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = path;
+            false
+        }
     }
 
     pub fn approvals() -> Vec<ApprovalView> {
@@ -212,6 +307,8 @@ impl Client {
         project_id: String,
         agent_id: String,
         permission_mode: String,
+        model: String,
+        effort: String,
         title: String,
     ) -> ActionResult {
         if !local(&env_id) {
@@ -219,10 +316,20 @@ impl Client {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
-            return live::create_thread(session, project_id, agent_id, permission_mode, title)
-                .await;
+            return live::create_thread(
+                session,
+                live::NewThread {
+                    project_id,
+                    agent_id,
+                    permission_mode,
+                    model,
+                    effort,
+                    title,
+                },
+            )
+            .await;
         }
-        let _ = (project_id, agent_id, permission_mode, title);
+        let _ = (project_id, agent_id, permission_mode, model, effort, title);
         offline_code()
     }
 
@@ -293,9 +400,105 @@ impl Client {
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
-            return live::update_thread(session, thread_id, Some(mode), None, None).await;
+            let patch = live::ThreadPatch {
+                permission_mode: Some(mode),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
         }
         let _ = mode;
+        offline_code()
+    }
+
+    pub async fn update_thread_model(
+        env_id: String,
+        thread_id: String,
+        model: String,
+        effort: String,
+    ) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            let patch = live::ThreadPatch {
+                model_id: Some(model),
+                effort: Some(effort),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
+        }
+        let _ = (model, effort);
+        offline_code()
+    }
+
+    pub async fn set_archived(env_id: String, thread_id: String, archived: bool) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            let patch = live::ThreadPatch {
+                archived: Some(archived),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
+        }
+        let _ = archived;
+        offline_code()
+    }
+
+    pub async fn delete_thread(env_id: String, thread_id: String) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::delete_thread(session, thread_id).await;
+        }
+        offline_code()
+    }
+
+    pub async fn rename_project(env_id: String, project_id: String, name: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        if name.trim().is_empty() {
+            return ActionResult::failed("invalid_params");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::update_project(session, project_id, Some(name), None).await;
+        }
+        let _ = (project_id, name);
+        offline_code()
+    }
+
+    pub async fn set_project_agent(
+        env_id: String,
+        project_id: String,
+        agent_id: String,
+    ) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::update_project(session, project_id, None, Some(agent_id)).await;
+        }
+        let _ = (project_id, agent_id);
+        offline_code()
+    }
+
+    pub async fn remove_project(env_id: String, project_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed("unknown_environment");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::remove_project(session, project_id).await;
+        }
+        let _ = project_id;
         offline_code()
     }
 
@@ -305,7 +508,11 @@ impl Client {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
-            return live::update_thread(session, thread_id, None, None, Some(true)).await;
+            let patch = live::ThreadPatch {
+                archived: Some(true),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
         }
         offline_code()
     }

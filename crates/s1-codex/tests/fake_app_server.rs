@@ -47,6 +47,9 @@ impl Fake {
             cwd: self.dir.path().to_path_buf(),
             env: self.env(),
             program: self.program.clone(),
+            args: Vec::new(),
+            effort: None,
+            service_tier: None,
             mode,
             resume: resume.map(str::to_owned),
             model: None,
@@ -675,6 +678,9 @@ async fn probe_reads_version_and_account() {
     let not_found = provider
         .start(SessionConfig {
             program: "/definitely/not/here/codex".into(),
+            args: Vec::new(),
+            effort: None,
+            service_tier: None,
             ..fake.config(PermissionMode::ApprovalRequired, None)
         })
         .await;

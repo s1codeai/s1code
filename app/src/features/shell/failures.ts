@@ -27,6 +27,10 @@ export function failureText(code: string | null | undefined): string {
       return t("failure.agentStartFailed");
     case "agent_auth_required":
       return t("failure.agentAuthRequired");
+    case "agent_disabled":
+      return t("failure.agentDisabled");
+    case "restart_failed":
+      return t("failure.restartFailed");
     case "invalid_params":
       return t("failure.invalidFolder");
     default:

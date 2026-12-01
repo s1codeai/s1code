@@ -75,6 +75,7 @@ fn merge_env(into: &mut EnvChange, other: EnvChange) {
     into.thread_list |= other.thread_list;
     into.permissions |= other.permissions;
     into.agents |= other.agents;
+    into.settings |= other.settings;
     for id in other.threads {
         if !into.threads.contains(&id) {
             into.threads.push(id);

@@ -91,6 +91,11 @@ test("wide chinese expanded and settings", async () => {
   await app.press("id:nav-settings");
   await app.wait(400);
   await capture(app, "11-wide-light-zh-settings");
+  for (const page of ["agents", "models", "chat", "workspaces", "archived", "environment"]) {
+    await app.press(`id:settings-nav-${page}`);
+    await app.wait(300);
+    await capture(app, `11-wide-light-zh-settings-${page}`);
+  }
 }, 120000);
 
 test("compact and narrow", async () => {

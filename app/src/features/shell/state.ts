@@ -1,12 +1,23 @@
 import { signal } from "nsh";
 
 export type WorkbenchTab = "changes" | "subagents";
+export type SettingsPage =
+  | "general"
+  | "agents"
+  | "models"
+  | "chat"
+  | "workspaces"
+  | "archived"
+  | "shortcuts"
+  | "environment"
+  | "about";
 
 const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
 const searchDialog = signal(false);
 const settingsDialog = signal(false);
+const settingsSection = signal<SettingsPage>("general");
 const expanded = signal<Map<string, Set<string>>>(new Map());
 const drafts = signal<Map<string, string>>(new Map());
 
@@ -28,6 +39,12 @@ export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
 export const setSettingsOpen = (open: boolean) => settingsDialog.set(open);
+export const settingsPage = () => settingsSection();
+export function openSettings(page?: SettingsPage) {
+  if (page) settingsSection.set(page);
+  settingsDialog.set(true);
+}
+export const setSettingsPage = (page: SettingsPage) => settingsSection.set(page);
 
 export function isExpanded(threadId: string | null, key: string): boolean {
   if (!threadId) return false;

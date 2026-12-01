@@ -2,27 +2,34 @@ import { batch, signal, Storage, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
+  type AgentSettingsView,
   type AgentView,
   type ApprovalView,
+  type DaemonInfoView,
   type EnvironmentView,
   type ItemUpdate,
   type ItemView,
   type ProjectView,
   type SceneView,
+  type SettingsView,
   type ThreadView,
   type TurnView,
 } from "s1-native";
 
 export type {
   ActionResult,
+  AgentSettingsView,
   AgentView,
   ApprovalView,
+  DaemonInfoView,
   EnvironmentView,
   HunkView,
   ItemView,
+  ModelView,
   PlanEntryView,
   ProjectView,
   SceneView,
+  SettingsView,
   ThreadView,
   TurnView,
 } from "s1-native";
@@ -42,12 +49,14 @@ const environmentsSignal = signal<EnvironmentView[]>(Client.environments());
 const projectsSignal = signal<ProjectView[]>(Client.projects(LOCAL));
 const threadsSignal = signal<ThreadView[]>(Client.threads(LOCAL));
 const agentsSignal = signal<AgentView[]>(Client.agents(LOCAL));
+const settingsSignal = signal<SettingsView>(Client.settings(LOCAL));
 const sourceSignal = signal<Source>("pending");
 const composingNew = signal(false);
 const loadingOlder = signal(false);
 const preferredProjectSignal = signal<string | null>(null);
 const seenApprovals = new Set<string>();
 const approvalListeners = new Set<(added: ApprovalView[], removed: string[]) => void>();
+const threadListeners = new Set<(previous: ThreadView[], next: ThreadView[]) => void>();
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const sceneSignal = signal<SceneView>(Client.scene());
 const selection = signal<Selection | null>(null);
@@ -59,10 +68,19 @@ let threadStops: (() => void)[] = [];
 Client.onEnvironments((next) => environmentsSignal.set(next));
 Client.onProjects(LOCAL, (next) => projectsSignal.set(next));
 Client.onThreads(LOCAL, (next) => {
+  const previous = threadsSignal();
   threadsSignal.set(next);
   selectDefault();
+  if (sourceSignal() !== "live") return;
+  for (const listener of threadListeners) listener(previous, next);
 });
+
+export function onThreadsChanged(listener: (previous: ThreadView[], next: ThreadView[]) => void): () => void {
+  threadListeners.add(listener);
+  return () => threadListeners.delete(listener);
+}
 Client.onAgents(LOCAL, (next) => agentsSignal.set(next));
+Client.onSettings(LOCAL, (next) => settingsSignal.set(next));
 Client.onApprovals((next) => {
   approvalsSignal.set(next);
   const current = new Set(next.map((approval) => approval.requestId));
@@ -139,7 +157,7 @@ export function startNewThread(projectId?: string) {
 
 function selectDefault() {
   if (selection() || composingNew()) return;
-  const first = threadsSignal().find((thread) => !thread.parentThreadId);
+  const first = threadsSignal().find((thread) => !thread.parentThreadId && !thread.archived);
   if (first) openThread(first.threadId, first.envId);
 }
 
@@ -147,10 +165,13 @@ export const environments = () => environmentsSignal();
 export const localEnvironment = () => environmentsSignal().find((env) => env.envId === LOCAL);
 export const projects = () => projectsSignal();
 export const agents = () => agentsSignal();
+export const settings = () => settingsSignal();
+export const appVersion = () => Client.appVersion();
 export const preferredProject = () => preferredProjectSignal();
 export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
 export const source = () => sourceSignal();
-export const threads = () => threadsSignal();
+export const threads = () => threadsSignal().filter((thread) => !thread.archived);
+export const archivedThreads = () => threadsSignal().filter((thread) => thread.archived);
 export const approvals = () => approvalsSignal();
 export const scene = () => sceneSignal();
 export const currentItemIds = () => itemIdsSignal();
@@ -165,13 +186,103 @@ export function currentThread(): ThreadView | undefined {
   return threadsSignal().find((thread) => thread.threadId === selected.threadId && thread.envId === selected.envId);
 }
 
+export function agentSettings(agentId: string): AgentSettingsView {
+  return (
+    settingsSignal().agents.find((agent) => agent.agentId === agentId) ?? {
+      agentId,
+      enabled: true,
+      binaryPath: "",
+      homeDir: "",
+      launchArgs: "",
+      env: [],
+      customModels: [],
+      hiddenModels: [],
+      defaultModel: "",
+      defaultEffort: "",
+      serviceTier: "",
+    }
+  );
+}
+
+function wireAgent(agent: AgentSettingsView) {
+  return {
+    agent_id: agent.agentId,
+    enabled: agent.enabled,
+    binary_path: agent.binaryPath,
+    home_dir: agent.homeDir,
+    launch_args: agent.launchArgs,
+    env: Object.fromEntries(agent.env.filter((pair) => pair.key.trim()).map((pair) => [pair.key.trim(), pair.value])),
+    custom_models: agent.customModels,
+    hidden_models: agent.hiddenModels,
+    default_model: agent.defaultModel,
+    default_effort: agent.defaultEffort,
+    service_tier: agent.serviceTier,
+  };
+}
+
+function update(patch: Record<string, unknown>): Promise<ActionResult> {
+  return Client.updateSettings(LOCAL, JSON.stringify(patch));
+}
+
+export function saveAgentSettings(agentId: string, change: Partial<AgentSettingsView>): Promise<ActionResult> {
+  return update({ agents: [wireAgent({ ...agentSettings(agentId), ...change, agentId })] });
+}
+
+export type ChatDefaultsChange = { agentId?: string; permission?: string; followUp?: string };
+
+export function saveChatDefaults(change: ChatDefaultsChange): Promise<ActionResult> {
+  const current = settingsSignal();
+  const agentId = change.agentId ?? current.defaultAgentId;
+  return update({
+    defaults: {
+      agent_id: agentId ? agentId : null,
+      permission_mode: change.permission ?? current.defaultPermission,
+      follow_up: change.followUp ?? current.followUp,
+    },
+  });
+}
+
+export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinutes?: number }): Promise<ActionResult> {
+  const current = settingsSignal();
+  return update({
+    maintenance: {
+      keep_awake: change.keepAwake ?? current.keepAwake,
+      health_check_minutes: change.healthCheckMinutes ?? current.healthCheckMinutes,
+    },
+  });
+}
+
+export const refreshAgents = () => Client.refreshAgents(LOCAL);
+export const daemonInfo = (): Promise<DaemonInfoView | null> => Client.daemonInfo(LOCAL).then((info) => info ?? null);
+export const restartDaemon = () => Client.restartDaemon(LOCAL);
+export const revealPath = (path: string) => Client.revealPath(path);
+export const openPath = (path: string) => Client.openPath(path);
+export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
+export const setProjectAgent = (project: ProjectView, agentId: string) =>
+  Client.setProjectAgent(project.envId, project.projectId, agentId);
+export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
+export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
+
+export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
+  const result = await Client.deleteThread(thread.envId, thread.threadId);
+  const selected = selection();
+  if (result.ok && selected && selected.threadId === thread.threadId) startNewThread();
+  return result;
+}
+
+export async function updateModel(model: string, effort: string): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknown_thread");
+  return Client.updateThreadModel(selected.envId, selected.threadId, model, effort);
+}
+
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
   if (!thread) return undefined;
   return projectsSignal().find((project) => project.projectId === thread.projectId && project.envId === thread.envId);
 }
 
 export function threadsOf(project: ProjectView): ThreadView[] {
-  return threadsSignal().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
+  return threads().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
 }
 
 export function approvalsFor(threadId: string | null): ApprovalView[] {
@@ -267,9 +378,12 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
-export async function startThread(projectId: string, agentId: string, mode: string, text: string): Promise<ActionResult> {
+export type ThreadChoice = { projectId: string; agentId: string; mode: string; model: string; effort: string };
+
+export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("empty_message");
-  const created = await Client.createThread(LOCAL, projectId, agentId, mode, titleFrom(text));
+  const { projectId, agentId, mode, model, effort } = choice;
+  const created = await Client.createThread(LOCAL, projectId, agentId, mode, model, effort, titleFrom(text));
   if (!created.ok || !created.id) return created;
   preferredProjectSignal.set(projectId);
   openThread(created.id, LOCAL);

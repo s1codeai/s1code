@@ -92,7 +92,7 @@
 
 ### M2：多 Agent、编排、写入隔离
 
-- [ ] `agents.toml` 与 `PATH` 探测；Agent 与模型选择，模型列表取自 Agent 声明。（已提前完成：Claude Code 与 Codex 照 T3 Code 的方案直连已安装的 CLI，登录 shell 环境探测，安装与登录状态检查；模型选择仍待做）
+- [ ] `agents.toml` 与 `PATH` 探测；Agent 与模型选择，模型列表取自 Agent 声明。（已提前完成：Claude Code 与 Codex 照 T3 Code 的方案直连已安装的 CLI，登录 shell 环境探测，安装与登录状态检查；模型与推理强度选择、Agent 配置的设置页已于 2026-12-01 完成，见 SETTINGS.md）
 - [ ] `s1-daemon mcp-bridge`：3 个工具，Schema 合计约 400 tokens，token 走环境变量。
 - [ ] 编排器：按需挂载、权限继承不越权、并发与深度上限、过程隔离、结论回传、全部结束或首个失败时唤醒、`wait` 超时转异步、轮询限流。
 - [ ] 写入隔离：共享工作区内可写子任务串行；最小 Worktree（创建、回报分支与增删行数、清理）。

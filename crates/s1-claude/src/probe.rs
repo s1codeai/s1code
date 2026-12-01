@@ -303,6 +303,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
                 version: None,
                 authenticated: None,
                 message: Some(NOT_FOUND_MESSAGE.into()),
+                models: Vec::new(),
             };
         }
         VersionOutcome::SpawnFailed => {
@@ -311,6 +312,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
                 version: None,
                 authenticated: None,
                 message: Some(HEALTH_CHECK_FAILED_MESSAGE.into()),
+                models: Vec::new(),
             };
         }
         VersionOutcome::TimedOut => {
@@ -319,6 +321,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
                 version: None,
                 authenticated: None,
                 message: Some(VERSION_TIMEOUT_MESSAGE.into()),
+                models: Vec::new(),
             };
         }
         VersionOutcome::Ran {
@@ -333,6 +336,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
             version: None,
             authenticated: None,
             message: Some(FAILED_TO_RUN_MESSAGE.into()),
+            models: Vec::new(),
         };
     }
     let version = parse_version(&format!("{stdout}\n{stderr}"));
@@ -347,6 +351,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
                     "Timed out after {}s while checking Claude account status.",
                     CAPABILITIES_TIMEOUT.as_secs()
                 )),
+                models: Vec::new(),
             };
         }
         AccountOutcome::Failed => {
@@ -355,6 +360,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
                 version,
                 authenticated: None,
                 message: Some(ACCOUNT_FAILED_MESSAGE.into()),
+                models: Vec::new(),
             };
         }
     };
@@ -373,6 +379,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
             version,
             authenticated: Some(false),
             message: Some(message),
+            models: Vec::new(),
         };
     }
     ProviderStatus {
@@ -380,6 +387,7 @@ pub async fn check_status(env: &Env, program: &str) -> ProviderStatus {
         version,
         authenticated: Some(true),
         message: None,
+        models: Vec::new(),
     }
 }
 

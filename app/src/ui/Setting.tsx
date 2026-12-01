@@ -1,0 +1,96 @@
+import { View, type JSX } from "nsh";
+import { isNarrow } from "./layout";
+import { Txt } from "./Txt";
+
+export function SettingsHeader(props: { title: string; description?: string }) {
+  return (
+    <View class="gap-0.5 px-2 pb-1">
+      <Txt size="heading" weight="medium">
+        {props.title}
+      </Txt>
+      <If when={props.description}>{(text) => <Txt tone="3">{text()}</Txt>}</If>
+    </View>
+  );
+}
+
+export function SettingGroup(props: { label?: string; trailing?: JSX.Element; testID?: string; children: JSX.Element }) {
+  return (
+    <View testID={props.testID} class="w-full">
+      <View class="min-h-[18px] flex-row items-center gap-2 px-2 pt-6 pb-2">
+        <If when={props.label}>
+          {(label) => (
+            <Txt size="small" tone="3" grow lines={1}>
+              {label()}
+            </Txt>
+          )}
+        </If>
+        <If when={!props.label}>
+          <View class="flex-1" />
+        </If>
+        {props.trailing}
+      </View>
+      <SettingCard>{props.children}</SettingCard>
+    </View>
+  );
+}
+
+export function SettingCard(props: { children: JSX.Element; testID?: string }) {
+  return (
+    <View testID={props.testID} class="w-full overflow-hidden rounded-(--radius-card) bg-surface-1">
+      <View class="-mt-px">{props.children}</View>
+    </View>
+  );
+}
+
+export type SettingRowProps = {
+  title: string;
+  description?: string;
+  detail?: JSX.Element;
+  leading?: JSX.Element;
+  top?: boolean;
+  dense?: boolean;
+  clamp?: boolean;
+  testID?: string;
+  children?: JSX.Element;
+};
+
+export function SettingRow(props: SettingRowProps) {
+  return (
+    <View testID={props.testID} class="mx-3 border-t border-line-1">
+      <View
+        class="flex-row gap-4"
+        classList={{
+          "items-center": props.top !== true && !isNarrow(),
+          "items-start": props.top === true,
+          "flex-wrap items-center gap-y-2": isNarrow() && props.top !== true,
+          "min-h-11 py-2.5": props.dense !== true,
+          "min-h-10 py-2": props.dense === true,
+        }}
+      >
+        {props.leading}
+        <View class="min-w-0 flex-1 gap-0.5" classList={{ "min-w-[160px]": isNarrow() }}>
+          <Txt>{props.title}</Txt>
+          <If when={props.description}>
+            {(text) => (
+              <Txt size="small" tone="3" lines={props.clamp ? 1 : undefined} fade={props.clamp}>
+                {text()}
+              </Txt>
+            )}
+          </If>
+          {props.detail}
+        </View>
+        <If when={props.children}>
+          <View class="shrink-0 flex-row items-center gap-1.5">{props.children}</View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+export function SettingBlock(props: { children: JSX.Element; testID?: string }) {
+  return (
+    <View testID={props.testID} class="mx-3 border-t border-line-1 py-2.5">
+      {props.children}
+    </View>
+  );
+}

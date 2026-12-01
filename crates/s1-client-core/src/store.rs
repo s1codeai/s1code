@@ -52,6 +52,7 @@ impl ClientStore {
                 thread_list: true,
                 permissions: true,
                 agents: true,
+                settings: true,
             },
             ..FrameChange::default()
         }

@@ -1,3 +1,12 @@
+import terminal from "../../assets/icons/terminal.svg";
+import cube from "../../assets/icons/cube.svg";
+import chat from "../../assets/icons/chat.svg";
+import keyboard from "../../assets/icons/keyboard.svg";
+import laptop from "../../assets/icons/laptop.svg";
+import info from "../../assets/icons/info.svg";
+import refresh from "../../assets/icons/refresh.svg";
+import trash from "../../assets/icons/trash.svg";
+import external from "../../assets/icons/external.svg";
 import archive from "../../assets/icons/archive.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
 import arrowUp from "../../assets/icons/arrow-up.svg";
@@ -23,6 +32,15 @@ import sliders from "../../assets/icons/sliders.svg";
 import stop from "../../assets/icons/stop.svg";
 
 export const icons = {
+  terminal,
+  cube,
+  chat,
+  keyboard,
+  laptop,
+  info,
+  refresh,
+  trash,
+  external,
   archive,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,

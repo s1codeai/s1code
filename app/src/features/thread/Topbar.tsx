@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { archiveThread, currentThread, freshContext, source, startScene } from "../../store/client";
+import { currentThread, freshContext, source, startScene } from "../../store/client";
 import { reportAsync } from "../composer/Composer";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -8,6 +8,7 @@ import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
+import { archiveWithConfirm } from "../shell/archive";
 import { setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
 
 function Title() {
@@ -54,7 +55,7 @@ function MoreMenu() {
         onSelect={() => reportAsync(freshContext())}
       />
       <MenuItem label={t("more.rename")} disabled />
-      <MenuItem testID="menu-archive" label={t("more.archive")} disabled={source() !== "live"} onSelect={() => reportAsync(archiveThread())} />
+      <MenuItem testID="menu-archive" label={t("more.archive")} disabled={source() !== "live"} onSelect={() => void archiveWithConfirm()} />
       <If when={source() === "scene"}>
         <MenuNote text={t("scene.note")} />
       </If>
