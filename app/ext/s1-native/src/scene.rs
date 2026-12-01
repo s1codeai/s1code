@@ -76,12 +76,12 @@ pub fn start(name: &str, mode: Mode) -> ActionResult {
         replay.play_to_end();
     }
     let previous = previous_threads();
-    let generation = replace(Source::Scene(Scene {
+    let generation = replace(Source::Scene(Box::new(Scene {
         replay,
         name: name.to_owned(),
         mode,
         held: false,
-    }));
+    })));
     publish_reset(previous);
     if mode != Mode::Final {
         schedule(generation, 0);
