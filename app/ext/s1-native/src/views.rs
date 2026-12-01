@@ -115,7 +115,7 @@ pub struct ThreadView {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: String,
-    pub orchestration_enabled: bool,
+    pub interaction_mode: String,
     pub status: String,
     pub archived: bool,
     pub created_at: f64,
@@ -383,7 +383,7 @@ pub fn thread(env_id: &str, t: &ThreadSummary) -> ThreadView {
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
         permission_mode: t.permission_mode.as_str().to_owned(),
-        orchestration_enabled: t.orchestration_enabled,
+        interaction_mode: t.interaction_mode.as_str().to_owned(),
         status: t.status.as_str().to_owned(),
         archived: t.archived,
         created_at: t.created_at as f64,
@@ -462,6 +462,7 @@ pub fn item(i: &Item) -> ItemView {
                 })
                 .collect();
         }
+        ItemBody::ProposedPlan { text } => view.text = text.clone(),
         ItemBody::ReadSearch {
             target,
             locations,

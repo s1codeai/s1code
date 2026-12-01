@@ -312,6 +312,18 @@ delegation.queued:
   en: "queued"
   zh-CN: "排队中"
 
+delegation.starting:
+  en: "starting"
+  zh-CN: "启动中"
+
+delegation.waiting:
+  en: "waiting"
+  zh-CN: "等待中"
+
+delegation.interrupted:
+  en: "interrupted"
+  zh-CN: "已中断"
+
 delegation.running:
   en: "running"
   zh-CN: "运行中"

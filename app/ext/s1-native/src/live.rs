@@ -238,7 +238,7 @@ pub async fn create_thread(session: SessionHandle, new: NewThread) -> ActionResu
         permission_mode: Some(mode),
         model_id: optional(model),
         effort: optional(effort),
-        orchestration: false,
+        interaction_mode: None,
     };
     match session.request::<ThreadCreate>(&params).await {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
@@ -300,6 +300,7 @@ pub async fn update_thread(
         effort: patch.effort,
         agent_id: None,
         archived: patch.archived,
+        interaction_mode: None,
     };
     done(session.request::<ThreadUpdate>(&params).await)
 }
