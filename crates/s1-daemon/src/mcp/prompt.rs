@@ -67,12 +67,15 @@ pub fn output_instructions(schema: &Value) -> String {
     .join("\n")
 }
 
-pub fn provider_text(entry: &QueuedMessage) -> String {
+pub fn provider_text(
+    entry: &QueuedMessage,
+    lookup: impl Fn(&str, &str) -> Option<super::context::ThreadRecord>,
+) -> String {
     let sender = entry
         .delegated_from
         .as_ref()
         .map(|from| &from.parent_thread_id);
-    let text = with_sender_note(sender, &entry.text);
+    let text = with_sender_note(sender, &super::context::project(&entry.text, lookup));
     match &entry.output_schema {
         Some(schema) if !starts_with_command(&entry.text) => {
             format!("{text}\n\n{}", output_instructions(schema))

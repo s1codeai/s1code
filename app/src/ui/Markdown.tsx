@@ -6,6 +6,7 @@ export type MarkdownProps = {
   text: string;
   streaming?: boolean;
   testID?: string;
+  onLinkPress?: (url: string) => void;
 };
 
 export function Markdown(props: MarkdownProps) {
@@ -14,6 +15,7 @@ export function Markdown(props: MarkdownProps) {
       testID={props.testID}
       markdown={props.text}
       options={{ streaming: props.streaming === true }}
+      onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class="text-fg-1"
       classList={{ "text-[15px] leading-6": !isCompact(), "text-[14px] leading-[22px]": isCompact() }}
       classes={{

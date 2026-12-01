@@ -347,7 +347,7 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        let mut text = crate::mcp::prompt::provider_text(&entry);
+        let mut text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
         match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
             Ok(Some(context)) => text = format!("{context}\n\n{text}"),
             Ok(None) => {}
@@ -538,6 +538,16 @@ impl Runtime {
         }
     }
 
+    fn context_thread(&self, id: &str) -> Option<crate::mcp::context::ThreadRecord> {
+        self.store()
+            .thread(&ThreadId::from_raw(id))
+            .ok()
+            .map(|thread| crate::mcp::context::ThreadRecord {
+                thread_id: thread.thread_id.to_string(),
+                title: thread.title,
+            })
+    }
+
     fn saved_attachments(&self, entry: &QueuedMessage) -> Vec<SavedAttachment> {
         let dir = self.shared.mcp.attachments.dir();
         entry
@@ -551,7 +561,7 @@ impl Runtime {
     }
 
     fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
-        let text = crate::mcp::prompt::provider_text(&entry);
+        let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
         let attachments = self.saved_attachments(&entry);
         match self.store().deliver_queued(&entry, turn_id, now_ms()) {
             Ok((seq, item)) => {
