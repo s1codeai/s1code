@@ -7,7 +7,7 @@
 
 ## 1. Design Principles
 
-1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and darkest ink; reading files, searching, editing, and running commands each appear as a compact gray verb and target. A spinner marks live work and a trailing chevron marks expandable details.
+1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and darkest ink; reading files, searching, editing, and running commands each appear as a compact gray verb and target. A warm four-dot mark identifies live work and a trailing chevron marks expandable details.
 2. **Three-level progressive disclosure.** A turn's work collapses into `Worked for 2m 08s`; clicking expands the step list; clicking a step reveals command output or a diff. Default stays at the minimal level.
 3. **One ink color only.** Text hierarchy, surfaces, and dividers are all the same ink color at varying opacities (see `app/theme.json`). Hue is reserved for status: needs attention (amber), additions (green), deletions and failures (red).
 4. **Minimal containers.** Only three elements in the entire conversation carry borders: a single step's detail box, the end-of-turn file list, and the approval block.
@@ -69,18 +69,18 @@ Exact dimensions live in code: sidebar width in `app/src/features/shell/Shell.ts
 
 ### 4.1 Step Lines
 
-Every tool call is a single line: `verb target suffix`. The verb uses ink tier 3 and takes tier 2 while active or expanded. The target uses tier 2 and the neutral suffix uses tier 4. A persistent trailing chevron turns downward when the row opens.
+Every tool call is a single line: `verb target suffix`. Settled verbs use secondary ink. A named target takes body ink in an expanded child, and an elapsed suffix shares the verb’s secondary ink. A persistent trailing chevron turns downward when the row opens.
 
 The daemon emits only action codes and structured data (ARCHITECTURE §9.2); the view layer looks up localized verbs from `app/locales/app.yml` by action code and locale. Target is a filename, directory, query, command, URL, or agent name; suffix is line count, match count, line diff (`+6 −4`), duration, or status (non-zero command exits and failures appear in the suffix). Expanding reveals that step's details: file excerpt, match list, line-level diff (full file goes to the workbench), command and output, subtask summary, or structured result. Running commands auto-expand and tail their output. Live plans open their checklist. Either detail can be closed while work continues.
 
-In-progress states switch to progressive participles: `Running`, `Thinking`, `Editing` (zh-CN: `正在运行`, `思考中`, `正在编辑`), with a slow opacity pulse on the verb. A small spinner accompanies an active tool. Because NSH does not support gradient text clipping on iOS, no shimmer effect is used.
+In-progress states switch to progressive participles: `Running`, `Thinking`, `Editing` (zh-CN: `正在运行`, `思考中`, `正在编辑`), with a three-second highlight sweeping across the label. A small cluster of moving dots identifies active work.
 
 Three additional status lines share the same styling: `Waiting for 1 subagent, continues when all finish`, `Received 2 subagent results`, and `Waiting for your approval to run …`.
 
 ### 4.2 Summaries
 
-- Consecutive read and search steps merge into a single line such as `Explored 3 files, 1 search, 1 web page`, expanding to list individual steps. For `zh-CN`, the verb uses `浏览` to avoid colliding with the single-step `读取`.
-- During a merged exploration the label follows the latest active target or pending approval. Adjacent successful commands share a counted disclosure. Failed and cancelled actions keep individual rows.
+- Each run of steps between prose messages has one disclosure. While work runs, the label follows the latest active target. A pending permission request takes precedence. Opening the disclosure shows the individual actions and their details in order.
+- Completed segments count normalized actions in first-seen order. A separate destructive suffix keeps failures visible even when the action text is clipped. The outer elapsed disclosure carries the failure count while collapsed.
 - Once a turn with process items finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list.
 - When files were modified during a turn, a file list appears below the answer (filename, diff counts, and agent name if modified by a subagent); clicking any row opens its diff in the workbench.
 
@@ -199,7 +199,8 @@ Component names come from NSH docs and were verified on 0.7.2 in [Spike A](./spi
 Empirical findings on effects and styling:
 
 - Text fade: `style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` paired with `line-clamp-1 text-clip` works on macOS and Web; Windows and GPUI do not draw masks, so fall back to `text-ellipsis` there. On Web, English wraps at word boundaries and clips whole words—fall back to ellipsis if that becomes distracting.
-- In-progress opacity pulse uses `animate-pulse`, toggled via `classList` by state.
+- The live trace uses a moving gradient mask on macOS and Web. A static mask cannot animate its stops through NSH motion channels, so the mounted live label updates its mask on animation frames. The dot pattern approximates the four-dot execution variant. Reduced motion keeps the mark still and removes the sweep and label transitions.
+- Changes of target crossfade. NSH motion animates opacity and transforms, so the suffix takes its new layout width immediately. Child detail height also changes immediately. Segment summaries can crossfade in place while the segment is mounted. When the visible active turn finishes, its outer elapsed disclosure fades in and moves left into place. Opening history shows settled rows immediately.
 - `Text` line clamping uses `line-clamp-*` classes rather than a prop.
 - `Menu`'s `backdropClass` takes effect only when presented as a bottom sheet.
 - On the Web target, `active:` emits no styles ([Spike A §7](./spikes/spike-a.md)): pressing even clears the hover background, confirmed on `Button` and `ListItem` in the app; native behavior still needs confirmation. Focus rings are confirmed visible on step lines in the app, though missing on Spike A demo buttons for an uninvestigated reason—reconcile after MVP.

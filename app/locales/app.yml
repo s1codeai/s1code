@@ -144,9 +144,6 @@ step.planItems.other:
   en: "%{count} items, %{done} done"
   zh-CN: "%{count} 项，已完成 %{done} 项"
 
-step.explored:
-  en: "Explored"
-  zh-CN: "浏览"
 
 step.read:
   en: "Read"
@@ -333,36 +330,140 @@ step.failed:
   zh-CN: "失败"
 
 explore.commands.one:
-  en: "%{count} command"
-  zh-CN: "%{count} 条命令"
+  en: "Ran %{count} command"
+  zh-CN: "执行了 %{count} 条命令"
 
 explore.commands.other:
-  en: "%{count} commands"
-  zh-CN: "%{count} 条命令"
+  en: "Ran %{count} commands"
+  zh-CN: "执行了 %{count} 条命令"
 
-explore.files.one:
-  en: "%{count} file"
-  zh-CN: "%{count} 个文件"
+explore.reads.one:
+  en: "Read %{count} file"
+  zh-CN: "读取了 %{count} 个文件"
 
-explore.files.other:
-  en: "%{count} files"
-  zh-CN: "%{count} 个文件"
+explore.reads.other:
+  en: "Read %{count} files"
+  zh-CN: "读取了 %{count} 个文件"
 
 explore.searches.one:
-  en: "%{count} search"
-  zh-CN: "搜索 %{count} 次"
+  en: "Ran %{count} search"
+  zh-CN: "搜索了 %{count} 次"
 
 explore.searches.other:
-  en: "%{count} searches"
-  zh-CN: "搜索 %{count} 次"
+  en: "Ran %{count} searches"
+  zh-CN: "搜索了 %{count} 次"
 
 explore.pages.one:
-  en: "%{count} web page"
-  zh-CN: "%{count} 个网页"
+  en: "Fetched %{count} page"
+  zh-CN: "获取了 %{count} 个网页"
 
 explore.pages.other:
-  en: "%{count} web pages"
-  zh-CN: "%{count} 个网页"
+  en: "Fetched %{count} pages"
+  zh-CN: "获取了 %{count} 个网页"
+
+explore.lists.one:
+  en: "Listed %{count} directory"
+  zh-CN: "列出了 %{count} 个目录"
+
+explore.lists.other:
+  en: "Listed %{count} directories"
+  zh-CN: "列出了 %{count} 个目录"
+
+explore.edits.one:
+  en: "Edited %{count} file"
+  zh-CN: "编辑了 %{count} 个文件"
+
+explore.edits.other:
+  en: "Edited %{count} files"
+  zh-CN: "编辑了 %{count} 个文件"
+
+explore.creates.one:
+  en: "Created %{count} file"
+  zh-CN: "创建了 %{count} 个文件"
+
+explore.creates.other:
+  en: "Created %{count} files"
+  zh-CN: "创建了 %{count} 个文件"
+
+explore.deletes.one:
+  en: "Deleted %{count} file"
+  zh-CN: "删除了 %{count} 个文件"
+
+explore.deletes.other:
+  en: "Deleted %{count} files"
+  zh-CN: "删除了 %{count} 个文件"
+
+explore.moves.one:
+  en: "Moved %{count} file"
+  zh-CN: "移动了 %{count} 个文件"
+
+explore.moves.other:
+  en: "Moved %{count} files"
+  zh-CN: "移动了 %{count} 个文件"
+
+explore.agents.one:
+  en: "Ran %{count} subagent"
+  zh-CN: "运行了 %{count} 个子 Agent"
+
+explore.agents.other:
+  en: "Ran %{count} subagents"
+  zh-CN: "运行了 %{count} 个子 Agent"
+
+explore.messages.one:
+  en: "Received %{count} message"
+  zh-CN: "收到了 %{count} 条消息"
+
+explore.messages.other:
+  en: "Received %{count} messages"
+  zh-CN: "收到了 %{count} 条消息"
+
+explore.questions.one:
+  en: "Asked %{count} question"
+  zh-CN: "提出了 %{count} 个问题"
+
+explore.questions.other:
+  en: "Asked %{count} questions"
+  zh-CN: "提出了 %{count} 个问题"
+
+explore.calls.one:
+  en: "Made %{count} tool call"
+  zh-CN: "调用工具 %{count} 次"
+
+explore.calls.other:
+  en: "Made %{count} tool calls"
+  zh-CN: "调用工具 %{count} 次"
+
+explore.plans.one:
+  en: "Updated %{count} plan"
+  zh-CN: "更新了 %{count} 个计划"
+
+explore.plans.other:
+  en: "Updated %{count} plans"
+  zh-CN: "更新了 %{count} 个计划"
+
+explore.thoughts.one:
+  en: "%{count} thought"
+  zh-CN: "思考了 %{count} 次"
+
+explore.thoughts.other:
+  en: "%{count} thoughts"
+  zh-CN: "思考了 %{count} 次"
+
+explore.events.one:
+  en: "%{count} system event"
+  zh-CN: "%{count} 条系统事件"
+
+explore.events.other:
+  en: "%{count} system events"
+  zh-CN: "%{count} 条系统事件"
+
+explore.failed.one:
+  en: "%{count} failed"
+  zh-CN: "%{count} 项失败"
+
+explore.failed.other:
+  en: "%{count} failed"
+  zh-CN: "%{count} 项失败"
 
 list.separator:
   en: ", "

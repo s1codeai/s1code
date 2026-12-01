@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import { threads } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode } from "../../store/client";
+import { failedItem } from "./rows";
 import { baseName } from "./paths";
 
 export type TrailerTone = "4" | "warning" | "destructive";
@@ -15,6 +16,7 @@ export type StepText = {
   added?: number;
   removed?: number;
   live: boolean;
+  waiting?: boolean;
   expandable: boolean;
 };
 
@@ -110,6 +112,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     return {
       verb: t("step.awaitingApproval"),
       object: approval.path ?? approval.title ?? item.target,
+      waiting: true,
       live: false,
       expandable: false,
     };
@@ -157,6 +160,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
           verb: sentence.before,
           object: item.command,
           trailer: sentence.after || undefined,
+          waiting: true,
           trailerTone: "4",
           live: false,
           expandable: false,
@@ -220,20 +224,60 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
   }
 }
 
-export function exploredSummary(items: ItemView[], approval?: ApprovalView): StepText {
-  if (items[0]?.kind === "execCommand") {
-    return { verb: t("step.ran"), object: tn("explore.commands", items.length), live: false, expandable: true };
+type CountLabel = (count: number) => string;
+
+const actionCounts: Record<ActionCode, CountLabel> = {
+  read: (count) => tn("explore.reads", count),
+  search: (count) => tn("explore.searches", count),
+  list: (count) => tn("explore.lists", count),
+  edit: (count) => tn("explore.edits", count),
+  create: (count) => tn("explore.creates", count),
+  delete: (count) => tn("explore.deletes", count),
+  move: (count) => tn("explore.moves", count),
+  execute: (count) => tn("explore.commands", count),
+  delegate: (count) => tn("explore.agents", count),
+  fetch: (count) => tn("explore.pages", count),
+  call: (count) => tn("explore.calls", count),
+};
+
+const otherCounts = {
+  thoughts: (count: number) => tn("explore.thoughts", count),
+  plans: (count: number) => tn("explore.plans", count),
+  questions: (count: number) => tn("explore.questions", count),
+  events: (count: number) => tn("explore.events", count),
+  messages: (count: number) => tn("explore.messages", count),
+};
+
+function countLabel(item: ItemView): CountLabel {
+  switch (item.kind) {
+    case "thought": return otherCounts.thoughts;
+    case "plan": return otherCounts.plans;
+    case "question": return otherCounts.questions;
+    case "system": return otherCounts.events;
+    case "userMsg": return otherCounts.messages;
+    case "delegation": return actionCounts.delegate;
+    case "execCommand": return actionCounts.execute;
+    default: return actionCounts[item.action ?? "call"];
   }
+}
+
+export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
   const waiting = approval && items.find((item) => item.itemId === approval.itemId);
-  if (waiting) return { ...describeItem(waiting, approval), expandable: true };
-  const active = items.findLast((i) => i.status === "running" || i.status === "pending");
-  if (active) return { ...describeItem(active, undefined), expandable: true };
-  const files = new Set(items.filter((i) => i.kind === "readSearch" && i.action === "read").map((i) => i.target)).size;
-  const searches = items.filter((i) => i.kind === "readSearch" && i.action !== "read").length;
-  const pages = items.filter((i) => i.kind === "generic").length;
-  const parts: string[] = [];
-  if (files > 0) parts.push(tn("explore.files", files));
-  if (searches > 0) parts.push(tn("explore.searches", searches));
-  if (pages > 0) parts.push(tn("explore.pages", pages));
-  return { verb: t("step.explored"), object: joinParts(parts), live: false, expandable: true };
+  const active = waiting ?? (!ended && items.findLast((item) =>
+    item.kind !== "plan" && (item.status === "running" || item.status === "pending")));
+
+  const failures = items.filter((item) => failedItem(item) ||
+    (item.kind === "delegation" && childStatus(item) === "failed")).length;
+  const failure = failures ? tn("explore.failed", failures) : undefined;
+  if (active) {
+    const label = describeItem(active, waiting ? approval : undefined);
+    return { ...label, expandable: true, trailer: failure ?? label.trailer, trailerTone: failure ? "destructive" : label.trailerTone };
+  }
+  const counts = new Map<CountLabel, number>();
+  for (const item of items) {
+    const key = countLabel(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const parts = Array.from(counts, ([label, count]) => label(count));
+  return { verb: joinParts(parts), trailer: failure, trailerTone: failure ? "destructive" : undefined, live: false, expandable: true };
 }

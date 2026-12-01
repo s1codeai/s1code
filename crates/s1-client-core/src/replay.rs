@@ -283,7 +283,14 @@ mod tests {
         let state = replay.thread(thread).unwrap();
         assert_eq!(change.items.len(), state.item_ids().len());
         assert!(state.running_turn().is_none());
-        assert!(state.items().all(|i| i.status == ItemStatus::Completed));
+        assert!(state.items().all(|i| i.status.is_terminal()));
+        assert_eq!(
+            state
+                .items()
+                .filter(|i| i.status == ItemStatus::Failed)
+                .count(),
+            1
+        );
     }
 
     #[test]
