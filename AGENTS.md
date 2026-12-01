@@ -52,13 +52,12 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 ## 6. 验证
 
-本地按改动跑对应检查，CI 跑全量（各命令的范围与依赖见 `docs/DEVELOPMENT.md` §2）：
+全量核验只在 PR 上由 CI 完成；commit 与 push 前不跑全量检查，也不等 CI。本地只跑与改动直接相关的最小检查，CI 失败后再按失败的 job 在本地复现（各命令的范围与依赖见 `docs/DEVELOPMENT.md` §2）：
 
-- `cargo xtask ci`：全量检查，与 CI 一致。
-- `cargo xtask check-deps`：crate 依赖方向。
-- `cargo xtask lint-app`：`app/` 的 TSX lint 与测试 `scene` 检查；TSX 里不能写 lint 豁免注释，报错就改代码。
-- `cargo xtask check-app`：NSH 官方验证流程（`s1-native` 的 fmt 与 clippy、`nsh check`、`nsh build`、无头测试），任何 `warn` 都算失败。
+- 界面迭代：`./scripts/web.sh`（Web 目标，固定场景，TSX 保存即热刷）。不为看界面去编译 macOS 原生 app；只有原生窗口、焦点、快捷键或真实 Daemon 连接相关的改动才用 `nsh run --port <非 8790>`。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为 `cd app && nsh test App.test.tsx`；真实桥接 `./scripts/live-e2e.sh`。
+- 按需单项：`cargo xtask check-comments`、`check-i18n`、`check-deps`、`lint-app`（TSX 里不能写 lint 豁免注释，报错就改代码）。
+- CI 等价：`cargo xtask ci`（Rust 全量与各项 lint）、`cargo xtask check-app`（NSH 官方流程，任何 `warn` 都算失败）；只在复现 CI 失败或开发者要求时本地跑。
 
 测试原则：
 

@@ -1,21 +1,58 @@
 name: CI
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
-  ci:
-    name: ci (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          APP_PATHS: ^(app/|crates/(s1-client-core|s1-protocol|s1-transport|s1-wire)/|xtask/src/(check_app|live_tests|source)\.rs$|Cargo\.toml$|\.github/workflows/ci\.yml$)
+        run: |
+          range=""
+          if [ "$EVENT" = pull_request ]; then
+            range="HEAD^1 HEAD"
+          elif [ "$EVENT" = push ] && git fetch -q --depth=1 origin "$BEFORE"; then
+            range="$BEFORE HEAD"
+          fi
+          app=true
+          if [ -n "$range" ] && files=$(git diff --name-only $range); then
+            printf '%s\n' "$files"
+            if ! printf '%s\n' "$files" | grep -Eq "$APP_PATHS"; then
+              app=false
+            fi
+          fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -25,20 +62,60 @@ jobs:
       - run: cargo xtask ci
 
   app:
-    name: app (macos-latest)
-    runs-on: macos-latest
+    name: App
+    needs: changes
+    if: needs.changes.outputs.app != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NSH_VERSION: 0.7.2
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - id: nsh-cache
+        uses: actions/cache@v4
         with:
-          workspaces: |
-            .
-            app/ext/s1-native -> ../../target
+          path: |
+            ~/.nsh
+            ~/.cache/nsh/typescript-*
+          key: nsh-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}
       - name: Install NSH
+        if: steps.nsh-cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.7.2 sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          for attempt in 1 2 3 4; do
+            if curl -fsSL --retry 3 https://nsh.dev/install.sh | NSH_VERSION="v$NSH_VERSION" sh; then
+              exit 0
+            fi
+            sleep $((attempt * 15))
+          done
+          exit 1
+      - run: echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: app/target
+          key: app-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-${{ env.NSH_VERSION }}-${{ hashFiles('app/.nsh/rust/Cargo.lock', 'app/ext/s1-native/Cargo.lock') }}
+          restore-keys: |
+            app-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-${{ env.NSH_VERSION }}-
       - run: cargo xtask check-app
+
+  check:
+    name: Check
+    if: always()
+    needs: [changes, rust, app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e '
+            .changes.result == "success"
+            and .rust.result == "success"
+            and (.app.result == "success"
+              or (.app.result == "skipped" and .changes.outputs.app == "false"))
+          ' > /dev/null
