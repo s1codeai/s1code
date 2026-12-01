@@ -16,6 +16,10 @@ nav.settings:
   en: "Settings"
   zh-CN: "设置"
 
+sidebar.planReady:
+  en: "Plan ready"
+  zh-CN: "计划已就绪"
+
 sidebar.noWorkspaces:
   en: "No workspaces yet"
   zh-CN: "还没有工作区"

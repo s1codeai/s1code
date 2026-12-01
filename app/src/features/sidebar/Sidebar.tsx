@@ -30,7 +30,7 @@ import { pickProject } from "../newthread/actions";
 import { openSearch } from "../search/SearchPalette";
 import { archiveWithConfirm } from "../shell/archive";
 import { setDrawerOpen, setSettingsOpen } from "../shell/state";
-import { StatusGlyph } from "./StatusGlyph";
+import { planReady, StatusGlyph } from "./StatusGlyph";
 
 const visibleThreads = 5;
 
@@ -89,6 +89,7 @@ function ThreadCard(props: { thread: ThreadView; project: ProjectView }) {
 function ThreadRow(props: { thread: ThreadView; project: ProjectView }) {
   const status = () => threadStatus(props.thread);
   const pending = () => approvalsFor(props.thread.threadId).length > 0;
+  const plan = () => planReady(status(), props.thread.interactionMode, pending());
   const child = () => props.thread.parentThreadId != null;
   const menuOpen = signal(false);
   const cardOpen = signal(false);
@@ -100,9 +101,10 @@ function ThreadRow(props: { thread: ThreadView; project: ProjectView }) {
       indent={child()}
       tone={child() ? "2" : "1"}
       selected={currentThreadId() === props.thread.threadId}
+      tooltip={plan() ? <Tip label={t("sidebar.planReady")} placement="right" /> : undefined}
       leading={
         <View class="w-4 shrink-0 items-center">
-          <StatusGlyph status={status()} pending={pending()} testID={`glyph-${props.thread.threadId}`} />
+          <StatusGlyph status={status()} pending={pending()} planReady={plan()} testID={`glyph-${props.thread.threadId}`} />
         </View>
       }
       actions={
