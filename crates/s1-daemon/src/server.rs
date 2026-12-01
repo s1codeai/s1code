@@ -126,8 +126,17 @@ impl Session {
                         &p.before_item,
                         p.limit.min(200),
                     )?;
-                    serde_json::to_value(HistoryPage { items, has_more })
-                        .map_err(RpcError::internal)
+                    let turns = self
+                        .engine
+                        .store()
+                        .turns_for(&p.thread_id, &items)
+                        .unwrap_or_default();
+                    serde_json::to_value(HistoryPage {
+                        items,
+                        turns,
+                        has_more,
+                    })
+                    .map_err(RpcError::internal)
                 });
                 self.reply(&request.id, result);
             }

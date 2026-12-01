@@ -195,8 +195,10 @@ pub async fn load_older(session: SessionHandle, thread_id: String) -> ActionResu
     };
     match session.request::<ThreadHistory>(&params).await {
         Ok(page) => {
-            let change =
-                with_live(|live| live.store.prepend_history(&id, page.items, page.has_more));
+            let change = with_live(|live| {
+                live.store
+                    .prepend_history(&id, page.items, page.turns, page.has_more)
+            });
             if let Some(change) = change {
                 publish(&change);
             }
