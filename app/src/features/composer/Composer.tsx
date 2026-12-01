@@ -135,7 +135,7 @@ export function Composer() {
     }
   };
   return (
-    <View testID="composer" class="w-full self-center gap-1.5" style={composerStyle()}>
+    <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
       <Dock />
       <View class="w-full flex-row items-end gap-1 rounded-[21px] border border-line-1 bg-raised px-2 py-2">
         <PlusButton testID="plus-menu" />
@@ -151,7 +151,7 @@ export function Composer() {
         <ThreadPicker />
         <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
       </View>
-      <EnvBar root={projectOf(currentThread())?.workspaceRoot} />
+      <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
     </View>
   );
 }
