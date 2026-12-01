@@ -11,24 +11,24 @@ use crate::publish::{
 use crate::scene;
 use crate::state::{Mode, SUBSCRIBERS, is_scene, local};
 use crate::views::{
-    ActionResult, AgentView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
-    ProjectView, SceneView, SettingsView, ThreadView, TurnView,
+    ActionResult, AgentView, ApprovalView, DaemonInfoView, EnvironmentView, FailureCode,
+    ItemUpdate, ItemView, ProjectView, SceneView, SettingsView, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
     if is_scene() {
-        ActionResult::failed("scene_read_only")
+        ActionResult::failed(FailureCode::SceneReadOnly)
     } else {
-        ActionResult::failed("disconnected")
+        ActionResult::failed(FailureCode::Disconnected)
     }
 }
 
 fn check_thread(env_id: &str, thread_id: &str) -> Option<ActionResult> {
     if !local(env_id) {
-        return Some(ActionResult::failed("unknown_environment"));
+        return Some(ActionResult::failed(FailureCode::UnknownEnvironment));
     }
     if is_scene() && !scene::known_thread(thread_id) {
-        return Some(ActionResult::failed("unknown_thread"));
+        return Some(ActionResult::failed(FailureCode::UnknownThread));
     }
     None
 }
@@ -99,7 +99,7 @@ impl Client {
 
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -111,7 +111,7 @@ impl Client {
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -133,12 +133,12 @@ impl Client {
 
     pub async fn restart_daemon(env_id: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
             let Some(info) = live::daemon_info(session).await else {
-                return ActionResult::failed("disconnected");
+                return ActionResult::failed(FailureCode::Disconnected);
             };
             let status = std::process::Command::new("kill")
                 .arg("-TERM")
@@ -146,7 +146,7 @@ impl Client {
                 .status();
             return match status {
                 Ok(s) if s.success() => ActionResult::ok(),
-                _ => ActionResult::failed("restart_failed"),
+                _ => ActionResult::failed(FailureCode::RestartFailed),
             };
         }
         offline_code()
@@ -278,7 +278,7 @@ impl Client {
         #[cfg(not(target_arch = "wasm32"))]
         return live::start();
         #[cfg(target_arch = "wasm32")]
-        ActionResult::failed("live_unavailable")
+        ActionResult::failed(FailureCode::LiveUnavailable)
     }
 
     pub async fn pick_folder(title: String) -> Option<String> {
@@ -290,10 +290,10 @@ impl Client {
 
     pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         if workspace_root.trim().is_empty() {
-            return ActionResult::failed("invalid_params");
+            return ActionResult::failed(FailureCode::InvalidParams);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -312,7 +312,7 @@ impl Client {
         title: String,
     ) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -339,7 +339,7 @@ impl Client {
         decision: String,
     ) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         if is_scene() {
             return scene::resolve(&request_id, &decision);
@@ -356,7 +356,7 @@ impl Client {
             return rejected;
         }
         if text.trim().is_empty() {
-            return ActionResult::failed("empty_message");
+            return ActionResult::failed(FailureCode::EmptyMessage);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -396,7 +396,7 @@ impl Client {
             return rejected;
         }
         let Some(mode) = PermissionMode::parse(&permission_mode) else {
-            return ActionResult::failed("unknown_permission_mode");
+            return ActionResult::failed(FailureCode::UnknownPermissionMode);
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -497,10 +497,10 @@ impl Client {
 
     pub async fn rename_project(env_id: String, project_id: String, name: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         if name.trim().is_empty() {
-            return ActionResult::failed("invalid_params");
+            return ActionResult::failed(FailureCode::InvalidParams);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -516,7 +516,7 @@ impl Client {
         agent_id: String,
     ) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -528,7 +528,7 @@ impl Client {
 
     pub async fn remove_project(env_id: String, project_id: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
@@ -555,7 +555,7 @@ impl Client {
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
         if !local(&env_id) {
-            return ActionResult::failed("unknown_environment");
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {

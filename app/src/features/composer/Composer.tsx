@@ -12,6 +12,7 @@ import {
   settings,
   updateModel,
   updatePermission,
+  type ActionResult,
 } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -30,11 +31,11 @@ import { ModelPicker } from "./ModelPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
-export function report(result: { ok: boolean; code?: string | null }) {
+export function report(result: ActionResult) {
   if (!result.ok) showToast(() => failureText(result.code));
 }
 
-export function reportAsync(pending: Promise<{ ok: boolean; code?: string | null }>) {
+export function reportAsync(pending: Promise<ActionResult>) {
   pending.then(report).catch(() => showToast(() => failureText(null)));
 }
 

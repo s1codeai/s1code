@@ -63,7 +63,7 @@
 
 每个工具调用是一行：`动词 对象 尾注`。动词用第三级墨色，对象与尾注用第四级；悬停或展开后各加深一级。
 
-Daemon 只下发动作代码与数据（ARCHITECTURE §9.3），动词文字由视图层按语言给出：
+Daemon 只下发动作代码与数据（ARCHITECTURE §9.2），动词文字由视图层按语言给出：
 
 | 类别 | 动作代码 | 英文 | 中文 | 对象 | 尾注 | 展开后 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -166,7 +166,7 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.3），动词文字由�
 
 ## 8. 组件层
 
-`nsh/base` 只提供行为，外观全部由 `app/src/ui/` 给出。业务界面只组合 `ui`，不直接引用 `nsh/base`；features 可以写布局类名（flex、gap、padding），颜色、字号、圆角等外观一律收进 `ui`。
+`nsh/base` 只提供行为，外观全部由 `app/src/ui/` 给出。业务组件（`app/src/features/`）只组合 `ui`，不直接引 `nsh/base`，全仓不引 `nsh-longbridge`，由 `cargo xtask lint-app` 的导入规则强制；`features` 可以写布局类名（flex、gap、padding），颜色、字号、圆角等外观一律收进 `ui`。
 
 ### 8.1 通用组件（`src/ui/`）
 
@@ -255,7 +255,7 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.3），动词文字由�
 ## 12. 开发方式
 
 - **固定场景**：客户端核心回放录制好的事件序列。场景由 `Storage` 里的 `scene` 键选择：`live`（按时间轴回放）、`manual`（停在审批处等手动处理）、`final`（直接显示结束状态）；不用启动参数，因为测试运行器读不到环境变量。M0 的场景是 Daemon 实录的「审批 → 执行命令 → 回答」一轮，子任务场景随 M2 补上。
-- **内环**：`nsh run App.tsx --target web`，TSX 与 `locales/app.yml` 保存即生效。
+- **内环**：`nsh run App.tsx --target web --port 8798`，TSX 保存即热更新；NSH 0.7.2 不监听 `locales/app.yml`，改文案后需再保存任一 TSX 文件或重启。
 - **回归**：每个功能完成前在 macOS 原生目标上过一遍。
 - **验收矩阵**：每个页面过 3 个宽度档位 × 2 种主题 × 2 种语言；状态以第 6 节的表为准。
 

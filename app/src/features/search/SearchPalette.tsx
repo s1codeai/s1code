@@ -1,8 +1,8 @@
 import { signal, View } from "nsh";
-import { Command, Dialog as BaseDialog, type CommandEntry, type CommandItem } from "nsh/base";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import { openThread, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
@@ -89,39 +89,19 @@ function Row(props: { entry: CommandEntry }) {
 
 export function SearchPalette() {
   return (
-    <BaseDialog
+    <CommandPalette
       testID="search-dialog"
+      listTestID="search-command"
       open={searchOpen()}
-      animation="fade"
+      items={items()}
+      query={query()}
+      placeholder={t("search.placeholder")}
       accessibilityLabel={t("nav.search")}
-      onOpenChange={(event) => setSearchOpen(event.open)}
-      class="mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-xl"
-      backdropClass="bg-scrim"
-    >
-      <Command
-        testID="search-command"
-        items={items()}
-        query={query()}
-        autoFocus
-        separator={false}
-        placeholder={t("search.placeholder")}
-        accessibilityLabel={t("nav.search")}
-        searchBarClass="h-11 flex-row items-center gap-2 border-b border-line-1 px-3.5"
-        searchClass="flex-1 text-[14px] leading-5 text-fg-1 placeholder:text-fg-4 caret-fg-1"
-        listClass="max-h-[344px] p-[5px]"
-        itemClass="rounded-(--radius-row) px-2 focus:bg-surface-2 disabled:opacity-40"
-        groupClass="px-2 pt-2.5 pb-1 text-[12px] leading-[18px] text-fg-3"
-        searchPrefix={<Icon name="search" tone="3" />}
-        empty={
-          <View class="items-center py-7">
-            <Txt tone="3">{t("search.empty")}</Txt>
-          </View>
-        }
-        renderItem={(entry) => <Row entry={entry} />}
-        onQueryChange={(event) => query.set(event.query)}
-        onSelect={(event) => run(event.id)}
-        onCancel={() => setSearchOpen(false)}
-      />
-    </BaseDialog>
+      empty={<Txt tone="3">{t("search.empty")}</Txt>}
+      renderItem={(entry) => <Row entry={entry} />}
+      onOpenChange={setSearchOpen}
+      onQueryChange={(value) => query.set(value)}
+      onSelect={run}
+    />
   );
 }

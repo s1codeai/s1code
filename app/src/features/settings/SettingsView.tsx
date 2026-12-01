@@ -1,11 +1,10 @@
 import { keymap, Scroll, signal, View } from "nsh";
-import { Input as BaseInput } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
 import { isCompact, isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
+import { SearchField } from "../../ui/SearchField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
@@ -109,22 +108,15 @@ export function closeSettings() {
 
 function Search() {
   return (
-    <View class="mb-2.5 h-7 flex-row items-center gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px]">
-      <Icon name="search" size={14} tone="4" />
-      <BaseInput
-        testID="settings-search"
-        value={query()}
-        placeholder={t("settings.search")}
-        accessibilityLabel={t("settings.search")}
-        autoCorrect={false}
-        submitBehavior="submit"
-        onChange={({ value }) => {
-          query.set(value);
-          if (value) narrowNav.set(false);
-        }}
-        class="h-full min-w-0 flex-1 pr-[9px] text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
-      />
-    </View>
+    <SearchField
+      testID="settings-search"
+      value={query()}
+      placeholder={t("settings.search")}
+      onChange={(value) => {
+        query.set(value);
+        if (value) narrowNav.set(false);
+      }}
+    />
   );
 }
 

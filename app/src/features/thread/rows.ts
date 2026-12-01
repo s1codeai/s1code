@@ -31,6 +31,11 @@ export function isExploration(item: ItemView): boolean {
   return item.kind === "read_search" || (item.kind === "generic" && item.action === "fetch");
 }
 
+function isExplorationAt(items: ItemView[], index: number): boolean {
+  const item = items[index];
+  return item !== undefined && isExploration(item);
+}
+
 export function isLive(item: ItemView): boolean {
   return item.status === "running" || item.status === "pending";
 }
@@ -92,12 +97,13 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
   let index = 0;
   while (index < items.length) {
     const current = items[index];
+    if (!current) break;
     if (isExploration(current)) {
       let end = index;
-      while (end + 1 < items.length && isExploration(items[end + 1])) end += 1;
+      while (end + 1 < items.length && isExplorationAt(items, end + 1)) end += 1;
       const run = items.slice(index, end + 1);
       if (run.length > 1) {
-        const key = exploreKey(run[0].itemId);
+        const key = exploreKey(current.itemId);
         const open = isOpen(key);
         builder.step({ kind: "explored", key, itemIds: run.map((i) => i.itemId), open });
         if (open) {
