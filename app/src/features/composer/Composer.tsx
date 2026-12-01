@@ -31,12 +31,14 @@ import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
 import { StatusLine } from "./StatusLine";
 
-export const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+export const permissionModes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
 
 export function permissionLabel(mode: string): string {
   switch (mode) {
     case "auto-accept-edits":
       return t("permission.autoEdit");
+    case "auto":
+      return t("permission.auto");
     case "full-access":
       return t("permission.fullAccess");
     default:
@@ -48,6 +50,8 @@ export function permissionHint(mode: string): string {
   switch (mode) {
     case "auto-accept-edits":
       return t("permission.autoEditHint");
+    case "auto":
+      return t("permission.autoHint");
     case "full-access":
       return t("permission.fullAccessHint");
     default:

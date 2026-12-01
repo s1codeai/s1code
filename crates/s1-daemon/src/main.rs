@@ -57,6 +57,7 @@ enum Cmd {
 enum Mode {
     ApprovalRequired,
     AutoAcceptEdits,
+    Auto,
     FullAccess,
 }
 
@@ -65,6 +66,7 @@ impl From<Mode> for PermissionMode {
         match mode {
             Mode::ApprovalRequired => PermissionMode::ApprovalRequired,
             Mode::AutoAcceptEdits => PermissionMode::AutoAcceptEdits,
+            Mode::Auto => PermissionMode::Auto,
             Mode::FullAccess => PermissionMode::FullAccess,
         }
     }
