@@ -76,6 +76,14 @@ pub enum Enqueued {
     Duplicate(ItemId),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRow {
+    pub turn_id: TurnId,
+    pub stop_reason: Option<String>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecoveryReport {
     pub interrupted_threads: Vec<ThreadId>,
@@ -558,6 +566,32 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn timeline(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload_json FROM thread_items WHERE thread_id = ?1 ORDER BY first_seq ASC",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn runs(&self, thread: &ThreadId) -> StoreResult<Vec<RunRow>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT turn_id, stop_reason, started_at, ended_at FROM turns
+             WHERE thread_id = ?1 ORDER BY started_at ASC, rowid ASC",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |r| {
+            Ok(RunRow {
+                turn_id: TurnId::from_raw(r.get::<_, String>(0)?),
+                stop_reason: r.get(1)?,
+                started_at: r.get(2)?,
+                ended_at: r.get(3)?,
+            })
+        })?;
+        rows.map(|r| Ok(r?)).collect()
     }
 
     pub fn turns_for(&self, thread: &ThreadId, items: &[Item]) -> StoreResult<Vec<TurnSummary>> {

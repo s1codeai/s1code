@@ -12,7 +12,7 @@
 2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
 3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
 4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
-5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 的规则）。体积：Claude 3,076 字节，Codex 2,776 字节，工具 22,265 字节。
+5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 的规则）。体积：Claude 3,073 字节，Codex 2,774 字节，工具 22,265 字节。
 6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
 7. **前端照搬。** 输入框用 NSH 的 RichEditor（对应 T3 的 Tiptap 编辑器），`@` 菜单按线程、机器、模型、文件排列，消息里是纯文本 token；子任务的打开方式、审批冒泡、停止与归档规则照 T3。
 8. **评测照搬。** 移植 T3 的 `evals/mcp-tool-use`（MIT）及其工作流程。
@@ -403,7 +403,7 @@ M2 还没有实现，schema 尚未发布，可以直接改：`delegations` 补�
 
 ### 6.2 注入全文
 
-第一段（1,512 字节，Codex 的 `s1code_orchestration_01`）：
+第一段（1,511 字节，Codex 的 `s1code_orchestration_01`）：
 
 ```text
 ## s1code orchestration
@@ -417,7 +417,7 @@ Ordinary coding tasks need no s1code tools.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.
 ```
 
-第二段（1,264 字节，Codex 的 `s1code_orchestration_02`）：
+第二段（1,263 字节，Codex 的 `s1code_orchestration_02`）：
 
 ```text
 - `s1_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
@@ -428,7 +428,7 @@ Ordinary coding tasks need no s1code tools.
 - s1code tools may load late. Try the name once before you call it absent.
 ```
 
-Claude 追加（296 字节）：
+Claude 追加（295 字节）：
 
 ```text
 ### Background work you wait on
@@ -436,7 +436,7 @@ Claude 追加（296 字节）：
 To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running, or PRs. s1code MCP tools are deferred: load one with ToolSearch before you call it.
 ```
 
-合计：Claude 3,076 字节，Codex 2,776 字节。
+合计：Claude 3,073 字节，Codex 2,774 字节。
 
 ### 6.3 唤醒消息、停止说明、子线程
 
@@ -559,7 +559,7 @@ sequenceDiagram
 ## 11. 评测与预算（照 T3）
 
 - **评测**：移植 `evals/mcp-tool-use`（MIT）。用真实 harness 请求抓下来的模板作底，换上 s1code 的注入文本与 [orchestration-tools.json](./orchestration-tools.json)；便宜模型扮演 shell；`orchestration.ndjson` 56 个与 `threads-vs-tasks.ndjson` 27 个用例全部移植，`t3_` 换成 `s1_`。默认每个用例 2 个样本，两者不一致时加跑第 3 个。改任何注入文本都按 T3 的流程：先用 `--dry-run` 确认用例能构建，在改前的文本上必须失败、改后必须通过；单句改动用 `--baseline <results.jsonl> --stop-on-regression`。
-- **预算棘轮**：照 T3 #25785，测试量出三个字节数，与基线文件比较，任何一个比主分支大就失败；要增长由维护者加 `agent-context-increase` 标签。当前基线：Claude 追加 3,076，Codex 附加上下文 2,776，工具列表 22,265。
+- **预算棘轮**：照 T3 #25785，测试量出三个字节数，与基线文件比较，任何一个比主分支大就失败；要增长由维护者加 `agent-context-increase` 标签。当前基线：Claude 追加 3,073，Codex 附加上下文 2,774，工具列表 22,265。
 
 ---
 
