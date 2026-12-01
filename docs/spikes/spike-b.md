@@ -2,7 +2,8 @@
 
 > **日期**：2026-11-30
 > **范围**：ROADMAP「Spike B」。用自写的原始 JSON-RPC 客户端驱动本机可装的 ACP 适配器，实测协议行为，并录制可回放的报文 Fixture。
-> **配套**：MCP 注入与工具呈现见 [spike-c.md](./spike-c.md)；代码与 Fixture 在 `spikes/acp/`。
+> **配套**：MCP 注入与工具呈现见 [spike-c.md](./spike-c.md)。
+> **实验归档**：本文中的 `spikes/acp/` 路径指向 Git 提交 `1563bbc5e06b4489dbea648fcc0fc08727351bdc` 中的实验代码与脱敏录制。
 
 ---
 
@@ -27,7 +28,7 @@
 | Claude | `@agentclientprotocol/claude-agent-acp` | 0.113.0 | 随包的 Claude Code 2.1.331（`@anthropic-ai/claude-agent-sdk-darwin-arm64`） | `@zed-industries/claude-code-acp` 0.16.2 已在 npm 标记 deprecated，提示迁移到本包 |
 | Codex | `@agentclientprotocol/codex-acp` | 2.12.1 | 随包的 codex-cli 0.172.0（`@openai/codex-darwin-arm64`） | `@zed-industries/codex-acp` 0.16.0 已 deprecated，提示迁移到本包 |
 
-两个适配器都装在 `spikes/acp/node_modules`，复用本机已登录的账号（Claude 走 Keychain，Codex 走 `~/.codex/auth.json`）。gemini 与 opencode 未安装，未测。
+实验时，两个适配器都装在 `spikes/acp/node_modules`，复用本机已登录的账号（Claude 走 Keychain，Codex 走 `~/.codex/auth.json`）。gemini 与 opencode 未安装，未测。
 
 ### 2.2 驱动
 
@@ -268,7 +269,7 @@ v1 没有 `cancelled` 状态，两家都用 `failed` 表示被取消的工具。
 
 ### 6.1 位置与格式
 
-`spikes/acp/fixtures/<agent>-<scenario>.jsonl`，每行一个对象：
+归档提交中的录制路径为 `spikes/acp/fixtures/<agent>-<scenario>.jsonl`，每行一个对象：
 
 ```json
 {"dir":"c2a","t_ms":0,"msg":{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}}
@@ -351,6 +352,8 @@ v1 没有 `cancelled` 状态，两家都用 `failed` 表示被取消的工具。
 
 ### 6.5 复现
 
+在归档提交的检出目录中运行。
+
 ```sh
 cd spikes/acp
 npm install
@@ -358,7 +361,7 @@ cargo build --release --manifest-path mcp-probe/Cargo.toml
 driver/run-all.sh
 ```
 
-原始录制（未脱敏，含邮箱）在 `spikes/acp/.raw/`，已被 `spikes/acp/.gitignore` 忽略，可随时删除。
+脚本会把未脱敏的原始录制写入 `spikes/acp/.raw/`，该路径由实验工程的 `.gitignore` 排除。
 
 ---
 

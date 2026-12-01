@@ -5,6 +5,4 @@ node_modules/
 *.db
 *.db-wal
 *.db-shm
-/spikes/**/dist
-/spikes/**/.nsh
 /docs/research/shots/

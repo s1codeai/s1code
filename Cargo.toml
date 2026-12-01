@@ -11,7 +11,7 @@ members = [
     "crates/s1-client-core",
     "xtask",
 ]
-exclude = ["spikes", "app/ext"]
+exclude = ["app/ext"]
 
 [workspace.package]
 version = "0.1.0"
