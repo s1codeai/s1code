@@ -1,11 +1,10 @@
 import { Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agents } from "../../store/client";
-import { Chip } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
 import { ListItem } from "../../ui/ListItem";
 import { Txt } from "../../ui/Txt";
-import { modelName } from "../settings/common";
-import { logoColor, modelTokens, removeToken, type Suggestion } from "./mentions";
+import { logoColor, type Suggestion } from "./mentions";
 
 export function MentionList(props: { suggestions: Suggestion[]; highlighted: number; onChoose: (suggestion: Suggestion) => void }) {
   const models = () => props.suggestions.filter((entry) => entry.kind === "model");
@@ -56,31 +55,21 @@ function VendorDot(props: { agentKind: string }) {
   );
 }
 
-export function ModelChips(props: { draft: string; onChange: (text: string) => void }) {
-  const tokens = () => modelTokens(props.draft);
+export function MentionChip(props: { id: string; label: string }) {
+  const model = () => /^model:([^\s/]+)\/(\S+)$/.exec(props.id);
+  const agent = () => {
+    const match = model();
+    return match ? agents().find((candidate) => candidate.agentId === match[1]) : undefined;
+  };
+  const color = () => logoColor(agent()?.kind ?? "");
   return (
-    <If when={tokens().length > 0}>
-      <View testID="model-chips" class="flex-row flex-wrap gap-1.5">
-        <Each of={tokens()} key={(token) => `${token.instanceId}/${token.model}/${token.start}`}>
-          {(token) => {
-            const agent = () => agents().find((candidate) => candidate.agentId === token().instanceId);
-            const label = () => modelName(agent(), token().model);
-            const color = () => logoColor(agent()?.kind ?? "");
-            return (
-              <Chip
-                testID={`model-chip-${token().model}`}
-                accessibilityLabel={t("chip.removeModel", { model: label() })}
-                onPress={() => props.onChange(removeToken(props.draft, token()))}
-              >
-                <VendorDot agentKind={agent()?.kind ?? ""} />
-                <Text class="text-[13px] leading-[18px] text-fg-1" style={color() ? { color: color()! } : undefined}>
-                  {label()}
-                </Text>
-              </Chip>
-            );
-          }}
-        </Each>
-      </View>
-    </If>
+    <View testID={`mention-chip-${props.id}`} class="mx-px flex-row items-center gap-1 rounded-md bg-surface-2 px-1.5">
+      <If when={model()} else={<Icon name="chat" size={12} tone="3" />}>
+        <VendorDot agentKind={agent()?.kind ?? ""} />
+      </If>
+      <Text class="text-[13px] leading-[20px] text-fg-1" style={color() ? { color: color()! } : undefined}>
+        {props.label}
+      </Text>
+    </View>
   );
 }
