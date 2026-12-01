@@ -102,6 +102,13 @@ function Detail(props: { value: ItemView }) {
           />
         </DetailBox>
       </If>
+      <If when={props.value.kind === "user_msg"}>
+        <Note>
+          <Txt size="small" tone="3">
+            {props.value.text}
+          </Txt>
+        </Note>
+      </If>
       <If when={props.value.kind === "delegation"}>
         <Note>
           <Txt size="small" tone="3">

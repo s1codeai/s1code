@@ -212,6 +212,14 @@ step.stopped:
   en: "Stopped"
   zh-CN: "已中断"
 
+step.delegationResult:
+  en: "Delegated results arrived"
+  zh-CN: "子任务结果已送达"
+
+plan.proposed:
+  en: "Plan"
+  zh-CN: "计划"
+
 step.delegated:
   en: "Delegated"
   zh-CN: "委派"
