@@ -73,8 +73,14 @@ function delegationStatus(status: string): { text: string; tone: TrailerTone } {
   switch (status) {
     case "queued":
       return { text: t("delegation.queued"), tone: "4" };
+    case "starting":
+      return { text: t("delegation.starting"), tone: "4" };
     case "running":
       return { text: t("delegation.running"), tone: "4" };
+    case "waiting":
+      return { text: t("delegation.waiting"), tone: "4" };
+    case "interrupted":
+      return { text: t("delegation.interrupted"), tone: "destructive" };
     case "completed":
       return { text: t("delegation.completed"), tone: "4" };
     case "failed":
@@ -164,7 +170,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,
-        live: item.taskStatus === "running",
+        live: item.taskStatus === "running" || item.taskStatus === "starting",
         expandable: item.conclusion != null || item.childThreadId != null,
       };
     }
