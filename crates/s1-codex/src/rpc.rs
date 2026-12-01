@@ -28,10 +28,13 @@ pub type Route = mpsc::UnboundedSender<Input>;
 
 static NEXT_SERVER_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RpcError {
+    #[error("{message}")]
     Remote { code: i64, message: String },
+    #[error("{0}")]
     Closed(String),
+    #[error("{0}")]
     Unresponsive(String),
 }
 
@@ -46,12 +49,6 @@ impl RpcError {
 
     pub fn outcome_unknown(&self) -> bool {
         matches!(self, Self::Closed(_) | Self::Unresponsive(_))
-    }
-}
-
-impl std::fmt::Display for RpcError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.message())
     }
 }
 

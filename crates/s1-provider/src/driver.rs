@@ -126,24 +126,15 @@ impl DriverHandle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StartError {
+    #[error("not installed: {0}")]
     NotInstalled(String),
+    #[error("authentication required: {0}")]
     AuthRequired(String),
+    #[error("{0}")]
     Failed(String),
 }
-
-impl std::fmt::Display for StartError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotInstalled(detail) => write!(f, "not installed: {detail}"),
-            Self::AuthRequired(detail) => write!(f, "authentication required: {detail}"),
-            Self::Failed(detail) => write!(f, "{detail}"),
-        }
-    }
-}
-
-impl std::error::Error for StartError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProviderStatus {
