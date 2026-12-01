@@ -1,167 +1,167 @@
-# Cursor 3.32.24 Agents Window 界面实测
+# Cursor 3.32.24 Agents Window UI Measurements
 
-本机 `/Applications/Cursor.app` 的版本为 `3.32.24`，运行窗口显示 `Grok Build Agents`。截图为浅色模式，窗口 `1280 × 800`，左上角在屏幕 `(320, 140)`。当前显示器输出 `1920 × 1080 @ 1x`，`screencapture -R` 输出与矩形尺寸一致，没有可用的 `2x` 原始截图。本文尺寸均为逻辑 `px`。标为「约」的值来自截图测量，色值从截图转换到 `sRGB` 后取样。截图坐标以窗口左上为原点。
+The local `/Applications/Cursor.app` is version `3.32.24`, and the running window displays `Grok Build Agents`. Screenshots were captured in light mode with a `1280 × 800` window positioned at screen top-left `(320, 140)`. The current display outputs `1920 × 1080 @ 1x`, so `screencapture -R` matches the rectangle dimensions with no `2x` raw screenshots available. All dimensions below are logical `px`. Values marked "approx." were measured from screenshots, and color values were sampled after converting screenshots to `sRGB`. Screenshot coordinates use the window's top-left corner as the origin.
 
-本次侧栏无会话，运行时可验证新对话页、筛选菜单和快捷键提示。已存在的样式与行为通过读取本机 `Contents/Resources/app/out/vs/workbench/` 下的 `workbench.glass.main.css`、`workbench.glass.main.js` 和 `workbench.anysphere-ui.js` 核对。后文注明源码分支，供实现时区分配置与实测值。未切换主题、改动菜单选项、输入或提交消息。
+Because the sidebar had no active chats during capture, runtime verification covered the New Chat screen, filter menus, and shortcut tooltips. Existing styles and behaviors were cross-checked by reading `workbench.glass.main.css`, `workbench.glass.main.js`, and `workbench.anysphere-ui.js` under the local `Contents/Resources/app/out/vs/workbench/`. Source branches are noted below to distinguish configured values from runtime measurements. Theme switching, menu selection changes, text input, and message submission were not performed.
 
-## A. 全局字体与色阶
+## A. Global Typography and Color Scales
 
-| 用途 | 字体 | 字号 / 行高 | 字重 |
+| Purpose | Font | Size / Line Height | Weight |
 | --- | --- | --- | --- |
-| UI 基础 | `var(--cursor-font-family, var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif))` | `13 / 18 px` | `400` |
-| 新侧栏聊天标题、分组标签、菜单正文 | UI | `13 / 18 px` | 常规 `400` |
-| 次要读数 | UI | token `12 / 16 px` 或 `11 / 14 px` | `400` |
-| Glass 对话正文 | UI | `15 / 24 px` | 常规 `400` |
-| 对话工具行、配套文字 | UI | `14 / 22 px` 工具 token，`13 / 18 px` tray token | 常规 `400` |
-| 行内代码 | `--cursor-font-family-mono` | `0.9em`，默认正文中为 `13.5 px`，继承行高 | 继承 |
-| 代码块 | `--cursor-font-family-mono` | 随代码渲染器及编辑器配置 | 继承 |
+| Base UI | `var(--cursor-font-family, var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif))` | `13 / 18 px` | `400` |
+| New sidebar chat title, group label, menu body | UI | `13 / 18 px` | Regular `400` |
+| Secondary readouts | UI | token `12 / 16 px` or `11 / 14 px` | `400` |
+| Glass chat body | UI | `15 / 24 px` | Regular `400` |
+| Chat tool row, auxiliary copy | UI | `14 / 22 px` tool token, `13 / 18 px` tray token | Regular `400` |
+| Inline code | `--cursor-font-family-mono` | `0.9em`, `13.5 px` in default body, inherited line height | Inherited |
+| Code block | `--cursor-font-family-mono` | Follows code renderer and editor config | Inherited |
 
-Mono stack 为 `var(--monaco-monospace-font, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace)`。行内代码底色 `--markdown-inline-code-bg` 回退到 `--cursor-bg-secondary`。默认圆角 `4 px`，padding `1.5px 2px`，密度或渲染分支可覆盖。
+The mono stack is `var(--monaco-monospace-font, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace)`. Inline code background `--markdown-inline-code-bg` falls back to `--cursor-bg-secondary`. Default border radius is `4 px` with padding `1.5px 2px`, overridable by density or renderer branches.
 
-Glass 基础色阶以 `--cursor-base` 为基色，primary、secondary、tertiary、quaternary 分别为 `100% / 74% / 62% / 36%`。Glass 描边 primary、secondary、tertiary、quaternary 分别为基色 `20% / 12% / 8% / 4%`。浅色截图取样约为主画布 `#FAFAFA`、输入框及浮层 `#FFFFFF`、静置输入框边缘 `#F1F1F1`、侧栏暖中性色约 `#F1F1EE` 至 `#F1F1F1`。侧栏底色会与窗口后方合成。bundle 中另有暗色基准 `--cursor-base: #F5F5F5`、`--cursor-pane: #191919` 和 `--cursor-bg-hover: #F5F5F514`，本次未实测暗色。
+Glass base color scales use `--cursor-base`, with primary, secondary, tertiary, and quaternary at `100% / 74% / 62% / 36%` respectively. Glass strokes for primary, secondary, tertiary, and quaternary are `20% / 12% / 8% / 4%` of the base color. Light-mode screenshot samples are approximately `#FAFAFA` for the main canvas, `#FFFFFF` for the input box and popovers, `#F1F1F1` for the resting input border, and warm neutral `#F1F1EE` to `#F1F1F1` for the sidebar. The sidebar background composites with content behind the window. The bundle also defines dark-mode baselines `--cursor-base: #F5F5F5`, `--cursor-pane: #191919`, and `--cursor-bg-hover: #F5F5F514`; dark mode was not measured in this pass.
 
-## B. 侧栏
+## B. Sidebar
 
-![窗口控件与侧栏](cursor-shots/01-sidebar.png)
+![Window controls and sidebar](cursor-shots/01-sidebar.png)
 
-- 侧栏实测宽约 `260 px`，含右侧约 `1 px` 分隔线。macOS 顶栏 token 为 `40 px`。交通灯直径约 `14 px`，圆心约 `(21,20)`、`(44,20)`、`(67,20)`，第一个圆左边缘约 `14 px`、上边缘约 `13 px`。
-- 首条 `New Chat` 从 `y≈48` 开始，距 chrome 下缘约 `8 px`，距交通灯下缘约 `21 px`。该行约 `243 × 30 px`，左右侧栏留白约 `8 px`，行间约 `2 px`，圆角约 `8 px`。左图标与文字起点约为 `x=17` 和 `x=40`。选中底色在此处取样约 `#E4E1E0`。
-- 当下的一级分组标题是 `Projects` 和 `Repositories`，标签起点约 `x=17`，中心纵坐标约为 `171 px`、`251 px`。筛选和新增仓库按钮中心分别约 `x=202` 和 `235`。切换分组的菜单中有 `Workspace`。新侧栏 group label token 为 `13 / 18 px`，左右内距 `9 / 4 px`，上下各 `4 px`，单行高度为 `26 px`，分组间隔 `16 px`。
-- 新版行由 `Sidebar.MenuButton` 渲染，默认 min-height `28 px`，圆角 `8 px`、行间隔 `2 px`、上下 padding 各 `5 px`、常规左右 padding 各 `8 px`。下一级行可附加 `10 px` 缩进。leading slot 为 `14 px`，右侧 accessory box 为 `20 px`，操作图标 `13 px`。默认选中和悬浮分别读 `--cursor-bg-active` 与 `--cursor-bg-hover`。工作区标题使用可折叠 group label，折叠与展开图标是 `folder` 和 `folder-open`。空置、hover、selected 三种底色由同一 CSS 变量切换，不改行几何。此列表为空，聊天和工作区行的屏幕像素尺寸未测。
-- 同一 CSS 还含旧版 `.agent-sidebar-cell` 规则。单行由 `16 px` 行高和上下各 `6 px` padding 得到 `28 px`，圆角 `6 px`，左右 padding `5 / 8 px`，网格行 gap `1 px`，标题 `12 / 16 px`，时间等 caption `11 / 14 px`。旧版 header top row 高 `35 px`，section title 高 `24 px`。这些尺寸对应旧类。
-- 新版相对时间采用 `tabular-nums` 且右对齐，常驻列固定 `26 px`。尾部距图标列的修正为 `(20 - 14) / 2 = 3 px`。打开 `Show → Updated` 时显示常驻读数，部分布局缺省在 hover 或 focus 的操作区域显示。尾部还能容纳环境与 PR 图标。
-- `More` 使用同系列行样式，`tone: muted`。无图标时预留 leading slot。每次追加 `8` 项的分组路径源码可见，剩一项时会直接显示末项。
+- Measured sidebar width is approx. `260 px`, including an approx. `1 px` divider on the right. The macOS top bar token is `40 px`. Traffic-light diameter is approx. `14 px`, with centers at approx. `(21,20)`, `(44,20)`, and `(67,20)`; the first circle's left edge is at approx. `14 px` and top edge at approx. `13 px`.
+- The first item `New Chat` starts at `y≈48`, approx. `8 px` below the chrome bottom edge and approx. `21 px` below the traffic lights' bottom edge. The row is approx. `243 × 30 px`, with approx. `8 px` horizontal sidebar padding, approx. `2 px` inter-row gap, and approx. `8 px` border radius. Left icon and text start at approx. `x=17` and `x=40`. Selected background sampled here is approx. `#E4E1E0`.
+- Current top-level group headings are `Projects` and `Repositories`, with label starts at approx. `x=17` and vertical centers at approx. `171 px` and `251 px`. Filter and add-repository button centers are at approx. `x=202` and `235` respectively. The grouping switcher menu also includes `Workspace`. The new sidebar group label token is `13 / 18 px`, horizontal padding `9 / 4 px`, vertical padding `4 px` top and bottom, single-row height `26 px`, and group spacing `16 px`.
+- New rows are rendered by `Sidebar.MenuButton` with default min-height `28 px`, border radius `8 px`, row gap `2 px`, vertical padding `5 px` top and bottom, and standard horizontal padding `8 px` left and right. Child rows can add `10 px` indentation. Leading slot is `14 px`, right accessory box is `20 px`, and action icons are `13 px`. Default active and hover states read `--cursor-bg-active` and `--cursor-bg-hover`. Workspace headers use a collapsible group label with `folder` and `folder-open` icons. Idle, hover, and selected backgrounds switch via the same CSS variables without changing row geometry. Because the list was empty, on-screen pixel dimensions for chat and workspace rows were not measured.
+- The same CSS also contains legacy `.agent-sidebar-cell` rules. A single row reaches `28 px` from `16 px` line height plus `6 px` top/bottom padding, with `6 px` border radius, `5 / 8 px` horizontal padding, `1 px` grid row gap, `12 / 16 px` title, and `11 / 14 px` caption (such as timestamps). Legacy header top row height is `35 px` and section title height is `24 px`. These dimensions belong to the legacy class.
+- New relative timestamps use `tabular-nums` and right alignment in a fixed `26 px` persistent column. Trailing offset to the icon column is adjusted by `(20 - 14) / 2 = 3 px`. Enabling `Show → Updated` displays a persistent readout; some layouts default to showing it inside the hover/focus action area. The trailing area can also host environment and PR icons.
+- `More` uses the same row style with `tone: muted`, reserving the leading slot when no icon is present. The source shows a grouped path appending `8` items at a time, displaying the final item directly when only one remains.
 
-## C. 聊天行状态
+## C. Chat Row Status
 
-普通 agent 行用 `agent-status-display-icon.react.js`，内部点来自 `AgentStatusDot`。点槽 `14 × 14 px`，静态点 `6 × 6 px`，圆角为满圆。普通项目行另有项目图标及 badge 分支。
+Standard agent rows use `agent-status-display-icon.react.js`, whose inner dot comes from `AgentStatusDot`. The dot slot is `14 × 14 px`, and the static dot is `6 × 6 px` with full circular radius. Standard project rows have a separate project icon and badge branch.
 
-| 状态 | 聊天行渲染 | 筛选菜单图标 |
+| Status | Chat Row Rendering | Filter Menu Icon |
 | --- | --- | --- |
-| Done / 已读 | 灰色实心点。填充为 `--cursor-icon-quaternary` 的 `55%` | `check-circle` |
-| Unread / 完成未读 | `--cursor-icon-accent-primary` 实心点。普通行静置 `opacity: .88`，hover 或高亮时恢复 `1` | `bell` |
-| Working / Running | `10 × 10 px`、`sine_3x3` 点阵，`8` 帧、每帧 `175 ms`、一轮 `1.4 s`。默认继承 `currentColor`，可用项目进度色覆盖 | `loading`，截图为放射状图标 |
-| Needs Attention / Awaiting Approval | 黄色实心点，`--cursor-icon-yellow-primary`。待处理和审批归入 `needs_attention` 分支 | `exclamation-circle` |
-| Error | 红色实心点，`--cursor-icon-red-primary` | `x-circle` |
-| Draft | 空心圆，`1 px solid --cursor-icon-quaternary` | `circle-dashed` |
-| Archived | `archive` 字形，`sm` 图标 size | 独立 `Archived` 开关 |
+| Done / Read | Solid gray dot. Fill is `55%` of `--cursor-icon-quaternary` | `check-circle` |
+| Unread / Completed Unread | Solid `--cursor-icon-accent-primary` dot. Resting standard row uses `opacity: .88`, restored to `1` on hover or highlight | `bell` |
+| Working / Running | `10 × 10 px`, `sine_3x3` dot matrix, `8` frames, `175 ms` per frame, `1.4 s` per cycle. Inherits `currentColor` by default; overridable by project progress color | `loading`, shown as a radial spinner icon in screenshots |
+| Needs Attention / Awaiting Approval | Solid yellow dot, `--cursor-icon-yellow-primary`. Pending items and approvals map to the `needs_attention` branch | `exclamation-circle` |
+| Error | Solid red dot, `--cursor-icon-red-primary` | `x-circle` |
+| Draft | Hollow circle, `1 px solid --cursor-icon-quaternary` | `circle-dashed` |
+| Archived | `archive` glyph, `sm` icon size | Standalone `Archived` toggle |
 
-源码优先顺序为 `migrating → archived → draft → in_progress → needs_attention / error / done`。未读标记可存在于多个状态，普通行的 accent 点由 `done + hasUnreadMessages` 派生。运行迁移可借用 Working 点阵，其他静态状态的点无动画。
+Source precedence is `migrating → archived → draft → in_progress → needs_attention / error / done`. The unread marker can coexist with multiple states; the accent dot on standard rows is derived from `done + hasUnreadMessages`. Running migrations may borrow the Working dot matrix; all other static status dots are unanimated.
 
-## D. 筛选与右键菜单
+## D. Filter and Context Menus
 
-![筛选菜单和 Status 子菜单](cursor-shots/03-status.png)
+![Filter menu and Status submenu](cursor-shots/03-status.png)
 
-一级菜单从上到下：
+Top-level menu from top to bottom:
 
-1. `Grouping`（当前值 `Repository`）
+1. `Grouping` (current value `Repository`)
 2. `Ordering`
 3. `Show`
-4. 分隔线、分组标题 `Filters`
+4. Separator, section header `Filters`
 5. `Status`
 6. `PR`
 7. `Environment`
 8. `Source`
 9. `Archived`
-10. 分隔线、`Mark All as Read`
+10. Separator, `Mark All as Read`
 
-| 子菜单 | 顺序 |
+| Submenu | Order |
 | --- | --- |
 | Grouping | `Repository` → `Workspace` → `Updated` → `Status` → `Environment` → `Source` |
-| Ordering | `Chats` 下 `Updated` → `Status`，`Groups` 下 `Updated` → `Manual` |
-| Show | `Updated` → `Environment` → `PR` → 分隔线 → `Workspace` → `Branch` → `Machine` |
+| Ordering | Under `Chats`: `Updated` → `Status`; under `Groups`: `Updated` → `Manual` |
+| Show | `Updated` → `Environment` → `PR` → Separator → `Workspace` → `Branch` → `Machine` |
 | Status | `Needs Attention` → `Error` → `Unread` → `Working` → `Draft` → `Done` |
 | PR | `PR Draft` → `PR Open` → `PR Merged` → `PR Closed` → `No PR` |
 | Environment | `Cloud` → `Local` |
-| Source | 本机可见顺序为 `Desktop` → `Mobile` → `Web` → `CLI` → `Grok Bot` → `Setup` → `Slack` → `Linear` → `Source Control` → 分隔线 → `SDK` → `API`。源码还列出 `Automations` → `Bugbot` → `Frontend QA` → `Local`，实际项依可用来源过滤。 |
+| Source | Locally visible order: `Desktop` → `Mobile` → `Web` → `CLI` → `Grok Bot` → `Setup` → `Slack` → `Linear` → `Source Control` → Separator → `SDK` → `API`. Source code also lists `Automations` → `Bugbot` → `Frontend QA` → `Local`; visible items are filtered by available sources. |
 
-主菜单、Status 子菜单各宽约 `218 px`，菜单项高度约 `30 px`，标签 `13 / 18 px`，左图标约 `14 px`。模块使用 popup 圆角 `12 px`、elevated 底色、popup shadow。子菜单贴右，与父行顶边对齐，勾选标记靠右。菜单 hover 实测约 `#F1F1F1`。截图见 [Grouping](cursor-shots/04-grouping.png)、[Ordering](cursor-shots/05-ordering.png)、[Show](cursor-shots/06-show.png)、[PR](cursor-shots/07-pr.png)、[Environment](cursor-shots/08-filter-environment.png)。
+Both the main menu and the Status submenu are approx. `218 px` wide, with menu item height approx. `30 px`, labels `13 / 18 px`, and left icons approx. `14 px`. The popup uses `12 px` border radius, elevated background, and popup shadow. Submenus dock to the right edge aligned with the parent row's top edge, with checkmarks on the right. Measured menu hover background is approx. `#F1F1F1`. See screenshots: [Grouping](cursor-shots/04-grouping.png), [Ordering](cursor-shots/05-ordering.png), [Show](cursor-shots/06-show.png), [PR](cursor-shots/07-pr.png), [Environment](cursor-shots/08-filter-environment.png).
 
-`agent-menu-controller.js` 的 `sidebar-context` 排序如下。行能力、是否归档、是否置顶与来源决定子集，未对空列表模拟右键。
+`sidebar-context` ordering in `agent-menu-controller.js` is listed below. Row capabilities, archived state, pinned state, and source determine the active subset; right-click was not simulated on the empty list.
 
-| 顺序 | 源码文案 |
+| Group | Source Copy |
 | --- | --- |
-| Agent | `Pin` / `Unpin` → `Rename` → `Edit Icon`（项目） → `Mark as Read` / `Mark as Unread` |
-| Organization | `Fork` → `New Agent`（项目） → `Move to` → `Add to Project` → `Group` |
-| Meta | `Copy` → `Share` → `Invite`（项目） → `Open in Web`（Cloud） → `Open in New Window` |
-| Lifecycle | `Archive` → `Archive All Below` → `Unarchive`（已归档）。草稿用 `Discard`，共享项目的相应分支用 `Leave Project`。 |
+| Agent | `Pin` / `Unpin` → `Rename` → `Edit Icon` (project) → `Mark as Read` / `Mark as Unread` |
+| Organization | `Fork` → `New Agent` (project) → `Move to` → `Add to Project` → `Group` |
+| Meta | `Copy` → `Share` → `Invite` (project) → `Open in Web` (Cloud) → `Open in New Window` |
+| Lifecycle | `Archive` → `Archive All Below` → `Unarchive` (archived). Drafts use `Discard`; the corresponding branch for shared projects uses `Leave Project`. |
 
-## E. 新对话页
+## E. New Chat Screen
 
-![新对话输入框](cursor-shots/02-new-chat.png)
+![New chat composer](cursor-shots/02-new-chat.png)
 
-- 右侧主区域为 `x≈260–1280`。表单沿主区域横轴居中，中心 `x≈770`。在 `800 px` 高窗口，环境行中心约 `y=331`，框为 `x≈466–1074, y≈351–457`，chips 底边约 `y=497`。整个组约位于 `y=319–497`，中心 `y≈408`，接近主区域垂直中线。
-- 上行是 `s1code ▾`、`main ▾`、`Cloud ▾`。第一项起点比框左边靠右约 `13 px`，字号 `13 / 18 px`，字重 `400`。[Run on](cursor-shots/09-run-on.png) 菜单依次显示 `Cloud`、`This Mac`、`This Mac (Self-Hosted Worker)`、`Remote Machine`。实测选择是 `Cloud`。[Branch](cursor-shots/10-branch.png) 包含搜索与当前分支 checkmark。
-- 输入框约 `608 × 106 px`，圆角约 `20 px`，浅色底约 `#FFFFFF`，默认 hairline 约 `1 px`、`#F1F1F1`，共享 PromptInput 默认 `box-shadow: none`。Placeholder 原文 `Plan, Build, / for skills, @ for context`，左起约 `13 px`，字级 `15 / 24 px`，颜色为 tertiary。
-- 底部左侧为圆形 `+`，直径约 `24 px`，左边缘距框 `9 px`。右侧顺序为 [Auto ▾](cursor-shots/11-model.png)、mic、约 `24 px` 的黑色语音波形圆钮，最右 inset 约 `9 px`。截图对应空白、仅显示 Auto 的账户状态，模型及 effort 文案依选择而变。
-- Chips 位于框下约 `12 px`，高约 `28 px`，圆角约 `14 px`、水平间距约 `8 px`，文字 `13 / 18 px`。实测 `Set up Environment` → `Plan New Idea ⇧Tab`。源码还在相应条件下生成 `Multitask`、`Run in Cloud`，分别可位于 drafts 前后。
+- The right-hand main area spans `x≈260–1280`. The form is horizontally centered in the main area at `x≈770`. In an `800 px` tall window, the environment row is centered at approx. `y=331`, the input box spans `x≈466–1074, y≈351–457`, and the chips' bottom edge is at approx. `y=497`. The whole group occupies approx. `y=319–497`, centered at `y≈408`, close to the main area's vertical midline.
+- The top row shows `s1code ▾`, `main ▾`, `Cloud ▾`. The first item starts approx. `13 px` right of the box's left edge, at `13 / 18 px`, weight `400`. The [Run on](cursor-shots/09-run-on.png) menu lists `Cloud`, `This Mac`, `This Mac (Self-Hosted Worker)`, and `Remote Machine` in order; the measured selection is `Cloud`. [Branch](cursor-shots/10-branch.png) includes search and a checkmark on the current branch.
+- The input box is approx. `608 × 106 px`, border radius approx. `20 px`, light background approx. `#FFFFFF`, default hairline approx. `1 px` `#F1F1F1`, and shared PromptInput defaults to `box-shadow: none`. Placeholder text is `Plan, Build, / for skills, @ for context`, starting approx. `13 px` from the left at `15 / 24 px` in tertiary color.
+- At the bottom left is a circular `+`, approx. `24 px` in diameter, with its left edge `9 px` from the box. On the right, in order: [Auto ▾](cursor-shots/11-model.png), mic, and an approx. `24 px` black circular voice-waveform button inset approx. `9 px` from the right edge. Screenshots reflect a blank account state showing only Auto; model and effort labels vary with selection.
+- Chips sit approx. `12 px` below the box, approx. `28 px` tall, border radius approx. `14 px`, horizontal gap approx. `8 px`, text `13 / 18 px`. Measured chips are `Set up Environment` → `Plan New Idea ⇧Tab`. Source code also generates `Multitask` and `Run in Cloud` under corresponding conditions, positioned before or after drafts respectively.
 
-## F. 对话正文、用户气泡与 trace
+## F. Chat Body, User Bubble, and Trace
 
-此节为 bundle 中的 Glass 布局。宽度从 `agent-panel-constants.js`、`glass-chat-max-width.js` 和 `agent-conversation-composer-layout.js` 核对。
+This section covers the Glass layout in the bundle. Widths were verified against `agent-panel-constants.js`, `glass-chat-max-width.js`, and `agent-conversation-composer-layout.js`.
 
-- 对话列基础最大宽 `780 px`，可由 `cursor.chatMaxWidth` 覆盖。为滚动条保留 gutter 的路径额外加左右各 `8 px`。Transcript host 传入水平 padding `16 px`。普通非用户行可再加双侧 `--conversation-glass-corner-rule`，值为 `12 + 1 = 13 px`。辅助紧凑布局可给气泡施加 `560 px` 额外上限。边缘需要依据容器宽和分支计算。
-- 用户气泡为 hug-content，支持右对齐。共享气泡 `border-radius: 20px`，连续气泡相邻角 `6 px`，内距 `8px 12px`，字号同正文 `15 / 24 px`。对话宽度规则分别为 agent `calc(100cqi - 82px)` 和启用 sticky human 布局时的用户 `calc(100% - 82px)`。项目路径还可用 `clamp(0px, (100% - 480px) * .4, 20%)` 给对向端留白，用户侧最少 `32 px`。气泡底色由 `--glass-chat-bubble-background` 提供，项目布局使用 `--glass-project-chat-bubble-background`，部分共享渲染回退 elevated。编辑状态的容器有 `blur(10px)`、`0 1px 2px rgba(0,0,0,.05)`、`1 px` tertiary 边框，focus 提升至 secondary。
-- Assistant 正文 `15 / 24 px`，工具和过程信息用较低色阶。Markdown 常量包含列表前后间距 `8 / 18 px`，列表项间距 `8 px`，标题下距 `4 px`，嵌入块上距 `12 px`。基础 transcript row gap 回退 `8 px`，常规 block gap `16 px`，密度分支可覆盖。
-- 思考来源支持 `Thinking` 流式状态，结束后的 `Thought` 加秒数或 `briefly`。有正文时可展开，只有标题的思考会作为单行。渲染器使用 disclosure 状态并可切换展开。Cloud 初始化状态在 bundle 中包括 `Preparing request`、`Setting up environment`、`Environment ready`。完成反馈文案有 `Done` 或 `Worked for …`，也可出现在时间 tooltip 内。实际 transcript 中独立 `Worked` 行的显示、chevron hover 与展开后的像素尺寸未现场验证。
-- 回合动作层支持反馈赞/踩、copy、reply、fork 及相对时间，实际出现组合由 capability 与 final-message 状态决定。动作行 gap 为 `4 px`，相对时间默认随 hover 显示，末回合的特定布局常驻。Glass 的时间字号用 `14 px` 工具字号。时间提示同时可显示绝对时间和工作耗时。Glass 在仅存在 trailing 部件时用 `margin-inline-start: -6px` 补偿首项对齐。
+- The base max width of the chat column is `780 px`, overridable by `cursor.chatMaxWidth`. Paths reserving a scrollbar gutter add `8 px` on each side. The transcript host supplies `16 px` horizontal padding. Standard non-user rows can add `--conversation-glass-corner-rule` (`12 + 1 = 13 px`) on both sides. An auxiliary compact layout can enforce an extra `560 px` cap on bubbles. Final edges depend on container width and layout branch.
+- User bubbles hug content and support right alignment. Shared bubbles use `border-radius: 20px`, adjacent corners on consecutive bubbles `6 px`, padding `8px 12px`, and the same `15 / 24 px` font as body text. Width rules are `calc(100cqi - 82px)` for agent content and `calc(100% - 82px)` for user bubbles when sticky human layout is active. The project path can also reserve opposite-side whitespace via `clamp(0px, (100% - 480px) * .4, 20%)`, with at least `32 px` on the user side. Bubble background comes from `--glass-chat-bubble-background` (or `--glass-project-chat-bubble-background` in project layouts, with some shared renderers falling back to elevated). The editing container uses `blur(10px)`, `0 1px 2px rgba(0,0,0,.05)`, and a `1 px` tertiary border that upgrades to secondary on focus.
+- Assistant body is `15 / 24 px`; tool and process metadata use lower color tiers. Markdown constants include `8 / 18 px` list spacing before/after, `8 px` list item spacing, `4 px` heading bottom margin, and `12 px` embedded block top margin. Base transcript row gap falls back to `8 px` and standard block gap to `16 px`, overridable by density branches.
+- Thinking blocks support the streaming `Thinking` state and completed `Thought` plus seconds or `briefly`. Blocks with body content are expandable; title-only thoughts render as a single line. The renderer manages disclosure state and toggles expansion. Cloud initialization states in the bundle include `Preparing request`, `Setting up environment`, and `Environment ready`. Completion copy uses `Done` or `Worked for …`, which can also appear inside the timestamp tooltip. Standalone `Worked` row display, chevron hover, and expanded pixel dimensions in a live transcript were not verified at runtime.
+- The turn action bar supports thumbs up/down feedback, copy, reply, fork, and relative timestamp; the visible subset depends on capabilities and final-message state. Action row gap is `4 px`. Relative timestamps appear on hover by default and remain visible in specific final-turn layouts. Glass timestamps use the `14 px` tool font size. Timestamp tooltips can show both absolute time and elapsed work duration. When only trailing widgets are present, Glass applies `margin-inline-start: -6px` to compensate for first-item alignment.
 
-## G. 对话底部 composer
+## G. Bottom Chat Composer
 
-- 常用 follow-up placeholder 为 `Send follow-up`。共享 PromptInput 的编辑区域 max-height 为 `200 px`，内部处理垂直溢出。底部 follow-up 使用独立 chrome 与 overlay，和新对话的约 `608 × 106 px` 空白框是两个布局入口。
-- 横向对齐相关的源码量为 transcript host 两侧 `16 px`、非用户正文角补偿两侧 `13 px`。`bodyOnComposerEdges` 分支给 lane 双侧 `16 px` 的 margin。当前无可打开的会话记录，无法用截图确认最终的「+」到正文左沿偏差、pill 比正文宽多少、单行外框高度及阴影分支。
-- `glass-chat-status-bar` 的左边按条件显示 branch、environment/machine 与 side-chat origin，右边为 usage。条内水平起始 padding `4 px`、顶部 `8 px`、底部 `2 px`，有此条时外层底部另留 `8 px`。label 走 UI `13 / 18 px`。
-- 离开底部后可出现 `Scroll to bottom`，组件使用圆形 icon-only 按钮、`arrow-down`、同名 tooltip 及进入/退出渐变。具体悬浮偏移未实测。
+- The standard follow-up placeholder is `Send follow-up`. The shared PromptInput editing area has a max-height of `200 px` and handles vertical overflow internally. The bottom follow-up uses separate chrome and overlay from the approx. `608 × 106 px` New Chat box, forming two distinct layout entry points.
+- Source quantities relevant to horizontal alignment are `16 px` horizontal padding on the transcript host and `13 px` corner compensation on both sides of non-user body content. The `bodyOnComposerEdges` branch adds `16 px` horizontal margin to the lane. Without an open conversation, screenshots could not confirm the final offset from `+` to the body's left edge, how much wider the pill is than the body, single-line frame height, or shadow branch.
+- `glass-chat-status-bar` conditionally shows branch, environment/machine, and side-chat origin on the left, and usage on the right. Inside the bar, inline-start padding is `4 px`, top padding `8 px`, bottom padding `2 px`, and when the bar is present the outer bottom leaves an extra `8 px`. Labels use UI `13 / 18 px`.
+- Scrolling away from the bottom can reveal `Scroll to bottom`, implemented as a circular icon-only button with `arrow-down`, a matching tooltip, and enter/exit transitions. Exact floating offset was not measured.
 
-## H. 左浮动消息导航
+## H. Left Floating Message Navigator
 
-`conversation-minimap*` 以普通用户消息为锚点，排除 steer、订阅事件和事件通知。开关 `showConversationMinimap` 与 feature flag `conversation_table_of_contents` 同时启用时加载。浮层从 chat 区左沿 `left: 0` 开始，右边界对齐 transcript column 左缘减 `16 px`，轨道 `top: 50%`、`translateY(-50%)`，槽位 pitch `10 px`。
+`conversation-minimap*` anchors on normal user messages, excluding steers, subscription events, and event notifications. It loads when both `showConversationMinimap` and the `conversation_table_of_contents` feature flag are enabled. The overlay starts at `left: 0` of the chat area, with its right edge aligned to the transcript column's left edge minus `16 px`; the track sits at `top: 50%` with `translateY(-50%)` and a `10 px` slot pitch.
 
-| 组件 | 源码值 |
+| Component | Source Value |
 | --- | --- |
-| 单个短横条 | `6 × 2 px`，每槽 `10 px`，可视垂直间隔 `8 px`。条靠左偏移为 `tab-container-padding + tab-editor-panel-padding-start + 1px`，fallback 为 `8 + 5 + 1 = 14 px` |
-| 当前与远近 | 当前条为 `--cursor-icon-primary`。其他以 quaternary icon 色为基，距离越近混入越多 primary，最高 `60%`。键盘聚焦可提亮 |
-| 预览锚点 | 右侧顶对齐 `right-start`，offset `-8 px`，hover 组 open/close delay 均为 `0 ms` |
-| 预览文案 | 用户消息和一段去 Markdown 标记的回复摘要。回复选该回合最后一个 assistant markdown 块的首个非空有效行，截到 `160` 字符，预载用户文本上限 `280` 字符 |
-| 预览排版 | 内容 max-width `280 px`，上下 gap `4 px`，两段各 clamp 到 `3` 行。文字 `12 / 16 px`，用户段 `500` / primary，回复段 `400` / tertiary。TooltipLayer 使用 tooltip 圆角 `8 px` 和 popup shadow |
+| Individual dash mark | `6 × 2 px`, `10 px` per slot, `8 px` visible vertical gap. Left offset is `tab-container-padding + tab-editor-panel-padding-start + 1px`, falling back to `8 + 5 + 1 = 14 px` |
+| Active and proximity | Active mark uses `--cursor-icon-primary`. Others start from quaternary icon color and mix in more primary as proximity increases, up to `60%`. Keyboard focus brightens the mark |
+| Preview anchor | Right top-aligned `right-start`, offset `-8 px`, hover group open/close delay both `0 ms` |
+| Preview copy | User message plus a markdown-stripped reply summary. The reply selects the first non-empty meaningful line of the turn's last assistant markdown block, truncated to `160` characters; preloaded user text is capped at `280` characters |
+| Preview typography | Content max-width `280 px`, vertical gap `4 px`, each section clamped to `3` lines. Text is `12 / 16 px`: user segment `500` / primary, reply segment `400` / tertiary. TooltipLayer uses `8 px` tooltip radius and popup shadow |
 
-## I. 键盘快捷键
+## I. Keyboard Shortcuts
 
-![Settings tooltip 快捷键](cursor-shots/12-settings-kbd.png)
+![Settings tooltip shortcut](cursor-shots/12-settings-kbd.png)
 
-本机实际绘制 `Settings` 后跟独立的 `⌘` 与 `,` 盒子。打开设置时，同一组件把文案替换为 `Close Settings`。本次仅悬停齿轮。盒子 `sm` 高 `16 px`，单个 glyph 宽 `16 px`，文本键为 `min-width: 16px`、左右各 `3 px` 后按需扩张。常规 `md` 为 `18 × 18 px`，`lg` 为 `20 × 20 px`。
+Locally this renders `Settings` followed by separate `⌘` and `,` keycaps. When settings are open, the same component replaces the label with `Close Settings`. Only hovering the gear icon was tested here. The `sm` box is `16 px` tall, `16 px` wide for single glyphs, and for text keys `min-width: 16px` with `3 px` left/right padding expanding as needed. Standard `md` is `18 × 18 px` and `lg` is `20 × 20 px`.
 
-- `sm` 字号 `11 px`，内部 line-height `18 px`，字重继承，背景 `--cursor-bg-tertiary`，截图约 `#F5F5F5`，边框 `0 px`，圆角 `2 px`。同 chord 键距 `2 px`，不同 chord 的外层 gap `6 px`。
-- Tooltip 文字 `13 / 18 px`、`400`。标题与 shortcut gap `12 px`。Settings tooltip 外框约 `114 × 28 px`，padding 约 `5px 9px`，圆角 `8 px`，底色 elevated。共享 tooltip padding token 的 fallback 为上下 `6 px`、两侧 `10 px`。
-- 默认 popup shadow 为 `0 3px 8px, 0 2px 5px, 0 1px 1px`，三层颜色均用 `--cursor-shadow-secondary`，基础 token 折算为 `rgba(0,0,0,.12)`。
-- 菜单支持独立的快捷键 trailing 文字或 keycap 渲染，取决于传入的 shortcut 与组件 variant。新对话 CTA `⇧Tab` 实测为普通紧凑文本。
+- `sm` font size is `11 px`, inner line-height `18 px`, inherited weight, background `--cursor-bg-tertiary` (approx. `#F5F5F5` in screenshots), `0 px` border, `2 px` radius. Intra-chord key gap is `2 px`; outer gap between chords is `6 px`.
+- Tooltip text is `13 / 18 px`, `400`. Gap between label and shortcut is `12 px`. The Settings tooltip frame is approx. `114 × 28 px`, padding approx. `5px 9px`, radius `8 px`, elevated background. Shared tooltip padding token falls back to `6 px` top/bottom and `10 px` left/right.
+- Default popup shadow is `0 3px 8px, 0 2px 5px, 0 1px 1px`, with all three layers using `--cursor-shadow-secondary`, resolving from the base token to `rgba(0,0,0,.12)`.
+- Menus support standalone trailing shortcut text or keycap rendering depending on the passed shortcut and component variant. The New Chat CTA `⇧Tab` was measured as plain compact text.
 
-## J. 上下文使用率环
+## J. Context Utilization Ring
 
-`context-utilization-ring.react.js` 的默认 SVG 为 `14 × 14 px`，圆心 `(7,7)`，圆半径 `5 px`，stroke `2 px`，描线最外径 `12 px`，相对 SVG 外边缘每侧 `1 px`。背景轨道为 `--cursor-text-tertiary` × `0.28`，进度为 `--cursor-text-secondary`，从正上方顺时针绘制。底栏使用 `prominent`（`0–100%`），共享组件 `subdued` 的弧长上限为 `90%`。
+The default SVG in `context-utilization-ring.react.js` is `14 × 14 px`, center `(7,7)`, radius `5 px`, stroke `2 px`, outer stroke diameter `12 px`, leaving `1 px` on each side inside the SVG bounds. Track color is `--cursor-text-tertiary` × `0.28`, progress is `--cursor-text-secondary`, drawn clockwise from 12 o'clock. The bottom bar uses `prominent` (`0–100%`), while the shared `subdued` variant caps arc length at `90%`.
 
-底部右侧有 context 数据时才绘制。Tooltip 位于上方，标题 `<percent> context used`，能计算时附 `<used> / <total> tokens` 读数。旧 indicator 也能显示单行 `<percent> · <used> / <total> context used`。可用分析面板时有 `Show context usage` 提示，报告预览源码文案包括 `Context Usage`、`<percent>% Full`、`<used> / <total> Tokens`、`View Report`。另一个同形环的 tooltip 为 `Usage <percent>`，表示计划用量。
+It renders on the bottom right only when context data is available. The tooltip appears above with title `<percent> context used` and, when computable, `<used> / <total> tokens`. The legacy indicator can also render a single line `<percent> · <used> / <total> context used`. When the analysis panel is available, a `Show context usage` hint appears; report preview copy in source includes `Context Usage`, `<percent>% Full`, `<used> / <total> Tokens`, and `View Report`. Another ring of the same shape uses the tooltip `Usage <percent>` to represent plan usage.
 
-## s1code 落地建议
+## s1code Implementation Recommendations
 
-取 **左侧固定操作槽、居中正文列、可伸缩底部工具条** 三个可独立调节的布局基准。下表数值可直接作为 s1code 初始 token。实现时给菜单图标与聊天状态点各自保留槽位，并让时间列使用等宽数字。
+Adopt three independently tunable layout baselines: **fixed left action slot, centered body column, and flexible bottom toolbar**. The values below can serve directly as initial tokens for s1code. Reserve dedicated slots for menu icons and chat status dots, and render the timestamp column with tabular numerals.
 
 | Token | Value |
 | --- | --- |
-| `font-ui-size`、`font-ui-line` | `13px`、`18px` |
-| `font-chat-size`、`font-chat-line` | `15px`、`24px` |
+| `font-ui-size`, `font-ui-line` | `13px`, `18px` |
+| `font-chat-size`, `font-chat-line` | `15px`, `24px` |
 | `font-inline-code-scale` | `0.9em` |
-| `text-secondary-alpha`、`text-tertiary-alpha`、`text-quaternary-alpha` | `.74`、`.62`、`.36` |
-| `stroke-subtle-alpha`、`stroke-hover-alpha` | `.08`、`.12` |
-| `sidebar-width`、`sidebar-chrome-height` | `260px`、`40px` |
-| `sidebar-row-height`、`sidebar-row-radius`、`sidebar-row-gap` | `30px`、`8px`、`2px`（以实测顶部操作行为基准） |
-| `sidebar-leading-box`、`sidebar-status-dot`、`sidebar-time-width` | `14px`、`6px`、`26px` |
-| `menu-row-height`、`menu-radius` | `30px`、`12px` |
-| `new-chat-width`、`new-chat-height`、`new-chat-radius` | `608px`、`106px`、`20px` |
-| `composer-icon-target`、`composer-editor-max-height` | `24px`、`200px` |
-| `chat-column-max`、`chat-column-padding` | `780px`、`16px` |
-| `user-bubble-padding`、`user-bubble-radius` | `8px 12px`、`20px` |
-| `transcript-row-gap`、`transcript-block-gap` | `8px`、`16px` |
-| `minimap-mark`、`minimap-pitch`、`minimap-preview-max` | `6px × 2px`、`10px`、`280px` |
-| `kbd-size`、`kbd-radius`、`kbd-gap`、`tooltip-radius` | `16px`、`2px`、`2px`、`8px` |
-| `context-ring-size`、`context-ring-stroke`、`context-track-opacity` | `14px`、`2px`、`.28` |
+| `text-secondary-alpha`, `text-tertiary-alpha`, `text-quaternary-alpha` | `.74`, `.62`, `.36` |
+| `stroke-subtle-alpha`, `stroke-hover-alpha` | `.08`, `.12` |
+| `sidebar-width`, `sidebar-chrome-height` | `260px`, `40px` |
+| `sidebar-row-height`, `sidebar-row-radius`, `sidebar-row-gap` | `30px`, `8px`, `2px` (based on measured top action row) |
+| `sidebar-leading-box`, `sidebar-status-dot`, `sidebar-time-width` | `14px`, `6px`, `26px` |
+| `menu-row-height`, `menu-radius` | `30px`, `12px` |
+| `new-chat-width`, `new-chat-height`, `new-chat-radius` | `608px`, `106px`, `20px` |
+| `composer-icon-target`, `composer-editor-max-height` | `24px`, `200px` |
+| `chat-column-max`, `chat-column-padding` | `780px`, `16px` |
+| `user-bubble-padding`, `user-bubble-radius` | `8px 12px`, `20px` |
+| `transcript-row-gap`, `transcript-block-gap` | `8px`, `16px` |
+| `minimap-mark`, `minimap-pitch`, `minimap-preview-max` | `6px × 2px`, `10px`, `280px` |
+| `kbd-size`, `kbd-radius`, `kbd-gap`, `tooltip-radius` | `16px`, `2px`, `2px`, `8px` |
+| `context-ring-size`, `context-ring-stroke`, `context-track-opacity` | `14px`, `2px`, `.28` |

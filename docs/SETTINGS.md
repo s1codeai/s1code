@@ -1,133 +1,133 @@
-# s1code 设置
+# s1code Settings
 
-> 样式稿：[prototype/settings.html](./prototype/settings.html)，浏览器直接打开，可交互，含全部页面与状态。
-> 调研依据：[research/cursor-settings.md](./research/cursor-settings.md)（界面）、[research/t3code-settings.md](./research/t3code-settings.md)（设置项）。
+> Interactive mockup: [prototype/settings.html](./prototype/settings.html) — open directly in a browser, interactive, covering all pages and states.
+> Research basis: [research/cursor-settings.md](./research/cursor-settings.md) (UI), [research/t3code-settings.md](./research/t3code-settings.md) (setting items).
 
-## 1. 结论
+## 1. Decisions
 
-- **界面照 Cursor 的 Agent Window**：设置不是弹窗，打开后左栏换成设置导航，右侧是最宽 680 的内容列；Back 或 Esc 回到原来的对话。每页是「页标题 + 说明」，下面是若干组；组标题在卡片外，卡片是浅灰圆角底、没有描边，行内左边标题加灰色说明，右边控件，行与行之间是内缩的 1px 分隔线。
-- **设置项照 T3 Code 筛选**：内核与 T3 相同，所以 Agent（Provider）一页基本照搬 T3 的字段；只保留 s1code 已有对应功能、或这次补上后端就能真正生效的项。
-- **不做**：主题与配色、侧栏杂项、快照、语音、设备、浏览器、预览窗口；Git 文案生成与 Worktree 相关（s1code 还没有这些功能）；自定义快捷键录入（先只读列表）。已有的浅色 / 深色 / 跟随系统保留，不扩展成主题系统。
-- **只有一种墨色**：开关开启是墨色轨道，不用 Cursor 的蓝色；状态只用状态色（就绪绿、未登录琥珀、未安装红）。
+- **UI modeled on Cursor's Agent Window**: Settings is not a modal; opening it swaps the sidebar to settings navigation, with a content column up to 680 px wide on the right; Back or Esc returns to the previous conversation. Each page has a "page title + description" followed by groups; group titles sit outside cards, cards have a light-gray rounded background with no border, each row has a title + gray description on the left and a control on the right, and rows are separated by inset 1px dividers.
+- **Settings filtered from T3 Code**: Because the core matches T3, the Agents (Provider) page largely adopts T3's fields; keep only items that already have corresponding functionality in s1code or take effect immediately with backend support added in this pass.
+- **Out of scope**: themes & color palettes, sidebar misc options, snapshots, voice, devices, browser, preview windows; Git copy generation & Worktree settings (s1code does not have these features yet); custom shortcut recording (read-only list first). Existing Light / Dark / Follow System stays as-is and is not expanded into a theme system.
+- **Single ink accent**: toggled-on switches use an ink track rather than Cursor's blue; colors are reserved for status indicators only (green for ready, amber for not logged in, red for not installed).
 
-## 2. 入口
+## 2. Entry Points
 
-| 方式 | 行为 |
+| Trigger | Behavior |
 | :--- | :--- |
-| 左栏底部「Settings」 | 打开设置，停在上次的页面（默认 General） |
-| `⌘,` | 同上；在设置里按 `⌘N` 会关掉设置并新建对话 |
-| Back、Esc | 回到原来的界面；搜索框有内容时 Esc 先清空搜索 |
-| 窄屏（< 600） | 先显示导航列表，选中后进入页面，顶栏左上角返回导航 |
+| "Settings" at the bottom of the sidebar | Opens Settings on the last visited page (default: General) |
+| `⌘,` | Same as above; pressing `⌘N` inside Settings closes Settings and starts a new conversation |
+| Back, Esc | Returns to the previous screen; when the search box has text, Esc clears the search first |
+| Narrow viewport (`< 600`) | Shows the navigation list first; selecting an item enters the page, with top-left returning to navigation |
 
-导航顶部有搜索框，输入后右侧换成匹配的设置项列表，点任一项跳到所在页面。
+A search box at the top of navigation filters matching settings into a list on the right; clicking any result jumps to its page.
 
-## 3. 页面与设置项
+## 3. Pages & Settings
 
-存储一栏：**客户端** 存在 NSH `Storage` 的 `prefs`（以及原有的 `locale`、`theme`），只影响这台设备；**Daemon** 存在 `~/.s1code/settings.json`，对连到这个 Daemon 的所有客户端生效，变化经环境流的 `settings_changed` 事件同步。
+Storage column: **Client** stores values in NSH `Storage` under `prefs` (alongside existing `locale` and `theme`), affecting only this device; **Daemon** stores values in `~/.s1code/settings.json`, applying to all clients connected to that Daemon and syncing via `settings_changed` events on the environment stream.
 
-默认值以代码为准，不在本文重复：客户端偏好见 `app/src/features/settings/prefs.ts`，Daemon 设置见 `crates/s1-protocol/src/settings.rs`。
+Defaults are defined in code and not duplicated here: see `app/src/features/settings/prefs.ts` for client preferences and `crates/s1-protocol/src/settings.rs` for Daemon settings.
 
 ### 3.1 General
 
-| 设置 | 控件 | 存储 | 生效 |
+| Setting | Control | Storage | Effect |
 | :--- | :--- | :--- | :--- |
-| Language | 下拉：English / 简体中文 / 跟随系统 | 客户端 | 界面语言 |
-| Theme | 分段：跟随系统 / 浅色 / 深色 | 客户端 | 外观 |
-| Time format | 下拉：相对时间 / 12 小时制 / 24 小时制 | 客户端 | 回答下方与已归档列表的时间；不是今天的带日期 |
-| Approval requests | 开关 | 客户端 | 窗口在后台时新审批发系统通知 |
-| Finished chats | 开关 | 客户端 | 窗口在后台时，主对话从运行转为完成或失败就发通知，点通知打开该对话 |
-| Confirm before archiving | 开关 | 客户端 | 左栏悬停按钮、右键菜单、顶栏更多菜单归档前弹确认 |
-| Confirm before deleting | 开关 | 客户端 | 已归档页删除前弹确认 |
+| Language | Dropdown: English / 简体中文 / Follow system | Client | Interface language |
+| Theme | Segmented: Follow system / Light / Dark | Client | Appearance |
+| Time format | Dropdown: Relative / 12-hour / 24-hour | Client | Timestamps below replies and in the Archived list; includes date when not today |
+| Approval requests | Toggle | Client | Sends a system notification for new approvals when the window is in the background |
+| Finished chats | Toggle | Client | Sends a notification when a main conversation transitions from running to completed or failed while in the background; clicking opens that conversation |
+| Confirm before archiving | Toggle | Client | Prompts for confirmation before archiving via sidebar hover button, context menu, or top-bar overflow menu |
+| Confirm before deleting | Toggle | Client | Prompts for confirmation before deleting on the Archived page |
 
 ### 3.2 Agents
 
-每个 Agent 一张卡片。卡片第一行是名称、状态点 + 状态 + 版本、启用开关；停用后其余行收起。
+One card per Agent. The first row shows name, status dot + status + version, and enable toggle; when disabled, the remaining rows collapse.
 
-| 设置 | 控件 | 存储 | 生效 |
+| Setting | Control | Storage | Effect |
 | :--- | :--- | :--- | :--- |
-| 启用 | 开关 | Daemon | 停用后不再探测，不出现在新对话的 Agent 菜单；新建对话返回 `agent_disabled`；已有对话发消息时这一轮以失败结束 |
-| Executable | 路径输入（失焦或回车保存） | Daemon | 覆盖 `agents.toml` 的 `command`，`~` 展开；探测与正式启动用同一个 |
-| Config directory | 路径输入 | Daemon | Claude 设 `CLAUDE_CONFIG_DIR`，Codex 设 `CODEX_HOME` |
-| Launch arguments | 文本输入 | Daemon | 按 shell 规则拆成 argv：Claude 追加在命令行末尾，Codex 追加在 `app-server -c thread_unload_delay_secs=0` 之后；引号不配对时拒绝保存 |
-| Environment variables | 键值列表，可增删 | Daemon | 叠在登录 shell 环境与 `agents.toml` 的 `env` 之上，同名覆盖；键名须是合法的变量名 |
-| Status | 提示 + Check now | — | 就绪时显示上次检查时间；未登录提示 `claude /login` 或 `codex login`；未安装提示安装或填路径 |
-| Check interval | 下拉：1 / 5 / 15 / 30 / 60 分钟 | Daemon | 后台探测周期，改后立即按新间隔重排 |
-| Check all agents | 按钮 | — | `agent.refresh`，等探测完返回 |
+| Enabled | Toggle | Daemon | When disabled, stops probing and hides from the new-chat Agent menu; creating a thread returns `agent_disabled`; sending a message in an existing thread fails that turn |
+| Executable | Path input (saves on blur or Enter) | Daemon | Overrides `command` in `agents.toml` with `~` expansion; used identically for probing and launching |
+| Config directory | Path input | Daemon | Sets `CLAUDE_CONFIG_DIR` for Claude and `CODEX_HOME` for Codex |
+| Launch arguments | Text input | Daemon | Split into argv using shell rules: appended at the end of the CLI for Claude, and after `app-server -c thread_unload_delay_secs=0` for Codex; rejected on unmatched quotes |
+| Environment variables | Key-value list (add/remove) | Daemon | Layered on top of the login shell environment and `env` from `agents.toml`, overriding matching keys; keys must be valid variable names |
+| Status | Hint + Check now | — | Shows last checked time when ready; suggests `claude /login` or `codex login` when not logged in; suggests installing or specifying a path when not installed |
+| Check interval | Dropdown: 1 / 5 / 15 / 30 / 60 min | Daemon | Background probe period; changing it immediately reschedules at the new interval |
+| Check all agents | Button | — | Calls `agent.refresh` and returns once probing finishes |
 
-启动配置（启用、可执行文件、配置目录、启动参数、环境变量）变化后：Daemon 清掉该 Agent 的探测结果（显示检查中）并立即重新探测；空闲的对话马上断开驱动，下一条消息用新配置启动并以原会话恢复（Claude `--resume`，Codex `thread/resume`）；正在运行的对话在这一轮结束后断开。Codex 的共享 `app-server` 在启动配置变化且没有忙碌会话时换新进程。
+When launch configuration changes (enabled, executable, config directory, launch arguments, environment variables): the Daemon clears the Agent's probe result (showing "checking") and immediately re-probes; idle conversations disconnect their driver immediately so the next message launches with the new config and resumes the existing session (Claude `--resume`, Codex `thread/resume`); running conversations disconnect after the current turn finishes. Codex's shared `app-server` swaps to a fresh process once launch config changes and no sessions are busy.
 
 ### 3.3 Models
 
-每个启用的 Agent 一组，下面是模型列表。
+One group per enabled Agent, followed by its model list.
 
-| 设置 | 控件 | 存储 | 生效 |
+| Setting | Control | Storage | Effect |
 | :--- | :--- | :--- | :--- |
-| Default model | 下拉：Agent 默认 + 可见模型 | Daemon | 新对话未指定模型时用它；Claude 传 `--model`，Codex 传 `thread/start`、`turn/start` 的 `model` |
-| Reasoning effort | 下拉：Agent 默认 + 该模型支持的强度 | Daemon | 新对话未指定时用它；Claude 传 `--effort`（low / medium / high / xhigh / max），Codex 传 `turn/start.effort` 与 `collaborationMode.settings.reasoning_effort` |
-| Fast mode（Claude） | 开关 | Daemon | `--settings` 里加 `"fastMode": true` |
-| Speed（Codex） | 下拉：标准 + 目录给出的服务层级 | Daemon | `turn/start.serviceTier` |
-| 模型列表 | 搜索框 + 每行开关 | Daemon | `hidden_models`；隐藏的模型不出现在输入框与新对话页的模型菜单 |
-| 自定义模型 | 在搜索框输入模型 ID，回车或点 Add | Daemon | `custom_models`，与目录合并，可删除；ID 里不能有空白 |
+| Default model | Dropdown: Agent default + visible models | Daemon | Used when a new conversation does not specify a model; Claude passes `--model`, Codex passes `model` in `thread/start` and `turn/start` |
+| Reasoning effort | Dropdown: Agent default + efforts supported by the model | Daemon | Used when unspecified in a new conversation; Claude passes `--effort` (`low` / `medium` / `high` / `xhigh` / `max`), Codex passes `turn/start.effort` and `collaborationMode.settings.reasoning_effort` |
+| Fast mode (Claude) | Toggle | Daemon | Adds `"fastMode": true` to `--settings` |
+| Speed (Codex) | Dropdown: Standard + service tiers from catalog | Daemon | Passed as `turn/start.serviceTier` |
+| Model list | Search box + per-row toggle | Daemon | Stored in `hidden_models`; hidden models do not appear in the composer or new-chat model menus |
+| Custom models | Type a model ID in the search box and press Enter or click Add | Daemon | Stored in `custom_models`, merged with the catalog, removable; IDs cannot contain whitespace |
 
-模型目录：Claude 用命令行别名 `fable` / `opus` / `sonnet` / `haiku`（随 Claude Code 指向最新版本）；Codex 在探测时调用 `model/list`，带显示名、支持的强度、默认强度与服务层级。
+Model catalogs: Claude uses CLI aliases `fable` / `opus` / `sonnet` / `haiku` (tracking the latest versions in Claude Code); Codex calls `model/list` during probing to obtain display names, supported efforts, default effort, and service tiers.
 
-速度与快速模式是 Agent 级设置，改动对所有对话的下一轮生效。
+Speed and Fast mode are Agent-level settings; changes take effect on the next turn of every conversation.
 
 ### 3.4 Chat
 
-| 设置 | 控件 | 存储 | 生效 |
+| Setting | Control | Storage | Effect |
 | :--- | :--- | :--- | :--- |
-| Default agent | 下拉 | Daemon | 新对话页预选；工作区自己的默认 Agent 优先；未设置时取第一个可用的 |
-| Default permissions | 下拉：逐项审批 / 自动编辑 / 自动审查 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
-| Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 ⇧Enter 换行，⌘ Enter 模式下 Enter 换行 |
-| Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
+| Default agent | Dropdown | Daemon | Preselected on the new-chat screen; workspace-specific default Agent takes precedence; falls back to the first available Agent if unset |
+| Default permissions | Dropdown: Ask each time / Auto-edit / Auto-review / Full access | Daemon | Preselected on the new-chat screen; also used when `thread.create` omits permissions |
+| Send with | Segmented: Enter / ⌘ Enter | Client | Composer submit key; in Enter mode `⇧Enter` inserts a newline, in `⌘ Enter` mode `Enter` inserts a newline |
+| Messages while working | Dropdown: Queue / Steer | Daemon | Queue: waits for the current turn to finish then sends as a new turn; Steer: immediately delivers additional input into the active turn (writes to stream-json for Claude, `turn/steer` for Codex). Composer placeholder updates accordingly |
 
 ### 3.5 Workspaces
 
-列出所有工作区：名称、路径（单行）、默认 Agent 下拉、更多菜单（重命名、在 Finder 中显示、移除）。右上角「Add workspace」打开系统文件夹选择框。移除前总是确认，说明会删除其中的对话、不动磁盘上的文件夹。
+Lists all workspaces: name, single-line path, default Agent dropdown, and overflow menu (Rename, Reveal in Finder, Remove). "Add workspace" in the top-right opens the system folder picker. Removing always asks for confirmation, noting that conversations inside will be deleted while the folder on disk stays untouched.
 
 ### 3.6 Archived
 
-已归档的对话，按时间倒序：标题、工作区 · 时间、Restore、删除。删除会停掉驱动并删掉对话及其事件、条目、队列与审批，子对话保留并解除父子关系。
+Archived conversations in reverse chronological order: title, workspace · time, Restore, and Delete. Deleting stops the driver and deletes the conversation along with its events, items, queue, and approvals; child conversations are kept and detached from their parent.
 
 ### 3.7 Shortcuts
 
-只读：`⌘N` 新对话、`⌘K` 搜索、`⌘,` 设置、`Esc` 关闭；发送与换行随「Send with」变化。
+Read-only: `⌘N` new chat, `⌘K` search, `⌘,` settings, `Esc` dismiss; send and newline keys reflect "Send with."
 
 ### 3.8 Environment
 
-这台 Mac 的 Daemon：在线状态、版本、PID、运行时长、Restart daemon（结束进程，连接会话自动拉起并补齐）；数据目录、设置文件、数据库、日志（存在时）、Socket，可复制、可在 Finder 中显示；登录 shell 的 `PATH`；「Agent 运行时保持唤醒」：有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放。
+Daemon on this Mac: online status, version, PID, uptime, Restart daemon (terminates the process; the active session automatically restarts it and catches up); data directory, settings file, database, log file (when present), and socket—each copyable and revealable in Finder; login shell `PATH`; "Keep awake while agents run": holds `caffeinate -i -w <pid>` whenever any conversation is running or awaiting approval, releasing it once all stop.
 
 ### 3.9 About
 
-s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、数据目录与 Agent 状态复制到剪贴板。
+Versions of s1code, Daemon, protocol, and each Agent; Copy diagnostics copies versions, data directory, and Agent statuses to the clipboard.
 
-## 4. 输入框里的变化
+## 4. Composer Changes
 
-- 模型菜单：Agent 默认 + 可见模型，选中写入该对话的 `model_id`。
-- 推理强度菜单：只在当前模型有可选强度时出现，选中写入该对话的 `effort`；换模型时不被新模型支持的强度回到默认。
-- 新对话页同样有模型与强度两个菜单，默认值取自 Models 页；Agent 菜单只列启用的 Agent。
+- Model menu: Agent default + visible models; selection writes to the conversation's `model_id`.
+- Reasoning effort menu: shown only when the active model offers effort choices; selection writes to the conversation's `effort`; switching to a model that does not support the current effort resets it to default.
+- The new-chat screen has the same model and effort menus, initialized from the Models page; the Agent menu lists only enabled Agents.
 
-## 5. 协议与后端
+## 5. Protocol & Backend
 
-操作在 `crates/s1-protocol/src/ops.rs`，`settings_changed` 事件在 `event.rs`，`Settings` 结构与默认值在 `settings.rs`。语义规则：
+Operations live in `crates/s1-protocol/src/ops.rs`, the `settings_changed` event in `event.rs`, and the `Settings` struct and defaults in `settings.rs`. Semantic rules:
 
-- `settings.update` 按 Agent 整条替换；回到默认值的条目不写入文件，所以 `settings.json` 只留用户改过的项。
-- 校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found`。
-- 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
-- 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`，工作区的默认 Agent。
-- 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
-- `agents.toml` 仍然有效，设置文件里的值优先。
+- `settings.update` replaces entries per Agent; entries matching defaults are omitted from disk, so `settings.json` only stores user overrides.
+- Validation failures return `invalid_params` (with `field`) or `agent_not_found`.
+- Setting changes broadcast to all clients via `settings_changed` on the environment stream; the environment snapshot also includes `settings`.
+- Empty strings in update parameters mean clear: conversation `model_id` and `effort`, and workspace default Agent.
+- If the file is corrupted, the Daemon starts with defaults and renames the original file to `settings.json.invalid`.
+- `agents.toml` remains valid; values in `settings.json` take precedence.
 
 ```json
 { "defaults": { "agent_id": "codex", "follow_up": "steer" },
   "agents": [{ "agent_id": "claude", "launch_args": "--fallback-model sonnet" }] }
 ```
 
-## 6. 组件
+## 6. Components
 
-设置页面在 `app/src/features/settings/`，设置行与卡片在 `app/src/ui/Setting.tsx`，确认弹窗在 `app/src/features/shell/confirm.tsx`。
+Settings pages live in `app/src/features/settings/`, setting rows and cards in `app/src/ui/Setting.tsx`, and confirmation dialogs in `app/src/features/shell/confirm.tsx`.
 
-## 7. 测试
+## 7. Testing
 
-Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`（见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4）。
+Daemon-side real-server integration tests live in `crates/s1-daemon/tests/settings.rs`, headless frontend tests in `app/App.test.tsx`; screenshots use `scripts/shots.sh settings` (see [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4).

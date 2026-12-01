@@ -1,7 +1,7 @@
-## 改动与影响
+## Changes and impact
 
-说明要解决的问题，以及受影响的 Agent、入口、语言和客户端。涉及协议或存储时，说明旧数据与断线重连的处理。
+Describe the problem and identify the affected agents, entry points, languages, and clients. For protocol or storage changes, explain compatibility with existing data and behavior after reconnecting.
 
-## 验证
+## Verification
 
-按 [开发规范](https://github.com/s1egg/s1code/blob/main/AGENTS.md) 列出运行过的检查与结果。修复缺陷时给出复现条件与回归证据，并注明仍未验证的部分。
+List the checks you ran and their results. For bug fixes, include the conditions that reproduce the issue and evidence that the fix covers it. Note anything you could not verify. [Development guidelines](https://github.com/s1egg/s1code/blob/main/AGENTS.md)

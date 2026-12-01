@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -149,18 +149,18 @@
     <div class="seg" role="group" aria-label="lang"><button data-lang="en">English</button><button data-lang="zh">中文</button></div>
   </div>
   <div id="live"></div>
-  <p class="cap">可交互：左栏切页、搜索、开关、下拉、分段、添加或删除环境变量与自定义模型都能操作。设置入口为左栏底部「Settings」与 ⌘,，打开后左栏换成设置导航，Back 回到原来的对话。</p>
+  <p class="cap">Interactive: switch pages in the left sidebar, search, toggle switches, open dropdowns, switch segmented controls, and add or remove environment variables and custom models. Settings opens from "Settings" at the bottom of the left sidebar or ⌘,, replacing the left sidebar with settings navigation; Back returns to the previous chat.</p>
 
-  <h2>全部页面</h2>
-  <p class="note">每一页的完整内容，不截断。界面默认英文，中文在上方切换。</p>
+  <h2>All Pages</h2>
+  <p class="note">Full content of each page without truncation. The UI defaults to English; switch to Chinese above.</p>
   <div class="grid" id="gallery"></div>
 
-  <h2>状态</h2>
-  <p class="note">悬停、展开、搜索结果、确认弹窗、未安装与未登录、窄屏。</p>
+  <h2>States</h2>
+  <p class="note">Hover, open dropdowns, search results, confirmation dialog, not installed and signed out states, and narrow viewports.</p>
   <div class="grid" id="states"></div>
 
-  <h2>功能清单</h2>
-  <p class="note">每一项都接到真实行为。「客户端」存在 NSH Storage，只影响这台设备；「Daemon」存在 <code>~/.s1code/settings.json</code>，对连到这个 Daemon 的所有客户端生效，并通过环境流的 <code>settings_changed</code> 事件同步。</p>
+  <h2>Feature Checklist</h2>
+  <p class="note">Every item connects to real behavior. "Client" is stored in NSH Storage and affects only this device; "Daemon" is stored in <code>~/.s1code/settings.json</code>, applies to all clients connected to this daemon, and syncs via the environment stream's <code>settings_changed</code> event.</p>
   <table class="spec" id="spec"></table>
 </div>
 <script>
@@ -317,32 +317,32 @@ function win(page,o={}){const q=o.query??S.query;const body=q?results(q):RENDER[
 function renderLive(){document.getElementById('live').innerHTML=win(S.page,{h:700});}
 function renderGallery(){document.getElementById('gallery').innerHTML=Object.keys(RENDER).map(p=>`<div>${win(p,{auto:true})}<div class="cap">${t(p)}</div></div>`).join('');
  const st=[
-  [win('general',{auto:true,openLocale:true,hovNav:'models',hovRow:true}),'下拉展开 · 导航悬停 · 行悬停'],
-  [win('models',{auto:true,openEffort:true,hovModel:'gpt-6.1-terra'}),'推理强度下拉 · 模型行悬停'],
-  [winSearch(),'搜索结果'],
-  [winAgentsStates(),'未登录 · 未安装 · 已停用'],
-  [win('workspaces',{auto:true,wsMenu:1,renaming:0}),'更多菜单 · 行内重命名'],
-  [win('archived',{auto:true,dialog:true,h:420}),'删除确认'],
-  [win('archived',{auto:true,empty:true}),'空状态'],
-  [win('chat',{auto:true,openPerm:true,toast:'saved'}),'默认权限下拉 · 保存提示'],
-  [`<div style="display:flex;gap:12px;flex-wrap:wrap">${win('general',{narrow:true,narrowNav:true,w:300,auto:true})}${win('agents',{narrow:true,w:300,auto:true})}</div>`,'窄屏（< 600）：先选页面，再进入；行内控件换到下一行']
+  [win('general',{auto:true,openLocale:true,hovNav:'models',hovRow:true}),'Open dropdown · Navigation hover · Row hover'],
+  [win('models',{auto:true,openEffort:true,hovModel:'gpt-6.1-terra'}),'Reasoning effort dropdown · Model row hover'],
+  [winSearch(),'Search results'],
+  [winAgentsStates(),'Signed out · Not installed · Disabled'],
+  [win('workspaces',{auto:true,wsMenu:1,renaming:0}),'More menu · Inline rename'],
+  [win('archived',{auto:true,dialog:true,h:420}),'Delete confirmation'],
+  [win('archived',{auto:true,empty:true}),'Empty state'],
+  [win('chat',{auto:true,openPerm:true,toast:'saved'}),'Default permissions dropdown · Saved toast'],
+  [`<div style="display:flex;gap:12px;flex-wrap:wrap">${win('general',{narrow:true,narrowNav:true,w:300,auto:true})}${win('agents',{narrow:true,w:300,auto:true})}</div>`,'Narrow viewport (< 600): pick a page first, then enter; inline controls wrap to the next line']
  ];
  document.getElementById('states').innerHTML=st.map(([h,c])=>`<div>${h}<div class="cap">${c}</div></div>`).join('');}
 function winSearch(){return win('general',{auto:true,query:lang==='zh'?'模型':'model'})}
 function winAgentsStates(){const keep=JSON.parse(JSON.stringify(S.agents));S.agents.claude.status='unauthenticated';S.agents.codex.status='not_installed';const a=win('agents',{auto:true});S.agents.codex.enabled=false;S.agents.claude.status='checking';const b=win('agents',{auto:true});S.agents=keep;return `<div style="display:grid;gap:12px">${a}${b}</div>`}
 const SPEC=[
-['通用',[['语言','下拉：English / 简体中文 / 跟随系统','English','客户端','nsh/i18n setLocale，已有'],['外观','分段：跟随系统 / 浅色 / 深色','跟随系统','客户端','setColorScheme，已有；不做主题与配色'],['时间格式','下拉：相对时间 / 12 小时制 / 24 小时制','相对时间','客户端','回答下方与已归档列表的时间按设置格式化；非今天的时间带日期'],['审批请求通知','开关','开','客户端','窗口不在前台时，新审批发系统通知（已有，改为可关）'],['对话完成通知','开关','关','客户端','窗口不在前台时，对话一轮结束（运行 → 完成/失败）发系统通知'],['归档前确认','开关','关','客户端','左栏、右键菜单、顶栏归档前弹确认'],['删除前确认','开关','开','客户端','已归档页删除前弹确认']]],
-['Agent',[['启用','开关（每个 Agent）','开','Daemon','停用后不再探测、不出现在新对话的 Agent 菜单，已有对话发消息返回 agent_disabled'],['可执行文件','路径输入','空（登录 shell PATH 里找）','Daemon','覆盖 agents.toml 的 command；探测与正式启动共用；保存后重新探测'],['配置目录','路径输入','空','Daemon','Claude 设 CLAUDE_CONFIG_DIR，Codex 设 CODEX_HOME'],['启动参数','文本输入','空','Daemon','按 shell 规则拆成 argv：Claude 追加在命令行末尾，Codex 追加在 app-server 之后；Codex 共享进程在配置变化且空闲时换新'],['环境变量','键值列表','无','Daemon','合并在登录 shell 环境之上，覆盖同名变量'],['状态','状态点 + 版本 + 提示 + 立即检查','—','Daemon','agent.refresh 立即探测；就绪 / 未登录 / 未安装 / 检查中 / 已停用'],['检查间隔','下拉：1 / 5 / 15 / 30 分钟','5 分钟','Daemon','后台探测周期'],['配置变更生效','—','—','Daemon','空闲的对话立刻断开驱动，下一条消息用新配置 + 原会话恢复；运行中的对话在这一轮结束后切换']]],
-['模型',[['默认模型','下拉（每个 Agent）','Agent 默认','Daemon','新对话的 model_id；Claude 传 --model，Codex 传 thread/start 与 turn/start 的 model'],['推理强度','下拉（每个 Agent，选项来自模型目录）','Agent 默认','Daemon','新对话的 effort；Claude --effort，Codex turn/start.effort 与 collaborationMode'],['快速模式（Claude）','开关','关','Daemon','--settings 里 fastMode: true'],['速度（Codex）','下拉：标准 + 目录给出的层级','标准','Daemon','turn/start.serviceTier'],['模型列表','搜索 + 每行开关','全部显示','Daemon','hidden_models；隐藏的模型不出现在输入框的模型菜单'],['自定义模型','在搜索框输入后添加，可删除','无','Daemon','custom_models，与目录合并；Claude 目录为 fable / opus / sonnet / haiku 别名，Codex 目录来自 model/list'],['对话中切换','输入框里的模型菜单与推理强度菜单（新对话页同样两个菜单）','—','Daemon','thread.update 写 model_id / effort；Claude 下一轮带 --resume 重启进程，Codex 下一轮生效']]],
-['对话',[['默认 Agent','下拉','Claude Code','Daemon','新对话页预选'],['默认权限','下拉：逐项审批 / 自动编辑 / 完全放行','逐项审批','Daemon','新对话页预选；thread.create 未指定时也用它'],['发送方式','分段：Enter / ⌘ Enter','Enter','客户端','输入框提交键，另一个键换行'],['运行中发送的消息','下拉：排队 / 插话','排队','Daemon','排队：等这一轮结束；插话：立刻作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex turn/steer）']]],
-['工作区',[['列表','名称、路径、默认 Agent、更多菜单','—','Daemon','project.update 改名与默认 Agent'],['添加工作区','按钮 → 系统文件夹选择','—','Daemon','project.create，已有'],['移除','更多菜单 → 确认','—','Daemon','project.remove：停掉其下对话的驱动，删除工作区与对话记录，不动磁盘上的文件夹'],['在 Finder 中显示','更多菜单','—','客户端','打开文件夹']]],
-['已归档',[['列表','标题、工作区、归档时间','—','Daemon','环境快照里 archived 的对话'],['恢复','按钮','—','Daemon','thread.update archived=false，已有'],['删除','图标按钮（可确认）','—','Daemon','thread.delete：停掉驱动，删除对话及其事件、条目、队列、审批']]],
-['快捷键',[['列表','只读','—','—','⌘N、⌘K、⌘,、Esc、发送与换行（随「发送方式」变化）']]],
-['环境',[['这台 Mac','在线状态、Daemon 版本、PID、运行时长','—','Daemon','daemon.info'],['重启 Daemon','按钮','—','客户端','结束 Daemon 进程，连接会话自动拉起并补齐'],['路径','数据目录、设置文件、数据库、日志、Socket，可复制、可在 Finder 中显示','—','Daemon','daemon.info'],['登录 shell PATH','只读','—','Daemon','daemon.info.shell_path'],['Agent 运行时保持唤醒','开关','关','Daemon','有对话在运行时持有 caffeinate -i，全部停下后释放']]],
-['关于',[['版本','s1code、Daemon、协议、Claude Code、Codex','—','两端','客户端版本 + daemon.info + Agent 版本'],['复制诊断信息','按钮','—','客户端','把版本、路径、Agent 状态复制到剪贴板']]],
-['不做',[['主题与配色、侧栏杂项、快照、语音、设备、浏览器、预览窗口；Git 文案生成与 Worktree（s1code 还没有对应功能）；自定义快捷键录入（先只读）','','','','']]]
+['General',[['Language','Dropdown: English / 简体中文 / System','English','Client','nsh/i18n setLocale (existing)'],['Appearance','Segmented: System / Light / Dark','System','Client','setColorScheme (existing); no custom themes or color schemes'],['Time format','Dropdown: Relative / 12-hour / 24-hour','Relative','Client','Formats timestamps under replies and in Archived; non-today timestamps include the date'],['Approval requests','Switch','On','Client','Sends a system notification for new approvals when the window is in the background (existing, made toggleable)'],['Finished chats','Switch','Off','Client','Sends a system notification when a turn finishes (running → completed/failed) while the window is in the background'],['Confirm before archiving','Switch','Off','Client','Prompts for confirmation before archiving from the sidebar, context menu, or top bar'],['Confirm before deleting','Switch','On','Client','Prompts for confirmation before deleting from the Archived page']]],
+['Agents',[['Enabled','Switch (per agent)','On','Daemon','When disabled, stops probing and hides the agent from the new-chat menu; sending to existing chats returns agent_disabled'],['Executable','Path input','Empty (resolved from login shell PATH)','Daemon','Overrides command in agents.toml; shared by probes and live launches; re-probes on save'],['Config directory','Path input','Empty','Daemon','Sets CLAUDE_CONFIG_DIR for Claude, CODEX_HOME for Codex'],['Launch arguments','Text input','Empty','Daemon','Split into argv using shell rules: appended to the end of Claude command line, after app-server for Codex; shared Codex process restarts when config changes while idle'],['Environment variables','Key-value list','None','Daemon','Merged on top of the login shell environment, overriding matching keys'],['Status','Status dot + version + hint + Check now','—','Daemon','agent.refresh probes immediately; Ready / Signed out / Not installed / Checking / Disabled'],['Check interval','Dropdown: 1 / 5 / 15 / 30 min','5 min','Daemon','Background probe cadence'],['Config reload behavior','—','—','Daemon','Idle chats disconnect their driver immediately and resume the session with the new config on the next message; running chats switch after the current turn ends']]],
+['Models',[['Default model','Dropdown (per agent)','Agent default','Daemon','model_id for new chats; Claude passes --model, Codex passes model on thread/start and turn/start'],['Reasoning effort','Dropdown (per agent, options from model catalog)','Agent default','Daemon','effort for new chats; Claude --effort, Codex turn/start.effort and collaborationMode'],['Fast mode (Claude)','Switch','Off','Daemon','fastMode: true inside --settings'],['Speed (Codex)','Dropdown: Standard + tiers from catalog','Standard','Daemon','turn/start.serviceTier'],['Model list','Search + per-row switch','All shown','Daemon','hidden_models; hidden models do not appear in the composer model menu'],['Custom models','Type in search box to add; removable','None','Daemon','custom_models, merged with the catalog; Claude catalog uses fable / opus / sonnet / haiku aliases, Codex catalog comes from model/list'],['In-chat switching','Model menu and reasoning effort menu in composer (same two menus on new-chat page)','—','Daemon','thread.update writes model_id / effort; Claude restarts its process with --resume on the next turn, Codex applies on the next turn']]],
+['Chat',[['Default agent','Dropdown','Claude Code','Daemon','Pre-selected on the new-chat page'],['Default permissions','Dropdown: Ask every time / Auto-edit / Full access','Ask every time','Daemon','Pre-selected on the new-chat page; also used when omitted in thread.create'],['Send with','Segmented: Enter / ⌘ Enter','Enter','Client','Composer submit key; the other key inserts a newline'],['Messages while working','Dropdown: Queue / Steer','Queue','Daemon','Queue waits for the current turn to end; Steer delivers immediately as additional input for the active turn (Claude writes stream-json, Codex calls turn/steer)']]],
+['Workspaces',[['List','Name, path, default agent, more menu','—','Daemon','project.update renames and sets the default agent'],['Add workspace','Button → system folder picker','—','Daemon','project.create (existing)'],['Remove','More menu → confirm','—','Daemon','project.remove: stops drivers for its chats and deletes workspace and chat records without touching the folder on disk'],['Show in Finder','More menu','—','Client','Opens the folder']]],
+['Archived',[['List','Title, workspace, archive time','—','Daemon','Archived chats from the environment snapshot'],['Restore','Button','—','Daemon','thread.update archived=false (existing)'],['Delete','Icon button (optional confirm)','—','Daemon','thread.delete: stops driver and deletes the chat along with its events, items, queue, and approvals']]],
+['Shortcuts',[['List','Read-only','—','—','⌘N, ⌘K, ⌘,, Esc, Send and New line (follows "Send with")']]],
+['Environment',[['This Mac','Online status, daemon version, PID, uptime','—','Daemon','daemon.info'],['Restart daemon','Button','—','Client','Terminates the daemon process; the client session auto-relaunches it and catches up'],['Paths','Data folder, settings file, database, logs, socket; copyable and revealable in Finder','—','Daemon','daemon.info'],['Login shell PATH','Read-only','—','Daemon','daemon.info.shell_path'],['Keep awake while agents work','Switch','Off','Daemon','Holds caffeinate -i while any chat is running and releases it once all stop']]],
+['About',[['Version','s1code, Daemon, Protocol, Claude Code, Codex','—','Both','Client version + daemon.info + agent versions'],['Copy diagnostics','Button','—','Client','Copies versions, paths, and agent statuses to the clipboard']]],
+['Out of scope',[['Themes and color palettes, sidebar miscellaneous items, snapshots, voice, devices, browser, preview windows; Git copy generation and worktrees (s1code does not have these features yet); custom shortcut recording (read-only first)','','','','']]]
 ];
-function renderSpec(){document.getElementById('spec').innerHTML='<tr><th>设置项</th><th>控件</th><th>默认</th><th>存储</th><th>生效方式 / 后端</th></tr>'+SPEC.map(([p,rows])=>`<tr class="pg"><td colspan="5">${p}</td></tr>`+rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')).join('')}
+function renderSpec(){document.getElementById('spec').innerHTML='<tr><th>Setting</th><th>Control</th><th>Default</th><th>Storage</th><th>Behavior / Backend</th></tr>'+SPEC.map(([p,rows])=>`<tr class="pg"><td colspan="5">${p}</td></tr>`+rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')).join('')}
 function renderAll(){renderLive();renderGallery();renderSpec();document.querySelectorAll('[data-theme]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.theme===S.theme));document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));}
 function setPath(path,val){const p=path.split('.');if(p[0]==='agent'){S.agents[p[1]].enabled=val;return}if(p[0]==='model'){const m=S.models[p[1]];const id=p.slice(2).join('.');m.hidden=val?m.hidden.filter(x=>x!==id):[...m.hidden,id];return}if(p[0]==='fast'){S.models.claude.fast=val;return}S[path]=val}
 document.addEventListener('click',e=>{const el=e.target.closest('button,[data-opt],[data-page]');if(!el){if(S.open){S.open=null;renderLive()}return}

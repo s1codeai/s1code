@@ -1,88 +1,88 @@
-# s1code 多 Agent 编排方案
+# s1code Multi-Agent Orchestration Design
 
-> **状态**：v4 已于 2026-12-01 确认，按 §14 的顺序实施中；已实现的部分以代码与测试为准。依据见 [research/t3code-orchestration.md](./research/t3code-orchestration.md)。
-> **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
-> **工具定义**：33 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，取自 T3 开源 main `a5031e5e` 的实际下发版本。
-
----
-
-## 0. 结论
-
-1. **工具照搬，零偏差。** 33 个编排相关工具，描述与 schema 全部是 T3 原样，只把 `t3_` 换成 `s1_`、T3 换成 s1code。
-2. **传输照搬。** Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话发一枚 Bearer token（T3 `McpSessionRegistry`）；附件上传走同一监听下的上传地址。Claude 与 Codex 都以 HTTP 方式接入，Codex 另有一个 direct 注册。
-3. **多环境照搬。** 一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`（T3 peer link）；所有工具带 `environmentId`，`delegate_task` 可以把子任务派到云端 Daemon。
-4. **规则照搬。** 权限四档（含 `auto`）、`async` 与 `wait`、逐个唤醒同批合并、16 KB 内联结果、权限不越级、子线程照常挂工具、不设并发与深度上限、默认对所有线程挂载且不提供关闭开关（T3 #41893）。
-5. **prompt 照搬。** 编排规则原文，只去掉未挂载工具的说明（这也是 T3 的规则）。体积：Claude 3,073 字节，Codex 2,774 字节，工具 22,265 字节。
-6. **状态照搬。** T3 的任务状态、`workState`、交付状态、唤醒批次、线程整理状态与谱系全部进 Daemon 和界面。
-7. **前端照搬。** 输入框用 NSH 的 RichEditor（对应 T3 的 Tiptap 编辑器），`@` 菜单按线程、机器、模型、文件排列，消息里是纯文本 token；子任务的打开方式、审批冒泡、停止与归档规则照 T3。
-8. **评测照搬。** 移植 T3 的 `evals/mcp-tool-use`（MIT）及其工作流程。
-9. **照搬后与 s1code 既有设计冲突的 4 处**列在 §12：本机 HTTP 监听、Daemon 之间的传输、权限档位数、chip 配色。
+> **Status**: v4 confirmed on 2026-12-01, being implemented in the order of §14; implemented behavior is governed by code and tests. Research basis: [research/t3code-orchestration.md](./research/t3code-orchestration.md).
+> **Policy**: Contracts and behavior match T3 Code verbatim—wherever T3 has an established approach, copy it directly rather than inventing our own; write the code in idiomatic Rust (§13). Replace branding only; product features outside orchestration that s1code does not yet have (PRs, browser preview, devices, etc.) are omitted for now and will be copied the same way when they ship.
+> **Tool definitions**: Full definitions of all 33 tools live in [orchestration-tools.json](./orchestration-tools.json), taken from the actual definitions shipped on T3 open-source `main` `a5031e5e`.
 
 ---
 
-## 1. 修订记录
+## 0. Summary
 
-| 版本 | 做法 | 问题 |
+1. **Copy tools with zero deviation.** All 33 orchestration-related tools keep T3's descriptions and schemas verbatim, replacing only `t3_` with `s1_` and T3 with s1code.
+2. **Copy transport.** The Daemon serves `/mcp` on a local HTTP listener and issues one Bearer token per Agent session (T3 `McpSessionRegistry`); attachment uploads use upload URLs on the same listener. Both Claude and Codex connect over HTTP, with Codex adding a separate direct registration.
+3. **Copy multi-environment.** One Daemon logs into another's `/mcp` as an OAuth MCP client (T3 peer link); every tool carries `environmentId`, and `delegate_task` can dispatch subtasks to a cloud Daemon.
+4. **Copy rules.** Four permission tiers (including `auto`), `async` and `wait`, per-completion wakeup coalesced into batches, 16 KB inline results, no permission escalation, child threads also receive tools, no concurrency or depth caps, enabled by default on all threads with no opt-out toggle (T3 #41893).
+5. **Copy prompts.** Verbatim orchestration instructions, omitting only instructions for unmounted tools (which is itself T3's rule). Sizes: Claude 3,073 bytes, Codex 2,774 bytes, tools 22,265 bytes.
+6. **Copy state.** T3's task statuses, `workState`, delivery states, wakeup batches, thread organization states, and lineage all go into the Daemon and UI.
+7. **Copy frontend.** Composer uses NSH's RichEditor (matching T3's Tiptap editor), `@` menu orders threads, machines, models, and files, serialized into plain-text tokens in messages; subtask opening behavior, approval bubbling, stop, and archive rules match T3.
+8. **Copy evals.** Port T3's `evals/mcp-tool-use` (MIT) and its workflow.
+9. **The 4 conflicts with prior s1code design** caused by copying T3 are listed in §12: local HTTP listener, Daemon-to-Daemon transport, permission tier count, and chip colors.
+
+---
+
+## 1. Revision History
+
+| Version | Approach | Issues |
 | :--- | :--- | :--- |
-| v1 | 压到 `delegate` 与 `cancel` 两个工具，105 tokens 规则，状态推送代替查询 | 删掉了 T3 已验证的核心能力 |
-| v2 | 恢复 13 个编排核心工具 | 仍裁剪参数，去掉 `environmentId`，自加并发与深度上限 |
-| v3 | 参数全量、33 个工具、去掉上限 | 仍有自己设计的部分（见下表） |
-| v4 | 完全对照 T3 | — |
+| v1 | Compressed to two tools (`delegate` and `cancel`), 105-token rules, push status instead of query | Cut proven core capabilities from T3 |
+| v2 | Restored 13 core orchestration tools | Still trimmed parameters, dropped `environmentId`, added custom concurrency & depth caps |
+| v3 | Full parameters, 33 tools, removed caps | Still had custom deviations (see table below) |
+| v4 | Full parity with T3 | — |
 
-v3 → v4 改回 T3 的地方：
+Changes reverted back to T3 from v3 → v4:
 
-| v3 自己的做法 | v4（T3 的做法） |
+| Custom v3 choice | v4 (T3 approach) |
 | :--- | :--- |
-| `runtimeMode` 去掉 `auto` | 保留；s1code 采用 T3 的四档权限与映射（§5.4） |
-| `s1_thread_launch` 去掉 `workflowRun` | 保留原样 |
-| 附件改为传本机文件路径；附件工具加了 `environmentId` | 改回 T3 的上传地址流程与原始参数 |
-| stdio `mcp-bridge` | 本机 HTTP `/mcp` + 每会话 Bearer token |
-| Daemon 之间复用 `s1://pair` 与 Noise_IK | T3 peer link：OAuth 客户端登录对方 `/mcp` |
-| 全局关闭开关 `agents.orchestration` | 不提供（T3 #41893 明确拒绝） |
-| MCP 超时 120 秒 | 65 分钟（T3 为 `request_secret` 预留，照搬） |
-| `depth` 字段、一键全部取消 | 去掉；停止父线程即连带停止子任务（T3） |
-| 输入框 MVP 用纯文本 `Input`，只识别末尾的 `@` | RichEditor 内联 chip（对应 T3 的 Tiptap） |
-| 「Settings → Environments」 | 照 T3 的「Settings → Labs → Linked environments」，默认关闭 |
-| 评测准入「差距超过 5 个百分点」 | T3 的流程：改前必须失败、改后必须通过，`--baseline --stop-on-regression` |
+| Removed `auto` from `runtimeMode` | Kept; s1code adopts T3's four permission tiers and mappings (§5.4) |
+| Removed `workflowRun` from `s1_thread_launch` | Kept verbatim |
+| Changed attachments to local file paths; added `environmentId` to attachment tools | Restored T3's upload-URL flow and original parameters |
+| stdio `mcp-bridge` | Local HTTP `/mcp` + per-session Bearer token |
+| Reused `s1://pair` and Noise_IK between Daemons | T3 peer link: OAuth client logging into peer `/mcp` |
+| Global toggle `agents.orchestration` | Not offered (explicitly rejected in T3 #41893) |
+| 120-second MCP timeout | 65 minutes (reserved by T3 for `request_secret`, copied verbatim) |
+| `depth` field, cancel-all button | Removed; stopping the parent thread cascades to subtasks (T3) |
+| Plain-text `Input` for MVP recognizing only trailing `@` | RichEditor inline chips (matching T3's Tiptap) |
+| "Settings → Environments" | Matches T3's "Settings → Labs → Linked environments", off by default |
+| Eval gate "gap > 5 percentage points" | T3 workflow: must fail before change, must pass after change, `--baseline --stop-on-regression` |
 
 ---
 
-## 2. 移植规则
+## 2. Porting Rules
 
-1. **照搬**：工具、参数、描述、返回字段、错误码与文案、注入文本、唤醒与权限规则、传输与凭证、多环境、前端交互、评测流程，全部以 T3 开源 main `a5031e5e` 为准。
-2. **只替换品牌名**：`t3_` → `s1_`，T3 Code → s1code，MCP 服务名 `t3-code` / `t3-code-direct` → `s1code` / `s1code-direct`，`t3-context://` → `s1-context://`，`T3-Mode-Limit` → `S1-Mode-Limit`，`t3code-peer-link` → `s1code-peer-link`。
-3. **产品功能随上线移植**：s1code 还没有的产品功能，工具和说明都不挂。这本身就是 T3 的规则：「Instructions for unavailable tools would steer the model away」（`CodexDeveloperInstructions.ts`）。功能上线时连同 T3 的说明原样加回。
-4. **T3 的做法与 s1code 已定的设计冲突时**，在 §12 列出，不自行折中。
+1. **Copy verbatim**: tools, parameters, descriptions, return fields, error codes and copy, injected prompts, wakeup and permission rules, transport and credentials, multi-environment, frontend interactions, and eval workflow all follow T3 open-source `main` `a5031e5e`.
+2. **Replace branding only**: `t3_` → `s1_`, T3 Code → s1code, MCP server names `t3-code` / `t3-code-direct` → `s1code` / `s1code-direct`, `t3-context://` → `s1-context://`, `T3-Mode-Limit` → `S1-Mode-Limit`, `t3code-peer-link` → `s1code-peer-link`.
+3. **Port product features as they ship**: product features that s1code does not yet have omit both their tools and instructions. This is T3's own rule: "Instructions for unavailable tools would steer the model away" (`CodexDeveloperInstructions.ts`). When a feature ships, add T3's instructions back verbatim.
+4. **Where T3 conflicts with prior s1code design**, list it explicitly in §12 rather than compromising silently.
 
 ---
 
-## 3. 结构
+## 3. Architecture
 
 ```mermaid
 flowchart LR
-    subgraph CL["客户端"]
-        CMP["RichEditor 输入框<br/>@ 线程 · 机器 · 模型"]
-        TL["时间线 · 右侧子任务标签"]
-        DOCK["审批停靠<br/>子任务审批带名字冒泡"]
+    subgraph CL["Client"]
+        CMP["RichEditor Composer<br/>@ threads · machines · models"]
+        TL["Timeline · Right Subtasks Tab"]
+        DOCK["Approval Dock<br/>Subtask approvals bubble with name"]
     end
     subgraph D["s1-daemon"]
-        ORC["编排器<br/>任务状态 · 唤醒批次 · 交付"]
-        MCP["/mcp（本机 HTTP）<br/>33 工具 · 每会话 Bearer"]
-        PEER["peer link<br/>OAuth 客户端 · S1-Mode-Limit"]
+        ORC["Orchestrator<br/>Task state · Wakeup batches · Delivery"]
+        MCP["/mcp (Local HTTP)<br/>33 tools · Per-session Bearer"]
+        PEER["peer link<br/>OAuth client · S1-Mode-Limit"]
     end
-    subgraph P["线程里的 Agent"]
+    subgraph P["Thread Agent"]
         PC["Claude Code<br/>appendSystemPrompt + mcp_set_servers(http)"]
         PX["Codex<br/>additionalContext + s1code / s1code-direct"]
     end
-    K["子线程<br/>同样挂工具（subagent 标记）"]
-    R["云端 Daemon 的 /mcp"]
+    K["Child Thread<br/>Also mounted with tools (subagent flag)"]
+    R["Cloud Daemon /mcp"]
     CMP -->|message.send| ORC
-    ORC -->|启动并注入| P
+    ORC -->|launch & inject| P
     P -->|HTTP + Bearer| MCP
     MCP --> ORC
-    ORC -->|新建子线程| K
-    K -->|终态 · 提问 · 审批| ORC
-    ORC -->|唤醒：结果内联 ≤16KB| P
+    ORC -->|create child thread| K
+    K -->|terminal · question · approval| ORC
+    ORC -->|wake: inline result ≤16KB| P
     ORC --> PEER
     PEER -->|HTTPS / Tailscale + OAuth token| R
     ORC --> TL
@@ -91,81 +91,81 @@ flowchart LR
 
 ---
 
-## 4. 工具
+## 4. Tools
 
-### 4.1 清单
+### 4.1 Catalog
 
-| 组 | s1code | T3 原名 | 字节 | 可见条件（照 T3 `EnabledWhen`） | 实现 |
+| Group | s1code | T3 Original | Bytes | Visibility (per T3 `EnabledWhen`) | Milestone |
 | :--- | :--- | :--- | ---: | :--- | :--- |
-| 编排核心 | `orchestrator_capabilities` | 同名 | 292 | 总是 | M2 |
-| | `delegate_task` | 同名 | 1,927 | 线程内 | M2 |
-| | `task_status` | 同名 | 405 | 线程内 | M2 |
-| | `task_cancel` | 同名 | 398 | 线程内 | M2 |
-| | `s1_thread_list` | `t3_thread_list` | 676 | 总是 | M2 |
-| | `s1_thread_read` | `t3_thread_read` | 943 | 总是 | M2 |
-| | `s1_thread_send` | `t3_thread_send` | 983 | 总是 | M2 |
-| | `s1_thread_wait` | `t3_thread_wait` | 690 | 总是 | M2 |
-| | `s1_thread_interrupt` | `t3_thread_interrupt` | 446 | 总是 | M2 |
-| | `s1_thread_launch` | `t3_thread_launch` | 3,132 | 总是 | M2 |
-| | `create_threads` | 同名 | 1,232 | 线程内 | M2 |
-| | `s1_pending_request` | `t3_pending_request` | 511 | 总是 | M2 |
-| | `s1_background_wait` | `t3_background_wait` | 404 | 能在后台工作时保持的 provider（Claude） | M2 |
-| 线程与 worktree | `s1_submit_output` | `t3_submit_output` | 326 | 线程内 | M2 |
-| | `s1_thread_organize` | `t3_thread_organize` | 547 | 总是 | M2 |
-| | `s1_thread_update` | `t3_thread_update` | 449 | 总是 | M2 |
-| | `s1_thread_search` | `t3_thread_search` | 430 | 总是 | M2 |
-| | `s1_thread_configure` | `t3_thread_configure` | 485 | 总是 | M2 |
-| | `s1_queue` | `t3_queue` | 852 | 总是 | M2 |
-| | `s1_worktree_status` | `t3_worktree_status` | 240 | 线程内 | M2 |
-| | `s1_worktree_list` | `t3_worktree_list` | 522 | 总是 | M2 |
-| | `s1_worktree_handoff` | `t3_worktree_handoff` | 811 | 线程内 | M2 |
-| | `s1_thread_transfer` | `t3_thread_transfer` | 803 | 总是 | M2 |
-| 项目 | `s1_project_list` | `t3_project_list` | 248 | 总是 | M2 |
-| | `s1_project_read` | `t3_project_read` | 225 | 总是 | M2 |
-| 附件 | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 530 | 总是 | M2 |
-| | `s1_attachment_discard` | `t3_attachment_discard` | 206 | 总是 | M2 |
-| | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 878 | 总是 | M2 |
-| Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 366 | 总是 | M2 |
-| 多环境 | `s1_environment_links` | `t3_environment_links` | 326 | 关联环境开启 | M3 |
-| | `s1_environment_link` | `t3_environment_link` | 941 | 关联环境开启 | M3 |
-| | `s1_environment_unlink` | `t3_environment_unlink` | 327 | 关联环境开启 | M3 |
-| | `s1_thread_handoff` | `t3_thread_handoff` | 714 | 关联环境开启 | M3 |
-| **合计** | **33** | | **22,265** | | |
+| Orchestration core | `orchestrator_capabilities` | same | 292 | Always | M2 |
+| | `delegate_task` | same | 1,927 | In-thread | M2 |
+| | `task_status` | same | 405 | In-thread | M2 |
+| | `task_cancel` | same | 398 | In-thread | M2 |
+| | `s1_thread_list` | `t3_thread_list` | 676 | Always | M2 |
+| | `s1_thread_read` | `t3_thread_read` | 943 | Always | M2 |
+| | `s1_thread_send` | `t3_thread_send` | 983 | Always | M2 |
+| | `s1_thread_wait` | `t3_thread_wait` | 690 | Always | M2 |
+| | `s1_thread_interrupt` | `t3_thread_interrupt` | 446 | Always | M2 |
+| | `s1_thread_launch` | `t3_thread_launch` | 3,132 | Always | M2 |
+| | `create_threads` | same | 1,232 | In-thread | M2 |
+| | `s1_pending_request` | `t3_pending_request` | 511 | Always | M2 |
+| | `s1_background_wait` | `t3_background_wait` | 404 | Providers that can hold open on background work (Claude) | M2 |
+| Thread & worktree | `s1_submit_output` | `t3_submit_output` | 326 | In-thread | M2 |
+| | `s1_thread_organize` | `t3_thread_organize` | 547 | Always | M2 |
+| | `s1_thread_update` | `t3_thread_update` | 449 | Always | M2 |
+| | `s1_thread_search` | `t3_thread_search` | 430 | Always | M2 |
+| | `s1_thread_configure` | `t3_thread_configure` | 485 | Always | M2 |
+| | `s1_queue` | `t3_queue` | 852 | Always | M2 |
+| | `s1_worktree_status` | `t3_worktree_status` | 240 | In-thread | M2 |
+| | `s1_worktree_list` | `t3_worktree_list` | 522 | Always | M2 |
+| | `s1_worktree_handoff` | `t3_worktree_handoff` | 811 | In-thread | M2 |
+| | `s1_thread_transfer` | `t3_thread_transfer` | 803 | Always | M2 |
+| Projects | `s1_project_list` | `t3_project_list` | 248 | Always | M2 |
+| | `s1_project_read` | `t3_project_read` | 225 | Always | M2 |
+| Attachments | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 530 | Always | M2 |
+| | `s1_attachment_discard` | `t3_attachment_discard` | 206 | Always | M2 |
+| | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 878 | Always | M2 |
+| Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 366 | Always | M2 |
+| Multi-environment | `s1_environment_links` | `t3_environment_links` | 326 | Linked environments enabled | M3 |
+| | `s1_environment_link` | `t3_environment_link` | 941 | Linked environments enabled | M3 |
+| | `s1_environment_unlink` | `t3_environment_unlink` | 327 | Linked environments enabled | M3 |
+| | `s1_thread_handoff` | `t3_thread_handoff` | 714 | Linked environments enabled | M3 |
+| **Total** | **33** | | **22,265** | | |
 
-- **字节**：按 `tools/list` 里的名称、描述、`inputSchema` 计。
-- **线程内**：T3 的 `hiddenFromOutsideClients`，外部 MCP 客户端看不到。
-- **关联环境开启**：T3 的 `hiddenWhileLinksOff`。`environmentId` 参数在所有工具上一直都在，与 T3 一致。
-- **`t3_thread_import`** 是 `linkedCallersOnly`，只允许关联的 Daemon 调用，属于 Daemon 之间的协议（§9），不列入 Agent 的工具。
+- **Bytes**: counted over name, description, and `inputSchema` in `tools/list`.
+- **In-thread**: T3's `hiddenFromOutsideClients`; hidden from external MCP clients.
+- **Linked environments enabled**: T3's `hiddenWhileLinksOff`. The `environmentId` parameter remains present on all tools at all times, matching T3.
+- **`t3_thread_import`** is `linkedCallersOnly`, callable only by linked Daemons; it belongs to the Daemon-to-Daemon protocol (§9) and is not listed as an Agent tool.
 
-### 4.2 参数依赖的能力
+### 4.2 Capabilities Required by Parameters
 
-参数照 T3 全量保留，下面这些需要 s1code 具备对应能力，全部照 T3 实现：
+All parameters are preserved verbatim from T3. The following require corresponding capabilities in s1code, implemented verbatim from T3:
 
-| 参数 | 需要的能力 |
+| Parameter | Required Capability |
 | :--- | :--- |
-| `outputSchema`、`untilOutput` | 目标线程用 `s1_submit_output` 返回结构化结果 |
-| `attachments` | 附件上传流程：`s1_attachment_prepare_upload` 返回上传地址，Agent POST 文件字节，再用 `attachmentId` 发送（T3 `AttachmentUpload.ts`，路径前缀 `/api/attachments/upload`） |
-| `interactionMode` | plan 交互模式：Claude `permissionMode: "plan"`，Codex 每轮 `collaborationMode.mode`（§5.4） |
-| `runtimeMode: "auto"` | 第四档权限（§5.4） |
-| `scratch` | T3 的无项目 Scratch 文件夹，含其清理规则 |
-| `settled`、`snoozed` | 线程整理状态（§5.3） |
-| `workflowRun` | T3 的 Workflows 功能（v0.1.12 beta）。移植该功能之前，带这个参数的调用按 T3 的错误返回 |
-| `environmentId`、`target.environmentId`、`target.projectId`、`delegatedFrom` | 关联环境（§9） |
-| `freshContext` | 新上下文（M2 原计划内） |
+| `outputSchema`, `untilOutput` | Target thread returns structured output via `s1_submit_output` |
+| `attachments` | Attachment upload flow: `s1_attachment_prepare_upload` returns an upload URL, the Agent POSTs file bytes, then sends via `attachmentId` (T3 `AttachmentUpload.ts`, path prefix `/api/attachments/upload`) |
+| `interactionMode` | Plan interaction mode: Claude `permissionMode: "plan"`, Codex per-turn `collaborationMode.mode` (§5.4) |
+| `runtimeMode: "auto"` | Fourth permission tier (§5.4) |
+| `scratch` | T3's projectless Scratch folder, including its cleanup rules |
+| `settled`, `snoozed` | Thread organization state (§5.3) |
+| `workflowRun` | T3 Workflows feature (v0.1.12 beta). Until ported, calls supplying this parameter return T3's error |
+| `environmentId`, `target.environmentId`, `target.projectId`, `delegatedFrom` | Linked environments (§9) |
+| `freshContext` | New context (already planned in M2) |
 
-### 4.3 暂不挂载
+### 4.3 Deferred (Not Mounted Yet)
 
-| 内容 | 随哪一阶段照搬 |
+| Scope | Milestone to Port |
 | :--- | :--- |
-| PR 与 CI（19 个工具）、Issue（9 个），以及 PR 链接规则 | Phase 3「PR / Issue 监控」 |
-| `schedule_task` 等 4 个定时工具 | Phase 3「定时任务」 |
-| `request_secret`、`send_to_user` 及其说明 | 对应能力上线时 |
-| `<runtime_info>`（告诉 Agent 运行在哪个 harness、文件链接与媒体嵌入格式） | 界面支持点击文件链接与嵌入媒体时 |
-| 浏览器预览、设备、HTML 渲染、主题、项目增删改与克隆、反馈、MCP 服务管理 | 不在当前规划内 |
+| PR & CI (19 tools), Issue (9 tools), and PR-linking instructions | Phase 3 "PR / Issue monitoring" |
+| `schedule_task` and 3 other scheduling tools | Phase 3 "Scheduled tasks" |
+| `request_secret`, `send_to_user`, and their instructions | When the corresponding features ship |
+| `<runtime_info>` (tells the Agent its harness, file-link format, and media embedding) | When the UI supports clickable file links and embedded media |
+| Browser preview, devices, HTML rendering, themes, project create/update/delete/clone, feedback, MCP server management | Not currently planned |
 
-### 4.4 示例：`delegate_task`
+### 4.4 Example: `delegate_task`
 
-下面是 `delegate_task` 的定义，与 T3 实际下发的版本（本次调研在 T3 线程里用 ToolSearch 取得）逐字一致：
+Below is the `delegate_task` definition, verbatim from what T3 actually serves (captured via ToolSearch in a T3 thread during this research):
 
 ```json
 {
@@ -304,33 +304,33 @@ flowchart LR
 }
 ```
 
-### 4.5 返回值与错误
+### 4.5 Return Values & Errors
 
-照 T3 contracts（`packages/contracts/src/orchestratorMcp.ts`）。`delegate_task` 的返回字段：`taskId`、`childThreadId`、`remoteChild`、`link`、`childRunId`、`childNodeId`、`status`、`workState`、`hasPendingChildRuns`、`latestTerminalRunId`、`latestTerminalStatus`、`latestTerminalSummary`、`latestTerminalResultContextTransferId`、`providerInstanceId`、`model`、`executedModel`、`options`、`summary`、`resultContextTransferId`、`hasPendingQuestion`、`pendingApproval`、`waitTimedOut`、`next`。
+Follows T3 contracts (`packages/contracts/src/orchestratorMcp.ts`). Return fields of `delegate_task`: `taskId`, `childThreadId`, `remoteChild`, `link`, `childRunId`, `childNodeId`, `status`, `workState`, `hasPendingChildRuns`, `latestTerminalRunId`, `latestTerminalStatus`, `latestTerminalSummary`, `latestTerminalResultContextTransferId`, `providerInstanceId`, `model`, `executedModel`, `options`, `summary`, `resultContextTransferId`, `hasPendingQuestion`, `pendingApproval`, `waitTimedOut`, `next`.
 
-运行中任务的 `next`：`Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.`
+`next` for a running task: `Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.`
 
-错误码与文案照 T3：`parent_not_active`、`runtime_mode_escalation_denied`、`invalid_request`、provider 不可用等。
+Error codes and copy follow T3: `parent_not_active`, `runtime_mode_escalation_denied`, `invalid_request`, provider unavailable, etc.
 
 ---
 
-## 5. 状态
+## 5. State
 
-都在 Daemon 与界面里，不进 Agent 的上下文。
+All state lives in the Daemon and UI, never in the Agent's context.
 
-### 5.1 子任务
+### 5.1 Subtasks
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: 线程队列被占用或工作区准备中
+    [*] --> queued: Thread queue occupied or workspace preparing
     [*] --> starting: delegate_task
     queued --> starting
-    starting --> running: provider 开始本轮
-    running --> waiting: 提问或审批
-    waiting --> running: 父 Agent 代答问题 / 用户回答或批准
+    starting --> running: Provider starts turn
+    running --> waiting: Question or approval
+    waiting --> running: Parent Agent answers / user answers or approves
     running --> completed
     running --> failed
-    running --> interrupted: 停止父线程
+    running --> interrupted: Parent thread stopped
     queued --> cancelled: task_cancel
     starting --> cancelled: task_cancel
     running --> cancelled: task_cancel
@@ -341,69 +341,69 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-| 字段 | 取值 | 用途 |
+| Field | Values | Purpose |
 | :--- | :--- | :--- |
-| `status` | 上图 8 种 | 界面状态、唤醒判断 |
-| `workState` | working / waiting_for_children / result_available | 一轮结束但它的子任务还在跑时不算完成 |
-| `completionWake` | always / settled_only | `async` 为 always；`wait` 为 settled_only，等待超时后升级为 always |
-| `completionDelivery` | pending / claimed / delivered | 已被 `task_status` 或 `s1_thread_read` 读过的结果不重复投递 |
-| `pendingQuestion`、`pendingApproval` | 请求 id、类别、所属 run | 审批冒泡到父线程；`wait` 遇到时结束等待 |
-| `model`、`executedModel`、`options` | 请求的 / provider 报告的 | 界面显示 |
-| `role`、`isolation`、`runtimeMode`、`interactionMode`、`title` | 派发参数 | 界面与审计 |
-| `remoteChild` | `{ environmentId, threadId, label }` | 派到其他环境的子任务 |
-| `resultContextTransferId` | 结果的上下文转移 id | 配合 `s1_thread_transfer` |
-| `clientRequestId` 回执 | 命令 id | 重试幂等 |
+| `status` | The 8 states above | UI state and wakeup decisions |
+| `workState` | `working` / `waiting_for_children` / `result_available` | A finished turn whose own subtasks are still running is not yet done |
+| `completionWake` | `always` / `settled_only` | `always` for `async`; `settled_only` for `wait`, upgraded to `always` on wait timeout |
+| `completionDelivery` | `pending` / `claimed` / `delivered` | Results already read via `task_status` or `s1_thread_read` are not delivered again |
+| `pendingQuestion`, `pendingApproval` | Request ID, kind, owning run | Approvals bubble to the parent thread; ends a `wait` immediately when hit |
+| `model`, `executedModel`, `options` | Requested / reported by provider | UI display |
+| `role`, `isolation`, `runtimeMode`, `interactionMode`, `title` | Dispatch parameters | UI and auditing |
+| `remoteChild` | `{ environmentId, threadId, label }` | Subtask dispatched to another environment |
+| `resultContextTransferId` | Context transfer ID for the result | Works with `s1_thread_transfer` |
+| `clientRequestId` receipt | Command ID | Retry idempotency |
 
-### 5.2 父线程的唤醒批次
+### 5.2 Parent Thread Wakeup Batches
 
-每个父 run 维护 `delegatedCompletion`：`disposition`、`nextGeneration`、`delivery { generation, messageId, taskIds }`。照 T3 `Orchestrator.ts:2301` 实现：子任务到终态时，若无在途投递就分配新一代，把所有已终态且未送达的兄弟任务放进同一条唤醒消息；provider 确认收到后标记送达，再为期间新完成的任务预留下一代。
+Each parent run maintains `delegatedCompletion`: `disposition`, `nextGeneration`, `delivery { generation, messageId, taskIds }`. Implemented per T3 `Orchestrator.ts:2301`: when a subtask reaches a terminal state and no delivery is in flight, allocate a new generation and pack all terminal, undelivered sibling tasks into one wakeup message; once the provider acknowledges receipt, mark delivered and reserve the next generation for any tasks that finished in the meantime.
 
-### 5.3 线程
+### 5.3 Threads
 
-- **运行状态**：idle、preparing、queued、starting、running、waiting、completed、interrupted、failed、cancelled、rolled_back（T3 全集）。
-- **整理状态**：置顶、`snoozedUntil`、settled、archived、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。
-- **谱系**：父线程、`relationshipToParent`（subagent 等）、`delegatedFrom`。
-- **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。
+- **Run states**: `idle`, `preparing`, `queued`, `starting`, `running`, `waiting`, `completed`, `interrupted`, `failed`, `cancelled`, `rolled_back` (full T3 set).
+- **Organization state**: pinned, `snoozedUntil`, `settled`, `archived`, unread—backing `s1_thread_organize`. T3 rule: settling the current thread takes effect at turn end; a failed turn or queued messages keep it active.
+- **Lineage**: parent thread, `relationshipToParent` (`subagent`, etc.), `delegatedFrom`.
+- **Archiving**: a parent thread cannot be archived while subtasks are in progress; wait or cancel first (T3 `docs/user/subagents.md`).
 
-### 5.4 权限与交互模式
+### 5.4 Permissions & Interaction Modes
 
-照 T3 的四档与映射（`ClaudeAdapterV2.ts:3866`、`CodexAdapterV2.ts:875`）：
+Matches T3's four tiers and mappings (`ClaudeAdapterV2.ts:3866`, `CodexAdapterV2.ts:875`):
 
-| 档位 | Claude `permissionMode` | Codex `approvalPolicy` / `approvalsReviewer` / `sandboxPolicy` |
+| Tier | Claude `permissionMode` | Codex `approvalPolicy` / `approvalsReviewer` / `sandboxPolicy` |
 | :--- | :--- | :--- |
 | `approval-required` | `default` | `untrusted` / `user` / `readOnly` |
 | `auto-accept-edits` | `acceptEdits` | `on-request` / `user` / `workspaceWrite` |
 | `auto` | `auto` | `on-request` / `auto_review` / `workspaceWrite` |
-| `full-access` | `bypassPermissions` | granular（只保留 MCP 询问） / `user` / `dangerFullAccess` |
+| `full-access` | `bypassPermissions` | granular (MCP prompts only) / `user` / `dangerFullAccess` |
 
-`interactionMode: "plan"` 时 Claude 用 `permissionMode: "plan"`；Codex 每次 `turn/start` 都带 `collaborationMode: { mode, settings }`，退出 plan 时也要带上 default 来清除。
+Under `interactionMode: "plan"`, Claude uses `permissionMode: "plan"`; Codex passes `collaborationMode: { mode, settings }` on every `turn/start`, and must pass `default` when exiting plan mode to clear it.
 
-### 5.5 数据模型改动
+### 5.5 Data Model Changes
 
-M2 还没有实现，schema 尚未发布，可以直接改：`delegations` 补齐 §5.1 字段并删除 `access`；父 run 增加唤醒批次；`threads` 增加运行状态全集、整理状态与谱系，删除 `orchestration_enabled`；权限档位增加 `auto`；`DelegationStatus` 扩展为 8 种；`ItemBody::Delegation` 增加 `model`、`executed_model`、`role`、`isolation`、`work_state`、`title`、`remote_child`。
+M2 is not yet implemented and the schema is unreleased, so we can update directly: add the §5.1 fields to `delegations` and drop `access`; add wakeup batches to parent runs; add the full run-state set, organization state, and lineage to `threads` and drop `orchestration_enabled`; add `auto` to permission tiers; expand `DelegationStatus` to 8 variants; add `model`, `executed_model`, `role`, `isolation`, `work_state`, `title`, and `remote_child` to `ItemBody::Delegation`.
 
 ---
 
-## 6. Prompt
+## 6. Prompts
 
-### 6.1 与 T3 原文对照
+### 6.1 Mapping Against T3 Source Text
 
-| T3 原文 | v4 |
+| T3 Source Text | v4 |
 | :--- | :--- |
-| 编排第一段五条 | 原样 |
-| 新线程只在用户要求时开，worktree 基准分支规则 | 原样 |
-| 给了线程 id 先读再答；要求整理线程时调用 organize | 原样 |
-| 其他机器、继续本线程用 handoff；未关联的机器用 link，不在聊天里要配对码；没有链接工具时提示开启「Settings → Labs → Linked environments」 | 原样 |
-| 回复里用 `link` 提线程；工具可能晚点加载 | 原样 |
-| `request_secret` 与 sudo、`schedule_task`、MCP 服务管理 | 工具未挂载，说明不注入 |
-| 可视化与预览、设备、浏览器 | 同上 |
-| PR 链接规则、`<runtime_info>` | 同上（§4.3） |
-| Claude：Background work you wait on | 原样 |
-| Claude：send_to_user | 工具未挂载，说明不注入 |
+| Orchestration paragraph 1 (5 bullets) | Verbatim |
+| New threads only when requested by the user; worktree base-branch rules | Verbatim |
+| Read a given thread ID before answering; call organize when asked to settle | Verbatim |
+| Other machines, continuing this thread via handoff; unlinked machines via link without asking for pairing codes in chat; when link tools are absent, tell user to enable "Settings → Labs → Linked environments" | Verbatim |
+| Reference threads by `link` in replies; tools may load late | Verbatim |
+| `request_secret` & sudo, `schedule_task`, MCP server management | Tools not mounted; instructions omitted |
+| Visuals & preview, devices, browser | Same as above |
+| PR-linking rules, `<runtime_info>` | Same as above (§4.3) |
+| Claude: Background work you wait on | Verbatim |
+| Claude: `send_to_user` | Tool not mounted; instructions omitted |
 
-### 6.2 注入全文
+### 6.2 Full Injected Text
 
-第一段（1,511 字节，Codex 的 `s1code_orchestration_01`）：
+Paragraph 1 (1,511 bytes; Codex `s1code_orchestration_01`):
 
 ```text
 ## s1code orchestration
@@ -417,7 +417,7 @@ Ordinary coding tasks need no s1code tools.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.
 ```
 
-第二段（1,263 字节，Codex 的 `s1code_orchestration_02`）：
+Paragraph 2 (1,263 bytes; Codex `s1code_orchestration_02`):
 
 ```text
 - `s1_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
@@ -428,7 +428,7 @@ Ordinary coding tasks need no s1code tools.
 - s1code tools may load late. Try the name once before you call it absent.
 ```
 
-Claude 追加（295 字节）：
+Claude addendum (295 bytes):
 
 ```text
 ### Background work you wait on
@@ -436,202 +436,202 @@ Claude 追加（295 字节）：
 To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running, or PRs. s1code MCP tools are deferred: load one with ToolSearch before you call it.
 ```
 
-合计：Claude 3,073 字节，Codex 2,774 字节。
+Totals: Claude 3,073 bytes, Codex 2,774 bytes.
 
-### 6.3 唤醒消息、停止说明、子线程
+### 6.3 Wakeup Messages, Stop Notes, Child Threads
 
-- **唤醒**：照 T3 `delegatedCompletionWakeDetail`（`Orchestrator.ts:997`），每个任务一段 `Delegated task <id> (<title>) in child thread <id> [<status>]:\n<结果>`，多个任务共享 16,000 字节内联预算，放不下的提示 `Use task_status with taskId <id> to read the result.`
-- **停止**：父线程 Stop 后照 `RestartBackgroundNote` 补一条说明，列出被一并停止的子任务。
-- **子线程**：只收到 `task`（`role` 不是 general 时加前缀 `Act as the <role> sub-agent for this task.`），照常注入规则、挂工具，凭证带 subagent 标记。
-
----
-
-## 7. 传输与注入
-
-### 7.1 `/mcp` 与凭证（照 T3 `McpSessionRegistry`、`ProviderSessionManager`）
-
-- Daemon 在 HTTP 监听上提供 `/mcp`。监听地址未指定时，下发给 Agent 的端点是 `http://127.0.0.1:<port>/mcp`。
-- 每次准备 provider 会话时签发凭证：`providerSessionId`（UUID），32 字节随机 token 作为 `Authorization: Bearer …`，Daemon 只存 SHA-256 哈希。作用域包含 environmentId、threadId、providerInstanceId、是否子线程，以及能力集（orchestration、worktree，开启后加 background-wait 等）。
-- 凭证有活跃窗口，空闲超时失效；同一线程重新准备时，凭证仍匹配就复用，否则吊销旧的再签发。
-- 附件上传走同一监听下的 `/api/attachments/upload/<id>`，地址由 `s1_attachment_prepare_upload` 签发。
-
-### 7.2 Claude Code（`s1-claude`）
-
-| 项 | 做法（照 T3 `ClaudeAdapterV2.ts`） |
-| :--- | :--- |
-| 规则 | `initialize` 控制请求带 `appendSystemPrompt` = 第一段 + 第二段 + 后台等待段；用户启动参数里的追加文本合并进同一个值（`:2656`） |
-| 工具 | 启动后用 `mcp_set_servers` 控制请求注册 `s1code: { type: "http", url, headers: { Authorization }, timeout: 65 分钟 }`，并带上用户自己的 MCP 服务（T3 在 `:1950` 调 `setMcpServers`，同样不经命令行参数） |
-| 预批准 | `allowedTools` 加 `mcp__s1code__*`；只读沙箱下只预批准只读工具（`:2940`）。用户自己的服务不预批准 |
-| 延迟加载 | 交给 Claude Code 的 ToolSearch |
-| 权限 | §5.4 的映射 |
-
-### 7.3 Codex（`s1-codex`）
-
-| 项 | 做法（照 T3 `CodexAdapterV2.ts`） |
-| :--- | :--- |
-| 工具 | `thread/start` / `thread/resume` 的 `config`：`mcp_servers.s1code = { url, http_headers: { Authorization }, tool_timeout_sec: 3900, disabled_tools: ["s1_thread_wait", "delegate_task"] }`；`mcp_servers.s1code-direct` 同样的地址与凭证，`enabled_tools: ["s1_thread_wait", "delegate_task"]`、`omit_tools_from: ["code_mode", "deferred"]`（`:1718`、`:1744`，原因见 T3 #30019） |
-| 规则 | 每次 `turn/start` 带 `additionalContext`：`s1code_orchestration_01`、`s1code_orchestration_02`，`kind: "application"`；外部写入的内容用 `kind: "untrusted"`；单条不超过 4000 字节 |
-| 压缩 | 照 T3 处理 0.171 前后差异（`:2262`） |
-| 权限与模式 | §5.4 的映射；每轮带 `collaborationMode` |
-
-### 7.4 以后接入的 Agent
-
-照 T3：没有系统字段的 Agent 把规则包成 `<s1code_instructions>` 前置到首条消息（`orchestrationInstructions.ts:87`）；不能自己延迟加载工具的客户端用 `s1code-tool-exposure` 头选择 `deferred` 或 `deferred-proxy`（`McpToolExposure.ts`）。
+- **Wakeup**: per T3 `delegatedCompletionWakeDetail` (`Orchestrator.ts:997`), one section per task: `Delegated task <id> (<title>) in child thread <id> [<status>]:\n<result>`. Multiple tasks share a 16,000-byte inline budget; any that do not fit emit `Use task_status with taskId <id> to read the result.`
+- **Stop**: after stopping a parent thread, append a note per `RestartBackgroundNote` listing the subtasks that were stopped along with it.
+- **Child thread**: receives only `task` (prefixed with `Act as the <role> sub-agent for this task.` when `role` is not `general`), gets the same injected instructions and mounted tools, and carries the `subagent` flag on its credential.
 
 ---
 
-## 8. 一次委派
+## 7. Transport & Injection
+
+### 7.1 `/mcp` & Credentials (per T3 `McpSessionRegistry`, `ProviderSessionManager`)
+
+- The Daemon serves `/mcp` on its HTTP listener. When no listen address is specified, the endpoint issued to Agents is `http://127.0.0.1:<port>/mcp`.
+- Preparing a provider session issues a credential: `providerSessionId` (UUID) and a 32-byte random token sent as `Authorization: Bearer …`; the Daemon stores only the SHA-256 hash. Its scope records `environmentId`, `threadId`, `providerInstanceId`, whether it is a child thread, and the capability set (`orchestration`, `worktree`, plus `background-wait` when enabled, etc.).
+- Credentials have an active window and expire after idle timeout; when re-preparing the same thread, reuse the credential if its scope still matches, otherwise revoke the old one and issue a new one.
+- Attachment uploads share the same listener at `/api/attachments/upload/<id>`, with URLs issued by `s1_attachment_prepare_upload`.
+
+### 7.2 Claude Code (`s1-claude`)
+
+| Item | Behavior (per T3 `ClaudeAdapterV2.ts`) |
+| :--- | :--- |
+| Instructions | `initialize` control request sets `appendSystemPrompt` = Paragraph 1 + Paragraph 2 + Background-wait addendum; any append text from user launch args is merged into the same value (`:2656`) |
+| Tools | After launch, register `s1code: { type: "http", url, headers: { Authorization }, timeout: 65 min }` via the `mcp_set_servers` control request, alongside the user's own MCP servers (T3 calls `setMcpServers` at `:1950`, likewise without CLI flags) |
+| Pre-approval | Add `mcp__s1code__*` to `allowedTools`; under a read-only sandbox, pre-approve read-only tools only (`:2940`). User-configured servers are not pre-approved |
+| Deferred loading | Handled by Claude Code's ToolSearch |
+| Permissions | Mapping in §5.4 |
+
+### 7.3 Codex (`s1-codex`)
+
+| Item | Behavior (per T3 `CodexAdapterV2.ts`) |
+| :--- | :--- |
+| Tools | `config` on `thread/start` / `thread/resume`: `mcp_servers.s1code = { url, http_headers: { Authorization }, tool_timeout_sec: 3900, disabled_tools: ["s1_thread_wait", "delegate_task"] }`; `mcp_servers.s1code-direct` uses the same URL and credential with `enabled_tools: ["s1_thread_wait", "delegate_task"]` and `omit_tools_from: ["code_mode", "deferred"]` (`:1718`, `:1744`; see T3 #30019 for rationale) |
+| Instructions | Every `turn/start` attaches `additionalContext`: `s1code_orchestration_01`, `s1code_orchestration_02` with `kind: "application"`; externally authored content uses `kind: "untrusted"`; each entry is at most 4,000 bytes |
+| Compaction | Matches T3's handling of pre/post-0.171 differences (`:2262`) |
+| Permissions & mode | Mapping in §5.4; pass `collaborationMode` on every turn |
+
+### 7.4 Future Agents
+
+Following T3: Agents without a system-prompt field wrap instructions in `<s1code_instructions>` prepended to the first message (`orchestrationInstructions.ts:87`); clients that cannot defer tool loading natively use the `s1code-tool-exposure` header to select `deferred` or `deferred-proxy` (`McpToolExposure.ts`).
+
+---
+
+## 8. A Delegation Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as 用户
-    participant P as 父 Agent
-    participant O as 编排器（/mcp）
-    participant K as 子 Agent
-    U->>P: model:codex/gpt-5.5 审一下 auth
-    P->>O: orchestrator_capabilities（本线程首次）
-    O-->>P: providers · models · options 短表
+    participant U as User
+    participant P as Parent Agent
+    participant O as Orchestrator (/mcp)
+    participant K as Child Agent
+    U->>P: model:codex/gpt-5.5 review auth
+    P->>O: orchestrator_capabilities (first in thread)
+    O-->>P: short list of providers · models · options
     P->>O: delegate_task(task, target, mode=async)
-    O->>O: 解析目标 · 档位不越级 · 准备工作区
-    O->>K: 新建子线程
+    O->>O: resolve target · enforce mode ceiling · prepare workspace
+    O->>K: create child thread
     O-->>P: taskId · status · next
-    P-->>U: 已派发，结束本轮
-    K->>O: 提问
-    O-->>U: 父线程审批停靠显示（带子任务名）
-    U->>O: 回答（父 Agent 也可用 s1_pending_request 代答）
+    P-->>U: Dispatched; end turn
+    K->>O: question
+    O-->>U: Shown in parent approval dock (with subtask name)
+    U->>O: answer (parent Agent may also answer via s1_pending_request)
     K->>O: completed
-    O->>O: 合并同批已终态的兄弟任务
-    O->>P: 唤醒：结果内联 ≤16KB
-    P->>U: 汇总
+    O->>O: coalesce terminal sibling tasks in batch
+    O->>P: wake: inline result ≤16KB
+    P->>U: summarize
 ```
 
-不设并发与深度上限。Daemon 只执行 T3 本来就有的规则：子任务档位不得高于父线程；停止父线程连带停止子任务；父线程有进行中的子任务时不能归档。
+No concurrency or depth caps are imposed. The Daemon enforces only T3's existing rules: a child task's permission tier cannot exceed its parent thread's; stopping a parent thread stops its subtasks; a parent thread cannot be archived while subtasks are in progress.
 
 ---
 
-## 9. 多环境（照 T3 peer link）
+## 9. Multi-Environment (per T3 peer link)
 
-依据 T3 `apps/server/src/peer/*` 与 `docs/internals/05_remote.md`：
+Based on T3 `apps/server/src/peer/*` and `docs/internals/05_remote.md`:
 
-| 能力 | 做法 |
+| Capability | Behavior |
 | :--- | :--- |
-| 开关 | 「Settings → Labs → Linked environments」，默认关闭；关闭时环境工具不可见，`environmentId` 参数仍在 |
-| 链接 | 本机以 OAuth MCP 客户端（`s1code-peer-link`）身份登录对方的 `/mcp`，用对方给的配对码完成授权，不需要浏览器。对方的会话 token 存进本机的密钥库。对方在「Sharing & access」里把它当作一个普通会话列出和吊销，并负责到期与续期 |
-| 地址 | 对方的基础地址规范为 origin。配对码与 token 会发过去，所以只接受 https；明文 http 只允许本机与 Tailscale 地址。路由只是提示，发送凭证前先确认对方确实是预期的环境 |
-| 转发 | 带别的 `environmentId` 的工具调用，经 `PeerMcpClient` 以外部 Agent 身份调用对方的同名工具，并带上 `S1-Mode-Limit` 头；对方取它与链接授权中更窄的一方 |
-| 远程子任务 | `delegate_task` 带 `target.environmentId` 时，对方开一个普通线程（带 `delegatedFrom`），本机保留任务行与 `remoteChild` 并跟随到结束，再照常唤醒父线程；`clientRequestId` 保证重试幂等（`RemoteDelegation.ts`） |
-| 移交 | `s1_thread_handoff` 弹出卡片，用户确认后把线程连同代码与改动移过去：git bundle 走附件，历史走对方的 `thread_import`（`linkedCallersOnly`），`continuationPrompt` 作为对方的第一条消息 |
-| 读写对方线程 | 各线程工具带 `environmentId`；本机可只读地观看对方运行的子任务 |
-| 云端穿透 | T3 用 T3 Connect 隧道让外部访问环境的 `/mcp`；s1code 需要对应的隧道（见 §12 第 2 条） |
+| Toggle | "Settings → Labs → Linked environments", off by default; when off, environment tools are hidden while the `environmentId` parameter remains |
+| Linking | Local Daemon logs into the peer's `/mcp` as an OAuth MCP client (`s1code-peer-link`), authorizing with the peer's pairing code without a browser. The peer's session token is stored in the local secret store. The peer lists and revokes it as a normal session under "Sharing & access" and manages expiration and renewal |
+| Addressing | Peer base URLs normalize to origin. Because pairing codes and tokens are transmitted, only `https` is accepted; plaintext `http` is allowed only for loopback and Tailscale addresses. Routes are hints only; verify the peer is the expected environment before sending credentials |
+| Forwarding | Tool calls specifying another `environmentId` invoke the same tool on the peer via `PeerMcpClient` as an external Agent, attaching the `S1-Mode-Limit` header; the peer applies the narrower of that header and the link's granted permission |
+| Remote subtasks | When `delegate_task` sets `target.environmentId`, the peer creates a normal thread (with `delegatedFrom`); the local Daemon keeps a task row with `remoteChild`, tracks it to completion, and wakes the parent thread as usual; `clientRequestId` guarantees retry idempotency (`RemoteDelegation.ts`) |
+| Handoff | `s1_thread_handoff` shows a confirmation card; once approved, moves the thread together with code and changes: git bundle goes via attachment, history goes via the peer's `thread_import` (`linkedCallersOnly`), and `continuationPrompt` becomes the first message on the peer |
+| Reading/writing peer threads | All thread tools accept `environmentId`; the local client can watch running remote subtasks read-only |
+| Cloud traversal | T3 uses T3 Connect tunnels for external access to an environment's `/mcp`; s1code needs an equivalent tunnel (see §12 item 4) |
 
 ---
 
-## 10. 前端
+## 10. Frontend
 
-### 10.1 输入框与 @ 菜单（照 T3 `ChatComposer.tsx`、`useComposerMenuItems.ts`、`composerModelMentions.ts`、`docs/user/composer.md`）
+### 10.1 Composer & `@` Menu (per T3 `ChatComposer.tsx`, `useComposerMenuItems.ts`, `composerModelMentions.ts`, `docs/user/composer.md`)
 
-| 环节 | 做法 |
+| Area | Behavior |
 | :--- | :--- |
-| 编辑器 | NSH `nsh/base` 的 RichEditor，对应 T3 的 Tiptap 编辑器：`suggestion` 插件处理 `@`，原子节点渲染 chip，取文本时序列化为 token（nsh-base 0.7.2 源码 `src/rich_editor/js/mod.rs:1688`、`:1700`、`js/extension_api.rs`） |
-| 菜单 | `@` 打开同一个菜单，依次是线程、机器（开启关联环境后）、模型、文件 |
-| 模型 | 查询按 `:`、`/`、`-` 拆词；去掉分隔符后少于 2 个字符不匹配；每个词必须是模型名、短名、子 provider、驱动名或 provider 显示名中某个词的前缀；最多 8 项。插入 `model:<instanceId>/<model>` 加空格，后面跟空白才成 chip；只指名模型，不切换当前线程的模型 |
-| 线程 | 输入标题的一部分匹配；也可以从侧栏把线程拖到输入框，或粘贴线程链接。消息里只带 `[标题](s1-context://v1/thread/<id>)` 引用，Agent 需要时读 |
-| 机器 | `[名称](s1-context://v1/environment/<id>)`，只带身份不带地址（#17130） |
-| chip | provider 图标加模型显示名；点开显示名称、provider 与完整引用。T3 按 provider logo 的色相给 chip 着色（见 §12 第 4 条） |
+| Editor | NSH `nsh/base` RichEditor, matching T3's Tiptap editor: `suggestion` plugin handles `@`, atomic nodes render chips, and text extraction serializes to tokens (`nsh-base` 0.7.2 source `src/rich_editor/js/mod.rs:1688`, `:1700`, `js/extension_api.rs`) |
+| Menu | `@` opens a single menu ordered by threads, machines (when linked environments are enabled), models, and files |
+| Models | Query splits on `:`, `/`, `-`; does not match when fewer than 2 non-separator characters remain; each token must prefix a word in the model name, short name, sub-provider, driver name, or provider display name; capped at 8 items. Inserts `model:<instanceId>/<model>` plus a trailing space, becoming a chip once followed by whitespace; only names a model without switching the current thread's model |
+| Threads | Matches substrings of the title; threads can also be dragged from the sidebar into the composer or pasted as thread links. Messages carry only the `[Title](s1-context://v1/thread/<id>)` reference, read by the Agent on demand |
+| Machines | `[Name](s1-context://v1/environment/<id>)`, carrying identity only and no address (#17130) |
+| Chips | Provider icon plus model display name; clicking shows name, provider, and full reference. T3 tints chips by the hue of the provider logo (see §12 item 6) |
 
-### 10.2 子任务与审批（照 T3 `docs/user/subagents.md`、`permission-modes.md`）
+### 10.2 Subtasks & Approvals (per T3 `docs/user/subagents.md`, `permission-modes.md`)
 
-| 场景 | 做法 |
+| Scenario | Behavior |
 | :--- | :--- |
-| 对话里 | 子任务显示为一项，点击后默认在右侧面板以标签打开，⌘/Ctrl 点击或中键在主视图打开；设置项「Open subagents and side chats in」可改默认 |
-| 线程内 | 「Agents」列出本线程的子任务 |
-| 原生子 Agent | Claude、Codex 自己派生的子 Agent 只读展示，审批带子 Agent 名字冒泡到父线程 |
-| 审批 | 子任务的审批出现在父线程，带子任务名字，可直接在父线程处理；Claude 有待批审批时直接输入回复，等于拒绝并把反馈交给那个 Agent |
-| 停止与归档 | 停止父线程连带停止子任务；有进行中的子任务时父线程不能归档 |
-| 远程子任务 | 可只读地实时观看对方机器上的线程 |
-| 关联与移交 | `s1_environment_link`、`s1_thread_handoff` 的确认卡片 |
+| In conversation | A subtask appears as a timeline item; clicking opens it as a tab in the right panel by default, while ⌘/Ctrl-click or middle-click opens it in the main view; the "Open subagents and side chats in" setting changes the default |
+| Inside a thread | "Agents" lists the thread's subtasks |
+| Native sub-Agents | Sub-Agents spawned natively by Claude or Codex are displayed read-only; their approvals bubble to the parent thread with the sub-Agent's name |
+| Approvals | Subtask approvals appear in the parent thread with the subtask name and can be handled directly there; replying in the composer while Claude has a pending approval denies it and sends the reply as feedback to that Agent |
+| Stop & archive | Stopping the parent thread cascades to stop subtasks; a parent thread cannot be archived while subtasks are in progress |
+| Remote subtasks | Can be watched live read-only on the remote machine |
+| Link & handoff | Confirmation cards for `s1_environment_link` and `s1_thread_handoff` |
 
-外观沿用 [FRONTEND.md](./FRONTEND.md) §1 的文字优先风格；交互与信息照 T3。
-
----
-
-## 11. 评测与预算（照 T3）
-
-- **评测**：移植 `evals/mcp-tool-use`（MIT）。用真实 harness 请求抓下来的模板作底，换上 s1code 的注入文本与 [orchestration-tools.json](./orchestration-tools.json)；便宜模型扮演 shell；`orchestration.ndjson` 56 个与 `threads-vs-tasks.ndjson` 27 个用例全部移植，`t3_` 换成 `s1_`。默认每个用例 2 个样本，两者不一致时加跑第 3 个。改任何注入文本都按 T3 的流程：先用 `--dry-run` 确认用例能构建，在改前的文本上必须失败、改后必须通过；单句改动用 `--baseline <results.jsonl> --stop-on-regression`。
-- **预算棘轮**：照 T3 #25785，测试量出三个字节数，与基线文件比较，任何一个比主分支大就失败；要增长由维护者加 `agent-context-increase` 标签。当前基线：Claude 追加 3,073，Codex 附加上下文 2,774，工具列表 22,265。
+Visual appearance retains the text-first style from [FRONTEND.md](./FRONTEND.md) §1; interactions and information architecture match T3.
 
 ---
 
-## 12. 决定记录
+## 11. Evals & Budget (per T3)
 
-2026-12-01 确认：全部照 T3。
-
-- 不设并发与深度上限；`environmentId` 与全部参数照 T3。
-- 唤醒策略、去掉 `access` 与 `shared` 写入串行、33 个工具、所有线程默认挂载且不提供关闭开关、`wait` 上限 45 秒。
-- Daemon 在本机回环地址提供 `/mcp`（取代 stdio `mcp-bridge`）。
-- Daemon 之间照 T3 peer link 走 HTTPS 或 Tailscale 上的 OAuth；云端 Daemon 在 NAT 后面时由 `s1-relay` 承担 T3 Connect 的角色。
-- 权限四档，加入 `auto`。
-- 模型 chip 按模型厂商 logo 的色相着色（FRONTEND §1 的唯一例外）。
-
-ARCHITECTURE、ROADMAP、FRONTEND、SETTINGS 已同步。
+- **Evals**: port `evals/mcp-tool-use` (MIT). Use templates captured from real harness requests, swap in s1code's injected text and [orchestration-tools.json](./orchestration-tools.json), and use a cheap model to play the shell; port all 56 cases from `orchestration.ndjson` and 27 cases from `threads-vs-tasks.ndjson` with `t3_` replaced by `s1_`. Default to 2 samples per case, running a 3rd when the first two disagree. Every change to injected text follows T3's process: run `--dry-run` first to verify cases build, confirm failure on the old text and pass on the new text; for single-sentence edits, use `--baseline <results.jsonl> --stop-on-regression`.
+- **Budget ratchet**: per T3 #25785, tests measure three byte counts and compare against a baseline file—failing if any exceeds `main`; intentional increases require a maintainer-applied `agent-context-increase` label. Current baseline: Claude append 3,073, Codex additional context 2,774, tool list 22,265.
 
 ---
 
-## 13. Rust 移植
+## 12. Decisions
 
-T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行为，不是代码：工具名、参数、返回字段、错误码、状态值、文案、注入文本逐字一致，行为对照 T3 源码实现；代码本身按 Rust 的惯常写法组织，不把 TS 的写法翻译过来。
+Confirmed on 2026-12-01: follow T3 across the board.
+
+- No concurrency or depth caps; `environmentId` and all parameters match T3.
+- Wakeup strategy, dropping `access` and serialized `shared` writes, 33 tools, mounted by default on all threads with no opt-out toggle, 45-second `wait` cap.
+- Daemon serves `/mcp` on loopback (replacing stdio `mcp-bridge`).
+- Daemon-to-Daemon follows T3 peer link over HTTPS or Tailscale with OAuth; when a cloud Daemon sits behind NAT, `s1-relay` fills the role of T3 Connect.
+- Four permission tiers, adding `auto`.
+- Model chips are tinted by the hue of the model provider's logo (the sole exception to FRONTEND §1).
+
+ARCHITECTURE, ROADMAP, FRONTEND, and SETTINGS have been synced.
+
+---
+
+## 13. Rust Port
+
+T3 is TypeScript + Effect; s1code is Rust. What we copy is T3's contract and behavior, not its code: tool names, parameters, return fields, error codes, state values, copy, and injected prompts match verbatim, and behavior follows T3's source; the code itself is organized idiomatically in Rust rather than translated line-by-line from TS.
 
 | T3 | s1code |
 | :--- | :--- |
-| `effect/ai` 的 `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) 作为唯一来源，编译时嵌入并一次解析成 `rmcp::model::Tool` |
-| `packages/contracts/src/orchestratorMcp.ts` 的入参 Schema | 每个工具一个 `#[derive(Deserialize)]` 结构体；T3 的边界规则做成类型：`Text<MAX>`（去空白、非空、长度上限）、`Limit<MAX>`（正整数，超过上限截断）、`Options`（数组或对象两种写法）、`json_or_text`（`target` 接受 JSON 字符串）、`Inheritable<T>`（`"inherit"` 或具体值） |
-| 返回值 Schema | 每个结果一个 `#[derive(Serialize)]` 结构体，字段顺序照 T3；时间用 `IsoTime` 序列化成 `toISOString` 的格式 |
-| 字符串字面量联合 | 枚举：`DelegationStatus`、`CompletionWake`、`CompletionDelivery`、`Isolation`、`DelegationMode`、`InteractionMode`、`WorkState`（`s1-protocol::task`），由 `string_enum!` 生成 serde 名、`as_str`、`parse`，保证三者一致 |
-| `OrchestratorMcpFailure` | `ToolError { code: FailureCode, message }`（`thiserror`），T3 的 16 个错误码全部是枚举成员；`StoreError` 与 serde 错误经 `From` 转换，工具里直接用 `?` |
-| `McpHttpServer`（Effect HTTP） | `rmcp` 的 `StreamableHttpService`（无状态、JSON 响应）挂在 `hyper` 上，路由 `/mcp` |
-| `McpSessionRegistry` | `mcp/registry.rs`：32 字节随机 token，以 SHA-256 摘要（`[u8; 32]`）为键，会话 id 用 `uuid` |
-| `McpToolExposure`、`EnabledWhen` | `ToolName` 枚举即已实现的工具集；`catalog::resolve` 按作用域决定可见与可调 |
-| `OrchestratorMcpService` | `mcp/tools/`：`capabilities`、`tasks`、`threads`、`projects` 各一个模块，统一接收 `Context { engine, scope }` |
-| `DelegatedCompletionDelivery` | `mcp/wake.rs`：子线程一轮结束经 `Notices` 的通道串行处理，合并唤醒；显式取消与停止父线程把交付标为 `disposed`，不唤醒 |
-| 等待（`wait` 模式） | `tokio::sync::watch` 订阅状态变化，`timeout_at` 到期即升级唤醒，不存在漏通知的窗口 |
-| worktree 准备 | `mcp/worktree.rs` 用 `tokio::process` 调 git，不阻塞运行时 |
-| 子任务表 | `store/tasks.rs`：`DelegatedTask` 全部字段带类型，未知取值读出时报错而不是静默兜底；部分更新用 `TaskUpdate` |
-| `ClaudeAdapterV2` 的注入 | `s1-claude`：`initialize` 加 `appendSystemPrompt`，会话开始后发 `mcp_set_servers`；Claude 设置用结构体解析 |
-| `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置的 `mcp_servers.*` 用结构体序列化，`turn/start` 加 `additionalContext` |
-| `evals/mcp-tool-use` | 保持 TypeScript，放在仓库的 `evals/` 下，读取 s1code 的注入文本与工具定义 |
+| `effect/ai` `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) as single source of truth, embedded at compile time and parsed once into `rmcp::model::Tool` |
+| Input schemas in `packages/contracts/src/orchestratorMcp.ts` | One `#[derive(Deserialize)]` struct per tool; T3's boundary rules modeled as types: `Text<MAX>` (trimmed, non-empty, max length), `Limit<MAX>` (positive integer, clamped at max), `Options` (array or object form), `json_or_text` (`target` accepts JSON string), `Inheritable<T>` (`"inherit"` or concrete value) |
+| Return schemas | One `#[derive(Serialize)]` struct per result with field order matching T3; timestamps serialize via `IsoTime` in `toISOString` format |
+| String literal unions | Enums: `DelegationStatus`, `CompletionWake`, `CompletionDelivery`, `Isolation`, `DelegationMode`, `InteractionMode`, `WorkState` (`s1-protocol::task`), generated via `string_enum!` for serde names, `as_str`, and `parse` so all three stay aligned |
+| `OrchestratorMcpFailure` | `ToolError { code: FailureCode, message }` (`thiserror`), with all 16 T3 error codes as enum variants; `StoreError` and serde errors convert via `From` so tools use `?` directly |
+| `McpHttpServer` (Effect HTTP) | `rmcp`'s `StreamableHttpService` (stateless, JSON responses) mounted on `hyper` at `/mcp` |
+| `McpSessionRegistry` | `mcp/registry.rs`: 32-byte random token keyed by SHA-256 digest (`[u8; 32]`), session ID via `uuid` |
+| `McpToolExposure`, `EnabledWhen` | `ToolName` enum is the implemented tool set; `catalog::resolve` determines visibility and callability from scope |
+| `OrchestratorMcpService` | `mcp/tools/`: one module each for `capabilities`, `tasks`, `threads`, and `projects`, uniformly taking `Context { engine, scope }` |
+| `DelegatedCompletionDelivery` | `mcp/wake.rs`: child turn completions serialize through a `Notices` channel to coalesce wakeups; explicit cancellation and parent stop mark delivery `disposed` without waking |
+| Waiting (`wait` mode) | `tokio::sync::watch` subscribes to state changes, upgrading wakeup at `timeout_at` with no missed-notification window |
+| Worktree preparation | `mcp/worktree.rs` invokes `git` via `tokio::process` without blocking the runtime |
+| Subtasks table | `store/tasks.rs`: all `DelegatedTask` fields are typed, unknown values error on read rather than silently falling back; partial updates use `TaskUpdate` |
+| `ClaudeAdapterV2` injection | `s1-claude`: `initialize` adds `appendSystemPrompt`, sends `mcp_set_servers` after session start; Claude settings parsed via structs |
+| `CodexAdapterV2` injection | `s1-codex`: `mcp_servers.*` in `thread/start` config serialized from structs; `turn/start` attaches `additionalContext` |
+| `evals/mcp-tool-use` | Kept in TypeScript under `evals/`, reading s1code's injected text and tool definitions |
 
-### 13.1 尚未对齐 T3 的地方
+### 13.1 Remaining Gaps vs. T3
 
-下列各项已补齐，行为照 T3：
+The following items have been completed and match T3 behavior:
 
-- **附件**：`s1_attachment_prepare_upload` 签发 HMAC 令牌，`POST /api/attachments/upload/<token>` 落盘到 `<home>/attachments`；`s1_attachment_discard` 只许签发者丢弃；`s1_thread_send_attachments` 与 `s1_thread_launch` 把待传附件复制进目标线程的编号。消息正文末尾列出保存路径；Claude 收到图片与 PDF 文档块（会话 28 MiB / 100 页预算），Codex 收到 data URL 图片。
-- **标题生成**：`regenerate_title` 与 launch 的 `generateTitle` 在后台调用代理 CLI（`claude -p --json-schema`、`codex exec --output-schema`），提示词、上下文截取、标题清洗与失败信息照 T3；改名或归档撤销进行中的生成。
-- **向用户提问**：Claude 的 AskUserQuestion 与 Codex 的 `item/tool/requestUserInput` 成为提问条目，界面在输入框上方作答，父线程被唤醒后可用 `s1_pending_request` 代答。
-- **后台命令**：跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 与线程状态照 T3。
-- **搜索**：拼写容错、连写词、NFKD 去重音与两轮排序已移植。
-- **线程链接**：`[标题](s1-thread://v2/local/<id>)`，与 T3 的 `formatThreadLink` 一致；`@` 线程芯片送给代理前投影成 `<s1_context>` 信封。
-- **输入框**：RichEditor，`@` 提及是行内芯片（模型带厂商色点），草稿仍以文本保存。
-- **评测执行器**：`cargo xtask mcp-tool-use`（Rust），支持 `--dry-run` 与 `--context`；真实运行需 `ANTHROPIC_API_KEY`，全量约 25–45 美元。
+- **Attachments**: `s1_attachment_prepare_upload` issues an HMAC token, `POST /api/attachments/upload/<token>` writes to `<home>/attachments`; `s1_attachment_discard` allows only the issuer to discard; `s1_thread_send_attachments` and `s1_thread_launch` copy pending attachments into the target thread's numbering. Saved paths are listed at the end of the message body; Claude receives image and PDF document blocks (28 MiB / 100-page session budget), and Codex receives data-URL images.
+- **Title generation**: `regenerate_title` and launch `generateTitle` call the agent CLI in the background (`claude -p --json-schema`, `codex exec --output-schema`), with prompts, context truncation, title sanitization, and error messages matching T3; renaming or archiving cancels in-flight generation.
+- **User questions**: Claude's `AskUserQuestion` and Codex's `item/tool/requestUserInput` become question items answered above the composer; once woken, the parent thread can also answer via `s1_pending_request`.
+- **Background commands**: tracks Claude's background commands and Monitor, with `s1_background_wait` and thread states matching T3.
+- **Search**: typo tolerance, compound words, NFKD diacritic stripping, and two-pass ranking are ported.
+- **Thread links**: `[Title](s1-thread://v2/local/<id>)`, matching T3's `formatThreadLink`; `@` thread chips are projected into `<s1_context>` envelopes before reaching the agent.
+- **Composer**: RichEditor, with `@` mentions rendered as inline chips (models carry a provider color dot) while drafts remain plain text.
+- **Eval runner**: `cargo xtask mcp-tool-use` (Rust), supporting `--dry-run` and `--context`; live runs require `ANTHROPIC_API_KEY` and cost ~$25–45 for a full run.
 
-仍未对齐：
+Still unaligned:
 
-- **workflow 与 setup 脚本**：没有 Claude workflow 与项目 setup 脚本，`s1_workflow_stop` 与 handoff 的 `setupScript` 照 T3 的「不在运行」「no-script」作答。
-- **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。
-- **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
-- **标题生成设置**：T3 可在设置里指定生成标题的模型与标题说明；s1code 固定用线程所属代理的轻量模型（Claude `claude-haiku-5-5`、Codex `gpt-6-luna`），不带标题说明。
-- **M3**：关联环境、移交与 PR 工具未实现，相关用例待功能上线后才能跑通。
+- **Workflow & setup scripts**: there is no Claude workflow or project setup script; `s1_workflow_stop` and handoff's `setupScript` reply with T3's "not running" / `no-script` responses.
+- **Document text extraction**: T3 generates `.txt` sidecars for docx, xlsx, pptx, odt, epub, ipynb, etc. and notes them in the prompt; s1code provides only the saved path for the agent to read directly.
+- **Codex models in evals**: T3's Codex evals run through a code-mode sandbox (the model writes JavaScript executed by T3); the Rust runner does not yet support `gpt-*` models.
+- **Title generation settings**: T3 lets settings specify the title-generation model and instructions; s1code always uses the thread agent's lightweight model (Claude `claude-haiku-5-5`, Codex `gpt-6-luna`) with no custom instructions.
+- **M3**: linked environments, handoff, and PR tools are not yet implemented; their eval cases will pass once those features ship.
 
 ---
 
-## 14. 实施顺序
+## 14. Implementation Order
 
-1. **协议与存储**：§5 的全部状态、四档权限与 plan 模式、唤醒批次。
-2. **`/mcp`**：HTTP 监听、凭证签发与校验、可见条件、预算测试；附件上传地址。
-3. **编排器**：`orchestrator_capabilities`、`delegate_task`（`async` 与 `wait`、超时升级、worktree、档位继承）、唤醒批次与 16 KB 内联、交付标记、`task_status`、`task_cancel`、停止级联与说明、`s1_pending_request`。
-4. **线程与 worktree 工具**：list、read、send、wait、interrupt、launch（含 `scratch`、附件、`outputSchema`）、`create_threads`、`s1_submit_output`、organize、update、search、configure、queue、transfer、worktree 三件、项目查询、附件三件、`s1_workflow_stop`。
-5. **驱动注入**：Claude 的 `appendSystemPrompt`、`mcp_set_servers`、`allowedTools`、权限映射与后台命令跟踪；Codex 的 `s1code` / `s1code-direct`、`additionalContext`、`collaborationMode`、权限映射。
-6. **前端**：RichEditor 输入框与 `@` 菜单（先做 TSX 入口与中文输入法的 spike）、子任务与审批交互。
-7. **评测**：移植 T3 的 83 个用例，在 Claude 与 Codex 上各跑一个模型，结果记入 `docs/spikes/`。
-8. **M3**：peer link（OAuth 配对、密钥库、`S1-Mode-Limit`、到期续期）、转发、远程子任务、移交与 `thread_import`、`@机器`、4 个环境工具、云端穿透。
-9. **随功能照搬**：§4.3 的产品工具与说明。
+1. **Protocol & storage**: all §5 states, four permission tiers and plan mode, wakeup batches.
+2. **`/mcp`**: HTTP listener, credential issuance and verification, visibility rules, budget tests; attachment upload endpoint.
+3. **Orchestrator**: `orchestrator_capabilities`, `delegate_task` (`async` and `wait`, timeout escalation, worktree, tier inheritance), wakeup batches and 16 KB inline budget, delivery markers, `task_status`, `task_cancel`, stop cascade and notes, `s1_pending_request`.
+4. **Thread & worktree tools**: list, read, send, wait, interrupt, launch (including `scratch`, attachments, `outputSchema`), `create_threads`, `s1_submit_output`, organize, update, search, configure, queue, transfer, the 3 worktree tools, project queries, the 3 attachment tools, `s1_workflow_stop`.
+5. **Driver injection**: Claude `appendSystemPrompt`, `mcp_set_servers`, `allowedTools`, permission mapping, and background command tracking; Codex `s1code` / `s1code-direct`, `additionalContext`, `collaborationMode`, permission mapping.
+6. **Frontend**: RichEditor composer and `@` menu (starting with a spike for TSX entry and Chinese IME), subtask and approval interactions.
+7. **Evals**: port T3's 83 cases, run one model each on Claude and Codex, and record results under `docs/spikes/`.
+8. **M3**: peer link (OAuth pairing, secret store, `S1-Mode-Limit`, expiry/renewal), forwarding, remote subtasks, handoff and `thread_import`, `@machine`, the 4 environment tools, cloud traversal.
+9. **Copy as features ship**: the product tools and instructions listed in §4.3.
