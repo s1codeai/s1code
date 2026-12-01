@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
-use crate::store::{Enqueued, NewThread, RecoveryReport, Store};
+use crate::store::{Enqueued, NewThread, PermissionStatus, RecoveryReport, Store};
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -451,7 +451,7 @@ impl Engine {
             PermissionResolve::NAME => {
                 let params = request.params::<PermissionResolve>()?;
                 let (permission, status) = self.store().permission(&params.request_id)?;
-                if status != "pending" {
+                if status != PermissionStatus::Pending {
                     return Err(RpcError::new(ErrorCode::AlreadyResolved));
                 }
                 self.runtime(&permission.thread_id)

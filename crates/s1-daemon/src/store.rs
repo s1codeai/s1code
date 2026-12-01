@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage};
 use s1_protocol::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
@@ -41,6 +42,27 @@ impl From<StoreError> for RpcError {
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
+
+#[derive(Debug, thiserror::Error)]
+#[error("unknown stored value {0:?}")]
+struct UnknownValue(String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionStatus {
+    Pending,
+    Resolved(PermissionOutcome),
+}
+
+impl PermissionStatus {
+    const PENDING: &str = "pending";
+
+    fn parse(value: &str) -> Option<Self> {
+        if value == Self::PENDING {
+            return Some(Self::Pending);
+        }
+        PermissionOutcome::parse(value).map(Self::Resolved)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct NewThread {
@@ -589,7 +611,7 @@ impl Store {
                 .query_row(params![thread.as_str(), id], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
+                        parsed(r, 1, TurnTrigger::parse)?,
                         r.get::<_, i64>(2)?,
                         r.get::<_, Option<i64>>(3)?,
                         r.get::<_, Option<i64>>(4)?,
@@ -602,7 +624,7 @@ impl Store {
             {
                 out.push(TurnSummary {
                     turn_id: TurnId::from_raw(turn_id),
-                    trigger: TurnTrigger::parse(&trigger).unwrap_or(TurnTrigger::User),
+                    trigger,
                     started_at,
                     ended_at,
                     context_tokens: context_tokens.map(|v| v.max(0) as u64),
@@ -761,13 +783,16 @@ impl Store {
         Ok(())
     }
 
-    pub fn permission(&self, request: &RequestId) -> StoreResult<(PendingPermission, String)> {
-        let (detail, status): (String, String) = self
+    pub fn permission(
+        &self,
+        request: &RequestId,
+    ) -> StoreResult<(PendingPermission, PermissionStatus)> {
+        let (detail, status): (String, PermissionStatus) = self
             .lock()
             .query_row(
                 "SELECT detail_json, status FROM pending_permissions WHERE request_id = ?1",
                 [request.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, parsed(r, 1, PermissionStatus::parse)?)),
             )
             .optional()?
             .ok_or(StoreError::NotFound("permission"))?;
@@ -922,9 +947,14 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     })
 }
 
+fn parsed<T>(r: &Row<'_>, index: usize, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    let value: String = r.get(index)?;
+    parse(&value).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(UnknownValue(value)))
+    })
+}
+
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
-    let mode: String = r.get(6)?;
-    let status: String = r.get(8)?;
     Ok(ThreadSummary {
         thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
         project_id: ProjectId::from_raw(r.get::<_, String>(1)?),
@@ -932,9 +962,9 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         title: r.get(3)?,
         agent_id: r.get(4)?,
         model_id: r.get(5)?,
-        permission_mode: PermissionMode::parse(&mode).unwrap_or(PermissionMode::ApprovalRequired),
+        permission_mode: parsed(r, 6, PermissionMode::parse)?,
         orchestration_enabled: r.get(7)?,
-        status: ThreadStatus::parse(&status).unwrap_or(ThreadStatus::Idle),
+        status: parsed(r, 8, ThreadStatus::parse)?,
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
         branch: r.get(11)?,
@@ -1307,6 +1337,10 @@ mod tests {
         };
         store.insert_permission(&permission, Some("t1")).unwrap();
         assert_eq!(store.pending_permissions().unwrap().len(), 1);
+        assert_eq!(
+            store.permission(&permission.request_id).unwrap().1,
+            PermissionStatus::Pending
+        );
         store
             .resolve_permission(
                 &permission.request_id,
@@ -1320,6 +1354,40 @@ mod tests {
             Err(StoreError::AlreadyResolved)
         ));
         assert!(store.pending_permissions().unwrap().is_empty());
+        assert_eq!(
+            store.permission(&permission.request_id).unwrap().1,
+            PermissionStatus::Resolved(PermissionOutcome::ApprovedOnce)
+        );
+    }
+
+    #[test]
+    fn unknown_stored_enum_values_are_errors_not_defaults() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        store.start_turn(id, &turn, TurnTrigger::User, 2).unwrap();
+        let item = agent_item(&turn, "x", ItemStatus::Completed);
+        store
+            .append(id, &ThreadEvent::AgentMsg { item: item.clone() }, 3)
+            .unwrap();
+        store
+            .lock()
+            .execute("UPDATE turns SET trigger = 'later'", [])
+            .unwrap();
+        assert!(store.turns_for(id, &[item]).is_err());
+        store
+            .lock()
+            .execute("UPDATE threads SET status = 'paused'", [])
+            .unwrap();
+        assert!(store.thread(id).is_err());
+        store
+            .lock()
+            .execute(
+                "UPDATE threads SET status = 'idle', permission_mode = 'yolo'",
+                [],
+            )
+            .unwrap();
+        assert!(store.thread(id).is_err());
     }
 
     #[test]
