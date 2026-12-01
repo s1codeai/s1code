@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage};
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
@@ -52,14 +53,25 @@ impl From<StoreError> for RpcError {
 
 pub type StoreResult<T> = Result<T, StoreError>;
 
-fn parse_column<T>(index: usize, text: &str, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
-    parse(text).ok_or_else(|| {
-        rusqlite::Error::FromSqlConversionFailure(
-            index,
-            rusqlite::types::Type::Text,
-            format!("unknown value {text:?}").into(),
-        )
-    })
+#[derive(Debug, thiserror::Error)]
+#[error("unknown stored value {0:?}")]
+struct UnknownValue(String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionStatus {
+    Pending,
+    Resolved(PermissionOutcome),
+}
+
+impl PermissionStatus {
+    const PENDING: &str = "pending";
+
+    fn parse(value: &str) -> Option<Self> {
+        if value == Self::PENDING {
+            return Some(Self::Pending);
+        }
+        PermissionOutcome::parse(value).map(Self::Resolved)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -311,6 +323,14 @@ impl Store {
         patch: &ThreadUpdateParams,
         at: Timestamp,
     ) -> StoreResult<ThreadSummary> {
+        let pin_only = patch.pinned.is_some()
+            && patch.title.is_none()
+            && patch.permission_mode.is_none()
+            && patch.model_id.is_none()
+            && patch.effort.is_none()
+            && patch.agent_id.is_none()
+            && patch.archived.is_none()
+            && patch.interaction_mode.is_none();
         let changed = self.lock().execute(
             "UPDATE threads SET
                 title = COALESCE(?2, title),
@@ -318,9 +338,10 @@ impl Store {
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
-                updated_at = ?7,
+                updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
-                interaction_mode = COALESCE(?9, interaction_mode)
+                interaction_mode = COALESCE(?11, interaction_mode),
+                pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
              WHERE thread_id = ?1",
             params![
                 patch.thread_id.as_str(),
@@ -331,6 +352,8 @@ impl Store {
                 patch.archived,
                 at,
                 patch.effort,
+                patch.pinned,
+                pin_only,
                 patch.interaction_mode.map(InteractionMode::as_str)
             ],
         )?;
@@ -609,14 +632,17 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5
+            "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5,
+                context_tokens = ?6, context_window = ?7
              WHERE turn_id = ?1",
             params![
                 turn.as_str(),
                 stop.as_str(),
                 usage.input_tokens.map(|v| v as i64),
                 usage.output_tokens.map(|v| v as i64),
-                at
+                at,
+                usage.context_tokens.map(|v| v as i64),
+                usage.context_window.map(|v| v as i64)
             ],
         )?;
         Ok(())
@@ -661,7 +687,7 @@ impl Store {
         ids.dedup();
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT turn_id, trigger, started_at, ended_at FROM turns
+            "SELECT turn_id, trigger, started_at, ended_at, context_tokens, context_window FROM turns
              WHERE thread_id = ?1 AND turn_id = ?2",
         )?;
         let mut out = Vec::new();
@@ -670,22 +696,24 @@ impl Store {
                 .query_row(params![thread.as_str(), id], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
+                        parsed(r, 1, TurnTrigger::parse)?,
                         r.get::<_, i64>(2)?,
                         r.get::<_, Option<i64>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
                     ))
                 })
                 .optional()?;
-            if let Some((turn_id, trigger, started_at, ended_at)) = row {
+            if let Some((turn_id, trigger, started_at, ended_at, context_tokens, context_window)) =
+                row
+            {
                 out.push(TurnSummary {
                     turn_id: TurnId::from_raw(turn_id),
-                    trigger: match trigger.as_str() {
-                        "wake" => TurnTrigger::Wake,
-                        "resume" => TurnTrigger::Resume,
-                        _ => TurnTrigger::User,
-                    },
+                    trigger,
                     started_at,
                     ended_at,
+                    context_tokens: context_tokens.map(|v| v.max(0) as u64),
+                    context_window: context_window.map(|v| v.max(0) as u64),
                 });
             }
         }
@@ -775,13 +803,16 @@ impl Store {
         Ok(())
     }
 
-    pub fn permission(&self, request: &RequestId) -> StoreResult<(PendingPermission, String)> {
-        let (detail, status): (String, String) = self
+    pub fn permission(
+        &self,
+        request: &RequestId,
+    ) -> StoreResult<(PendingPermission, PermissionStatus)> {
+        let (detail, status): (String, PermissionStatus) = self
             .lock()
             .query_row(
                 "SELECT detail_json, status FROM pending_permissions WHERE request_id = ?1",
                 [request.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, parsed(r, 1, PermissionStatus::parse)?)),
             )
             .optional()?
             .ok_or(StoreError::NotFound("permission"))?;
@@ -939,9 +970,21 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     })
 }
 
+fn parse_column<T>(index: usize, value: &str, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    parse(value).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            Type::Text,
+            Box::new(UnknownValue(value.to_owned())),
+        )
+    })
+}
+fn parsed<T>(r: &Row<'_>, index: usize, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    let value: String = r.get(index)?;
+    parse_column(index, &value, parse)
+}
+
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
-    let mode: String = r.get(6)?;
-    let status: String = r.get(8)?;
     Ok(ThreadSummary {
         thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
         project_id: ProjectId::from_raw(r.get::<_, String>(1)?),
@@ -949,9 +992,9 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         title: r.get(3)?,
         agent_id: r.get(4)?,
         model_id: r.get(5)?,
-        permission_mode: PermissionMode::parse(&mode).unwrap_or(PermissionMode::ApprovalRequired),
-        interaction_mode: parse_column(7, &r.get::<_, String>(7)?, InteractionMode::parse)?,
-        status: ThreadStatus::parse(&status).unwrap_or(ThreadStatus::Idle),
+        permission_mode: parsed(r, 6, PermissionMode::parse)?,
+        interaction_mode: parsed(r, 7, InteractionMode::parse)?,
+        status: parsed(r, 8, ThreadStatus::parse)?,
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
         branch: r.get(11)?,
@@ -1088,6 +1131,7 @@ mod tests {
             agent_id: None,
             archived: None,
             interaction_mode: None,
+            pinned: None,
         }
     }
 
@@ -1132,6 +1176,55 @@ mod tests {
         let cleared = store.update_thread(&clear, 4).unwrap();
         assert_eq!(cleared.model_id, None);
         assert_eq!(cleared.effort, None);
+    }
+
+    #[test]
+    fn pin_sets_and_clears_without_touching_order() {
+        let (store, thread) = setup();
+        let mut pin = patch(&thread);
+        pin.pinned = Some(true);
+        let pinned = store.update_thread(&pin, 5).unwrap();
+        assert_eq!(pinned.organization.pinned_at, Some(5));
+        assert_eq!(pinned.updated_at, thread.updated_at);
+        let again = store.update_thread(&pin, 9).unwrap();
+        assert_eq!(again.organization.pinned_at, Some(5));
+        let mut archive = patch(&thread);
+        archive.archived = Some(true);
+        let archived = store.update_thread(&archive, 10).unwrap();
+        assert!(archived.archived);
+        assert_eq!(archived.organization.pinned_at, Some(5));
+        let mut unpin = patch(&thread);
+        unpin.pinned = Some(false);
+        let cleared = store.update_thread(&unpin, 11).unwrap();
+        assert_eq!(cleared.organization.pinned_at, None);
+        assert_eq!(store.threads().unwrap()[0].organization.pinned_at, None);
+    }
+
+    #[test]
+    fn end_turn_persists_context_usage() {
+        let (store, thread) = setup();
+        let turn = TurnId::new();
+        store
+            .start_turn(&thread.thread_id, &turn, TurnTrigger::User, 2)
+            .unwrap();
+        let item = agent_item(&turn, "hi", ItemStatus::Completed);
+        store
+            .append(&thread.thread_id, &ThreadEvent::for_item(item.clone()), 3)
+            .unwrap();
+        let usage = Usage {
+            input_tokens: Some(30_000),
+            output_tokens: Some(400),
+            context_tokens: Some(21_000),
+            context_window: Some(200_000),
+        };
+        store
+            .end_turn(&turn, StopReason::EndTurn, usage, 4)
+            .unwrap();
+        let turns = store.turns_for(&thread.thread_id, &[item]).unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].context_tokens, Some(21_000));
+        assert_eq!(turns[0].context_window, Some(200_000));
+        assert_eq!(turns[0].ended_at, Some(4));
     }
 
     #[test]
@@ -1315,6 +1408,10 @@ mod tests {
         };
         store.insert_permission(&permission, Some("t1")).unwrap();
         assert_eq!(store.pending_permissions().unwrap().len(), 1);
+        assert_eq!(
+            store.permission(&permission.request_id).unwrap().1,
+            PermissionStatus::Pending
+        );
         store
             .resolve_permission(
                 &permission.request_id,
@@ -1328,6 +1425,40 @@ mod tests {
             Err(StoreError::AlreadyResolved)
         ));
         assert!(store.pending_permissions().unwrap().is_empty());
+        assert_eq!(
+            store.permission(&permission.request_id).unwrap().1,
+            PermissionStatus::Resolved(PermissionOutcome::ApprovedOnce)
+        );
+    }
+
+    #[test]
+    fn unknown_stored_enum_values_are_errors_not_defaults() {
+        let (store, thread) = setup();
+        let id = &thread.thread_id;
+        let turn = TurnId::new();
+        store.start_turn(id, &turn, TurnTrigger::User, 2).unwrap();
+        let item = agent_item(&turn, "x", ItemStatus::Completed);
+        store
+            .append(id, &ThreadEvent::AgentMsg { item: item.clone() }, 3)
+            .unwrap();
+        store
+            .lock()
+            .execute("UPDATE turns SET trigger = 'later'", [])
+            .unwrap();
+        assert!(store.turns_for(id, &[item]).is_err());
+        store
+            .lock()
+            .execute("UPDATE threads SET status = 'paused'", [])
+            .unwrap();
+        assert!(store.thread(id).is_err());
+        store
+            .lock()
+            .execute(
+                "UPDATE threads SET status = 'idle', permission_mode = 'yolo'",
+                [],
+            )
+            .unwrap();
+        assert!(store.thread(id).is_err());
     }
 
     #[test]

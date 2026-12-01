@@ -20,9 +20,9 @@ export function formatDuration(ms: number): string {
   return t("time.minutesSeconds", { m: minutes, s: pad(total % 60) });
 }
 
-export function formatAge(fromMs: number, nowMs: number): string {
+export function formatAge(fromMs: number, nowMs: number, compact = false): string {
   const seconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
-  if (seconds < 60) return t("time.justNow");
+  if (seconds < 60) return compact ? t("time.now") : t("time.justNow");
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return t("time.minutesAgo", { n: minutes });
   const hours = Math.floor(minutes / 60);
@@ -47,4 +47,12 @@ export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = D
 
 export function formatStamp(atMs: number, mode: "relative" | "12h" | "24h", nowMs: number = Date.now()): string {
   return mode === "relative" ? formatAge(atMs, nowMs) : formatClock(atMs, mode, nowMs);
+}
+
+export const slot = "\u0000";
+
+export function splitAtSlot(text: string): { before: string; after: string } {
+  const at = text.indexOf(slot);
+  if (at < 0) return { before: text, after: "" };
+  return { before: text.slice(0, at).trimEnd(), after: text.slice(at + slot.length).trimStart() };
 }

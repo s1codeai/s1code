@@ -15,7 +15,7 @@ test("english replay ends with a collapsed turn, the answer and its files", asyn
   expect(texts).toContain("Fix the failing parser test");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(texts).toContain("This Mac");
+  expect(texts).toContain("sandbox · This Mac");
   expect(texts).toContain("sandbox");
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
@@ -42,8 +42,7 @@ test("expanding the turn shows step lines with merged exploration", async () => 
   expect(app.texts()).toContain("Searched");
   expect(app.texts()).toContain("2 matches in 2 files");
   await app.press("text:Ran");
-  await app.waitFor("text:running 3 tests", { timeout: 3000 }).catch(() => undefined);
-  expect(app.texts().some((text) => text.includes("parser::trims_keys"))).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("parser::trims_keys")), { timeout: 3000 });
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -56,16 +55,16 @@ test("the live replay docks the approval above the composer, then clears it", as
   expect(texts).toContain("Allow cargo test for session");
   expect(texts).toContain("Allow once");
   expect(texts).toContain("/work/sandbox $");
-  expect(texts).toContain("Waiting");
-  expect(texts).toContain("for your approval to run cargo test");
+  expect(texts).toContain("Waiting for your approval to run");
+  expect(texts).toContain("cargo test");
   await app.waitFor("id:approval-dock", { state: "gone", timeout: 6000 });
   await app.waitFor("text:Worked for", { timeout: 6000 });
 });
 
 test("the manual scene waits at the approval and continues after allow once", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "manual" } });
+  const app = await open("./App.tsx", { ...wide, clock: {}, storage: { scene: "manual" } });
   await app.waitFor("id:approval-once", { timeout: 6000 });
-  await app.wait(2500);
+  await app.wait(10000);
   expect(app.shows("id:approval-dock")).toBe(true);
   expect(app.shows("text:Worked for")).toBe(false);
   await app.press("id:approval-deny");
@@ -136,7 +135,7 @@ test("chinese replay is fully translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "final" } });
   await app.waitFor("text:工作了", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["本机", "设置", "1 个文件已更改", "变更", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["sandbox · 本机", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
   expect(texts).not.toContain("Worked for");
@@ -154,7 +153,7 @@ test("chinese approval dock", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "manual" } });
   await app.waitFor("id:approval-once", { timeout: 6000 });
   const texts = app.texts();
-  for (const expected of ["fake 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待", "你的审批后运行 cargo test"]) {
+  for (const expected of ["fake 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待你的审批后运行", "cargo test"]) {
     expect(texts).toContain(expected);
   }
   expect(missingKeys(texts)).toEqual([]);
@@ -201,12 +200,10 @@ test("client preferences persist and the settings search jumps to a page", async
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.press("id:setting-notify-done");
-  await app.wait(300);
-  expect(JSON.parse(app.storage().prefs ?? "{}").notifyDone).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").notifyDone === true);
   await app.press("id:settings-nav-chat");
   await app.press("id:send-mod-enter");
-  await app.wait(300);
-  expect(JSON.parse(app.storage().prefs ?? "{}").sendKey).toBe("mod-enter");
+  await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");
@@ -233,7 +230,7 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
   const app = await open("./App.tsx", { width: 760, height: 800, storage: { scene: "final" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.layout("id:sidebar")?.width).toBe(204);
+  expect(app.layout("id:sidebar")?.width).toBe(220);
   await app.press("id:chip-changes");
   await app.waitFor("id:workbench");
   await app.waitFor("id:workbench-diff");

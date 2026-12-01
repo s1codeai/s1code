@@ -1,11 +1,15 @@
-import { computed, List, View } from "nsh";
+import { computed, List, signal, View, type ListRef } from "nsh";
+import { t } from "nsh/i18n";
 import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
-import { isCompact, isNarrow } from "../../ui/layout";
+import { FloatingIconButton } from "../../ui/IconButton";
+import { columnStyle, isNarrow } from "../../ui/layout";
+import { Tip } from "../../ui/Tip";
 import { isExpanded } from "../shell/state";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
 import { PlanCard } from "./PlanCard";
+import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { Footer } from "./Footer";
 import { buildRows, type Gap, type Row } from "./rows";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
@@ -39,7 +43,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "files":
       return <FileList files={as<"files">().files} />;
     case "rule":
-      return <ContextRule />;
+      return <ContextRule itemId={as<"rule">().itemId} />;
   }
 }
 
@@ -48,14 +52,12 @@ function RowView(props: { row: () => Row }) {
   const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? "none");
   return (
     <View
-      class="w-full max-w-[720px] self-center"
+      class="w-full self-center"
+      style={columnStyle()}
       classList={{
-        "px-[22px]": !isCompact() && !isNarrow(),
-        "px-4": isCompact(),
-        "px-3": isNarrow(),
         "pt-[2px]": gap() === "step",
-        "pt-[14px]": gap() === "block",
-        "pt-[10px]": gap() === "tight",
+        "pt-4": gap() === "block",
+        "pt-2": gap() === "tight",
       }}
     >
       {() => rowBody(kind(), props.row)}
@@ -72,18 +74,49 @@ export function Conversation() {
       isOpen: (key) => isExpanded(currentThreadId(), key),
     }),
   );
+  const anchors = computed(() => anchorsOf(rows()));
+  const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
+  const away = signal(false);
+  let list: ListRef | null = null;
+  const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
   return (
-    <List
-      testID="conversation"
-      each={rows()}
-      keyExtractor={(row) => row.key}
-      alignment="bottom"
-      estimatedItemSize={32}
-      onLoadMoreAtStart={() => void loadOlder()}
-      contentClass="pt-2.5 pb-[26px]"
-      class="flex-1"
-    >
-      {(row) => <RowView row={row} />}
-    </List>
+    <View class="min-h-0 flex-1">
+      <List
+        testID="conversation"
+        ref={(node) => {
+          list = node;
+        }}
+        each={rows()}
+        keyExtractor={(row) => row.key}
+        alignment="bottom"
+        estimatedItemSize={32}
+        onLoadMoreAtStart={() => void loadOlder()}
+        onViewableItemsChange={({ viewableItems }) => {
+          if (viewableItems.length === 0) return;
+          const indexes = viewableItems.map((token) => token.index);
+          visible.set({ first: Math.min(...indexes), last: Math.max(...indexes) });
+        }}
+        onScroll={(event) => away.set(event.contentSize.height - event.offset.y - event.size.height > 240)}
+        contentClass="pt-2.5 pb-[26px]"
+        class="flex-1"
+      >
+        {(row) => <RowView row={row} />}
+      </List>
+      <If when={!isNarrow()}>
+        <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
+      </If>
+      <If when={away()}>
+        <View class="absolute inset-x-0 bottom-2 items-center" style={{ pointerEvents: "box-none" }}>
+          <FloatingIconButton
+            icon="arrow-down"
+            iconSize={16}
+            label={t("thread.scrollToBottom")}
+            tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
+            onPress={() => list?.scrollToEnd({ animated: true })}
+            testID="scroll-bottom"
+          />
+        </View>
+      </If>
+    </View>
   );
 }

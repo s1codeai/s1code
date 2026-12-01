@@ -1,0 +1,219 @@
+use nsh_core::prelude::*;
+use s1_protocol::{item, model, permission, settings, task};
+
+macro_rules! mirror {
+    ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+        pub enum $name {
+            $($variant),+
+        }
+
+        impl From<$module::$source> for $name {
+            fn from(value: $module::$source) -> Self {
+                match value {
+                    $($module::$source::$variant => Self::$variant),+
+                }
+            }
+        }
+
+        impl From<$name> for $module::$source {
+            fn from(value: $name) -> Self {
+                match value {
+                    $($name::$variant => Self::$variant),+
+                }
+            }
+        }
+    };
+}
+
+mirror!(
+    ThreadStatus = model::ThreadStatus {
+        Idle,
+        Running,
+        WaitingApproval,
+        Completed,
+        Failed,
+        Cancelled,
+        Interrupted,
+    }
+);
+
+mirror!(
+    PermissionMode = permission::PermissionMode {
+        ApprovalRequired,
+        AutoAcceptEdits,
+        Auto,
+        FullAccess,
+    }
+);
+
+mirror!(
+    Decision = permission::Decision {
+        Deny,
+        AllowOnce,
+        AllowSession,
+    }
+);
+
+mirror!(InteractionMode = task::InteractionMode { Plan, Default });
+
+mirror!(FollowUp = settings::FollowUp { Queue, Steer });
+
+mirror!(
+    AgentStatus = model::AgentStatus {
+        Checking,
+        Disabled,
+        NotInstalled,
+        Unauthenticated,
+        Ready,
+    }
+);
+
+mirror!(
+    AgentKind = model::AgentKind {
+        Claude,
+        Codex,
+        Fake,
+    }
+);
+
+mirror!(
+    ActionCode = item::ActionCode {
+        Read,
+        Search,
+        List,
+        Edit,
+        Create,
+        Delete,
+        Move,
+        Execute,
+        Delegate,
+        Fetch,
+        Call,
+    }
+);
+
+mirror!(
+    ItemStatus = item::ItemStatus {
+        Pending,
+        Running,
+        Completed,
+        Failed,
+        Cancelled,
+    }
+);
+
+mirror!(
+    PlanEntryStatus = item::PlanEntryStatus {
+        Pending,
+        InProgress,
+        Completed,
+    }
+);
+
+mirror!(
+    DelegationStatus = item::DelegationStatus {
+        Queued,
+        Starting,
+        Waiting,
+        Interrupted,
+        Running,
+        Completed,
+        Failed,
+        Cancelled,
+    }
+);
+
+mirror!(
+    ContextResetReason = item::ContextResetReason {
+        UserRequested,
+        ResumeFailed,
+    }
+);
+
+mirror!(
+    SystemCode = item::SystemCode {
+        Interrupted,
+        AgentExited,
+        AgentError,
+        AgentAuthRequired,
+    }
+);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ItemKind {
+    UserMsg,
+    Question,
+    ProposedPlan,
+    AgentMsg,
+    Thought,
+    Plan,
+    ReadSearch,
+    EditDiff,
+    ExecCommand,
+    Delegation,
+    Generic,
+    ContextReset,
+    System,
+}
+
+impl From<&item::ItemBody> for ItemKind {
+    fn from(body: &item::ItemBody) -> Self {
+        use item::ItemBody::*;
+        match body {
+            Question { .. } => Self::Question,
+            ProposedPlan { .. } => Self::ProposedPlan,
+            UserMsg { .. } => Self::UserMsg,
+            AgentMsg { .. } => Self::AgentMsg,
+            Thought { .. } => Self::Thought,
+            Plan { .. } => Self::Plan,
+            ReadSearch { .. } => Self::ReadSearch,
+            EditDiff { .. } => Self::EditDiff,
+            ExecCommand { .. } => Self::ExecCommand,
+            Delegation { .. } => Self::Delegation,
+            Generic { .. } => Self::Generic,
+            ContextReset { .. } => Self::ContextReset,
+            System { .. } => Self::System,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ItemUpdateKind {
+    Full,
+    Append,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EnvironmentKind {
+    Local,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum Transport {
+    Local,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum Connection {
+    Connecting,
+    Online,
+    Offline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum OfflineReason {
+    DaemonUnreachable,
+    DaemonMissing,
+    DaemonStartFailed,
+    DaemonStartTimeout,
+    Disconnected,
+    Rejected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum SceneMode {
+    Live,
+    Manual,
+    Final,
+}

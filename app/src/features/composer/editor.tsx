@@ -14,7 +14,7 @@ import {
   type RichEditorSession,
   type RichNodeViewProps,
   type RichRange,
-} from "nsh/base";
+} from "../../ui/RichEditor";
 import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
 import { docToDraft, draftToDoc, mentionId, mentionLabel } from "./richDraft";

@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -57,7 +57,6 @@ const SCHEMA_V6: &str = r#"
 ALTER TABLE threads ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user';
 ALTER TABLE threads ADD COLUMN creation_source TEXT NOT NULL DEFAULT 'web';
 UPDATE threads SET created_by = 'agent', creation_source = 'mcp' WHERE parent_thread_id IS NOT NULL;
-ALTER TABLE threads ADD COLUMN pinned_at INTEGER;
 ALTER TABLE threads ADD COLUMN pin_order_key TEXT;
 ALTER TABLE threads ADD COLUMN settled_override TEXT;
 ALTER TABLE threads ADD COLUMN settled_at INTEGER;
@@ -221,7 +220,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
-    if version < 3 {
+    let main_v3 = version == 3 && !conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'delegated_tasks')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if version < 3 || main_v3 {
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA_V3)?;
         tx.pragma_update(None, "user_version", 3)?;
@@ -245,6 +249,25 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 6)?;
         tx.commit()?;
     }
+    if version < 7 {
+        let tx = conn.transaction()?;
+        for (table, column) in [
+            ("threads", "pinned_at"),
+            ("turns", "context_tokens"),
+            ("turns", "context_window"),
+        ] {
+            let present: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+                [table, column],
+                |r| r.get(0),
+            )?;
+            if !present {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
+            }
+        }
+        tx.pragma_update(None, "user_version", 7)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -261,6 +284,54 @@ mod tests {
         assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
         conn.execute("UPDATE threads SET effort = 'high'", [])
             .unwrap();
+    }
+
+    #[test]
+    fn v2_database_gains_pin_and_context_columns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.execute_batch(SCHEMA_V2).unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+        conn.execute("UPDATE threads SET pinned_at = 1", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE turns SET context_tokens = 1, context_window = 2",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn both_version_three_layouts_upgrade_without_losing_pins() {
+        for schema in [
+            SCHEMA_V3,
+            "ALTER TABLE threads ADD COLUMN pinned_at INTEGER; ALTER TABLE turns ADD COLUMN context_tokens INTEGER; ALTER TABLE turns ADD COLUMN context_window INTEGER;",
+        ] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            conn.execute_batch(SCHEMA_V2).unwrap();
+            conn.execute_batch(schema).unwrap();
+            conn.execute_batch("INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1); INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at) VALUES('t','p','t','fake','auto','idle',1,1)").unwrap();
+            let expected = if schema == SCHEMA_V3 {
+                None
+            } else {
+                conn.execute("UPDATE threads SET pinned_at=42", []).unwrap();
+                Some(42)
+            };
+            conn.pragma_update(None, "user_version", 3).unwrap();
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            assert_eq!(
+                conn.query_row("SELECT pinned_at FROM threads", [], |r| r
+                    .get::<_, Option<i64>>(0))
+                    .unwrap(),
+                expected
+            );
+            conn.execute("UPDATE turns SET context_tokens=1,context_window=2", [])
+                .unwrap();
+            conn.execute("DELETE FROM delegated_tasks", []).unwrap();
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ export function Bubble(props: { itemId: string }) {
         )}
       </If>
       <If when={(value()?.text ?? "").length > 0}>
-        <View testID={`bubble-${props.itemId}`} class="max-w-[86%] rounded-(--radius-input) bg-surface-2 px-[13px] py-2">
+        <View testID={`bubble-${props.itemId}`} class="max-w-[86%] rounded-(--radius-bubble) bg-bubble px-3 py-2">
           <Txt size="body">{value()?.text ?? ""}</Txt>
         </View>
       </If>

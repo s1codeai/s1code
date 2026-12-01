@@ -1,30 +1,59 @@
+import { t } from "nsh/i18n";
 import { Glyph, type GlyphKind } from "../../ui/Glyph";
+import type { IconName } from "../../ui/icons";
+import type { RowState } from "./view";
 
-export function planReady(status: string, interactionMode: string, pending: boolean): boolean {
-  return !pending && interactionMode === "plan" && status === "completed";
-}
-
-function kindOf(status: string, pending: boolean, plan: boolean): GlyphKind {
-  if (pending) return "warning";
-  if (plan) return "plan";
-  switch (status) {
-    case "running":
-      return "spin";
-    case "waiting_approval":
+export function glyphOf(state: RowState): GlyphKind {
+  switch (state) {
+    case "attention":
       return "warning";
-    case "waiting_children":
-      return "hollow";
-    case "completed":
-      return "focus";
-    case "failed":
-    case "interrupted":
-    case "cancelled":
+    case "error":
       return "destructive";
+    case "unread":
+      return "focus";
+    case "working":
+      return "matrix";
+    case "draft":
+      return "ring";
     default:
       return "idle";
   }
 }
 
-export function StatusGlyph(props: { status: string; pending: boolean; planReady?: boolean; testID?: string }) {
-  return <Glyph kind={kindOf(props.status, props.pending, props.planReady ?? false)} testID={props.testID} />;
+export function stateIcon(state: RowState): IconName {
+  switch (state) {
+    case "attention":
+      return "alert-circle";
+    case "error":
+      return "x-circle";
+    case "unread":
+      return "bell";
+    case "working":
+      return "loader";
+    case "draft":
+      return "dashed-circle";
+    default:
+      return "check-circle";
+  }
+}
+
+export function stateLabel(state: RowState): string {
+  switch (state) {
+    case "attention":
+      return t("state.attention");
+    case "error":
+      return t("state.error");
+    case "unread":
+      return t("state.unread");
+    case "working":
+      return t("state.working");
+    case "draft":
+      return t("state.draft");
+    default:
+      return t("state.done");
+  }
+}
+
+export function StatusGlyph(props: { state: RowState; plan?: boolean; testID?: string }) {
+  return <Glyph kind={props.plan ? "plan" : glyphOf(props.state)} testID={props.testID} />;
 }

@@ -1,23 +1,18 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::model::{AgentInfo, ModelInfo, Timestamp, now_ms};
+use s1_protocol::model::{AgentInfo, AgentKind, AgentStatus, ModelInfo, Timestamp, now_ms};
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
-    AgentKind, AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, Provider, ProviderStatus,
-    SessionConfig, StartError,
+    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+    ProviderStatus, SessionConfig, StartError, expand_home,
 };
 
-use crate::settings::{SettingsStore, split_args};
+use s1_protocol::shell::split_words;
+
+use crate::settings::SettingsStore;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Effective {
-    pub program: String,
-    pub args: Vec<String>,
-    pub env: Env,
-}
 
 type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
 
@@ -34,24 +29,6 @@ fn home_var(kind: AgentKind) -> Option<&'static str> {
         AgentKind::Claude => Some("CLAUDE_CONFIG_DIR"),
         AgentKind::Codex => Some("CODEX_HOME"),
         AgentKind::Fake => None,
-    }
-}
-
-fn expand(path: &str, env: &Env) -> String {
-    match env.get("HOME").filter(|h| !h.is_empty()) {
-        Some(home) if path == "~" => home.clone(),
-        Some(home) if path.starts_with("~/") => {
-            format!("{}/{}", home.trim_end_matches('/'), &path[2..])
-        }
-        _ => path.to_owned(),
-    }
-}
-
-fn kind_name(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Codex => "codex",
-        AgentKind::Fake => "fake",
     }
 }
 
@@ -137,13 +114,13 @@ impl Launcher {
             .is_none_or(|a| a.enabled)
     }
 
-    pub fn effective(&self, spec: &AgentSpec, settings: &AgentSettings) -> Effective {
+    pub fn effective(&self, spec: &AgentSpec, settings: &AgentSettings) -> LaunchCommand {
         let mut env = self.env.clone();
         for (key, value) in &spec.env {
             env.insert(key.clone(), value.clone());
         }
         if let (Some(var), Some(home)) = (home_var(spec.kind), settings.home()) {
-            let home = expand(home, &env);
+            let home = expand_home(home, &env);
             env.insert(var.to_owned(), home);
         }
         for (key, value) in &settings.env {
@@ -151,10 +128,10 @@ impl Launcher {
         }
         let program = settings
             .binary()
-            .map(|p| expand(p, &env))
+            .map(|p| expand_home(p, &env))
             .unwrap_or_else(|| spec.command.clone());
-        let args = settings.args().and_then(split_args).unwrap_or_default();
-        Effective { program, args, env }
+        let args = settings.args().and_then(split_words).unwrap_or_default();
+        LaunchCommand { program, args, env }
     }
 
     pub fn start(&self, agent_id: &str, mut config: SessionConfig) -> Option<Start> {
@@ -171,7 +148,7 @@ impl Launcher {
         Some(provider.start(config))
     }
 
-    pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, Effective)> {
+    pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, LaunchCommand)> {
         let spec = self.registry.get(agent_id)?;
         let provider = self.providers.get(&spec.kind)?.clone();
         let settings = self.settings.get().agent_or_default(agent_id);
@@ -202,14 +179,14 @@ impl Launcher {
                     _ if !agent.enabled => (
                         false,
                         entry.and_then(|(s, _)| s.version.clone()),
-                        "disabled",
+                        AgentStatus::Disabled,
                     ),
-                    None => (false, None, "checking"),
-                    Some((s, _)) if !s.installed => (false, None, "not_installed"),
+                    None => (false, None, AgentStatus::Checking),
+                    Some((s, _)) if !s.installed => (false, None, AgentStatus::NotInstalled),
                     Some((s, _)) if s.authenticated == Some(false) => {
-                        (false, s.version.clone(), "unauthenticated")
+                        (false, s.version.clone(), AgentStatus::Unauthenticated)
                     }
-                    Some((s, _)) => (true, s.version.clone(), "ready"),
+                    Some((s, _)) => (true, s.version.clone(), AgentStatus::Ready),
                 };
                 let provider_efforts = self
                     .providers
@@ -224,9 +201,9 @@ impl Launcher {
                     available,
                     version,
                     models: merge_models(catalog, &agent, &efforts),
-                    status: Some(status.to_owned()),
+                    status,
                     enabled: agent.enabled,
-                    kind: Some(kind_name(spec.kind).to_owned()),
+                    kind: spec.kind,
                     command: Some(self.effective(spec, &agent).program),
                     efforts,
                     checked_at: entry.map(|(_, at)| *at),
@@ -252,10 +229,9 @@ impl Launcher {
                     return None;
                 }
                 let provider = self.providers.get(&spec.kind)?;
-                let effective = self.effective(spec, &agent);
                 Some((
                     spec.id.clone(),
-                    provider.probe_args(effective.env, effective.program, effective.args),
+                    provider.probe(self.effective(spec, &agent)),
                 ))
             })
             .collect();
@@ -313,17 +289,11 @@ mod tests {
             Box::pin(async { Err(StartError::Failed("static".into())) })
         }
 
-        fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus> {
-            self.probe_args(env, program, Vec::new())
-        }
-
-        fn probe_args(
-            &self,
-            env: Env,
-            program: String,
-            args: Vec<String>,
-        ) -> BoxFuture<ProviderStatus> {
-            self.1.lock().unwrap().push((program, args, env));
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            self.1
+                .lock()
+                .unwrap()
+                .push((command.program, command.args, command.env));
             let status = self.0.clone();
             Box::pin(async move { status })
         }
@@ -339,7 +309,6 @@ mod tests {
                 installed: true,
                 version: Some(version.into()),
                 authenticated: Some(authenticated),
-                message: None,
                 models: vec![
                     ModelInfo::new("opus", "Opus"),
                     ModelInfo::new("haiku", "Haiku"),
@@ -365,11 +334,7 @@ mod tests {
             .with_provider(AgentKind::Claude, status("2.1.332", true, &calls))
             .with_provider(AgentKind::Codex, status("0.172.0", false, &calls));
         let before = launcher.agents();
-        assert!(
-            before
-                .iter()
-                .all(|a| a.status.as_deref() == Some("checking"))
-        );
+        assert!(before.iter().all(|a| a.status == AgentStatus::Checking));
         assert!(launcher.refresh().await);
         let after = launcher.agents();
         let claude = after.iter().find(|a| a.agent_id == "claude").unwrap();
@@ -380,7 +345,7 @@ mod tests {
         assert_eq!(claude.command.as_deref(), Some("claude"));
         assert!(claude.checked_at.is_some());
         let codex = after.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status.as_deref(), Some("unauthenticated"));
+        assert_eq!(codex.status, AgentStatus::Unauthenticated);
         assert!(!launcher.refresh().await);
     }
 
@@ -434,7 +399,7 @@ mod tests {
         assert_eq!(custom.model_id, "claude-opus-5-5");
         assert_eq!(custom.efforts, vec!["low", "max"]);
         let codex = agents.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status.as_deref(), Some("disabled"));
+        assert_eq!(codex.status, AgentStatus::Disabled);
         assert!(!codex.enabled);
         assert!(!launcher.is_enabled("codex"));
         launcher.forget("claude");
@@ -443,6 +408,6 @@ mod tests {
             .into_iter()
             .find(|a| a.agent_id == "claude")
             .unwrap();
-        assert_eq!(claude.status.as_deref(), Some("checking"));
+        assert_eq!(claude.status, AgentStatus::Checking);
     }
 }

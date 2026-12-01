@@ -10,7 +10,7 @@ pub mod tools;
 pub mod wire;
 
 use s1_protocol::model::{ModelInfo, ServiceTier};
-use s1_provider::{DriverHandle, Env, ProviderStatus, SessionConfig, StartError};
+use s1_provider::{DriverHandle, LaunchCommand, ProviderStatus, SessionConfig, StartError};
 
 #[derive(Clone, Default)]
 pub struct ClaudeProvider {
@@ -22,8 +22,8 @@ impl ClaudeProvider {
         Self::default()
     }
 
-    pub async fn probe(&self, env: &Env, program: &str) -> ProviderStatus {
-        probe::check_status(env, program).await
+    pub async fn probe(&self, command: &LaunchCommand) -> ProviderStatus {
+        probe::check_status(command).await
     }
 
     pub async fn start(&self, config: SessionConfig) -> Result<DriverHandle, StartError> {
@@ -62,9 +62,9 @@ impl s1_provider::Provider for ClaudeProvider {
         Box::pin(session::start(config))
     }
 
-    fn probe(&self, env: Env, program: String) -> s1_provider::BoxFuture<ProviderStatus> {
+    fn probe(&self, command: LaunchCommand) -> s1_provider::BoxFuture<ProviderStatus> {
         Box::pin(async move {
-            let mut status = probe::check_status(&env, &program).await;
+            let mut status = probe::check_status(&command).await;
             if status.installed {
                 status.models = catalog();
             }

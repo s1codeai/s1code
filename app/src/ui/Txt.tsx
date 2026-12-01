@@ -2,7 +2,7 @@ import { Text, token, type JSX } from "nsh";
 import { isCompact } from "./layout";
 import type { Tone } from "./Icon";
 
-export type TxtSize = "ui" | "small" | "body" | "code" | "title" | "heading";
+export type TxtSize = "ui" | "small" | "kbd" | "step" | "body" | "code" | "title" | "heading";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -29,6 +29,8 @@ export function Txt(props: TxtProps) {
       classList={{
         "text-[13px] leading-[18px]": size() === "ui",
         "text-[12px] leading-[18px]": size() === "small",
+        "text-[11px] leading-4": size() === "kbd",
+        "leading-[22px] text-[14px]": size() === "step",
         "text-[15px] leading-6": size() === "body" && !isCompact(),
         "text-[14px] leading-[22px]": size() === "body" && isCompact(),
         "font-mono text-[12px] leading-[19px]": size() === "code",
@@ -44,9 +46,9 @@ export function Txt(props: TxtProps) {
         "text-warning": tone() === "warning",
         "text-success": tone() === "success",
         "text-destructive": tone() === "destructive",
-        "group-hover:text-fg-1 group-selected:text-fg-1 group-aria-expanded:text-fg-1": props.hoverTone === "1",
-        "group-hover:text-fg-2 group-aria-expanded:text-fg-2": props.hoverTone === "2",
-        "group-hover:text-fg-3": props.hoverTone === "3",
+        "group-selected:text-fg-1 group-aria-expanded:text-fg-1": props.hoverTone === "1",
+        "group-selected:text-fg-2 group-aria-expanded:text-fg-2": props.hoverTone === "2",
+        "group-selected:text-fg-3 group-aria-expanded:text-fg-3": props.hoverTone === "3",
         "line-clamp-1": props.lines === 1,
         "line-clamp-2": props.lines === 2,
         "line-clamp-3": props.lines === 3,

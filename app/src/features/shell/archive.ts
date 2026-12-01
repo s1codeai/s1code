@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { archiveThread, currentThread, type ThreadView } from "../../store/client";
-import { reportAsync } from "../composer/Composer";
+import { reportAsync } from "./feedback";
 import { prefs } from "../settings/prefs";
 import { confirmIf } from "./confirm";
 

@@ -1,24 +1,22 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, freshContext, source, startScene } from "../../store/client";
-import { reportAsync } from "../composer/Composer";
-import { Icon } from "../../ui/Icon";
+import { currentItemIds, currentThread, freshContext, item, source, startScene } from "../../store/client";
+import { Tip } from "../../ui/Tip";
+import { DiffCounts } from "./FileList";
+import { fileChanges } from "./rows";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
-import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
-import { TitleBar } from "../../ui/TitleBar";
-import { Txt } from "../../ui/Txt";
-import { archiveWithConfirm } from "../shell/archive";
-import { setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
+import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
+import { TitleBar, TitleLabel } from "../../ui/TitleBar";
+import { reportAsync } from "../shell/feedback";
+import { ThreadMenu } from "../sidebar/ThreadMenu";
+import { openWorkbench, setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
 
-function Title() {
-  return (
-    <View class="h-[30px] min-w-0 shrink flex-row items-center rounded-lg border border-line-1 bg-surface-2 px-2.5">
-      <Txt lines={1} shrink testID="thread-title">
-        {currentThread()?.title ?? t("thread.none")}
-      </Txt>
-    </View>
-  );
+function titleText(): string {
+  const thread = currentThread();
+  if (!thread) return t("thread.none");
+  return thread.title || t("thread.untitled");
 }
 
 function MoreMenu() {
@@ -27,39 +25,59 @@ function MoreMenu() {
       testID="more-menu"
       label={t("top.more")}
       align="end"
-      trigger={
-        <View
-          testID="more-menu"
-          class="group size-7 items-center justify-center rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-3"
-        >
-          <Icon name="more" tone="3" hoverTone="1" />
-        </View>
-      }
+      trigger={<MenuIconTrigger icon="more" testID="more-menu" />}
     >
       <If when={source() === "scene"}>
-        <MenuItem testID="menu-replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
+        <MenuItem testID="menu-replay" icon="replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
         <MenuItem
           testID="menu-replay-manual"
+          icon="replay"
           label={t("scene.replayManual")}
           description={t("scene.replayManualHint")}
           onSelect={() => startScene("manual")}
         />
-        <MenuItem testID="menu-final" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
+        <MenuItem testID="menu-final" icon="arrow-down" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
         <MenuSeparator />
       </If>
       <MenuItem
         testID="menu-fresh"
+        icon="refresh"
         label={t("more.freshContext")}
         description={t("more.freshContextHint")}
         disabled={source() !== "live"}
         onSelect={() => reportAsync(freshContext())}
       />
-      <MenuItem label={t("more.rename")} disabled />
-      <MenuItem testID="menu-archive" label={t("more.archive")} disabled={source() !== "live"} onSelect={() => void archiveWithConfirm()} />
+      <If when={currentThread()}>
+        {(thread) => (
+          <>
+            <MenuSeparator />
+            <ThreadMenu thread={thread()} />
+          </>
+        )}
+      </If>
       <If when={source() === "scene"}>
         <MenuNote text={t("scene.note")} />
       </If>
     </Menu>
+  );
+}
+
+function ChangesButton() {
+  const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
+  const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
+  return (
+    <If when={changes().length > 0}>
+      <Pressable
+        testID="chip-changes"
+        label={t("chip.changes")}
+        shape="chip"
+        selected={workbenchTab() === "changes"}
+        tooltip={<Tip label={t("chip.changes")} placement="bottom" />}
+        onPress={() => (workbenchTab() === "changes" ? toggleWorkbench() : openWorkbench("changes", changes()[0]?.path))}
+      >
+        <DiffCounts added={totals().added} removed={totals().removed} />
+      </Pressable>
+    </If>
   );
 }
 
@@ -69,8 +87,9 @@ export function Topbar() {
       <If when={isNarrow()}>
         <IconButton icon="menu" iconSize={18} label={t("top.openSidebar")} onPress={() => setDrawerOpen(true)} testID="open-drawer" />
       </If>
-      <Title />
+      <TitleLabel testID="thread-title" text={titleText()} />
       <View class="flex-1" />
+      <ChangesButton />
       <MoreMenu />
       <IconButton
         icon="panel"

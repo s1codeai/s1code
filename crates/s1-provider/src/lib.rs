@@ -11,9 +11,11 @@ pub mod text;
 pub use attachment::SavedAttachment;
 pub use driver::{
     ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
-    Instruction, McpServerConfig, Provider, ProviderStatus, SessionConfig, StartError, TurnOptions,
+    Instruction, LaunchCommand, McpServerConfig, Provider, ProviderStatus, SessionConfig,
+    StartError, TurnOptions,
 };
 pub use output::HeadTail;
-pub use registry::{AgentKind, AgentRegistry, AgentSpec};
-pub use shell_env::Env;
+pub use registry::{AgentRegistry, AgentSpec};
+pub use s1_protocol::model::AgentKind;
+pub use shell_env::{Env, expand_home};
 pub use text::{TextError, TextRequest};

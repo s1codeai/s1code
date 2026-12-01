@@ -3,16 +3,16 @@ import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
 
-export type SelectOption = { value: string; label: string; description?: string; disabled?: boolean };
+export type SelectOption<V extends string = string> = { value: V; label: string; description?: string; disabled?: boolean };
 
-export type SelectProps = {
-  value: string;
+export type SelectProps<V extends string = string> = {
+  value: V;
   label: string;
-  options: SelectOption[];
+  options: SelectOption<V>[];
   note?: string;
   disabled?: boolean;
   testID?: string;
-  onChange: (value: string) => void;
+  onChange: (value: V) => void;
 };
 
 function SelectTrigger(props: { text: string; testID?: string; disabled?: boolean }) {
@@ -30,7 +30,7 @@ function SelectTrigger(props: { text: string; testID?: string; disabled?: boolea
   );
 }
 
-export function Select(props: SelectProps) {
+export function Select<V extends string>(props: SelectProps<V>) {
   const current = () => props.options.find((option) => option.value === props.value) ?? props.options[0];
   return (
     <If when={!props.disabled} else={<SelectTrigger text={current()?.label ?? ""} testID={props.testID} disabled />}>

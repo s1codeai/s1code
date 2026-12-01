@@ -3,6 +3,7 @@
 > **日期**：2026-11-30
 > **范围**：ROADMAP「Spike C」。用 rmcp 写一个最小 stdio MCP server，经 ACP `session/new` 的 `mcpServers` 注入 Claude 与 Codex，确认工具可见、可调用、token 可经环境变量传入，并记录工具调用在 ACP 里的形态。
 > **配套**：适配器版本与驱动方式见 [spike-b.md](./spike-b.md) §2。
+> **实验归档**：本文中的 `spikes/acp/` 路径指向 Git 提交 `1563bbc5e06b4489dbea648fcc0fc08727351bdc` 中的探针代码与脱敏录制。
 
 ---
 

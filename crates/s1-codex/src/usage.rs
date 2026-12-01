@@ -44,6 +44,8 @@ pub struct TurnUsage {
     active: Option<String>,
     total: Breakdown,
     observed: bool,
+    context_tokens: Option<u64>,
+    context_window: Option<u64>,
 }
 
 impl TurnUsage {
@@ -55,6 +57,8 @@ impl TurnUsage {
         if fresh {
             self.total = Breakdown::default();
             self.observed = false;
+            self.context_tokens = None;
+            self.context_window = None;
         }
     }
 
@@ -67,6 +71,16 @@ impl TurnUsage {
             return;
         }
         let last = Breakdown::from(token_usage.get("last")).unwrap_or_default();
+        if last.input > 0 {
+            self.context_tokens = Some(last.input);
+        }
+        if let Some(window) = token_usage
+            .get("modelContextWindow")
+            .and_then(Value::as_i64)
+            .filter(|w| *w > 0)
+        {
+            self.context_window = Some(window as u64);
+        }
         let delta = match &self.baseline {
             Some(previous) if !current.regressed(previous) => current.minus(previous),
             _ => last,
@@ -83,14 +97,17 @@ impl TurnUsage {
 
     pub fn complete(&mut self) -> Usage {
         self.active = None;
-        let usage = if self.observed {
+        let mut usage = if self.observed {
             Usage {
                 input_tokens: Some(self.total.input),
                 output_tokens: Some(self.total.output),
+                ..Usage::default()
             }
         } else {
             Usage::default()
         };
+        usage.context_tokens = self.context_tokens.take();
+        usage.context_window = self.context_window.take();
         self.total = Breakdown::default();
         self.observed = false;
         usage
@@ -122,7 +139,9 @@ mod tests {
             state.complete(),
             Usage {
                 input_tokens: Some(45221),
-                output_tokens: Some(315)
+                output_tokens: Some(315),
+                context_tokens: Some(22783),
+                context_window: Some(258400),
             }
         );
     }
@@ -138,7 +157,9 @@ mod tests {
             state.complete(),
             Usage {
                 input_tokens: Some(50),
-                output_tokens: Some(8)
+                output_tokens: Some(8),
+                context_tokens: Some(50),
+                context_window: Some(258400),
             }
         );
         state.begin("t3", true);

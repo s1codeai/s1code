@@ -41,10 +41,10 @@ test("live settings pages", async () => {
   await app.press("id:settings-back");
   await app.wait(400);
   await capture(app, "06-back-to-chat");
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-agent-menu");
   await app.press("id:new-agent-menu");
   await app.press("id:new-agent-codex");
-  await app.wait(300);
-  await app.press("id:new-model-menu");
   await app.wait(300);
   await capture(app, "07-new-chat-model-menu");
 }, 180000);

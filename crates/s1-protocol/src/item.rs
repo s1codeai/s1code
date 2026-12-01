@@ -7,6 +7,7 @@ use crate::attachment::Attachment;
 use crate::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
 use crate::macros::string_enum;
 use crate::model::Timestamp;
+use crate::names::{tag_name, unit_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,19 +27,7 @@ pub enum ActionCode {
 
 impl ActionCode {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Search => "search",
-            Self::List => "list",
-            Self::Edit => "edit",
-            Self::Create => "create",
-            Self::Delete => "delete",
-            Self::Move => "move",
-            Self::Execute => "execute",
-            Self::Delegate => "delegate",
-            Self::Fetch => "fetch",
-            Self::Call => "call",
-        }
+        unit_name(&self)
     }
 }
 
@@ -82,7 +71,7 @@ impl Item {
         }
     }
 
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> String {
         self.body.kind()
     }
 }
@@ -183,22 +172,8 @@ pub enum ItemBody {
 }
 
 impl ItemBody {
-    pub fn kind(&self) -> &'static str {
-        match self {
-            Self::UserMsg { .. } => "user_msg",
-            Self::AgentMsg { .. } => "agent_msg",
-            Self::Thought { .. } => "thought",
-            Self::Plan { .. } => "plan",
-            Self::ReadSearch { .. } => "read_search",
-            Self::EditDiff { .. } => "edit_diff",
-            Self::ExecCommand { .. } => "exec_command",
-            Self::Delegation { .. } => "delegation",
-            Self::ProposedPlan { .. } => "proposed_plan",
-            Self::Question { .. } => "question",
-            Self::Generic { .. } => "generic",
-            Self::ContextReset { .. } => "context_reset",
-            Self::System { .. } => "system",
-        }
+    pub fn kind(&self) -> String {
+        tag_name(self)
     }
 
     pub fn action(&self) -> Option<ActionCode> {
@@ -321,7 +296,6 @@ impl DelegationStatus {
 #[serde(rename_all = "snake_case")]
 pub enum ContextResetReason {
     UserRequested,
-    AgentChanged,
     ResumeFailed,
 }
 
@@ -332,11 +306,6 @@ pub enum SystemCode {
     AgentExited,
     AgentError,
     AgentAuthRequired,
-    PermissionExpired,
-    PermissionDenied,
-    TurnCancelled,
-    WaitingChildren,
-    ChildrenReceived,
 }
 
 #[cfg(test)]

@@ -1,0 +1,264 @@
+use s1_protocol::RpcError;
+use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::ops::{
+    AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
+    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
+    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadRef,
+    ThreadUpdate, ThreadUpdateParams,
+};
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::settings::SettingsUpdateParams;
+
+use crate::failure::{ActionResult, FailureCode};
+use crate::session::{self, Session};
+use crate::views::{self, DaemonInfoView};
+
+pub struct NewThread {
+    pub project_id: String,
+    pub agent_id: String,
+    pub permission_mode: PermissionMode,
+    pub model: String,
+    pub effort: String,
+    pub title: String,
+}
+
+#[derive(Default)]
+pub struct ThreadPatch {
+    pub permission_mode: Option<PermissionMode>,
+    pub title: Option<String>,
+    pub archived: Option<bool>,
+    pub pinned: Option<bool>,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+}
+
+pub enum Action {
+    UpdateSettings(SettingsUpdateParams),
+    RefreshAgents,
+    RestartDaemon,
+    CreateProject {
+        workspace_root: String,
+    },
+    UpdateProject {
+        project_id: String,
+        name: Option<String>,
+        default_agent_id: Option<String>,
+    },
+    RemoveProject {
+        project_id: String,
+    },
+    CreateThread(NewThread),
+    UpdateThread {
+        thread_id: String,
+        patch: ThreadPatch,
+    },
+    DeleteThread {
+        thread_id: String,
+    },
+    SendMessage {
+        thread_id: String,
+        text: String,
+    },
+    CancelRun {
+        thread_id: String,
+    },
+    FreshContext {
+        thread_id: String,
+    },
+    Answer {
+        thread_id: String,
+        request_id: String,
+        answers: Vec<views::AnswerView>,
+    },
+    Resolve {
+        request_id: String,
+        decision: Decision,
+    },
+}
+
+impl Action {
+    pub fn thread_id(&self) -> Option<&str> {
+        match self {
+            Self::Answer { thread_id, .. }
+            | Self::UpdateThread { thread_id, .. }
+            | Self::DeleteThread { thread_id }
+            | Self::SendMessage { thread_id, .. }
+            | Self::CancelRun { thread_id }
+            | Self::FreshContext { thread_id } => Some(thread_id),
+            Self::UpdateSettings(_)
+            | Self::RefreshAgents
+            | Self::RestartDaemon
+            | Self::CreateProject { .. }
+            | Self::UpdateProject { .. }
+            | Self::RemoveProject { .. }
+            | Self::CreateThread(_)
+            | Self::Resolve { .. } => None,
+        }
+    }
+}
+
+pub fn failed(error: RpcError) -> ActionResult {
+    ActionResult::failed(error.code)
+}
+
+fn done<T>(result: Result<T, RpcError>) -> ActionResult {
+    match result {
+        Ok(_) => ActionResult::ok(),
+        Err(error) => failed(error),
+    }
+}
+
+fn thread_ref(thread_id: String) -> ThreadRef {
+    ThreadRef {
+        thread_id: ThreadId::from_raw(thread_id),
+    }
+}
+
+fn optional(value: String) -> Option<String> {
+    Some(value).filter(|v| !v.trim().is_empty())
+}
+
+pub async fn perform(session: Session, action: Action) -> ActionResult {
+    match action {
+        Action::UpdateSettings(params) => done(session.request::<SettingsUpdate>(&params).await),
+        Action::RefreshAgents => done(session.request::<AgentRefresh>(&Empty {}).await),
+        Action::RestartDaemon => restart_daemon(session).await,
+        Action::CreateProject { workspace_root } => create_project(session, workspace_root).await,
+        Action::UpdateProject {
+            project_id,
+            name,
+            default_agent_id,
+        } => {
+            let params = ProjectUpdateParams {
+                project_id: ProjectId::from_raw(project_id),
+                name,
+                default_agent_id,
+            };
+            done(session.request::<ProjectUpdate>(&params).await)
+        }
+        Action::RemoveProject { project_id } => {
+            let params = ProjectRef {
+                project_id: ProjectId::from_raw(project_id),
+            };
+            done(session.request::<ProjectRemove>(&params).await)
+        }
+        Action::CreateThread(new) => create_thread(session, new).await,
+        Action::UpdateThread { thread_id, patch } => {
+            let params = ThreadUpdateParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                title: patch.title,
+                permission_mode: patch.permission_mode,
+                model_id: patch.model_id,
+                effort: patch.effort,
+                agent_id: None,
+                archived: patch.archived,
+                interaction_mode: None,
+                pinned: patch.pinned,
+            };
+            done(session.request::<ThreadUpdate>(&params).await)
+        }
+        Action::DeleteThread { thread_id } => done(
+            session
+                .request::<ThreadDelete>(&thread_ref(thread_id))
+                .await,
+        ),
+        Action::SendMessage { thread_id, text } => send_message(session, thread_id, text).await,
+        Action::CancelRun { thread_id } => {
+            done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
+        }
+        Action::FreshContext { thread_id } => done(
+            session
+                .request::<ThreadFreshContext>(&thread_ref(thread_id))
+                .await,
+        ),
+        Action::Answer {
+            thread_id,
+            request_id,
+            answers,
+        } => done(
+            session
+                .request::<QuestionAnswer>(&QuestionAnswerParams {
+                    thread_id: ThreadId::from_raw(thread_id),
+                    request_id: RequestId::from_raw(request_id),
+                    answers: answers
+                        .into_iter()
+                        .map(|a| (a.question_id, a.values))
+                        .collect(),
+                })
+                .await,
+        ),
+        Action::Resolve {
+            request_id,
+            decision,
+        } => {
+            let params = PermissionResolveParams {
+                request_id: RequestId::from_raw(request_id),
+                decision,
+            };
+            done(session.request::<PermissionResolve>(&params).await)
+        }
+    }
+}
+
+async fn create_project(session: Session, workspace_root: String) -> ActionResult {
+    let params = ProjectCreateParams {
+        workspace_root,
+        name: None,
+        default_agent_id: None,
+    };
+    match session.request::<ProjectCreate>(&params).await {
+        Ok(project) => ActionResult::with_id(project.project_id.to_string()),
+        Err(error) => failed(error),
+    }
+}
+
+async fn create_thread(session: Session, new: NewThread) -> ActionResult {
+    let params = ThreadCreateParams {
+        project_id: ProjectId::from_raw(new.project_id),
+        agent_id: new.agent_id,
+        title: optional(new.title),
+        permission_mode: Some(new.permission_mode),
+        model_id: optional(new.model),
+        effort: optional(new.effort),
+        interaction_mode: None,
+    };
+    match session.request::<ThreadCreate>(&params).await {
+        Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
+        Err(error) => failed(error),
+    }
+}
+
+async fn send_message(session: Session, thread_id: String, text: String) -> ActionResult {
+    let params = MessageSendParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        client_msg_id: session::client_msg_id(&session),
+        text,
+    };
+    match session.request::<MessageSend>(&params).await {
+        Ok(accepted) => ActionResult::with_id(accepted.item_id.to_string()),
+        Err(error) => failed(error),
+    }
+}
+
+async fn restart_daemon(session: Session) -> ActionResult {
+    let Some(info) = daemon_info(session).await else {
+        return ActionResult::failed(FailureCode::Disconnected);
+    };
+    let status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(info.pid.to_string())
+        .status();
+    match status {
+        Ok(s) if s.success() => ActionResult::ok(),
+        _ => ActionResult::failed(FailureCode::RestartFailed),
+    }
+}
+
+pub async fn daemon_info(session: Session) -> Option<DaemonInfoView> {
+    session
+        .request::<DaemonInfoGet>(&Empty {})
+        .await
+        .ok()
+        .map(|info| views::daemon_info(&info))
+}

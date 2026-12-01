@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
-use s1_protocol::model::{ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{AgentStatus, ThreadStatus, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
-use crate::store::{Enqueued, NewMessage, NewThread, RecoveryReport, Store};
+use crate::store::{Enqueued, NewMessage, NewThread, PermissionStatus, RecoveryReport, Store};
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -275,7 +275,7 @@ impl Engine {
         }
         self.agents()
             .iter()
-            .all(|a| a.status.as_deref() != Some("checking"))
+            .all(|a| a.status != AgentStatus::Checking)
     }
 
     pub fn spawn_agent_refresh(self: &Arc<Self>) {
@@ -561,7 +561,7 @@ impl Engine {
         by: Option<String>,
     ) -> Result<(), RpcError> {
         let (permission, status) = self.store().permission(&request_id)?;
-        if status != "pending" {
+        if status != PermissionStatus::Pending {
             return Err(RpcError::new(ErrorCode::AlreadyResolved));
         }
         self.runtime(&permission.thread_id)

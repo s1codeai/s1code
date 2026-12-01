@@ -110,7 +110,7 @@ struct Turn {
     retry_gen: u64,
     capacity_attempt: u32,
     capacity_waiting: bool,
-    steer: Vec<Vec<Value>>,
+    steer: Vec<(String, Vec<SavedAttachment>, Vec<Value>)>,
 }
 
 impl Turn {
@@ -422,13 +422,26 @@ impl Session {
     fn on_prompt(&mut self, text: String, attachments: &[SavedAttachment]) {
         let input = wire::user_input(&text, attachments);
         if let Some(turn) = self.turn.as_mut() {
+            if turn.interrupting {
+                self.emit(DriverEvent::SteerRejected {
+                    text,
+                    attachments: attachments.to_vec(),
+                });
+                return;
+            }
             match input {
                 Ok(input) if !input.is_empty() => {
-                    turn.steer.push(input);
+                    turn.steer.push((text, attachments.to_vec(), input));
                     self.flush_steer();
                 }
                 Ok(_) => {}
-                Err(error) => tracing::warn!("codex steer dropped: {error}"),
+                Err(error) => {
+                    tracing::warn!("codex steer rejected: {error}");
+                    self.emit(DriverEvent::SteerRejected {
+                        text,
+                        attachments: attachments.to_vec(),
+                    });
+                }
             }
             return;
         }
@@ -488,11 +501,13 @@ impl Session {
         let inputs = std::mem::take(&mut turn.steer);
         let server = self.server.clone();
         let thread_id = self.native_id.clone();
+        let events = self.events.clone();
         tokio::spawn(async move {
-            for input in inputs {
+            for (text, attachments, input) in inputs {
                 let params = wire::turn_steer_params(&thread_id, &turn_id, &input);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
+                    let _ = events.send(DriverEvent::SteerRejected { text, attachments });
                 }
             }
         });
@@ -890,6 +905,11 @@ impl Session {
             self.items.cancel_running(Some(turn_id), &mut out);
         }
         self.withdraw_approvals(&mut out);
+        out.extend(
+            turn.steer
+                .into_iter()
+                .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
+        );
         out.push(DriverEvent::TurnEnded {
             stop,
             failure,
@@ -991,7 +1011,12 @@ impl Session {
         let mut out = Vec::new();
         self.items.cancel_running(None, &mut out);
         self.withdraw_approvals(&mut out);
-        if self.turn.take().is_some() {
+        if let Some(turn) = self.turn.take() {
+            out.extend(
+                turn.steer
+                    .into_iter()
+                    .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
+            );
             out.push(DriverEvent::TurnEnded {
                 stop: StopReason::Failed,
                 failure: Some((SystemCode::AgentExited, detail.clone())),

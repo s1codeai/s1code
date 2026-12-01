@@ -4,7 +4,7 @@ use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::{fix_path, inherited};
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig};
 
 fn live_config(cwd: &std::path::Path) -> SessionConfig {
     SessionConfig {
@@ -47,7 +47,11 @@ async fn shutdown(mut handle: DriverHandle) {
 #[ignore]
 async fn live_probe_reports_installed_cli() {
     let status = ClaudeProvider::new()
-        .probe(&fix_path(inherited()), "claude")
+        .probe(&LaunchCommand {
+            program: "claude".into(),
+            args: Vec::new(),
+            env: fix_path(inherited()),
+        })
         .await;
     println!("{status:?}");
     assert!(status.installed);

@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
 import { item } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
+import { Tip } from "../../ui/Tip";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
@@ -15,9 +16,21 @@ export function Footer(props: { itemId: string; endedAt: number }) {
       .catch(() => showToast(() => t("toast.copyFailed")));
   };
   return (
-    <View class="flex-row items-center gap-2">
-      <IconButton icon="copy" iconSize={14} size={24} label={t("thread.copy")} onPress={copy} testID="copy-answer" />
-      <Txt tone="4">{formatStamp(props.endedAt, prefs().timeFormat)}</Txt>
+    <View class="-ml-[5px] flex-row items-center gap-1">
+      <IconButton
+        icon="copy"
+        iconSize={14}
+        size={24}
+        label={t("thread.copy")}
+        tooltip={<Tip label={t("thread.copy")} placement="bottom" />}
+        onPress={copy}
+        testID="copy-answer"
+      />
+      <View class="pl-1">
+        <Txt tone="4" tabular>
+          {formatStamp(props.endedAt, prefs().timeFormat)}
+        </Txt>
+      </View>
     </View>
   );
 }

@@ -112,6 +112,10 @@ thread.newContext:
   en: "New context"
   zh-CN: "新上下文"
 
+thread.newContextResumeFailed:
+  en: "New context, the previous session could not be resumed"
+  zh-CN: "新上下文，之前的会话无法恢复"
+
 thread.delegatedBy:
   en: "Delegated by %{agent}"
   zh-CN: "由 %{agent} 委派"
@@ -284,13 +288,13 @@ step.calling:
   en: "Calling"
   zh-CN: "正在调用"
 
-step.waiting:
-  en: "Waiting"
-  zh-CN: "等待"
-
 step.waitApproval:
-  en: "for your approval to run %{command}"
-  zh-CN: "你的审批后运行 %{command}"
+  en: "Waiting for your approval to run %{command}"
+  zh-CN: "等待你的审批后运行 %{command}"
+
+step.label:
+  en: "%{verb} %{object}"
+  zh-CN: "%{verb} %{object}"
 
 step.lines.one:
   en: "%{count} line"
@@ -404,26 +408,6 @@ system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要你先登录"
 
-system.permissionExpired:
-  en: "An approval expired before it was answered"
-  zh-CN: "有一条审批在回答前过期了"
-
-system.permissionDenied:
-  en: "Denied by you"
-  zh-CN: "已被你拒绝"
-
-system.turnCancelled:
-  en: "Stopped by you"
-  zh-CN: "已被你停止"
-
-system.waitingChildren:
-  en: "Waiting for subagents, continues when all finish"
-  zh-CN: "等待子任务，全部结束后自动继续"
-
-system.childrenReceived:
-  en: "Received subagent results"
-  zh-CN: "收到子任务的结果"
-
 system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
@@ -472,6 +456,26 @@ approval.generic:
   en: "%{agent} wants to use a tool"
   zh-CN: "%{agent} 请求使用工具"
 
+approval.subject.execute:
+  en: "A command"
+  zh-CN: "一条命令"
+
+approval.subject.delete:
+  en: "Files to delete"
+  zh-CN: "要删除的文件"
+
+approval.subject.edit:
+  en: "File changes"
+  zh-CN: "文件改动"
+
+approval.subject.fetch:
+  en: "A web page"
+  zh-CN: "一个网页"
+
+approval.subject.generic:
+  en: "A tool call"
+  zh-CN: "一次工具调用"
+
 approval.cwdPrompt:
   en: "%{cwd} $"
   zh-CN: "%{cwd} $"
@@ -491,6 +495,10 @@ approval.allowSessionShort:
 approval.allowOnce:
   en: "Allow once"
   zh-CN: "允许一次"
+
+approval.afterReconnect:
+  en: "Available after reconnect"
+  zh-CN: "重连后可用"
 
 chip.changes:
   en: "Changes"
@@ -540,9 +548,6 @@ composer.permission:
   en: "Permission"
   zh-CN: "权限"
 
-composer.agent:
-  en: "Agent"
-  zh-CN: "Agent"
 
 permission.askEveryTime:
   en: "Ask every time"
@@ -625,21 +630,10 @@ scene.note:
   en: "This build replays a recorded session and does not connect to a daemon"
   zh-CN: "当前版本回放一段实录会话，不连接 Daemon"
 
-status.location:
-  en: "%{path} · %{transport}"
-  zh-CN: "%{path} · %{transport}"
 
 transport.local:
   en: "Local"
   zh-CN: "本机"
-
-transport.tailscale:
-  en: "Tailscale"
-  zh-CN: "Tailscale"
-
-transport.relay:
-  en: "Relay"
-  zh-CN: "中继"
 
 
 
@@ -701,6 +695,10 @@ toast.copied:
 toast.copyFailed:
   en: "Could not copy"
   zh-CN: "复制失败"
+
+toast.revealFailed:
+  en: "Couldn't show this location"
+  zh-CN: "无法显示这个位置"
 
 failure.sceneReadOnly:
   en: "This build replays a recorded session, so it cannot send or change anything"
@@ -778,13 +776,7 @@ new.noAgents:
   en: "No agent available"
   zh-CN: "没有可用的 Agent"
 
-new.agentMissing:
-  en: "Not installed"
-  zh-CN: "未安装"
 
-new.agentNote:
-  en: "Uses the Claude Code and Codex installed on this Mac"
-  zh-CN: "直接使用本机安装的 Claude Code 与 Codex"
 
 new.emptyTitle:
   en: "Open a workspace to get started"
@@ -818,6 +810,10 @@ notify.approval:
   en: "%{agent} needs your approval"
   zh-CN: "%{agent} 需要你的审批"
 
+notify.approvalBody:
+  en: "%{thread} · %{subject}"
+  zh-CN: "%{thread} · %{subject}"
+
 failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
@@ -842,13 +838,7 @@ failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
 
-new.agentChecking:
-  en: "Checking…"
-  zh-CN: "检查中…"
 
-new.agentSignedOut:
-  en: "Not signed in, sign in from the terminal first"
-  zh-CN: "未登录，请先在终端里登录"
 
 archive.confirmTitle:
   en: "Archive this chat?"
@@ -1570,6 +1560,203 @@ settings.about.product:
   en: "s1code"
   zh-CN: "s1code"
 
-composer.effortDefault:
-  en: "Default effort"
-  zh-CN: "默认强度"
+
+state.attention:
+  en: "Needs Attention"
+  zh-CN: "需要处理"
+
+state.error:
+  en: "Error"
+  zh-CN: "出错"
+
+state.unread:
+  en: "Unread"
+  zh-CN: "未读"
+
+state.working:
+  en: "Working"
+  zh-CN: "进行中"
+
+state.draft:
+  en: "Draft"
+  zh-CN: "草稿"
+
+state.done:
+  en: "Done"
+  zh-CN: "已完成"
+
+thread.pin:
+  en: "Pin"
+  zh-CN: "置顶"
+
+thread.unpin:
+  en: "Unpin"
+  zh-CN: "取消置顶"
+
+thread.markRead:
+  en: "Mark as Read"
+  zh-CN: "标为已读"
+
+thread.markUnread:
+  en: "Mark as Unread"
+  zh-CN: "标为未读"
+
+thread.copyTitle:
+  en: "Copy Title"
+  zh-CN: "复制标题"
+
+thread.unarchive:
+  en: "Unarchive"
+  zh-CN: "取消归档"
+
+thread.delete:
+  en: "Delete"
+  zh-CN: "删除"
+
+thread.renameTitle:
+  en: "Rename Chat"
+  zh-CN: "重命名对话"
+
+thread.jumpTo:
+  en: "Jump to “%{text}”"
+  zh-CN: "跳到「%{text}」"
+
+thread.scrollToBottom:
+  en: "Scroll to bottom"
+  zh-CN: "滚动到底部"
+
+thread.more:
+  en: "Chat actions"
+  zh-CN: "对话操作"
+
+common.save:
+  en: "Save"
+  zh-CN: "保存"
+
+workspace.copyPath:
+  en: "Copy Path"
+  zh-CN: "复制路径"
+
+workspace.settings:
+  en: "Workspace Settings"
+  zh-CN: "工作区设置"
+
+sidebar.pinned:
+  en: "Pinned"
+  zh-CN: "置顶"
+
+sidebar.options:
+  en: "View options"
+  zh-CN: "视图选项"
+
+sidebar.grouping:
+  en: "Grouping"
+  zh-CN: "分组"
+
+sidebar.grouping.workspace:
+  en: "Workspace"
+  zh-CN: "工作区"
+
+sidebar.grouping.none:
+  en: "None"
+  zh-CN: "不分组"
+
+sidebar.ordering:
+  en: "Ordering"
+  zh-CN: "排序"
+
+sidebar.ordering.updated:
+  en: "Updated"
+  zh-CN: "最近更新"
+
+sidebar.ordering.created:
+  en: "Created"
+  zh-CN: "创建时间"
+
+sidebar.show:
+  en: "Show"
+  zh-CN: "显示"
+
+sidebar.show.five:
+  en: "5 per workspace"
+  zh-CN: "每个工作区 5 条"
+
+sidebar.show.ten:
+  en: "10 per workspace"
+  zh-CN: "每个工作区 10 条"
+
+sidebar.show.all:
+  en: "All"
+  zh-CN: "全部"
+
+sidebar.filters:
+  en: "Filters"
+  zh-CN: "筛选"
+
+sidebar.reset:
+  en: "Reset"
+  zh-CN: "重置"
+
+sidebar.status:
+  en: "Status"
+  zh-CN: "状态"
+
+sidebar.archived:
+  en: "Archived"
+  zh-CN: "已归档"
+
+sidebar.markAllRead:
+  en: "Mark All as Read"
+  zh-CN: "全部标为已读"
+
+step.briefly:
+  en: "briefly"
+  zh-CN: "片刻"
+
+context.percentUsed:
+  en: "%{used}% context used"
+  zh-CN: "已用 %{used}% 上下文"
+
+context.tokensUsed:
+  en: "%{used} tokens of context used"
+  zh-CN: "上下文已用 %{used} tokens"
+
+context.ofTokens:
+  en: "%{used} / %{max} tokens"
+  zh-CN: "%{used} / %{max} tokens"
+
+picker.search:
+  en: "Search models…"
+  zh-CN: "搜索模型…"
+
+picker.noMatch:
+  en: "No matching models"
+  zh-CN: "没有匹配的模型"
+
+picker.noEffort:
+  en: "This model has no reasoning levels."
+  zh-CN: "这个模型没有推理强度可选。"
+
+picker.default:
+  en: "Default"
+  zh-CN: "默认"
+
+picker.speedScope:
+  en: "Default for %{agent}"
+  zh-CN: "%{agent} 的默认值"
+
+picker.standard:
+  en: "Standard"
+  zh-CN: "标准"
+
+envbar.runOn:
+  en: "Run on"
+  zh-CN: "运行在"
+
+envbar.location:
+  en: "%{project} · %{env}"
+  zh-CN: "%{project} · %{env}"
+
+time.now:
+  en: "now"
+  zh-CN: "刚刚"

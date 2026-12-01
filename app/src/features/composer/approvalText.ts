@@ -1,0 +1,56 @@
+import { t } from "nsh/i18n";
+import type { ActionCode, ApprovalView } from "../../store/client";
+
+type ActionGroup = "execute" | "delete" | "edit" | "fetch" | "generic";
+
+const groups: Record<ActionCode, ActionGroup> = {
+  execute: "execute",
+  delete: "delete",
+  fetch: "fetch",
+  edit: "edit",
+  create: "edit",
+  move: "edit",
+  read: "generic",
+  search: "generic",
+  list: "generic",
+  delegate: "generic",
+  call: "generic",
+};
+
+function groupOf(action: ActionCode): ActionGroup {
+  return groups[action];
+}
+
+export function approvalRequest(approval: ApprovalView, agent: string): string {
+  switch (groupOf(approval.action)) {
+    case "execute":
+      return t("approval.run", { agent });
+    case "delete":
+      return t("approval.delete", { agent });
+    case "edit":
+      return t("approval.edit", { agent });
+    case "fetch":
+      return t("approval.fetch", { agent });
+    default:
+      return t("approval.generic", { agent });
+  }
+}
+
+function fallbackSubject(action: ActionCode): string {
+  switch (groupOf(action)) {
+    case "execute":
+      return t("approval.subject.execute");
+    case "delete":
+      return t("approval.subject.delete");
+    case "edit":
+      return t("approval.subject.edit");
+    case "fetch":
+      return t("approval.subject.fetch");
+    default:
+      return t("approval.subject.generic");
+  }
+}
+
+export function approvalSubject(approval: ApprovalView): string {
+  return approval.command ?? approval.path ?? approval.title ?? fallbackSubject(approval.action);
+}

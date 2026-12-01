@@ -1,4 +1,4 @@
-import type { ItemView, TurnView } from "../../store/client";
+import type { ItemKind, ItemView, TurnView } from "../../store/client";
 
 export type Gap = "none" | "step" | "block" | "tight";
 
@@ -26,10 +26,29 @@ export type RowInput = {
   isOpen: (key: string) => boolean;
 };
 
-const stepKinds = new Set(["thought", "plan", "read_search", "edit_diff", "exec_command", "delegation", "question", "generic", "system"]);
+const isStep: Record<ItemKind, boolean> = {
+  userMsg: false,
+  proposedPlan: false,
+  question: true,
+  agentMsg: false,
+  contextReset: false,
+  thought: true,
+  plan: true,
+  readSearch: true,
+  editDiff: true,
+  execCommand: true,
+  delegation: true,
+  generic: true,
+  system: true,
+};
 
 export function isExploration(item: ItemView): boolean {
-  return item.kind === "read_search" || (item.kind === "generic" && item.action === "fetch");
+  return item.kind === "readSearch" || (item.kind === "generic" && item.action === "fetch");
+}
+
+function isExplorationAt(items: ItemView[], index: number): boolean {
+  const item = items[index];
+  return item !== undefined && isExploration(item);
 }
 
 export function isLive(item: ItemView): boolean {
@@ -43,7 +62,7 @@ export const exploreKey = (firstId: string) => `explore:${firstId}`;
 export function fileChanges(items: ItemView[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const item of items) {
-    if (item.kind !== "edit_diff") continue;
+    if (item.kind !== "editDiff") continue;
     const path = item.newPath ?? item.path;
     const entry = byPath.get(path) ?? { path, added: 0, removed: 0, itemIds: [] };
     entry.added += item.added;
@@ -93,12 +112,13 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
   let index = 0;
   while (index < items.length) {
     const current = items[index];
+    if (!current) break;
     if (isExploration(current)) {
       let end = index;
-      while (end + 1 < items.length && isExploration(items[end + 1])) end += 1;
+      while (end + 1 < items.length && isExplorationAt(items, end + 1)) end += 1;
       const run = items.slice(index, end + 1);
       if (run.length > 1) {
-        const key = exploreKey(run[0].itemId);
+        const key = exploreKey(current.itemId);
         const open = isOpen(key);
         builder.step({ kind: "explored", key, itemIds: run.map((i) => i.itemId), open });
         if (open) {
@@ -110,11 +130,11 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
       index = end + 1;
       continue;
     }
-    if (current.kind === "agent_msg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
-    else if (current.kind === "proposed_plan") builder.block({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
-    else if (current.kind === "user_msg" && current.wake) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
-    else if (current.kind === "context_reset") builder.block({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
-    else if (stepKinds.has(current.kind)) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
+    if (current.kind === "agentMsg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "proposedPlan") builder.block({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "userMsg" && current.wake) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
+    else if (current.kind === "contextReset") builder.block({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
+    else if (isStep[current.kind]) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
     index += 1;
   }
 }
@@ -124,13 +144,13 @@ export function buildRows(input: RowInput): Row[] {
   const turns = new Map(input.turns.map((turn) => [turn.turnId, turn]));
   for (const group of groupByTurn(input.ids, input.item)) {
     const turn = turns.get(group.turnId);
-    const users = group.items.filter((i) => i.kind === "user_msg" && !i.wake);
-    const rest = group.items.filter((i) => i.kind !== "user_msg" || i.wake);
+    const users = group.items.filter((i) => i.kind === "userMsg" && !i.wake);
+    const rest = group.items.filter((i) => i.kind !== "userMsg" || i.wake);
     for (const user of users) builder.block({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
     const ended = turn?.endedAt != null;
-    const answers = rest.filter((i) => i.kind === "agent_msg");
+    const answers = rest.filter((i) => i.kind === "agentMsg");
     const final = ended ? answers.at(-1) : undefined;
-    const plans = ended ? rest.filter((i) => i.kind === "proposed_plan") : [];
+    const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && !plans.includes(i));
     if (ended && turn) {
       const key = turnKey(turn.turnId);

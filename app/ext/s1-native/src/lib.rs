@@ -1,19 +1,29 @@
+mod action;
 mod client;
+mod codes;
+mod failure;
 mod listeners;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
 mod publish;
 mod scene;
+mod session;
 mod state;
 mod views;
 
 use nsh_core::prelude::*;
 
 pub use client::Client;
+pub use codes::{
+    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, Decision, DelegationStatus,
+    EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason, PermissionMode,
+    PlanEntryStatus, SceneMode, SystemCode, ThreadStatus, Transport,
+};
+pub use failure::{ActionResult, FailureCode};
 pub use views::{
-    ActionResult, AgentSettingsView, AgentView, ApprovalView, DaemonInfoView, EnvVarView,
-    EnvironmentView, HunkView, ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView,
-    ProjectView, SceneView, SettingsView, ThreadView, TierView, TurnView,
+    AgentSettingsView, AgentView, ApprovalView, DaemonInfoView, EnvVarView, EnvironmentView,
+    HunkView, ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView,
+    SettingsView, ThreadView, TierView, TurnView,
 };
 
 #[native_module("s1-native")]

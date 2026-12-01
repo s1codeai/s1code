@@ -1,5 +1,6 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use s1_claude::ClaudeProvider;
@@ -161,6 +162,24 @@ while True:
                 break
 "##;
 
+static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| install_script("fake-claude", FAKE_CLAUDE));
+
+fn install_script(name: &str, contents: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let path = dir.join(name);
+    let current = std::fs::read_to_string(&path).ok();
+    let executable =
+        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
+    if current.as_deref() == Some(contents) && executable {
+        return path;
+    }
+    let staging = dir.join(format!("{name}.{}", std::process::id()));
+    std::fs::write(&staging, contents).unwrap();
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staging, &path).unwrap();
+    path
+}
+
 struct Harness {
     _dir: tempfile::TempDir,
     logs: PathBuf,
@@ -175,14 +194,11 @@ impl Harness {
         let work = dir.path().join("work");
         std::fs::create_dir_all(&logs).unwrap();
         std::fs::create_dir_all(&work).unwrap();
-        let script = dir.path().join("fake-claude");
-        std::fs::write(&script, FAKE_CLAUDE).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         Self {
             _dir: dir,
             logs,
             work,
-            script,
+            script: PROGRAM.clone(),
         }
     }
 
@@ -464,6 +480,38 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     shutdown(handle).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!group_alive(second_pgid), "shutdown kills the CLI group");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    next(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "wait".into(),
+        attachments: Vec::new(),
+    });
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    handle.send(DriverCommand::Prompt {
+        text: "late".into(),
+        attachments: Vec::new(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
+        "{events:?}"
+    );
+    shutdown(handle).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

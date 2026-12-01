@@ -1,17 +1,38 @@
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use s1_codex::CodexProvider;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError};
+use s1_provider::{
+    DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig, StartError,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const SCRIPT: &str = include_str!("support/fake_app_server.py");
 const WAIT: Duration = Duration::from_secs(15);
+
+static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| install_script("fake-codex", SCRIPT));
+
+fn install_script(name: &str, contents: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let path = dir.join(name);
+    let current = std::fs::read_to_string(&path).ok();
+    let executable =
+        std::fs::metadata(&path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
+    if current.as_deref() == Some(contents) && executable {
+        return path;
+    }
+    let staging = dir.join(format!("{name}.{}", std::process::id()));
+    std::fs::write(&staging, contents).unwrap();
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staging, &path).unwrap();
+    path
+}
 
 struct Fake {
     dir: TempDir,
@@ -21,12 +42,9 @@ struct Fake {
 
 fn fake() -> Fake {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("fake-codex");
-    std::fs::write(&script, SCRIPT).unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = dir.path().join("log.jsonl");
     Fake {
-        program: script.display().to_string(),
+        program: PROGRAM.display().to_string(),
         log,
         dir,
     }
@@ -260,6 +278,8 @@ async fn handshake_prompt_approval_and_completion() {
             assert_eq!(*failure, None);
             assert_eq!(usage.input_tokens, Some(150));
             assert_eq!(usage.output_tokens, Some(15));
+            assert_eq!(usage.context_tokens, Some(50));
+            assert_eq!(usage.context_window, Some(258400));
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -402,6 +422,54 @@ async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
         fake.received("thread/backgroundTerminals/terminate")[0]["params"],
         json!({ "threadId": thread, "processId": "4242" })
     );
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "hang".into(),
+        attachments: Vec::new(),
+    });
+    until(&mut handle, |e| {
+        matches!(
+            e,
+            DriverEvent::Tool {
+                status: ItemStatus::Running,
+                ..
+            }
+        )
+    })
+    .await;
+    handle.send(DriverCommand::Prompt {
+        text: "unsupported".into(),
+        attachments: Vec::new(),
+    });
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "unsupported"),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    handle.send(DriverCommand::Prompt {
+        text: "late".into(),
+        attachments: Vec::new(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
+        "{events:?}"
+    );
+    assert_eq!(fake.received("turn/steer").len(), 1);
     provider.shutdown().await;
 }
 
@@ -630,12 +698,22 @@ async fn shutdown_unsubscribes_and_closes_events() {
 async fn probe_reads_version_and_account() {
     let fake = fake();
     let provider = CodexProvider::new();
-    let status = provider.probe(&fake.env(), &fake.program).await;
+    let status = provider
+        .probe(&LaunchCommand {
+            program: fake.program.clone(),
+            args: vec!["-c".into(), "model=o9-mini".into()],
+            env: fake.env(),
+        })
+        .await;
     assert!(status.installed);
     assert_eq!(status.version.as_deref(), Some("0.172.0"));
     assert_eq!(status.authenticated, Some(true));
-    assert_eq!(status.message, None);
     let spawn = &fake.of_kind("spawn")[0];
+    let argv: Vec<String> = serde_json::from_value(spawn["argv"].clone()).unwrap();
+    assert!(
+        argv.windows(2).any(|w| w == ["-c", "model=o9-mini"]),
+        "{argv:?}"
+    );
     assert_eq!(spawn["mise"], "1");
     assert_eq!(spawn["originator"], "s1code");
     assert_eq!(
@@ -645,16 +723,14 @@ async fn probe_reads_version_and_account() {
     assert_eq!(fake.received("account/read")[0]["params"], json!({}));
 
     let missing = provider
-        .probe(&fake.env(), "/definitely/not/here/codex")
+        .probe(&LaunchCommand {
+            program: "/definitely/not/here/codex".into(),
+            args: Vec::new(),
+            env: fake.env(),
+        })
         .await;
     assert!(!missing.installed);
     assert_eq!(missing.version, None);
-    assert!(
-        missing
-            .message
-            .unwrap()
-            .contains("Could not start Codex CLI")
-    );
 
     let not_found = provider
         .start(SessionConfig {

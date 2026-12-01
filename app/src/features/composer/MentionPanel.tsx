@@ -20,7 +20,7 @@ export function MentionList(props: { suggestions: Suggestion[]; highlighted: num
     />
   );
   return (
-    <View testID="mention-list" class="w-full gap-0.5 rounded-(--radius-panel) border border-line-2 bg-raised p-1">
+    <View testID="mention-list" class="w-full gap-0.5 rounded-(--radius-menu) border border-line-2 bg-raised p-1">
       <If when={models().length > 0}>
         <View class="px-2 pt-1">
           <Txt tone="3" size="small">

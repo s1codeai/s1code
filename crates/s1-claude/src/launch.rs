@@ -10,7 +10,7 @@ use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
-use s1_provider::Env;
+use s1_provider::{Env, expand_home};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
 use crate::wire::SDK_VERSION;
@@ -297,15 +297,6 @@ pub fn split_append_system_prompt(args: &[String], cwd: &Path, env: &Env) -> Lau
     LaunchArgs {
         rest,
         append_system_prompt,
-    }
-}
-
-pub fn expand_home(program: &str, env: &Env) -> String {
-    let home = env.get("HOME").filter(|h| !h.is_empty());
-    match (program, home) {
-        ("~", Some(home)) => home.clone(),
-        (p, Some(home)) if p.starts_with("~/") => format!("{home}{}", &p[1..]),
-        (p, _) => p.to_owned(),
     }
 }
 
@@ -666,12 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn home_expansion_and_tail_and_exit_text() {
-        let env: Env = [("HOME".to_owned(), "/Users/u".to_owned())]
-            .into_iter()
-            .collect();
-        assert_eq!(expand_home("~/bin/claude", &env), "/Users/u/bin/claude");
-        assert_eq!(expand_home("claude", &env), "claude");
+    fn tail_and_exit_text() {
         let mut tail = String::new();
         push_tail(&mut tail, &"a".repeat(3000));
         push_tail(&mut tail, "end");

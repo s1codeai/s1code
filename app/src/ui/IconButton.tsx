@@ -1,4 +1,4 @@
-import { type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -35,7 +35,7 @@ export function IconButton(props: IconButtonProps) {
         "size-[26px]": size() === 26,
         "size-6": size() === 24,
         "rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3": variant() === "plain",
-        "rounded-full bg-surface-2 hover:bg-surface-3 active:bg-surface-3": variant() === "round",
+        "rounded-full bg-surface-3 hover:bg-surface-4 active:bg-surface-4": variant() === "round",
         "rounded-full bg-ink hover:opacity-85 active:opacity-75": variant() === "solid",
       }}
     >
@@ -46,5 +46,13 @@ export function IconButton(props: IconButtonProps) {
         hoverTone={variant() === "solid" ? undefined : "1"}
       />
     </BaseButton>
+  );
+}
+
+export function FloatingIconButton(props: Omit<IconButtonProps, "variant" | "size">) {
+  return (
+    <View class="overflow-hidden rounded-full border border-line-1 bg-raised shadow-md">
+      <IconButton {...props} variant="plain" />
+    </View>
   );
 }

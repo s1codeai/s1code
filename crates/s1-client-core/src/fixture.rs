@@ -147,7 +147,7 @@ mod tests {
         fixture.play_until(fixture.duration_ms(), &mut env, &mut thread);
         assert!(thread.pending_permissions().is_empty());
         assert!(thread.running_turn().is_none());
-        let kinds: Vec<&str> = thread.items().map(|i| i.kind()).collect();
+        let kinds: Vec<String> = thread.items().map(|i| i.kind()).collect();
         for kind in [
             "user_msg",
             "thought",
@@ -157,7 +157,10 @@ mod tests {
             "exec_command",
             "agent_msg",
         ] {
-            assert!(kinds.contains(&kind), "{kind} missing from {kinds:?}");
+            assert!(
+                kinds.iter().any(|k| k == kind),
+                "{kind} missing from {kinds:?}"
+            );
         }
         assert!(!APPROVAL.contains("/var/") && !APPROVAL.contains("/Users/"));
     }

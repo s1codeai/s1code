@@ -2,20 +2,21 @@ import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
 import {
-  agents,
   approvals,
   onApprovalsChanged,
   onThreadsChanged,
   openThread,
   threads,
   type ApprovalView,
+  type ThreadStatus,
   type ThreadView,
 } from "../../store/client";
+import { approvalSubject } from "../composer/approvalText";
+import { agentName } from "./names";
 
 const prefix = "approval:";
 const donePrefix = "done:";
-const finished = new Set(["completed", "failed"]);
-const working = new Set(["running", "waiting_approval"]);
+const finished: ReadonlySet<ThreadStatus> = new Set(["completed", "failed"]);
 let focused = true;
 let allowed: boolean | null = null;
 
@@ -37,10 +38,10 @@ async function permitted(): Promise<boolean> {
 
 function describe(approval: ApprovalView): { title: string; body: string } {
   const thread = threads().find((candidate) => candidate.threadId === approval.threadId);
-  const subject = approval.command ?? approval.path ?? approval.title ?? approval.action;
+  const subject = approvalSubject(approval);
   return {
-    title: t("notify.approval", { agent: thread?.agentId ?? "" }),
-    body: thread?.title ? `${thread.title} · ${subject}` : subject,
+    title: t("notify.approval", { agent: agentName(thread?.agentId ?? "") }),
+    body: thread?.title ? t("notify.approvalBody", { thread: thread.title, subject }) : subject,
   };
 }
 
@@ -68,16 +69,9 @@ export function watchApprovals(reveal: () => void) {
   }
 }
 
-function agentName(thread: ThreadView): string {
-  return agents().find((agent) => agent.agentId === thread.agentId)?.name ?? thread.agentId;
-}
-
 export function finishedThreads(previous: ThreadView[], next: ThreadView[]): ThreadView[] {
-  const before = new Map(previous.map((thread) => [thread.threadId, thread.status]));
-  return next.filter((thread) => {
-    const was = before.get(thread.threadId);
-    return was !== undefined && working.has(was) && finished.has(thread.status) && !thread.parentThreadId;
-  });
+  const busy = new Set(previous.filter((thread) => thread.busy).map((thread) => thread.threadId));
+  return next.filter((thread) => busy.has(thread.threadId) && finished.has(thread.status) && !thread.parentThreadId);
 }
 
 export function watchFinished(reveal: () => void) {
@@ -88,7 +82,7 @@ export function watchFinished(reveal: () => void) {
     void permitted().then((ok) => {
       if (!ok) return;
       for (const thread of done) {
-        const agent = agentName(thread);
+        const agent = agentName(thread.agentId);
         const title = thread.status === "failed" ? t("notify.failed", { agent }) : t("notify.done", { agent });
         Notifications.show({ id: `${donePrefix}${thread.threadId}`, title, body: thread.title }).catch(() => {});
       }

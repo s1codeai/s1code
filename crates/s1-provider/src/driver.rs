@@ -94,6 +94,10 @@ pub enum DriverEvent {
     ApprovalWithdrawn {
         request_key: String,
     },
+    SteerRejected {
+        attachments: Vec<SavedAttachment>,
+        text: String,
+    },
     TurnEnded {
         stop: StopReason,
         failure: Option<(SystemCode, String)>,
@@ -180,48 +184,36 @@ impl DriverHandle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StartError {
+    #[error("not installed: {0}")]
     NotInstalled(String),
+    #[error("authentication required: {0}")]
     AuthRequired(String),
+    #[error("{0}")]
     Failed(String),
 }
-
-impl std::fmt::Display for StartError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotInstalled(detail) => write!(f, "not installed: {detail}"),
-            Self::AuthRequired(detail) => write!(f, "authentication required: {detail}"),
-            Self::Failed(detail) => write!(f, "{detail}"),
-        }
-    }
-}
-
-impl std::error::Error for StartError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProviderStatus {
     pub installed: bool,
     pub version: Option<String>,
     pub authenticated: Option<bool>,
-    pub message: Option<String>,
     pub models: Vec<ModelInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchCommand {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Env,
 }
 
 pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
 pub trait Provider: Send + Sync + 'static {
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
-    fn probe(&self, env: Env, program: String) -> BoxFuture<ProviderStatus>;
-    fn probe_args(
-        &self,
-        env: Env,
-        program: String,
-        args: Vec<String>,
-    ) -> BoxFuture<ProviderStatus> {
-        let _ = args;
-        self.probe(env, program)
-    }
+    fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
     fn efforts(&self) -> Vec<String> {
         Vec::new()
     }
