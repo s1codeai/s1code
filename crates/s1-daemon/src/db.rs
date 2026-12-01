@@ -1,8 +1,38 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
+
+const SCHEMA_V3: &str = r#"
+DROP TABLE IF EXISTS delegations;
+CREATE TABLE delegated_tasks (
+    task_id               TEXT PRIMARY KEY,
+    parent_thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    parent_run_id         TEXT,
+    child_thread_id       TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+    title                 TEXT,
+    task                  TEXT NOT NULL,
+    role                  TEXT,
+    isolation             TEXT NOT NULL,
+    mode                  TEXT NOT NULL,
+    provider_instance_id  TEXT NOT NULL,
+    model                 TEXT,
+    options_json          TEXT NOT NULL,
+    runtime_mode          TEXT NOT NULL,
+    interaction_mode      TEXT NOT NULL,
+    status                TEXT NOT NULL,
+    completion_wake       TEXT NOT NULL,
+    completion_delivery   TEXT NOT NULL,
+    summary               TEXT,
+    client_request_id     TEXT,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    completed_at          INTEGER,
+    UNIQUE (parent_thread_id, client_request_id)
+);
+CREATE INDEX delegated_tasks_child ON delegated_tasks(child_thread_id);
+"#;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE trusted_devices (
@@ -143,6 +173,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V3)?;
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -156,7 +192,7 @@ mod tests {
         configure(&conn).unwrap();
         conn.execute_batch(SCHEMA_V1).unwrap();
         conn.pragma_update(None, "user_version", 1).unwrap();
-        assert_eq!(migrate(&mut conn).unwrap(), 2);
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
         conn.execute("UPDATE threads SET effort = 'high'", [])
             .unwrap();
     }

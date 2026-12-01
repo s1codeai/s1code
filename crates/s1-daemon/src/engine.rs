@@ -49,6 +49,7 @@ impl Engine {
                 hub: Arc::new(Hub::new()),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::default()),
+                notices: Arc::new(crate::mcp::delegation::Notices::default()),
             },
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
@@ -154,9 +155,30 @@ impl Engine {
     }
 
     pub async fn start_mcp(self: &Arc<Self>) -> std::io::Result<String> {
+        crate::mcp::delegation::start(self.clone());
         let endpoint = crate::mcp::server::start(self.clone()).await?;
         self.shared.mcp.set_endpoint(endpoint.clone());
         Ok(endpoint)
+    }
+
+    pub fn notices(&self) -> &Arc<crate::mcp::delegation::Notices> {
+        &self.shared.notices
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.paths
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .home
+            .clone()
+    }
+
+    pub fn wake(&self, thread: &ThreadId) {
+        self.runtime(thread).send(Command::Wake);
+    }
+
+    pub fn interrupt(&self, thread: &ThreadId) {
+        self.runtime(thread).send(Command::Cancel);
     }
 
     pub fn agent_infos(&self) -> Vec<s1_protocol::model::AgentInfo> {
@@ -455,6 +477,7 @@ impl Engine {
                 let params = request.params::<RunCancel>()?;
                 self.store().thread(&params.thread_id)?;
                 self.runtime(&params.thread_id).send(Command::Cancel);
+                crate::mcp::delegation::cancel_children(self, &params.thread_id);
                 to_value(Ok(Empty {}))
             }
             ThreadFreshContext::NAME => {

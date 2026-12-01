@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod delegation;
 pub mod handler;
 pub mod instructions;
 pub mod registry;

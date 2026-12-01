@@ -35,6 +35,7 @@ pub struct Shared {
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
+    pub notices: Arc<crate::mcp::delegation::Notices>,
 }
 
 pub enum Command {
@@ -176,7 +177,7 @@ impl Runtime {
         if let Ok(thread) = self.shared.store.thread(&self.thread_id)
             && let Ok(project) = self.shared.store.project(&thread.project_id)
         {
-            self.cwd = PathBuf::from(project.workspace_root);
+            self.cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
         }
         loop {
             if self.turn.is_none() {
@@ -236,6 +237,7 @@ impl Runtime {
                 self.shared
                     .hub
                     .publish_env(&EnvEvent::ThreadUpserted { thread });
+                self.shared.notices.status_changed(&self.thread_id);
             }
             Err(err) => tracing::error!(thread = %self.thread_id, "status update failed: {err}"),
         }
@@ -1052,6 +1054,7 @@ impl Runtime {
             StopReason::Failed => ThreadStatus::Failed,
             _ => ThreadStatus::Completed,
         });
+        self.shared.notices.turn_ended(&self.thread_id, turn, stop);
     }
 
     fn cancel(&mut self) {
