@@ -353,6 +353,19 @@ impl Session {
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
+        let (launch_args, launch_append) = crate::launch::split_append_system_prompt(
+            &self.config.args,
+            &self.config.cwd,
+            &self.config.env,
+        );
+        let append_system_prompt = self
+            .config
+            .instructions
+            .iter()
+            .map(|instruction| instruction.text.clone())
+            .chain(launch_append)
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let spec = LaunchSpec {
             program: self.program.clone(),
             cwd: self.config.cwd.clone(),
@@ -363,7 +376,8 @@ impl Session {
             effort: self.desired.effort.clone(),
             fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
             auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
-            extra: self.config.args.clone(),
+            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
+            extra: launch_args,
         };
         let args = session_args(&spec);
         let spec_auto_disabled = spec.auto_disabled;
@@ -447,6 +461,7 @@ impl Session {
         let _ = writer_tx.send(initialize_frame(
             &initialize_id,
             self.config.title.as_deref(),
+            Some(append_system_prompt.as_str()).filter(|text| !text.is_empty()),
         ));
         self.process = Some(Process {
             generation,
@@ -935,6 +950,10 @@ impl Session {
         if id == process.initialize_id {
             if success {
                 process.initialized = true;
+                if let Some(mcp) = self.config.mcp.as_ref() {
+                    let frame = crate::wire::mcp_set_servers_frame(&control_request_id(), mcp);
+                    self.write(frame);
+                }
             } else {
                 process.init_error = Some(
                     str_field(response, "error")

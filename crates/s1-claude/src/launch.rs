@@ -157,6 +157,7 @@ pub struct LaunchSpec {
     pub effort: Option<String>,
     pub fast: bool,
     pub auto_disabled: bool,
+    pub mcp_server: Option<String>,
     pub extra: Vec<String>,
 }
 
@@ -191,6 +192,12 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     if spec.mode == PermissionMode::FullAccess {
         args.push("--allow-dangerously-skip-permissions".into());
     }
+    if let Some(server) = spec.mcp_server.as_deref() {
+        args.push(format!(
+            "--allowedTools={}",
+            mcp_allowed_tools(server, spec.mode).join(",")
+        ));
+    }
     args.push("--include-partial-messages".into());
     args.push(format!("--add-dir={}", spec.cwd.display()));
     if !spec.resume {
@@ -206,6 +213,75 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     });
     args.extend(spec.extra.iter().cloned());
     args
+}
+
+const READ_ONLY_MCP_TOOLS: &[&str] = &[
+    "orchestrator_capabilities",
+    "s1_background_wait",
+    "s1_thread_list",
+    "s1_thread_wait",
+    "s1_worktree_status",
+    "s1_worktree_list",
+    "s1_project_list",
+    "s1_project_read",
+    "s1_thread_search",
+    "s1_environment_links",
+    "s1_submit_output",
+];
+
+pub fn mcp_allowed_tools(server: &str, mode: PermissionMode) -> Vec<String> {
+    if mode == PermissionMode::ApprovalRequired {
+        READ_ONLY_MCP_TOOLS
+            .iter()
+            .map(|tool| format!("mcp__{server}__{tool}"))
+            .collect()
+    } else {
+        vec![format!("mcp__{server}__*")]
+    }
+}
+
+pub fn split_append_system_prompt(
+    args: &[String],
+    cwd: &Path,
+    env: &Env,
+) -> (Vec<String>, Vec<String>) {
+    let mut rest = Vec::new();
+    let mut inline = Vec::new();
+    let mut files = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let (flag, value) = match arg.split_once('=') {
+            Some((flag, value)) => (flag, Some(value.to_owned())),
+            None => (arg.as_str(), None),
+        };
+        let target = match flag {
+            "--append-system-prompt" => &mut inline,
+            "--append-system-prompt-file" => &mut files,
+            _ => {
+                rest.push(arg.clone());
+                continue;
+            }
+        };
+        if let Some(value) = value.or_else(|| iter.next().cloned()) {
+            target.push(value);
+        }
+    }
+    let mut texts: Vec<String> = files
+        .iter()
+        .filter_map(|file| {
+            let path = PathBuf::from(expand_home(file, env));
+            let path = if path.is_absolute() {
+                path
+            } else {
+                cwd.join(path)
+            };
+            std::fs::read_to_string(path).ok()
+        })
+        .map(|text| text.strip_suffix('\n').map(str::to_owned).unwrap_or(text))
+        .collect();
+    texts.extend(inline);
+    texts.retain(|text| !text.is_empty());
+    (rest, texts)
 }
 
 pub fn expand_home(program: &str, env: &Env) -> String {
@@ -392,8 +468,41 @@ mod tests {
             effort: None,
             fast: false,
             auto_disabled: false,
+            mcp_server: None,
             extra: Vec::new(),
         }
+    }
+
+    #[test]
+    fn mcp_tools_are_preapproved_like_t3() {
+        assert_eq!(
+            mcp_allowed_tools("s1code", PermissionMode::FullAccess),
+            vec!["mcp__s1code__*".to_owned()]
+        );
+        let read_only = mcp_allowed_tools("s1code", PermissionMode::ApprovalRequired);
+        assert!(read_only.contains(&"mcp__s1code__orchestrator_capabilities".to_owned()));
+        assert!(!read_only.iter().any(|t| t.ends_with("delegate_task")));
+        let mut s = spec(false, PermissionMode::AutoAcceptEdits);
+        s.mcp_server = Some("s1code".into());
+        assert!(session_args(&s).contains(&"--allowedTools=mcp__s1code__*".to_owned()));
+    }
+
+    #[test]
+    fn launch_append_system_prompt_moves_into_initialize_like_t3() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("extra.md"), "from file\n").unwrap();
+        let args: Vec<String> = [
+            "--append-system-prompt",
+            "inline",
+            "--append-system-prompt-file=extra.md",
+            "--verbose",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let (rest, texts) = split_append_system_prompt(&args, dir.path(), &Env::new());
+        assert_eq!(rest, vec!["--verbose".to_owned()]);
+        assert_eq!(texts, vec!["from file".to_owned(), "inline".to_owned()]);
     }
 
     #[test]

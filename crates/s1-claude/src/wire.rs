@@ -75,16 +75,40 @@ struct SessionInitialize<'a> {
     title: Option<&'a str>,
     #[serde(rename = "promptSuggestions")]
     prompt_suggestions: bool,
+    #[serde(rename = "appendSystemPrompt", skip_serializing_if = "Option::is_none")]
+    append_system_prompt: Option<&'a str>,
 }
 
-pub fn initialize_frame(request_id: &str, title: Option<&str>) -> String {
+pub fn initialize_frame(
+    request_id: &str,
+    title: Option<&str>,
+    append_system_prompt: Option<&str>,
+) -> String {
     control_request(
         request_id,
         SessionInitialize {
             subtype: "initialize",
             title,
             prompt_suggestions: false,
+            append_system_prompt,
         },
+    )
+}
+
+pub fn mcp_set_servers_frame(request_id: &str, mcp: &s1_provider::McpServerConfig) -> String {
+    control_request(
+        request_id,
+        serde_json::json!({
+            "subtype": "mcp_set_servers",
+            "servers": {
+                mcp.name.as_str(): {
+                    "type": "http",
+                    "url": mcp.url,
+                    "headers": { "Authorization": mcp.authorization },
+                    "timeout": mcp.timeout_secs * 1000,
+                }
+            }
+        }),
     )
 }
 
@@ -451,14 +475,39 @@ mod tests {
     const BASH_REQUEST: &str = r#"{"type":"control_request","request_id":"cli-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"printf 'codex app-server approval fixture' > .codex-probe-write-action.txt","description":"Write exact text to .codex-probe-write-action.txt"},"permission_suggestions":[{"type":"addDirectories","directories":["/private/var/folders/T/fixture"],"destination":"localSettings"}],"blocked_path":"/private/var/folders/T/fixture/.codex-probe-write-action.txt","display_name":"Bash","tool_use_id":"toolu_01CUcXE2dtk9uUvh3LpAWzhK"}}"#;
 
     #[test]
+    fn mcp_set_servers_registers_an_http_server_like_t3() {
+        let mcp = s1_provider::McpServerConfig {
+            name: "s1code".into(),
+            direct_name: "s1code-direct".into(),
+            url: "http://127.0.0.1:4100/mcp".into(),
+            authorization: "Bearer abc".into(),
+            direct_tools: Vec::new(),
+            timeout_secs: 3900,
+        };
+        let frame: serde_json::Value =
+            serde_json::from_str(&mcp_set_servers_frame("r1", &mcp)).unwrap();
+        assert_eq!(frame["type"], "control_request");
+        assert_eq!(frame["request"]["subtype"], "mcp_set_servers");
+        let server = &frame["request"]["servers"]["s1code"];
+        assert_eq!(server["type"], "http");
+        assert_eq!(server["url"], "http://127.0.0.1:4100/mcp");
+        assert_eq!(server["headers"]["Authorization"], "Bearer abc");
+        assert_eq!(server["timeout"], 3_900_000);
+    }
+
+    #[test]
     fn initialize_frame_matches_sdk_serialization() {
         assert_eq!(
-            initialize_frame("k3j9x0a1b2c", Some("Fix the build")),
+            initialize_frame("k3j9x0a1b2c", Some("Fix the build"), None),
             "{\"request_id\":\"k3j9x0a1b2c\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"title\":\"Fix the build\",\"promptSuggestions\":false}}\n"
         );
         assert_eq!(
-            initialize_frame("abc", None),
+            initialize_frame("abc", None, None),
             "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false}}\n"
+        );
+        assert_eq!(
+            initialize_frame("abc", None, Some("## s1code orchestration")),
+            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false,\"appendSystemPrompt\":\"## s1code orchestration\"}}\n"
         );
         assert_eq!(
             probe_initialize_frame("abc"),

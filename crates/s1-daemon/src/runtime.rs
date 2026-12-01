@@ -343,6 +343,8 @@ impl Runtime {
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
+            mcp: None,
+            instructions: Vec::new(),
         };
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((

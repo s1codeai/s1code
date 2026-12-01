@@ -56,6 +56,8 @@ impl Fake {
             title: None,
             client_name: "s1code".into(),
             client_version: "9.9.9".into(),
+            mcp: None,
+            instructions: Vec::new(),
         }
     }
 

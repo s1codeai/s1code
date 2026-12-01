@@ -267,6 +267,7 @@ impl LaunchTask {
             service_tier: self.service_tier.as_deref(),
             summary,
             mode: self.mode,
+            additional_context: wire::additional_context(&self.config.instructions),
         });
         match server.request_deadline("turn/start", params, None).await {
             Ok(result) => Launch::Started(result),
