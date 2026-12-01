@@ -1,22 +1,25 @@
 use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
-use s1_protocol::model::{
-    AgentInfo, AgentStatus, ModelInfo, PendingPermission, ProjectSummary, ThreadStatus,
-    ThreadSummary,
-};
+use s1_protocol::model::{AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::DaemonInfo;
 use s1_protocol::settings::{AgentSettings, Settings};
-use serde_json::Value;
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+use crate::codes::{
+    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, DelegationStatus,
+    EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason, PermissionMode,
+    PlanEntryStatus, SystemCode, ThreadStatus, Transport,
+};
+use crate::failure::FailureCode;
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
     pub env_id: String,
-    pub kind: String,
-    pub name: String,
-    pub connection: String,
-    pub transport: String,
-    pub error: Option<String>,
+    pub kind: EnvironmentKind,
+    pub connection: Connection,
+    pub transport: Transport,
+    pub error: Option<OfflineReason>,
+    pub rejection: Option<FailureCode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -36,15 +39,15 @@ pub struct ModelView {
     pub hidden: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AgentView {
     pub agent_id: String,
     pub name: String,
     pub available: bool,
-    pub status: String,
+    pub status: AgentStatus,
     pub version: Option<String>,
     pub enabled: bool,
-    pub kind: String,
+    pub kind: AgentKind,
     pub command: String,
     pub efforts: Vec<String>,
     pub models: Vec<ModelView>,
@@ -72,11 +75,11 @@ pub struct AgentSettingsView {
     pub service_tier: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SettingsView {
     pub default_agent_id: String,
-    pub default_permission: String,
-    pub follow_up: String,
+    pub default_permission: PermissionMode,
+    pub follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub agents: Vec<AgentSettingsView>,
@@ -105,7 +108,7 @@ pub struct ProjectView {
     pub default_agent_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,
@@ -115,9 +118,9 @@ pub struct ThreadView {
     pub agent_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
-    pub permission_mode: String,
+    pub permission_mode: PermissionMode,
     pub orchestration_enabled: bool,
-    pub status: String,
+    pub status: ThreadStatus,
     pub busy: bool,
     pub archived: bool,
     pub pinned: bool,
@@ -126,13 +129,13 @@ pub struct ThreadView {
     pub updated_at: f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ApprovalView {
     pub env_id: String,
     pub request_id: String,
     pub thread_id: String,
     pub item_id: Option<String>,
-    pub action: String,
+    pub action: ActionCode,
     pub title: Option<String>,
     pub command: Option<String>,
     pub path: Option<String>,
@@ -165,19 +168,19 @@ pub struct HunkView {
     pub lines: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PlanEntryView {
     pub content: String,
-    pub status: String,
+    pub status: PlanEntryStatus,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
     pub turn_id: String,
-    pub kind: String,
-    pub action: String,
-    pub status: String,
+    pub kind: ItemKind,
+    pub action: Option<ActionCode>,
+    pub status: ItemStatus,
     pub text: String,
     pub target: String,
     pub path: String,
@@ -199,27 +202,21 @@ pub struct ItemView {
     pub omitted_bytes: f64,
     pub entries: Vec<PlanEntryView>,
     pub agent_id: String,
-    pub task_status: String,
+    pub task_status: Option<DelegationStatus>,
     pub child_thread_id: Option<String>,
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
-    pub code: String,
+    pub system_code: Option<SystemCode>,
+    pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
     pub updated_at: f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemUpdate {
-    pub kind: String,
+    pub kind: ItemUpdateKind,
     pub item: Option<ItemView>,
     pub text: String,
-}
-
-fn wire<T: serde::Serialize>(value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(Value::String(text)) => text,
-        _ => String::new(),
-    }
 }
 
 pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
@@ -256,18 +253,10 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
-        status: a
-            .status
-            .unwrap_or(if a.available {
-                AgentStatus::Ready
-            } else {
-                AgentStatus::NotInstalled
-            })
-            .as_str()
-            .to_owned(),
+        status: a.status.into(),
         version: a.version.clone(),
         enabled: a.enabled,
-        kind: a.kind.map(|k| k.as_str().to_owned()).unwrap_or_default(),
+        kind: a.kind.into(),
         command: a.command.clone().unwrap_or_default(),
         efforts: a.efforts.clone(),
         models: a.models.iter().map(model).collect(),
@@ -305,8 +294,8 @@ fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
         default_agent_id: text(&s.defaults.agent_id),
-        default_permission: s.permission_mode().as_str().to_owned(),
-        follow_up: s.follow_up().as_str().to_owned(),
+        default_permission: s.permission_mode().into(),
+        follow_up: s.follow_up().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         agents: s.agents.iter().map(agent_settings).collect(),
@@ -328,7 +317,11 @@ pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
     }
 }
 
-pub fn thread(env_id: &str, t: &ThreadSummary, status: ThreadStatus) -> ThreadView {
+pub fn thread(
+    env_id: &str,
+    t: &ThreadSummary,
+    status: s1_protocol::model::ThreadStatus,
+) -> ThreadView {
     ThreadView {
         env_id: env_id.to_owned(),
         thread_id: t.thread_id.to_string(),
@@ -338,9 +331,9 @@ pub fn thread(env_id: &str, t: &ThreadSummary, status: ThreadStatus) -> ThreadVi
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
-        permission_mode: t.permission_mode.as_str().to_owned(),
+        permission_mode: t.permission_mode.into(),
         orchestration_enabled: t.orchestration_enabled,
-        status: status.as_str().to_owned(),
+        status: status.into(),
         busy: status.is_busy(),
         archived: t.archived,
         pinned: t.pinned_at.is_some(),
@@ -356,7 +349,7 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
         request_id: p.request_id.to_string(),
         thread_id: p.thread_id.to_string(),
         item_id: p.item_id.as_ref().map(ToString::to_string),
-        action: p.action.as_str().to_owned(),
+        action: p.action.into(),
         title: p.title.clone(),
         command: p.command.clone(),
         path: p.path.clone(),
@@ -386,16 +379,38 @@ pub fn item(i: &Item) -> ItemView {
     let mut view = ItemView {
         item_id: i.item_id.to_string(),
         turn_id: i.turn_id.to_string(),
-        kind: i.kind().to_owned(),
-        action: i
-            .body
-            .action()
-            .map(|a| a.as_str().to_owned())
-            .unwrap_or_default(),
-        status: wire(&i.status),
+        kind: ItemKind::from(&i.body),
+        action: i.body.action().map(ActionCode::from),
+        status: i.status.into(),
+        text: String::new(),
+        target: String::new(),
+        path: String::new(),
+        new_path: None,
+        locations: Vec::new(),
+        lines: None,
+        matches: None,
+        files: None,
+        preview: String::new(),
+        added: 0,
+        removed: 0,
+        hunks: Vec::new(),
+        command: String::new(),
+        cwd: None,
+        exit_code: None,
+        duration_ms: None,
+        output_head: String::new(),
+        output_tail: String::new(),
+        omitted_bytes: 0.0,
+        entries: Vec::new(),
+        agent_id: String::new(),
+        task_status: None,
+        child_thread_id: None,
+        conclusion: None,
+        delegated_by: None,
+        system_code: None,
+        reset_reason: None,
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
-        ..ItemView::default()
     };
     match &i.body {
         ItemBody::UserMsg {
@@ -416,7 +431,7 @@ pub fn item(i: &Item) -> ItemView {
                 .iter()
                 .map(|e| PlanEntryView {
                     content: e.content.clone(),
-                    status: wire(&e.status),
+                    status: e.status.into(),
                 })
                 .collect();
         }
@@ -490,15 +505,15 @@ pub fn item(i: &Item) -> ItemView {
         } => {
             view.target = task.clone();
             view.agent_id = agent_id.clone();
-            view.task_status = wire(task_status);
+            view.task_status = Some((*task_status).into());
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
             view.conclusion = conclusion.clone();
         }
         ItemBody::Generic { tool, target, .. } => {
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
-        ItemBody::ContextReset { reason } => view.code = wire(reason),
-        ItemBody::System { code, .. } => view.code = wire(code),
+        ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
+        ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
     }
     view
 }

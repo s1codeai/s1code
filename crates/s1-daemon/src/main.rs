@@ -145,7 +145,7 @@ async fn main() -> anyhow::Result<()> {
                 println!(
                     "{}\t{}\t{}\t{}",
                     info.agent_id,
-                    info.status.map(AgentStatus::as_str).unwrap_or(""),
+                    info.status.as_str(),
                     info.version.as_deref().unwrap_or("-"),
                     info.name
                 );
@@ -228,7 +228,7 @@ async fn chat(
         let agents = client.request::<AgentList>(&Empty {}).await.map_err(rpc)?;
         let checking = agents
             .iter()
-            .any(|a| a.agent_id == agent && a.status == Some(AgentStatus::Checking));
+            .any(|a| a.agent_id == agent && a.status == AgentStatus::Checking);
         if !checking || std::time::Instant::now() >= deadline {
             break agents;
         }

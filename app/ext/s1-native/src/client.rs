@@ -1,8 +1,9 @@
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
+use crate::codes::{Decision, FollowUp, PermissionMode, SceneMode};
 use crate::failure::{ActionResult, FailureCode};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::live;
@@ -12,7 +13,7 @@ use crate::publish::{
 };
 use crate::scene;
 use crate::session;
-use crate::state::{Mode, SUBSCRIBERS, is_scene, local};
+use crate::state::{SUBSCRIBERS, is_scene, local};
 use crate::views::{
     AgentView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
     SettingsView, ThreadView, TurnView,
@@ -24,10 +25,6 @@ fn offline_code() -> ActionResult {
     } else {
         ActionResult::failed(FailureCode::Disconnected)
     }
-}
-
-fn permission(mode: &str) -> Result<PermissionMode, FailureCode> {
-    PermissionMode::parse(mode).ok_or(FailureCode::UnknownPermissionMode)
 }
 
 async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
@@ -118,6 +115,24 @@ impl Client {
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {
         let params = serde_json::from_str(&patch).map_err(|_| FailureCode::InvalidParams);
         run(&env_id, params.map(Action::UpdateSettings)).await
+    }
+
+    pub async fn update_chat_defaults(
+        env_id: String,
+        agent_id: String,
+        permission_mode: PermissionMode,
+        follow_up: FollowUp,
+    ) -> ActionResult {
+        let defaults = ChatDefaults {
+            agent_id: Some(agent_id).filter(|id| !id.trim().is_empty()),
+            permission_mode: Some(permission_mode.into()),
+            follow_up: Some(follow_up.into()),
+        };
+        let params = SettingsUpdateParams {
+            defaults: Some(defaults),
+            ..SettingsUpdateParams::default()
+        };
+        run(&env_id, Ok(Action::UpdateSettings(params))).await
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
@@ -231,8 +246,8 @@ impl Client {
         Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().turns.remove(&key, id)))
     }
 
-    pub fn start_scene(name: String, mode: String, _cx: &mut ModuleCx) -> ActionResult {
-        scene::start(&name, Mode::parse(&mode))
+    pub fn start_scene(name: String, mode: SceneMode, _cx: &mut ModuleCx) -> ActionResult {
+        scene::start(&name, mode)
     }
 
     pub fn connect_local(_cx: &mut ModuleCx) -> ActionResult {
@@ -261,35 +276,28 @@ impl Client {
         env_id: String,
         project_id: String,
         agent_id: String,
-        permission_mode: String,
+        permission_mode: PermissionMode,
         model: String,
         effort: String,
         title: String,
     ) -> ActionResult {
-        let action = permission(&permission_mode).map(|permission_mode| {
-            Action::CreateThread(NewThread {
-                project_id,
-                agent_id,
-                permission_mode,
-                model,
-                effort,
-                title,
-            })
+        let action = Action::CreateThread(NewThread {
+            project_id,
+            agent_id,
+            permission_mode: permission_mode.into(),
+            model,
+            effort,
+            title,
         });
-        run(&env_id, action).await
+        run(&env_id, Ok(action)).await
     }
 
     pub async fn resolve_permission(
         env_id: String,
         request_id: String,
-        decision: String,
+        decision: Decision,
     ) -> ActionResult {
-        let decision = match decision.as_str() {
-            "deny" => Decision::Deny,
-            "allow_once" => Decision::AllowOnce,
-            "allow_session" => Decision::AllowSession,
-            _ => return ActionResult::failed(FailureCode::UnknownDecision),
-        };
+        let decision = decision.into();
         if local(&env_id) && is_scene() {
             return scene::resolve(&request_id, decision);
         }
@@ -320,17 +328,13 @@ impl Client {
     pub async fn update_thread(
         env_id: String,
         thread_id: String,
-        permission_mode: String,
+        permission_mode: PermissionMode,
     ) -> ActionResult {
-        let patch = permission(&permission_mode).map(|mode| ThreadPatch {
-            permission_mode: Some(mode),
+        let patch = ThreadPatch {
+            permission_mode: Some(permission_mode.into()),
             ..ThreadPatch::default()
-        });
-        run(
-            &env_id,
-            patch.map(|patch| Action::UpdateThread { thread_id, patch }),
-        )
-        .await
+        };
+        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
     }
 
     pub async fn update_thread_model(

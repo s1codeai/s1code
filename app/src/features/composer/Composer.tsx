@@ -79,7 +79,7 @@ function ThreadPicker() {
       agentId={thread()?.agentId}
       model={thread()?.modelId ?? ""}
       effort={thread()?.effort ?? ""}
-      permission={thread()?.permissionMode ?? "approval-required"}
+      permission={thread()?.permissionMode ?? "approvalRequired"}
       agentLocked
       onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {

@@ -74,12 +74,12 @@ export function ApprovalDock(props: ApprovalDockProps) {
             <Button
               label={isNarrow() ? t("approval.allowSessionShort") : t("approval.allowSession", { scope: label() })}
               disabled={locked()}
-              onPress={() => decide("allow_session")}
+              onPress={() => decide("allowSession")}
               testID="approval-session"
             />
           )}
         </If>
-        <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allow_once")} testID="approval-once" />
+        <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
       </View>
     </Frame>
   );

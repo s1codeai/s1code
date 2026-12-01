@@ -40,7 +40,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "files":
       return <FileList files={as<"files">().files} />;
     case "rule":
-      return <ContextRule />;
+      return <ContextRule itemId={as<"rule">().itemId} />;
   }
 }
 

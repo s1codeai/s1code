@@ -194,9 +194,9 @@ impl Launcher {
                     available,
                     version,
                     models: merge_models(catalog, &agent, &efforts),
-                    status: Some(status),
+                    status,
                     enabled: agent.enabled,
-                    kind: Some(spec.kind),
+                    kind: spec.kind,
                     command: Some(self.effective(spec, &agent).program),
                     efforts,
                     checked_at: entry.map(|(_, at)| *at),
@@ -327,11 +327,7 @@ mod tests {
             .with_provider(AgentKind::Claude, status("2.1.332", true, &calls))
             .with_provider(AgentKind::Codex, status("0.172.0", false, &calls));
         let before = launcher.agents();
-        assert!(
-            before
-                .iter()
-                .all(|a| a.status == Some(AgentStatus::Checking))
-        );
+        assert!(before.iter().all(|a| a.status == AgentStatus::Checking));
         assert!(launcher.refresh().await);
         let after = launcher.agents();
         let claude = after.iter().find(|a| a.agent_id == "claude").unwrap();
@@ -342,7 +338,7 @@ mod tests {
         assert_eq!(claude.command.as_deref(), Some("claude"));
         assert!(claude.checked_at.is_some());
         let codex = after.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status, Some(AgentStatus::Unauthenticated));
+        assert_eq!(codex.status, AgentStatus::Unauthenticated);
         assert!(!launcher.refresh().await);
     }
 
@@ -396,7 +392,7 @@ mod tests {
         assert_eq!(custom.model_id, "claude-opus-5-5");
         assert_eq!(custom.efforts, vec!["low", "max"]);
         let codex = agents.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status, Some(AgentStatus::Disabled));
+        assert_eq!(codex.status, AgentStatus::Disabled);
         assert!(!codex.enabled);
         assert!(!launcher.is_enabled("codex"));
         launcher.forget("claude");
@@ -405,6 +401,6 @@ mod tests {
             .into_iter()
             .find(|a| a.agent_id == "claude")
             .unwrap();
-        assert_eq!(claude.status, Some(AgentStatus::Checking));
+        assert_eq!(claude.status, AgentStatus::Checking);
     }
 }

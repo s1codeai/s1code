@@ -1,6 +1,6 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelView } from "../../store/client";
+import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
@@ -19,12 +19,12 @@ export type ModelPickerProps = {
   agentId: string | undefined;
   model: string;
   effort: string;
-  permission: string;
+  permission: PermissionMode;
   agentLocked: boolean;
   testID: string;
   onAgent?: (agentId: string) => void;
   onModel: (model: string, effort: string) => void;
-  onPermission: (mode: string) => void;
+  onPermission: (mode: PermissionMode) => void;
 };
 
 function findAgent(id: string | undefined): AgentView | undefined {
@@ -172,10 +172,10 @@ function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) 
   );
 }
 
-function PermissionMenu(props: { mode: string; onChoose: (mode: string) => void }) {
+function PermissionMenu(props: { mode: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
   return (
     <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<MenuTrigger variant="control" icon="shield" label={permissionLabel(props.mode)} testID="permission-menu" />}>
-      <Each of={[...permissionModes]}>
+      <Each of={permissionModes}>
         {(option) => (
           <MenuItem
             testID={`permission-${option()}`}

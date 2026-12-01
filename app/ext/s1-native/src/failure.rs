@@ -27,9 +27,7 @@ pub enum FailureCode {
     SceneRecordsApproval,
     SceneUnreadable,
     SessionStartFailed,
-    UnknownDecision,
     UnknownEnvironment,
-    UnknownPermissionMode,
     UnknownScene,
     UnknownThread,
 }

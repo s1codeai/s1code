@@ -221,7 +221,7 @@ impl Engine {
         }
         self.agents()
             .iter()
-            .all(|a| a.status != Some(AgentStatus::Checking))
+            .all(|a| a.status != AgentStatus::Checking)
     }
 
     pub fn spawn_agent_refresh(self: &Arc<Self>) {

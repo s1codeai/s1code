@@ -8,6 +8,7 @@ import {
   openThread,
   threads,
   type ApprovalView,
+  type ThreadStatus,
   type ThreadView,
 } from "../../store/client";
 import { approvalSubject } from "../composer/approvalText";
@@ -15,7 +16,7 @@ import { agentName } from "./names";
 
 const prefix = "approval:";
 const donePrefix = "done:";
-const finished = new Set(["completed", "failed"]);
+const finished: ReadonlySet<ThreadStatus> = new Set(["completed", "failed"]);
 let focused = true;
 let allowed: boolean | null = null;
 
