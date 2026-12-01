@@ -13,6 +13,7 @@ use s1_protocol::item::{
 use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
 use s1_protocol::settings::FollowUp;
+use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError, TurnOptions,
@@ -50,6 +51,7 @@ pub enum Command {
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     ModeChanged(PermissionMode),
+    InteractionModeChanged(InteractionMode),
     Configure,
     Reload,
     Shutdown {
@@ -357,6 +359,7 @@ impl Runtime {
             client_version: env!("CARGO_PKG_VERSION").into(),
             mcp,
             instructions,
+            interaction_mode: thread.interaction_mode,
         };
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
@@ -419,6 +422,9 @@ impl Runtime {
             Command::ModeChanged(mode) => {
                 self.forget_kind_allows();
                 self.driver(DriverCommand::SetMode(mode));
+            }
+            Command::InteractionModeChanged(mode) => {
+                self.driver(DriverCommand::SetInteractionMode(mode));
             }
         }
     }

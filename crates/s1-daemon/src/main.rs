@@ -274,7 +274,7 @@ async fn chat(
             permission_mode: Some(mode),
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .map_err(rpc)?;

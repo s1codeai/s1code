@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use crate::item::ActionCode;
 use crate::permission::{PermissionMode, SessionScope};
+use crate::task::InteractionMode;
 
 pub type Timestamp = i64;
 
@@ -83,7 +84,8 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
-    pub orchestration_enabled: bool,
+    #[serde(default)]
+    pub interaction_mode: InteractionMode,
     pub status: ThreadStatus,
     pub last_seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

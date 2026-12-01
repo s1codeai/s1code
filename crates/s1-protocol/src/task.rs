@@ -18,9 +18,11 @@ string_enum! {
 }
 
 string_enum! {
+    #[derive(PartialOrd, Ord, Default)]
     pub enum InteractionMode {
-        Default => "default",
         Plan => "plan",
+        #[default]
+        Default => "default",
     }
 }
 

@@ -9,6 +9,7 @@ use command_fds::{CommandFdExt, FdMapping};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::InteractionMode;
 use s1_provider::Env;
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
@@ -43,16 +44,6 @@ const HOST_SESSION_VARIABLES: &[&str] = &[
     "CLAUDE_PID",
     "CLAUDE_AGENT_SDK_VERSION",
 ];
-
-pub fn permission_mode_flag(mode: PermissionMode, auto_disabled: bool) -> &'static str {
-    match mode {
-        PermissionMode::ApprovalRequired => "default",
-        PermissionMode::AutoAcceptEdits => "acceptEdits",
-        PermissionMode::Auto if auto_disabled => "default",
-        PermissionMode::Auto => "auto",
-        PermissionMode::FullAccess => "bypassPermissions",
-    }
-}
 
 const MANAGED_SETTINGS: &str = if cfg!(target_os = "macos") {
     "/Library/Application Support/ClaudeCode/managed-settings.json"
@@ -167,12 +158,26 @@ pub struct LaunchSpec {
     pub session_id: String,
     pub resume: bool,
     pub mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub fast: bool,
     pub auto_disabled: bool,
     pub mcp_server: Option<String>,
     pub extra: Vec<String>,
+}
+
+impl LaunchSpec {
+    pub fn permission_mode_flag(&self) -> &'static str {
+        match (self.interaction_mode, self.mode) {
+            (InteractionMode::Plan, _) => "plan",
+            (_, PermissionMode::ApprovalRequired) => "default",
+            (_, PermissionMode::AutoAcceptEdits) => "acceptEdits",
+            (_, PermissionMode::Auto) if self.auto_disabled => "default",
+            (_, PermissionMode::Auto) => "auto",
+            (_, PermissionMode::FullAccess) => "bypassPermissions",
+        }
+    }
 }
 
 pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
@@ -199,10 +204,7 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
         args.push(format!("--resume={}", spec.session_id));
     }
     args.push("--tools=default".into());
-    args.push(format!(
-        "--permission-mode={}",
-        permission_mode_flag(spec.mode, spec.auto_disabled)
-    ));
+    args.push(format!("--permission-mode={}", spec.permission_mode_flag()));
     if spec.mode == PermissionMode::FullAccess {
         args.push("--allow-dangerously-skip-permissions".into());
     }
@@ -478,6 +480,7 @@ mod tests {
             session_id: "11111111-2222-4333-8444-555555555555".into(),
             resume,
             mode,
+            interaction_mode: InteractionMode::Default,
             model: Some("claude-opus-5-5".into()),
             effort: None,
             fast: false,
@@ -524,8 +527,13 @@ mod tests {
 
     #[test]
     fn auto_mode_maps_like_t3_and_falls_back_when_settings_disable_it() {
-        assert_eq!(permission_mode_flag(PermissionMode::Auto, false), "auto");
-        assert_eq!(permission_mode_flag(PermissionMode::Auto, true), "default");
+        let mut auto = spec(false, PermissionMode::Auto);
+        assert_eq!(auto.permission_mode_flag(), "auto");
+        auto.auto_disabled = true;
+        assert_eq!(auto.permission_mode_flag(), "default");
+        let mut plan = spec(false, PermissionMode::FullAccess);
+        plan.interaction_mode = InteractionMode::Plan;
+        assert_eq!(plan.permission_mode_flag(), "plan");
         let dir = tempfile::tempdir().unwrap();
         let mut env = Env::new();
         env.insert("HOME".into(), dir.path().display().to_string());

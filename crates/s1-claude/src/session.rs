@@ -9,6 +9,7 @@ use nix::sys::signal::Signal;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::InteractionMode;
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
     TurnOptions,
@@ -19,8 +20,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::launch::{
-    ExitInfo, LaunchSpec, expand_home, permission_mode_flag, push_tail, schedule_close_escalation,
-    session_args, session_environment, signal_group, spawn_group,
+    ExitInfo, LaunchSpec, expand_home, push_tail, schedule_close_escalation, session_args,
+    session_environment, signal_group, spawn_group,
 };
 use crate::normalize::{
     Ctx, TailRequest, TaskState, Turn, conversation_missing, signed_out_message,
@@ -72,6 +73,7 @@ struct Process {
     exited: Arc<AtomicBool>,
     stderr: Arc<Mutex<String>>,
     mode: PermissionMode,
+    interaction: InteractionMode,
     options: TurnOptions,
     active_mode: String,
     resumed: bool,
@@ -129,6 +131,7 @@ pub struct Session {
     session_id: String,
     has_turns: bool,
     desired_mode: PermissionMode,
+    desired_interaction: InteractionMode,
     desired: TurnOptions,
     process: Option<Process>,
     retired: Vec<Process>,
@@ -296,6 +299,7 @@ impl Session {
         Self {
             has_turns: config.resume.is_some(),
             desired_mode: config.mode,
+            desired_interaction: config.interaction_mode,
             desired: TurnOptions::of(&config),
             program,
             events,
@@ -372,6 +376,7 @@ impl Session {
             session_id: self.session_id.clone(),
             resume,
             mode: self.desired_mode,
+            interaction_mode: self.desired_interaction,
             model: self.desired.model.clone(),
             effort: self.desired.effort.clone(),
             fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
@@ -380,7 +385,7 @@ impl Session {
             extra: launch.rest,
         };
         let args = session_args(&spec);
-        let spec_auto_disabled = spec.auto_disabled;
+        let active_mode = spec.permission_mode_flag().to_owned();
         let env = session_environment(&self.config.env, resume);
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
@@ -471,8 +476,9 @@ impl Session {
             exited,
             stderr: stderr_tail,
             mode: self.desired_mode,
+            interaction: self.desired_interaction,
             options: self.desired.clone(),
-            active_mode: permission_mode_flag(self.desired_mode, spec_auto_disabled).to_owned(),
+            active_mode,
             resumed: resume,
             initialize_id,
             initialized: false,
@@ -638,6 +644,10 @@ impl Session {
                 self.desired_mode = mode;
                 Flow::Continue
             }
+            DriverCommand::SetInteractionMode(mode) => {
+                self.desired_interaction = mode;
+                Flow::Continue
+            }
             DriverCommand::Configure(options) => {
                 self.desired = options;
                 Flow::Continue
@@ -670,6 +680,9 @@ impl Session {
             Some(process) => {
                 process.closing
                     || process.mode != self.desired_mode
+                    || process.interaction != self.desired_interaction
+                    || (process.active_mode == "plan"
+                        && self.desired_interaction == InteractionMode::Default)
                     || process.options != self.desired
             }
         };

@@ -198,6 +198,7 @@ impl Harness {
             client_version: "0.1.0".into(),
             mcp: None,
             instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 

@@ -105,6 +105,9 @@ pub enum ItemBody {
     Plan {
         entries: Vec<PlanEntry>,
     },
+    ProposedPlan {
+        text: String,
+    },
     ReadSearch {
         action: ActionCode,
         target: String,
@@ -179,6 +182,7 @@ impl ItemBody {
             Self::EditDiff { .. } => "edit_diff",
             Self::ExecCommand { .. } => "exec_command",
             Self::Delegation { .. } => "delegation",
+            Self::ProposedPlan { .. } => "proposed_plan",
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",

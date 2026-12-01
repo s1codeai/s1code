@@ -1,5 +1,6 @@
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::InteractionMode;
 use s1_provider::{Instruction, McpServerConfig};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -221,6 +222,7 @@ pub struct TurnStart<'a> {
     pub service_tier: Option<&'a str>,
     pub summary: &'a str,
     pub mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
     pub additional_context: Option<Value>,
 }
 
@@ -258,7 +260,7 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
         }
         params.insert(
             "collaborationMode".into(),
-            json!({ "mode": "default", "settings": settings }),
+            json!({ "mode": turn.interaction_mode.as_str(), "settings": settings }),
         );
     }
     Value::Object(params)
@@ -507,6 +509,14 @@ mod tests {
     }
 
     fn turn(mode: PermissionMode, model: Option<&str>) -> Value {
+        turn_in(mode, InteractionMode::Default, model)
+    }
+
+    fn turn_in(
+        mode: PermissionMode,
+        interaction_mode: InteractionMode,
+        model: Option<&str>,
+    ) -> Value {
         turn_start_params(TurnStart {
             thread_id: "thr",
             input: text_input("hi"),
@@ -516,8 +526,22 @@ mod tests {
             service_tier: None,
             summary: "auto",
             mode,
+            interaction_mode,
             additional_context: None,
         })
+    }
+
+    #[test]
+    fn plan_mode_rides_every_turn_like_t3() {
+        let plan = turn_in(
+            PermissionMode::FullAccess,
+            InteractionMode::Plan,
+            Some("gpt-6-luna"),
+        );
+        assert_eq!(plan["collaborationMode"]["mode"], "plan");
+        assert_eq!(plan["collaborationMode"]["settings"]["model"], "gpt-6-luna");
+        let default = turn(PermissionMode::FullAccess, Some("gpt-6-luna"));
+        assert_eq!(default["collaborationMode"]["mode"], "default");
     }
 
     #[test]
@@ -593,6 +617,7 @@ mod tests {
             service_tier: Some("priority"),
             summary: "auto",
             mode: PermissionMode::ApprovalRequired,
+            interaction_mode: InteractionMode::Default,
             additional_context: None,
         });
         assert_eq!(params["effort"], "xhigh");

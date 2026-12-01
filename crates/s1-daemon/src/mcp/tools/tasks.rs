@@ -270,18 +270,47 @@ fn resolve_model(
     }
 }
 
+fn narrowed<T>(
+    parent: T,
+    requested: Option<Inheritable<T>>,
+    label: &str,
+    code: FailureCode,
+) -> ToolResult<T>
+where
+    T: Copy + Ord + std::fmt::Display,
+{
+    let mode = Inheritable::resolve(requested, parent);
+    if mode > parent {
+        return Err(ToolError::new(
+            code,
+            format!("Child {label} mode {mode} is broader than parent mode {parent}."),
+        ));
+    }
+    Ok(mode)
+}
+
 pub fn resolve_runtime_mode(
     parent: PermissionMode,
     requested: Option<Inheritable<PermissionMode>>,
 ) -> ToolResult<PermissionMode> {
-    let mode = Inheritable::resolve(requested, parent);
-    if mode > parent {
-        return Err(ToolError::new(
-            FailureCode::RuntimeModeEscalationDenied,
-            format!("Child runtime mode {mode} is broader than parent mode {parent}."),
-        ));
-    }
-    Ok(mode)
+    narrowed(
+        parent,
+        requested,
+        "runtime",
+        FailureCode::RuntimeModeEscalationDenied,
+    )
+}
+
+pub fn resolve_interaction_mode(
+    parent: InteractionMode,
+    requested: Option<Inheritable<InteractionMode>>,
+) -> ToolResult<InteractionMode> {
+    narrowed(
+        parent,
+        requested,
+        "interaction",
+        FailureCode::InteractionModeEscalationDenied,
+    )
 }
 
 fn resolve_options(
@@ -395,13 +424,8 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     let model = resolve_model(cx.engine, agent, &parent, target.model.as_deref())?;
     let options = resolve_options(agent, &parent, &target);
     let runtime_mode = resolve_runtime_mode(parent.permission_mode, args.runtime_mode)?;
-    let interaction_mode = Inheritable::resolve(args.interaction_mode, InteractionMode::Default);
-    if interaction_mode == InteractionMode::Plan {
-        return Err(ToolError::new(
-            FailureCode::InteractionModeEscalationDenied,
-            "Plan interaction mode is not available in this environment yet. Omit interactionMode.",
-        ));
-    }
+    let interaction_mode =
+        resolve_interaction_mode(parent.interaction_mode, args.interaction_mode)?;
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
     let mode = args.mode.unwrap_or(DelegationMode::Async);
     let title = first_line_title(args.title.as_deref().unwrap_or(&args.task));
@@ -415,7 +439,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             model_id: model.clone(),
             effort: effort_of(&options),
             permission_mode: runtime_mode,
-            orchestration_enabled: false,
+            interaction_mode,
         },
         at,
     )?;
@@ -715,6 +739,22 @@ mod tests {
                 .unwrap_err()
                 .code,
             FailureCode::RuntimeModeEscalationDenied
+        );
+    }
+
+    #[test]
+    fn plan_children_stay_in_plan() {
+        use InteractionMode::*;
+        assert_eq!(resolve_interaction_mode(Plan, None).unwrap(), Plan);
+        assert_eq!(
+            resolve_interaction_mode(Default, Some(Inheritable::Value(Plan))).unwrap(),
+            Plan
+        );
+        let denied = resolve_interaction_mode(Plan, Some(Inheritable::Value(Default))).unwrap_err();
+        assert_eq!(denied.code, FailureCode::InteractionModeEscalationDenied);
+        assert_eq!(
+            denied.message,
+            "Child interaction mode default is broader than parent mode plan."
         );
     }
 

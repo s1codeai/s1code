@@ -174,7 +174,7 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         provider_instance_id: thread.agent_id.clone(),
         model: facts.model.clone(),
         runtime_mode: thread.permission_mode,
-        interaction_mode: InteractionMode::Default,
+        interaction_mode: thread.interaction_mode,
         linked_pull_request: None,
         settled: false,
         settled_at: None,
@@ -347,6 +347,7 @@ fn item_type(body: &ItemBody) -> &'static str {
         ItemBody::AgentMsg { .. } => "assistant_message",
         ItemBody::Thought { .. } => "reasoning",
         ItemBody::Plan { .. } => "todo_list",
+        ItemBody::ProposedPlan { .. } => "proposed_plan",
         ItemBody::ReadSearch { .. } => "file_search",
         ItemBody::EditDiff { .. } => "file_change",
         ItemBody::ExecCommand { .. } => "command_execution",
@@ -368,6 +369,7 @@ fn item_text(body: &ItemBody) -> Option<String> {
                 .collect::<Vec<_>>()
                 .join("\n"),
         ),
+        ItemBody::ProposedPlan { text } => Some(text.clone()),
         ItemBody::ReadSearch { target, .. } => Some(target.clone()),
         ItemBody::EditDiff {
             path,

@@ -166,6 +166,9 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
             target: trimmed(str_of(item, "namespace")),
             result: dynamic_result(item),
         },
+        "plan" => ItemBody::ProposedPlan {
+            text: str_of(item, "text").unwrap_or_default().to_owned(),
+        },
         "webSearch" => ItemBody::Generic {
             action: ActionCode::Fetch,
             tool: "web_search".into(),
@@ -669,6 +672,20 @@ mod tests {
         let mut out = Vec::new();
         items.on_notification(method, &params, &mut out);
         out
+    }
+
+    #[test]
+    fn plan_items_become_proposed_plans_like_t3() {
+        let mut items = Items::new(PathBuf::from("/w"));
+        let out = run(
+            &mut items,
+            "item/completed",
+            json!({ "threadId": "t", "turnId": "u", "item": { "type": "plan", "id": "p1", "text": "1. Read" } }),
+        );
+        assert!(out.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool { body: ItemBody::ProposedPlan { text }, status: ItemStatus::Completed, .. } if text == "1. Read"
+        )));
     }
 
     #[test]

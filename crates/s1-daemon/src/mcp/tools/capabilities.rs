@@ -123,7 +123,7 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
             })
             .collect(),
         runtime_mode: thread.permission_mode,
-        interaction_mode: InteractionMode::Default,
+        interaction_mode: thread.interaction_mode,
         providers,
         features: Features {
             app_owned_subagents: true,

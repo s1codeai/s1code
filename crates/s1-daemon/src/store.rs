@@ -10,6 +10,7 @@ use s1_protocol::model::{
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +66,7 @@ pub struct NewThread {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
-    pub orchestration_enabled: bool,
+    pub interaction_mode: InteractionMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -217,7 +218,7 @@ impl Store {
             model_id: new.model_id,
             effort: new.effort,
             permission_mode: new.permission_mode,
-            orchestration_enabled: new.orchestration_enabled,
+            interaction_mode: new.interaction_mode,
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,
@@ -228,7 +229,7 @@ impl Store {
         };
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-                permission_mode, orchestration_enabled, status, created_at, updated_at, effort)
+                permission_mode, interaction_mode, status, created_at, updated_at, effort)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
             params![
                 thread.thread_id.as_str(),
@@ -238,7 +239,7 @@ impl Store {
                 thread.agent_id,
                 thread.model_id,
                 thread.permission_mode.as_str(),
-                thread.orchestration_enabled,
+                thread.interaction_mode.as_str(),
                 thread.status.as_str(),
                 at,
                 thread.effort
@@ -314,7 +315,8 @@ impl Store {
                 agent_id = COALESCE(?5, agent_id),
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = ?7,
-                effort = NULLIF(COALESCE(?8, effort), '')
+                effort = NULLIF(COALESCE(?8, effort), ''),
+                interaction_mode = COALESCE(?9, interaction_mode)
              WHERE thread_id = ?1",
             params![
                 patch.thread_id.as_str(),
@@ -324,7 +326,8 @@ impl Store {
                 patch.agent_id,
                 patch.archived,
                 at,
-                patch.effort
+                patch.effort,
+                patch.interaction_mode.map(InteractionMode::as_str)
             ],
         )?;
         if changed == 0 {
@@ -981,7 +984,7 @@ impl Store {
 
 const THREAD_SELECT: &str =
     "SELECT thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-    permission_mode, orchestration_enabled, status, last_seq, worktree_path, branch, archived_at,
+    permission_mode, interaction_mode, status, last_seq, worktree_path, branch, archived_at,
     created_at, updated_at, effort FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1006,7 +1009,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         agent_id: r.get(4)?,
         model_id: r.get(5)?,
         permission_mode: PermissionMode::parse(&mode).unwrap_or(PermissionMode::ApprovalRequired),
-        orchestration_enabled: r.get(7)?,
+        interaction_mode: parse_column(7, &r.get::<_, String>(7)?, InteractionMode::parse)?,
         status: ThreadStatus::parse(&status).unwrap_or(ThreadStatus::Idle),
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
@@ -1107,7 +1110,7 @@ mod tests {
                     model_id: None,
                     effort: Some("high".into()),
                     permission_mode: PermissionMode::ApprovalRequired,
-                    orchestration_enabled: false,
+                    interaction_mode: Default::default(),
                 },
                 1,
             )
@@ -1124,7 +1127,28 @@ mod tests {
             effort: None,
             agent_id: None,
             archived: None,
+            interaction_mode: None,
         }
+    }
+
+    #[test]
+    fn interaction_mode_round_trips() {
+        let (store, thread) = setup();
+        assert_eq!(thread.interaction_mode, InteractionMode::Default);
+        let plan = store
+            .update_thread(
+                &ThreadUpdateParams {
+                    interaction_mode: Some(InteractionMode::Plan),
+                    ..patch(&thread)
+                },
+                1,
+            )
+            .unwrap();
+        assert_eq!(plan.interaction_mode, InteractionMode::Plan);
+        assert_eq!(
+            store.thread(&thread.thread_id).unwrap().interaction_mode,
+            InteractionMode::Plan
+        );
     }
 
     #[test]
@@ -1171,7 +1195,7 @@ mod tests {
                     model_id: None,
                     effort: None,
                     permission_mode: PermissionMode::ApprovalRequired,
-                    orchestration_enabled: false,
+                    interaction_mode: Default::default(),
                 },
                 2,
             )

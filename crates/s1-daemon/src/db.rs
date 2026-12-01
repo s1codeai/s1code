@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -32,6 +32,11 @@ CREATE TABLE delegated_tasks (
     UNIQUE (parent_thread_id, client_request_id)
 );
 CREATE INDEX delegated_tasks_child ON delegated_tasks(child_thread_id);
+"#;
+
+const SCHEMA_V4: &str = r#"
+ALTER TABLE threads DROP COLUMN orchestration_enabled;
+ALTER TABLE threads ADD COLUMN interaction_mode TEXT NOT NULL DEFAULT 'default';
 "#;
 
 const SCHEMA_V1: &str = r#"
@@ -177,6 +182,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA_V3)?;
         tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
+    if version < 4 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V4)?;
+        tx.pragma_update(None, "user_version", 4)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
