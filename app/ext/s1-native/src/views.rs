@@ -33,7 +33,6 @@ pub struct ModelView {
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
     pub service_tiers: Vec<TierView>,
-    pub is_default: bool,
     pub custom: bool,
     pub hidden: bool,
 }
@@ -86,7 +85,6 @@ pub struct SettingsView {
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct DaemonInfoView {
-    pub daemon_name: String,
     pub daemon_version: String,
     pub protocol: String,
     pub pid: u32,
@@ -140,7 +138,6 @@ pub struct ApprovalView {
     pub command: Option<String>,
     pub path: Option<String>,
     pub cwd: Option<String>,
-    pub scope_key: Option<String>,
     pub scope_label: Option<String>,
     pub created_at: f64,
 }
@@ -148,10 +145,8 @@ pub struct ApprovalView {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct TurnView {
     pub turn_id: String,
-    pub trigger: String,
     pub started_at: f64,
     pub ended_at: Option<f64>,
-    pub stop_reason: Option<String>,
     pub context_tokens: Option<f64>,
     pub context_window: Option<f64>,
 }
@@ -209,7 +204,6 @@ pub struct ItemView {
     pub child_thread_id: Option<String>,
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
-    pub tool: String,
     pub code: String,
     pub created_at: f64,
     pub updated_at: f64,
@@ -220,18 +214,6 @@ pub struct ItemUpdate {
     pub kind: String,
     pub item: Option<ItemView>,
     pub text: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct SceneView {
-    pub name: String,
-    pub mode: String,
-    pub frame: u32,
-    pub frames: u32,
-    pub position_ms: f64,
-    pub duration_ms: f64,
-    pub finished: bool,
-    pub held: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -353,7 +335,6 @@ fn model(m: &ModelInfo) -> ModelView {
                 name: t.name.clone(),
             })
             .collect(),
-        is_default: m.is_default,
         custom: m.custom,
         hidden: m.hidden,
     }
@@ -423,7 +404,6 @@ pub fn settings(s: &Settings) -> SettingsView {
 
 pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
     DaemonInfoView {
-        daemon_name: d.daemon_name.clone(),
         daemon_version: d.daemon_version.clone(),
         protocol: d.protocol.to_string(),
         pid: d.pid,
@@ -470,7 +450,6 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
         command: p.command.clone(),
         path: p.path.clone(),
         cwd: p.cwd.clone(),
-        scope_key: p.scope.as_ref().map(|s| s.key.clone()),
         scope_label: p.scope.as_ref().and_then(|s| s.label.clone()),
         created_at: p.created_at as f64,
     }
@@ -479,10 +458,8 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
 pub fn turn(t: &TurnState) -> TurnView {
     TurnView {
         turn_id: t.turn_id.to_string(),
-        trigger: t.trigger.as_str().to_owned(),
         started_at: t.started_at as f64,
         ended_at: t.ended_at.map(|at| at as f64),
-        stop_reason: t.stop_reason.map(|r| r.as_str().to_owned()),
         context_tokens: t.context_tokens.map(|v| v as f64),
         context_window: t.context_window.map(|v| v as f64),
     }
@@ -607,7 +584,6 @@ pub fn item(i: &Item) -> ItemView {
             view.conclusion = conclusion.clone();
         }
         ItemBody::Generic { tool, target, .. } => {
-            view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
         ItemBody::ContextReset { reason } => view.code = wire(reason),

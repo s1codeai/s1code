@@ -4,8 +4,8 @@ use s1_client_core::{ClientStore, Replay};
 
 use crate::listeners::{Keyed, Listeners};
 use crate::views::{
-    AgentView, ApprovalView, EnvironmentView, ItemUpdate, ProjectView, SceneView, SettingsView,
-    ThreadView, TurnView,
+    AgentView, ApprovalView, EnvironmentView, ItemUpdate, ProjectView, SettingsView, ThreadView,
+    TurnView,
 };
 
 pub const LOCAL: &str = "local";
@@ -25,21 +25,11 @@ impl Mode {
             _ => Mode::Live,
         }
     }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Mode::Live => "live",
-            Mode::Manual => "manual",
-            Mode::Final => "final",
-        }
-    }
 }
 
 pub struct Scene {
     pub replay: Replay,
-    pub name: String,
     pub mode: Mode,
-    pub held: bool,
 }
 
 pub enum Source {
@@ -67,7 +57,6 @@ pub struct Subscribers {
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,
     pub item: Keyed<ThreadKey, ItemUpdate>,
-    pub scene: Listeners<SceneView>,
 }
 
 thread_local! {

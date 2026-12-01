@@ -5,14 +5,14 @@ use s1_protocol::permission::PermissionMode;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::live;
 use crate::publish::{
-    agent_list, approval_list, environment_list, item_ids, item_view, project_list, scene_view,
-    settings_view, thread_list, turn_list,
+    agent_list, approval_list, environment_list, item_ids, item_view, project_list, settings_view,
+    thread_list, turn_list,
 };
 use crate::scene;
 use crate::state::{Mode, SUBSCRIBERS, is_scene, local};
 use crate::views::{
     ActionResult, AgentView, ApprovalView, DaemonInfoView, EnvironmentView, FailureCode,
-    ItemUpdate, ItemView, ProjectView, SceneView, SettingsView, ThreadView, TurnView,
+    ItemUpdate, ItemView, ProjectView, SettingsView, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
@@ -166,19 +166,6 @@ impl Client {
         }
     }
 
-    pub fn open_path(path: String) -> bool {
-        #[cfg(target_os = "macos")]
-        return std::process::Command::new("open")
-            .arg(&path)
-            .spawn()
-            .is_ok();
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = path;
-            false
-        }
-    }
-
     pub fn approvals() -> Vec<ApprovalView> {
         approval_list()
     }
@@ -259,15 +246,6 @@ impl Client {
         let key = (env_id, thread_id);
         let id = SUBSCRIBERS.with(|s| s.borrow_mut().turns.add(key.clone(), listener));
         Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().turns.remove(&key, id)))
-    }
-
-    pub fn scene() -> SceneView {
-        scene_view()
-    }
-
-    pub fn on_scene(#[args(scene)] listener: Callback<SceneView>) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().scene.add(listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().scene.remove(id)))
     }
 
     pub fn start_scene(name: String, mode: String, _cx: &mut ModuleCx) -> ActionResult {
@@ -535,21 +513,6 @@ impl Client {
             return live::remove_project(session, project_id).await;
         }
         let _ = project_id;
-        offline_code()
-    }
-
-    pub async fn archive_thread(env_id: String, thread_id: String) -> ActionResult {
-        if let Some(rejected) = check_thread(&env_id, &thread_id) {
-            return rejected;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(session) = live::session() {
-            let patch = live::ThreadPatch {
-                archived: Some(true),
-                ..live::ThreadPatch::default()
-            };
-            return live::update_thread(session, thread_id, patch).await;
-        }
         offline_code()
     }
 

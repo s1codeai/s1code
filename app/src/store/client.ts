@@ -367,7 +367,7 @@ export async function archiveThread(thread?: ThreadView): Promise<ActionResult> 
   const selected = selection();
   const target = thread ? { envId: thread.envId, threadId: thread.threadId } : selected;
   if (!target) return failed("unknownThread");
-  const result = await Client.archiveThread(target.envId, target.threadId);
+  const result = await Client.setArchived(target.envId, target.threadId, true);
   if (result.ok && selected && selected.threadId === target.threadId && selected.envId === target.envId) startNewThread();
   return result;
 }
