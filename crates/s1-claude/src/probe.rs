@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
+use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -185,8 +186,74 @@ pub fn capabilities_environment(base: &Env) -> Env {
     env
 }
 
+const DEFAULT_ENTRY: &str = "default";
+const BRAND: &str = "Claude";
+
+fn brand_name(display: &str) -> String {
+    if display.starts_with(BRAND) {
+        display.to_owned()
+    } else {
+        format!("{BRAND} {display}")
+    }
+}
+
+pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
+    let Some(list) = models.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|entry| {
+            let value = entry.get("value").and_then(Value::as_str)?;
+            let resolved = entry.get("resolvedModel").and_then(Value::as_str)?;
+            if value == DEFAULT_ENTRY || value == resolved {
+                return None;
+            }
+            let display = entry
+                .get("displayName")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(value);
+            let efforts = if entry.get("supportsEffort").and_then(Value::as_bool) == Some(true) {
+                entry
+                    .get("supportedEffortLevels")
+                    .and_then(Value::as_array)
+                    .map(|levels| {
+                        levels
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let service_tiers =
+                if entry.get("supportsFastMode").and_then(Value::as_bool) == Some(true) {
+                    vec![ServiceTier {
+                        id: crate::FAST_TIER.to_owned(),
+                        name: "Fast".to_owned(),
+                    }]
+                } else {
+                    Vec::new()
+                };
+            Some(ModelInfo {
+                efforts,
+                service_tiers,
+                ..ModelInfo::new(value, &brand_name(display))
+            })
+        })
+        .collect()
+}
+
+struct Initialized {
+    account: Option<Value>,
+    models: Vec<ModelInfo>,
+}
+
 enum AccountOutcome {
-    Account(Option<Value>),
+    Account(Initialized),
     TimedOut,
     Failed,
 }
@@ -244,12 +311,14 @@ async fn probe_account(program: &str, base: &Env, launch_args: &[String]) -> Acc
             if response.get("subtype").and_then(Value::as_str) != Some("success") {
                 return AccountOutcome::Failed;
             }
-            return AccountOutcome::Account(
-                response
-                    .get("response")
-                    .and_then(|r| r.get("account"))
-                    .cloned(),
-            );
+            let body = response.get("response");
+            return AccountOutcome::Account(Initialized {
+                account: body.and_then(|r| r.get("account")).cloned(),
+                models: body
+                    .and_then(|r| r.get("models"))
+                    .map(model_catalog)
+                    .unwrap_or_default(),
+            });
         }
         AccountOutcome::Failed
     };
@@ -326,8 +395,8 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         return installed;
     }
     let version = parse_version(&format!("{stdout}\n{stderr}"));
-    let account = match probe_account(&program, &env, &launch.args).await {
-        AccountOutcome::Account(account) => account,
+    let Initialized { account, models } = match probe_account(&program, &env, &launch.args).await {
+        AccountOutcome::Account(initialized) => initialized,
         AccountOutcome::TimedOut | AccountOutcome::Failed => {
             return ProviderStatus {
                 version,
@@ -341,6 +410,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
     ProviderStatus {
         version,
         authenticated: Some(authenticated),
+        models,
         ..installed
     }
 }
@@ -442,6 +512,42 @@ mod tests {
             .unwrap();
         let fallback = args.iter().position(|a| a == "--fallback-model").unwrap();
         assert!(fallback < strict);
+    }
+
+    const RECORDED_MODELS: &str = r#"[
+        {"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","description":"Opus 5.5 · Best for everyday, complex tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
+        {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","description":"For complex work and everyday tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
+        {"value":"fable","resolvedModel":"claude-fable-5-2","displayName":"Fable 5.2","description":"For your toughest challenges","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"],"supportsFastMode":true},
+        {"value":"sonnet","resolvedModel":"claude-sonnet-5-5","displayName":"Sonnet 5.5","description":"Most efficient for simpler tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+        {"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5","description":"Fastest for quick answers","supportsThinkingOff":true},
+        {"value":"claude-opus-4-6","resolvedModel":"claude-opus-4-6","displayName":"Opus 4.6","description":"Best for everyday, complex tasks","supportsEffort":true,"supportedEffortLevels":["low","medium","high","max"]}
+    ]"#;
+
+    #[test]
+    fn catalog_lists_the_cli_aliases_under_the_names_it_reports() {
+        let models: Value = serde_json::from_str(RECORDED_MODELS).unwrap();
+        let catalog = model_catalog(&models);
+        let names: Vec<(&str, &str)> = catalog
+            .iter()
+            .map(|m| (m.model_id.as_str(), m.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("opus", "Claude Opus 5.5"),
+                ("fable", "Claude Fable 5.2"),
+                ("sonnet", "Claude Sonnet 5.5"),
+            ]
+        );
+        assert_eq!(catalog[0].efforts.len(), 5);
+        assert_eq!(catalog[0].service_tiers[0].id, crate::FAST_TIER);
+        assert!(catalog[2].service_tiers.is_empty());
+        assert!(model_catalog(&json!({})).is_empty());
+        assert_eq!(
+            model_catalog(&json!([{"value":"x","resolvedModel":"y","displayName":"Claude X"}]))[0]
+                .name,
+            "Claude X"
+        );
     }
 
     #[test]

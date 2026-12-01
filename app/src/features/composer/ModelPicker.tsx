@@ -1,16 +1,15 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
+import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
-import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
 import { Popover } from "../../ui/Popover";
-import { Pressable } from "../../ui/Pressable";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
-import { Txt } from "../../ui/Txt";
 import { clampEffort, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
 import { persist } from "../shell/feedback";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
@@ -20,6 +19,7 @@ export type ModelPickerProps = {
   model: string;
   effort: string;
   permission: PermissionMode;
+  permissionCeiling?: PermissionMode;
   agentLocked: boolean;
   testID: string;
   onAgent?: (agentId: string) => void;
@@ -31,75 +31,31 @@ function findAgent(id: string | undefined): AgentView | undefined {
   return agents().find((agent) => agent.agentId === id);
 }
 
-function monogram(agent: AgentView): string {
-  const words = agent.name.split(/\s+/).filter((word) => word.length > 0);
-  const [first, second] = words;
-  if (first && second) return (first.charAt(0) + second.charAt(0)).toUpperCase();
-  return agent.name.slice(0, 2).toUpperCase();
-}
-
 export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
 }
 
 function Rail(props: { prefix: string; focus: string | undefined; locked: boolean; current: string | undefined; onFocus: (id: string) => void }) {
   return (
-    <View class="w-12 shrink-0 items-center gap-1 border-r border-line-1 py-2">
+    <View class="w-12 shrink-0 gap-1 border-r border-line-1 py-2">
       <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
         {(agent) => {
-          const disabled = () => !agent().available || (props.locked && agent().agentId !== props.current);
+          const pinned = () => props.locked && agent().agentId !== props.current;
           return (
-            <Pressable
+            <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
               label={agent().name}
-              shape="tile"
               selected={props.focus === agent().agentId}
-              disabled={disabled()}
-              tooltip={<Tip label={agent().name} detail={props.locked && agent().agentId !== props.current ? t("agent.switchNote") : undefined} placement="right" />}
+              disabled={!agent().available || pinned()}
+              tooltip={<Tip label={agent().name} detail={pinned() ? t("agent.switchNote") : undefined} placement="right" />}
               onPress={() => props.onFocus(agent().agentId)}
             >
-              <Txt size="small" weight="semibold" tone="3" hoverTone="1">
-                {monogram(agent())}
-              </Txt>
-            </Pressable>
+              <AgentLogo kind={agent().kind} size={18} />
+            </RailTile>
           );
         }}
       </Each>
     </View>
-  );
-}
-
-function ModelRow(props: { label: string; checked: boolean; shortcut?: string; testID?: string; onPress: () => void }) {
-  return (
-    <Pressable testID={props.testID} label={props.label} shape="option" selected={props.checked} onPress={props.onPress}>
-      <Txt grow lines={1}>
-        {props.label}
-      </Txt>
-      <If when={props.checked}>
-        <Icon name="check" size={12} tone="2" />
-      </If>
-      <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
-    </Pressable>
-  );
-}
-
-function EffortRow(props: { label: string; note?: string; checked: boolean; testID?: string; onPress: () => void }) {
-  return (
-    <Pressable testID={props.testID} label={props.label} shape="option" highlightSelected={false} selected={props.checked} onPress={props.onPress}>
-      <Txt grow lines={1}>
-        {props.label}
-      </Txt>
-      <If when={props.note}>
-        {(note) => (
-          <Txt size="small" tone="4">
-            {note()}
-          </Txt>
-        )}
-      </If>
-      <If when={props.checked}>
-        <Icon name="check" size={12} tone="1" />
-      </If>
-    </Pressable>
   );
 }
 
@@ -114,37 +70,32 @@ type EffortListProps = {
 function EffortList(props: EffortListProps) {
   return (
     <>
-      <View class="mx-1 mb-1 h-9 flex-row items-center gap-2 border-b border-line-1 px-1">
-        <Txt tone="3" grow>
-          {t("settings.model.effort")}
-        </Txt>
-        <Txt size="small" tone="4" lines={1} shrink>
-          {props.modelLabel}
-        </Txt>
+      <View class="mx-3">
+        <PickerHeader title={t("picker.reasoning")} detail={props.modelLabel} />
       </View>
-      <If
-        when={props.efforts.length > 0}
-        else={
-          <View class="px-2.5 pt-1.5">
-            <Txt size="small" tone="4">
-              {t("picker.noEffort")}
-            </Txt>
-          </View>
-        }
-      >
-        <EffortRow testID="effort-default" label={t("settings.model.agentDefault")} checked={!props.effort} onPress={() => props.onChoose("")} />
-        <Each of={props.efforts}>
-          {(entry) => (
-            <EffortRow
-              testID={`effort-${entry()}`}
-              label={effortLabel(entry())}
-              note={props.defaultEffort === entry() ? t("picker.default") : undefined}
-              checked={props.effort === entry()}
-              onPress={() => props.onChoose(entry())}
-            />
-          )}
-        </Each>
-      </If>
+      <View class="gap-0.5 px-1.5 pt-1.5">
+        <If when={props.efforts.length > 0} else={<PickerNote text={t("picker.noEffort")} />}>
+          <PickerRow
+            testID="effort-default"
+            label={t("settings.model.agentDefault")}
+            highlight={false}
+            checked={!props.effort}
+            onPress={() => props.onChoose("")}
+          />
+          <Each of={props.efforts}>
+            {(entry) => (
+              <PickerRow
+                testID={`effort-${entry()}`}
+                label={effortLabel(entry())}
+                note={props.defaultEffort === entry() ? t("picker.default") : undefined}
+                highlight={false}
+                checked={props.effort === entry()}
+                onPress={() => props.onChoose(entry())}
+              />
+            )}
+          </Each>
+        </If>
+      </View>
     </>
   );
 }
@@ -152,27 +103,33 @@ function EffortList(props: EffortListProps) {
 function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) {
   const tiers = () => props.model?.serviceTiers ?? [];
   const current = () => agentSettings(props.agent.agentId).serviceTier;
+  const scope = () => t("picker.speedScope", { agent: props.agent.name });
   const options = () => [
-    { value: "", label: t("picker.standard") },
-    ...tiers().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name), icon: tier.id === "fast" ? ("zap" as const) : undefined })),
+    { value: "", label: t("picker.standard"), testID: "picker-speed-standard" },
+    ...tiers().map((tier) => ({
+      value: tier.id,
+      label: tierLabel(tier.id, tier.name),
+      icon: tier.id === "fast" ? ("zap" as const) : undefined,
+      testID: `picker-speed-${tier.id}`,
+    })),
   ];
   return (
     <If when={tiers().length > 0}>
       <Segmented
         testID="picker-speed"
-        label={t("picker.speedScope", { agent: props.agent.name })}
+        label={scope()}
+        tooltip={<Tip label={t("picker.speed")} detail={scope()} placement="top" />}
         value={current()}
         options={options()}
         onChange={(value) => persist(saveAgentSettings(props.agent.agentId, { serviceTier: value }))}
       />
-      <Txt size="small" tone="4" lines={1} shrink>
-        {t("picker.speedScope", { agent: props.agent.name })}
-      </Txt>
     </If>
   );
 }
 
-function PermissionMenu(props: { mode: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
+function PermissionMenu(props: { mode: PermissionMode; ceiling?: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
+  const limit = () => (props.ceiling ? permissionModes.indexOf(props.ceiling) : permissionModes.length - 1);
+  const blocked = (mode: PermissionMode) => permissionModes.indexOf(mode) > limit();
   return (
     <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<MenuTrigger variant="control" icon="shield" label={permissionLabel(props.mode)} testID="permission-menu" />}>
       <Each of={permissionModes}>
@@ -181,8 +138,9 @@ function PermissionMenu(props: { mode: PermissionMode; onChoose: (mode: Permissi
             testID={`permission-${option()}`}
             checkable
             checked={props.mode === option()}
+            disabled={blocked(option())}
             label={permissionLabel(option())}
-            description={permissionHint(option())}
+            description={blocked(option()) ? t("permission.childLimit") : permissionHint(option())}
             onSelect={() => props.onChoose(option())}
           />
         )}
@@ -207,6 +165,8 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   };
   const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
   const efforts = () => effortsFor(agent(), model());
+  const kind = () => agent()?.kind ?? "";
+  const showKeys = () => !isNarrow();
   const focusAgent = (id: string) => {
     focus.set(id);
     query.set("");
@@ -223,7 +183,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   };
   const effortList = () => (
     <EffortList
-      modelLabel={model() ? modelName(agent(), model()) : ""}
+      modelLabel={model() ? modelName(agent(), model()) : t("settings.model.agentDefault")}
       efforts={efforts()}
       effort={effort()}
       defaultEffort={chosenModel()?.defaultEffort ?? ""}
@@ -237,11 +197,11 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
     });
   }
   return (
-    <View class="flex-col" classList={{ "w-[560px] h-[352px]": !isNarrow(), "w-[340px] h-[420px]": isNarrow() }}>
+    <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
         <Rail prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} locked={props.agentLocked} onFocus={focusAgent} />
-        <View class="min-w-0 flex-1 flex-col">
-          <View class="mx-2.5 mt-2">
+        <View class="min-w-0 flex-1 flex-col pt-2">
+          <View class="mx-3">
             <SearchField
               testID="picker-search"
               variant="underline"
@@ -256,40 +216,44 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
             />
           </View>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
-            <ModelRow testID="model-default" label={t("settings.model.agentDefault")} checked={!model()} onPress={() => pick("")} />
+            <PickerRow
+              testID="model-default"
+              label={t("settings.model.agentDefault")}
+              leading={<Icon name="terminal" size={14} tone="3" />}
+              tooltip={<Tip label={t("settings.model.agentDefault")} detail={t("picker.agentDefaultHint", { agent: agent()?.name ?? "" })} placement="right" />}
+              checked={!model()}
+              shortcutColumn={showKeys()}
+              onPress={() => pick("")}
+            />
             <Each of={list()} key={(entry) => entry.modelId}>
               {(entry) => (
-                <ModelRow
+                <PickerRow
                   testID={`model-${entry().modelId}`}
                   label={entry().name}
+                  leading={<AgentLogo kind={kind()} size={14} />}
                   checked={model() === entry().modelId}
-                  shortcut={list().indexOf(entry()) < 9 && !isNarrow() ? `mod+${list().indexOf(entry()) + 1}` : undefined}
+                  shortcutColumn={showKeys()}
+                  shortcut={list().indexOf(entry()) < 9 ? `mod+${list().indexOf(entry()) + 1}` : undefined}
                   onPress={() => pick(entry().modelId)}
                 />
               )}
             </Each>
             <If when={list().length === 0 && query().length > 0}>
-              <View class="h-8 justify-center px-2.5">
-                <Txt tone="4">{t("picker.noMatch")}</Txt>
-              </View>
+              <PickerNote text={t("picker.noMatch")} />
             </If>
             <If when={isNarrow()}>
-              <View class="pt-2">
-                {effortList()}
-              </View>
+              <View class="-mx-1.5 pt-2">{effortList()}</View>
             </If>
           </Scroll>
         </View>
         <If when={!isNarrow()}>
-          <View class="w-[184px] shrink-0 border-l border-line-1 px-1.5 py-2">
-            {effortList()}
-          </View>
+          <View class="w-[212px] shrink-0 border-l border-line-1 pt-2">{effortList()}</View>
         </If>
       </View>
       <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
         <If when={agent()}>{(current) => <SpeedToggle agent={current()} model={chosenModel()} />}</If>
         <View class="flex-1" />
-        <PermissionMenu mode={props.permission} onChoose={props.onPermission} />
+        <PermissionMenu mode={props.permission} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
       </View>
     </View>
   );
@@ -297,6 +261,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
 
 export function ModelPicker(props: ModelPickerProps) {
   const open = signal(false);
+  const agent = () => findAgent(props.agentId);
   return (
     <Popover
       open={open()}
@@ -307,7 +272,8 @@ export function ModelPicker(props: ModelPickerProps) {
         <MenuTrigger
           variant="picker"
           testID={props.testID}
-          label={pickerName(findAgent(props.agentId), props.agentId, props.model)}
+          leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
+          label={pickerName(agent(), props.agentId, props.model)}
           detail={props.effort ? effortLabel(props.effort) : undefined}
         />
       }

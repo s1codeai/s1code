@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -12,12 +12,13 @@ export type SegmentedProps = {
   label: string;
   options: SegmentedOption[];
   testID?: string;
+  tooltip?: JSX.Element;
   onChange: (value: string) => void;
 };
 
 export function Segmented(props: SegmentedProps) {
   return (
-    <View testID={props.testID} accessibilityLabel={props.label} class="shrink-0 flex-row gap-0.5 rounded-lg bg-surface-2 p-0.5">
+    <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="shrink-0 flex-row gap-0.5 rounded-lg bg-surface-2 p-0.5">
       <Each of={props.options} key={(option) => option.value}>
         {(option) => (
           <BaseButton

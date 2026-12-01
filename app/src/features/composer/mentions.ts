@@ -75,9 +75,3 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
     }));
 }
-
-const LOGO_COLORS: Record<string, string> = { claude: "#d97757" };
-
-export function logoColor(agentKind: string): string | null {
-  return LOGO_COLORS[agentKind] ?? null;
-}

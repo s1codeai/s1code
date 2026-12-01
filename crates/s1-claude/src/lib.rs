@@ -34,10 +34,10 @@ impl ClaudeProvider {
 pub const FAST_TIER: &str = "fast";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const MODELS: [(&str, &str); 4] = [
-    ("fable", "Fable"),
-    ("opus", "Opus"),
-    ("sonnet", "Sonnet"),
-    ("haiku", "Haiku"),
+    ("opus", "Claude Opus"),
+    ("fable", "Claude Fable"),
+    ("sonnet", "Claude Sonnet"),
+    ("haiku", "Claude Haiku"),
 ];
 
 pub fn catalog() -> Vec<ModelInfo> {
@@ -65,7 +65,7 @@ impl s1_provider::Provider for ClaudeProvider {
     fn probe(&self, command: LaunchCommand) -> s1_provider::BoxFuture<ProviderStatus> {
         Box::pin(async move {
             let mut status = probe::check_status(&command).await;
-            if status.installed {
+            if status.installed && status.models.is_empty() {
                 status.models = catalog();
             }
             status
@@ -96,7 +96,7 @@ mod catalog_tests {
     fn catalog_uses_cli_aliases_with_efforts_and_fast_tier() {
         let models = catalog();
         let ids: Vec<&str> = models.iter().map(|m| m.model_id.as_str()).collect();
-        assert_eq!(ids, ["fable", "opus", "sonnet", "haiku"]);
+        assert_eq!(ids, ["opus", "fable", "sonnet", "haiku"]);
         assert!(models.iter().all(|m| m.efforts.len() == EFFORTS.len()));
         assert_eq!(models[0].service_tiers[0].id, FAST_TIER);
     }

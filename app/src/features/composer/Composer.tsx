@@ -86,6 +86,10 @@ export function SendButton(props: { busy: boolean; disabled: boolean; testID: st
 function ThreadPicker() {
   const thread = () => currentThread();
   const agent = () => agents().find((candidate) => candidate.agentId === thread()?.agentId);
+  const parent = () => {
+    const id = thread()?.parentThreadId;
+    return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
+  };
   return (
     <ModelPicker
       testID="agent-menu"
@@ -93,6 +97,7 @@ function ThreadPicker() {
       model={thread()?.modelId ?? ""}
       effort={thread()?.effort ?? ""}
       permission={thread()?.permissionMode ?? "approvalRequired"}
+      permissionCeiling={parent()?.permissionMode}
       agentLocked
       onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {
@@ -179,14 +184,7 @@ export function Composer() {
       </If>
       <Frame kind="composer">
         <PlusButton testID="plus-menu" />
-        <RichEditor
-          editor={editor.session}
-          testID="composer-input"
-          placeholder={placeholder()}
-          accessibilityLabel={placeholder()}
-          class="min-w-0 flex-1 min-h-6 max-h-[384px] px-2 text-[15px] leading-6 text-fg-1"
-          classes={{ placeholder: "text-fg-4", caret: "bg-fg-1", selection: "bg-focus/25" }}
-        />
+        <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} />
         <ThreadPicker />
         <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
       </Frame>
