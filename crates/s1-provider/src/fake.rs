@@ -82,6 +82,9 @@ impl Turn<'_> {
                 command = self.rx.recv() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
+                    Some(DriverCommand::Prompt { text }) => {
+                        self.emit(DriverEvent::SteerRejected { text });
+                    }
                     Some(_) => {}
                 },
             }
@@ -173,6 +176,9 @@ impl Turn<'_> {
                     request_key: key,
                     decision,
                 }) if key == request_key => return Ok(decision),
+                Some(DriverCommand::Prompt { text }) => {
+                    self.emit(DriverEvent::SteerRejected { text });
+                }
                 Some(_) => {}
             }
         }

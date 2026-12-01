@@ -644,6 +644,8 @@ impl Session {
                 turn.steered = true;
                 turn.pending_steers.insert(uuid.clone());
                 self.write(user_message_frame(&text, &uuid, true));
+            } else {
+                self.emit(DriverEvent::SteerRejected { text });
             }
             return Flow::Continue;
         }
