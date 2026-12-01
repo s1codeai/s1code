@@ -2,7 +2,9 @@ use nsh_core::prelude::*;
 use s1_client_core::TurnState;
 use s1_protocol::ErrorCode;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
-use s1_protocol::model::{AgentInfo, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary};
+use s1_protocol::model::{
+    AgentInfo, AgentStatus, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary,
+};
 use s1_protocol::ops::DaemonInfo;
 use s1_protocol::settings::{AgentSettings, Settings};
 use serde_json::Value;
@@ -360,17 +362,18 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
-        status: a.status.clone().unwrap_or_else(|| {
-            if a.available {
-                "ready"
+        status: a
+            .status
+            .unwrap_or(if a.available {
+                AgentStatus::Ready
             } else {
-                "not_installed"
-            }
-            .to_owned()
-        }),
+                AgentStatus::NotInstalled
+            })
+            .as_str()
+            .to_owned(),
         version: a.version.clone(),
         enabled: a.enabled,
-        kind: a.kind.clone().unwrap_or_default(),
+        kind: a.kind.map(|k| k.as_str().to_owned()).unwrap_or_default(),
         command: a.command.clone().unwrap_or_default(),
         efforts: a.efforts.clone(),
         models: a.models.iter().map(model).collect(),

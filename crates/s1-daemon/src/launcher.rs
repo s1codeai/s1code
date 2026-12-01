@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use s1_protocol::model::{AgentInfo, ModelInfo, Timestamp, now_ms};
+use s1_protocol::model::{AgentInfo, AgentKind, AgentStatus, ModelInfo, Timestamp, now_ms};
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
-    AgentKind, AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, Provider, ProviderStatus,
+    AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, Provider, ProviderStatus,
     SessionConfig, StartError,
 };
 
@@ -44,14 +44,6 @@ fn expand(path: &str, env: &Env) -> String {
             format!("{}/{}", home.trim_end_matches('/'), &path[2..])
         }
         _ => path.to_owned(),
-    }
-}
-
-fn kind_name(kind: AgentKind) -> &'static str {
-    match kind {
-        AgentKind::Claude => "claude",
-        AgentKind::Codex => "codex",
-        AgentKind::Fake => "fake",
     }
 }
 
@@ -195,14 +187,14 @@ impl Launcher {
                     _ if !agent.enabled => (
                         false,
                         entry.and_then(|(s, _)| s.version.clone()),
-                        "disabled",
+                        AgentStatus::Disabled,
                     ),
-                    None => (false, None, "checking"),
-                    Some((s, _)) if !s.installed => (false, None, "not_installed"),
+                    None => (false, None, AgentStatus::Checking),
+                    Some((s, _)) if !s.installed => (false, None, AgentStatus::NotInstalled),
                     Some((s, _)) if s.authenticated == Some(false) => {
-                        (false, s.version.clone(), "unauthenticated")
+                        (false, s.version.clone(), AgentStatus::Unauthenticated)
                     }
-                    Some((s, _)) => (true, s.version.clone(), "ready"),
+                    Some((s, _)) => (true, s.version.clone(), AgentStatus::Ready),
                 };
                 let provider_efforts = self
                     .providers
@@ -217,9 +209,9 @@ impl Launcher {
                     available,
                     version,
                     models: merge_models(catalog, &agent, &efforts),
-                    status: Some(status.to_owned()),
+                    status: Some(status),
                     enabled: agent.enabled,
-                    kind: Some(kind_name(spec.kind).to_owned()),
+                    kind: Some(spec.kind),
                     command: Some(self.effective(spec, &agent).program),
                     efforts,
                     checked_at: entry.map(|(_, at)| *at),
@@ -361,7 +353,7 @@ mod tests {
         assert!(
             before
                 .iter()
-                .all(|a| a.status.as_deref() == Some("checking"))
+                .all(|a| a.status == Some(AgentStatus::Checking))
         );
         assert!(launcher.refresh().await);
         let after = launcher.agents();
@@ -373,7 +365,7 @@ mod tests {
         assert_eq!(claude.command.as_deref(), Some("claude"));
         assert!(claude.checked_at.is_some());
         let codex = after.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status.as_deref(), Some("unauthenticated"));
+        assert_eq!(codex.status, Some(AgentStatus::Unauthenticated));
         assert!(!launcher.refresh().await);
     }
 
@@ -427,7 +419,7 @@ mod tests {
         assert_eq!(custom.model_id, "claude-opus-5-5");
         assert_eq!(custom.efforts, vec!["low", "max"]);
         let codex = agents.iter().find(|a| a.agent_id == "codex").unwrap();
-        assert_eq!(codex.status.as_deref(), Some("disabled"));
+        assert_eq!(codex.status, Some(AgentStatus::Disabled));
         assert!(!codex.enabled);
         assert!(!launcher.is_enabled("codex"));
         launcher.forget("claude");
@@ -436,6 +428,6 @@ mod tests {
             .into_iter()
             .find(|a| a.agent_id == "claude")
             .unwrap();
-        assert_eq!(claude.status.as_deref(), Some("checking"));
+        assert_eq!(claude.status, Some(AgentStatus::Checking));
     }
 }

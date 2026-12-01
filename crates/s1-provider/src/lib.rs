@@ -10,5 +10,5 @@ pub use driver::{
     SessionConfig, StartError, TurnOptions,
 };
 pub use output::HeadTail;
-pub use registry::{AgentKind, AgentRegistry, AgentSpec};
+pub use registry::{AgentRegistry, AgentSpec};
 pub use shell_env::Env;
