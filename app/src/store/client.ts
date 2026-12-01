@@ -311,15 +311,6 @@ export function approvalsFor(threadId: string | null): ApprovalView[] {
   return approvalsSignal().filter((approval) => approval.threadId === threadId || children.has(approval.threadId));
 }
 
-export function threadStatus(thread: ThreadView): string {
-  const selected = selection();
-  const open = selected && selected.threadId === thread.threadId && selected.envId === thread.envId;
-  if (!open || thread.status !== "running") return thread.status;
-  const turns = turnsSignal();
-  const settled = turns.length > 0 && turns.every((turn) => turn.endedAt != null);
-  return settled ? "idle" : thread.status;
-}
-
 export function startScene(mode: SceneMode): Promise<ActionResult> {
   sourceSignal.set("scene");
   return Client.startScene(SCENE, mode);

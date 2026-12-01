@@ -3,7 +3,8 @@ use s1_client_core::TurnState;
 use s1_protocol::ErrorCode;
 use s1_protocol::item::{CommandOutput, Item, ItemBody};
 use s1_protocol::model::{
-    AgentInfo, AgentStatus, ModelInfo, PendingPermission, ProjectSummary, ThreadSummary,
+    AgentInfo, AgentStatus, ModelInfo, PendingPermission, ProjectSummary, ThreadStatus,
+    ThreadSummary,
 };
 use s1_protocol::ops::DaemonInfo;
 use s1_protocol::settings::{AgentSettings, Settings};
@@ -120,6 +121,7 @@ pub struct ThreadView {
     pub permission_mode: String,
     pub orchestration_enabled: bool,
     pub status: String,
+    pub busy: bool,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -435,7 +437,7 @@ pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
     }
 }
 
-pub fn thread(env_id: &str, t: &ThreadSummary) -> ThreadView {
+pub fn thread(env_id: &str, t: &ThreadSummary, status: ThreadStatus) -> ThreadView {
     ThreadView {
         env_id: env_id.to_owned(),
         thread_id: t.thread_id.to_string(),
@@ -447,7 +449,8 @@ pub fn thread(env_id: &str, t: &ThreadSummary) -> ThreadView {
         effort: t.effort.clone(),
         permission_mode: t.permission_mode.as_str().to_owned(),
         orchestration_enabled: t.orchestration_enabled,
-        status: t.status.as_str().to_owned(),
+        status: status.as_str().to_owned(),
+        busy: status.is_busy(),
         archived: t.archived,
         pinned: t.pinned_at.is_some(),
         pinned_at: t.pinned_at.map(|at| at as f64),
