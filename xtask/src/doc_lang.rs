@@ -71,9 +71,13 @@ fn blocks(source: &str) -> Vec<(usize, String)> {
                 start.get_or_insert(range.start);
                 text.push_str(&chunk);
             }
-            Event::SoftBreak | Event::HardBreak => text.push(' '),
+            Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::TableCell) => text.push(' '),
             Event::End(
-                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell | TagEnd::Item,
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::TableHead
+                | TagEnd::TableRow
+                | TagEnd::Item,
             ) => {
                 if let Some(offset) = start.take() {
                     found.push((offset, std::mem::take(&mut text)));
@@ -179,6 +183,12 @@ mod tests {
     fn owner_docs_allow_quoted_english_sources() {
         let source = "| 定位 | 「business logic is large and demanding: trading, editors, data-heavy tools」 |\n| --- | --- |\n";
         assert!(scan("docs/REVIEW.md", source).is_empty());
+    }
+
+    #[test]
+    fn owner_docs_judge_table_rows_as_a_whole() {
+        let source = "| Key | Label | 说明 |\n| --- | --- | --- |\n| `a` | Open pull requests and changes panels proactively in the app | 主动打开面板 |\n| `b` | Open pull requests and changes panels proactively in the app | Opens the panel without asking the user first every time |\n";
+        assert_eq!(scan("docs/SETTINGS.md", source).len(), 1);
     }
 
     #[test]

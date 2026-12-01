@@ -119,10 +119,10 @@ Provider 页以环境和实例为作用域。实例信封是 `providerInstances[
 
 | T3 RuntimeMode | Claude SDK 权限路径 | Codex turn/start |
 |---|---|---|
-| approval-required | default | untrusted / user / readOnly |
-| auto-accept-edits | acceptEdits | on-request / user / workspaceWrite |
-| auto | auto | on-request / auto_review / workspaceWrite |
-| full-access | bypassPermissions，且 SDK 启用对应授权标志 | granular（保留 MCP elicitation）/ user / dangerFullAccess |
+| `approval-required` | `default` | `untrusted` / `user` / `readOnly` |
+| `auto-accept-edits` | `acceptEdits` | `on-request` / `user` / `workspaceWrite` |
+| `auto` | `auto` | `on-request` / `auto_review` / `workspaceWrite` |
+| `full-access` | `bypassPermissions`，且 SDK 启用对应授权标志 | `granular`（保留 MCP elicitation）/ `user` / `dangerFullAccess` |
 
 权限表来自 `ClaudeAdapterV2.ts:3872、3908` 和 `CodexAdapterV2.ts:868`。s1code 当前三档见 [架构 §9.1](../ARCHITECTURE.md#91-接入方式与注册表)。新增默认项时要区分新线程初始化、已打开线程切换与原生会话 resume。
 
