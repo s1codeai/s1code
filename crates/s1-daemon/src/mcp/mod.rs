@@ -7,6 +7,7 @@ pub mod instructions;
 pub mod notices;
 pub mod prompt;
 pub mod registry;
+pub mod roster;
 pub mod server;
 pub mod time;
 pub mod tools;
@@ -35,6 +36,7 @@ pub const TOOL_TIMEOUT: Duration = Duration::from_secs(65 * 60);
 pub struct Mcp {
     pub registry: Registry,
     pub notices: Notices,
+    pub rosters: roster::Rosters,
     endpoint: OnceLock<String>,
 }
 

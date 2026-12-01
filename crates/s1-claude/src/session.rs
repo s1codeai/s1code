@@ -133,6 +133,7 @@ pub struct Session {
     desired_mode: PermissionMode,
     desired_interaction: InteractionMode,
     desired: TurnOptions,
+    background: crate::background::Roster,
     process: Option<Process>,
     retired: Vec<Process>,
     next_generation: u64,
@@ -301,6 +302,7 @@ impl Session {
             desired_mode: config.mode,
             desired_interaction: config.interaction_mode,
             desired: TurnOptions::of(&config),
+            background: crate::background::Roster::default(),
             program,
             events,
             commands,
@@ -357,6 +359,9 @@ impl Session {
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
+        if self.background.clear() {
+            self.emit(DriverEvent::BackgroundTasks(Vec::new()));
+        }
         let launch = crate::launch::split_append_system_prompt(
             &self.config.args,
             &self.config.cwd,
@@ -1174,6 +1179,14 @@ impl Session {
         }
         let kind = str_field(frame, "type").unwrap_or_default();
         let subtype = str_field(frame, "subtype").unwrap_or_default();
+        if kind == "assistant" {
+            self.background.on_assistant(frame);
+        }
+        if kind == "system" && self.background.on_system(frame) {
+            self.emit(DriverEvent::BackgroundTasks(
+                self.background.tasks().to_vec(),
+            ));
+        }
         if kind == "system" {
             if let Some(mode) = str_field(frame, "permissionMode")
                 && let Some(process) = self.process.as_mut()

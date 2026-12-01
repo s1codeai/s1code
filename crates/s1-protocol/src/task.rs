@@ -52,6 +52,21 @@ string_enum! {
 }
 
 string_enum! {
+    pub enum BackgroundKind {
+        Subagent => "subagent",
+        Command => "command",
+        Monitor => "monitor",
+        BackgroundTask => "background_task",
+    }
+}
+
+impl BackgroundKind {
+    pub fn always_holds(self) -> bool {
+        matches!(self, Self::Subagent | Self::BackgroundTask)
+    }
+}
+
+string_enum! {
     pub enum TransferKind {
         Fork => "fork",
         ProviderHandoff => "provider_handoff",

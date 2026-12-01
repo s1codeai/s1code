@@ -1,3 +1,4 @@
+pub mod background;
 pub mod launch;
 pub mod normalize;
 pub mod probe;

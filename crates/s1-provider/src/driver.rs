@@ -4,7 +4,7 @@ use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, SystemCode};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_protocol::task::InteractionMode;
+use s1_protocol::task::{BackgroundKind, InteractionMode};
 use tokio::sync::mpsc;
 
 use crate::shell_env::Env;
@@ -98,6 +98,16 @@ pub enum DriverEvent {
     Exited {
         detail: String,
     },
+    BackgroundTasks(Vec<BackgroundTask>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundTask {
+    pub task_id: String,
+    pub kind: BackgroundKind,
+    pub description: Option<String>,
+    pub command: Option<String>,
+    pub auto_awaited: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
