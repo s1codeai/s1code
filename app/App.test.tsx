@@ -42,8 +42,7 @@ test("expanding the turn shows step lines with merged exploration", async () => 
   expect(app.texts()).toContain("Searched");
   expect(app.texts()).toContain("2 matches in 2 files");
   await app.press("text:Ran");
-  await app.waitFor("text:running 3 tests", { timeout: 3000 }).catch(() => undefined);
-  expect(app.texts().some((text) => text.includes("parser::trims_keys"))).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("parser::trims_keys")), { timeout: 3000 });
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -63,9 +62,9 @@ test("the live replay docks the approval above the composer, then clears it", as
 });
 
 test("the manual scene waits at the approval and continues after allow once", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "manual" } });
+  const app = await open("./App.tsx", { ...wide, clock: {}, storage: { scene: "manual" } });
   await app.waitFor("id:approval-once", { timeout: 6000 });
-  await app.wait(2500);
+  await app.wait(10000);
   expect(app.shows("id:approval-dock")).toBe(true);
   expect(app.shows("text:Worked for")).toBe(false);
   await app.press("id:approval-deny");
@@ -201,12 +200,10 @@ test("client preferences persist and the settings search jumps to a page", async
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
   await app.press("id:setting-notify-done");
-  await app.wait(300);
-  expect(JSON.parse(app.storage().prefs ?? "{}").notifyDone).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").notifyDone === true);
   await app.press("id:settings-nav-chat");
   await app.press("id:send-mod-enter");
-  await app.wait(300);
-  expect(JSON.parse(app.storage().prefs ?? "{}").sendKey).toBe("mod-enter");
+  await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");
