@@ -315,7 +315,7 @@ command = "/opt/homebrew/bin/claude"
 CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-Agents inherit the user's local `~/.claude` and `~/.codex` configurations (including hooks) by default; command-rewriting hooks (such as `rtk`) do not alter s1code's classification or adjudication (see §9.2). Starting the daemon with `S1_FAKE_AGENT=1` registers an additional `fake` agent (`FakeProvider`, which replays a scripted "read, search, edit, request to run tests, summarize" turn) for testing, integration, and demos without spending quota.
+Agents inherit the user's local `~/.claude` and `~/.codex` configurations (including hooks) by default; command-rewriting hooks (such as `rtk`) do not alter s1code's classification or adjudication (see §9.2). Starting the daemon with `S1_FAKE_AGENT=1` registers an additional `fake` agent (`FakeProvider`, which plays prompt-selected scripts and defaults to the parser repair turn) for testing, integration, and demos without spending quota.
 
 ### 9.2 Normalization
 
