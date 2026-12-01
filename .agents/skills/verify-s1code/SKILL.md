@@ -13,18 +13,18 @@ Pick the lowest step in the ladder below that actually proves the changed behavi
 | :--- | :--- | :--- |
 | Rust logic, protocol, fixtures, daemon, client-core | `cargo test -p <crate> <filter>` | Unit, driver replay, SQLite/MCP/reconnect, state folding |
 | Headless UI behavior & i18n (`en` + `zh-CN`) | `cargo xtask test-app app/App.test.tsx` | Real `App.tsx` on fixed scenes (add `--target web` for Chrome) |
-| Live UI iteration (layout, styles, copy) | `./scripts/web.sh [port]` | TSX hot reload on fixed scenes; no daemon touched |
+| Daily UI iteration (layout, styles, copy) | `./scripts/web.sh [port]` | TSX hot reload on fixed scenes in the browser; live agents and the fake agent through an isolated dev daemon once the `--dev-ws` link lands |
 | Multi-width / theme / locale screenshots | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales in `app/shots/walk-*.png` |
 | Isolated live daemon screenshots | `./scripts/shots.sh settings` or `polish` | `LIVE_TESTS` captures in `app/shots/` with fake agent |
 | Client-daemon bridge & crash recovery | `./scripts/live-e2e.sh` | Real daemon + fake agent connect, approval, restart catch-up |
-| Native window, focus, shortcuts, IME, live daemon | `cargo build -p s1-daemon && ./scripts/native.sh <port>` | Real macOS host against an isolated daemon |
+| macOS-specific only: native window, focus, shortcuts, IME | `cargo build -p s1-daemon && ./scripts/native.sh <port>` | Real macOS host against an isolated daemon; never for routine work |
 
 Run `cargo xtask lint` for fast static checks (comments, i18n, deps, `lint-app`, `dev-commands`).
 
 ## 2. Isolation rules
 
 - Never touch `~/.s1code`; never run bare `nsh test`; never bind port `8790`.
-- Always use `cargo xtask test-app <file>...` for scene tests and `./scripts/native.sh <port>` for native dev (it creates a fresh short `S1_HOME`, clears inherited `S1_SOCKET`, and rejects `8790`).
+- Always use `cargo xtask test-app <file>...` for scene tests and `./scripts/native.sh <port>` for the rare macOS-specific check (it creates a fresh short `S1_HOME`, clears inherited `S1_SOCKET`, and rejects `8790`).
 - When driving live turns for free, start the daemon with `S1_FAKE_AGENT=1` and send `/help` to the fake agent for its scenario catalog (`/tour` runs many in sequence). Reserve real-provider tests (`--ignored`) for driver changes that genuinely require a live CLI.
 
 ## 3. Language, visual inspection, and cleanup

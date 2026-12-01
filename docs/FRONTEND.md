@@ -239,7 +239,7 @@ The conversation list changes only when items are added or removed; streaming te
 ## 12. Development Workflow
 
 - **Default inner loop**: Start with the narrowest check in [DEVELOPMENT.md §2](./DEVELOPMENT.md#2-common-commands)—`./scripts/web.sh` for fixed-scene UI iteration and `cargo xtask test-app app/App.test.tsx` for headless `en` / `zh-CN` verification (see §6.2 and §6.3 for scene values and hot reload).
-- **Native macOS check**: Run `./scripts/native.sh <port>` (or `./scripts/shots.sh`) when a change touches macOS window chrome, focus, shortcuts, IME, platform widgets, or live-daemon behavior; pure fixed-scene layout tweaks do not require a native build on every iteration.
+- **Native macOS check**: Daily development stays in the browser and does not build the macOS app. Run `./scripts/native.sh <port>` (or `./scripts/shots.sh`) only when a change is specific to macOS window chrome, focus, shortcuts, IME, or platform widgets.
 - **Broad regression matrix**: For major page or layout changes, verify across 3 width tiers × 2 themes × 2 locales (`cargo xtask test-app app/visual/walk.test.tsx --target macos` or `--target web`) and check affected states against §6.
 - **Live screenshot regression**: `./scripts/shots.sh polish` (conversation UI) and `./scripts/shots.sh settings` (settings page); see DEVELOPMENT §6.4.
 
