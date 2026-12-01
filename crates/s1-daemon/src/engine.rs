@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
-use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::{ThreadStatus, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
@@ -22,7 +21,7 @@ use serde_json::Value;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
-use crate::store::{Enqueued, NewThread, RecoveryReport, Store};
+use crate::store::{Enqueued, NewMessage, NewThread, RecoveryReport, Store};
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -177,6 +176,10 @@ impl Engine {
 
     pub fn interrupt(&self, thread: &ThreadId) {
         self.runtime(thread).send(Command::Cancel);
+    }
+
+    pub fn steer_queued(&self, thread: &ThreadId, queued: &s1_protocol::ids::TurnId) {
+        self.runtime(thread).send(Command::Steer(queued.clone()));
     }
 
     pub fn store(&self) -> &Arc<Store> {
@@ -422,8 +425,7 @@ impl Engine {
                 to_value(self.send_message(
                     &params.thread_id,
                     &params.client_msg_id,
-                    &params.text,
-                    None,
+                    NewMessage::text(params.text),
                 ))
             }
             RunCancel::NAME => {
@@ -488,18 +490,14 @@ impl Engine {
         &self,
         thread_id: &ThreadId,
         client_msg_id: &ClientMsgId,
-        text: &str,
-        delegated_from: Option<DelegatedFrom>,
+        message: NewMessage,
     ) -> Result<MessageAccepted, RpcError> {
         let thread = self.store().thread(thread_id)?;
         let busy = thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
-        let accepted = match self.store().enqueue_message_from(
-            thread_id,
-            client_msg_id,
-            text,
-            delegated_from,
-            now_ms(),
-        )? {
+        let accepted = match self
+            .store()
+            .enqueue(thread_id, client_msg_id, message, now_ms())?
+        {
             Enqueued::New(entry) => MessageAccepted {
                 item_id: entry.item_id,
                 queued: busy,

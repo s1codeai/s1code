@@ -38,6 +38,7 @@ base64.workspace = true
 getrandom.workspace = true
 uuid.workspace = true
 time.workspace = true
+jsonschema.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

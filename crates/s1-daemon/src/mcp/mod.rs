@@ -5,6 +5,7 @@ pub mod error;
 pub mod handler;
 pub mod instructions;
 pub mod notices;
+pub mod prompt;
 pub mod registry;
 pub mod server;
 pub mod time;

@@ -57,6 +57,12 @@ impl From<StoreError> for ToolError {
     }
 }
 
+impl From<s1_protocol::RpcError> for ToolError {
+    fn from(err: s1_protocol::RpcError) -> Self {
+        Self::new(FailureCode::OrchestrationError, err.to_string())
+    }
+}
+
 impl From<serde_json::Error> for ToolError {
     fn from(err: serde_json::Error) -> Self {
         Self::invalid(err.to_string())

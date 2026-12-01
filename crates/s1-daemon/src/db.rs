@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -37,6 +37,20 @@ CREATE INDEX delegated_tasks_child ON delegated_tasks(child_thread_id);
 const SCHEMA_V4: &str = r#"
 ALTER TABLE threads DROP COLUMN orchestration_enabled;
 ALTER TABLE threads ADD COLUMN interaction_mode TEXT NOT NULL DEFAULT 'default';
+"#;
+
+const SCHEMA_V5: &str = r#"
+ALTER TABLE thread_queue ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+UPDATE thread_queue SET position = rowid;
+ALTER TABLE turns ADD COLUMN fresh_context INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE turns ADD COLUMN output_schema TEXT;
+ALTER TABLE turns ADD COLUMN output_json TEXT;
+ALTER TABLE turns ADD COLUMN output_submitted_at INTEGER;
+CREATE TABLE mcp_receipts (
+    command_id   TEXT PRIMARY KEY,
+    result_json  TEXT NOT NULL,
+    created_at   INTEGER NOT NULL
+);
 "#;
 
 const SCHEMA_V1: &str = r#"
@@ -190,6 +204,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 4)?;
         tx.commit()?;
     }
+    if version < 5 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V5)?;
+        tx.pragma_update(None, "user_version", 5)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -221,7 +241,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 9);
+        assert_eq!(tables, 10);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

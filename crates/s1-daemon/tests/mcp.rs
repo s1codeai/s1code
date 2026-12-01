@@ -247,11 +247,15 @@ async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
 }
 
 async fn start_parent_turn(h: &Harness) {
+    start_parent_turn_as(h, "first").await;
+}
+
+async fn start_parent_turn_as(h: &Harness, client_msg_id: &str) {
     h.engine
         .store()
         .enqueue_message(
             &h.thread.thread_id,
-            &s1_protocol::ids::ClientMsgId::from_raw("first"),
+            &s1_protocol::ids::ClientMsgId::from_raw(client_msg_id),
             "Plan the work",
             now_ms(),
         )
@@ -392,4 +396,233 @@ async fn wait_mode_times_out_without_cancelling_and_upgrades_the_wake() {
         cancelled["status"].as_str(),
         Some("cancel_requested" | "cancelled")
     ));
+}
+
+fn sibling(h: &Harness) -> ThreadSummary {
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: None,
+                title: "Sibling".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+}
+
+fn token_for(h: &Harness, thread: &ThreadSummary) -> String {
+    let capabilities: BTreeSet<Capability> = [Capability::Orchestration].into_iter().collect();
+    h.engine
+        .mcp()
+        .registry
+        .issue(&thread.thread_id, "fake", false, capabilities)
+        .1
+}
+
+async fn wait_for_active_run(h: &Harness, thread: &ThreadSummary) {
+    let store = h.engine.store().clone();
+    let id = thread.thread_id.clone();
+    wait_until(|| {
+        store
+            .runs(&id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_none())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let other = sibling(&h);
+
+    let sent = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({
+            "threadId": other.thread_id,
+            "message": "Summarize the repo",
+            "outputSchema": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } },
+            "clientRequestId": "send-1"
+        }),
+    )
+    .await;
+    assert_eq!(sent["delivery"], "started", "{sent}");
+    assert_eq!(sent["status"], "starting");
+    assert_eq!(
+        sent["link"],
+        format!("<s1-thread://v1/{}>", other.thread_id)
+    );
+    let run_id = sent["runId"].as_str().unwrap().to_owned();
+    let replay = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Summarize the repo", "clientRequestId": "send-1" }),
+    )
+    .await;
+    assert_eq!(replay["runId"], run_id.as_str());
+
+    wait_for_active_run(&h, &other).await;
+    let other_token = token_for(&h, &other);
+    let wrong = call(
+        &h,
+        &other_token,
+        "s1_submit_output",
+        json!({ "json": "{\"ok\":5}" }),
+    )
+    .await;
+    assert_eq!(wrong["code"], "invalid_request");
+    assert!(
+        wrong["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The result does not match the schema.\n")
+    );
+    let submitted = call(
+        &h,
+        &other_token,
+        "s1_submit_output",
+        json!({ "json": "{\"ok\":true}" }),
+    )
+    .await;
+    assert_eq!(submitted["runId"], run_id.as_str());
+
+    let waited = call(
+        &h,
+        &token,
+        "s1_thread_wait",
+        json!({ "threadId": other.thread_id, "untilOutput": true, "timeoutMs": 20000 }),
+    )
+    .await;
+    assert_eq!(waited["runId"], run_id.as_str());
+    assert_eq!(waited["status"], "completed");
+    assert_eq!(waited["timedOut"], false);
+    assert_eq!(waited["output"], json!({ "ok": true }));
+
+    let parent = h.thread.clone();
+    let store = h.engine.store().clone();
+    wait_until(|| {
+        store
+            .runs(&parent.thread_id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+    })
+    .await;
+    start_parent_turn_as(&h, "second").await;
+    let first = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Keep going" }),
+    )
+    .await;
+    assert_eq!(first["delivery"], "started", "{first}");
+    wait_for_active_run(&h, &other).await;
+    let queued_a = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "First queued", "mode": "queue" }),
+    )
+    .await;
+    assert_eq!(queued_a["delivery"], "queued");
+    let queued_b = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Second queued", "mode": "queue" }),
+    )
+    .await;
+    let listed = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "list", "threadId": other.thread_id }),
+    )
+    .await;
+    let texts: Vec<&str> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["First queued", "Second queued"]);
+    let moved = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "reorder", "threadId": other.thread_id, "queuedRunId": queued_b["runId"], "beforeRunId": queued_a["runId"] }),
+    )
+    .await;
+    assert!(moved["sequence"].is_u64());
+    call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "edit", "threadId": other.thread_id, "queuedRunId": queued_a["runId"], "text": "First, edited" }),
+    )
+    .await;
+    let missing = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "cancel", "threadId": other.thread_id }),
+    )
+    .await;
+    assert_eq!(missing["message"], "This action needs `queuedRunId`.");
+    call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "cancel", "threadId": other.thread_id, "queuedRunId": queued_b["runId"] }),
+    )
+    .await;
+    let read = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "read", "threadId": other.thread_id, "queuedRunId": queued_a["runId"] }),
+    )
+    .await;
+    assert_eq!(read["text"], "First, edited");
+    assert_eq!(read["truncated"], false);
+
+    let interrupted = call(
+        &h,
+        &token,
+        "s1_thread_interrupt",
+        json!({ "threadId": other.thread_id }),
+    )
+    .await;
+    assert_eq!(interrupted["status"], "interrupt_requested");
+    let steer_idle = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": h.thread.thread_id, "message": "x", "mode": "steer", "freshContext": true }),
+    )
+    .await;
+    assert_eq!(steer_idle["delivery"], "queued");
+
+    let pending = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "list" }),
+    )
+    .await;
+    assert_eq!(pending, json!({ "requestIds": [] }));
 }

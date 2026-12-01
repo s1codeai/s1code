@@ -1,11 +1,14 @@
 pub mod capabilities;
+pub mod messaging;
 pub mod projects;
+pub mod queue;
 pub mod tasks;
 pub mod threads;
 
 use std::sync::Arc;
 
 use rmcp::model::JsonObject;
+use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{AgentInfo, ThreadSummary};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -26,6 +29,12 @@ pub enum ToolName {
     ThreadRead,
     ProjectList,
     ProjectRead,
+    ThreadSend,
+    ThreadWait,
+    ThreadInterrupt,
+    SubmitOutput,
+    Queue,
+    PendingRequest,
 }
 
 impl ToolName {
@@ -38,6 +47,12 @@ impl ToolName {
         Self::ThreadRead,
         Self::ProjectList,
         Self::ProjectRead,
+        Self::ThreadSend,
+        Self::ThreadWait,
+        Self::ThreadInterrupt,
+        Self::SubmitOutput,
+        Self::Queue,
+        Self::PendingRequest,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -50,6 +65,12 @@ impl ToolName {
             Self::ThreadRead => "s1_thread_read",
             Self::ProjectList => "s1_project_list",
             Self::ProjectRead => "s1_project_read",
+            Self::ThreadSend => "s1_thread_send",
+            Self::ThreadWait => "s1_thread_wait",
+            Self::ThreadInterrupt => "s1_thread_interrupt",
+            Self::SubmitOutput => "s1_submit_output",
+            Self::Queue => "s1_queue",
+            Self::PendingRequest => "s1_pending_request",
         }
     }
 
@@ -73,9 +94,77 @@ impl Context<'_> {
 
     pub fn caller(&self) -> ToolResult<ThreadSummary> {
         self.store().thread(&self.scope.thread_id).map_err(|_| {
-            ToolError::new(FailureCode::ThreadNotFound, "This thread no longer exists.")
+            ToolError::new(
+                FailureCode::ThreadNotFound,
+                "The calling thread was not found.",
+            )
         })
     }
+
+    pub fn live_caller(&self) -> ToolResult<ThreadSummary> {
+        let caller = self.caller()?;
+        let active = self
+            .store()
+            .runs(&caller.thread_id)?
+            .last()
+            .is_some_and(|run| run.ended_at.is_none());
+        if caller.archived || caller.agent_id != self.scope.agent_id || !active {
+            return Err(ToolError::new(
+                FailureCode::ParentNotActive,
+                "The calling provider no longer owns an active thread run.",
+            ));
+        }
+        Ok(caller)
+    }
+
+    pub fn thread(&self, thread_id: &ThreadId, base: &str) -> ToolResult<ThreadSummary> {
+        if let Ok(thread) = self.store().thread(thread_id) {
+            return Ok(thread);
+        }
+        let linked = parse_thread_link(thread_id.as_str())
+            .filter(|candidate| self.store().thread(candidate).is_ok());
+        let message = match linked {
+            Some(candidate) => format!(
+                "`{thread_id}` is a thread link, not a thread id. Pass `{candidate}` instead."
+            ),
+            None => base.to_owned(),
+        };
+        Err(ToolError::new(FailureCode::ThreadNotFound, message))
+    }
+
+    pub fn within_limits(&self, caller: &ThreadSummary, target: &ThreadSummary) -> ToolResult<()> {
+        if target.thread_id == caller.thread_id {
+            return Ok(());
+        }
+        let code = if target.permission_mode > caller.permission_mode {
+            FailureCode::RuntimeModeEscalationDenied
+        } else if target.interaction_mode > caller.interaction_mode {
+            FailureCode::InteractionModeEscalationDenied
+        } else {
+            return Ok(());
+        };
+        Err(ToolError::new(
+            code,
+            format!(
+                "Thread \"{}\" runs in {}/{}, above this caller's {}/{} limit. For linked calls, this limit is also capped by the link's approved access. This call does not create an approval request. Have the user act directly in the target thread through an authorized client.",
+                target.thread_id,
+                target.permission_mode,
+                target.interaction_mode,
+                caller.permission_mode,
+                caller.interaction_mode
+            ),
+        ))
+    }
+}
+
+pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
+    let start = text.find("s1-thread://v")?;
+    let id = text[start..]
+        .trim_end_matches(['>', ')'])
+        .rsplit('/')
+        .next()?
+        .trim();
+    (!id.is_empty()).then(|| ThreadId::from_raw(id))
 }
 
 #[derive(Debug)]
@@ -100,6 +189,12 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadRead => encode(threads::read(cx, decode(args)?)),
         ToolName::ProjectList => encode(projects::list(cx, decode(args)?)),
         ToolName::ProjectRead => encode(projects::read(cx, decode(args)?)),
+        ToolName::ThreadSend => encode(messaging::send(cx, decode(args)?).await),
+        ToolName::ThreadWait => encode(messaging::wait(cx, decode(args)?).await),
+        ToolName::ThreadInterrupt => encode(messaging::interrupt(cx, decode(args)?)),
+        ToolName::SubmitOutput => encode(messaging::submit_output(cx, decode(args)?)),
+        ToolName::Queue => encode(queue::queue(cx, decode(args)?)),
+        ToolName::PendingRequest => encode(queue::pending_request(cx, decode(args)?)),
     }
 }
 
@@ -182,6 +277,15 @@ mod tests {
             assert_eq!(ToolName::parse(tool.as_str()), Some(*tool));
         }
         assert_eq!(ToolName::parse("s1_environment_links"), None);
+    }
+
+    #[test]
+    fn thread_links_name_their_thread() {
+        assert_eq!(
+            parse_thread_link("<s1-thread://v1/thr_ABC>"),
+            Some(ThreadId::from_raw("thr_ABC"))
+        );
+        assert_eq!(parse_thread_link("thr_ABC"), None);
     }
 
     #[test]

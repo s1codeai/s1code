@@ -1,0 +1,402 @@
+use rusqlite::{OptionalExtension, Row, params};
+use s1_protocol::event::ThreadEvent;
+use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
+use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus};
+use s1_protocol::model::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Store, StoreResult, bump_thread, insert_event, next_seq, upsert_item};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QueuedMessage {
+    pub queue_id: String,
+    pub thread_id: ThreadId,
+    pub client_msg_id: Option<ClientMsgId>,
+    pub item_id: ItemId,
+    pub turn_id: TurnId,
+    pub text: String,
+    pub delegated_from: Option<DelegatedFrom>,
+    pub fresh_context: bool,
+    pub output_schema: Option<Value>,
+    pub own_turn: bool,
+    pub created_at: Timestamp,
+}
+
+#[derive(Serialize, Deserialize)]
+struct QueuePayload {
+    item_id: ItemId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_id: Option<TurnId>,
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegated_from: Option<DelegatedFrom>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fresh_context: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    output_schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    own_turn: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Enqueued {
+    New(Box<QueuedMessage>),
+    Duplicate(ItemId),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    #[default]
+    Back,
+    Front,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NewMessage {
+    pub text: String,
+    pub delegated_from: Option<DelegatedFrom>,
+    pub fresh_context: bool,
+    pub output_schema: Option<Value>,
+    pub own_turn: bool,
+    pub placement: Placement,
+}
+
+impl NewMessage {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+const COLUMNS: &str = "queue_id, thread_id, client_msg_id, payload_json, created_at";
+
+fn read_entry(row: &Row<'_>) -> rusqlite::Result<(String, String, Option<String>, String, i64)> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+    ))
+}
+
+fn entry_of(row: (String, String, Option<String>, String, i64)) -> StoreResult<QueuedMessage> {
+    let (queue_id, thread_id, client_msg_id, json, created_at) = row;
+    let payload: QueuePayload = serde_json::from_str(&json)?;
+    Ok(QueuedMessage {
+        turn_id: payload
+            .turn_id
+            .unwrap_or_else(|| TurnId::from_raw(queue_id.clone())),
+        queue_id,
+        thread_id: ThreadId::from_raw(thread_id),
+        client_msg_id: client_msg_id.map(ClientMsgId::from_raw),
+        item_id: payload.item_id,
+        text: payload.text,
+        delegated_from: payload.delegated_from,
+        fresh_context: payload.fresh_context,
+        output_schema: payload.output_schema,
+        own_turn: payload.own_turn,
+        created_at,
+    })
+}
+
+fn payload_of(entry: &QueuedMessage) -> QueuePayload {
+    QueuePayload {
+        item_id: entry.item_id.clone(),
+        turn_id: Some(entry.turn_id.clone()),
+        text: entry.text.clone(),
+        delegated_from: entry.delegated_from.clone(),
+        fresh_context: entry.fresh_context,
+        output_schema: entry.output_schema.clone(),
+        own_turn: entry.own_turn,
+    }
+}
+
+impl Store {
+    pub fn enqueue_message(
+        &self,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        text: &str,
+        at: Timestamp,
+    ) -> StoreResult<Enqueued> {
+        self.enqueue(thread, client_msg_id, NewMessage::text(text), at)
+    }
+
+    pub fn enqueue(
+        &self,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+        at: Timestamp,
+    ) -> StoreResult<Enqueued> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let delivered: Option<String> = tx
+            .query_row(
+                "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
+                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
+                params![thread.as_str(), client_msg_id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(item_id) = delivered {
+            return Ok(Enqueued::Duplicate(ItemId::from_raw(item_id)));
+        }
+        let queued: Option<String> = tx
+            .query_row(
+                "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
+                params![thread.as_str(), client_msg_id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(json) = queued {
+            let payload: QueuePayload = serde_json::from_str(&json)?;
+            return Ok(Enqueued::Duplicate(payload.item_id));
+        }
+        let entry = QueuedMessage {
+            queue_id: format!(
+                "que_{}",
+                ItemId::new().as_str().trim_start_matches(ItemId::PREFIX)
+            ),
+            thread_id: thread.clone(),
+            client_msg_id: Some(client_msg_id.clone()),
+            item_id: ItemId::new(),
+            turn_id: TurnId::new(),
+            text: message.text,
+            delegated_from: message.delegated_from,
+            own_turn: message.own_turn || message.fresh_context || message.output_schema.is_some(),
+            fresh_context: message.fresh_context,
+            output_schema: message.output_schema,
+            created_at: at,
+        };
+        let position: i64 = match message.placement {
+            Placement::Back => tx.query_row(
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM thread_queue WHERE thread_id = ?1",
+                [thread.as_str()],
+                |r| r.get(0),
+            )?,
+            Placement::Front => tx.query_row(
+                "SELECT COALESCE(MIN(position), 0) - 1 FROM thread_queue WHERE thread_id = ?1",
+                [thread.as_str()],
+                |r| r.get(0),
+            )?,
+        };
+        tx.execute(
+            "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json,
+                 created_at, position)
+             VALUES (?1, ?2, 'user_msg', ?3, ?4, ?5, ?6)",
+            params![
+                entry.queue_id,
+                thread.as_str(),
+                client_msg_id.as_str(),
+                serde_json::to_string(&payload_of(&entry))?,
+                at,
+                position
+            ],
+        )?;
+        tx.commit()?;
+        Ok(Enqueued::New(Box::new(entry)))
+    }
+
+    pub fn queued(&self, thread: &ThreadId) -> StoreResult<Vec<QueuedMessage>> {
+        let rows: Vec<_> = {
+            let conn = self.lock();
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM thread_queue WHERE thread_id = ?1 ORDER BY position, rowid"
+            ))?;
+            stmt.query_map([thread.as_str()], read_entry)?
+                .collect::<Result<_, _>>()?
+        };
+        rows.into_iter().map(entry_of).collect()
+    }
+
+    pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
+        Ok(self.queued(thread)?.into_iter().next())
+    }
+
+    pub fn queued_run(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+    ) -> StoreResult<Option<QueuedMessage>> {
+        Ok(self
+            .queued(thread)?
+            .into_iter()
+            .find(|entry| entry.turn_id == *turn))
+    }
+
+    pub fn edit_queued(&self, entry: &QueuedMessage, text: &str) -> StoreResult<()> {
+        let edited = QueuedMessage {
+            text: text.to_owned(),
+            ..entry.clone()
+        };
+        self.lock().execute(
+            "UPDATE thread_queue SET payload_json = ?2 WHERE queue_id = ?1",
+            params![entry.queue_id, serde_json::to_string(&payload_of(&edited))?],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_queued(&self, queue_id: &str) -> StoreResult<bool> {
+        Ok(self
+            .lock()
+            .execute("DELETE FROM thread_queue WHERE queue_id = ?1", [queue_id])?
+            > 0)
+    }
+
+    pub fn move_queued(
+        &self,
+        thread: &ThreadId,
+        queue_id: &str,
+        before: Option<&str>,
+    ) -> StoreResult<()> {
+        let mut order: Vec<String> = self
+            .queued(thread)?
+            .into_iter()
+            .map(|entry| entry.queue_id)
+            .filter(|id| id != queue_id)
+            .collect();
+        let index = before
+            .and_then(|before| order.iter().position(|id| id == before))
+            .unwrap_or(order.len());
+        order.insert(index, queue_id.to_owned());
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for (position, id) in order.iter().enumerate() {
+            tx.execute(
+                "UPDATE thread_queue SET position = ?2 WHERE queue_id = ?1",
+                params![id, position as i64 + 1],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn clear_queue(&self, thread: &ThreadId) -> StoreResult<usize> {
+        Ok(self.lock().execute(
+            "DELETE FROM thread_queue WHERE thread_id = ?1",
+            [thread.as_str()],
+        )?)
+    }
+
+    pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
+        let n: i64 = self.lock().query_row(
+            "SELECT count(*) FROM thread_queue WHERE thread_id = ?1",
+            [thread.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(n as u64)
+    }
+
+    pub fn deliver_queued(
+        &self,
+        entry: &QueuedMessage,
+        turn: &TurnId,
+        at: Timestamp,
+    ) -> StoreResult<(u64, Item)> {
+        let item = Item {
+            item_id: entry.item_id.clone(),
+            turn_id: turn.clone(),
+            status: ItemStatus::Completed,
+            body: ItemBody::UserMsg {
+                text: entry.text.clone(),
+                client_msg_id: entry.client_msg_id.clone(),
+                delegated_from: entry.delegated_from.clone(),
+            },
+            created_at: at,
+            updated_at: at,
+        };
+        let event = ThreadEvent::for_item(item.clone());
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let seq = next_seq(&tx, &entry.thread_id)?;
+        insert_event(&tx, &entry.thread_id, seq, &event, at)?;
+        upsert_item(&tx, &entry.thread_id, &item, seq)?;
+        tx.execute(
+            "DELETE FROM thread_queue WHERE queue_id = ?1",
+            [&entry.queue_id],
+        )?;
+        bump_thread(&tx, &entry.thread_id, seq, at)?;
+        tx.commit()?;
+        Ok((seq, item))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::permission::PermissionMode;
+
+    use super::*;
+    use crate::store::NewThread;
+
+    fn thread(store: &Store) -> ThreadId {
+        let project = store.create_project("/tmp/q", "q", None, 0).unwrap();
+        store
+            .create_thread(
+                NewThread {
+                    project_id: project.project_id,
+                    parent_thread_id: None,
+                    title: "t".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: PermissionMode::FullAccess,
+                    interaction_mode: Default::default(),
+                },
+                0,
+            )
+            .unwrap()
+            .thread_id
+    }
+
+    fn push(store: &Store, thread: &ThreadId, text: &str, placement: Placement) -> QueuedMessage {
+        let message = NewMessage {
+            placement,
+            ..NewMessage::text(text)
+        };
+        match store
+            .enqueue(thread, &ClientMsgId::from_raw(text), message, 1)
+            .unwrap()
+        {
+            Enqueued::New(entry) => *entry,
+            Enqueued::Duplicate(_) => panic!("duplicate"),
+        }
+    }
+
+    fn texts(store: &Store, thread: &ThreadId) -> Vec<String> {
+        store
+            .queued(thread)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.text)
+            .collect()
+    }
+
+    #[test]
+    fn queue_keeps_placement_order_and_moves_entries() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store);
+        let a = push(&store, &thread, "a", Placement::Back);
+        push(&store, &thread, "b", Placement::Back);
+        let front = push(&store, &thread, "front", Placement::Front);
+        assert_eq!(texts(&store, &thread), ["front", "a", "b"]);
+        store.move_queued(&thread, &front.queue_id, None).unwrap();
+        assert_eq!(texts(&store, &thread), ["a", "b", "front"]);
+        store
+            .move_queued(&thread, &front.queue_id, Some(&a.queue_id))
+            .unwrap();
+        assert_eq!(texts(&store, &thread), ["front", "a", "b"]);
+        let found = store.queued_run(&thread, &a.turn_id).unwrap().unwrap();
+        store.edit_queued(&found, "a2").unwrap();
+        assert!(store.remove_queued(&front.queue_id).unwrap());
+        assert_eq!(texts(&store, &thread), ["a2", "b"]);
+        assert_eq!(
+            store.next_queued(&thread).unwrap().unwrap().turn_id,
+            a.turn_id
+        );
+    }
+}
