@@ -1,9 +1,9 @@
 use s1_client_core::FrameChange;
 use s1_protocol::ids::{ItemId, ThreadId};
 
-use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_scene, with_store};
+use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_store};
 use crate::views::{
-    self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView, SceneView,
+    self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
     SettingsView, ThreadView, TurnView,
 };
 
@@ -111,31 +111,9 @@ pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
     .flatten()
 }
 
-pub fn scene_view() -> SceneView {
-    with_scene(|scene| {
-        let r = &scene.replay;
-        SceneView {
-            name: scene.name.clone(),
-            mode: scene.mode.as_str().into(),
-            frame: r.cursor() as u32,
-            frames: r.len() as u32,
-            position_ms: r.position_ms() as f64,
-            duration_ms: r.duration_ms() as f64,
-            finished: r.is_finished(),
-            held: scene.held,
-        }
-    })
-    .unwrap_or_default()
-}
-
 pub fn post_environments() {
     let environments = environment_list();
     SUBSCRIBERS.with(|s| s.borrow().environments.post(&environments));
-}
-
-pub fn post_scene() {
-    let scene = scene_view();
-    SUBSCRIBERS.with(|s| s.borrow().scene.post(&scene));
 }
 
 pub fn publish_all() {
@@ -154,7 +132,6 @@ pub fn publish_all() {
         s.settings.post(&env_key, &settings);
         s.approvals.post(&approvals);
     });
-    post_scene();
     let keys: Vec<ThreadKey> = with_store(|s| {
         s.thread_ids()
             .map(|t| (LOCAL.to_owned(), t.to_string()))
