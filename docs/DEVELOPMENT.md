@@ -4,7 +4,7 @@
 
 ## 1. 仓库结构
 
-各 crate、前端目录的职责与内部依赖方向见 [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-仓库结构)，日常开发护栏与测试原则见根目录 [AGENTS.md](../AGENTS.md)。`spikes/` 是一次性实验代码，不进 workspace。
+各 crate、前端目录的职责与内部依赖方向见 [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-仓库结构)，日常开发护栏与测试原则见根目录 [AGENTS.md](../AGENTS.md)。前端与 Agent 接入的技术验证报告在 `docs/spikes/`，实验代码可从 Git 历史查阅。
 
 ## 2. 常用命令
 
