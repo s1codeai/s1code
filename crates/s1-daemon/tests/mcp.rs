@@ -316,7 +316,7 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
         .thread(&s1_protocol::ids::ThreadId::from_raw(child_id.clone()))
         .unwrap();
     assert_eq!(child.parent_thread_id, Some(h.thread.thread_id.clone()));
-    assert_eq!(child.title, "Review the auth flow");
+    assert_eq!(child.title, "Review the auth flow\nReport findings.");
     assert_eq!(child.permission_mode, PermissionMode::FullAccess);
 
     let store = h.engine.store().clone();
