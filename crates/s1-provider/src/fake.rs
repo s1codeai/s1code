@@ -361,6 +361,8 @@ mod tests {
             title: None,
             client_name: "test".into(),
             client_version: "0".into(),
+            mcp: None,
+            instructions: Vec::new(),
         }
     }
 

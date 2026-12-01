@@ -23,6 +23,24 @@ pub struct SessionConfig {
     pub title: Option<String>,
     pub client_name: String,
     pub client_version: String,
+    pub mcp: Option<McpServerConfig>,
+    pub instructions: Vec<Instruction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpServerConfig {
+    pub name: String,
+    pub direct_name: String,
+    pub url: String,
+    pub authorization: String,
+    pub direct_tools: Vec<String>,
+    pub timeout_secs: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instruction {
+    pub key: String,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

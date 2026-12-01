@@ -32,6 +32,8 @@ async fn live_codex_turn_in_approval_required_mode() {
             title: None,
             client_name: "s1code".into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
+            mcp: None,
+            instructions: Vec::new(),
         })
         .await
         .expect("start codex session");

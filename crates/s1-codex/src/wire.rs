@@ -1,5 +1,6 @@
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
+use s1_provider::{Instruction, McpServerConfig};
 use serde_json::{Map, Value, json};
 
 pub const CLIENT_NAME: &str = "s1code";
@@ -33,34 +34,87 @@ fn client_info(version: &str) -> Value {
     json!({ "name": CLIENT_NAME, "title": CLIENT_NAME, "version": version })
 }
 
-pub fn thread_config() -> Value {
-    json!({
-        "tools.update_plan.enabled": true,
-        "mcp_optional_startup_grace_ms": 10_000,
-        "features.concurrent_reasoning_summaries": true,
-    })
+pub fn thread_config(mcp: Option<&McpServerConfig>) -> Value {
+    let mut config = Map::new();
+    config.insert("tools.update_plan.enabled".into(), json!(true));
+    config.insert("mcp_optional_startup_grace_ms".into(), json!(10_000));
+    config.insert(
+        "features.concurrent_reasoning_summaries".into(),
+        json!(true),
+    );
+    if let Some(mcp) = mcp {
+        let server = |extra: Value| {
+            let mut entry = json!({
+                "url": mcp.url,
+                "tool_timeout_sec": mcp.timeout_secs,
+                "http_headers": { "Authorization": mcp.authorization },
+            });
+            if let (Some(entry), Value::Object(extra)) = (entry.as_object_mut(), extra) {
+                entry.extend(extra);
+            }
+            entry
+        };
+        config.insert(
+            format!("mcp_servers.{}", mcp.name),
+            server(json!({ "disabled_tools": mcp.direct_tools })),
+        );
+        config.insert(
+            format!("mcp_servers.{}", mcp.direct_name),
+            server(json!({
+                "enabled_tools": mcp.direct_tools,
+                "omit_tools_from": ["code_mode", "deferred"],
+            })),
+        );
+    }
+    Value::Object(config)
 }
 
-fn runtime_params(cwd: &str, model: Option<&str>) -> Map<String, Value> {
+fn runtime_params(
+    cwd: &str,
+    model: Option<&str>,
+    mcp: Option<&McpServerConfig>,
+) -> Map<String, Value> {
     let mut params = Map::new();
     params.insert("cwd".into(), json!(cwd));
     if let Some(model) = model {
         params.insert("model".into(), json!(model));
     }
-    params.insert("config".into(), thread_config());
+    params.insert("config".into(), thread_config(mcp));
     params
 }
 
-pub fn thread_start_params(cwd: &str, model: Option<&str>) -> Value {
-    Value::Object(runtime_params(cwd, model))
+pub fn thread_start_params(cwd: &str, model: Option<&str>, mcp: Option<&McpServerConfig>) -> Value {
+    Value::Object(runtime_params(cwd, model, mcp))
 }
 
-pub fn thread_resume_params(thread_id: &str, cwd: &str, model: Option<&str>) -> Value {
+pub fn thread_resume_params(
+    thread_id: &str,
+    cwd: &str,
+    model: Option<&str>,
+    mcp: Option<&McpServerConfig>,
+) -> Value {
     let mut params = Map::new();
     params.insert("threadId".into(), json!(thread_id));
     params.insert("excludeTurns".into(), json!(true));
-    params.extend(runtime_params(cwd, model));
+    params.extend(runtime_params(cwd, model, mcp));
     Value::Object(params)
+}
+
+pub fn additional_context(instructions: &[Instruction]) -> Option<Value> {
+    if instructions.is_empty() {
+        return None;
+    }
+    Some(Value::Object(
+        instructions
+            .iter()
+            .map(|i| {
+                (
+                    i.key.clone(),
+                    json!({ "kind": "application", "value": i.text }),
+                )
+            })
+            .collect(),
+    ))
 }
 
 pub fn thread_id_params(thread_id: &str) -> Value {
@@ -148,6 +202,7 @@ pub struct TurnStart<'a> {
     pub service_tier: Option<&'a str>,
     pub summary: &'a str,
     pub mode: PermissionMode,
+    pub additional_context: Option<Value>,
 }
 
 pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
@@ -159,6 +214,9 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
     let mut params = Map::new();
     params.insert("threadId".into(), json!(turn.thread_id));
     params.insert("input".into(), Value::Array(turn.input));
+    if let Some(context) = turn.additional_context {
+        params.insert("additionalContext".into(), context);
+    }
     params.insert("cwd".into(), json!(turn.cwd));
     if let Some(model) = turn.model {
         params.insert("model".into(), json!(model));
@@ -410,15 +468,15 @@ mod tests {
             "features.concurrent_reasoning_summaries": true
         });
         assert_eq!(
-            thread_start_params("/w", Some("gpt-6-luna")),
+            thread_start_params("/w", Some("gpt-6-luna"), None),
             json!({ "cwd": "/w", "model": "gpt-6-luna", "config": config })
         );
         assert_eq!(
-            thread_start_params("/w", None),
+            thread_start_params("/w", None, None),
             json!({ "cwd": "/w", "config": config })
         );
         assert_eq!(
-            thread_resume_params("thr", "/w", Some("gpt-6-luna")),
+            thread_resume_params("thr", "/w", Some("gpt-6-luna"), None),
             json!({
                 "threadId": "thr",
                 "excludeTurns": true,
@@ -439,7 +497,45 @@ mod tests {
             service_tier: None,
             summary: "auto",
             mode,
+            additional_context: None,
         })
+    }
+
+    #[test]
+    fn mcp_servers_and_context_are_injected_like_t3() {
+        let mcp = McpServerConfig {
+            name: "s1code".into(),
+            direct_name: "s1code-direct".into(),
+            url: "http://127.0.0.1:4100/mcp".into(),
+            authorization: "Bearer abc".into(),
+            direct_tools: vec!["s1_thread_wait".into(), "delegate_task".into()],
+            timeout_secs: 3900,
+        };
+        let config = thread_config(Some(&mcp));
+        let main = &config["mcp_servers.s1code"];
+        assert_eq!(main["url"], "http://127.0.0.1:4100/mcp");
+        assert_eq!(main["http_headers"]["Authorization"], "Bearer abc");
+        assert_eq!(main["tool_timeout_sec"], 3900);
+        assert_eq!(
+            main["disabled_tools"],
+            json!(["s1_thread_wait", "delegate_task"])
+        );
+        let direct = &config["mcp_servers.s1code-direct"];
+        assert_eq!(
+            direct["enabled_tools"],
+            json!(["s1_thread_wait", "delegate_task"])
+        );
+        assert_eq!(direct["omit_tools_from"], json!(["code_mode", "deferred"]));
+        let context = additional_context(&[Instruction {
+            key: "s1code_orchestration_01".into(),
+            text: "## s1code orchestration".into(),
+        }])
+        .unwrap();
+        assert_eq!(
+            context,
+            json!({ "s1code_orchestration_01": { "kind": "application", "value": "## s1code orchestration" } })
+        );
+        assert!(additional_context(&[]).is_none());
     }
 
     #[test]
@@ -478,6 +574,7 @@ mod tests {
             service_tier: Some("priority"),
             summary: "auto",
             mode: PermissionMode::ApprovalRequired,
+            additional_context: None,
         });
         assert_eq!(params["effort"], "xhigh");
         assert_eq!(params["serviceTier"], "priority");

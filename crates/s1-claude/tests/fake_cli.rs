@@ -196,6 +196,8 @@ impl Harness {
             title: Some("Fake thread".into()),
             client_name: "s1code".into(),
             client_version: "0.1.0".into(),
+            mcp: None,
+            instructions: Vec::new(),
         }
     }
 
