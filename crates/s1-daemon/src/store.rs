@@ -602,11 +602,7 @@ impl Store {
             {
                 out.push(TurnSummary {
                     turn_id: TurnId::from_raw(turn_id),
-                    trigger: match trigger.as_str() {
-                        "wake" => TurnTrigger::Wake,
-                        "resume" => TurnTrigger::Resume,
-                        _ => TurnTrigger::User,
-                    },
+                    trigger: TurnTrigger::parse(&trigger).unwrap_or(TurnTrigger::User),
                     started_at,
                     ended_at,
                     context_tokens: context_tokens.map(|v| v.max(0) as u64),

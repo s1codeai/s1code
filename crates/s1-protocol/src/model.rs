@@ -19,7 +19,6 @@ pub fn now_ms() -> Timestamp {
 pub enum ThreadStatus {
     Idle,
     Running,
-    WaitingChildren,
     WaitingApproval,
     Completed,
     Failed,
