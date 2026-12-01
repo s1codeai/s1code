@@ -27,7 +27,7 @@ fn scope_of(context: &RequestContext<RoleServer>) -> Result<Scope, McpError> {
         .ok_or_else(|| McpError::invalid_request("thread_credential_required", None))
 }
 
-fn invalid_arguments(tool: &Tool, message: &str) -> CallToolResult {
+pub fn invalid_arguments(tool: &Tool, message: &str) -> CallToolResult {
     let schema = serde_json::to_string(&*tool.input_schema).unwrap_or_default();
     CallToolResult::error(vec![ContentBlock::text(format!(
         "{message}\nExpected inputSchema: {schema}"
