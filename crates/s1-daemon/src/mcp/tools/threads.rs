@@ -22,7 +22,7 @@ const DEFAULT_RUN_LIMIT: usize = 10;
 const DEFAULT_ITEM_MAX_CHARS: usize = 500;
 const READ_RESULT_MAX_BYTES: usize = 30_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Idle,
@@ -53,7 +53,14 @@ impl From<ThreadStatus> for Status {
 }
 
 impl Status {
-    fn of_run(run: &RunRow) -> Self {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Interrupted | Self::Failed | Self::Cancelled | Self::RolledBack
+        )
+    }
+
+    pub fn of_run(run: &RunRow) -> Self {
         match (run.ended_at, run.stop_reason) {
             (None, _) => Self::Running,
             (Some(_), Some(StopReason::Cancelled)) => Self::Cancelled,

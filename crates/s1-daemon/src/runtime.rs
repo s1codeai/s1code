@@ -52,6 +52,7 @@ pub enum Command {
     },
     ModeChanged(PermissionMode),
     InteractionModeChanged(InteractionMode),
+    Steer(TurnId),
     Configure,
     Reload,
     Shutdown {
@@ -273,11 +274,23 @@ impl Runtime {
     }
 
     async fn start_turn(&mut self, entry: QueuedMessage) {
-        let turn_id = TurnId::new();
+        let turn_id = entry.turn_id.clone();
+        if entry.fresh_context
+            && let Err(err) = self.fresh_context()
+        {
+            tracing::warn!(thread = %self.thread_id, "fresh context before turn failed: {err}");
+        }
         let at = now_ms();
         if let Err(err) = self
             .store()
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+            .and_then(|()| {
+                self.store().record_turn_request(
+                    &turn_id,
+                    entry.fresh_context,
+                    entry.output_schema.as_ref(),
+                )
+            })
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
             return;
@@ -309,7 +322,8 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        if !self.driver(DriverCommand::Prompt { text: entry.text }) {
+        let text = crate::mcp::prompt::provider_text(&entry);
+        if !self.driver(DriverCommand::Prompt { text }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -426,6 +440,7 @@ impl Runtime {
             Command::InteractionModeChanged(mode) => {
                 self.driver(DriverCommand::SetInteractionMode(mode));
             }
+            Command::Steer(turn) => self.steer_queued(&turn),
         }
     }
 
@@ -450,32 +465,53 @@ impl Runtime {
         }
         loop {
             let entry = match self.store().next_queued(&self.thread_id) {
-                Ok(Some(entry)) => entry,
-                Ok(None) => return,
+                Ok(Some(entry)) if !entry.own_turn => entry,
+                Ok(_) => return,
                 Err(err) => {
                     tracing::error!(thread = %self.thread_id, "queue read failed: {err}");
                     return;
                 }
             };
-            let text = entry.text.clone();
-            match self.store().deliver_queued(&entry, &turn_id, now_ms()) {
-                Ok((seq, item)) => {
-                    self.shared.hub.publish_thread(
-                        &self.thread_id,
-                        seq,
-                        &ThreadEvent::UserMsg { item },
-                    );
-                }
-                Err(err) => {
-                    tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
-                    return;
-                }
-            }
-            self.end_stream();
-            if !self.driver(DriverCommand::Prompt { text }) {
+            if !self.deliver_into_turn(entry, &turn_id) {
                 return;
             }
         }
+    }
+
+    fn steer_queued(&mut self, queued: &TurnId) {
+        let Some(turn_id) = self.turn.clone() else {
+            return;
+        };
+        if self.conn.is_none() {
+            return;
+        }
+        match self.store().queued_run(&self.thread_id, queued) {
+            Ok(Some(entry)) => {
+                self.deliver_into_turn(entry, &turn_id);
+            }
+            Ok(None) => {}
+            Err(err) => tracing::error!(thread = %self.thread_id, "queue read failed: {err}"),
+        }
+    }
+
+    fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
+        let text = crate::mcp::prompt::provider_text(&entry);
+        match self.store().deliver_queued(&entry, turn_id, now_ms()) {
+            Ok((seq, item)) => {
+                self.shared.hub.publish_thread(
+                    &self.thread_id,
+                    seq,
+                    &ThreadEvent::UserMsg { item },
+                );
+            }
+            Err(err) => {
+                tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
+                return false;
+            }
+        }
+        self.shared.mcp.notices.status_changed();
+        self.end_stream();
+        self.driver(DriverCommand::Prompt { text })
     }
 
     fn on_driver_event(&mut self, event: DriverEvent) {

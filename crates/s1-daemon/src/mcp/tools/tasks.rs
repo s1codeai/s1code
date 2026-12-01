@@ -17,7 +17,7 @@ use crate::engine::Engine;
 use crate::mcp::args::{Name, Options, Prompt, RequestKey, Title, json_or_text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
 use crate::mcp::{thread_link, wake, worktree};
-use crate::store::{DelegatedTask, NewThread, StoreResult, TaskUpdate};
+use crate::store::{DelegatedTask, NewMessage, NewThread, StoreResult, TaskUpdate};
 
 pub const RUNNING_TASK_NEXT: &str = "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
 const DEFAULT_WAIT: Duration = Duration::from_secs(30);
@@ -487,17 +487,17 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         completed_at: None,
     };
     cx.store().insert_task(&task)?;
-    cx.store().enqueue_message_from(
+    cx.engine.send_message(
         &child.thread_id,
         &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
-        &task_prompt(&task.task, args.role),
-        Some(DelegatedFrom {
-            parent_thread_id: parent.thread_id.clone(),
-            agent_id: parent.agent_id.clone(),
-        }),
-        at,
+        NewMessage {
+            delegated_from: Some(DelegatedFrom {
+                parent_thread_id: parent.thread_id.clone(),
+                agent_id: parent.agent_id.clone(),
+            }),
+            ..NewMessage::text(task_prompt(&task.task, args.role))
+        },
     )?;
-    cx.engine.wake(&child.thread_id);
     match mode {
         DelegationMode::Async => Ok(respond(cx.engine, &task, false)?),
         DelegationMode::Wait => {
