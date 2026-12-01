@@ -4,7 +4,7 @@ use std::time::Duration;
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ActionCode, DelegatedFrom, DelegationStatus};
-use s1_protocol::model::{AgentInfo, ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::model::{Actor, AgentInfo, CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{
     CompletionDelivery, CompletionWake, DelegationMode, InteractionMode, Isolation, ProviderOption,
@@ -440,6 +440,8 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             effort: effort_of(&options),
             permission_mode: runtime_mode,
             interaction_mode,
+            created_by: Actor::Agent,
+            creation_source: CreationSource::Mcp,
         },
         at,
     )?;

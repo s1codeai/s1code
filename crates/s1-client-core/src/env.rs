@@ -178,6 +178,9 @@ mod tests {
             worktree_path: None,
             branch: None,
             archived: false,
+            created_by: Default::default(),
+            creation_source: Default::default(),
+            organization: Default::default(),
             created_at: 0,
             updated_at,
         }

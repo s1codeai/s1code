@@ -408,6 +408,8 @@ impl Engine {
                             .permission_mode
                             .unwrap_or_else(|| settings.permission_mode()),
                         interaction_mode: params.interaction_mode.unwrap_or_default(),
+                        created_by: Default::default(),
+                        creation_source: Default::default(),
                     },
                     now_ms(),
                 )?;

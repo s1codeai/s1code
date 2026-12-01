@@ -42,6 +42,8 @@ async fn harness() -> Harness {
                 effort: None,
                 permission_mode: PermissionMode::FullAccess,
                 interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
             },
             now_ms(),
         )
@@ -234,6 +236,8 @@ async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
                 effort: None,
                 permission_mode: mode,
                 interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
             },
             now_ms(),
         )
@@ -411,6 +415,8 @@ fn sibling(h: &Harness) -> ThreadSummary {
                 effort: None,
                 permission_mode: PermissionMode::FullAccess,
                 interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
             },
             now_ms(),
         )

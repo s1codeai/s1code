@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
-use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::model::{Actor, CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
@@ -68,20 +68,6 @@ impl Status {
             (Some(_), _) => Self::Completed,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Actor {
-    User,
-    Agent,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CreationSource {
-    Web,
-    Mcp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -165,17 +151,14 @@ impl ThreadFacts {
 
 fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
     let child = thread.parent_thread_id.is_some();
+    let organization = &thread.organization;
     ListItem {
         thread_id: thread.thread_id.clone(),
         project_id: thread.project_id.clone(),
         title: thread.title.clone(),
         link: thread_link(&thread.thread_id),
-        created_by: if child { Actor::Agent } else { Actor::User },
-        creation_source: if child {
-            CreationSource::Mcp
-        } else {
-            CreationSource::Web
-        },
+        created_by: thread.created_by,
+        creation_source: thread.creation_source,
         status: thread.status.into(),
         latest_run_id: facts.runs.last().map(|run| run.turn_id.clone()),
         provider_instance_id: thread.agent_id.clone(),
@@ -183,11 +166,11 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         runtime_mode: thread.permission_mode,
         interaction_mode: thread.interaction_mode,
         linked_pull_request: None,
-        settled: false,
-        settled_at: None,
-        snoozed: false,
-        snoozed_until: None,
-        pinned: false,
+        settled: organization.settled(),
+        settled_at: organization.settled_at.map(IsoTime),
+        snoozed: organization.snoozed(now_ms()),
+        snoozed_until: organization.snoozed_until.map(IsoTime),
+        pinned: organization.pinned_at.is_some(),
         parent_thread_id: thread.parent_thread_id.clone(),
         relationship_to_parent: child.then_some(Relationship::Subagent),
         item_count: facts.item_count,
@@ -204,12 +187,20 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
         None => Some(cx.caller()?.project_id),
     };
     let title = args.title_contains.as_deref().map(str::to_lowercase);
-    let organized = args.settled == Some(true) || args.snoozed == Some(true);
+    let now = now_ms();
     let mut threads: Vec<ThreadSummary> = cx
         .store()
         .threads()?
         .into_iter()
-        .filter(|t| !t.archived && !organized)
+        .filter(|t| !t.archived)
+        .filter(|t| {
+            args.settled
+                .is_none_or(|settled| t.organization.settled() == settled)
+        })
+        .filter(|t| {
+            args.snoozed
+                .is_none_or(|snoozed| t.organization.snoozed(now) == snoozed)
+        })
         .filter(|t| project.as_ref().is_none_or(|p| *p == t.project_id))
         .filter(|t| args.include_subagents || t.parent_thread_id.is_none())
         .filter(|t| args.statuses.is_empty() || args.statuses.contains(&t.status.into()))

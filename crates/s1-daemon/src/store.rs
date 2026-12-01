@@ -6,7 +6,8 @@ use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
-    PendingPermission, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp,
+    Actor, CreationSource, Organization, PendingPermission, ProjectSummary, SettledOverride,
+    ThreadStatus, ThreadSummary, Timestamp,
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
@@ -69,6 +70,8 @@ pub struct NewThread {
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: InteractionMode,
+    pub created_by: Actor,
+    pub creation_source: CreationSource,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -212,6 +215,9 @@ impl Store {
             effort: new.effort,
             permission_mode: new.permission_mode,
             interaction_mode: new.interaction_mode,
+            created_by: new.created_by,
+            creation_source: new.creation_source,
+            organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,
@@ -222,8 +228,9 @@ impl Store {
         };
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-                permission_mode, interaction_mode, status, created_at, updated_at, effort)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
+                permission_mode, interaction_mode, status, created_at, updated_at, effort,
+                created_by, creation_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -235,7 +242,9 @@ impl Store {
                 thread.interaction_mode.as_str(),
                 thread.status.as_str(),
                 at,
-                thread.effort
+                thread.effort,
+                thread.created_by.as_str(),
+                thread.creation_source.as_str()
             ],
         )?;
         Ok(thread)
@@ -866,7 +875,9 @@ impl Store {
 const THREAD_SELECT: &str =
     "SELECT thread_id, project_id, parent_thread_id, title, agent_id, model_id,
     permission_mode, interaction_mode, status, last_seq, worktree_path, branch, archived_at,
-    created_at, updated_at, effort FROM threads";
+    created_at, updated_at, effort, created_by, creation_source, pinned_at, pin_order_key,
+    settled_override, settled_at, unsettled_at, snoozed_until, snoozed_at, last_snooze_wake_at,
+    last_visited_at FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -899,6 +910,22 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
+        created_by: parse_column(16, &r.get::<_, String>(16)?, Actor::parse)?,
+        creation_source: parse_column(17, &r.get::<_, String>(17)?, CreationSource::parse)?,
+        organization: Organization {
+            pinned_at: r.get(18)?,
+            pin_order_key: r.get(19)?,
+            settled_override: r
+                .get::<_, Option<String>>(20)?
+                .map(|text| parse_column(20, &text, SettledOverride::parse))
+                .transpose()?,
+            settled_at: r.get(21)?,
+            unsettled_at: r.get(22)?,
+            snoozed_until: r.get(23)?,
+            snoozed_at: r.get(24)?,
+            last_snooze_wake_at: r.get(25)?,
+            last_visited_at: r.get(26)?,
+        },
     })
 }
 
@@ -993,6 +1020,8 @@ mod tests {
                     effort: Some("high".into()),
                     permission_mode: PermissionMode::ApprovalRequired,
                     interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
                 },
                 1,
             )
@@ -1078,6 +1107,8 @@ mod tests {
                     effort: None,
                     permission_mode: PermissionMode::ApprovalRequired,
                     interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
                 },
                 2,
             )

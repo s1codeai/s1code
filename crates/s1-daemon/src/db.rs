@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -51,6 +51,35 @@ CREATE TABLE mcp_receipts (
     result_json  TEXT NOT NULL,
     created_at   INTEGER NOT NULL
 );
+"#;
+
+const SCHEMA_V6: &str = r#"
+ALTER TABLE threads ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE threads ADD COLUMN creation_source TEXT NOT NULL DEFAULT 'web';
+UPDATE threads SET created_by = 'agent', creation_source = 'mcp' WHERE parent_thread_id IS NOT NULL;
+ALTER TABLE threads ADD COLUMN pinned_at INTEGER;
+ALTER TABLE threads ADD COLUMN pin_order_key TEXT;
+ALTER TABLE threads ADD COLUMN settled_override TEXT;
+ALTER TABLE threads ADD COLUMN settled_at INTEGER;
+ALTER TABLE threads ADD COLUMN unsettled_at INTEGER;
+ALTER TABLE threads ADD COLUMN snoozed_until INTEGER;
+ALTER TABLE threads ADD COLUMN snoozed_at INTEGER;
+ALTER TABLE threads ADD COLUMN last_snooze_wake_at INTEGER;
+ALTER TABLE threads ADD COLUMN last_visited_at INTEGER;
+CREATE TABLE context_transfers (
+    transfer_id       TEXT PRIMARY KEY,
+    kind              TEXT NOT NULL,
+    source_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    target_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    source_run_id     TEXT,
+    status            TEXT NOT NULL,
+    error             TEXT,
+    created_by        TEXT NOT NULL,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL
+);
+CREATE INDEX context_transfers_source ON context_transfers(source_thread_id);
+CREATE INDEX context_transfers_target ON context_transfers(target_thread_id);
 "#;
 
 const SCHEMA_V1: &str = r#"
@@ -210,6 +239,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 5)?;
         tx.commit()?;
     }
+    if version < 6 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V6)?;
+        tx.pragma_update(None, "user_version", 6)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -241,7 +276,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 10);
+        assert_eq!(tables, 11);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",
