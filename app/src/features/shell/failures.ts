@@ -32,9 +32,7 @@ const texts: Record<FailureCode, () => string> = {
   liveUnavailable: generic,
   sceneUnreadable: generic,
   sessionStartFailed: generic,
-  unknownDecision: generic,
   unknownEnvironment: generic,
-  unknownPermissionMode: generic,
   unknownScene: generic,
 };
 

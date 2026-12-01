@@ -217,7 +217,7 @@ async fn disabled_agent_is_reported_and_refused() {
     )
     .await;
     let agents = h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
-    assert_eq!(agents[0].status, Some(AgentStatus::Disabled));
+    assert_eq!(agents[0].status, AgentStatus::Disabled);
     assert!(!agents[0].enabled);
     let refused = h
         .client

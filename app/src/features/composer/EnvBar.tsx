@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { localEnvironment, type EnvironmentView } from "../../store/client";
+import { localEnvironment, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
@@ -8,46 +8,37 @@ import { copyText, reveal } from "../shell/feedback";
 import { environmentName, shortPath } from "../shell/names";
 import { ContextRing } from "./ContextRing";
 
-function transportName(transport: string | undefined): string {
-  switch (transport) {
-    case "tailscale":
-      return t("transport.tailscale");
-    case "relay":
-      return t("transport.relay");
-    default:
-      return t("transport.local");
-  }
-}
+const transportNames: Record<Transport, () => string> = {
+  local: () => t("transport.local"),
+};
 
-function offlineReason(code: string | null | undefined): string {
-  switch (code) {
-    case "daemon_missing":
-      return t("connection.daemonMissing");
-    case "daemon_start_failed":
-    case "daemon_start_timeout":
-      return t("connection.daemonStartFailed");
-    case "protocol_mismatch":
-      return t("connection.protocolMismatch");
-    default:
-      return t("connection.offline");
-  }
-}
+const offlineTexts: Record<OfflineReason, (env: EnvironmentView) => string> = {
+  daemonMissing: () => t("connection.daemonMissing"),
+  daemonStartFailed: () => t("connection.daemonStartFailed"),
+  daemonStartTimeout: () => t("connection.daemonStartFailed"),
+  rejected: (env) => (env.rejection === "protocolMismatch" ? t("connection.protocolMismatch") : t("connection.offline")),
+  daemonUnreachable: () => t("connection.offline"),
+  disconnected: () => t("connection.offline"),
+};
+
+const connectionDetails: Record<Connection, (env: EnvironmentView) => string> = {
+  connecting: () => t("connection.connecting"),
+  offline: (env) => (env.error ? offlineTexts[env.error](env) : t("connection.offline")),
+  online: (env) => transportNames[env.transport](),
+};
 
 export function connectionDetail(env: EnvironmentView | undefined): string {
-  if (env?.connection === "connecting") return t("connection.connecting");
-  if (env?.connection === "offline") return offlineReason(env.error);
-  return transportName(env?.transport);
+  return env ? connectionDetails[env.connection](env) : t("transport.local");
 }
 
+const connectionGlyphs: Record<Connection, "success" | "warning" | "spin"> = {
+  online: "success",
+  offline: "warning",
+  connecting: "spin",
+};
+
 function connectionGlyph(env: EnvironmentView | undefined): "success" | "warning" | "spin" {
-  switch (env?.connection) {
-    case "online":
-      return "success";
-    case "offline":
-      return "warning";
-    default:
-      return "spin";
-  }
+  return env ? connectionGlyphs[env.connection] : "spin";
 }
 
 function EnvTrigger(props: { project?: string; testID: string }) {

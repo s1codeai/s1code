@@ -108,6 +108,10 @@ thread.newContext:
   en: "New context"
   zh-CN: "新上下文"
 
+thread.newContextResumeFailed:
+  en: "New context, the previous session could not be resumed"
+  zh-CN: "新上下文，之前的会话无法恢复"
+
 thread.delegatedBy:
   en: "Delegated by %{agent}"
   zh-CN: "由 %{agent} 委派"
@@ -344,26 +348,6 @@ system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要你先登录"
 
-system.permissionExpired:
-  en: "An approval expired before it was answered"
-  zh-CN: "有一条审批在回答前过期了"
-
-system.permissionDenied:
-  en: "Denied by you"
-  zh-CN: "已被你拒绝"
-
-system.turnCancelled:
-  en: "Stopped by you"
-  zh-CN: "已被你停止"
-
-system.waitingChildren:
-  en: "Waiting for subagents, continues when all finish"
-  zh-CN: "等待子任务，全部结束后自动继续"
-
-system.childrenReceived:
-  en: "Received subagent results"
-  zh-CN: "收到子任务的结果"
-
 system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
@@ -574,14 +558,6 @@ scene.note:
 transport.local:
   en: "Local"
   zh-CN: "本机"
-
-transport.tailscale:
-  en: "Tailscale"
-  zh-CN: "Tailscale"
-
-transport.relay:
-  en: "Relay"
-  zh-CN: "中继"
 
 
 

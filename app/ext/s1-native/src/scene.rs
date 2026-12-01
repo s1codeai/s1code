@@ -5,9 +5,10 @@ use s1_client_core::{FrameChange, Replay};
 use s1_protocol::ids::RequestId;
 use s1_protocol::permission::Decision;
 
+use crate::codes::SceneMode;
 use crate::failure::{ActionResult, FailureCode};
 use crate::publish::{previous_threads, publish, publish_reset};
-use crate::state::{Mode, Scene, Source, generation, replace, with_scene};
+use crate::state::{Scene, Source, generation, replace, with_scene};
 
 const APPROVAL_SCENE: &str = "approval";
 
@@ -16,7 +17,7 @@ fn next_step(expected: u64) -> Option<u64> {
         return None;
     }
     with_scene(|scene| {
-        if scene.mode == Mode::Manual && scene.replay.next_resolution().is_some() {
+        if scene.mode == SceneMode::Manual && scene.replay.next_resolution().is_some() {
             return None;
         }
         scene.replay.next_t_ms()
@@ -47,20 +48,20 @@ fn schedule(expected: u64, base_ms: u64) {
     });
 }
 
-pub fn start(name: &str, mode: Mode) -> ActionResult {
+pub fn start(name: &str, mode: SceneMode) -> ActionResult {
     if name != APPROVAL_SCENE {
         return ActionResult::failed(FailureCode::UnknownScene);
     }
     let Ok(mut replay) = Replay::approval() else {
         return ActionResult::failed(FailureCode::SceneUnreadable);
     };
-    if mode == Mode::Final {
+    if mode == SceneMode::Final {
         replay.play_to_end();
     }
     let previous = previous_threads();
     let generation = replace(Source::Scene(Box::new(Scene { replay, mode })));
     publish_reset(previous);
-    if mode != Mode::Final {
+    if mode != SceneMode::Final {
         schedule(generation, 0);
     }
     ActionResult::ok()

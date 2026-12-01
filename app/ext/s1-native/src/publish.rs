@@ -1,6 +1,8 @@
 use s1_client_core::FrameChange;
 use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::settings::Settings;
 
+use crate::codes::{EnvironmentKind, ItemUpdateKind, Transport};
 use crate::state::{LOCAL, SUBSCRIBERS, ThreadKey, local, with_store};
 use crate::views::{
     self, AgentView, ApprovalView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
@@ -8,14 +10,14 @@ use crate::views::{
 };
 
 pub fn environment_list() -> Vec<EnvironmentView> {
-    let (connection, error) = crate::state::connection();
+    let link = crate::state::link();
     vec![EnvironmentView {
         env_id: LOCAL.into(),
-        kind: "local".into(),
-        name: String::new(),
-        connection: connection.into(),
-        transport: "local".into(),
-        error,
+        kind: EnvironmentKind::Local,
+        connection: link.connection,
+        transport: Transport::Local,
+        error: link.error,
+        rejection: link.rejection,
     }]
 }
 
@@ -56,11 +58,11 @@ pub fn agent_list(env_id: &str) -> Vec<AgentView> {
 }
 
 pub fn settings_view(env_id: &str) -> SettingsView {
+    let fallback = || views::settings(&Settings::default());
     if !local(env_id) {
-        return SettingsView::default();
+        return fallback();
     }
-    with_store(|s| views::settings(s.env().settings()))
-        .unwrap_or_else(|| views::settings(&s1_protocol::settings::Settings::default()))
+    with_store(|s| views::settings(s.env().settings())).unwrap_or_else(fallback)
 }
 
 pub fn approval_list() -> Vec<ApprovalView> {
@@ -206,12 +208,12 @@ pub fn publish(change: &FrameChange) {
             }
             let update = match change.delta(item_id) {
                 Some(text) => ItemUpdate {
-                    kind: "append".into(),
+                    kind: ItemUpdateKind::Append,
                     item: None,
                     text: text.to_owned(),
                 },
                 None => ItemUpdate {
-                    kind: "full".into(),
+                    kind: ItemUpdateKind::Full,
                     item: item_view(LOCAL, item_id.as_str()),
                     text: String::new(),
                 },

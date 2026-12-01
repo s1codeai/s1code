@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { AgentView, ModelView } from "../../store/client";
+import type { AgentStatus, AgentView, ModelView } from "../../store/client";
 
 export function effortLabel(effort: string): string {
   switch (effort) {
@@ -47,32 +47,28 @@ export function clampEffort(agent: AgentView | undefined, modelId: string, effor
   return effort && effortsFor(agent, modelId).includes(effort) ? effort : "";
 }
 
+const statusTexts: Record<AgentStatus, () => string> = {
+  ready: () => t("settings.status.ready"),
+  unauthenticated: () => t("settings.status.signedOut"),
+  notInstalled: () => t("settings.status.missing"),
+  disabled: () => t("settings.status.disabled"),
+  checking: () => t("settings.status.checking"),
+};
+
 export function statusText(agent: AgentView): string {
-  switch (agent.status) {
-    case "ready":
-      return t("settings.status.ready");
-    case "unauthenticated":
-      return t("settings.status.signedOut");
-    case "not_installed":
-      return t("settings.status.missing");
-    case "disabled":
-      return t("settings.status.disabled");
-    default:
-      return t("settings.status.checking");
-  }
+  return statusTexts[agent.status]();
 }
 
-export function statusGlyph(agent: AgentView): "success" | "warning" | "destructive" | "idle" | "spin" {
-  switch (agent.status) {
-    case "ready":
-      return "success";
-    case "unauthenticated":
-      return "warning";
-    case "not_installed":
-      return "destructive";
-    case "checking":
-      return "spin";
-    default:
-      return "idle";
-  }
+type StatusGlyph = "success" | "warning" | "destructive" | "idle" | "spin";
+
+const statusGlyphs: Record<AgentStatus, StatusGlyph> = {
+  ready: "success",
+  unauthenticated: "warning",
+  notInstalled: "destructive",
+  checking: "spin",
+  disabled: "idle",
+};
+
+export function statusGlyph(agent: AgentView): StatusGlyph {
+  return statusGlyphs[agent.status];
 }

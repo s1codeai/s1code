@@ -1,21 +1,24 @@
 import { t } from "nsh/i18n";
-import type { ApprovalView } from "../../store/client";
+import type { ActionCode, ApprovalView } from "../../store/client";
 
 type ActionGroup = "execute" | "delete" | "edit" | "fetch" | "generic";
 
-function groupOf(action: string): ActionGroup {
-  switch (action) {
-    case "execute":
-    case "delete":
-    case "fetch":
-      return action;
-    case "edit":
-    case "create":
-    case "move":
-      return "edit";
-    default:
-      return "generic";
-  }
+const groups: Record<ActionCode, ActionGroup> = {
+  execute: "execute",
+  delete: "delete",
+  fetch: "fetch",
+  edit: "edit",
+  create: "edit",
+  move: "edit",
+  read: "generic",
+  search: "generic",
+  list: "generic",
+  delegate: "generic",
+  call: "generic",
+};
+
+function groupOf(action: ActionCode): ActionGroup {
+  return groups[action];
 }
 
 export function approvalRequest(approval: ApprovalView, agent: string): string {
@@ -33,7 +36,7 @@ export function approvalRequest(approval: ApprovalView, agent: string): string {
   }
 }
 
-function fallbackSubject(action: string): string {
+function fallbackSubject(action: ActionCode): string {
   switch (groupOf(action)) {
     case "execute":
       return t("approval.subject.execute");

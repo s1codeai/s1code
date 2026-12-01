@@ -2,6 +2,8 @@ use std::cell::RefCell;
 
 use s1_client_core::{ClientStore, Replay};
 
+use crate::codes::{Connection, OfflineReason, SceneMode};
+use crate::failure::FailureCode;
 use crate::listeners::{Keyed, Listeners};
 use crate::views::{
     AgentView, ApprovalView, EnvironmentView, ItemUpdate, ProjectView, SettingsView, ThreadView,
@@ -10,26 +12,9 @@ use crate::views::{
 
 pub const LOCAL: &str = "local";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    Live,
-    Manual,
-    Final,
-}
-
-impl Mode {
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "manual" => Mode::Manual,
-            "final" => Mode::Final,
-            _ => Mode::Live,
-        }
-    }
-}
-
 pub struct Scene {
     pub replay: Replay,
-    pub mode: Mode,
+    pub mode: SceneMode,
 }
 
 pub enum Source {
@@ -106,17 +91,52 @@ pub fn replace(source: Source) -> u64 {
     })
 }
 
-pub fn connection() -> (&'static str, Option<String>) {
+pub struct Link {
+    pub connection: Connection,
+    pub error: Option<OfflineReason>,
+    pub rejection: Option<FailureCode>,
+}
+
+impl Link {
+    const fn plain(connection: Connection) -> Self {
+        Self {
+            connection,
+            error: None,
+            rejection: None,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<&s1_client_core::net::Link> for Link {
+    fn from(link: &s1_client_core::net::Link) -> Self {
+        use s1_client_core::net::{self, OfflineReason as Reason};
+        let reason = match link {
+            net::Link::Connecting => return Self::plain(Connection::Connecting),
+            net::Link::Online => return Self::plain(Connection::Online),
+            net::Link::Offline(reason) => *reason,
+        };
+        let (error, rejection) = match reason {
+            Reason::DaemonUnreachable => (OfflineReason::DaemonUnreachable, None),
+            Reason::DaemonMissing => (OfflineReason::DaemonMissing, None),
+            Reason::DaemonStartFailed => (OfflineReason::DaemonStartFailed, None),
+            Reason::DaemonStartTimeout => (OfflineReason::DaemonStartTimeout, None),
+            Reason::Disconnected => (OfflineReason::Disconnected, None),
+            Reason::Rejected(code) => (OfflineReason::Rejected, Some(code.into())),
+        };
+        Self {
+            connection: Connection::Offline,
+            error: Some(error),
+            rejection,
+        }
+    }
+}
+
+pub fn link() -> Link {
     STATE.with(|s| match &s.borrow().source {
-        Source::Idle => ("connecting", None),
-        Source::Scene(_) => ("online", None),
+        Source::Idle => Link::plain(Connection::Connecting),
+        Source::Scene(_) => Link::plain(Connection::Online),
         #[cfg(not(target_arch = "wasm32"))]
-        Source::Live(live) => match &live.link {
-            s1_client_core::net::Link::Connecting => ("connecting", None),
-            s1_client_core::net::Link::Online => ("online", None),
-            s1_client_core::net::Link::Offline(reason) => {
-                ("offline", Some(reason.as_str().to_owned()))
-            }
-        },
+        Source::Live(live) => Link::from(&live.link),
     })
 }

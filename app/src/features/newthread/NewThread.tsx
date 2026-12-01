@@ -9,6 +9,7 @@ import {
   settings,
   startThread,
   type AgentView,
+  type PermissionMode,
   type ProjectView,
 } from "../../store/client";
 import { Button } from "../../ui/Button";
@@ -30,10 +31,10 @@ import { pickProject } from "./actions";
 
 const draft = signal("");
 const agentChoice = signal<string | null>(null);
-const modeChoice = signal<string | null>(null);
+const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
 
-function chosenMode(): string {
+function chosenMode(): PermissionMode {
   return modeChoice() ?? settings().defaultPermission;
 }
 

@@ -1,13 +1,16 @@
 import { t } from "nsh/i18n";
-import { agents, type EnvironmentView } from "../../store/client";
+import { agents, type EnvironmentKind, type EnvironmentView } from "../../store/client";
 
 export function agentName(agentId: string): string {
   return agents().find((agent) => agent.agentId === agentId)?.name ?? agentId;
 }
 
+const environmentNames: Record<EnvironmentKind, () => string> = {
+  local: () => t("env.local"),
+};
+
 export function environmentName(env: EnvironmentView | undefined): string {
-  if (!env || env.kind === "local") return t("env.local");
-  return env.name;
+  return environmentNames[env?.kind ?? "local"]();
 }
 
 export function shortPath(path: string): string {
