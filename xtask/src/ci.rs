@@ -4,11 +4,12 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::{check_deps, comments, dev_commands, i18n, lint_app};
+use crate::{check_deps, comments, dev_commands, doc_lang, i18n, lint_app};
 
 enum Step {
     Cargo(&'static [&'static str]),
     DevCommands,
+    DocLang,
     Comments,
     I18n,
     Deps,
@@ -29,8 +30,9 @@ const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 5] = [
+const STATIC_STEPS: [Step; 6] = [
     Step::DevCommands,
+    Step::DocLang,
     Step::Comments,
     Step::I18n,
     Step::Deps,
@@ -42,6 +44,7 @@ impl Step {
         match self {
             Step::Cargo(args) => format!("cargo {}", args.join(" ")),
             Step::DevCommands => "cargo xtask dev-commands".to_owned(),
+            Step::DocLang => "cargo xtask check-doc-lang".to_owned(),
             Step::Comments => "cargo xtask check-comments".to_owned(),
             Step::I18n => "cargo xtask check-i18n".to_owned(),
             Step::Deps => "cargo xtask check-deps".to_owned(),
@@ -61,6 +64,7 @@ impl Step {
                 Ok(status.success())
             }
             Step::DevCommands => dev_commands::run(root),
+            Step::DocLang => doc_lang::run(root),
             Step::Comments => comments::run(root),
             Step::I18n => i18n::run(root),
             Step::Deps => check_deps::run(root),

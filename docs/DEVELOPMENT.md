@@ -13,7 +13,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | Task | First-choice command | Touches daemon? | What it proves |
 | :--- | :--- | :--- | :--- |
 | UI iteration (default) | `./scripts/web.sh [port]` | No | TSX layout, i18n, hot reload on fixed scenes (needs `wasm32-unknown-unknown` + `llvm-tools`) |
-| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, `open()` scenes, `items-with-turns`), and `dev-commands` (needs `oxlint` or `npx`) |
+| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, `open()` scenes, `items-with-turns`), `dev-commands`, and `check-doc-lang` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests (scenes) | `cargo xtask test-app app/App.test.tsx` | No | Real `App.tsx` behavior in `en` and `zh-CN`, missing-key checks (validates literal `scene` first; add `--target web` for Chrome) |
 | Visual sweep (fixed scenes) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` (or `--target web`) |
@@ -26,7 +26,8 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 
 Check details:
 
-- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, and `dev-commands`; each individual subcommand remains callable on its own.
+- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, and `check-doc-lang`; each individual subcommand remains callable on its own.
+- `cargo xtask check-doc-lang` enforces the language split in AGENTS.md: owner-facing Markdown (AGENTS.md, `docs/` except this runbook, `evals/` and `app/assets/` READMEs) must not contain English-only prose blocks of eight or more words outside code and quotes, and agent-facing Markdown (this runbook, `.agents/skills/`, `CLAUDE.md`, the PR template) must not contain Chinese outside code.
 - `cargo xtask lint-app` runs oxlint (`app/.oxlintrc.json`) on `app/` (excluding `.nsh/`, `ext/`, `shots/`), verifies `open()` calls use literal `scene` values (`xtask/src/live_tests.rs`), enforces color-role rules (`xtask/src/colors.rs`, policy in [FRONTEND.md §7](./FRONTEND.md#7-design-tokens)), and checks `items-with-turns` (`xtask/src/item_pages.rs`, ensuring every `s1-protocol` page carrying `Vec<Item>` also carries `Vec<TurnSummary>`). Each diagnostic names the exact rule and fix.
 - `cargo xtask dev-commands` rejects obvious unsafe dev commands in `scripts/` and `.github/workflows/`: bare `nsh test`, `nsh run` on `8790` or without `--port`, `pkill -f` / `pgrep`-to-`kill`, literal `~/.s1code`, and fixed `S1_SOCKET`.
 - `cargo xtask check-app` checks `nsh build` stderr for leading `warn ` lines (not `nsh check` or `nsh test`). Only the two entries in `EXPECTED_WARNINGS` (`xtask/src/check_app.rs`) are accepted: missing doc comments on exported `s1-native` items (required by zero-comment policy) and missing WebKitGTK 6.0 on Linux build hosts.

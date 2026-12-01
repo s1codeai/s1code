@@ -1,6 +1,6 @@
-# Tool trace exercise
+# 工具轨迹录制
 
-Run from the repository root with the locally authenticated agents. Each run uses a fresh copy of the same two files. The initial case-sensitive marker count is three. After uppercasing the first two lines, one lowercase marker remains. The expected failing command exits with status 7.
+在仓库根目录用本机已登录的 Agent 运行。每次运行都使用同样两个文件的全新副本。初始时区分大小写的标记计数为 3；把前两行转成大写后，剩下一个小写标记。预期失败的命令以状态码 7 退出。
 
 ```sh
 cargo build -p s1-daemon
@@ -10,7 +10,7 @@ target/debug/s1-daemon serve &
 trace_pid=$!
 ```
 
-`s1-daemon` derives the socket path at `$S1_HOME/run/daemon.sock` (it ignores `S1_SOCKET`; pass the same `--socket` flag to both `serve` and `chat` if you need a custom path). After the daemon reports its listening socket, run the turns and stop the recorded process.
+`s1-daemon` 把 socket 路径定为 `$S1_HOME/run/daemon.sock`（它不读 `S1_SOCKET`；需要自定义路径时，给 `serve` 和 `chat` 传同一个 `--socket`）。Daemon 报告监听的 socket 后，运行各轮对话，再停掉记录下的进程。
 
 ```sh
 for agent in claude codex; do
@@ -21,6 +21,6 @@ kill "$trace_pid"
 wait "$trace_pid"
 ```
 
-The daemon persists normalized events in the temporary database. Recorded fetch and exit-7 events exercise the native bridge in its Rust tests. The conversation replay also includes the Claude `Agent` result titled “Independent marker count” and the Codex exit-7 result before the final answer. Their item IDs, tool descriptions and outcomes come from those recordings. Their turn ID, working directory and event time are adapted to the parser fixture. Regenerating the base parser recording alone omits these two supplemental events. The ACP fixture contains the standard fields from four successive agy updates for the same edit. Replay it with `cargo test -p s1-provider --test acp_trace`. Agent permission settings, tool availability and model choices affect which actions appear.
+Daemon 把归一化后的事件持久化在临时数据库里。录到的 fetch 与退出码 7 事件在原生桥接的 Rust 测试中使用。对话回放还包含 Claude 标题为「Independent marker count」的 `Agent` 结果，以及最终回答前 Codex 的退出码 7 结果。它们的条目 ID、工具描述和结果来自这些录制；轮次 ID、工作目录和事件时间按解析器 fixture 调整。只重新生成基础解析器录制会漏掉这两条补充事件。ACP fixture 包含 agy 针对同一次编辑连续四次更新中的标准字段，用 `cargo test -p s1-provider --test acp_trace` 回放。Agent 的权限设置、可用工具和模型选择会影响出现哪些动作。
 
-Run `python3 evals/tool-trace/record_acp.py > agy-tool-calls.jsonl` to exercise agy over ACP stdio in its own temporary workspace. Permission prompts go to stderr and accept a single-use answer from stdin. The recorder writes the public tool call fields and identifies successive updates by tool call ID.
+运行 `python3 evals/tool-trace/record_acp.py > agy-tool-calls.jsonl`，在独立的临时工作区里通过 ACP stdio 驱动 agy。权限提示写到 stderr，从 stdin 读取一次性的回答。录制器输出公开的工具调用字段，并按工具调用 ID 识别连续更新。

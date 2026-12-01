@@ -1,6 +1,10 @@
 # s1code Agent 指南
 
-本文件用中文。**默认开发语言是英文**：代码、标识符、日志、测试名、默认界面文案、`docs/` 文档（i18n 相关内容除外）、提交信息与 PR 标题正文使用英文；评审与讨论使用中文。
+本文件用中文。语言规范按读者划分，`cargo xtask check-doc-lang` 强制拦截：
+
+- **中文（给开发者读）**：本文件、`docs/` 下的架构、界面、设置、编排、路线图、评审、`research/`、`spikes/` 文档，`evals/` 与 `app/assets/` 的 README。评审与讨论也用中文。
+- **英文（给 Agent 读或进入代码）**：`docs/DEVELOPMENT.md` 运行手册、`.agents/skills/` 技能、`CLAUDE.md`、PR 模板；代码、标识符、日志、测试名、默认界面文案（`zh-CN` 走 i18n）、提交信息、PR 标题与正文。
+- 中文文档里的代码、路径、命令、标识符与产品名保持原文并放进反引号；新增文档先按上面归类。
 
 ## 1. 项目与原则
 
@@ -39,7 +43,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
-- **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`）。
+- **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`）。
 - **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh` 当前支持固定场景与 TSX 热更新；真实 Agent 与 Fake Agent（`S1_FAKE_AGENT=1`，发 `/help` 看场景目录）都应通过隔离的开发 Daemon 在浏览器里验证，Web 直连（`--dev-ws`）尚未实现。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`（检查 `nsh build` 警告，两项豁免见 `docs/DEVELOPMENT.md` §2）；只在复现 CI 失败或开发者要求时本地跑。
