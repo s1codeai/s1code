@@ -467,6 +467,180 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     );
 }
 
+async fn upload(url: &str, length: Option<usize>, body: &[u8]) -> (u16, String) {
+    let rest = url.strip_prefix("http://").unwrap();
+    let (authority, path) = rest.split_once('/').unwrap();
+    let mut stream = TcpStream::connect(authority).await.unwrap();
+    let framing = length.map_or_else(
+        || "Transfer-Encoding: chunked\r\n".to_owned(),
+        |n| format!("Content-Length: {n}\r\n"),
+    );
+    let head =
+        format!("POST /{path} HTTP/1.1\r\nHost: {authority}\r\n{framing}Connection: close\r\n\r\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    if length.is_some() {
+        stream.write_all(body).await.unwrap();
+    } else {
+        stream
+            .write_all(format!("{:x}\r\n", body.len()).as_bytes())
+            .await
+            .unwrap();
+        stream.write_all(body).await.unwrap();
+        stream.write_all(b"\r\n0\r\n\r\n").await.unwrap();
+    }
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let status = text[9..12].parse().unwrap();
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
+    (status, body)
+}
+
+#[tokio::test]
+async fn attachments_upload_launch_and_resend_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let prepared = call(
+        &h,
+        &token,
+        "s1_attachment_prepare_upload",
+        json!({ "upload": { "type": "file", "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 } }),
+    )
+    .await;
+    let attachment_id = prepared["attachmentId"].as_str().unwrap().to_owned();
+    assert!(attachment_id.starts_with("pending-") && attachment_id.ends_with("-md"));
+    let relative = prepared["relativeUrl"].as_str().unwrap();
+    assert!(relative.starts_with("/api/attachments/upload/"));
+    let url = prepared["uploadUrl"].as_str().unwrap().to_owned();
+    assert!(url.ends_with(relative));
+
+    assert_eq!(
+        upload(&url, Some(4), b"hell").await,
+        (400, "Content-Length must match the upload size.".into())
+    );
+    assert_eq!(
+        upload(&url, None, b"hello!").await,
+        (400, "Body was 6 bytes, expected 5.".into())
+    );
+    let forged = format!("{}x", url);
+    assert_eq!(
+        upload(&forged, Some(5), b"hello").await,
+        (404, "Not Found".into())
+    );
+    assert_eq!(upload(&url, Some(5), b"hello").await.0, 204);
+    assert_eq!(upload(&url, Some(5), b"hello").await.0, 204);
+    assert_eq!(
+        upload(&url, Some(5), b"world").await,
+        (409, "Attachment already uploaded.".into())
+    );
+
+    let attachment = json!({ "type": "file", "id": attachment_id, "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 });
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Read the notes", "message": "Summarize", "attachments": [attachment] }),
+    )
+    .await;
+    let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+    let store = h.engine.store().clone();
+    let sent = |thread: &s1_protocol::ids::ThreadId| {
+        store
+            .timeline(thread)
+            .unwrap()
+            .into_iter()
+            .filter_map(|item| match item.body {
+                s1_protocol::item::ItemBody::UserMsg { attachments, .. } => Some(attachments),
+                _ => None,
+            })
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    wait_until(|| !sent(&child).is_empty()).await;
+    let claimed = sent(&child)[0].clone();
+    assert!(
+        claimed
+            .id
+            .starts_with(&format!("{}-", child.as_str().to_lowercase()))
+    );
+    let dir = home.path().join("attachments");
+    assert_eq!(
+        std::fs::read(dir.join(format!("{}.md", claimed.id))).unwrap(),
+        b"hello"
+    );
+
+    let rejected = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "message": "y", "attachments": [{ "type": "file", "id": claimed.id, "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 }] }),
+    )
+    .await;
+    assert_eq!(
+        rejected["message"],
+        "A new thread accepts only pending attachment uploads."
+    );
+
+    let resent = call(
+        &h,
+        &token,
+        "s1_thread_send_attachments",
+        json!({ "threadId": child.as_str(), "message": "Again", "attachments": [
+            { "type": "file", "id": claimed.id, "name": "ignored", "mimeType": "text/plain", "sizeBytes": 5 },
+            attachment
+        ] }),
+    )
+    .await;
+    assert!(resent["messageId"].is_string(), "{resent}");
+    wait_until(|| sent(&child).len() == 3).await;
+    let again = sent(&child);
+    assert_eq!(again[1], claimed);
+    assert_ne!(again[2].id, claimed.id);
+
+    let foreign = call(
+        &h,
+        &token,
+        "s1_thread_send_attachments",
+        json!({ "attachments": [{ "type": "file", "id": claimed.id, "name": "n", "mimeType": "text/plain", "sizeBytes": 5 }] }),
+    )
+    .await;
+    assert_eq!(
+        foreign["message"],
+        "Attachments must be pending uploads or already belong to the target thread."
+    );
+
+    let discarded = call(
+        &h,
+        &token,
+        "s1_attachment_discard",
+        json!({ "attachmentId": attachment_id }),
+    )
+    .await;
+    assert_eq!(discarded, json!({}));
+    assert!(!dir.join(format!("{attachment_id}.md")).exists());
+    let twice = call(
+        &h,
+        &token,
+        "s1_attachment_discard",
+        json!({ "attachmentId": attachment_id }),
+    )
+    .await;
+    assert_eq!(
+        twice["message"],
+        "Only the caller that prepared a pending upload can discard it."
+    );
+}
+
 #[tokio::test]
 async fn delegation_refuses_wider_modes_and_needs_an_active_parent_run() {
     let h = paced_harness(Duration::from_millis(40), PermissionMode::AutoAcceptEdits).await;

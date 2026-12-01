@@ -16,7 +16,8 @@ use s1_protocol::settings::FollowUp;
 use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError, TurnOptions,
+    ApprovalRequest, DriverCommand, DriverEvent, Env, SavedAttachment, SessionConfig, StartError,
+    TurnOptions,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -352,7 +353,8 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
-        if !self.driver(DriverCommand::Prompt { text }) {
+        let attachments = self.saved_attachments(&entry);
+        if !self.driver(DriverCommand::Prompt { text, attachments }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -536,8 +538,21 @@ impl Runtime {
         }
     }
 
+    fn saved_attachments(&self, entry: &QueuedMessage) -> Vec<SavedAttachment> {
+        let dir = self.shared.mcp.attachments.dir();
+        entry
+            .attachments
+            .iter()
+            .map(|attachment| SavedAttachment {
+                path: crate::attachments::path_of(&dir, attachment),
+                attachment: attachment.clone(),
+            })
+            .collect()
+    }
+
     fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
         let text = crate::mcp::prompt::provider_text(&entry);
+        let attachments = self.saved_attachments(&entry);
         match self.store().deliver_queued(&entry, turn_id, now_ms()) {
             Ok((seq, item)) => {
                 self.shared.hub.publish_thread(
@@ -553,7 +568,7 @@ impl Runtime {
         }
         self.shared.mcp.notices.status_changed();
         self.end_stream();
-        self.driver(DriverCommand::Prompt { text })
+        self.driver(DriverCommand::Prompt { text, attachments })
     }
 
     fn on_driver_event(&mut self, event: DriverEvent) {

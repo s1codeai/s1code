@@ -8,6 +8,7 @@ use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
 use tokio::sync::mpsc;
 
+use crate::attachment::SavedAttachment;
 use crate::shell_env::Env;
 
 #[derive(Clone, Debug)]
@@ -123,6 +124,7 @@ pub struct BackgroundTask {
 pub enum DriverCommand {
     Prompt {
         text: String,
+        attachments: Vec<SavedAttachment>,
     },
     Interrupt,
     SetMode(PermissionMode),
@@ -144,6 +146,15 @@ pub struct TurnOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub service_tier: Option<String>,
+}
+
+impl DriverCommand {
+    pub fn prompt(text: impl Into<String>) -> Self {
+        Self::Prompt {
+            text: text.into(),
+            attachments: Vec::new(),
+        }
+    }
 }
 
 impl TurnOptions {

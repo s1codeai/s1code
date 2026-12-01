@@ -76,7 +76,7 @@ fn urlencoding(text: &str) -> String {
         .collect()
 }
 
-fn active_run(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<RunRow>> {
+pub(super) fn active_run(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<RunRow>> {
     Ok(engine
         .store()
         .runs(&thread.thread_id)?
@@ -222,6 +222,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             fresh_context: args.fresh_context,
             output_schema,
             own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
+            attachments: Vec::new(),
             placement: if matches!(dispatch, Dispatch::Restart) {
                 Placement::Front
             } else {

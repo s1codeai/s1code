@@ -350,7 +350,7 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
         let mut n = 0u32;
         while let Some(command) = rx.recv().await {
             match command {
-                DriverCommand::Prompt { text } => {
+                DriverCommand::Prompt { text, .. } => {
                     n += 1;
                     let mut turn = Turn {
                         n,
@@ -422,7 +422,7 @@ mod tests {
                 native_id: "fake-thr_1".into()
             })
         );
-        handle.send(DriverCommand::Prompt { text: "go".into() });
+        handle.send(DriverCommand::prompt("go"));
         let mut kinds = Vec::new();
         loop {
             let event = handle.events.recv().await.unwrap();
@@ -452,7 +452,7 @@ mod tests {
             .await
             .unwrap();
         handle.events.recv().await;
-        handle.send(DriverCommand::Prompt { text: "go".into() });
+        handle.send(DriverCommand::prompt("go"));
         handle.events.recv().await;
         handle.send(DriverCommand::Interrupt);
         loop {

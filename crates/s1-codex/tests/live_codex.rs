@@ -45,9 +45,9 @@ async fn live_codex_turn_in_approval_required_mode() {
     eprintln!("{ready:?}");
     assert!(matches!(ready, DriverEvent::Ready { .. }));
 
-    handle.send(DriverCommand::Prompt {
-        text: "Reply with exactly the word: pong. Do not run any commands.".into(),
-    });
+    handle.send(DriverCommand::prompt(
+        "Reply with exactly the word: pong. Do not run any commands.",
+    ));
     let mut text = String::new();
     loop {
         let event = tokio::time::timeout(Duration::from_secs(180), handle.events.recv())

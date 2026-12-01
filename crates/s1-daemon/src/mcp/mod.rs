@@ -11,6 +11,7 @@ pub mod roster;
 pub mod server;
 pub mod time;
 pub mod tools;
+pub mod upload;
 pub mod wake;
 pub mod worktree;
 
@@ -37,6 +38,7 @@ pub struct Mcp {
     pub registry: Registry,
     pub notices: Notices,
     pub rosters: roster::Rosters,
+    pub attachments: crate::attachments::Attachments,
     endpoint: OnceLock<String>,
 }
 
@@ -49,6 +51,10 @@ pub struct Mount {
 impl Mcp {
     pub fn endpoint(&self) -> Option<&str> {
         self.endpoint.get().map(String::as_str)
+    }
+
+    pub fn origin(&self) -> Option<&str> {
+        self.endpoint()?.strip_suffix("/mcp")
     }
 
     pub fn mount(&self, thread: &ThreadSummary, kind: AgentKind) -> Option<Mount> {

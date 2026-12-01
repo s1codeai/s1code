@@ -60,6 +60,7 @@ impl Engine {
     }
 
     pub fn set_paths(&self, paths: DaemonPaths) {
+        self.shared.mcp.attachments.set_home(paths.home.clone());
         *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
     }
 

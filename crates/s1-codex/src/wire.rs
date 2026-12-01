@@ -1,7 +1,10 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
-use s1_provider::{Instruction, McpServerConfig};
+use s1_provider::attachment::{image_mime_from_bytes, prompt_text};
+use s1_provider::{Instruction, McpServerConfig, SavedAttachment};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -213,6 +216,35 @@ pub fn text_input(text: &str) -> Vec<Value> {
     }
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum InputError {
+    #[error("Invalid attachment id '{0}'")]
+    Unresolved(String),
+    #[error("Failed to read attachment '{0}'.")]
+    Unreadable(String),
+}
+
+pub fn user_input(text: &str, attachments: &[SavedAttachment]) -> Result<Vec<Value>, InputError> {
+    let mut input = text_input(&prompt_text(text, attachments));
+    for saved in attachments
+        .iter()
+        .filter(|saved| saved.attachment.is_native_image())
+    {
+        let id = &saved.attachment.id;
+        let path = saved
+            .path
+            .as_deref()
+            .ok_or_else(|| InputError::Unresolved(id.clone()))?;
+        let bytes = std::fs::read(path).map_err(|_| InputError::Unreadable(id.clone()))?;
+        let mime = image_mime_from_bytes(&bytes).unwrap_or(&saved.attachment.mime_type);
+        input.push(json!({
+            "type": "image",
+            "url": format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
+        }));
+    }
+    Ok(input)
+}
+
 pub struct TurnStart<'a> {
     pub thread_id: &'a str,
     pub input: Vec<Value>,
@@ -270,8 +302,8 @@ pub fn turn_interrupt_params(thread_id: &str, turn_id: &str) -> Value {
     json!({ "threadId": thread_id, "turnId": turn_id })
 }
 
-pub fn turn_steer_params(thread_id: &str, turn_id: &str, text: &str) -> Value {
-    json!({ "expectedTurnId": turn_id, "input": text_input(text), "threadId": thread_id })
+pub fn turn_steer_params(thread_id: &str, turn_id: &str, input: &[Value]) -> Value {
+    json!({ "expectedTurnId": turn_id, "input": input, "threadId": thread_id })
 }
 
 pub fn terminate_terminal_params(thread_id: &str, process_id: &str) -> Value {
@@ -715,13 +747,48 @@ mod tests {
     }
 
     #[test]
+    fn image_attachments_follow_the_text_as_data_urls() {
+        use s1_protocol::attachment::{Attachment, AttachmentKind};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, b"GIF89a").unwrap();
+        let saved = SavedAttachment {
+            attachment: Attachment {
+                kind: AttachmentKind::Image,
+                id: "thr-1".into(),
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: 6,
+                source: None,
+            },
+            path: Some(path.clone()),
+        };
+        let input = user_input("Look", std::slice::from_ref(&saved)).unwrap();
+        assert_eq!(
+            input,
+            vec![
+                json!({ "type": "text", "text": format!("Look\n\n[Attached image \"shot.png\" is saved at: {}]", path.display()) }),
+                json!({ "type": "image", "url": "data:image/gif;base64,R0lGODlh" }),
+            ]
+        );
+        let missing = SavedAttachment {
+            path: None,
+            ..saved
+        };
+        assert_eq!(
+            user_input("", &[missing]),
+            Err(InputError::Unresolved("thr-1".into()))
+        );
+    }
+
+    #[test]
     fn interrupt_steer_and_terminal_params() {
         assert_eq!(
             turn_interrupt_params("thr", "trn"),
             json!({ "threadId": "thr", "turnId": "trn" })
         );
         assert_eq!(
-            turn_steer_params("thr", "trn", "more"),
+            turn_steer_params("thr", "trn", &text_input("more")),
             json!({
                 "expectedTurnId": "trn",
                 "input": [{ "type": "text", "text": "more" }],

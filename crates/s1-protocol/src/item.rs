@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 
 use std::collections::BTreeMap;
 
+use crate::attachment::Attachment;
 use crate::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
 use crate::macros::string_enum;
 use crate::model::Timestamp;
@@ -95,6 +96,8 @@ pub enum ItemBody {
         client_msg_id: Option<ClientMsgId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delegated_from: Option<DelegatedFrom>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     AgentMsg {
         text: String,

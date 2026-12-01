@@ -69,7 +69,7 @@ fn fake_driver(log: Log) -> DriverHandle {
         while let Some(cmd) = rx.recv().await {
             log.lock().unwrap().push(cmd.clone());
             match cmd {
-                DriverCommand::Prompt { text } => {
+                DriverCommand::Prompt { text, .. } => {
                     turn += 1;
                     let kind_wide = text.contains("kind");
                     command = if kind_wide {

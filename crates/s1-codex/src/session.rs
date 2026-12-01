@@ -6,7 +6,7 @@ use s1_protocol::event::StopReason;
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
-use s1_provider::{DriverCommand, DriverEvent, SessionConfig, StartError};
+use s1_provider::{DriverCommand, DriverEvent, SavedAttachment, SessionConfig, StartError};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -110,7 +110,7 @@ struct Turn {
     retry_gen: u64,
     capacity_attempt: u32,
     capacity_waiting: bool,
-    steer: Vec<String>,
+    steer: Vec<Vec<Value>>,
 }
 
 impl Turn {
@@ -388,7 +388,7 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) {
         match command {
-            DriverCommand::Prompt { text } => self.on_prompt(text),
+            DriverCommand::Prompt { text, attachments } => self.on_prompt(text, &attachments),
             DriverCommand::Interrupt => self.on_interrupt(),
             DriverCommand::SetMode(mode) => self.policy.mode = mode,
             DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,
@@ -419,26 +419,37 @@ impl Session {
         });
     }
 
-    fn on_prompt(&mut self, text: String) {
+    fn on_prompt(&mut self, text: String, attachments: &[SavedAttachment]) {
+        let input = wire::user_input(&text, attachments);
         if let Some(turn) = self.turn.as_mut() {
-            turn.steer.push(text);
-            self.flush_steer();
+            match input {
+                Ok(input) if !input.is_empty() => {
+                    turn.steer.push(input);
+                    self.flush_steer();
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!("codex steer dropped: {error}"),
+            }
             return;
         }
-        if text.is_empty() {
-            self.emit(DriverEvent::TurnEnded {
-                stop: StopReason::Failed,
-                failure: Some((SystemCode::AgentError, wire::EMPTY_TURN_MESSAGE.to_owned())),
-                usage: Default::default(),
-            });
-            return;
-        }
+        let input = match input {
+            Ok(input) if !input.is_empty() => input,
+            Ok(_) => return self.fail_turn(wire::EMPTY_TURN_MESSAGE.to_owned()),
+            Err(error) => return self.fail_turn(error.to_string()),
+        };
         self.generation += 1;
         let attached = self.inner.begin_turn(self.id);
         self.activity.0 = true;
-        let input = wire::text_input(&text);
         self.turn = Some(Turn::new(self.generation, self.policy, text));
         self.launch(input, attached);
+    }
+
+    fn fail_turn(&self, detail: String) {
+        self.emit(DriverEvent::TurnEnded {
+            stop: StopReason::Failed,
+            failure: Some((SystemCode::AgentError, detail)),
+            usage: Default::default(),
+        });
     }
 
     fn launch(&self, input: Vec<Value>, attached: bool) {
@@ -474,12 +485,12 @@ impl Session {
         if !turn.launched || turn.capacity_waiting || turn.steer.is_empty() {
             return;
         }
-        let texts = std::mem::take(&mut turn.steer);
+        let inputs = std::mem::take(&mut turn.steer);
         let server = self.server.clone();
         let thread_id = self.native_id.clone();
         tokio::spawn(async move {
-            for text in texts {
-                let params = wire::turn_steer_params(&thread_id, &turn_id, &text);
+            for input in inputs {
+                let params = wire::turn_steer_params(&thread_id, &turn_id, &input);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
                 }

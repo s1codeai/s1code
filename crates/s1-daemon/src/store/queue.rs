@@ -1,4 +1,5 @@
 use rusqlite::{OptionalExtension, Row, params};
+use s1_protocol::attachment::Attachment;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus};
@@ -20,6 +21,7 @@ pub struct QueuedMessage {
     pub fresh_context: bool,
     pub output_schema: Option<Value>,
     pub own_turn: bool,
+    pub attachments: Vec<Attachment>,
     pub created_at: Timestamp,
 }
 
@@ -37,6 +39,8 @@ struct QueuePayload {
     output_schema: Option<Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     own_turn: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +63,7 @@ pub struct NewMessage {
     pub fresh_context: bool,
     pub output_schema: Option<Value>,
     pub own_turn: bool,
+    pub attachments: Vec<Attachment>,
     pub placement: Placement,
 }
 
@@ -99,6 +104,7 @@ fn entry_of(row: (String, String, Option<String>, String, i64)) -> StoreResult<Q
         fresh_context: payload.fresh_context,
         output_schema: payload.output_schema,
         own_turn: payload.own_turn,
+        attachments: payload.attachments,
         created_at,
     })
 }
@@ -112,6 +118,7 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
         fresh_context: entry.fresh_context,
         output_schema: entry.output_schema.clone(),
         own_turn: entry.own_turn,
+        attachments: entry.attachments.clone(),
     }
 }
 
@@ -171,6 +178,7 @@ impl Store {
             own_turn: message.own_turn || message.fresh_context || message.output_schema.is_some(),
             fresh_context: message.fresh_context,
             output_schema: message.output_schema,
+            attachments: message.attachments,
             created_at: at,
         };
         let position: i64 = match message.placement {
@@ -306,6 +314,7 @@ impl Store {
                 text: entry.text.clone(),
                 client_msg_id: entry.client_msg_id.clone(),
                 delegated_from: entry.delegated_from.clone(),
+                attachments: entry.attachments.clone(),
             },
             created_at: at,
             updated_at: at,

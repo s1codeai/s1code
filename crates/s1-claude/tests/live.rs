@@ -79,9 +79,9 @@ async fn live_prompt_round_trip() {
     let ready = next(&mut handle, Duration::from_secs(60)).await;
     println!("{ready:?}");
     assert!(matches!(ready, DriverEvent::Ready { .. }));
-    handle.send(DriverCommand::Prompt {
-        text: "Reply with exactly the word pong and nothing else. Do not use any tools.".into(),
-    });
+    handle.send(DriverCommand::prompt(
+        "Reply with exactly the word pong and nothing else. Do not use any tools.",
+    ));
     let mut reply = String::new();
     let stop = loop {
         let event = next(&mut handle, Duration::from_secs(180)).await;

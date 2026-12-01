@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use time::macros::format_description;
 
+use super::attachments::{AttachmentList, claim_pending};
 use super::messaging::output_request_problem;
 use super::tasks::{
     Inheritable, Target, effort_of, first_line_title, resolve_agent, resolve_interaction_mode,
@@ -86,7 +87,7 @@ pub struct LaunchArgs {
     workspace_strategy: Option<WorkspaceStrategy>,
     message: Option<Text<120_000>>,
     #[serde(default)]
-    attachments: Vec<Value>,
+    attachments: AttachmentList,
     output_schema: Option<Map<String, Value>>,
     client_request_id: Option<RequestKey>,
 }
@@ -113,27 +114,12 @@ fn launch_command(cx: &Context<'_>, key: &RequestKey) -> String {
     format!("mcp:launch:{hex}")
 }
 
-fn attachments_problem(attachments: &[Value]) -> Option<ToolError> {
-    let first = attachments.first()?;
-    let pending = attachments.iter().all(|attachment| {
-        attachment
-            .get("id")
-            .and_then(Value::as_str)
-            .is_some_and(|id| id.starts_with("pending-"))
-    });
-    if !pending {
-        return Some(ToolError::invalid(
-            "A new thread accepts only pending attachment uploads.",
-        ));
-    }
-    let name = first
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    Some(ToolError::new(
-        FailureCode::OrchestrationError,
-        format!("Attachment '{name}' cannot be sent: attachment not found (removed or expired)."),
-    ))
+fn attachments_problem(attachments: &AttachmentList) -> Option<ToolError> {
+    let pending = attachments
+        .as_slice()
+        .iter()
+        .all(|attachment| crate::attachments::is_pending(&attachment.id));
+    (!pending).then(|| ToolError::invalid("A new thread accepts only pending attachment uploads."))
 }
 
 fn advertised_hint(agent: &AgentInfo, model: &str) -> String {
@@ -611,6 +597,13 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         },
         at,
     )?;
+    let claimed = match claim_pending(cx, &thread.thread_id, args.attachments.as_slice()) {
+        Ok(claimed) => claimed,
+        Err(err) => {
+            discard(cx, &thread.thread_id);
+            return Err(err);
+        }
+    };
     let workspace = match (&strategy, existing, prepared) {
         (Some(WorkspaceStrategy::ExistingWorktree { branch, .. }), Some(path), _) => {
             let branch = match branch {
@@ -689,6 +682,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
                     agent_id: caller.agent_id.clone(),
                 }),
                 output_schema,
+                attachments: claimed,
                 ..NewMessage::text(message)
             },
         )?;

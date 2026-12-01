@@ -1,3 +1,4 @@
+use crate::attachments::Content;
 use std::fmt;
 
 use serde::de::{MapAccess, Visitor};
@@ -157,15 +158,15 @@ struct UserMessage<'a> {
 #[derive(Serialize)]
 struct UserContent<'a> {
     role: &'static str,
-    content: &'a str,
+    content: &'a Content,
 }
 
-pub fn user_message_frame(text: &str, uuid: &str, steer: bool) -> String {
+pub fn user_message_frame(content: &Content, uuid: &str, steer: bool) -> String {
     frame(&UserMessage {
         kind: "user",
         message: UserContent {
             role: "user",
-            content: text,
+            content,
         },
         parent_tool_use_id: None,
         priority: steer.then_some("next"),
@@ -615,14 +616,14 @@ mod tests {
     fn user_message_frame_matches_recorded_prompt() {
         assert_eq!(
             user_message_frame(
-                "Run this exact shell command",
+                &Content::Text("Run this exact shell command".into()),
                 "99a8b580-5528-4f14-b057-e5bf7b2769d5",
                 false
             ),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run this exact shell command\"},\"parent_tool_use_id\":null,\"uuid\":\"99a8b580-5528-4f14-b057-e5bf7b2769d5\"}\n"
         );
         assert_eq!(
-            user_message_frame("also this", "u-2", true),
+            user_message_frame(&Content::Text("also this".into()), "u-2", true),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"also this\"},\"parent_tool_use_id\":null,\"priority\":\"next\",\"uuid\":\"u-2\"}\n"
         );
     }
