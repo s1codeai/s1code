@@ -1,7 +1,7 @@
 import { computed, List, signal, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
 import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
-import { IconButton } from "../../ui/IconButton";
+import { FloatingIconButton } from "../../ui/IconButton";
 import { columnStyle, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { isExpanded } from "../shell/state";
@@ -104,17 +104,14 @@ export function Conversation() {
       </If>
       <If when={away()}>
         <View class="absolute inset-x-0 bottom-2 items-center" style={{ pointerEvents: "box-none" }}>
-          <View class="overflow-hidden rounded-full border border-line-1 bg-raised shadow-md">
-            <IconButton
-              icon="arrow-down"
-              variant="plain"
-              iconSize={16}
-              label={t("thread.scrollToBottom")}
-              tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
-              onPress={() => list?.scrollToEnd({ animated: true })}
-              testID="scroll-bottom"
-            />
-          </View>
+          <FloatingIconButton
+            icon="arrow-down"
+            iconSize={16}
+            label={t("thread.scrollToBottom")}
+            tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
+            onPress={() => list?.scrollToEnd({ animated: true })}
+            testID="scroll-bottom"
+          />
         </View>
       </If>
     </View>

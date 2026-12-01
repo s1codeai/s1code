@@ -4,14 +4,15 @@ import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelVie
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
-import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { Pressable } from "../../ui/Pressable";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { effortLabel, effortsFor, modelName, persist, tierLabel, visibleModels } from "../settings/common";
+import { clampEffort, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
+import { persist } from "../shell/feedback";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 export type ModelPickerProps = {
@@ -37,30 +38,8 @@ function monogram(agent: AgentView): string {
   return agent.name.slice(0, 2).toUpperCase();
 }
 
-function normalized(agent: AgentView | undefined, model: string, effort: string): string {
-  const allowed = effortsFor(agent, model);
-  return effort && allowed.includes(effort) ? effort : "";
-}
-
 export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
-}
-
-function PickerTrigger(props: { name: string; effort: string; testID: string }) {
-  return (
-    <View
-      testID={props.testID}
-      class="group h-6 max-w-[240px] shrink flex-row items-center gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
-    >
-      <Txt tone="2" lines={1} shrink>
-        {props.name}
-      </Txt>
-      <If when={props.effort}>
-        {(effort) => <Txt tone="3">{effort()}</Txt>}
-      </If>
-      <Icon name="chevron-down" size={12} tone="3" />
-    </View>
-  );
 }
 
 function Rail(props: { prefix: string; focus: string | undefined; locked: boolean; current: string | undefined; onFocus: (id: string) => void }) {
@@ -124,6 +103,52 @@ function EffortRow(props: { label: string; note?: string; checked: boolean; test
   );
 }
 
+type EffortListProps = {
+  modelLabel: string;
+  efforts: string[];
+  effort: string;
+  defaultEffort: string;
+  onChoose: (effort: string) => void;
+};
+
+function EffortList(props: EffortListProps) {
+  return (
+    <>
+      <View class="mx-1 mb-1 h-9 flex-row items-center gap-2 border-b border-line-1 px-1">
+        <Txt tone="3" grow>
+          {t("settings.model.effort")}
+        </Txt>
+        <Txt size="small" tone="4" lines={1} shrink>
+          {props.modelLabel}
+        </Txt>
+      </View>
+      <If
+        when={props.efforts.length > 0}
+        else={
+          <View class="px-2.5 pt-1.5">
+            <Txt size="small" tone="4">
+              {t("picker.noEffort")}
+            </Txt>
+          </View>
+        }
+      >
+        <EffortRow testID="effort-default" label={t("settings.model.agentDefault")} checked={!props.effort} onPress={() => props.onChoose("")} />
+        <Each of={props.efforts}>
+          {(entry) => (
+            <EffortRow
+              testID={`effort-${entry()}`}
+              label={effortLabel(entry())}
+              note={props.defaultEffort === entry() ? t("picker.default") : undefined}
+              checked={props.effort === entry()}
+              onPress={() => props.onChoose(entry())}
+            />
+          )}
+        </Each>
+      </If>
+    </>
+  );
+}
+
 function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) {
   const tiers = () => props.model?.serviceTiers ?? [];
   const current = () => agentSettings(props.agent.agentId).serviceTier;
@@ -135,30 +160,21 @@ function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) 
     <If when={tiers().length > 0}>
       <Segmented
         testID="picker-speed"
-        label={t("settings.model.speed")}
+        label={t("picker.speedScope", { agent: props.agent.name })}
         value={current()}
         options={options()}
         onChange={(value) => persist(saveAgentSettings(props.agent.agentId, { serviceTier: value }))}
       />
-    </If>
-  );
-}
-
-function PermissionTrigger(props: { mode: string }) {
-  return (
-    <View testID="permission-menu" class="group h-7 flex-row items-center gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2">
-      <Icon name="shield" size={14} tone="3" hoverTone="1" />
-      <Txt size="small" tone="3" hoverTone="1">
-        {permissionLabel(props.mode)}
+      <Txt size="small" tone="4" lines={1} shrink>
+        {t("picker.speedScope", { agent: props.agent.name })}
       </Txt>
-      <Icon name="chevron-down" size={12} tone="4" />
-    </View>
+    </If>
   );
 }
 
 function PermissionMenu(props: { mode: string; onChoose: (mode: string) => void }) {
   return (
-    <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<PermissionTrigger mode={props.mode} />}>
+    <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<MenuTrigger variant="control" icon="shield" label={permissionLabel(props.mode)} testID="permission-menu" />}>
       <Each of={[...permissionModes]}>
         {(option) => (
           <MenuItem
@@ -198,8 +214,22 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   };
   const pick = (next: string) => {
     if (!sameAgent()) props.onAgent?.(focus() ?? "");
-    props.onModel(next, normalized(agent(), next, effort()));
+    props.onModel(next, clampEffort(agent(), next, effort()));
   };
+  const chooseEffort = (next: string) => {
+    if (next && !sameAgent()) props.onAgent?.(focus() ?? "");
+    props.onModel(model(), next);
+    props.close();
+  };
+  const effortList = () => (
+    <EffortList
+      modelLabel={model() ? modelName(agent(), model()) : ""}
+      efforts={efforts()}
+      effort={effort()}
+      defaultEffort={chosenModel()?.defaultEffort ?? ""}
+      onChoose={chooseEffort}
+    />
+  );
   for (let index = 1; index <= 9; index += 1) {
     keymap.bind(`mod+${index}`, () => {
       const entry = list()[index - 1];
@@ -243,53 +273,16 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
                 <Txt tone="4">{t("picker.noMatch")}</Txt>
               </View>
             </If>
+            <If when={isNarrow()}>
+              <View class="pt-2">
+                {effortList()}
+              </View>
+            </If>
           </Scroll>
         </View>
         <If when={!isNarrow()}>
           <View class="w-[184px] shrink-0 border-l border-line-1 px-1.5 py-2">
-            <View class="mx-1 mb-1 h-9 flex-row items-center gap-2 border-b border-line-1 px-1">
-              <Txt tone="3" grow>
-                {t("settings.model.effort")}
-              </Txt>
-              <Txt size="small" tone="4" lines={1} shrink>
-                {model() ? modelName(agent(), model()) : ""}
-              </Txt>
-            </View>
-            <If
-              when={efforts().length > 0}
-              else={
-                <View class="px-2.5 pt-1.5">
-                  <Txt size="small" tone="4">
-                    {t("picker.noEffort")}
-                  </Txt>
-                </View>
-              }
-            >
-              <EffortRow
-                testID="effort-default"
-                label={t("settings.model.agentDefault")}
-                checked={!effort()}
-                onPress={() => {
-                  props.onModel(model(), "");
-                  props.close();
-                }}
-              />
-              <Each of={efforts()}>
-                {(entry) => (
-                  <EffortRow
-                    testID={`effort-${entry()}`}
-                    label={effortLabel(entry())}
-                    note={chosenModel()?.defaultEffort === entry() ? t("picker.default") : undefined}
-                    checked={effort() === entry()}
-                    onPress={() => {
-                      if (!sameAgent()) props.onAgent?.(focus() ?? "");
-                      props.onModel(model(), entry());
-                      props.close();
-                    }}
-                  />
-                )}
-              </Each>
-            </If>
+            {effortList()}
           </View>
         </If>
       </View>
@@ -311,10 +304,11 @@ export function ModelPicker(props: ModelPickerProps) {
       placement="top"
       align="end"
       trigger={
-        <PickerTrigger
+        <MenuTrigger
+          variant="picker"
           testID={props.testID}
-          name={pickerName(findAgent(props.agentId), props.agentId, props.model)}
-          effort={props.effort ? effortLabel(props.effort) : ""}
+          label={pickerName(findAgent(props.agentId), props.agentId, props.model)}
+          detail={props.effort ? effortLabel(props.effort) : undefined}
         />
       }
     >

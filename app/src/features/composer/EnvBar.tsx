@@ -1,13 +1,11 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { localEnvironment, revealPath, type EnvironmentView } from "../../store/client";
+import { localEnvironment, type EnvironmentView } from "../../store/client";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
-import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
-import { Txt } from "../../ui/Txt";
-import { shortPath } from "../settings/common";
-import { copyText } from "../sidebar/actions";
-import { environmentName } from "../sidebar/Sidebar";
+import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { copyText, reveal } from "../shell/feedback";
+import { environmentName, shortPath } from "../shell/names";
 import { ContextRing } from "./ContextRing";
 
 function transportName(transport: string | undefined): string {
@@ -52,34 +50,30 @@ function connectionGlyph(env: EnvironmentView | undefined): "success" | "warning
   }
 }
 
-function EnvTrigger(props: { root?: string; project?: string; testID: string }) {
+function EnvTrigger(props: { project?: string; testID: string }) {
   const env = () => localEnvironment();
   const online = () => env()?.connection === "online";
   return (
-    <View
+    <MenuTrigger
+      variant="inline"
       testID={props.testID}
-      class="group -mx-1.5 h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
-    >
-      <If when={online()} else={<Glyph kind={connectionGlyph(env())} testID="connection-glyph" />}>
-        <Icon name="laptop" size={14} tone="2" />
-      </If>
-      <Txt tone="2" lines={1} shrink>
-        {props.project ? t("envbar.location", { env: environmentName(env()), project: props.project }) : environmentName(env())}
-      </Txt>
-      <If when={!online()}>
-        <Txt size="small" tone="warning" lines={1} testID="connection-detail">
-          {connectionDetail(env())}
-        </Txt>
-      </If>
-      <Icon name="chevron-down" size={12} tone="3" />
-    </View>
+      leading={
+        <If when={online()} else={<Glyph kind={connectionGlyph(env())} testID="connection-glyph" />}>
+          <Icon name="laptop" size={14} tone="2" />
+        </If>
+      }
+      label={props.project ? t("envbar.location", { env: environmentName(env()), project: props.project }) : environmentName(env())}
+      detail={online() ? undefined : connectionDetail(env())}
+      detailTone="warning"
+      detailTestID="connection-detail"
+    />
   );
 }
 
 export function EnvMenu(props: { root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
   const env = () => localEnvironment();
   return (
-    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger root={props.root} project={props.project} testID={props.testID} />}>
+    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger project={props.project} testID={props.testID} />}>
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
         checkable
@@ -93,7 +87,7 @@ export function EnvMenu(props: { root?: string; project?: string; testID: string
           <>
             <MenuSeparator />
             <MenuNote text={shortPath(root())} />
-            <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => revealPath(root())} />
+            <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(root())} />
             <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(root())} />
           </>
         )}

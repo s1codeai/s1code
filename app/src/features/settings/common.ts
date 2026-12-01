@@ -1,7 +1,5 @@
 import { t } from "nsh/i18n";
-import type { ActionResult, AgentView, FailureCode, ModelView } from "../../store/client";
-import { showToast } from "../../ui/Toast";
-import { failureText } from "../shell/failures";
+import type { AgentView, ModelView } from "../../store/client";
 
 export function effortLabel(effort: string): string {
   switch (effort) {
@@ -45,6 +43,10 @@ export function effortsFor(agent: AgentView | undefined, modelId: string): strin
   return agent?.efforts ?? [];
 }
 
+export function clampEffort(agent: AgentView | undefined, modelId: string, effort: string): string {
+  return effort && effortsFor(agent, modelId).includes(effort) ? effort : "";
+}
+
 export function statusText(agent: AgentView): string {
   switch (agent.status) {
     case "ready":
@@ -73,20 +75,4 @@ export function statusGlyph(agent: AgentView): "success" | "warning" | "destruct
     default:
       return "idle";
   }
-}
-
-function settingFailure(code: FailureCode | null | undefined): string {
-  return code === "invalidParams" ? t("failure.invalidSetting") : failureText(code);
-}
-
-export function persist(pending: Promise<ActionResult>) {
-  pending
-    .then((result) => {
-      if (!result.ok) showToast(() => settingFailure(result.code));
-    })
-    .catch(() => showToast(() => failureText(null)));
-}
-
-export function shortPath(path: string): string {
-  return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 }
