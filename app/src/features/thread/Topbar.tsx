@@ -1,6 +1,10 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, freshContext, source, startScene } from "../../store/client";
+import { currentItemIds, currentThread, freshContext, item, source, startScene } from "../../store/client";
+import { Button as BaseButton } from "nsh/base";
+import { Tip } from "../../ui/Tip";
+import { DiffCounts } from "./FileList";
+import { fileChanges } from "./rows";
 import { reportAsync } from "../composer/Composer";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -9,7 +13,7 @@ import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { archiveWithConfirm } from "../shell/archive";
-import { setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
+import { openWorkbench, setDrawerOpen, toggleWorkbench, workbenchTab } from "../shell/state";
 
 function Title() {
   return (
@@ -63,6 +67,25 @@ function MoreMenu() {
   );
 }
 
+function ChangesButton() {
+  const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
+  const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
+  return (
+    <If when={changes().length > 0}>
+      <BaseButton
+        testID="chip-changes"
+        accessibilityLabel={t("chip.changes")}
+        selected={workbenchTab() === "changes"}
+        tooltip={<Tip label={t("chip.changes")} placement="bottom" />}
+        onPress={() => (workbenchTab() === "changes" ? toggleWorkbench() : openWorkbench("changes", changes()[0]?.path))}
+        class="h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3"
+      >
+        <DiffCounts added={totals().added} removed={totals().removed} />
+      </BaseButton>
+    </If>
+  );
+}
+
 export function Topbar() {
   return (
     <TitleBar>
@@ -71,6 +94,7 @@ export function Topbar() {
       </If>
       <Title />
       <View class="flex-1" />
+      <ChangesButton />
       <MoreMenu />
       <IconButton
         icon="panel"
