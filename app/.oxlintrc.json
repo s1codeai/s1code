@@ -1,12 +1,21 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/oxlint_v1.94.0/npm/oxlint/configuration_schema.json",
-  "plugins": ["eslint", "oxc", "unicorn", "typescript"],
+  "plugins": [
+    "eslint",
+    "oxc",
+    "unicorn",
+    "typescript"
+  ],
   "categories": {
     "correctness": "warn",
     "suspicious": "warn",
     "perf": "warn"
   },
-  "ignorePatterns": [".nsh/**", "ext/**", "shots/**"],
+  "ignorePatterns": [
+    ".nsh/**",
+    "ext/**",
+    "shots/**"
+  ],
   "rules": {
     "oxc/no-accumulating-spread": "error",
     "eslint/no-control-regex": "off",
@@ -26,7 +35,11 @@
     "unicorn/no-useless-spread": "error",
     "eslint/no-unused-vars": [
       "error",
-      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
     ],
     "eslint/no-unsafe-optional-chaining": "error",
     "eslint/no-unneeded-ternary": "error",
@@ -38,13 +51,19 @@
     "eslint/no-restricted-imports": [
       "error",
       {
-        "paths": [
+        "patterns": [
           {
-            "name": "nsh-longbridge",
+            "group": [
+              "nsh-longbridge",
+              "nsh-longbridge/**"
+            ],
             "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
           },
           {
-            "name": "nsh/base",
+            "group": [
+              "nsh/base",
+              "nsh/base/**"
+            ],
             "message": "Only app/src/ui imports nsh/base. Use the matching component from app/src/ui, or add one there."
           }
         ]
@@ -53,14 +72,19 @@
   },
   "overrides": [
     {
-      "files": ["src/ui/**"],
+      "files": [
+        "src/ui/**"
+      ],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "nsh-longbridge",
+                "group": [
+                  "nsh-longbridge",
+                  "nsh-longbridge/**"
+                ],
                 "message": "s1code builds its own components on nsh/base. Use or add a component in app/src/ui instead."
               }
             ]
