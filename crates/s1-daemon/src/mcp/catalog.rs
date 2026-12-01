@@ -13,7 +13,7 @@ static DEFINITIONS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         .expect("docs/orchestration-tools.json holds MCP tool definitions")
 });
 
-const LINKED_ENVIRONMENT_TOOLS: &[&str] = &[
+pub const LINKED_ENVIRONMENT_TOOLS: &[&str] = &[
     "s1_environment_links",
     "s1_environment_link",
     "s1_environment_unlink",
