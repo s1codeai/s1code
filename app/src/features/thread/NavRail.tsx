@@ -2,6 +2,7 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { item } from "../../store/client";
 import { HoverCard } from "../../ui/Menu";
+import { NavTick } from "../../ui/NavTick";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import type { Row } from "./rows";
@@ -42,16 +43,16 @@ function plain(text: string, limit: number): string {
 }
 
 function Preview(props: { anchor: Anchor }) {
-  const user = () => plain(item(props.anchor.itemId)?.text ?? "", 280);
-  const reply = () => (props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 160) : "");
+  const user = () => plain(item(props.anchor.itemId)?.text ?? "", 120);
+  const reply = () => (props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "");
   return (
     <>
-      <Txt size="small" weight="medium" lines={3}>
+      <Txt size="small" weight="medium" lines={1}>
         {user()}
       </Txt>
       <If when={reply()}>
         {(text) => (
-          <Txt size="small" tone="3" lines={3}>
+          <Txt size="small" tone="3" lines={1}>
             {text()}
           </Txt>
         )}
@@ -77,14 +78,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
             props.onJump(props.anchor);
           }}
         >
-          <View
-            class="h-0.5 w-1.5 rounded-full transition-colors duration-100 group-hover:bg-fg-1"
-            classList={{
-              "bg-fg-1": props.active,
-              "bg-fg-3": !props.active && props.distance === 1,
-              "bg-fg-4": !props.active && props.distance > 1,
-            }}
-          />
+          <NavTick active={props.active} near={props.distance === 1} />
         </Pressable>
       }
     >

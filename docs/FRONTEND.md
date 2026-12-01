@@ -7,7 +7,7 @@
 
 ## 1. Design Principles
 
-1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and darkest ink; reading files, searching, editing, and running commands each appear as a single gray `"verb + target"` line with no icons, borders, or cards.
+1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and the `prose` ink, the most prominent text on the page yet a step softer than full ink so long answers do not read as heavy black; reading files, searching, editing, and running commands each appear as a single gray `"verb + target"` line with no icons, borders, or cards. Every piece of text takes its color from a role (§7), never from a raw value.
 2. **Three-level progressive disclosure.** A turn's work collapses into `Worked for 2m 08s`; clicking expands the step list; clicking a step reveals command output or a diff. Default stays at the minimal level.
 3. **One ink color only.** Text hierarchy, surfaces, and dividers are all the same ink color at varying opacities (see `app/theme.json`). Hue is reserved for status: needs attention (amber), additions (green), deletions and failures (red).
 4. **Minimal containers.** Only three elements in the entire conversation carry borders: a single step's detail box, the end-of-turn file list, and the approval block.
@@ -63,7 +63,7 @@ Exact dimensions live in code: sidebar width in `app/src/features/shell/Shell.ts
 - The environment status line shows only `project · location`, tucking the full path into its menu; it sits flush under the composer, aligned horizontally with the composer edges, with the context ring at its right end.
 - The context ring reflects the context usage and window reported by the agent at the end of the latest turn, turning yellow then red as it approaches the limit (see `app/src/features/composer/ContextRing.tsx` for thresholds).
 
-**Message minimap**: A short tick on the left of the conversation for each user message, darkest for the active one; hovering shows the user message and first line of the reply, clicking jumps to it. Scrolling away from the bottom shows a "Scroll to bottom" button.
+**Message minimap**: A short tick on the left of the conversation for each user message, longer and darkest for the active one; the hovered tick grows longer still. Hovering shows a narrow card with one line of the user message and one line of the reply, each truncated, and clicking jumps to it. Scrolling away from the bottom shows a "Scroll to bottom" button. Soft fades at the top and bottom edges of the conversation appear only while content is scrolled beyond that edge.
 
 ## 4. Conversation Grammar
 
@@ -80,7 +80,7 @@ Three additional status lines share the same styling: `Waiting for 1 subagent, c
 ### 4.2 Summaries
 
 - Consecutive read and search steps merge into a single line such as `Explored 3 files, 1 search, 1 web page`, expanding to list individual steps. For `zh-CN`, the verb uses `浏览` to avoid colliding with the single-step `读取`.
-- Once a turn finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list.
+- Once a turn finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list. Expanding or collapsing any line (`Worked for`, `Explored`, a single step) keeps the clicked line where it is on screen: the rows open below it and push the answer down, even though the list is bottom-aligned.
 - When files were modified during a turn, a file list appears below the answer (filename, diff counts, and agent name if modified by a subagent); clicking any row opens its diff in the workbench.
 
 Merging and summarizing are pure presentation rules computed by the view layer from adjacent item kinds and do not enter the protocol.
@@ -138,7 +138,21 @@ Ink is the sole base color; all other tiers derive from it via opacity. All toke
 
 `theme.json` uses shadcn's `cssVars` format (`theme` / `light` / `dark`), and values must be CSS colors: `ink` is `rgb(28 28 30)`, tiers are `rgb(28 28 30 / 0.74)`, or you can define just `ink` and use opacity modifiers like `text-ink/74`. Built-in shadcn tokens (`foreground`, `muted-foreground`, `muted`, `border`, `primary`, `popover`) also point to the ink scale so `TextView` and `DiffView` defaults match automatically. Naming avoids two collisions: text tiers are named `fg-1…4` (naming them `text-1…4` would generate `text-text-1`), and keyboard focus color is named `focus` (shadcn's `accent` means hover surface, a different semantic).
 
-- **Text tiers**: `fg-1` body, `fg-2` secondary, `fg-3` step verbs and section headings, `fg-4` step targets. Sidebar row text uses tier 2, with only the selected row using tier 1.
+- **Text tiers**: `fg-1` full ink, `fg-2` secondary, `fg-3` step verbs and section headings, `fg-4` step targets and meta. Sidebar row text uses tier 2, with only the selected row using tier 1.
+- **Conversation text roles**: each kind of text in the conversation has one color, and the role decides it:
+
+  | Role | Token | Light / dark |
+  | :--- | :--- | :--- |
+  | User message (bubble) | `fg-1` | full ink |
+  | Agent answer prose (paragraphs, list items, table cells) | `prose` | ink at 0.88 / 0.90 |
+  | Headings, bold, inline code and links inside an answer (links underlined) | `fg-1` | full ink |
+  | Code block text | `fg-2` | ink at 0.74 |
+  | Blockquote | `fg-3` | ink at 0.62 / 0.60 |
+  | Process line verb / target | `fg-3` / `fg-4` | — |
+  | Meta (timestamps under an answer) | `fg-4` | — |
+
+  Claude Code's desktop app, measured on 2026-12-01, draws answer body, headings, bold and the user bubble in one near-black ink (about `rgb(32 32 32)` on white) and secondary text near half ink; s1code keeps one ink but softens only the prose so headings and emphasis still stand out from it. `prose` stays above WCAG AA on both backgrounds (about 11:1 in light).
+- **Enforced by `cargo xtask lint-app`** (see DEVELOPMENT §2): raw color literals anywhere under `app/src`, text or icon color classes (`text-`, `tint-`, `caret-`, `placeholder:text-` with a theme color) or a `color` style key in `app/src/features`, the `prose` color outside `app/src/ui/Markdown.tsx`, and different light and dark key sets in `theme.json` all fail. Features pick text color only through `tone` or role props of `app/src/ui` components.
 - **Surfaces and lines**: `surface-*` are graduated fills for hover, selection, and active states; `line-*` are dividers and composer/approval strokes—all low-opacity ink.
 - **Status colors**: `warning` (approvals, waiting, reconnecting), `success` (`+N`, added lines, online), `destructive` (`−N`, deleted lines, failed), `focus` (unread dot, keyboard focus ring).
 - **Interactive states change background only**: Hover, active, selected, and open-menu states swap only `surface-*` fill without changing text or icon color. Process lines (`Worked for`, `Thought`) show no hover change other than revealing the expand chevron.
@@ -185,7 +199,7 @@ Component names come from NSH docs and were verified on 0.7.2 in [Spike A](./spi
 | Conversation + Workbench side-by-side | `ResizablePanelGroup` | Workbench overlays conversation below Compact |
 | Narrow drawer, bottom sheet | `Sheet` | — |
 | Sidebar list | `List` | Only two indentation levels; `Tree` is unnecessary |
-| Conversation | `List` | Variable-height rows; `alignment="bottom"` pins to bottom, `onLoadMoreAtStart` loads earlier history (verified prepend without scroll jump); prepended items deduplicate in store |
+| Conversation | `List` | Variable-height rows, top-aligned with `maintainVisibleContentPosition` so a short thread grows downward and an expanded line can open below itself (a bottom-aligned list has no room to grow down); the view follows the end while pinned there, re-pinning after each rows change because a turn collapsing into `Worked for` is not followed on its own. Toggles restore the reading position from `measureScrollPosition()`. `onLoadMoreAtStart` loads earlier history (verified prepend without scroll jump); prepended items deduplicate in store |
 | Step line | `Text` composition | Plain text |
 | Agent body | `TextView` | Markdown; enables `options.streaming` and `streamingCaret` while streaming, styled per part via `classes` |
 | Line-level diff | Custom rows (in conversation & workbench) | `DiffView` is a scroll container requiring a fixed height inside list rows, so inline conversation diffs use custom rows. Full-file diffs in the workbench will use `DiffView` (verified `oldValue`, `newValue`, `language`, `layout`, `expandAll`, `fontSize`, `lineHeight`); expanding all 2000 lines causes occasional long frames while scrolling, so collapse by default |

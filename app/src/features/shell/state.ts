@@ -19,6 +19,7 @@ const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
 const expanded = signal<Map<string, Set<string>>>(new Map());
+const toggled = signal<{ threadId: string; key: string; serial: number } | null>(null);
 const drafts = signal<Map<string, string>>(new Map());
 
 export const drawerOpen = () => drawer();
@@ -61,7 +62,10 @@ export function toggleExpanded(threadId: string | null, key: string) {
     next.set(threadId, keys);
     return next;
   });
+  toggled.update((last) => ({ threadId, key, serial: (last?.serial ?? 0) + 1 }));
 }
+
+export const lastToggled = () => toggled();
 
 export function draftOf(threadId: string | null): string {
   return threadId ? (drafts().get(threadId) ?? "") : "";
