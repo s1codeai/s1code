@@ -431,6 +431,51 @@ async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
 }
 
 #[tokio::test]
+async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "hang".into(),
+    });
+    until(&mut handle, |e| {
+        matches!(
+            e,
+            DriverEvent::Tool {
+                status: ItemStatus::Running,
+                ..
+            }
+        )
+    })
+    .await;
+    handle.send(DriverCommand::Prompt {
+        text: "unsupported".into(),
+    });
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::SteerRejected { text } if text == "unsupported"),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    handle.send(DriverCommand::Prompt {
+        text: "late".into(),
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text } if text == "late")),
+        "{events:?}"
+    );
+    assert_eq!(fake.received("turn/steer").len(), 1);
+    provider.shutdown().await;
+}
+
+#[tokio::test]
 async fn events_before_turn_start_response_are_handled() {
     let fake = fake();
     let provider = CodexProvider::new();

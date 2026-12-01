@@ -70,6 +70,9 @@ pub enum DriverEvent {
     ApprovalWithdrawn {
         request_key: String,
     },
+    SteerRejected {
+        text: String,
+    },
     TurnEnded {
         stop: StopReason,
         failure: Option<(SystemCode, String)>,
