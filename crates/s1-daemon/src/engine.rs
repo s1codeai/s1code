@@ -178,6 +178,10 @@ impl Engine {
         self.runtime(thread).send(Command::Cancel);
     }
 
+    pub fn reload(&self, thread: &ThreadId) {
+        self.runtime(thread).send(Command::Reload);
+    }
+
     pub fn steer_queued(&self, thread: &ThreadId, queued: &s1_protocol::ids::TurnId) {
         self.runtime(thread).send(Command::Steer(queued.clone()));
     }

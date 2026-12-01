@@ -1,0 +1,67 @@
+use s1_protocol::ids::ThreadId;
+use serde::{Deserialize, Serialize};
+
+use super::Context;
+use crate::mcp::args::Name;
+use crate::mcp::error::{ToolError, ToolResult, ensure_local};
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundWaitArgs {
+    task_ids: Vec<Name>,
+    #[serde(default = "waiting_by_default")]
+    waiting: bool,
+}
+
+fn waiting_by_default() -> bool {
+    true
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundWaitResult {
+    matched: Vec<String>,
+    unmatched: Vec<String>,
+}
+
+pub fn background_wait(
+    cx: &Context<'_>,
+    args: BackgroundWaitArgs,
+) -> ToolResult<BackgroundWaitResult> {
+    if args.task_ids.is_empty() || args.task_ids.len() > 20 {
+        return Err(ToolError::invalid(
+            "taskIds must contain between 1 and 20 task IDs.",
+        ));
+    }
+    cx.caller()?;
+    let unmatched: Vec<String> = args.task_ids.into_iter().map(Name::into_string).collect();
+    if args.waiting {
+        return Err(ToolError::invalid(
+            "None of these IDs is running background work on this thread, so this request registers no wait for them. If the task already finished, read its output now. Otherwise pass the task ID of a background command or Monitor you started. Subagent, Agent tool, and Workflow runs already keep the thread working until they finish, and delegate_task IDs don't go here either.",
+        ));
+    }
+    Ok(BackgroundWaitResult {
+        matched: Vec::new(),
+        unmatched,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowStopArgs {
+    environment_id: Option<String>,
+    thread_id: ThreadId,
+    #[serde(rename = "subagentId")]
+    _subagent_id: Name,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorkflowStopped {}
+
+pub fn workflow_stop(cx: &Context<'_>, args: WorkflowStopArgs) -> ToolResult<WorkflowStopped> {
+    ensure_local(args.environment_id.as_deref())?;
+    let caller = cx.live_caller()?;
+    let target = cx.thread(&args.thread_id, "The thread was not found.")?;
+    cx.within_limits(&caller, &target)?;
+    Err(ToolError::invalid("This workflow is no longer running."))
+}

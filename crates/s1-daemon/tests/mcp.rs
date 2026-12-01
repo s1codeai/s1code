@@ -917,3 +917,118 @@ async fn thread_management_tools_follow_t3() {
         format!("Thread {other_id} is not a fork of {}.", h.thread.thread_id)
     );
 }
+
+#[tokio::test]
+async fn worktree_tools_follow_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::AutoAcceptEdits).await;
+    let root = std::path::PathBuf::from(
+        &h.engine
+            .store()
+            .project(&h.thread.project_id)
+            .unwrap()
+            .workspace_root,
+    );
+    git(&root, &["init", "-q", "-b", "main"]).await;
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    )
+    .await;
+    git(&root, &["branch", "feature/x"]).await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let capabilities: BTreeSet<Capability> = [Capability::Orchestration, Capability::Worktree]
+        .into_iter()
+        .collect();
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread.thread_id, "fake", false, capabilities)
+        .1;
+
+    let status = call(&h, &token, "s1_worktree_status", json!({})).await;
+    assert_eq!(status["attached"], false);
+    assert_eq!(status["defaultStartFromOrigin"], true);
+
+    let refs = call(
+        &h,
+        &token,
+        "s1_worktree_list",
+        json!({ "refKind": "local" }),
+    )
+    .await;
+    assert_eq!(refs["isRepo"], true);
+    assert_eq!(refs["refs"][0]["name"], "main");
+    assert_eq!(refs["refs"][0]["current"], true);
+    assert_eq!(refs["totalCount"], 2);
+    let too_many = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_worktree_list", "arguments": { "limit": 500 } }),
+    )
+    .await;
+    assert_eq!(too_many["result"]["isError"], true);
+
+    let taken = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/x", "startFromOrigin": false }),
+    )
+    .await;
+    assert_eq!(taken["_tag"], "WorktreeMcpFailure");
+    assert_eq!(taken["code"], "invalid_request");
+    let moved = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/y", "startFromOrigin": false, "continuationPrompt": "Continue there" }),
+    )
+    .await;
+    assert_eq!(moved["branch"], "feature/y", "{moved}");
+    assert_eq!(moved["baseRef"], "main");
+    assert_eq!(moved["startedFromOrigin"], false);
+    assert_eq!(moved["setupScript"], json!({ "status": "skipped" }));
+    assert_eq!(
+        moved["continuation"],
+        json!({ "status": "scheduled", "delivery": "queued" })
+    );
+    assert!(moved["note"].as_str().unwrap().ends_with(
+        "Project setup scripts do not run for a handoff from a thread below Full access."
+    ));
+    let thread = h.engine.store().thread(&h.thread.thread_id).unwrap();
+    assert_eq!(thread.branch.as_deref(), Some("feature/y"));
+    let again = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/z" }),
+    )
+    .await;
+    assert_eq!(again["code"], "already_in_worktree");
+
+    let stop = call(
+        &h,
+        &token,
+        "s1_workflow_stop",
+        json!({ "threadId": h.thread.thread_id, "subagentId": "n1" }),
+    )
+    .await;
+    assert_eq!(stop["message"], "This workflow is no longer running.");
+}
