@@ -259,6 +259,8 @@ async fn handshake_prompt_approval_and_completion() {
             assert_eq!(*failure, None);
             assert_eq!(usage.input_tokens, Some(150));
             assert_eq!(usage.output_tokens, Some(15));
+            assert_eq!(usage.context_tokens, Some(50));
+            assert_eq!(usage.context_window, Some(258400));
         }
         other => panic!("unexpected {other:?}"),
     }

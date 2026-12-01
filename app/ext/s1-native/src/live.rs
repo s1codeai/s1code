@@ -283,6 +283,7 @@ pub struct ThreadPatch {
     pub permission_mode: Option<PermissionMode>,
     pub title: Option<String>,
     pub archived: Option<bool>,
+    pub pinned: Option<bool>,
     pub model_id: Option<String>,
     pub effort: Option<String>,
 }
@@ -300,6 +301,7 @@ pub async fn update_thread(
         effort: patch.effort,
         agent_id: None,
         archived: patch.archived,
+        pinned: patch.pinned,
     };
     done(session.request::<ThreadUpdate>(&params).await)
 }

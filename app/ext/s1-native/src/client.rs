@@ -448,6 +448,42 @@ impl Client {
         offline_code()
     }
 
+    pub async fn set_pinned(env_id: String, thread_id: String, pinned: bool) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            let patch = live::ThreadPatch {
+                pinned: Some(pinned),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
+        }
+        let _ = pinned;
+        offline_code()
+    }
+
+    pub async fn rename_thread(env_id: String, thread_id: String, title: String) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        let title = title.trim().to_owned();
+        if title.is_empty() {
+            return ActionResult::failed("invalid_params");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            let patch = live::ThreadPatch {
+                title: Some(title),
+                ..live::ThreadPatch::default()
+            };
+            return live::update_thread(session, thread_id, patch).await;
+        }
+        let _ = title;
+        offline_code()
+    }
+
     pub async fn delete_thread(env_id: String, thread_id: String) -> ActionResult {
         if let Some(rejected) = check_thread(&env_id, &thread_id) {
             return rejected;

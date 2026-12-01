@@ -1,8 +1,14 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
+
+const SCHEMA_V3: &str = r#"
+ALTER TABLE threads ADD COLUMN pinned_at INTEGER;
+ALTER TABLE turns ADD COLUMN context_tokens INTEGER;
+ALTER TABLE turns ADD COLUMN context_window INTEGER;
+"#;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE trusted_devices (
@@ -143,6 +149,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V3)?;
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -156,9 +168,26 @@ mod tests {
         configure(&conn).unwrap();
         conn.execute_batch(SCHEMA_V1).unwrap();
         conn.pragma_update(None, "user_version", 1).unwrap();
-        assert_eq!(migrate(&mut conn).unwrap(), 2);
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
         conn.execute("UPDATE threads SET effort = 'high'", [])
             .unwrap();
+    }
+
+    #[test]
+    fn v2_database_gains_pin_and_context_columns() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        conn.execute_batch(SCHEMA_V1).unwrap();
+        conn.execute_batch(SCHEMA_V2).unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), 3);
+        conn.execute("UPDATE threads SET pinned_at = 1", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE turns SET context_tokens = 1, context_window = 2",
+            [],
+        )
+        .unwrap();
     }
 
     #[test]

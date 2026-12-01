@@ -476,6 +476,7 @@ CREATE TABLE threads (
     branch                 TEXT,
     last_seq               INTEGER NOT NULL DEFAULT 0,
     archived_at            INTEGER,
+    pinned_at              INTEGER,
     created_at             INTEGER NOT NULL,
     updated_at             INTEGER NOT NULL
 );
@@ -508,6 +509,8 @@ CREATE TABLE turns (
     stop_reason    TEXT,
     input_tokens   INTEGER,
     output_tokens  INTEGER,
+    context_tokens INTEGER,
+    context_window INTEGER,
     started_at     INTEGER NOT NULL,
     ended_at       INTEGER
 );
@@ -559,6 +562,10 @@ CREATE INDEX idx_items_order ON thread_items(thread_id, first_seq);
 CREATE INDEX idx_pending_status ON pending_permissions(status);
 ```
 
+- 迁移只做加法：v2 增加 `threads.effort`，v3 增加 `threads.pinned_at`、`turns.context_tokens`、`turns.context_window`。
+- `pinned_at` 由 `thread.update` 的 `pinned` 设置或清除，`ThreadSummary.pinned_at` 随 `thread_upserted` 广播；只改置顶时不动 `updated_at`，归档不清除置顶。
+- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限（Agent 报告了才有）。两者随 `turn_ended.usage` 下发，`thread.subscribe` 快照里的 `TurnSummary` 也带上。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[模型].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens`（已含缓存命中）与 `modelContextWindow`。
+
 | 字段 | 取值 |
 | :--- | :--- |
 | `threads.status` | `idle` / `running` / `waiting_children` / `waiting_approval` / `completed` / `failed` / `cancelled` / `interrupted` |
@@ -608,7 +615,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 | 状态 | `environments()`、`projects()`、`threads()`、`agents()`、`approvals()`、`turns(threadId)`、`scene()`，各配一个 `onX(cb) -> Stop` | 启动时取一次快照，之后 Rust 侧在变化时推送；`environments` 带连接状态（`connecting` / `online` / `offline`）与离线原因代码 |
 | 状态 | `threadItems(threadId)` + `onThreadItems`；`item(itemId)` + `onItem` | 前者只是条目 id 列表，仅在增删时推送；后者是单个条目，推送 `ItemUpdate { kind: full \| append }`：流式文本推追加的片段，整条只在结束或重连补齐时推一次。某个 Thread 的第一个 `onThreadItems` 监听即向 Daemon 订阅它，最后一个停止时退订；再次订阅带上已知的 `seq`，落后不多时只补事件 |
 | 动作（M1 已有） | `connectLocal`、`startScene`、`pickFolder`、`createProject`、`createThread`、`resolvePermission`、`sendMessage`、`cancelRun`、`updateThread`、`archiveThread`、`freshContext`、`loadOlder`（配 `hasOlder`） | 都返回 Promise，结果是 `{ ok, code, id }`；`id` 是新建对象或新消息的 id。固定场景下除审批外返回「只读回放」 |
-| 设置（v2.5） | `settings(envId)` + `onSettings`；`updateSettings(envId, patchJson)`、`refreshAgents`、`daemonInfo`、`restartDaemon`、`updateThreadModel`、`setArchived`、`deleteThread`、`renameProject`、`setProjectAgent`、`removeProject`、`revealPath`、`openPath`、`appVersion` | 写设置时 TSX 传 `SettingsUpdateParams` 的 JSON 字符串；`threads()` 带已归档的对话（`archived`），`src/store` 再分成两个列表 |
+| 设置（v2.5） | `settings(envId)` + `onSettings`；`updateSettings(envId, patchJson)`、`refreshAgents`、`daemonInfo`、`restartDaemon`、`updateThreadModel`、`setArchived`、`setPinned`、`renameThread`、`deleteThread`、`renameProject`、`setProjectAgent`、`removeProject`、`revealPath`、`openPath`、`appVersion` | 写设置时 TSX 传 `SettingsUpdateParams` 的 JSON 字符串；`threads()` 带已归档的对话（`archived`），`src/store` 再分成两个列表；`ThreadView` 带 `pinned` / `pinnedAt`；`TurnView` 带 `contextTokens` / `contextWindow`，供输入框的上下文用量环使用 |
 | 动作（M3 起） | `pairEnvironment(uri)`、`removeEnvironment(envId)` | 返回 Promise |
 | 通知 | `onNotice(callback)` | 一次性提示，只带代码与参数，如重连完成与补齐的事件数 |
 
@@ -693,6 +700,8 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 ---
 
 ## 15. 变更记录
+
+**v2.6（2026-12-01）**：置顶对话与上下文用量。schema v3 增加 `threads.pinned_at`、`turns.context_tokens`、`turns.context_window`；`ThreadUpdateParams.pinned`、`ThreadSummary.pinned_at`、`Usage.context_tokens` / `context_window`、`TurnSummary` 带上下文用量；桥接增加 `setPinned`、`renameThread`（§11、§13.2）。
 
 **v2.5（2026-12-01）**：设置（[SETTINGS.md](./SETTINGS.md)）。Daemon 设置文件 `settings.json` 与 `settings.get/update`、`agent.refresh`、`daemon.info`、`thread.delete`、`project.update/remove`、`settings_changed` 事件；Agent 配置热更新、模型目录、每个 Thread 的模型与推理强度、速度、排队 / 插话、保持唤醒；schema v2 增加 `threads.effort`（§9.1、§11、§13.2）。
 
