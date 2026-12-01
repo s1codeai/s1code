@@ -10,11 +10,10 @@ use tokio::sync::mpsc;
 
 use crate::diff::line_diff;
 use crate::driver::{
-    ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle, Provider, ProviderStatus,
-    SessionConfig, StartError,
+    ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle, LaunchCommand, Provider,
+    ProviderStatus, SessionConfig, StartError,
 };
 use crate::output::from_text;
-use crate::shell_env::Env;
 
 const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k, v))\n}\n";
 const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
@@ -43,13 +42,12 @@ impl Provider for FakeProvider {
         Box::pin(async move { Ok(spawn_session(config, pace)) })
     }
 
-    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {
                 installed: true,
                 version: None,
                 authenticated: Some(true),
-                message: None,
                 models: Vec::new(),
             }
         })
@@ -82,6 +80,9 @@ impl Turn<'_> {
                 command = self.rx.recv() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
+                    Some(DriverCommand::Prompt { text }) => {
+                        self.emit(DriverEvent::SteerRejected { text });
+                    }
                     Some(_) => {}
                 },
             }
@@ -173,6 +174,9 @@ impl Turn<'_> {
                     request_key: key,
                     decision,
                 }) if key == request_key => return Ok(decision),
+                Some(DriverCommand::Prompt { text }) => {
+                    self.emit(DriverEvent::SteerRejected { text });
+                }
                 Some(_) => {}
             }
         }
@@ -353,6 +357,7 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shell_env::Env;
 
     fn config() -> SessionConfig {
         SessionConfig {
@@ -404,8 +409,8 @@ mod tests {
                 break;
             }
         }
-        assert!(kinds.contains(&("exec_command", ItemStatus::Completed)));
-        assert!(kinds.contains(&("edit_diff", ItemStatus::Completed)));
+        assert!(kinds.contains(&("exec_command".to_owned(), ItemStatus::Completed)));
+        assert!(kinds.contains(&("edit_diff".to_owned(), ItemStatus::Completed)));
     }
 
     #[tokio::test]

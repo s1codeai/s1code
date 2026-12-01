@@ -477,6 +477,36 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    next(&mut handle).await;
+    handle.send(DriverCommand::Prompt {
+        text: "wait".into(),
+    });
+    until(
+        &mut handle,
+        |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
+    )
+    .await;
+    handle.send(DriverCommand::Interrupt);
+    handle.send(DriverCommand::Prompt {
+        text: "late".into(),
+    });
+    let events = until(&mut handle, turn_ended).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text } if text == "late")),
+        "{events:?}"
+    );
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn withdrawn_approval_is_answered_with_the_cancel_body() {
     let harness = Harness::new();
     let mut handle = ClaudeProvider::new()

@@ -149,6 +149,7 @@ fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
                 Update::Subscribed(thread, subscription) => {
                     live.store.apply_subscription(thread, subscription)
                 }
+                Update::SubscribeFailed(..) => continue,
             };
             change.merge(next);
         }

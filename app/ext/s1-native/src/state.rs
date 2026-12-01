@@ -125,7 +125,9 @@ pub fn connection() -> (&'static str, Option<String>) {
         Source::Live(live) => match &live.link {
             s1_client_core::net::Link::Connecting => ("connecting", None),
             s1_client_core::net::Link::Online => ("online", None),
-            s1_client_core::net::Link::Offline(code) => ("offline", Some(code.clone())),
+            s1_client_core::net::Link::Offline(reason) => {
+                ("offline", Some(reason.as_str().to_owned()))
+            }
         },
     })
 }

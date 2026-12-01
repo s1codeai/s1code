@@ -11,6 +11,7 @@ use s1_protocol::event::{
 };
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{ActionCode, CommandOutput, ItemBody, ItemStatus};
+use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
@@ -19,8 +20,8 @@ use s1_protocol::ops::{
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
 use s1_provider::{
-    AgentKind, AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent,
-    DriverHandle, Env, Provider, ProviderStatus, SessionConfig,
+    AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
+    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig,
 };
 use s1_transport::Connection;
 use tokio::sync::mpsc;
@@ -39,7 +40,7 @@ impl Provider for ScriptedProvider {
         Box::pin(async move { Ok(fake_driver(log)) })
     }
 
-    fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async { ProviderStatus::default() })
     }
 }
