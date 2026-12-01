@@ -5,13 +5,14 @@ use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{Actor, CreationSource, ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::{CompletionDelivery, InteractionMode};
+use s1_protocol::task::{BackgroundKind, CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
 
 use super::{Context, effective_model};
 use crate::engine::Engine;
 use crate::mcp::args::{Limit, Text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
+use crate::mcp::roster::Roster;
 use crate::mcp::thread_link;
 use crate::mcp::time::IsoTime;
 use crate::store::{RunRow, TaskUpdate};
@@ -116,6 +117,7 @@ pub struct ListItem {
     snoozed: bool,
     snoozed_until: Option<IsoTime>,
     pinned: bool,
+    pending_background_tasks: Vec<PendingBackgroundTask>,
     parent_thread_id: Option<ThreadId>,
     relationship_to_parent: Option<Relationship>,
     item_count: usize,
@@ -137,6 +139,7 @@ struct ThreadFacts {
     runs: Vec<RunRow>,
     item_count: usize,
     model: String,
+    roster: Option<Roster>,
 }
 
 impl ThreadFacts {
@@ -145,8 +148,50 @@ impl ThreadFacts {
             runs: engine.store().runs(&thread.thread_id)?,
             item_count: engine.store().timeline(&thread.thread_id)?.len(),
             model: effective_model(engine, thread).unwrap_or_default(),
+            roster: engine.mcp().rosters.get(&thread.thread_id),
         })
     }
+
+    fn active(&self) -> bool {
+        self.runs.last().is_some_and(|run| run.ended_at.is_none())
+    }
+
+    fn pending_background(&self) -> Vec<PendingBackgroundTask> {
+        let Some(roster) = self.roster.as_ref().filter(|_| !self.active()) else {
+            return Vec::new();
+        };
+        roster
+            .tasks
+            .iter()
+            .map(|task| PendingBackgroundTask {
+                task_id: task.task_id.clone(),
+                kind: task.kind,
+                description: task.description.clone(),
+                awaited: roster.awaits(task).then_some(true),
+            })
+            .collect()
+    }
+
+    fn status(&self, thread: &ThreadSummary) -> Status {
+        let status = Status::from(thread.status);
+        let holds = !self.active() && self.roster.as_ref().is_some_and(Roster::holds);
+        if holds && status != Status::Failed {
+            Status::Waiting
+        } else {
+            status
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingBackgroundTask {
+    task_id: String,
+    kind: BackgroundKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    awaited: Option<bool>,
 }
 
 fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
@@ -159,7 +204,7 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         link: thread_link(&thread.thread_id),
         created_by: thread.created_by,
         creation_source: thread.creation_source,
-        status: thread.status.into(),
+        status: facts.status(thread),
         latest_run_id: facts.runs.last().map(|run| run.turn_id.clone()),
         provider_instance_id: thread.agent_id.clone(),
         model: facts.model.clone(),
@@ -171,6 +216,7 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         snoozed: organization.snoozed(now_ms()),
         snoozed_until: organization.snoozed_until.map(IsoTime),
         pinned: organization.pinned_at.is_some(),
+        pending_background_tasks: facts.pending_background(),
         parent_thread_id: thread.parent_thread_id.clone(),
         relationship_to_parent: child.then_some(Relationship::Subagent),
         item_count: facts.item_count,
@@ -284,6 +330,7 @@ pub struct Detail {
     snoozed: bool,
     snoozed_until: Option<IsoTime>,
     pinned: bool,
+    pending_background_tasks: Vec<PendingBackgroundTask>,
     created_at: IsoTime,
     updated_at: IsoTime,
 }
@@ -485,6 +532,7 @@ fn detail(thread: &ThreadSummary, facts: &ThreadFacts, pending_requests: usize) 
         snoozed: base.snoozed,
         snoozed_until: base.snoozed_until,
         pinned: base.pinned,
+        pending_background_tasks: base.pending_background_tasks,
         created_at: base.created_at,
         updated_at: base.updated_at,
     }
@@ -516,6 +564,7 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         runs: cx.store().runs(&thread.thread_id)?,
         item_count: timeline.len(),
         model: effective_model(cx.engine, &thread).unwrap_or_default(),
+        roster: cx.engine.mcp().rosters.get(&thread.thread_id),
     };
     let pending_requests = cx
         .store()

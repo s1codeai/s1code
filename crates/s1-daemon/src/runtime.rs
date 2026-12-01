@@ -410,6 +410,7 @@ impl Runtime {
             commands: handle.commands,
             events: handle.events,
         });
+        self.shared.mcp.rosters.open(&self.thread_id);
         Ok(())
     }
 
@@ -526,6 +527,10 @@ impl Runtime {
 
     fn on_driver_event(&mut self, event: DriverEvent) {
         match event {
+            DriverEvent::BackgroundTasks(tasks) => {
+                self.shared.mcp.rosters.replace(&self.thread_id, tasks);
+                self.shared.mcp.notices.status_changed();
+            }
             DriverEvent::Ready { native_id } => {
                 let _ = self
                     .store()
@@ -576,6 +581,7 @@ impl Runtime {
             } => self.end_turn(stop, failure, usage),
             DriverEvent::Exited { detail } => {
                 self.conn = None;
+                self.shared.mcp.rosters.close(&self.thread_id);
                 self.forget_kind_allows();
                 if self.turn.is_some() {
                     self.end_turn(
@@ -590,6 +596,7 @@ impl Runtime {
 
     fn on_driver_closed(&mut self) {
         self.conn = None;
+        self.shared.mcp.rosters.close(&self.thread_id);
         if self.turn.is_some() {
             self.end_turn(
                 StopReason::Failed,
@@ -1112,6 +1119,7 @@ impl Runtime {
         if let Some(conn) = self.conn.take() {
             let _ = conn.commands.send(DriverCommand::Shutdown);
         }
+        self.shared.mcp.rosters.close(&self.thread_id);
         self.forget_kind_allows();
     }
 

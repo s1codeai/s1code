@@ -237,6 +237,16 @@ fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<
             "Thread {id} has a queued message. Send it or remove it from the queue before settling."
         )));
     }
+    if engine
+        .mcp()
+        .rosters
+        .get(id)
+        .is_some_and(|roster| roster.holds())
+    {
+        return Ok(Some(format!(
+            "Thread {id} is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."
+        )));
+    }
     Ok(None)
 }
 
