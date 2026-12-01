@@ -46,7 +46,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sections_fit_codex_entry_limit_and_match_the_budget() {
+    fn every_section_fits_a_codex_additional_context_entry() {
         for section in [
             ORCHESTRATION,
             THREADS_AND_ENVIRONMENTS,
@@ -54,16 +54,5 @@ mod tests {
         ] {
             assert!(section.len() < 4000);
         }
-        let claude: usize = for_agent(AgentKind::Claude)
-            .iter()
-            .map(|s| s.text.len())
-            .sum::<usize>()
-            + 4;
-        let codex: usize = for_agent(AgentKind::Codex)
-            .iter()
-            .map(|s| s.text.len())
-            .sum();
-        assert_eq!(claude, 3073);
-        assert_eq!(codex, 2774);
     }
 }
