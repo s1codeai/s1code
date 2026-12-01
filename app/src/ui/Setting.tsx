@@ -94,3 +94,18 @@ export function SettingBlock(props: { children: JSX.Element; testID?: string }) 
     </View>
   );
 }
+
+export function SettingHeroRow(props: { title: string; description: string; leading: JSX.Element; children?: JSX.Element }) {
+  return (
+    <View class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
+      {props.leading}
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Txt weight="medium">{props.title}</Txt>
+        <Txt size="small" tone="3">
+          {props.description}
+        </Txt>
+      </View>
+      {props.children}
+    </View>
+  );
+}
