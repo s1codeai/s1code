@@ -7,15 +7,12 @@ import {
   currentThread,
   currentThreadId,
   currentTurns,
-  item,
-  currentItemIds,
   projectOf,
   sendMessage,
   settings,
   updateModel,
   updatePermission,
 } from "../../store/client";
-import { Chip } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
@@ -23,13 +20,10 @@ import { composerStyle } from "../../ui/layout";
 import { Menu, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { showToast } from "../../ui/Toast";
-import { Txt } from "../../ui/Txt";
-import { draftOf, openWorkbench, setDraft } from "../shell/state";
+import { draftOf, setDraft } from "../shell/state";
 import { failureText } from "../shell/failures";
 import { effortsFor } from "../settings/common";
 import { prefs } from "../settings/prefs";
-import { DiffCounts } from "../thread/FileList";
-import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
 import { ModelPicker } from "./ModelPicker";
@@ -46,25 +40,7 @@ export function reportAsync(pending: Promise<{ ok: boolean; code?: string | null
 
 function Dock() {
   const pending = () => approvalsFor(currentThreadId());
-  const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
-  const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
-  return (
-    <If
-      when={pending()[0]}
-      else={
-        <If when={changes().length > 0}>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Chip accessibilityLabel={t("chip.changes")} onPress={() => openWorkbench("changes", changes()[0]?.path)} testID="chip-changes">
-              <Txt>{t("chip.changes")}</Txt>
-              <DiffCounts added={totals().added} removed={totals().removed} />
-            </Chip>
-          </View>
-        </If>
-      }
-    >
-      {(approval) => <ApprovalDock approval={approval()} />}
-    </If>
-  );
+  return <If when={pending()[0]}>{(approval) => <ApprovalDock approval={approval()} />}</If>;
 }
 
 export function PlusButton(props: { testID: string }) {

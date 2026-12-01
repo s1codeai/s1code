@@ -136,7 +136,7 @@ test("chinese replay is fully translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "final" } });
   await app.waitFor("text:工作了", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["本机 · /work/sandbox", "设置", "1 个文件已更改", "变更", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["本机 · /work/sandbox", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
   expect(texts).not.toContain("Worked for");
