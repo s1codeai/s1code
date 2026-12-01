@@ -8,6 +8,7 @@ use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::ItemBody;
+use s1_protocol::model::AgentStatus;
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfoGet, Empty, EnvSubscribe, MessageSend, MessageSendParams,
     ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove, ProjectUpdate,
@@ -216,7 +217,7 @@ async fn disabled_agent_is_reported_and_refused() {
     )
     .await;
     let agents = h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
-    assert_eq!(agents[0].status.as_deref(), Some("disabled"));
+    assert_eq!(agents[0].status, Some(AgentStatus::Disabled));
     assert!(!agents[0].enabled);
     let refused = h
         .client
