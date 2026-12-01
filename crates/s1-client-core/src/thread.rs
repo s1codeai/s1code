@@ -155,8 +155,22 @@ impl ThreadState {
         }
     }
 
-    pub fn prepend_history(&mut self, items: Vec<Item>, has_more: bool) -> ThreadChange {
+    pub fn prepend_history(
+        &mut self,
+        items: Vec<Item>,
+        turns: Vec<TurnSummary>,
+        has_more: bool,
+    ) -> ThreadChange {
         self.has_more_before = has_more;
+        let mut earlier: Vec<TurnState> = turns
+            .into_iter()
+            .filter(|turn| !self.turns.iter().any(|t| t.turn_id == turn.turn_id))
+            .map(TurnState::from)
+            .collect();
+        let turns_changed = !earlier.is_empty();
+        earlier.sort_by_key(|turn| turn.started_at);
+        earlier.append(&mut self.turns);
+        self.turns = earlier;
         let mut older = Vec::new();
         for item in items {
             if !self.items.contains_key(&item.item_id) {
@@ -169,6 +183,7 @@ impl ThreadState {
         self.order = older;
         ThreadChange {
             list_changed: changed,
+            turns_changed,
             ..ThreadChange::default()
         }
     }
@@ -375,6 +390,7 @@ mod tests {
         });
         let change = state.prepend_history(
             vec![msg("itm_a", &turn, "a"), msg("itm_b", &turn, "b")],
+            vec![],
             false,
         );
         assert!(change.list_changed);
@@ -430,6 +446,40 @@ mod tests {
         );
         assert!(state.running_turn().is_none());
         assert_eq!(state.turns()[0].ended_at, Some(200));
+    }
+
+    #[test]
+    fn older_history_brings_its_turns() {
+        let mut state = ThreadState::default();
+        let old = TurnId::from_raw("trn_1");
+        let new = TurnId::from_raw("trn_2");
+        let summary = |turn: &TurnId, at: i64| TurnSummary {
+            turn_id: turn.clone(),
+            trigger: TurnTrigger::User,
+            started_at: at,
+            ended_at: Some(at + 50),
+            context_tokens: None,
+            context_window: None,
+        };
+        state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 10,
+            items: vec![msg("itm_c", &new, "c")],
+            turns: vec![summary(&new, 200)],
+            has_more: true,
+        });
+        let change = state.prepend_history(
+            vec![msg("itm_a", &old, "a"), msg("itm_b", &new, "b")],
+            vec![summary(&old, 100), summary(&new, 200)],
+            false,
+        );
+        assert!(change.list_changed);
+        assert!(change.turns_changed);
+        let turns: Vec<&str> = state.turns().iter().map(|t| t.turn_id.as_str()).collect();
+        assert_eq!(turns, vec!["trn_1", "trn_2"]);
+        assert_eq!(state.turns()[0].ended_at, Some(150));
+        let again = state.prepend_history(vec![], vec![summary(&old, 100)], false);
+        assert!(!again.turns_changed);
+        assert_eq!(state.turns().len(), 2);
     }
 
     #[test]

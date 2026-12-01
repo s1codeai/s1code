@@ -338,10 +338,6 @@ impl Client {
         run(&env_id, Ok(Action::CancelRun { thread_id })).await
     }
 
-    pub async fn fresh_context(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::FreshContext { thread_id })).await
-    }
-
     pub async fn update_thread(
         env_id: String,
         thread_id: String,

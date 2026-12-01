@@ -4,7 +4,7 @@ use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::item::Item;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
-use s1_protocol::ops::{EnvSnapshot, ThreadSubscription};
+use s1_protocol::ops::{EnvSnapshot, ThreadSubscription, TurnSummary};
 use s1_protocol::rpc::EventFrame;
 
 use crate::change::{FrameChange, ItemDelta};
@@ -132,12 +132,13 @@ impl ClientStore {
         &mut self,
         thread_id: &ThreadId,
         items: Vec<Item>,
+        turns: Vec<TurnSummary>,
         has_more: bool,
     ) -> FrameChange {
         let Some(state) = self.threads.get_mut(thread_id) else {
             return FrameChange::default();
         };
-        let thread_change = state.prepend_history(items, has_more);
+        let thread_change = state.prepend_history(items, turns, has_more);
         FrameChange {
             frames: 1,
             threads: vec![(thread_id.clone(), thread_change)],

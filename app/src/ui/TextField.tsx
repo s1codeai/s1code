@@ -42,33 +42,6 @@ export function TextField(props: TextFieldProps) {
   );
 }
 
-export type InputFieldProps = {
-  value: string;
-  placeholder: string;
-  label: string;
-  autoFocus?: boolean;
-  testID?: string;
-  onChange: (value: string) => void;
-  onSubmit?: () => void;
-};
-
-export function InputField(props: InputFieldProps) {
-  return (
-    <BaseInput
-      testID={props.testID}
-      value={props.value}
-      placeholder={props.placeholder}
-      accessibilityLabel={props.label}
-      autoFocus={props.autoFocus}
-      autoCorrect={false}
-      submitBehavior="submit"
-      onChange={({ value }) => props.onChange(value)}
-      onSubmit={() => props.onSubmit?.()}
-      class="h-8 rounded-(--radius-row) border border-line-2 bg-raised px-2.5 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
-    />
-  );
-}
-
 export type SearchFieldProps = {
   value: string;
   placeholder: string;

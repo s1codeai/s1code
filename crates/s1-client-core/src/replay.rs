@@ -1,13 +1,13 @@
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use s1_protocol::item::Item;
-use s1_protocol::model::ProjectSummary;
+use s1_protocol::model::{AgentInfo, ProjectSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::rpc::ServerMessage;
 
 use crate::change::FrameChange;
 use crate::env::EnvState;
-use crate::fixture::{APPROVAL, Fixture, FixtureError};
+use crate::fixture::{AGENTS, APPROVAL, Fixture, FixtureError};
 use crate::store::ClientStore;
 use crate::thread::ThreadState;
 
@@ -30,7 +30,10 @@ impl Replay {
     }
 
     pub fn approval() -> Result<Self, FixtureError> {
-        Ok(Self::new(Fixture::parse(APPROVAL)?, approval_seed()))
+        let mut seed = approval_seed();
+        seed.agents = serde_json::from_str::<Vec<AgentInfo>>(AGENTS)
+            .map_err(|source| FixtureError::Parse { line: 0, source })?;
+        Ok(Self::new(Fixture::parse(APPROVAL)?, seed))
     }
 
     pub fn restart(&mut self) {
@@ -187,6 +190,16 @@ mod tests {
     }
 
     #[test]
+    fn scene_lists_the_recorded_agents() {
+        let replay = approval();
+        let agents = replay.env().agents();
+        let ids: Vec<&str> = agents.iter().map(|a| a.agent_id.as_str()).collect();
+        assert_eq!(ids, ["claude", "codex", "fake"]);
+        assert_eq!(agents[0].models[0].name, "Claude Opus 5.5");
+        assert!(agents[1].models.iter().any(|m| m.is_default));
+    }
+
+    #[test]
     fn seed_project_owns_the_recorded_thread() {
         let mut replay = approval();
         assert_eq!(replay.env().projects().count(), 1);
@@ -283,7 +296,14 @@ mod tests {
         let state = replay.thread(thread).unwrap();
         assert_eq!(change.items.len(), state.item_ids().len());
         assert!(state.running_turn().is_none());
-        assert!(state.items().all(|i| i.status == ItemStatus::Completed));
+        assert!(state.items().all(|i| i.status.is_terminal()));
+        assert_eq!(
+            state
+                .items()
+                .filter(|i| i.status == ItemStatus::Failed)
+                .count(),
+            1
+        );
     }
 
     #[test]

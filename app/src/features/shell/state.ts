@@ -19,7 +19,12 @@ const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
 const expanded = signal<Map<string, Set<string>>>(new Map());
+const toggled = signal<{ threadId: string; key: string; serial: number } | null>(null);
 const drafts = signal<Map<string, string>>(new Map());
+const renameTarget = signal<RenameTarget | null>(null);
+
+export type RenamePlace = "title" | "row" | "settings";
+export type RenameTarget = { id: string; place: RenamePlace };
 
 export const drawerOpen = () => drawer();
 export const setDrawerOpen = (open: boolean) => drawer.set(open);
@@ -53,6 +58,7 @@ export function isExpanded(threadId: string | null, key: string): boolean {
 
 export function toggleExpanded(threadId: string | null, key: string) {
   if (!threadId) return;
+  toggled.update((last) => ({ threadId, key, serial: (last?.serial ?? 0) + 1 }));
   expanded.update((current) => {
     const next = new Map(current);
     const keys = new Set(next.get(threadId) ?? []);
@@ -63,6 +69,8 @@ export function toggleExpanded(threadId: string | null, key: string) {
   });
 }
 
+export const lastToggled = () => toggled();
+
 export function draftOf(threadId: string | null): string {
   return threadId ? (drafts().get(threadId) ?? "") : "";
 }
@@ -71,3 +79,11 @@ export function setDraft(threadId: string | null, text: string) {
   if (!threadId) return;
   drafts.update((current) => new Map(current).set(threadId, text));
 }
+
+export function isRenaming(id: string, place: RenamePlace): boolean {
+  const target = renameTarget();
+  return target !== null && target.id === id && target.place === place;
+}
+
+export const startRename = (id: string, place: RenamePlace) => renameTarget.set({ id, place });
+export const endRename = () => renameTarget.set(null);

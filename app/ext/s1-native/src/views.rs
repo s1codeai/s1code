@@ -594,11 +594,64 @@ pub fn item(i: &Item) -> ItemView {
             view.child_thread_id = child_thread_id.as_ref().map(ToString::to_string);
             view.conclusion = conclusion.clone();
         }
-        ItemBody::Generic { tool, target, .. } => {
+        ItemBody::Generic {
+            tool,
+            target,
+            result,
+            ..
+        } => {
+            if let Some(result) = result {
+                view.preview = if let Some(text) = result.as_str() {
+                    text.to_owned()
+                } else {
+                    result
+                        .get("content")
+                        .unwrap_or(result)
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|block| block.get("text")?.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+            }
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
         ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
     }
     view
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    #[test]
+    fn recorded_tools_expose_their_result_details() {
+        for (recording, expected) in [
+            (
+                include_str!("../tests/fixtures/claude-fetch.json"),
+                "Example Domain",
+            ),
+            (
+                include_str!("../tests/fixtures/codex-exit-seven.json"),
+                "expected failure",
+            ),
+        ] {
+            let events: Vec<s1_protocol::ThreadEvent> = serde_json::from_str(recording).unwrap();
+            let mut state = s1_client_core::ThreadState::default();
+            let mut requested = false;
+            for (index, event) in events.into_iter().enumerate() {
+                state.apply(index as u64 + 1, event);
+                requested |= !state.pending_permissions().is_empty();
+            }
+            assert!(requested);
+            assert!(state.pending_permissions().is_empty());
+            assert!(state.turns()[0].ended_at.is_some());
+            assert_eq!(state.item_ids().len(), 1);
+            let last = item(state.items().next().unwrap());
+            assert!(last.preview.contains(expected) || last.output_head.contains(expected));
+        }
+    }
 }

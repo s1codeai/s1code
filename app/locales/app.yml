@@ -88,6 +88,26 @@ top.openSidebar:
   en: "Open sidebar"
   zh-CN: "打开左栏"
 
+chrome.showSidebar:
+  en: "Show sidebar"
+  zh-CN: "显示左栏"
+
+chrome.hideSidebar:
+  en: "Hide sidebar"
+  zh-CN: "隐藏左栏"
+
+chrome.back:
+  en: "Back"
+  zh-CN: "后退"
+
+chrome.forward:
+  en: "Forward"
+  zh-CN: "前进"
+
+top.environment:
+  en: "Runs on %{name}"
+  zh-CN: "运行环境：%{name}"
+
 thread.none:
   en: "No chat selected"
   zh-CN: "未选择对话"
@@ -144,13 +164,6 @@ step.planItems.other:
   en: "%{count} items, %{done} done"
   zh-CN: "%{count} 项，已完成 %{done} 项"
 
-step.explored:
-  en: "Explored"
-  zh-CN: "浏览"
-
-step.exploring:
-  en: "Exploring"
-  zh-CN: "正在浏览"
 
 step.read:
   en: "Read"
@@ -288,6 +301,10 @@ step.calling:
   en: "Calling"
   zh-CN: "正在调用"
 
+step.awaitingApproval:
+  en: "Awaiting approval"
+  zh-CN: "等待审批"
+
 step.waitApproval:
   en: "Waiting for your approval to run %{command}"
   zh-CN: "等待你的审批后运行 %{command}"
@@ -332,29 +349,141 @@ step.failed:
   en: "failed"
   zh-CN: "失败"
 
-explore.files.one:
-  en: "%{count} file"
-  zh-CN: "%{count} 个文件"
+explore.commands.one:
+  en: "Ran %{count} command"
+  zh-CN: "执行了 %{count} 条命令"
 
-explore.files.other:
-  en: "%{count} files"
-  zh-CN: "%{count} 个文件"
+explore.commands.other:
+  en: "Ran %{count} commands"
+  zh-CN: "执行了 %{count} 条命令"
+
+explore.reads.one:
+  en: "Read %{count} file"
+  zh-CN: "读取了 %{count} 个文件"
+
+explore.reads.other:
+  en: "Read %{count} files"
+  zh-CN: "读取了 %{count} 个文件"
 
 explore.searches.one:
-  en: "%{count} search"
-  zh-CN: "搜索 %{count} 次"
+  en: "Searched %{count} time"
+  zh-CN: "搜索了 %{count} 次"
 
 explore.searches.other:
-  en: "%{count} searches"
-  zh-CN: "搜索 %{count} 次"
+  en: "Searched %{count} times"
+  zh-CN: "搜索了 %{count} 次"
 
 explore.pages.one:
-  en: "%{count} web page"
-  zh-CN: "%{count} 个网页"
+  en: "Fetched %{count} page"
+  zh-CN: "获取了 %{count} 个网页"
 
 explore.pages.other:
-  en: "%{count} web pages"
-  zh-CN: "%{count} 个网页"
+  en: "Fetched %{count} pages"
+  zh-CN: "获取了 %{count} 个网页"
+
+explore.lists.one:
+  en: "Listed %{count} directory"
+  zh-CN: "列出了 %{count} 个目录"
+
+explore.lists.other:
+  en: "Listed %{count} directories"
+  zh-CN: "列出了 %{count} 个目录"
+
+explore.edits.one:
+  en: "Edited %{count} file"
+  zh-CN: "编辑了 %{count} 个文件"
+
+explore.edits.other:
+  en: "Edited %{count} files"
+  zh-CN: "编辑了 %{count} 个文件"
+
+explore.creates.one:
+  en: "Created %{count} file"
+  zh-CN: "创建了 %{count} 个文件"
+
+explore.creates.other:
+  en: "Created %{count} files"
+  zh-CN: "创建了 %{count} 个文件"
+
+explore.deletes.one:
+  en: "Deleted %{count} file"
+  zh-CN: "删除了 %{count} 个文件"
+
+explore.deletes.other:
+  en: "Deleted %{count} files"
+  zh-CN: "删除了 %{count} 个文件"
+
+explore.moves.one:
+  en: "Moved %{count} file"
+  zh-CN: "移动了 %{count} 个文件"
+
+explore.moves.other:
+  en: "Moved %{count} files"
+  zh-CN: "移动了 %{count} 个文件"
+
+explore.agents.one:
+  en: "Ran %{count} subagent"
+  zh-CN: "运行了 %{count} 个子 Agent"
+
+explore.agents.other:
+  en: "Ran %{count} subagents"
+  zh-CN: "运行了 %{count} 个子 Agent"
+
+explore.messages.one:
+  en: "Received %{count} message"
+  zh-CN: "收到了 %{count} 条消息"
+
+explore.messages.other:
+  en: "Received %{count} messages"
+  zh-CN: "收到了 %{count} 条消息"
+
+explore.questions.one:
+  en: "Asked %{count} question"
+  zh-CN: "提出了 %{count} 个问题"
+
+explore.questions.other:
+  en: "Asked %{count} questions"
+  zh-CN: "提出了 %{count} 个问题"
+
+explore.calls.one:
+  en: "Made %{count} tool call"
+  zh-CN: "调用工具 %{count} 次"
+
+explore.calls.other:
+  en: "Made %{count} tool calls"
+  zh-CN: "调用工具 %{count} 次"
+
+explore.plans.one:
+  en: "Updated %{count} plan"
+  zh-CN: "更新了 %{count} 个计划"
+
+explore.plans.other:
+  en: "Updated %{count} plans"
+  zh-CN: "更新了 %{count} 个计划"
+
+explore.thoughts.one:
+  en: "%{count} thought"
+  zh-CN: "思考了 %{count} 次"
+
+explore.thoughts.other:
+  en: "%{count} thoughts"
+  zh-CN: "思考了 %{count} 次"
+
+explore.events.one:
+  en: "%{count} system event"
+  zh-CN: "%{count} 条系统事件"
+
+explore.events.other:
+  en: "%{count} system events"
+  zh-CN: "%{count} 条系统事件"
+
+explore.failed.one:
+  en: "%{count} failed"
+  zh-CN: "%{count} 项失败"
+
+explore.failed.other:
+  en: "%{count} failed"
+  zh-CN: "%{count} 项失败"
 
 list.separator:
   en: ", "
@@ -586,17 +715,13 @@ permission.inheritNote:
   zh-CN: "子任务继承这里的权限，且不能更高"
 
 
+permission.childLimit:
+  en: "Can't go broader than the parent chat"
+  zh-CN: "不能超过父对话的权限"
+
 agent.switchNote:
   en: "Switching agents starts a new context"
   zh-CN: "中途切换 Agent 会开启新的上下文"
-
-more.freshContext:
-  en: "New context"
-  zh-CN: "新上下文"
-
-more.freshContextHint:
-  en: "Stay in this chat, restart the session"
-  zh-CN: "留在这个对话，底层会话重开"
 
 more.rename:
   en: "Rename"
@@ -1192,9 +1317,17 @@ settings.healthIntervalHint:
   en: "How often s1code re-checks installs and sign-in"
   zh-CN: "多久重新检查一次安装与登录状态"
 
+settings.key.back:
+  en: "Go back"
+  zh-CN: "后退"
+
 settings.key.close:
   en: "Close a dialog, menu or settings"
   zh-CN: "关闭弹窗、菜单或设置"
+
+settings.key.forward:
+  en: "Go forward"
+  zh-CN: "前进"
 
 settings.key.newChat:
   en: "New chat"
@@ -1215,6 +1348,10 @@ settings.key.send:
 settings.key.settings:
   en: "Open settings"
   zh-CN: "打开设置"
+
+settings.key.toggleSidebar:
+  en: "Show or hide the sidebar"
+  zh-CN: "显示或隐藏左栏"
 
 settings.languageHint:
   en: "Interface language"
@@ -1613,10 +1750,6 @@ thread.delete:
   en: "Delete"
   zh-CN: "删除"
 
-thread.renameTitle:
-  en: "Rename Chat"
-  zh-CN: "重命名对话"
-
 thread.jumpTo:
   en: "Jump to “%{text}”"
   zh-CN: "跳到「%{text}」"
@@ -1628,10 +1761,6 @@ thread.scrollToBottom:
 thread.more:
   en: "Chat actions"
   zh-CN: "对话操作"
-
-common.save:
-  en: "Save"
-  zh-CN: "保存"
 
 workspace.copyPath:
   en: "Copy Path"
@@ -1736,6 +1865,18 @@ picker.noMatch:
 picker.noEffort:
   en: "This model has no reasoning levels."
   zh-CN: "这个模型没有推理强度可选。"
+
+picker.reasoning:
+  en: "Reasoning"
+  zh-CN: "推理强度"
+
+picker.agentDefaultHint:
+  en: "Passes no model, so %{agent} uses its own configuration"
+  zh-CN: "不指定模型，由 %{agent} 按自己的配置决定"
+
+picker.speed:
+  en: "Speed"
+  zh-CN: "速度"
 
 picker.default:
   en: "Default"

@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::live_tests;
+use crate::{colors, item_pages, live_tests};
 
 pub const OXLINT_VERSION: &str = "1.94.0";
 const CONFIG: &str = "app/.oxlintrc.json";
@@ -57,11 +57,26 @@ pub fn run(root: &Path) -> Result<bool> {
     for problem in &live {
         eprintln!("{problem}");
     }
-    let passed = status.success() && live.is_empty();
+    let colors = colors::check(root)?;
+    for problem in &colors {
+        eprintln!("{problem}");
+    }
+    let pages = item_pages::check(root)?;
+    for problem in &pages {
+        eprintln!("{problem}");
+    }
+    let passed = status.success() && live.is_empty() && colors.is_empty() && pages.is_empty();
     if passed {
         println!("lint-app: ok");
-    } else if !live.is_empty() {
+    }
+    if !live.is_empty() {
         eprintln!("lint-app: {} live test problem(s)", live.len());
+    }
+    if !colors.is_empty() {
+        eprintln!(
+            "lint-app: {} color role problem(s); see docs/FRONTEND.md §7",
+            colors.len()
+        );
     }
     Ok(passed)
 }

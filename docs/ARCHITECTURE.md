@@ -236,7 +236,7 @@ Thread stream subscription rules:
 
 - With `after_seq` and not far behind: replay missing events, then transition to live tailing.
 - Without `after_seq`, or behind beyond the threshold: return a snapshot of the most recent N items plus `snapshot_seq`, then tail from that `seq`.
-- Earlier history is paged upward via `thread.history { before_item, limit }`.
+- Earlier history is paged upward via `thread.history { before_item, limit }`. Like a snapshot, each page carries the summaries of the turns its items belong to, so older turns collapse into `Worked for` the same way recent ones do.
 
 ### 7.3 Events and Items
 

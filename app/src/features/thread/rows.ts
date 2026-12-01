@@ -6,7 +6,7 @@ export type FileChange = { path: string; added: number; removed: number; itemIds
 
 export type Row =
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
-  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; open: boolean }
+  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; failures: number; arriving: boolean; open: boolean }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }
   | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "text"; key: string; gap: Gap; itemId: string }
@@ -23,6 +23,7 @@ export type RowInput = {
   ids: string[];
   item: (id: string) => ItemView | undefined;
   turns: TurnView[];
+  previousActive?: string;
   isOpen: (key: string) => boolean;
 };
 
@@ -42,13 +43,13 @@ const isStep: Record<ItemKind, boolean> = {
   system: true,
 };
 
-export function isExploration(item: ItemView): boolean {
-  return item.kind === "readSearch" || (item.kind === "generic" && item.action === "fetch");
+function inSegment(item: ItemView | undefined): boolean {
+  return !!item && (isStep[item.kind] || (item.kind === "userMsg" && !!item.wake));
 }
 
-function isExplorationAt(items: ItemView[], index: number): boolean {
-  const item = items[index];
-  return item !== undefined && isExploration(item);
+export function failedItem(item: ItemView): boolean {
+  return item.status === "failed" || (item.kind === "execCommand" && item.exitCode != null && item.exitCode !== 0) ||
+    (item.kind === "delegation" && item.taskStatus === "failed");
 }
 
 export function isLive(item: ItemView): boolean {
@@ -62,7 +63,7 @@ export const exploreKey = (firstId: string) => `explore:${firstId}`;
 export function fileChanges(items: ItemView[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
   for (const item of items) {
-    if (item.kind !== "editDiff") continue;
+    if (item.kind !== "editDiff" || item.status !== "completed") continue;
     const path = item.newPath ?? item.path;
     const entry = byPath.get(path) ?? { path, added: 0, removed: 0, itemIds: [] };
     entry.added += item.added;
@@ -113,28 +114,22 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
   while (index < items.length) {
     const current = items[index];
     if (!current) break;
-    if (isExploration(current)) {
+    if (inSegment(current)) {
       let end = index;
-      while (end + 1 < items.length && isExplorationAt(items, end + 1)) end += 1;
+      while (inSegment(items[end + 1])) end += 1;
       const run = items.slice(index, end + 1);
-      if (run.length > 1) {
-        const key = exploreKey(current.itemId);
-        const open = isOpen(key);
-        builder.step({ kind: "explored", key, itemIds: run.map((i) => i.itemId), open });
-        if (open) {
-          for (const nested of run) builder.step({ kind: "step", key: `nested:${nested.itemId}`, itemId: nested.itemId, nested: true });
-        }
-      } else {
-        builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
+      const key = exploreKey(current.itemId);
+      const open = isOpen(key);
+      builder.step({ kind: "explored", key, itemIds: run.map((item) => item.itemId), open });
+      if (open) {
+        for (const nested of run) builder.step({ kind: "step", key: `nested:${nested.itemId}`, itemId: nested.itemId, nested: true });
       }
       index = end + 1;
       continue;
     }
     if (current.kind === "agentMsg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.block({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
-    else if (current.kind === "userMsg" && current.wake) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
     else if (current.kind === "contextReset") builder.block({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
-    else if (isStep[current.kind]) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
     index += 1;
   }
 }
@@ -148,17 +143,19 @@ export function buildRows(input: RowInput): Row[] {
     const rest = group.items.filter((i) => i.kind !== "userMsg" || i.wake);
     for (const user of users) builder.block({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
     const ended = turn?.endedAt != null;
-    const answers = rest.filter((i) => i.kind === "agentMsg");
-    const final = ended ? answers.at(-1) : undefined;
+    const last = rest.findLast((item) => item.kind !== "proposedPlan");
+    const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && !plans.includes(i));
-    if (ended && turn) {
+    if (ended && turn && process.length > 0) {
       const key = turnKey(turn.turnId);
       const open = input.isOpen(key);
       builder.step({
         kind: "worked",
         key,
         turnId: turn.turnId,
+        arriving: input.previousActive === turn.turnId,
+        failures: process.filter(failedItem).length,
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });

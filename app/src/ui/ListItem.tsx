@@ -20,10 +20,38 @@ export type ListItemProps = {
   selected?: boolean;
   disabled?: boolean;
   testID?: string;
+  editor?: JSX.Element;
   onPress?: () => void;
 };
 
+function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
+  return (
+    <View
+      testID={props.testID}
+      class="w-full flex-row items-center gap-[7px] rounded-(--radius-row) bg-surface-3 pl-[9px] pr-2"
+      classList={{
+        "h-[30px]": !isNarrow() && props.tall === true,
+        "h-7": !isNarrow() && props.tall !== true,
+        "h-11": isNarrow(),
+        "pl-[30px]": props.indent === true,
+      }}
+    >
+      <If when={props.icon}>{(name) => <Icon name={name()} tone="3" />}</If>
+      {props.leading}
+      {props.editor}
+    </View>
+  );
+}
+
 export function ListItem(props: ListItemProps) {
+  return (
+    <If when={props.editor} else={<ListButton {...props} />}>
+      {(editor) => <EditingRow {...props} editor={editor()} />}
+    </If>
+  );
+}
+
+function ListButton(props: ListItemProps) {
   const hovered = signal(false);
   const showActions = () => props.actions !== undefined && (hovered() || isNarrow());
   return (

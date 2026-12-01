@@ -38,20 +38,37 @@ export function docToDraft(doc: RichNodeJSON): string {
   return (doc.content ?? []).map((block) => inlineText(block.content ?? [])).join("\n");
 }
 
-function lineNodes(line: string, modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
-  const nodes: RichNodeJSON[] = [];
+export type MessageSegment =
+  | { kind: "text"; text: string }
+  | { kind: "model"; text: string; agentId: string; modelId: string }
+  | { kind: "thread"; text: string; threadId: string; title: string };
+
+export function messageSegments(text: string): MessageSegment[] {
+  const out: MessageSegment[] = [];
   let cursor = 0;
-  for (const match of line.matchAll(TOKENS)) {
+  for (const match of text.matchAll(TOKENS)) {
     const start = match.index ?? 0;
-    if (start > cursor) nodes.push({ type: "text", text: line.slice(cursor, start) });
-    const attrs: MentionAttrs = match[1]
-      ? { id: match[0], label: modelLabel(match[1], match[2] ?? "") }
-      : { id: `${THREAD_ID}${match[4]}`, label: match[3] ?? "" };
-    nodes.push({ type: "mention", attrs });
+    if (start > cursor) out.push({ kind: "text", text: text.slice(cursor, start) });
+    out.push(
+      match[1]
+        ? { kind: "model", text: match[0], agentId: match[1], modelId: match[2] ?? "" }
+        : { kind: "thread", text: match[0], threadId: match[4] ?? "", title: match[3] ?? "" },
+    );
     cursor = start + match[0].length;
   }
-  if (cursor < line.length) nodes.push({ type: "text", text: line.slice(cursor) });
-  return nodes;
+  if (cursor < text.length) out.push({ kind: "text", text: text.slice(cursor) });
+  return out;
+}
+
+function lineNodes(line: string, modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
+  return messageSegments(line).map((segment): RichNodeJSON => {
+    if (segment.kind === "text") return { type: "text", text: segment.text };
+    const attrs: MentionAttrs =
+      segment.kind === "model"
+        ? { id: segment.text, label: modelLabel(segment.agentId, segment.modelId) }
+        : { id: `${THREAD_ID}${segment.threadId}`, label: segment.title };
+    return { type: "mention", attrs };
+  });
 }
 
 export function draftToDoc(text: string, modelLabel: (instanceId: string, model: string) => string): RichNodeJSON {

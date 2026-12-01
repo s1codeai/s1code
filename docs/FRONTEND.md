@@ -7,9 +7,9 @@
 
 ## 1. Design Principles
 
-1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and darkest ink; reading files, searching, editing, and running commands each appear as a single gray `"verb + target"` line with no icons, borders, or cards.
+1. **Body text is the protagonist; process is a single gray line.** Agent answers use the largest font size and the `prose` ink, the most prominent text on the page yet a step softer than full ink so long answers do not read as heavy black; reading files, searching, editing, and running commands each appear as a compact gray verb and target. A warm four-dot mark identifies live work and a trailing chevron marks expandable details. Every piece of text takes its color from a role (§7), never from a raw value.
 2. **Three-level progressive disclosure.** A turn's work collapses into `Worked for 2m 08s`; clicking expands the step list; clicking a step reveals command output or a diff. Default stays at the minimal level.
-3. **One ink color only.** Text hierarchy, surfaces, and dividers are all the same ink color at varying opacities (see `app/theme.json`). Hue is reserved for status: needs attention (amber), additions (green), deletions and failures (red).
+3. **One ink color only.** Text hierarchy, surfaces, and dividers are all the same ink color at varying opacities (see `app/theme.json`). Hue is reserved for status: needs attention (amber), additions (green), deletions and failures (red). The one other use of hue is provider logos (the agent rail, model rows, the picker trigger, and model mentions), which only identify the provider: brand colors are the `brand-*` tokens, and monochrome marks take the ink color.
 4. **Minimal containers.** Only three elements in the entire conversation carry borders: a single step's detail box, the end-of-turn file list, and the approval block.
 5. **Keep the area around the composer clean.** Above the composer, only the approval dock appears when an approval is pending, so approvals never scroll away with conversation content; change counts and other triggers live in the top bar instead of floating above the composer.
 6. **Details belong in the right workbench.** Full diffs and subtask overviews open on demand in the right panel without crowding the conversation.
@@ -43,44 +43,53 @@ Breakpoints compare window width, not device type.
 
 Exact dimensions live in code: sidebar width in `app/src/features/shell/Shell.tsx`, max conversation column width and per-tier padding in `app/src/ui/layout.ts`. Both conversation and composer are centered; the composer is slightly wider on each side than the prose column so the left edge of `+` aligns with prose left and the right edge of Send aligns with user-bubble right. On narrow screens, every interactive target has at least a 44pt touch area even when the drawn control is smaller.
 
-**Sidebar** has no border, separated from the main pane solely by background tint, mirroring Cursor's Agents window. Top to bottom: New conversation (trailing `⌘N`, highlighted when on the new-conversation page), Search (trailing `⌘K`), Pinned group, Workspaces group, Settings. The UI drops the separate "Projects" and "Approvals list" concepts: projects are called workspaces everywhere, and pending approvals are handled inside their own threads.
+**Sidebar** has no border, separated from the main pane solely by background tint, mirroring Cursor's Agents window. Its title bar holds the window controls, left to right after the macOS traffic lights: the logo mark, the sidebar toggle (`⌘B`), Back (`⌘[`), and Forward (`⌘]`). Top to bottom below it: New conversation (trailing `⌘N`, highlighted when on the new-conversation page), Search (trailing `⌘K`), Pinned group, Workspaces group, Settings. The UI drops the separate "Projects" and "Approvals list" concepts: projects are called workspaces everywhere, and pending approvals are handled inside their own threads.
 
 - Hovering the "Workspaces" section header reveals a collapse chevron to fold the whole section; the folder-plus button on the right opens a local folder as a workspace.
 - Each workspace row shows a folder icon + name (open-folder icon when expanded); on hover the icon swaps to a collapse chevron and a trailing `+` appears (start a new conversation in that workspace); clicking the row toggles collapse. Right-click or hover `⋯` opens the workspace menu (New conversation, Reveal in Finder, Copy path, Rename, Default agent, Workspace settings, Remove).
+- Rename never opens a dialog: it turns the name into an inline field with the text selected, wherever it is chosen (the title pill for the open thread, the sidebar row for a row's menu, the settings row for a workspace in Settings). Enter or blur commits, Esc cancels, and empty or unchanged input changes nothing.
 - Thread rows left-align with workspace rows: leading status symbol (§6.1), trailing relative time in tabular numerals. Each workspace shows the most recent few threads by default with the rest under "More", while the active thread stays visible; child threads indent one level.
-- Hovering a thread row replaces the timestamp with pin and archive buttons, and resting briefly pops a detail card on the right (full title, workspace path, agent, environment). The thread menu (Pin, Rename, Mark read / unread, Copy title, Archive / Unarchive, Delete) is shared across right-click, trailing `⋯` on narrow layouts, and the header More menu.
+- Hovering a thread row replaces the timestamp with pin and archive buttons, and resting briefly pops a detail card on the right (full title, workspace path, agent, environment). The thread menu (Pin, Rename, Mark read / unread, Copy title, Archive / Unarchive, Delete) is shared by a row's right-click, the row's trailing `⋯` on narrow layouts, and the title pill's right-click.
 - Pinned threads move into the top "Pinned" group and no longer appear under their workspace; pinning does not alter `updatedAt`.
 - View menu: grouping (Workspace / None), ordering (Updated / Created), items shown per group, status filter, show archived, mark all read. Unread state is client-side only; opening a thread marks it read, and "Mark all read" resets the baseline timestamp.
 - All icon buttons have hover tooltips, showing keyboard shortcuts alongside when present.
 - Transport mode never appears in the sidebar; it is shown only in the menu on the status line below the composer and in Settings.
 
-**Top bar** contains only the title (child threads include the parent thread name as a link back), diff stats (`+N −M`, opening the Changes tab in the workbench), the More menu, and the workbench toggle.
+**Window controls** follow the sidebar: while it is open they sit in its title bar; when it is collapsed (wide and compact, remembered across launches) they move to the left of the main top bar so the toggle never disappears. On narrow widths the same toggle icon opens the drawer, and the drawer's title bar carries the full controls. Back and Forward walk the main view's history of threads and the new-conversation page: opening a thread from the sidebar, `⌘K`, a delegation link or a notification, and `⌘N`, push an entry; Back and Forward never push, are disabled when there is nowhere to go, and skip threads that were deleted. Settings is not part of the history; its navigation shows only the logo, it has its own Back to app, and `⌘[`, `⌘]` and `⌘B` do nothing while it is open. The Web target has no traffic lights, so the controls start at the left edge.
+
+**Top bar** contains only the title pill (child threads include the parent thread name as a link back), the environment indicator, diff stats (`+N −M`, opening the Changes tab in the workbench), the More menu, and the workbench toggle.
+
+- Double-clicking the title pill renames the thread in place; right-clicking it opens the thread menu.
+- The environment indicator sits right of the title: an icon chosen by the thread's own environment kind, the environment name as text on wide widths, and the name in its tooltip. It turns amber while that environment is reconnecting or offline, and opens Settings › Environment.
+- On wide and compact widths the More menu holds only Archive / Unarchive and Delete (plus the replay items in scene mode); the rest of the thread menu is on the title's right-click. Narrow widths have no right-click, so the More menu there shows the whole thread menu.
 
 **Input area**, top to bottom: approval dock (only when an approval is pending), composer, environment status line.
 
 - Inside a conversation, the composer is a pill-shaped bar with a hairline border and no shadow: `+` at bottom-left, model picker and Send at bottom-right. It grows up to a few lines before scrolling internally. On the new-conversation page it is a larger rounded box with workspace and run-location pickers on a row above.
-- The model picker mirrors T3 Code inside a single popover: agent column on the left (locked on existing conversations), searchable model list in the middle (`⌘1–⌘9`), reasoning effort on the right, and speed/permission tiers along the bottom.
+- The model picker mirrors T3 Code inside a single popover: a rail of agent logos on the left (locked on existing conversations), a searchable model list in the middle (logo, display name, check, `⌘1–⌘9` in fixed columns), reasoning effort on the right, and the speed segment and permission menu along the bottom. "Agent default" passes no model or effort so the agent's own CLI configuration decides; the picker does not claim what that resolves to, because Claude Code reports its recommended default even when the user's settings pick another model.
+- Model and thread mentions render inline in sent messages (logo plus underlined model name; chat icon plus thread title, which opens the thread), with the original token as their copy text; tokens naming an unknown agent or model stay plain text.
 - The environment status line shows only `project · location`, tucking the full path into its menu; it sits flush under the composer, aligned horizontally with the composer edges, with the context ring at its right end.
 - The context ring reflects the context usage and window reported by the agent at the end of the latest turn, turning yellow then red as it approaches the limit (see `app/src/features/composer/ContextRing.tsx` for thresholds).
 
-**Message minimap**: A short tick on the left of the conversation for each user message, darkest for the active one; hovering shows the user message and first line of the reply, clicking jumps to it. Scrolling away from the bottom shows a "Scroll to bottom" button.
+**Message minimap**: A short tick on the left of the conversation for each user message, longer and darkest for the active one; the hovered tick grows longer still. Hovering shows a narrow card with one line of the user message and one line of the reply, each truncated, and clicking jumps to it. Scrolling away from the bottom shows a "Scroll to bottom" button. Soft fades at the top and bottom edges of the conversation appear only while content is scrolled beyond that edge.
 
 ## 4. Conversation Grammar
 
 ### 4.1 Step Lines
 
-Every tool call is a single line: `verb target suffix`. The verb uses ink tier 3, while target and suffix use tier 4; hovering or expanding darkens each by one tier.
+Every tool call is a single line: `verb target suffix`. Verbs and suffixes use ink tier 3 and targets tier 2, so a process line always stays lighter than the answer prose. A persistent trailing chevron turns downward when the row opens.
 
-The daemon emits only action codes and structured data (ARCHITECTURE §9.2); the view layer looks up localized verbs from `app/locales/app.yml` by action code and locale. Target is a filename, directory, query, command, URL, or agent name; suffix is line count, match count, line diff (`+6 −4`), duration, or status (non-zero command exits and failures appear in the suffix). Expanding reveals that step's details: file excerpt, match list, line-level diff (full file goes to the workbench), command and output, subtask summary, or structured result. Running commands auto-expand and tail their output.
+The daemon emits only action codes and structured data (ARCHITECTURE §9.2); the view layer looks up localized verbs from `app/locales/app.yml` by action code and locale. Target is a filename, directory, query, command, URL, or agent name; suffix is line count, match count, line diff (`+6 −4`), duration, or status (non-zero command exits and failures appear in the suffix). Expanding reveals that step's details: file excerpt, match list, line-level diff (full file goes to the workbench), command and output, subtask summary, or structured result. Running commands auto-expand and tail their output. Live plans open their checklist. Either detail can be closed while work continues.
 
-In-progress states switch to progressive participles: `Running`, `Thinking`, `Editing` (zh-CN: `正在运行`, `思考中`, `正在编辑`), with a slow opacity pulse on the verb. This is the only continuous motion in the entire UI. Because NSH does not support gradient text clipping on iOS, no shimmer effect is used.
+In-progress states switch to progressive participles: `Running`, `Thinking`, `Editing` (zh-CN: `正在运行`, `思考中`, `正在编辑`), with a three-second highlight sweeping across the label. A small cluster of moving dots identifies active work.
 
 Three additional status lines share the same styling: `Waiting for 1 subagent, continues when all finish`, `Received 2 subagent results`, and `Waiting for your approval to run …`.
 
 ### 4.2 Summaries
 
-- Consecutive read and search steps merge into a single line such as `Explored 3 files, 1 search, 1 web page`, expanding to list individual steps. For `zh-CN`, the verb uses `浏览` to avoid colliding with the single-step `读取`.
-- Once a turn finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list.
+- Each run of steps between prose messages has one disclosure. While work runs, the label follows the latest active target. A pending permission request takes precedence. Opening the disclosure shows the individual actions and their details in order.
+- Completed segments count normalized actions in first-seen order. A separate destructive suffix keeps failures visible even when the action text is clipped. The outer elapsed disclosure carries the failure count while collapsed.
+- Once a turn with process items finishes, `Worked for 2m 08s` appears above the turn with the process collapsed by default, leaving only the final answer; clicking it expands the step list. Expanding or collapsing any line (`Worked for`, a segment summary, a single step) keeps the clicked line where it is on screen: the rows open below it and push the answer down.
 - When files were modified during a turn, a file list appears below the answer (filename, diff counts, and agent name if modified by a subagent); clicking any row opens its diff in the workbench.
 
 Merging and summarizing are pure presentation rules computed by the view layer from adjacent item kinds and do not enter the protocol.
@@ -93,7 +102,7 @@ Merging and summarizing are pure presentation rules computed by the view layer f
 | First message from delegation | Same bubble, with a small line above noting who delegated it and from which thread |
 | Agent response | Plain body text with no avatar or bubble; trailing caret while streaming |
 | Below response | Copy button + timestamp in tier-4 ink |
-| New context | Centered hairline + `New context` + handoff note |
+| New context | Centered hairline + `New context` + handoff note; written when the agent session restarts (switching agents, an orchestration `freshContext` send, a failed resume). The UI has no action of its own to start one |
 
 ## 5. Approvals
 
@@ -138,10 +147,24 @@ Ink is the sole base color; all other tiers derive from it via opacity. All toke
 
 `theme.json` uses shadcn's `cssVars` format (`theme` / `light` / `dark`), and values must be CSS colors: `ink` is `rgb(28 28 30)`, tiers are `rgb(28 28 30 / 0.74)`, or you can define just `ink` and use opacity modifiers like `text-ink/74`. Built-in shadcn tokens (`foreground`, `muted-foreground`, `muted`, `border`, `primary`, `popover`) also point to the ink scale so `TextView` and `DiffView` defaults match automatically. Naming avoids two collisions: text tiers are named `fg-1…4` (naming them `text-1…4` would generate `text-text-1`), and keyboard focus color is named `focus` (shadcn's `accent` means hover surface, a different semantic).
 
-- **Text tiers**: `fg-1` body, `fg-2` secondary, `fg-3` step verbs and section headings, `fg-4` step targets. Sidebar row text uses tier 2, with only the selected row using tier 1.
+- **Text tiers**: `fg-1` full ink, `fg-2` secondary, `fg-3` step verbs and section headings, `fg-4` meta and chevrons. Sidebar row text uses tier 2, with only the selected row using tier 1.
+- **Conversation text roles**: each kind of text in the conversation has one color, and the role decides it:
+
+  | Role | Token | Light / dark |
+  | :--- | :--- | :--- |
+  | User message (bubble) | `fg-1` | full ink |
+  | Agent answer prose (paragraphs, list items, table cells) | `prose` | ink at 0.88 / 0.90 |
+  | Headings, bold, inline code and links inside an answer (links underlined) | `fg-1` | full ink |
+  | Code block text | `fg-2` | ink at 0.74 |
+  | Blockquote | `fg-3` | ink at 0.62 / 0.60 |
+  | Process line verb and suffix / target | `fg-3` / `fg-2` | — |
+  | Meta (timestamps under an answer) | `fg-4` | — |
+
+  Claude Code's desktop app, measured on 2026-12-01, draws answer body, headings, bold and the user bubble in one near-black ink (about `rgb(32 32 32)` on white) and secondary text near half ink; s1code keeps one ink but softens only the prose so headings and emphasis still stand out from it. `prose` stays above WCAG AA on both backgrounds (about 11:1 in light).
+- **Enforced by `cargo xtask lint-app`** (see DEVELOPMENT §2): raw color literals anywhere under `app/src`, text or icon color classes (`text-`, `tint-`, `caret-`, `placeholder:text-` with a theme color) or a `color` style key in `app/src/features`, the `prose` color outside `app/src/ui/Markdown.tsx`, and different light and dark key sets in `theme.json` all fail. Features pick text color only through `tone` or role props of `app/src/ui` components.
 - **Surfaces and lines**: `surface-*` are graduated fills for hover, selection, and active states; `line-*` are dividers and composer/approval strokes—all low-opacity ink.
 - **Status colors**: `warning` (approvals, waiting, reconnecting), `success` (`+N`, added lines, online), `destructive` (`−N`, deleted lines, failed), `focus` (unread dot, keyboard focus ring).
-- **Interactive states change background only**: Hover, active, selected, and open-menu states swap only `surface-*` fill without changing text or icon color. Process lines (`Worked for`, `Thought`) show no hover change other than revealing the expand chevron.
+- **Interactive states change background only**: Hover, active, selected, and open-menu states swap only `surface-*` fill without changing text or icon color. Process disclosures keep their chevrons visible across hover and keyboard focus.
 - **Type scale and radii**: Font-size tiers live in `app/src/ui/Txt.tsx` (chrome, conversation body, process lines, code, etc.; compact tier steps body text down by one), radius tokens are `radius-*` in `theme.json`; buttons are fully rounded pills.
 - Primary buttons are solid ink—no brand accent color.
 
@@ -155,6 +178,7 @@ One file per component or component family; see ARCHITECTURE §13.6 for styling 
 
 - Icons use the custom `Icon` component (monochrome SVGs in `assets/icons/` tinted to match text color); never substitute characters for icons.
 - Shortcuts are split into individual keycaps (`Kbd`) with spacing between label text and keycaps inside tooltips.
+- Every popup of a menu is either all-icons or no-icons: in an icon menu every row, submenu triggers included, has a leading icon; in a plain menu none does, and `ui/Menu` reserves no leading slot, so every label starts at the same x. Check marks always sit at the trailing edge, never in the leading slot. A submenu is its own popup and follows the rule on its own.
 
 Implementation notes:
 
@@ -185,7 +209,7 @@ Component names come from NSH docs and were verified on 0.7.2 in [Spike A](./spi
 | Conversation + Workbench side-by-side | `ResizablePanelGroup` | Workbench overlays conversation below Compact |
 | Narrow drawer, bottom sheet | `Sheet` | — |
 | Sidebar list | `List` | Only two indentation levels; `Tree` is unnecessary |
-| Conversation | `List` | Variable-height rows; `alignment="bottom"` pins to bottom, `onLoadMoreAtStart` loads earlier history (verified prepend without scroll jump); prepended items deduplicate in store |
+| Conversation | `List` | Variable-height rows, top-aligned with `maintainVisibleContentPosition` so a short thread grows downward and an expanded line can open below itself (a bottom-aligned list has no room to grow down); the view follows the end while pinned there, re-pinning after each rows change because a turn collapsing into `Worked for` is not followed on its own. A toggle turns the end-follow off before the rows change, so the clicked line stays put; it scrolls back to the earlier reading position only when a measurement after layout shows the view moved. On macOS and the Web target `measureScrollPosition()` and `onScroll` do not report a position the platform reached by following the end (they read the start until the user scrolls), so the code never trusts a reading the list itself did not move away from. `onLoadMoreAtStart` loads earlier history (verified prepend without scroll jump); prepended items deduplicate in store |
 | Step line | `Text` composition | Plain text |
 | Agent body | `TextView` | Markdown; enables `options.streaming` and `streamingCaret` while streaming, styled per part via `classes` |
 | Line-level diff | Custom rows (in conversation & workbench) | `DiffView` is a scroll container requiring a fixed height inside list rows, so inline conversation diffs use custom rows. Full-file diffs in the workbench will use `DiffView` (verified `oldValue`, `newValue`, `language`, `layout`, `expandAll`, `fontSize`, `lineHeight`); expanding all 2000 lines causes occasional long frames while scrolling, so collapse by default |
@@ -198,7 +222,8 @@ Component names come from NSH docs and were verified on 0.7.2 in [Spike A](./spi
 Empirical findings on effects and styling:
 
 - Text fade: `style={{ maskImage: `linear-gradient(to right, ${token("ink")} 70%, transparent)` }}` paired with `line-clamp-1 text-clip` works on macOS and Web; Windows and GPUI do not draw masks, so fall back to `text-ellipsis` there. On Web, English wraps at word boundaries and clips whole words—fall back to ellipsis if that becomes distracting.
-- In-progress opacity pulse uses `animate-pulse`, toggled via `classList` by state.
+- The live trace uses a moving gradient mask on macOS and Web. A static mask cannot animate its stops through NSH motion channels, so the mounted live label updates its mask on animation frames. The dot pattern approximates the four-dot execution variant. Reduced motion keeps the mark still and removes the sweep and label transitions.
+- Changes of target crossfade. NSH motion animates opacity and transforms, so the suffix takes its new layout width immediately. Child detail height also changes immediately. Segment summaries can crossfade in place while the segment is mounted. When the visible active turn finishes, its outer elapsed disclosure fades in and moves left into place. Opening history shows settled rows immediately.
 - `Text` line clamping uses `line-clamp-*` classes rather than a prop.
 - `Menu`'s `backdropClass` takes effect only when presented as a bottom sheet.
 - On the Web target, `active:` emits no styles ([Spike A §7](./spikes/spike-a.md)): pressing even clears the hover background, confirmed on `Button` and `ListItem` in the app; native behavior still needs confirmation. Focus rings are confirmed visible on step lines in the app, though missing on Spike A demo buttons for an uninvestigated reason—reconcile after MVP.

@@ -14,9 +14,10 @@ import {
 } from "../../store/client";
 import { prefs } from "../settings/prefs";
 import { archiveWithConfirm } from "../shell/archive";
-import { askConfirm, askText, confirmIf } from "../shell/confirm";
+import { askConfirm, confirmIf } from "../shell/confirm";
 import { reportAsync } from "../shell/feedback";
-import { setDrawerOpen } from "../shell/state";
+import { renamed } from "../shell/rename";
+import { endRename, setDrawerOpen } from "../shell/state";
 
 export function newChat(projectId?: string) {
   setDrawerOpen(false);
@@ -32,9 +33,12 @@ export function toggleArchive(thread: ThreadView) {
   else void archiveWithConfirm(thread);
 }
 
-export async function renameWithPrompt(thread: ThreadView) {
-  const title = await askText({ title: t("thread.renameTitle"), value: thread.title, action: t("common.save") });
-  if (title && title !== thread.title) reportAsync(renameThread(thread, title));
+export const threadKey = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
+
+export function finishThreadRename(thread: ThreadView, value: string | null) {
+  endRename();
+  const title = value === null ? null : renamed(value, thread.title);
+  if (title) reportAsync(renameThread(thread, title));
 }
 
 export async function deleteWithConfirm(thread: ThreadView) {
@@ -47,9 +51,10 @@ export async function deleteWithConfirm(thread: ThreadView) {
   if (ok) reportAsync(deleteThread(thread));
 }
 
-export async function renameWorkspace(project: ProjectView) {
-  const name = await askText({ title: t("settings.workspace.rename"), value: project.name, action: t("common.save") });
-  if (name && name !== project.name) reportAsync(renameProject(project, name));
+export function finishWorkspaceRename(project: ProjectView, value: string | null) {
+  endRename();
+  const name = value === null ? null : renamed(value, project.name);
+  if (name) reportAsync(renameProject(project, name));
 }
 
 export async function removeWorkspace(project: ProjectView) {

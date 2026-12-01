@@ -99,6 +99,8 @@ pub struct ThreadHistoryParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HistoryPage {
     pub items: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turns: Vec<TurnSummary>,
     pub has_more: bool,
 }
 
@@ -245,7 +247,6 @@ op!(
     MessageAccepted
 );
 op!(RunCancel, "run.cancel", ThreadRef, Empty);
-op!(ThreadFreshContext, "thread.fresh_context", ThreadRef, Empty);
 op!(
     PermissionResolve,
     "permission.resolve",

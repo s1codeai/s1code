@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { logoColor, modelSuggestions, threadSuggestions } from "./mentions";
+import { modelSuggestions, threadSuggestions } from "./mentions";
 
 const agents = [
   {
@@ -8,8 +8,8 @@ const agents = [
     kind: "claude",
     enabled: true,
     models: [
-      { modelId: "claude-opus-5-5", name: "Opus 5.5", hidden: false },
-      { modelId: "claude-haiku-5-5", name: "Haiku 5.5", hidden: false },
+      { modelId: "claude-opus-5-5", name: "Claude Opus 5.5", hidden: false },
+      { modelId: "claude-haiku-5-5", name: "Claude Haiku 5.5", hidden: false },
     ],
   },
   {
@@ -31,6 +31,4 @@ test("model suggestions follow the T3 prefix rules", async () => {
 test("thread suggestions carry a clean context link", async () => {
   const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]" }], "auth");
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
-  expect(logoColor("claude")).toBe("#d97757");
-  expect(logoColor("codex")).toBe(null);
 });

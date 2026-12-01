@@ -8,3 +8,7 @@ export function AppMark() {
     </View>
   );
 }
+
+export function LogoMark(props: { testID?: string }) {
+  return <Image testID={props.testID} src={mark} class="size-4 shrink-0 tint-fg-1" />;
+}

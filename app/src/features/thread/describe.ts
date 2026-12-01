@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import { threads } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode } from "../../store/client";
+import { failedItem } from "./rows";
 import { baseName } from "./paths";
 
 export type TrailerTone = "4" | "warning" | "destructive";
@@ -15,6 +16,7 @@ export type StepText = {
   added?: number;
   removed?: number;
   live: boolean;
+  waiting?: boolean;
   expandable: boolean;
 };
 
@@ -106,6 +108,17 @@ export function planSummary(item: ItemView): string {
 
 export function describeItem(item: ItemView, approval: ApprovalView | undefined): StepText {
   const live = item.status === "running" || (item.status === "pending" && !approval);
+  if (approval && item.kind !== "execCommand") {
+    return {
+      verb: t("step.awaitingApproval"),
+      object: approval.path ?? approval.title ?? item.target,
+      waiting: true,
+      live: false,
+      expandable: false,
+    };
+  }
+  const outcome = item.status === "failed" ? t("step.failed") : item.status === "cancelled" ? t("step.stopped") : undefined;
+  const outcomeTone = item.status === "failed" ? "destructive" : "4";
   switch (item.kind) {
     case "thought":
       return {
@@ -123,8 +136,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       return {
         verb: actionVerb(item.action, live),
         object: read ? baseName(item.target) : item.target,
-        trailer: read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item),
-        trailerTone: "4",
+        trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
+        trailerTone: outcomeTone,
         live,
         expandable: item.preview.length > 0 || item.locations.length > 0,
       };
@@ -133,7 +146,9 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       return {
         verb: actionVerb(item.action, live),
         object: baseName(item.newPath ?? item.path),
-        added: item.added,
+        trailer: outcome,
+        trailerTone: outcomeTone,
+        added: item.status === "completed" ? item.added : undefined,
         removed: item.action === "create" ? undefined : item.removed,
         live,
         expandable: item.hunks.length > 0,
@@ -145,6 +160,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
           verb: sentence.before,
           object: item.command,
           trailer: sentence.after || undefined,
+          waiting: true,
           trailerTone: "4",
           live: false,
           expandable: false,
@@ -167,6 +183,15 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         expandable: true,
       };
     }
+    case "generic":
+      return {
+        verb: actionVerb(item.action, live),
+        object: item.target,
+        trailer: outcome,
+        trailerTone: outcomeTone,
+        live,
+        expandable: item.preview.length > 0,
+      };
     case "question": {
       const dismissed = item.status === "cancelled" || item.status === "failed";
       return {
@@ -181,15 +206,16 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "userMsg":
       return { verb: t("step.delegationResult"), object: firstLine(item.text), live: false, expandable: item.text.length > 0 };
     case "delegation": {
-      const live = childStatus(item);
-      const status = delegationStatus(live);
+      const child = childStatus(item);
+      const live = child === "running" || child === "starting";
+      const status = delegationStatus(child);
       return {
-        verb: actionVerb("delegate", false),
+        verb: actionVerb("delegate", live),
         who: item.agentId,
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,
-        live: live === "running" || live === "starting",
+        live,
         expandable: item.conclusion != null || item.childThreadId != null,
       };
     }
@@ -198,14 +224,60 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
   }
 }
 
-export function exploredSummary(items: ItemView[]): StepText {
-  const files = new Set(items.filter((i) => i.kind === "readSearch" && i.action === "read").map((i) => i.target)).size;
-  const searches = items.filter((i) => i.kind === "readSearch" && i.action !== "read").length;
-  const pages = items.filter((i) => i.kind === "generic").length;
-  const parts: string[] = [];
-  if (files > 0) parts.push(tn("explore.files", files));
-  if (searches > 0) parts.push(tn("explore.searches", searches));
-  if (pages > 0) parts.push(tn("explore.pages", pages));
-  const live = items.some((i) => i.status === "running" || i.status === "pending");
-  return { verb: live ? t("step.exploring") : t("step.explored"), object: joinParts(parts), live, expandable: true };
+type CountLabel = (count: number) => string;
+
+const actionCounts: Record<ActionCode, CountLabel> = {
+  read: (count) => tn("explore.reads", count),
+  search: (count) => tn("explore.searches", count),
+  list: (count) => tn("explore.lists", count),
+  edit: (count) => tn("explore.edits", count),
+  create: (count) => tn("explore.creates", count),
+  delete: (count) => tn("explore.deletes", count),
+  move: (count) => tn("explore.moves", count),
+  execute: (count) => tn("explore.commands", count),
+  delegate: (count) => tn("explore.agents", count),
+  fetch: (count) => tn("explore.pages", count),
+  call: (count) => tn("explore.calls", count),
+};
+
+const otherCounts = {
+  thoughts: (count: number) => tn("explore.thoughts", count),
+  plans: (count: number) => tn("explore.plans", count),
+  questions: (count: number) => tn("explore.questions", count),
+  events: (count: number) => tn("explore.events", count),
+  messages: (count: number) => tn("explore.messages", count),
+};
+
+function countLabel(item: ItemView): CountLabel {
+  switch (item.kind) {
+    case "thought": return otherCounts.thoughts;
+    case "plan": return otherCounts.plans;
+    case "question": return otherCounts.questions;
+    case "system": return otherCounts.events;
+    case "userMsg": return otherCounts.messages;
+    case "delegation": return actionCounts.delegate;
+    case "execCommand": return actionCounts.execute;
+    default: return actionCounts[item.action ?? "call"];
+  }
+}
+
+export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
+  const waiting = approval && items.find((item) => item.itemId === approval.itemId);
+  const active = waiting ?? (!ended && items.findLast((item) =>
+    item.kind !== "plan" && (item.status === "running" || item.status === "pending")));
+
+  const failures = items.filter((item) => failedItem(item) ||
+    (item.kind === "delegation" && childStatus(item) === "failed")).length;
+  const failure = failures ? tn("explore.failed", failures) : undefined;
+  if (active) {
+    const label = describeItem(active, waiting ? approval : undefined);
+    return { ...label, expandable: true, trailer: failure ?? label.trailer, trailerTone: failure ? "destructive" : label.trailerTone };
+  }
+  const counts = new Map<CountLabel, number>();
+  for (const item of items) {
+    const key = countLabel(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const parts = Array.from(counts, ([label, count]) => label(count));
+  return { verb: joinParts(parts), trailer: failure, trailerTone: failure ? "destructive" : undefined, live: false, expandable: true };
 }

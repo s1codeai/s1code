@@ -1,7 +1,9 @@
-import { View } from "nsh";
+import { createMotion, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration } from "../../i18n/format";
-import { approvals, currentThreadId, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
+import { formatDuration, tn } from "../../i18n/format";
+import { approvals, source, currentItemIds, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
+import { Icon } from "../../ui/Icon";
+import { TraceActivity } from "../../ui/TraceActivity";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
@@ -23,13 +25,10 @@ function PlanList(props: { value: ItemView }) {
         <Each of={props.value.entries} key="index">
           {(entry) => (
             <View class="flex-row items-center gap-2">
-              <View
-                class="size-[11px] shrink-0 rounded-full border-[1.5px]"
-                classList={{
-                  "border-fg-4": entry().status === "pending",
-                  "border-fg-1 border-t-transparent animate-spin": entry().status === "inProgress",
-                  "border-success bg-success": entry().status === "completed",
-                }}
+              <Icon
+                name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "dashed-circle"}
+                size={14}
+                tone={entry().status === "pending" ? "4" : "2"}
               />
               <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
                 {entry().content}
@@ -80,7 +79,7 @@ function Detail(props: { value: ItemView }) {
       <If when={props.value.kind === "plan"}>
         <PlanList value={props.value} />
       </If>
-      <If when={props.value.kind === "readSearch" && props.value.action === "read"}>
+      <If when={(props.value.kind === "readSearch" && props.value.action === "read") || props.value.kind === "generic"}>
         <DetailBox>
           <CodeText text={props.value.preview.replace(/\n$/, "")} />
         </DetailBox>
@@ -90,6 +89,11 @@ function Detail(props: { value: ItemView }) {
       </If>
       <If when={props.value.kind === "editDiff"}>
         <DetailBox flush>
+          <View class="px-3 pt-2">
+            <Txt size="small" tone="2" lines={1}>
+              {relativePath(props.value.newPath ?? props.value.path, root())}
+            </Txt>
+          </View>
           <DiffBlock hunks={props.value.hunks} />
         </DetailBox>
       </If>
@@ -135,15 +139,19 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
       {(current) => {
         const approval = () => approvalFor(current());
         const text = () => describeItem(current(), approval());
-        const forced = () => current().kind === "execCommand" && current().status === "running";
-        const open = () => forced() || isExpanded(currentThreadId(), itemKey(props.itemId));
+        const automatic = () => current().kind === "execCommand"
+          ? current().status === "running"
+          : current().kind === "plan" && currentTurns().some((turn) => turn.turnId === current().turnId && turn.endedAt == null);
+        const key = () => automatic() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
+        const open = () => automatic() !== isExpanded(currentThreadId(), key());
         return (
           <View class="w-full" classList={{ "pl-3": props.nested }}>
             <StepLine
               testID={`step-${props.itemId}`}
+              nested={props.nested}
               text={text()}
               open={open() && text().expandable}
-              onToggle={text().expandable && !forced() ? () => toggleExpanded(currentThreadId(), itemKey(props.itemId)) : undefined}
+              onToggle={text().expandable ? () => toggleExpanded(currentThreadId(), key()) : undefined}
             />
             <If when={open() && text().expandable}>
               <Detail value={current()} />
@@ -157,34 +165,84 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
 
 export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: boolean }) {
   const values = () => props.itemIds.map((id) => item(id)).filter((value): value is ItemView => value !== undefined);
+  const turn = () => currentTurns().find((entry) => entry.turnId === values()[0]?.turnId);
+  const label = () => exploredSummary(values(), approvals().find((approval) => approval.itemId &&
+    props.itemIds.includes(approval.itemId)), turn()?.endedAt != null);
+  const livePlan = () => {
+    const current = turn();
+    const ids = currentItemIds();
+    if (!current || current.endedAt != null || ids.at(-1) !== props.itemIds.at(-1)) return undefined;
+    for (let index = ids.length - 1; index >= 0; index--) {
+      const id = ids[index];
+      const value = id ? item(id) : undefined;
+      if (!value || value.turnId !== current.turnId) break;
+      if (value.kind === "plan") {
+        const nested = props.open && props.itemIds.includes(value.itemId);
+        return !nested && value.entries.some((entry) => entry.status !== "completed") ? value : undefined;
+      }
+    }
+    return undefined;
+  };
+  const seconds = signal(0);
+  effect(() => {
+    const first = values()[0];
+    if (!label().live || !first) return;
+    const offset = source() === "scene" ? Date.now() - Math.max(...values().map((value) => value.updatedAt)) : 0;
+    const tick = () => seconds.set(Math.max(0, Math.floor((Date.now() - offset - first.createdAt) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  });
+  const text = () => {
+    const current = label();
+    return current.live && !current.trailer && seconds() > 0
+      ? { ...current, trailer: t("time.seconds", { s: seconds() }) }
+      : current;
+  };
   return (
-    <StepLine
-      testID={`explored-${props.itemIds[0]}`}
-      text={exploredSummary(values())}
-      open={props.open}
-      onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
-    />
+    <View class="w-full">
+      <If when={livePlan()}>
+        {(plan) => {
+          const motion = createMotion({ enter: { duration: 180, keyframes: { opacity: [0, 1] } } });
+          return <View style={motion.style}><PlanList value={plan()} /></View>;
+        }}
+      </If>
+      <StepLine
+        testID={`explored-${props.itemIds[0]}`}
+        text={text()}
+        open={props.open}
+        onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
+      />
+    </View>
   );
 }
 
-export function WorkedStep(props: { rowKey: string; durationMs: number; open: boolean }) {
+export function WorkedStep(props: { rowKey: string; durationMs: number; failures: number; arriving: boolean; open: boolean }) {
+  const motion = createMotion({ enter: props.arriving
+    ? { duration: 220, keyframes: { opacity: [0, 1], translateX: [16, 0] } }
+    : undefined });
   return (
-    <StepLine
-      testID="worked"
-      head
-      text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
-      open={props.open}
-      onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
-    />
+    <View style={motion.style}>
+      <StepLine
+        testID="worked"
+        text={{
+          verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true,
+          trailer: !props.open && props.failures ? tn("explore.failed", props.failures) : undefined,
+          trailerTone: "destructive",
+        }}
+        open={props.open}
+        onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
+      />
+    </View>
   );
 }
 
 export function ThinkingStep() {
   return (
     <View class="min-h-[22px] flex-row items-center gap-2">
-      <Txt size="step" tone="3" pulse testID="thinking">
-        {t("step.thinking")}
-      </Txt>
+      <TraceActivity live>
+        <Txt size="step" tone="3" testID="thinking">{t("step.thinking")}</Txt>
+      </TraceActivity>
     </View>
   );
 }

@@ -210,6 +210,8 @@ export const approvals = () => approvalsSignal();
 export const currentItemIds = () => itemIdsSignal();
 export const currentTurns = () => turnsSignal();
 export const currentThreadId = () => selection()?.threadId ?? null;
+export const currentEnvId = () => selection()?.envId ?? null;
+export const isComposingNew = () => composingNew();
 
 export const item = (id: string) => items.get(id)?.value();
 
@@ -381,12 +383,6 @@ export async function updatePermission(mode: PermissionMode): Promise<ActionResu
   const selected = selection();
   if (!selected) return failed("unknownThread");
   return Client.updateThread(selected.envId, selected.threadId, mode);
-}
-
-export async function freshContext(): Promise<ActionResult> {
-  const selected = selection();
-  if (!selected) return failed("unknownThread");
-  return Client.freshContext(selected.envId, selected.threadId);
 }
 
 export async function archiveThread(thread?: ThreadView): Promise<ActionResult> {

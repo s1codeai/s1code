@@ -14,9 +14,8 @@ import {
 } from "../../store/client";
 import { Button } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
-import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
-import { gutter, isNarrow } from "../../ui/layout";
+import { gutter } from "../../ui/layout";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
@@ -26,7 +25,7 @@ import { ModelPicker } from "../composer/ModelPicker";
 import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { report } from "../shell/feedback";
-import { setDrawerOpen } from "../shell/state";
+import { MainBarLead } from "../shell/Chrome";
 import { pickProject } from "./actions";
 
 const draft = signal("");
@@ -166,9 +165,7 @@ export function NewThread() {
   return (
     <View testID="new-thread" class="h-full min-w-0 flex-1 flex-col bg-background">
       <TitleBar>
-        <If when={isNarrow()}>
-          <IconButton icon="menu" iconSize={18} label={t("top.openSidebar")} onPress={() => setDrawerOpen(true)} testID="open-drawer" />
-        </If>
+        <MainBarLead />
       </TitleBar>
       <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: gutter() }}>
         <View class="w-full max-w-[640px]">

@@ -114,3 +114,34 @@ async fn live_prompt_round_trip() {
     assert!(reply.to_lowercase().contains("pong"), "{reply}");
     shutdown(handle).await;
 }
+
+#[tokio::test]
+#[ignore = "probes the locally installed claude"]
+async fn probe_reports_versioned_model_names() {
+    let status = s1_provider::Provider::probe(
+        &ClaudeProvider::new(),
+        LaunchCommand {
+            program: "claude".into(),
+            args: Vec::new(),
+            env: fix_path(inherited()),
+        },
+    )
+    .await;
+    assert!(status.installed);
+    assert!(!status.models.is_empty());
+    assert!(status.models.iter().all(|m| m.name.starts_with("Claude ")));
+    assert!(
+        status
+            .models
+            .iter()
+            .any(|m| m.name.chars().any(|c| c.is_ascii_digit()))
+    );
+    println!(
+        "{:?}",
+        status
+            .models
+            .iter()
+            .map(|m| (m.model_id.as_str(), m.name.as_str()))
+            .collect::<Vec<_>>()
+    );
+}

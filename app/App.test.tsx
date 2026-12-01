@@ -27,21 +27,22 @@ test("english replay ends with a collapsed turn, the answer and its files", asyn
   expect(missingKeys(texts)).toEqual([]);
 });
 
-test("expanding the turn shows step lines with merged exploration", async () => {
+test("expanding the turn shows separate disclosures on either side of prose", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
   await app.waitFor("id:worked");
   await app.press("id:worked");
-  await app.waitFor("text:Explored");
+  await app.waitFor("text:1 failed");
+  await app.press("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.press("id:explored-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
   const texts = app.texts();
-  for (const expected of ["Thought", "Plan", "3 items, 2 done", "1 file, 1 search", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
+  for (const expected of ["Thought", "Plan", "3 items, 2 done", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
     expect(texts).toContain(expected);
   }
   expect(texts.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
-  await app.press("text:Explored");
   await app.waitFor("text:Read");
   expect(app.texts()).toContain("Searched");
   expect(app.texts()).toContain("2 matches in 2 files");
-  await app.press("text:Ran");
+  await app.press("id:step-itm_01M8NRCM56PSATGAFTK4M4CP98");
   await app.waitUntil(() => app.texts().some((text) => text.includes("parser::trims_keys")), { timeout: 3000 });
   expect(missingKeys(app.texts())).toEqual([]);
 });
@@ -50,7 +51,7 @@ test("the live replay docks the approval above the composer, then clears it", as
   const app = await open("./App.tsx", { ...wide, storage: { scene: "live" } });
   await app.waitFor("id:approval-dock", { timeout: 6000 });
   const texts = app.texts();
-  expect(texts).toContain("fake wants to run a command");
+  expect(texts).toContain("Fake Agent wants to run a command");
   expect(texts).toContain("Deny");
   expect(texts).toContain("Allow cargo test for session");
   expect(texts).toContain("Allow once");
@@ -142,8 +143,9 @@ test("chinese replay is fully translated", async () => {
   expect(texts).not.toContain("审批");
   expect(missingKeys(texts)).toEqual([]);
   await app.press("id:worked");
-  await app.waitFor("text:浏览");
-  for (const expected of ["思考", "计划", "3 项，已完成 2 项", "1 个文件，搜索 1 次", "编辑", "运行"]) {
+  await app.press("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.press("id:explored-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
+  for (const expected of ["思考", "计划", "3 项，已完成 2 项", "编辑", "运行"]) {
     expect(app.texts()).toContain(expected);
   }
   expect(missingKeys(app.texts())).toEqual([]);
@@ -153,7 +155,7 @@ test("chinese approval dock", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "manual" } });
   await app.waitFor("id:approval-once", { timeout: 6000 });
   const texts = app.texts();
-  for (const expected of ["fake 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待你的审批后运行", "cargo test"]) {
+  for (const expected of ["Fake Agent 请求运行命令", "拒绝", "本会话允许 cargo test", "允许一次", "等待你的审批后运行", "cargo test"]) {
     expect(texts).toContain(expected);
   }
   expect(missingKeys(texts)).toEqual([]);

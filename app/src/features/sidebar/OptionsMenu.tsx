@@ -1,7 +1,6 @@
 import { t } from "nsh/i18n";
-import { Icon } from "../../ui/Icon";
 import { Menu, MenuHeader, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
-import { stateIcon, stateLabel } from "./StatusGlyph";
+import { stateLabel } from "./StatusGlyph";
 import { filtersActive, markAllRead, resetFilters, rowStates, setSidebarView, sidebarView, toggleHidden } from "./view";
 
 function groupingLabel(): string {
@@ -57,7 +56,6 @@ export function OptionsMenu() {
               checkable
               closeOnSelect={false}
               checked={!sidebarView().hidden.includes(state())}
-              leading={<Icon name={stateIcon(state())} size={14} tone="2" />}
               label={stateLabel(state())}
               onSelect={() => toggleHidden(state())}
             />
@@ -66,14 +64,13 @@ export function OptionsMenu() {
       </SubMenu>
       <MenuItem
         testID="sidebar-archived"
-        leading={<Icon name="archive" size={14} tone="2" />}
         checkable
         checked={sidebarView().archived}
         label={t("sidebar.archived")}
         onSelect={() => setSidebarView({ archived: !sidebarView().archived })}
       />
       <MenuSeparator />
-      <MenuItem testID="sidebar-mark-read" icon="check-circle" label={t("sidebar.markAllRead")} onSelect={markAllRead} />
+      <MenuItem testID="sidebar-mark-read" label={t("sidebar.markAllRead")} onSelect={markAllRead} />
     </Menu>
   );
 }
