@@ -102,7 +102,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "thought":
       return {
         verb: live ? t("step.thinking") : t("step.thought"),
-        object: item.durationMs != null ? formatDuration(item.durationMs) : undefined,
+        object: live ? undefined : item.durationMs != null && item.durationMs >= 1000 ? formatDuration(item.durationMs) : t("step.briefly"),
         live,
         expandable: item.text.length > 0,
       };

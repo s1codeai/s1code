@@ -6,6 +6,7 @@ import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
   MenuSeparator as BaseMenuSeparator,
+  Submenu as BaseSubmenu,
 } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -95,6 +96,7 @@ export type HoverCardProps = {
   open: boolean;
   trigger: JSX.Element;
   children: JSX.Element;
+  compact?: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -104,16 +106,22 @@ export function HoverCard(props: HoverCardProps) {
       open={props.open}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       placement="right"
-      align="start"
-      offset={10}
-      openDelay={550}
-      closeDelay={60}
+      align={props.compact ? "center" : "start"}
+      offset={props.compact ? 6 : 10}
+      openDelay={props.compact ? 0 : 550}
+      closeDelay={props.compact ? 0 : 60}
       trigger={props.trigger}
-      popupClass="rounded-(--radius-menu) border border-line-1 bg-raised px-3 py-2.5 shadow-lg transition-opacity duration-100"
+      popupClass={
+        props.compact
+          ? "rounded-lg border border-line-1 bg-raised px-2.5 py-2 shadow-md transition-opacity duration-75"
+          : "rounded-(--radius-menu) border border-line-1 bg-raised px-3 py-2.5 shadow-lg transition-opacity duration-100"
+      }
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"
     >
-      <View class="w-[240px] gap-1.5">{props.children}</View>
+      <View class="gap-1" classList={{ "w-[240px] gap-1.5": !props.compact, "max-w-[280px]": props.compact === true }}>
+        {props.children}
+      </View>
     </BaseHoverCard>
   );
 }
@@ -145,6 +153,10 @@ export function MenuTrigger(props: MenuTriggerProps) {
 export type MenuItemProps = {
   label: string;
   icon?: IconName;
+  leading?: JSX.Element;
+  trailing?: JSX.Element;
+  destructive?: boolean;
+  closeOnSelect?: boolean;
   description?: string;
   checked?: boolean;
   checkable?: boolean;
@@ -165,10 +177,18 @@ function Check(props: { on: boolean }) {
 
 function Lead(props: MenuItemProps) {
   return (
+    <If when={props.leading === undefined} else={<View class="w-3.5 shrink-0 items-center justify-center pt-0.5">{props.leading}</View>}>
+      <IconLead {...props} />
+    </If>
+  );
+}
+
+function IconLead(props: MenuItemProps) {
+  return (
     <If when={props.icon} else={<Check on={props.checked === true} />}>
       {(name) => (
         <View class="shrink-0 pt-0.5">
-          <Icon name={name()} size={14} tone="2" />
+          <Icon name={name()} size={14} tone={props.destructive ? "destructive" : "2"} />
         </View>
       )}
     </If>
@@ -177,10 +197,22 @@ function Lead(props: MenuItemProps) {
 
 function ItemBody(props: MenuItemProps) {
   return (
-    <View class="flex-1 gap-0.5">
-      <Txt>{props.label}</Txt>
-      <If when={props.description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
-    </View>
+    <>
+      <View class="flex-1 gap-0.5">
+        <Txt tone={props.destructive ? "destructive" : "1"}>{props.label}</Txt>
+        <If when={props.description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
+      </View>
+      <If when={props.trailing}>
+        <View class="shrink-0 flex-row items-center gap-1.5 self-center">{props.trailing}</View>
+      </If>
+      <If when={props.leading !== undefined && props.checkable === true}>
+        <View class="w-3 shrink-0 items-center justify-center self-center">
+          <If when={props.checked === true}>
+            <Icon name="check" size={12} tone="1" />
+          </If>
+        </View>
+      </If>
+    </>
   );
 }
 
@@ -195,6 +227,7 @@ export function MenuItem(props: MenuItemProps) {
           checked={props.checkable ? props.checked === true : undefined}
           role={props.checkable ? "menuitemradio" : "menuitem"}
           disabled={props.disabled}
+          closeOnSelect={props.closeOnSelect}
           onSelect={props.onSelect}
           accessibilityLabel={props.label}
           accessibilityDescription={props.description}
@@ -239,6 +272,83 @@ export function MenuNote(props: { text: string }) {
       <Txt size="small" tone="3">
         {props.text}
       </Txt>
+    </View>
+  );
+}
+
+export type SubMenuProps = {
+  label: string;
+  icon?: IconName;
+  value?: string;
+  dot?: boolean;
+  testID?: string;
+  children: JSX.Element;
+};
+
+function SubTrigger(props: SubMenuProps) {
+  return (
+    <View
+      testID={props.testID}
+      class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-1.5 hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2"
+    >
+      <If when={props.icon}>
+        {(name) => <Icon name={name()} size={14} tone="2" />}
+      </If>
+      <Txt grow lines={1}>
+        {props.label}
+      </Txt>
+      <If when={props.value}>
+        {(value) => (
+          <Txt tone="3" lines={1}>
+            {value()}
+          </Txt>
+        )}
+      </If>
+      <If when={props.dot}>
+        <View class="size-[5px] rounded-full bg-fg-3" />
+      </If>
+      <Icon name="chevron-right" size={12} tone="3" />
+    </View>
+  );
+}
+
+export function SubMenu(props: SubMenuProps) {
+  const presentation = MenuContext();
+  return (
+    <If
+      when={presentation.sheet}
+      else={
+        <BaseSubmenu offset={4} trigger={<SubTrigger {...props} />}>
+          <View class="w-[220px]">{props.children}</View>
+        </BaseSubmenu>
+      }
+    >
+      <MenuNote text={props.label} />
+      {props.children}
+    </If>
+  );
+}
+
+export function MenuHeader(props: { label: string; action?: string; testID?: string; onAction?: () => void }) {
+  return (
+    <View class="h-7 flex-row items-center pl-[9px] pr-1">
+      <Txt size="small" tone="3" grow>
+        {props.label}
+      </Txt>
+      <If when={props.action}>
+        {(action) => (
+          <BaseButton
+            testID={props.testID}
+            accessibilityLabel={action()}
+            onPress={() => props.onAction?.()}
+            class="group h-6 items-center justify-center rounded-(--radius-row) px-1.5 hover:bg-surface-2"
+          >
+            <Txt size="small" tone="3" hoverTone="1">
+              {action()}
+            </Txt>
+          </BaseButton>
+        )}
+      </If>
     </View>
   );
 }

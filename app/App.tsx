@@ -2,6 +2,7 @@ import { mount, signal } from "nsh";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { restorePrefs } from "./src/features/settings/prefs";
+import { restoreSidebar } from "./src/features/sidebar/view";
 import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/shell/notify";
 import { Shell } from "./src/features/shell/Shell";
 import { restoreLocale } from "./src/i18n/locale";
@@ -13,6 +14,7 @@ const windowOpen = signal(true);
 restoreLocale();
 restoreTheme();
 void restorePrefs();
+void restoreSidebar();
 void boot();
 
 if (isAvailable) {
@@ -26,7 +28,7 @@ mount(() => (
   <Window
     id="main"
     title={t("app.title")}
-    titleBar={{ style: "hidden", height: 44 }}
+    titleBar={{ style: "hidden", height: 40 }}
     minSize={{ width: 360, height: 480 }}
     open={windowOpen()}
     onOpenChange={(event) => {

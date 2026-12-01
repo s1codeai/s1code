@@ -31,7 +31,35 @@ import search from "../../assets/icons/search.svg";
 import sliders from "../../assets/icons/sliders.svg";
 import stop from "../../assets/icons/stop.svg";
 
+import pin from "../../assets/icons/pin.svg";
+import pinOff from "../../assets/icons/pin-off.svg";
+import filter from "../../assets/icons/filter.svg";
+import pencil from "../../assets/icons/pencil.svg";
+import alertCircle from "../../assets/icons/alert-circle.svg";
+import xCircle from "../../assets/icons/x-circle.svg";
+import checkCircle from "../../assets/icons/check-circle.svg";
+import bell from "../../assets/icons/bell.svg";
+import loader from "../../assets/icons/loader.svg";
+import dashedCircle from "../../assets/icons/dashed-circle.svg";
+import unarchive from "../../assets/icons/unarchive.svg";
+import arrowDown from "../../assets/icons/arrow-down.svg";
+import shield from "../../assets/icons/shield.svg";
+import zap from "../../assets/icons/zap.svg";
 export const icons = {
+  pin,
+  "pin-off": pinOff,
+  filter,
+  pencil,
+  "alert-circle": alertCircle,
+  "x-circle": xCircle,
+  "check-circle": checkCircle,
+  bell,
+  loader,
+  "dashed-circle": dashedCircle,
+  unarchive,
+  "arrow-down": arrowDown,
+  shield,
+  zap,
   terminal,
   cube,
   chat,
