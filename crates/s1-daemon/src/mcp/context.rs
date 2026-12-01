@@ -70,7 +70,7 @@ fn occurrence_at(text: &str, marker: usize) -> Option<Occurrence> {
     }
     let href_start = marker + 2;
     let href_len = text[href_start..].find(|c: char| c == ')' || c.is_whitespace())?;
-    if text[href_start + href_len..].chars().next() != Some(')') {
+    if !text[href_start + href_len..].starts_with(')') {
         return None;
     }
     let href = &text[href_start..href_start + href_len];
