@@ -54,6 +54,9 @@ async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
         title: None,
         client_name: "s1code".into(),
         client_version: "1.0.0".into(),
+        mcp: None,
+        instructions: Vec::new(),
+        interaction_mode: Default::default(),
     };
     let mut handle = provider.start(config).await.unwrap();
     let thread = match handle.events.recv().await {
@@ -77,9 +80,7 @@ async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
         json!({ "threadId": thread })
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "echo".into(),
-    });
+    handle.send(DriverCommand::prompt("echo"));
     let mut events = Vec::new();
     loop {
         let event = tokio::time::timeout(Duration::from_secs(15), handle.events.recv())

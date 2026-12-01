@@ -1,26 +1,34 @@
-import { signal, View } from "nsh";
+import { effect, signal, untracked, View } from "nsh";
+import { RichEditor } from "../../ui/RichEditor";
 import { t } from "nsh/i18n";
 import {
   agents,
   approvalsFor,
+  currentItemIds,
+  item,
   cancelRun,
   currentThread,
   currentThreadId,
   projectOf,
   sendMessage,
   settings,
+  threads,
   updateModel,
   updatePermission,
 } from "../../store/client";
 import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
-import { Input } from "../../ui/Input";
+import { createComposerEditor } from "./editor";
+import { modelSuggestions, threadSuggestions, type Suggestion } from "./mentions";
+import { MentionList } from "./MentionPanel";
+import { pendingQuestion } from "./questions";
+import { QuestionDock } from "./QuestionDock";
 import { composerStyle } from "../../ui/layout";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { report, reportAsync } from "../shell/feedback";
 import { draftOf, setDraft } from "../shell/state";
-import { clampEffort } from "../settings/common";
+import { clampEffort, modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
@@ -30,7 +38,12 @@ export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 function Dock() {
   const pending = () => approvalsFor(currentThreadId());
-  return <If when={pending()[0]}>{(approval) => <ApprovalDock approval={approval()} />}</If>;
+  const question = () => pendingQuestion(currentItemIds().map((id) => item(id)));
+  return (
+    <If when={pending()[0]} else={<If when={question()}>{(value) => <QuestionDock question={value()} />}</If>}>
+      {(approval) => <ApprovalDock approval={approval()} />}
+    </If>
+  );
 }
 
 export function PlusButton(props: { testID: string }) {
@@ -90,13 +103,60 @@ function ThreadPicker() {
 }
 
 export function Composer() {
-  const composing = signal(false);
   const sending = signal(false);
   const busy = () => currentThread()?.busy ?? false;
   const draft = () => draftOf(currentThreadId());
+  const highlighted = signal(0);
+  const editor = createComposerEditor({
+    modelLabel: (instanceId, model) => modelName(agents().find((agent) => agent.agentId === instanceId), model),
+    onChange: (text) => {
+      setDraft(currentThreadId(), text);
+      highlighted.set(0);
+    },
+    onSend: () => void send(),
+  });
+  effect(() => editor.load(draft()));
+  effect(() => editor.setSendKey(prefs().sendKey));
+  const suggestions = (): Suggestion[] => {
+    const active = editor.mention();
+    if (!active) return [];
+    return [
+      ...modelSuggestions(agents(), active.query),
+      ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
+    ];
+  };
+  const listOpen = () => (editor.mention()?.open ?? false) && suggestions().length > 0;
+  const choose = (entry: Suggestion) => {
+    editor.choose(entry);
+    highlighted.set(0);
+  };
+  const move = (step: number) => {
+    const count = suggestions().length;
+    if (count > 0) highlighted.set((highlighted() + step + count) % count);
+  };
+  effect(() => {
+    if (editor.mention()?.open && suggestions().length === 0) untracked(() => editor.closeList());
+  });
+  effect(() => {
+    const { key, count } = editor.captured();
+    if (count === 0) return;
+    untracked(() => {
+      if (key === "ArrowUp") move(-1);
+      else if (key === "ArrowDown") move(1);
+      else if (key === "Enter" || key === "Tab") {
+        const entry = suggestions()[highlighted()];
+        if (entry) choose(entry);
+      }
+    });
+  });
   const send = async () => {
-    if (composing() || sending()) return;
-    const text = draft();
+    if (listOpen()) {
+      const entry = suggestions()[highlighted()];
+      if (entry) choose(entry);
+      return;
+    }
+    if (editor.session.composing || sending()) return;
+    const text = editor.text();
     const threadId = currentThreadId();
     if (!text.trim()) return;
     sending.set(true);
@@ -110,19 +170,22 @@ export function Composer() {
       sending.set(false);
     }
   };
+  const placeholder = () =>
+    busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
   return (
     <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
-      <Dock />
+      <If when={listOpen()} else={<Dock />}>
+        <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+      </If>
       <Frame kind="composer">
         <PlusButton testID="plus-menu" />
-        <Input
+        <RichEditor
+          editor={editor.session}
           testID="composer-input"
-          value={draft()}
-          placeholder={busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp")}
-          sendKey={prefs().sendKey}
-          onChange={(value) => setDraft(currentThreadId(), value)}
-          onSubmit={() => void send()}
-          onComposingChange={(active) => composing.set(active)}
+          placeholder={placeholder()}
+          accessibilityLabel={placeholder()}
+          class="min-w-0 flex-1 min-h-6 max-h-[384px] px-2 text-[15px] leading-6 text-fg-1"
+          classes={{ placeholder: "text-fg-4", caret: "bg-fg-1", selection: "bg-focus/25" }}
         />
         <ThreadPicker />
         <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />

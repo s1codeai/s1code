@@ -8,6 +8,7 @@ import { isExpanded } from "../shell/state";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
+import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { Footer } from "./Footer";
 import { buildRows, type Gap, type Row } from "./rows";
@@ -33,6 +34,8 @@ function rowBody(kind: Row["kind"], row: () => Row) {
       return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} />;
     case "text":
       return <AgentText itemId={as<"text">().itemId} />;
+    case "plan":
+      return <PlanCard itemId={as<"plan">().itemId} />;
     case "thinking":
       return <ThinkingStep />;
     case "footer":

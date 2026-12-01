@@ -1,5 +1,11 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::InteractionMode;
+use s1_provider::attachment::{image_mime_from_bytes, prompt_text};
+use s1_provider::{Instruction, McpServerConfig, SavedAttachment};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 pub const CLIENT_NAME: &str = "s1code";
@@ -33,34 +39,105 @@ fn client_info(version: &str) -> Value {
     json!({ "name": CLIENT_NAME, "title": CLIENT_NAME, "version": version })
 }
 
-pub fn thread_config() -> Value {
-    json!({
-        "tools.update_plan.enabled": true,
-        "mcp_optional_startup_grace_ms": 10_000,
-        "features.concurrent_reasoning_summaries": true,
-    })
+#[derive(Clone, Copy, Serialize)]
+struct McpHeaders<'a> {
+    #[serde(rename = "Authorization")]
+    authorization: &'a str,
 }
 
-fn runtime_params(cwd: &str, model: Option<&str>) -> Map<String, Value> {
+#[derive(Clone, Copy, Serialize)]
+struct McpServerEntry<'a> {
+    url: &'a str,
+    tool_timeout_sec: u64,
+    http_headers: McpHeaders<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled_tools: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled_tools: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    omit_tools_from: Option<&'static [&'static str]>,
+}
+
+pub fn thread_config(mcp: Option<&McpServerConfig>) -> Value {
+    let mut config = Map::new();
+    config.insert("tools.update_plan.enabled".into(), json!(true));
+    config.insert("mcp_optional_startup_grace_ms".into(), json!(10_000));
+    config.insert(
+        "features.concurrent_reasoning_summaries".into(),
+        json!(true),
+    );
+    if let Some(mcp) = mcp {
+        let server = McpServerEntry {
+            url: &mcp.url,
+            tool_timeout_sec: mcp.timeout.as_secs(),
+            http_headers: McpHeaders {
+                authorization: &mcp.authorization,
+            },
+            disabled_tools: None,
+            enabled_tools: None,
+            omit_tools_from: None,
+        };
+        let shared = McpServerEntry {
+            disabled_tools: Some(&mcp.direct_tools),
+            ..server
+        };
+        let direct = McpServerEntry {
+            enabled_tools: Some(&mcp.direct_tools),
+            omit_tools_from: Some(&["code_mode", "deferred"]),
+            ..server
+        };
+        config.insert(format!("mcp_servers.{}", mcp.name), json!(shared));
+        config.insert(format!("mcp_servers.{}", mcp.direct_name), json!(direct));
+    }
+    Value::Object(config)
+}
+
+fn runtime_params(
+    cwd: &str,
+    model: Option<&str>,
+    mcp: Option<&McpServerConfig>,
+) -> Map<String, Value> {
     let mut params = Map::new();
     params.insert("cwd".into(), json!(cwd));
     if let Some(model) = model {
         params.insert("model".into(), json!(model));
     }
-    params.insert("config".into(), thread_config());
+    params.insert("config".into(), thread_config(mcp));
     params
 }
 
-pub fn thread_start_params(cwd: &str, model: Option<&str>) -> Value {
-    Value::Object(runtime_params(cwd, model))
+pub fn thread_start_params(cwd: &str, model: Option<&str>, mcp: Option<&McpServerConfig>) -> Value {
+    Value::Object(runtime_params(cwd, model, mcp))
 }
 
-pub fn thread_resume_params(thread_id: &str, cwd: &str, model: Option<&str>) -> Value {
+pub fn thread_resume_params(
+    thread_id: &str,
+    cwd: &str,
+    model: Option<&str>,
+    mcp: Option<&McpServerConfig>,
+) -> Value {
     let mut params = Map::new();
     params.insert("threadId".into(), json!(thread_id));
     params.insert("excludeTurns".into(), json!(true));
-    params.extend(runtime_params(cwd, model));
+    params.extend(runtime_params(cwd, model, mcp));
     Value::Object(params)
+}
+
+pub fn additional_context(instructions: &[Instruction]) -> Option<Value> {
+    if instructions.is_empty() {
+        return None;
+    }
+    Some(Value::Object(
+        instructions
+            .iter()
+            .map(|i| {
+                (
+                    i.key.clone(),
+                    json!({ "kind": "application", "value": i.text }),
+                )
+            })
+            .collect(),
+    ))
 }
 
 pub fn thread_id_params(thread_id: &str) -> Value {
@@ -96,6 +173,11 @@ pub fn turn_policy(mode: PermissionMode) -> TurnPolicy {
         PermissionMode::AutoAcceptEdits => TurnPolicy {
             approval_policy: json!("on-request"),
             approvals_reviewer: "user",
+            sandbox_policy: json!({ "type": "workspaceWrite" }),
+        },
+        PermissionMode::Auto => TurnPolicy {
+            approval_policy: json!("on-request"),
+            approvals_reviewer: "auto_review",
             sandbox_policy: json!({ "type": "workspaceWrite" }),
         },
         PermissionMode::FullAccess => TurnPolicy {
@@ -134,6 +216,35 @@ pub fn text_input(text: &str) -> Vec<Value> {
     }
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum InputError {
+    #[error("Invalid attachment id '{0}'")]
+    Unresolved(String),
+    #[error("Failed to read attachment '{0}'.")]
+    Unreadable(String),
+}
+
+pub fn user_input(text: &str, attachments: &[SavedAttachment]) -> Result<Vec<Value>, InputError> {
+    let mut input = text_input(&prompt_text(text, attachments));
+    for saved in attachments
+        .iter()
+        .filter(|saved| saved.attachment.is_native_image())
+    {
+        let id = &saved.attachment.id;
+        let path = saved
+            .path
+            .as_deref()
+            .ok_or_else(|| InputError::Unresolved(id.clone()))?;
+        let bytes = std::fs::read(path).map_err(|_| InputError::Unreadable(id.clone()))?;
+        let mime = image_mime_from_bytes(&bytes).unwrap_or(&saved.attachment.mime_type);
+        input.push(json!({
+            "type": "image",
+            "url": format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
+        }));
+    }
+    Ok(input)
+}
+
 pub struct TurnStart<'a> {
     pub thread_id: &'a str,
     pub input: Vec<Value>,
@@ -143,6 +254,8 @@ pub struct TurnStart<'a> {
     pub service_tier: Option<&'a str>,
     pub summary: &'a str,
     pub mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
+    pub additional_context: Option<Value>,
 }
 
 pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
@@ -154,6 +267,9 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
     let mut params = Map::new();
     params.insert("threadId".into(), json!(turn.thread_id));
     params.insert("input".into(), Value::Array(turn.input));
+    if let Some(context) = turn.additional_context {
+        params.insert("additionalContext".into(), context);
+    }
     params.insert("cwd".into(), json!(turn.cwd));
     if let Some(model) = turn.model {
         params.insert("model".into(), json!(model));
@@ -176,7 +292,7 @@ pub fn turn_start_params(turn: TurnStart<'_>) -> Value {
         }
         params.insert(
             "collaborationMode".into(),
-            json!({ "mode": "default", "settings": settings }),
+            json!({ "mode": turn.interaction_mode.as_str(), "settings": settings }),
         );
     }
     Value::Object(params)
@@ -186,8 +302,8 @@ pub fn turn_interrupt_params(thread_id: &str, turn_id: &str) -> Value {
     json!({ "threadId": thread_id, "turnId": turn_id })
 }
 
-pub fn turn_steer_params(thread_id: &str, turn_id: &str, text: &str) -> Value {
-    json!({ "expectedTurnId": turn_id, "input": text_input(text), "threadId": thread_id })
+pub fn turn_steer_params(thread_id: &str, turn_id: &str, input: &[Value]) -> Value {
+    json!({ "expectedTurnId": turn_id, "input": input, "threadId": thread_id })
 }
 
 pub fn terminate_terminal_params(thread_id: &str, process_id: &str) -> Value {
@@ -405,15 +521,15 @@ mod tests {
             "features.concurrent_reasoning_summaries": true
         });
         assert_eq!(
-            thread_start_params("/w", Some("gpt-6-luna")),
+            thread_start_params("/w", Some("gpt-6-luna"), None),
             json!({ "cwd": "/w", "model": "gpt-6-luna", "config": config })
         );
         assert_eq!(
-            thread_start_params("/w", None),
+            thread_start_params("/w", None, None),
             json!({ "cwd": "/w", "config": config })
         );
         assert_eq!(
-            thread_resume_params("thr", "/w", Some("gpt-6-luna")),
+            thread_resume_params("thr", "/w", Some("gpt-6-luna"), None),
             json!({
                 "threadId": "thr",
                 "excludeTurns": true,
@@ -425,6 +541,14 @@ mod tests {
     }
 
     fn turn(mode: PermissionMode, model: Option<&str>) -> Value {
+        turn_in(mode, InteractionMode::Default, model)
+    }
+
+    fn turn_in(
+        mode: PermissionMode,
+        interaction_mode: InteractionMode,
+        model: Option<&str>,
+    ) -> Value {
         turn_start_params(TurnStart {
             thread_id: "thr",
             input: text_input("hi"),
@@ -434,7 +558,59 @@ mod tests {
             service_tier: None,
             summary: "auto",
             mode,
+            interaction_mode,
+            additional_context: None,
         })
+    }
+
+    #[test]
+    fn plan_mode_rides_every_turn_like_t3() {
+        let plan = turn_in(
+            PermissionMode::FullAccess,
+            InteractionMode::Plan,
+            Some("gpt-6-luna"),
+        );
+        assert_eq!(plan["collaborationMode"]["mode"], "plan");
+        assert_eq!(plan["collaborationMode"]["settings"]["model"], "gpt-6-luna");
+        let default = turn(PermissionMode::FullAccess, Some("gpt-6-luna"));
+        assert_eq!(default["collaborationMode"]["mode"], "default");
+    }
+
+    #[test]
+    fn mcp_servers_and_context_are_injected_like_t3() {
+        let mcp = McpServerConfig {
+            name: "s1code".into(),
+            direct_name: "s1code-direct".into(),
+            url: "http://127.0.0.1:4100/mcp".into(),
+            authorization: "Bearer abc".into(),
+            direct_tools: vec!["s1_thread_wait".into(), "delegate_task".into()],
+            timeout: std::time::Duration::from_secs(3900),
+        };
+        let config = thread_config(Some(&mcp));
+        let main = &config["mcp_servers.s1code"];
+        assert_eq!(main["url"], "http://127.0.0.1:4100/mcp");
+        assert_eq!(main["http_headers"]["Authorization"], "Bearer abc");
+        assert_eq!(main["tool_timeout_sec"], 3900);
+        assert_eq!(
+            main["disabled_tools"],
+            json!(["s1_thread_wait", "delegate_task"])
+        );
+        let direct = &config["mcp_servers.s1code-direct"];
+        assert_eq!(
+            direct["enabled_tools"],
+            json!(["s1_thread_wait", "delegate_task"])
+        );
+        assert_eq!(direct["omit_tools_from"], json!(["code_mode", "deferred"]));
+        let context = additional_context(&[Instruction {
+            key: "s1code_orchestration_01".into(),
+            text: "## s1code orchestration".into(),
+        }])
+        .unwrap();
+        assert_eq!(
+            context,
+            json!({ "s1code_orchestration_01": { "kind": "application", "value": "## s1code orchestration" } })
+        );
+        assert!(additional_context(&[]).is_none());
     }
 
     #[test]
@@ -473,6 +649,8 @@ mod tests {
             service_tier: Some("priority"),
             summary: "auto",
             mode: PermissionMode::ApprovalRequired,
+            interaction_mode: InteractionMode::Default,
+            additional_context: None,
         });
         assert_eq!(params["effort"], "xhigh");
         assert_eq!(params["serviceTier"], "priority");
@@ -501,6 +679,14 @@ mod tests {
                 "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
             })
         );
+    }
+
+    #[test]
+    fn auto_mode_uses_codex_auto_review_like_t3() {
+        let policy = turn_policy(PermissionMode::Auto);
+        assert_eq!(policy.approval_policy, json!("on-request"));
+        assert_eq!(policy.approvals_reviewer, "auto_review");
+        assert_eq!(policy.sandbox_policy, json!({ "type": "workspaceWrite" }));
     }
 
     #[test]
@@ -561,13 +747,48 @@ mod tests {
     }
 
     #[test]
+    fn image_attachments_follow_the_text_as_data_urls() {
+        use s1_protocol::attachment::{Attachment, AttachmentKind};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, b"GIF89a").unwrap();
+        let saved = SavedAttachment {
+            attachment: Attachment {
+                kind: AttachmentKind::Image,
+                id: "thr-1".into(),
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                size_bytes: 6,
+                source: None,
+            },
+            path: Some(path.clone()),
+        };
+        let input = user_input("Look", std::slice::from_ref(&saved)).unwrap();
+        assert_eq!(
+            input,
+            vec![
+                json!({ "type": "text", "text": format!("Look\n\n[Attached image \"shot.png\" is saved at: {}]", path.display()) }),
+                json!({ "type": "image", "url": "data:image/gif;base64,R0lGODlh" }),
+            ]
+        );
+        let missing = SavedAttachment {
+            path: None,
+            ..saved
+        };
+        assert_eq!(
+            user_input("", &[missing]),
+            Err(InputError::Unresolved("thr-1".into()))
+        );
+    }
+
+    #[test]
     fn interrupt_steer_and_terminal_params() {
         assert_eq!(
             turn_interrupt_params("thr", "trn"),
             json!({ "threadId": "thr", "turnId": "trn" })
         );
         assert_eq!(
-            turn_steer_params("thr", "trn", "more"),
+            turn_steer_params("thr", "trn", &text_input("more")),
             json!({
                 "expectedTurnId": "trn",
                 "input": [{ "type": "text", "text": "more" }],

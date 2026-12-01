@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::{item, model, permission, settings};
+use s1_protocol::{item, model, permission, settings, task};
 
 macro_rules! mirror {
     ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
@@ -42,6 +42,7 @@ mirror!(
     PermissionMode = permission::PermissionMode {
         ApprovalRequired,
         AutoAcceptEdits,
+        Auto,
         FullAccess,
     }
 );
@@ -53,6 +54,8 @@ mirror!(
         AllowSession,
     }
 );
+
+mirror!(InteractionMode = task::InteractionMode { Plan, Default });
 
 mirror!(FollowUp = settings::FollowUp { Queue, Steer });
 
@@ -111,6 +114,9 @@ mirror!(
 mirror!(
     DelegationStatus = item::DelegationStatus {
         Queued,
+        Starting,
+        Waiting,
+        Interrupted,
         Running,
         Completed,
         Failed,
@@ -137,6 +143,8 @@ mirror!(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ItemKind {
     UserMsg,
+    Question,
+    ProposedPlan,
     AgentMsg,
     Thought,
     Plan,
@@ -153,6 +161,8 @@ impl From<&item::ItemBody> for ItemKind {
     fn from(body: &item::ItemBody) -> Self {
         use item::ItemBody::*;
         match body {
+            Question { .. } => Self::Question,
+            ProposedPlan { .. } => Self::ProposedPlan,
             UserMsg { .. } => Self::UserMsg,
             AgentMsg { .. } => Self::AgentMsg,
             Thought { .. } => Self::Thought,

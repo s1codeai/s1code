@@ -74,6 +74,9 @@ impl Fake {
             title: None,
             client_name: "s1code".into(),
             client_version: "9.9.9".into(),
+            mcp: None,
+            instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 
@@ -197,9 +200,7 @@ async fn handshake_prompt_approval_and_completion() {
         })
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "approve".into(),
-    });
+    handle.send(DriverCommand::prompt("approve"));
     let before = until(&mut handle, |e| matches!(e, DriverEvent::Approval(_))).await;
     let approval = match before.last() {
         Some(DriverEvent::Approval(request)) => request.clone(),
@@ -305,12 +306,8 @@ async fn two_sessions_share_one_process_and_route_by_thread() {
     let first_id = ready(&mut first).await;
     let second_id = ready(&mut second).await;
     assert_ne!(first_id, second_id);
-    first.send(DriverCommand::Prompt {
-        text: "echo".into(),
-    });
-    second.send(DriverCommand::Prompt {
-        text: "echo".into(),
-    });
+    first.send(DriverCommand::prompt("echo"));
+    second.send(DriverCommand::prompt("echo"));
     for (handle, id) in [(&mut first, &first_id), (&mut second, &second_id)] {
         let events = until(handle, is_turn_end).await;
         let text: String = events
@@ -351,9 +348,7 @@ async fn full_access_auto_accepts_command_approvals() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
-    handle.send(DriverCommand::Prompt {
-        text: "approve".into(),
-    });
+    handle.send(DriverCommand::prompt("approve"));
     let events = until(&mut handle, is_turn_end).await;
     assert!(!events.iter().any(|e| matches!(e, DriverEvent::Approval(_))));
     assert!(matches!(
@@ -384,9 +379,7 @@ async fn interrupt_sends_turn_interrupt_and_reports_cancelled() {
         .await
         .unwrap();
     let thread = ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        text: "hang".into(),
-    });
+    handle.send(DriverCommand::prompt("hang"));
     until(&mut handle, |e| {
         matches!(
             e,
@@ -443,6 +436,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
     ready(&mut handle).await;
     handle.send(DriverCommand::Prompt {
         text: "hang".into(),
+        attachments: Vec::new(),
     });
     until(&mut handle, |e| {
         matches!(
@@ -456,21 +450,23 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
     .await;
     handle.send(DriverCommand::Prompt {
         text: "unsupported".into(),
+        attachments: Vec::new(),
     });
     until(
         &mut handle,
-        |e| matches!(e, DriverEvent::SteerRejected { text } if text == "unsupported"),
+        |e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "unsupported"),
     )
     .await;
     handle.send(DriverCommand::Interrupt);
     handle.send(DriverCommand::Prompt {
         text: "late".into(),
+        attachments: Vec::new(),
     });
     let events = until(&mut handle, is_turn_end).await;
     assert!(
         events
             .iter()
-            .any(|e| matches!(e, DriverEvent::SteerRejected { text } if text == "late")),
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
         "{events:?}"
     );
     assert_eq!(fake.received("turn/steer").len(), 1);
@@ -486,9 +482,7 @@ async fn events_before_turn_start_response_are_handled() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        text: "early".into(),
-    });
+    handle.send(DriverCommand::prompt("early"));
     let events = until(&mut handle, is_turn_end).await;
     assert!(events.iter().any(|e| matches!(
         e,
@@ -501,9 +495,7 @@ async fn events_before_turn_start_response_are_handled() {
             ..
         })
     ));
-    handle.send(DriverCommand::Prompt {
-        text: "echo".into(),
-    });
+    handle.send(DriverCommand::prompt("echo"));
     let events = until(&mut handle, is_turn_end).await;
     assert!(matches!(
         events.last(),
@@ -524,9 +516,7 @@ async fn failed_turn_maps_auth_errors() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        text: "fail".into(),
-    });
+    handle.send(DriverCommand::prompt("fail"));
     let events = until(&mut handle, is_turn_end).await;
     match events.last() {
         Some(DriverEvent::TurnEnded {
@@ -551,9 +541,7 @@ async fn resolved_request_withdraws_approval_and_sends_nothing() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        text: "withdraw".into(),
-    });
+    handle.send(DriverCommand::prompt("withdraw"));
     let events = until(&mut handle, is_turn_end).await;
     let approval = events
         .iter()
@@ -566,9 +554,7 @@ async fn resolved_request_withdraws_approval_and_sends_nothing() {
         request_key: "0".into(),
         decision: Decision::AllowOnce,
     });
-    handle.send(DriverCommand::Prompt {
-        text: "echo".into(),
-    });
+    handle.send(DriverCommand::prompt("echo"));
     until(&mut handle, is_turn_end).await;
     assert!(fake.of_kind("response").is_empty());
     provider.shutdown().await;
@@ -583,9 +569,7 @@ async fn process_crash_ends_turn_then_exits_and_next_start_respawns() {
         .await
         .unwrap();
     ready(&mut handle).await;
-    handle.send(DriverCommand::Prompt {
-        text: "crash".into(),
-    });
+    handle.send(DriverCommand::prompt("crash"));
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Exited { .. })).await;
     let turn_end = events.iter().find_map(|e| match e {
         DriverEvent::TurnEnded {

@@ -2,6 +2,7 @@ mod check_app;
 mod check_deps;
 mod ci;
 mod comments;
+mod eval;
 mod i18n;
 mod lint_app;
 mod live_tests;
@@ -11,8 +12,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | check-app | ci>";
+const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | check-app | ci | mcp-tool-use>";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1);
@@ -24,6 +24,7 @@ fn main() -> ExitCode {
         Some("lint-app") => lint_app::run(&root),
         Some("check-app") => check_app::run(&root),
         Some("ci") => ci::run(&root),
+        Some("mcp-tool-use") => eval::run(&root, env::args().skip(2)),
         Some("-h" | "--help" | "help") => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;

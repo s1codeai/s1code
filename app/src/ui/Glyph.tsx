@@ -1,6 +1,6 @@
 import { View } from "nsh";
 
-export type GlyphKind = "idle" | "spin" | "matrix" | "warning" | "hollow" | "ring" | "focus" | "destructive" | "success";
+export type GlyphKind = "idle" | "spin" | "plan" | "matrix" | "warning" | "hollow" | "ring" | "focus" | "destructive" | "success";
 
 const cells = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -27,6 +27,7 @@ export function Glyph(props: { kind: GlyphKind; testID?: string }) {
         else={
           <View
             classList={{
+              "size-2 rounded-sm bg-focus": props.kind === "plan",
               "size-1.5 rounded-full bg-dot": props.kind === "idle",
               "size-[10px] rounded-full border-[1.5px] border-line-2 border-t-fg-2 animate-spin": props.kind === "spin",
               "size-1.5 rounded-full bg-warning": props.kind === "warning",

@@ -1,9 +1,12 @@
+pub mod attachments;
 pub mod awake;
 pub mod db;
 pub mod engine;
 pub mod hub;
 pub mod launcher;
+pub mod mcp;
 pub mod runtime;
 pub mod server;
 pub mod settings;
 pub mod store;
+pub mod titles;

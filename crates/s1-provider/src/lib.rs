@@ -1,14 +1,21 @@
+pub mod attachment;
+pub mod delegation;
 pub mod diff;
 pub mod driver;
 pub mod fake;
 pub mod output;
 pub mod registry;
 pub mod shell_env;
+pub mod text;
 
+pub use attachment::SavedAttachment;
 pub use driver::{
-    ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle, LaunchCommand, Provider,
-    ProviderStatus, SessionConfig, StartError, TurnOptions,
+    ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
+    Instruction, LaunchCommand, McpServerConfig, Provider, ProviderStatus, SessionConfig,
+    StartError, TurnOptions,
 };
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};
+pub use s1_protocol::model::AgentKind;
 pub use shell_env::{Env, expand_home};
+pub use text::{TextError, TextRequest};

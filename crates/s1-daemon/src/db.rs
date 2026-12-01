@@ -1,13 +1,84 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
 const SCHEMA_V3: &str = r#"
-ALTER TABLE threads ADD COLUMN pinned_at INTEGER;
-ALTER TABLE turns ADD COLUMN context_tokens INTEGER;
-ALTER TABLE turns ADD COLUMN context_window INTEGER;
+DROP TABLE IF EXISTS delegations;
+CREATE TABLE delegated_tasks (
+    task_id               TEXT PRIMARY KEY,
+    parent_thread_id      TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    parent_run_id         TEXT,
+    child_thread_id       TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+    title                 TEXT NOT NULL,
+    task                  TEXT NOT NULL,
+    role                  TEXT,
+    isolation             TEXT NOT NULL,
+    mode                  TEXT NOT NULL,
+    provider_instance_id  TEXT NOT NULL,
+    model                 TEXT,
+    options_json          TEXT NOT NULL,
+    runtime_mode          TEXT NOT NULL,
+    interaction_mode      TEXT NOT NULL,
+    status                TEXT NOT NULL,
+    completion_wake       TEXT NOT NULL,
+    completion_delivery   TEXT,
+    summary               TEXT,
+    client_request_id     TEXT,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    completed_at          INTEGER,
+    UNIQUE (parent_thread_id, client_request_id)
+);
+CREATE INDEX delegated_tasks_child ON delegated_tasks(child_thread_id);
+"#;
+
+const SCHEMA_V4: &str = r#"
+ALTER TABLE threads DROP COLUMN orchestration_enabled;
+ALTER TABLE threads ADD COLUMN interaction_mode TEXT NOT NULL DEFAULT 'default';
+"#;
+
+const SCHEMA_V5: &str = r#"
+ALTER TABLE thread_queue ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+UPDATE thread_queue SET position = rowid;
+ALTER TABLE turns ADD COLUMN fresh_context INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE turns ADD COLUMN output_schema TEXT;
+ALTER TABLE turns ADD COLUMN output_json TEXT;
+ALTER TABLE turns ADD COLUMN output_submitted_at INTEGER;
+CREATE TABLE mcp_receipts (
+    command_id   TEXT PRIMARY KEY,
+    result_json  TEXT NOT NULL,
+    created_at   INTEGER NOT NULL
+);
+"#;
+
+const SCHEMA_V6: &str = r#"
+ALTER TABLE threads ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE threads ADD COLUMN creation_source TEXT NOT NULL DEFAULT 'web';
+UPDATE threads SET created_by = 'agent', creation_source = 'mcp' WHERE parent_thread_id IS NOT NULL;
+ALTER TABLE threads ADD COLUMN pin_order_key TEXT;
+ALTER TABLE threads ADD COLUMN settled_override TEXT;
+ALTER TABLE threads ADD COLUMN settled_at INTEGER;
+ALTER TABLE threads ADD COLUMN unsettled_at INTEGER;
+ALTER TABLE threads ADD COLUMN snoozed_until INTEGER;
+ALTER TABLE threads ADD COLUMN snoozed_at INTEGER;
+ALTER TABLE threads ADD COLUMN last_snooze_wake_at INTEGER;
+ALTER TABLE threads ADD COLUMN last_visited_at INTEGER;
+CREATE TABLE context_transfers (
+    transfer_id       TEXT PRIMARY KEY,
+    kind              TEXT NOT NULL,
+    source_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    target_thread_id  TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    source_run_id     TEXT,
+    status            TEXT NOT NULL,
+    error             TEXT,
+    created_by        TEXT NOT NULL,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL
+);
+CREATE INDEX context_transfers_source ON context_transfers(source_thread_id);
+CREATE INDEX context_transfers_target ON context_transfers(target_thread_id);
 "#;
 
 const SCHEMA_V1: &str = r#"
@@ -149,10 +220,52 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
-    if version < 3 {
+    let main_v3 = version == 3 && !conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'delegated_tasks')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if version < 3 || main_v3 {
         let tx = conn.transaction()?;
         tx.execute_batch(SCHEMA_V3)?;
         tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
+    if version < 4 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V4)?;
+        tx.pragma_update(None, "user_version", 4)?;
+        tx.commit()?;
+    }
+    if version < 5 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V5)?;
+        tx.pragma_update(None, "user_version", 5)?;
+        tx.commit()?;
+    }
+    if version < 6 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(SCHEMA_V6)?;
+        tx.pragma_update(None, "user_version", 6)?;
+        tx.commit()?;
+    }
+    if version < 7 {
+        let tx = conn.transaction()?;
+        for (table, column) in [
+            ("threads", "pinned_at"),
+            ("turns", "context_tokens"),
+            ("turns", "context_window"),
+        ] {
+            let present: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+                [table, column],
+                |r| r.get(0),
+            )?;
+            if !present {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
+            }
+        }
+        tx.pragma_update(None, "user_version", 7)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
@@ -180,7 +293,7 @@ mod tests {
         conn.execute_batch(SCHEMA_V1).unwrap();
         conn.execute_batch(SCHEMA_V2).unwrap();
         conn.pragma_update(None, "user_version", 2).unwrap();
-        assert_eq!(migrate(&mut conn).unwrap(), 3);
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
         conn.execute("UPDATE threads SET pinned_at = 1", [])
             .unwrap();
         conn.execute(
@@ -188,6 +301,37 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn both_version_three_layouts_upgrade_without_losing_pins() {
+        for schema in [
+            SCHEMA_V3,
+            "ALTER TABLE threads ADD COLUMN pinned_at INTEGER; ALTER TABLE turns ADD COLUMN context_tokens INTEGER; ALTER TABLE turns ADD COLUMN context_window INTEGER;",
+        ] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            conn.execute_batch(SCHEMA_V2).unwrap();
+            conn.execute_batch(schema).unwrap();
+            conn.execute_batch("INSERT INTO projects(project_id,name,workspace_root,created_at,updated_at) VALUES ('p','p','/p',1,1); INSERT INTO threads(thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at) VALUES('t','p','t','fake','auto','idle',1,1)").unwrap();
+            let expected = if schema == SCHEMA_V3 {
+                None
+            } else {
+                conn.execute("UPDATE threads SET pinned_at=42", []).unwrap();
+                Some(42)
+            };
+            conn.pragma_update(None, "user_version", 3).unwrap();
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            assert_eq!(
+                conn.query_row("SELECT pinned_at FROM threads", [], |r| r
+                    .get::<_, Option<i64>>(0))
+                    .unwrap(),
+                expected
+            );
+            conn.execute("UPDATE turns SET context_tokens=1,context_window=2", [])
+                .unwrap();
+            conn.execute("DELETE FROM delegated_tasks", []).unwrap();
+        }
     }
 
     #[test]
@@ -203,7 +347,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 9);
+        assert_eq!(tables, 11);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

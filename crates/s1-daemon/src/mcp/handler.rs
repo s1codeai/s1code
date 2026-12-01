@@ -1,0 +1,91 @@
+use std::sync::Arc;
+
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
+
+use super::catalog;
+use super::error::FailurePayload;
+use super::registry::Scope;
+use super::tools::{self, CallError, Context};
+use crate::engine::Engine;
+
+#[derive(Clone)]
+pub struct Handler {
+    pub engine: Arc<Engine>,
+}
+
+fn scope_of(context: &RequestContext<RoleServer>) -> Result<Scope, McpError> {
+    context
+        .extensions
+        .get::<http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<Scope>())
+        .cloned()
+        .ok_or_else(|| McpError::invalid_request("thread_credential_required", None))
+}
+
+pub fn invalid_arguments(tool: &Tool, message: &str) -> CallToolResult {
+    let schema = serde_json::to_string(&*tool.input_schema).unwrap_or_default();
+    CallToolResult::error(vec![ContentBlock::text(format!(
+        "{message}\nExpected inputSchema: {schema}"
+    ))])
+}
+
+impl ServerHandler for Handler {
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                super::SERVER_NAME,
+                env!("CARGO_PKG_VERSION"),
+            ))
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let scope = scope_of(&context)?;
+        Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let scope = scope_of(&context)?;
+        let (Some(tool), Some(definition)) = (
+            catalog::resolve(&request.name, &scope),
+            catalog::definition(&request.name),
+        ) else {
+            return Err(McpError::invalid_params(
+                format!("Unknown tool: {}", request.name),
+                None,
+            ));
+        };
+        self.engine.mcp().registry.touch(&scope.thread_id);
+        let cx = Context {
+            engine: &self.engine,
+            scope: &scope,
+        };
+        let outcome =
+            match catalog::normalize_arguments(definition, request.arguments.unwrap_or_default()) {
+                Ok(args) => tools::call(&cx, tool, args).await,
+                Err(message) => Err(CallError::Arguments(message)),
+            };
+        let result = match outcome {
+            Ok(value) => CallToolResult::structured(value),
+            Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
+            Err(CallError::Failed(error)) => {
+                let payload = serde_json::to_string(&FailurePayload::from(&error))
+                    .map_err(|err| McpError::internal_error(err.to_string(), None))?;
+                CallToolResult::error(vec![ContentBlock::text(payload)])
+            }
+        };
+        Ok(result.into())
+    }
+}

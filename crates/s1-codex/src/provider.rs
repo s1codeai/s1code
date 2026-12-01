@@ -182,9 +182,10 @@ async fn resume_thread(
     thread_id: &str,
     cwd: &str,
     model: Option<&str>,
+    mcp: Option<&s1_provider::McpServerConfig>,
     route: &Route,
 ) -> Result<String, RpcError> {
-    let params = wire::thread_resume_params(thread_id, cwd, model);
+    let params = wire::thread_resume_params(thread_id, cwd, model, mcp);
     let resume = || server.request_deadline("thread/resume", params.clone(), Some(route.clone()));
     let result = match resume().await {
         Err(RpcError::Remote { message, .. }) if wire::is_archived_error(&message) => {
@@ -460,7 +461,16 @@ impl Inner {
         let cwd = config.cwd.to_string_lossy().into_owned();
         let mut events = Vec::new();
         if let Some(thread_id) = existing {
-            match resume_thread(&server, thread_id, &cwd, model.as_deref(), route).await {
+            match resume_thread(
+                &server,
+                thread_id,
+                &cwd,
+                model.as_deref(),
+                config.mcp.as_ref(),
+                route,
+            )
+            .await
+            {
                 Ok(native_id) => {
                     events.push(DriverEvent::Ready {
                         native_id: native_id.clone(),
@@ -488,7 +498,7 @@ impl Inner {
         let result = server
             .request_deadline(
                 "thread/start",
-                wire::thread_start_params(&cwd, model.as_deref()),
+                wire::thread_start_params(&cwd, model.as_deref(), config.mcp.as_ref()),
                 Some(route.clone()),
             )
             .await
@@ -548,5 +558,16 @@ impl s1_provider::Provider for CodexProvider {
     fn shutdown(&self) -> s1_provider::BoxFuture<()> {
         let provider = self.clone();
         Box::pin(async move { CodexProvider::shutdown(&provider).await })
+    }
+
+    fn text_model(&self) -> Option<&'static str> {
+        Some(crate::text::TEXT_MODEL)
+    }
+
+    fn generate(
+        &self,
+        request: s1_provider::TextRequest,
+    ) -> s1_provider::BoxFuture<Result<serde_json::Value, s1_provider::TextError>> {
+        Box::pin(crate::text::generate(request))
     }
 }

@@ -5,11 +5,13 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+base64.workspace = true
 nix.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

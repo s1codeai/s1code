@@ -15,8 +15,8 @@ use crate::scene;
 use crate::session;
 use crate::state::{SUBSCRIBERS, is_scene, local};
 use crate::views::{
-    AgentView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView, ProjectView,
-    SettingsView, ThreadView, TurnView,
+    AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
+    ProjectView, SettingsView, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
@@ -306,6 +306,23 @@ impl Client {
             decision,
         };
         run(&env_id, Ok(action)).await
+    }
+
+    pub async fn answer_question(
+        env_id: String,
+        thread_id: String,
+        request_id: String,
+        answers: Vec<AnswerView>,
+    ) -> ActionResult {
+        run(
+            &env_id,
+            Ok(Action::Answer {
+                thread_id,
+                request_id,
+                answers,
+            }),
+        )
+        .await
     }
 
     pub async fn send_message(env_id: String, thread_id: String, text: String) -> ActionResult {

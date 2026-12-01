@@ -6,12 +6,14 @@ publish = false
 
 [dependencies]
 command-fds = { version = "0.3.3", features = ["tokio"] }
+base64.workspace = true
 getrandom = "0.4.3"
 nix.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

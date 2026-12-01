@@ -4,6 +4,7 @@ import { formatDuration } from "../../i18n/format";
 import { approvals, currentThreadId, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
+import { answerSummary } from "../composer/questions";
 import { describeItem, exploredSummary } from "./describe";
 import { CodeText, CommandOutput, DetailBox, Note } from "./DetailBox";
 import { DiffBlock } from "./DiffBlock";
@@ -101,6 +102,20 @@ function Detail(props: { value: ItemView }) {
             omitted={props.value.omittedBytes}
           />
         </DetailBox>
+      </If>
+      <If when={props.value.kind === "userMsg"}>
+        <Note>
+          <Txt size="small" tone="3">
+            {props.value.text}
+          </Txt>
+        </Note>
+      </If>
+      <If when={props.value.kind === "question"}>
+        <Note>
+          <Txt size="small" tone="3">
+            {answerSummary(props.value)}
+          </Txt>
+        </Note>
       </If>
       <If when={props.value.kind === "delegation"}>
         <Note>

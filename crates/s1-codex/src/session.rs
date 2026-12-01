@@ -5,7 +5,8 @@ use std::time::Duration;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::{DriverCommand, DriverEvent, SessionConfig, StartError};
+use s1_protocol::task::InteractionMode;
+use s1_provider::{DriverCommand, DriverEvent, SavedAttachment, SessionConfig, StartError};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -88,9 +89,15 @@ struct Failure {
     auth: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Policy {
+    mode: PermissionMode,
+    interaction: InteractionMode,
+}
+
 struct Turn {
     generation: u64,
-    mode: PermissionMode,
+    policy: Policy,
     text: String,
     native_id: Option<String>,
     started: bool,
@@ -103,14 +110,14 @@ struct Turn {
     retry_gen: u64,
     capacity_attempt: u32,
     capacity_waiting: bool,
-    steer: Vec<String>,
+    steer: Vec<(String, Vec<SavedAttachment>, Vec<Value>)>,
 }
 
 impl Turn {
-    fn new(generation: u64, mode: PermissionMode, text: String) -> Self {
+    fn new(generation: u64, policy: Policy, text: String) -> Self {
         Self {
             generation,
-            mode,
+            policy,
             text,
             native_id: None,
             started: false,
@@ -138,12 +145,13 @@ struct Session {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
-    mode: PermissionMode,
+    policy: Policy,
     input_tx: Route,
     events: mpsc::UnboundedSender<DriverEvent>,
     items: Items,
     usage: TurnUsage,
     approvals: HashMap<String, Pending>,
+    questions: HashMap<String, Value>,
     turn: Option<Turn>,
     finished: HashSet<String>,
     generation: u64,
@@ -169,7 +177,10 @@ pub fn spawn(parts: Parts) {
         inner,
         cwd: config.cwd.to_string_lossy().into_owned(),
         items: Items::new(config.cwd.clone()),
-        mode: config.mode,
+        policy: Policy {
+            mode: config.mode,
+            interaction: config.interaction_mode,
+        },
         effort: config.effort.clone(),
         service_tier: config.service_tier.clone(),
         config,
@@ -180,6 +191,7 @@ pub fn spawn(parts: Parts) {
         events,
         usage: TurnUsage::default(),
         approvals: HashMap::new(),
+        questions: HashMap::new(),
         turn: None,
         finished: HashSet::new(),
         generation: 0,
@@ -207,7 +219,7 @@ struct LaunchTask {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
-    mode: PermissionMode,
+    policy: Policy,
     route: Route,
     attached: bool,
     generation: u64,
@@ -266,7 +278,9 @@ impl LaunchTask {
             effort: self.effort.as_deref(),
             service_tier: self.service_tier.as_deref(),
             summary,
-            mode: self.mode,
+            mode: self.policy.mode,
+            interaction_mode: self.policy.interaction,
+            additional_context: wire::additional_context(&self.config.instructions),
         });
         match server.request_deadline("turn/start", params, None).await {
             Ok(result) => Launch::Started(result),
@@ -315,7 +329,7 @@ impl Session {
             return;
         }
         let activity = (
-            self.turn.is_some() || !self.approvals.is_empty(),
+            self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
             self.items.has_running(),
         );
         if activity != self.activity {
@@ -374,9 +388,10 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) {
         match command {
-            DriverCommand::Prompt { text } => self.on_prompt(text),
+            DriverCommand::Prompt { text, attachments } => self.on_prompt(text, &attachments),
             DriverCommand::Interrupt => self.on_interrupt(),
-            DriverCommand::SetMode(mode) => self.mode = mode,
+            DriverCommand::SetMode(mode) => self.policy.mode = mode,
+            DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,
             DriverCommand::Configure(options) => {
                 if options.model.is_some() {
                     self.model = options.model;
@@ -388,6 +403,10 @@ impl Session {
                 request_key,
                 decision,
             } => self.on_answer(&request_key, decision),
+            DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            } => self.on_answer_question(&request_key, &answers),
             DriverCommand::Shutdown => self.shutdown(),
         }
     }
@@ -400,30 +419,50 @@ impl Session {
         });
     }
 
-    fn on_prompt(&mut self, text: String) {
+    fn on_prompt(&mut self, text: String, attachments: &[SavedAttachment]) {
+        let input = wire::user_input(&text, attachments);
         if let Some(turn) = self.turn.as_mut() {
             if turn.interrupting {
-                self.emit(DriverEvent::SteerRejected { text });
+                self.emit(DriverEvent::SteerRejected {
+                    text,
+                    attachments: attachments.to_vec(),
+                });
                 return;
             }
-            turn.steer.push(text);
-            self.flush_steer();
+            match input {
+                Ok(input) if !input.is_empty() => {
+                    turn.steer.push((text, attachments.to_vec(), input));
+                    self.flush_steer();
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!("codex steer rejected: {error}");
+                    self.emit(DriverEvent::SteerRejected {
+                        text,
+                        attachments: attachments.to_vec(),
+                    });
+                }
+            }
             return;
         }
-        if text.is_empty() {
-            self.emit(DriverEvent::TurnEnded {
-                stop: StopReason::Failed,
-                failure: Some((SystemCode::AgentError, wire::EMPTY_TURN_MESSAGE.to_owned())),
-                usage: Default::default(),
-            });
-            return;
-        }
+        let input = match input {
+            Ok(input) if !input.is_empty() => input,
+            Ok(_) => return self.fail_turn(wire::EMPTY_TURN_MESSAGE.to_owned()),
+            Err(error) => return self.fail_turn(error.to_string()),
+        };
         self.generation += 1;
         let attached = self.inner.begin_turn(self.id);
         self.activity.0 = true;
-        let input = wire::text_input(&text);
-        self.turn = Some(Turn::new(self.generation, self.mode, text));
+        self.turn = Some(Turn::new(self.generation, self.policy, text));
         self.launch(input, attached);
+    }
+
+    fn fail_turn(&self, detail: String) {
+        self.emit(DriverEvent::TurnEnded {
+            stop: StopReason::Failed,
+            failure: Some((SystemCode::AgentError, detail)),
+            usage: Default::default(),
+        });
     }
 
     fn launch(&self, input: Vec<Value>, attached: bool) {
@@ -440,7 +479,7 @@ impl Session {
             model: self.model.clone(),
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
-            mode: turn.mode,
+            policy: turn.policy,
             route: self.input_tx.clone(),
             attached,
             generation: turn.generation,
@@ -459,16 +498,16 @@ impl Session {
         if !turn.launched || turn.capacity_waiting || turn.steer.is_empty() {
             return;
         }
-        let texts = std::mem::take(&mut turn.steer);
+        let inputs = std::mem::take(&mut turn.steer);
         let server = self.server.clone();
         let thread_id = self.native_id.clone();
         let events = self.events.clone();
         tokio::spawn(async move {
-            for text in texts {
-                let params = wire::turn_steer_params(&thread_id, &turn_id, &text);
+            for (text, attachments, input) in inputs {
+                let params = wire::turn_steer_params(&thread_id, &turn_id, &input);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
-                    let _ = events.send(DriverEvent::SteerRejected { text });
+                    let _ = events.send(DriverEvent::SteerRejected { text, attachments });
                 }
             }
         });
@@ -833,6 +872,13 @@ impl Session {
     }
 
     fn withdraw_approvals(&mut self, out: &mut Vec<DriverEvent>) {
+        let mut questions: Vec<String> = self.questions.drain().map(|(key, _)| key).collect();
+        questions.sort();
+        out.extend(
+            questions
+                .into_iter()
+                .map(|request_key| DriverEvent::QuestionWithdrawn { request_key }),
+        );
         let mut keys: Vec<String> = self.approvals.keys().cloned().collect();
         keys.sort();
         for key in keys {
@@ -862,7 +908,7 @@ impl Session {
         out.extend(
             turn.steer
                 .into_iter()
-                .map(|text| DriverEvent::SteerRejected { text }),
+                .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
         );
         out.push(DriverEvent::TurnEnded {
             stop,
@@ -876,7 +922,7 @@ impl Session {
     fn on_request(&mut self, id: Value, method: &str, params: &Value) {
         let plan = {
             let turn = self.turn.as_ref().map(|t| ActiveTurn {
-                mode: t.mode,
+                mode: t.policy.mode,
                 native_id: t.native_id.as_deref(),
             });
             let ctx = Context {
@@ -899,6 +945,31 @@ impl Session {
                 out.push(DriverEvent::Approval(request));
                 self.emit_all(out);
             }
+            Plan::Question {
+                request_key,
+                questions,
+            } => {
+                self.questions.insert(request_key.clone(), id);
+                self.emit(DriverEvent::Question {
+                    request_key,
+                    tool_key: params
+                        .get("itemId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    questions,
+                });
+            }
+        }
+    }
+
+    fn on_answer_question(
+        &mut self,
+        request_key: &str,
+        answers: &std::collections::BTreeMap<String, Vec<String>>,
+    ) {
+        if let Some(id) = self.questions.remove(request_key) {
+            self.server
+                .respond(&id, approval::question_response(answers));
         }
     }
 
@@ -917,6 +988,12 @@ impl Session {
     }
 
     fn on_resolved(&mut self, request_key: &str) {
+        if self.questions.remove(request_key).is_some() {
+            self.emit(DriverEvent::QuestionWithdrawn {
+                request_key: request_key.to_owned(),
+            });
+            return;
+        }
         let Some(pending) = self.approvals.remove(request_key) else {
             return;
         };
@@ -938,7 +1015,7 @@ impl Session {
             out.extend(
                 turn.steer
                     .into_iter()
-                    .map(|text| DriverEvent::SteerRejected { text }),
+                    .map(|(text, attachments, _)| DriverEvent::SteerRejected { text, attachments }),
             );
             out.push(DriverEvent::TurnEnded {
                 stop: StopReason::Failed,

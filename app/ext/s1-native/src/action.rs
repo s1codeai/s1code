@@ -3,9 +3,9 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, RunCancel, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadRef, ThreadUpdate,
-    ThreadUpdateParams,
+    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadRef,
+    ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -66,6 +66,11 @@ pub enum Action {
     FreshContext {
         thread_id: String,
     },
+    Answer {
+        thread_id: String,
+        request_id: String,
+        answers: Vec<views::AnswerView>,
+    },
     Resolve {
         request_id: String,
         decision: Decision,
@@ -75,7 +80,8 @@ pub enum Action {
 impl Action {
     pub fn thread_id(&self) -> Option<&str> {
         match self {
-            Self::UpdateThread { thread_id, .. }
+            Self::Answer { thread_id, .. }
+            | Self::UpdateThread { thread_id, .. }
             | Self::DeleteThread { thread_id }
             | Self::SendMessage { thread_id, .. }
             | Self::CancelRun { thread_id }
@@ -147,6 +153,7 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 effort: patch.effort,
                 agent_id: None,
                 archived: patch.archived,
+                interaction_mode: None,
                 pinned: patch.pinned,
             };
             done(session.request::<ThreadUpdate>(&params).await)
@@ -163,6 +170,22 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
         Action::FreshContext { thread_id } => done(
             session
                 .request::<ThreadFreshContext>(&thread_ref(thread_id))
+                .await,
+        ),
+        Action::Answer {
+            thread_id,
+            request_id,
+            answers,
+        } => done(
+            session
+                .request::<QuestionAnswer>(&QuestionAnswerParams {
+                    thread_id: ThreadId::from_raw(thread_id),
+                    request_id: RequestId::from_raw(request_id),
+                    answers: answers
+                        .into_iter()
+                        .map(|a| (a.question_id, a.values))
+                        .collect(),
+                })
                 .await,
         ),
         Action::Resolve {
@@ -198,7 +221,7 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         permission_mode: Some(new.permission_mode),
         model_id: optional(new.model),
         effort: optional(new.effort),
-        orchestration: false,
+        interaction_mode: None,
     };
     match session.request::<ThreadCreate>(&params).await {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),

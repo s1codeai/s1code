@@ -58,6 +58,7 @@ enum Cmd {
 enum Mode {
     ApprovalRequired,
     AutoAcceptEdits,
+    Auto,
     FullAccess,
 }
 
@@ -66,6 +67,7 @@ impl From<Mode> for PermissionMode {
         match mode {
             Mode::ApprovalRequired => PermissionMode::ApprovalRequired,
             Mode::AutoAcceptEdits => PermissionMode::AutoAcceptEdits,
+            Mode::Auto => PermissionMode::Auto,
             Mode::FullAccess => PermissionMode::FullAccess,
         }
     }
@@ -196,6 +198,10 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
         "recovered"
     );
     tracing::info!(socket = %listener.path().display(), "listening");
+    match engine.start_mcp().await {
+        Ok(endpoint) => tracing::info!(%endpoint, "mcp listening"),
+        Err(err) => tracing::warn!("mcp server failed to start: {err}"),
+    }
     engine.spawn_agent_refresh();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -269,7 +275,7 @@ async fn chat(
             permission_mode: Some(mode),
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .map_err(rpc)?;

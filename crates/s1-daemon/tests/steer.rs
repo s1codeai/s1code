@@ -136,7 +136,7 @@ async fn harness() -> Harness {
             permission_mode: Some(PermissionMode::FullAccess),
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .unwrap();
@@ -178,6 +178,8 @@ impl Harness {
     async fn fence(&self, mode: PermissionMode) {
         self.client
             .request::<ThreadUpdate>(&ThreadUpdateParams {
+                interaction_mode: None,
+
                 thread_id: self.thread.clone(),
                 title: None,
                 permission_mode: Some(mode),
@@ -232,7 +234,10 @@ impl Harness {
 }
 
 fn prompt(text: &str) -> DriverCommand {
-    DriverCommand::Prompt { text: text.into() }
+    DriverCommand::Prompt {
+        text: text.into(),
+        attachments: Vec::new(),
+    }
 }
 
 #[tokio::test]
@@ -268,11 +273,22 @@ async fn rejected_steer_is_sent_as_the_next_prompt() {
     h.send("steer me").await;
     assert_eq!(h.user_msg_turn("steer me").await, first);
     assert_eq!(driver.next().await, prompt("steer me"));
+    let attachment = s1_provider::SavedAttachment {
+        attachment: serde_json::from_value(serde_json::json!({"id":"file-1","type":"file","name":"a.txt","mimeType":"text/plain","sizeBytes":1})).unwrap(),
+        path: None,
+    };
     driver.emit(DriverEvent::SteerRejected {
+        attachments: vec![attachment.clone()],
         text: "steer me".into(),
     });
     driver.end_turn(StopReason::EndTurn);
-    assert_eq!(driver.next().await, prompt("steer me"));
+    assert_eq!(
+        driver.next().await,
+        DriverCommand::Prompt {
+            text: "steer me".into(),
+            attachments: vec![attachment]
+        }
+    );
     let next = h.turn_started().await;
     assert_ne!(next, first);
 }

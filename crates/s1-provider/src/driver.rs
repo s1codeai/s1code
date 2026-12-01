@@ -1,12 +1,17 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, SystemCode};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::{BackgroundKind, InteractionMode};
+use serde_json::Value;
 use tokio::sync::mpsc;
 
+use crate::attachment::SavedAttachment;
 use crate::shell_env::Env;
+use crate::text::{TextError, TextRequest};
 
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
@@ -23,6 +28,25 @@ pub struct SessionConfig {
     pub title: Option<String>,
     pub client_name: String,
     pub client_version: String,
+    pub mcp: Option<McpServerConfig>,
+    pub instructions: Vec<Instruction>,
+    pub interaction_mode: InteractionMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpServerConfig {
+    pub name: String,
+    pub direct_name: String,
+    pub url: String,
+    pub authorization: String,
+    pub direct_tools: Vec<String>,
+    pub timeout: std::time::Duration,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instruction {
+    pub key: String,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +95,7 @@ pub enum DriverEvent {
         request_key: String,
     },
     SteerRejected {
+        attachments: Vec<SavedAttachment>,
         text: String,
     },
     TurnEnded {
@@ -81,19 +106,43 @@ pub enum DriverEvent {
     Exited {
         detail: String,
     },
+    BackgroundTasks(Vec<BackgroundTask>),
+    Question {
+        request_key: String,
+        tool_key: Option<String>,
+        questions: Vec<Question>,
+    },
+    QuestionWithdrawn {
+        request_key: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundTask {
+    pub task_id: String,
+    pub kind: BackgroundKind,
+    pub description: Option<String>,
+    pub command: Option<String>,
+    pub auto_awaited: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DriverCommand {
     Prompt {
         text: String,
+        attachments: Vec<SavedAttachment>,
     },
     Interrupt,
     SetMode(PermissionMode),
+    SetInteractionMode(InteractionMode),
     Configure(TurnOptions),
     Answer {
         request_key: String,
         decision: Decision,
+    },
+    AnswerQuestion {
+        request_key: String,
+        answers: BTreeMap<String, Vec<String>>,
     },
     Shutdown,
 }
@@ -103,6 +152,15 @@ pub struct TurnOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub service_tier: Option<String>,
+}
+
+impl DriverCommand {
+    pub fn prompt(text: impl Into<String>) -> Self {
+        Self::Prompt {
+            text: text.into(),
+            attachments: Vec::new(),
+        }
+    }
 }
 
 impl TurnOptions {
@@ -158,6 +216,17 @@ pub trait Provider: Send + Sync + 'static {
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
     fn efforts(&self) -> Vec<String> {
         Vec::new()
+    }
+    fn text_model(&self) -> Option<&'static str> {
+        None
+    }
+    fn generate(&self, request: TextRequest) -> BoxFuture<Result<Value, TextError>> {
+        let _ = request;
+        Box::pin(async {
+            Err(TextError::new(
+                "Text generation is not supported by this provider.",
+            ))
+        })
     }
     fn shutdown(&self) -> BoxFuture<()> {
         Box::pin(async {})

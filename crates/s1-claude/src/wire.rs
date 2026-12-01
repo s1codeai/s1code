@@ -1,3 +1,4 @@
+use crate::attachments::Content;
 use std::fmt;
 
 use serde::de::{MapAccess, Visitor};
@@ -75,16 +76,40 @@ struct SessionInitialize<'a> {
     title: Option<&'a str>,
     #[serde(rename = "promptSuggestions")]
     prompt_suggestions: bool,
+    #[serde(rename = "appendSystemPrompt", skip_serializing_if = "Option::is_none")]
+    append_system_prompt: Option<&'a str>,
 }
 
-pub fn initialize_frame(request_id: &str, title: Option<&str>) -> String {
+pub fn initialize_frame(
+    request_id: &str,
+    title: Option<&str>,
+    append_system_prompt: Option<&str>,
+) -> String {
     control_request(
         request_id,
         SessionInitialize {
             subtype: "initialize",
             title,
             prompt_suggestions: false,
+            append_system_prompt,
         },
+    )
+}
+
+pub fn mcp_set_servers_frame(request_id: &str, mcp: &s1_provider::McpServerConfig) -> String {
+    control_request(
+        request_id,
+        serde_json::json!({
+            "subtype": "mcp_set_servers",
+            "servers": {
+                mcp.name.as_str(): {
+                    "type": "http",
+                    "url": mcp.url,
+                    "headers": { "Authorization": mcp.authorization },
+                    "timeout": mcp.timeout.as_millis(),
+                }
+            }
+        }),
     )
 }
 
@@ -133,15 +158,15 @@ struct UserMessage<'a> {
 #[derive(Serialize)]
 struct UserContent<'a> {
     role: &'static str,
-    content: &'a str,
+    content: &'a Content,
 }
 
-pub fn user_message_frame(text: &str, uuid: &str, steer: bool) -> String {
+pub fn user_message_frame(content: &Content, uuid: &str, steer: bool) -> String {
     frame(&UserMessage {
         kind: "user",
         message: UserContent {
             role: "user",
-            content: text,
+            content,
         },
         parent_tool_use_id: None,
         priority: steer.then_some("next"),
@@ -317,6 +342,102 @@ struct AllowResult<'a> {
 }
 
 #[derive(Serialize)]
+struct QuestionAnswerResult<'a> {
+    behavior: &'static str,
+    #[serde(rename = "updatedInput")]
+    updated_input: &'a serde_json::Value,
+    #[serde(rename = "toolUseID")]
+    tool_use_id: &'a str,
+}
+
+pub fn question_answer(
+    request_id: &str,
+    tool_use_id: &str,
+    updated_input: &serde_json::Value,
+) -> String {
+    success_response(
+        request_id,
+        QuestionAnswerResult {
+            behavior: "allow",
+            updated_input,
+            tool_use_id,
+        },
+    )
+}
+
+pub fn questions_of(input: &serde_json::Value) -> Vec<s1_protocol::item::Question> {
+    let text = |value: &serde_json::Value, key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    input
+        .get("questions")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let question = text(entry, "question");
+            if question.is_empty() {
+                return None;
+            }
+            let header = Some(text(entry, "header"))
+                .filter(|header| !header.is_empty())
+                .unwrap_or_else(|| format!("Question {}", index + 1));
+            let options = entry
+                .get("options")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let label = text(option, "label");
+                    if label.is_empty() {
+                        return None;
+                    }
+                    let description = Some(text(option, "description"))
+                        .filter(|description| !description.is_empty())
+                        .unwrap_or_else(|| label.clone());
+                    Some(s1_protocol::item::QuestionOption { label, description })
+                })
+                .collect();
+            Some(s1_protocol::item::Question {
+                id: question.clone(),
+                header,
+                question,
+                options,
+                multi_select: entry
+                    .get("multiSelect")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+pub fn question_input(
+    input: &serde_json::Value,
+    answers: &std::collections::BTreeMap<String, Vec<String>>,
+) -> serde_json::Value {
+    let joined: serde_json::Map<String, serde_json::Value> = answers
+        .iter()
+        .map(|(question, values)| {
+            (
+                question.clone(),
+                serde_json::Value::String(values.join(", ")),
+            )
+        })
+        .collect();
+    serde_json::json!({
+        "questions": input.get("questions").cloned().unwrap_or(serde_json::Value::Array(Vec::new())),
+        "answers": joined,
+    })
+}
+
+#[derive(Serialize)]
 struct DenyResult<'a> {
     behavior: &'static str,
     message: &'a str,
@@ -451,14 +572,39 @@ mod tests {
     const BASH_REQUEST: &str = r#"{"type":"control_request","request_id":"cli-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"printf 'codex app-server approval fixture' > .codex-probe-write-action.txt","description":"Write exact text to .codex-probe-write-action.txt"},"permission_suggestions":[{"type":"addDirectories","directories":["/private/var/folders/T/fixture"],"destination":"localSettings"}],"blocked_path":"/private/var/folders/T/fixture/.codex-probe-write-action.txt","display_name":"Bash","tool_use_id":"toolu_01CUcXE2dtk9uUvh3LpAWzhK"}}"#;
 
     #[test]
+    fn mcp_set_servers_registers_an_http_server_like_t3() {
+        let mcp = s1_provider::McpServerConfig {
+            name: "s1code".into(),
+            direct_name: "s1code-direct".into(),
+            url: "http://127.0.0.1:4100/mcp".into(),
+            authorization: "Bearer abc".into(),
+            direct_tools: Vec::new(),
+            timeout: std::time::Duration::from_secs(3900),
+        };
+        let frame: serde_json::Value =
+            serde_json::from_str(&mcp_set_servers_frame("r1", &mcp)).unwrap();
+        assert_eq!(frame["type"], "control_request");
+        assert_eq!(frame["request"]["subtype"], "mcp_set_servers");
+        let server = &frame["request"]["servers"]["s1code"];
+        assert_eq!(server["type"], "http");
+        assert_eq!(server["url"], "http://127.0.0.1:4100/mcp");
+        assert_eq!(server["headers"]["Authorization"], "Bearer abc");
+        assert_eq!(server["timeout"], 3_900_000);
+    }
+
+    #[test]
     fn initialize_frame_matches_sdk_serialization() {
         assert_eq!(
-            initialize_frame("k3j9x0a1b2c", Some("Fix the build")),
+            initialize_frame("k3j9x0a1b2c", Some("Fix the build"), None),
             "{\"request_id\":\"k3j9x0a1b2c\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"title\":\"Fix the build\",\"promptSuggestions\":false}}\n"
         );
         assert_eq!(
-            initialize_frame("abc", None),
+            initialize_frame("abc", None, None),
             "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false}}\n"
+        );
+        assert_eq!(
+            initialize_frame("abc", None, Some("## s1code orchestration")),
+            "{\"request_id\":\"abc\",\"type\":\"control_request\",\"request\":{\"subtype\":\"initialize\",\"promptSuggestions\":false,\"appendSystemPrompt\":\"## s1code orchestration\"}}\n"
         );
         assert_eq!(
             probe_initialize_frame("abc"),
@@ -470,14 +616,14 @@ mod tests {
     fn user_message_frame_matches_recorded_prompt() {
         assert_eq!(
             user_message_frame(
-                "Run this exact shell command",
+                &Content::Text("Run this exact shell command".into()),
                 "99a8b580-5528-4f14-b057-e5bf7b2769d5",
                 false
             ),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run this exact shell command\"},\"parent_tool_use_id\":null,\"uuid\":\"99a8b580-5528-4f14-b057-e5bf7b2769d5\"}\n"
         );
         assert_eq!(
-            user_message_frame("also this", "u-2", true),
+            user_message_frame(&Content::Text("also this".into()), "u-2", true),
             "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"also this\"},\"parent_tool_use_id\":null,\"priority\":\"next\",\"uuid\":\"u-2\"}\n"
         );
     }

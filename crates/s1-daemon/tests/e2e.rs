@@ -74,7 +74,7 @@ async fn new_thread(h: &Harness) -> ThreadSummary {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .unwrap()
@@ -93,6 +93,8 @@ async fn pin_is_persisted_and_broadcast() {
     let thread = new_thread(&h).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let patch = |pinned| ThreadUpdateParams {
+        interaction_mode: None,
+
         thread_id: thread.thread_id.clone(),
         title: None,
         permission_mode: None,
@@ -107,25 +109,28 @@ async fn pin_is_persisted_and_broadcast() {
         .request::<ThreadUpdate>(&patch(true))
         .await
         .unwrap();
-    assert!(pinned.pinned_at.is_some());
+    assert!(pinned.organization.pinned_at.is_some());
     assert_eq!(pinned.updated_at, thread.updated_at);
     loop {
         if let Some(EnvEvent::ThreadUpserted { thread: t }) =
             next_event(&mut h.events).await.env_event()
             && t.thread_id == thread.thread_id
         {
-            assert_eq!(t.pinned_at, pinned.pinned_at);
+            assert_eq!(t.organization.pinned_at, pinned.organization.pinned_at);
             break;
         }
     }
     let snapshot = h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
-    assert_eq!(snapshot.threads[0].pinned_at, pinned.pinned_at);
+    assert_eq!(
+        snapshot.threads[0].organization.pinned_at,
+        pinned.organization.pinned_at
+    );
     let unpinned = h
         .client
         .request::<ThreadUpdate>(&patch(false))
         .await
         .unwrap();
-    assert_eq!(unpinned.pinned_at, None);
+    assert_eq!(unpinned.organization.pinned_at, None);
 }
 
 #[tokio::test]
@@ -398,7 +403,7 @@ async fn messages_require_hello_and_unknown_ops_fail() {
             permission_mode: None,
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .unwrap_err();

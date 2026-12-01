@@ -45,7 +45,14 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
         "s1-native",
         &[("s1-client-core", Normal), ("s1-protocol", Normal)],
     ),
-    ("xtask", &[]),
+    (
+        "xtask",
+        &[
+            ("s1-daemon", Normal),
+            ("s1-protocol", Normal),
+            ("s1-provider", Normal),
+        ],
+    ),
 ];
 
 const RULES: &str = "docs/ARCHITECTURE.md §5";

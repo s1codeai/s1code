@@ -70,7 +70,7 @@ fn fake_driver(log: Log) -> DriverHandle {
         while let Some(cmd) = rx.recv().await {
             log.lock().unwrap().push(cmd.clone());
             match cmd {
-                DriverCommand::Prompt { text } => {
+                DriverCommand::Prompt { text, .. } => {
                     turn += 1;
                     let kind_wide = text.contains("kind");
                     command = if kind_wide {
@@ -156,7 +156,10 @@ fn fake_driver(log: Log) -> DriverHandle {
                         usage: Usage::default(),
                     });
                 }
-                DriverCommand::SetMode(_) | DriverCommand::Configure(_) => {}
+                DriverCommand::SetMode(_)
+                | DriverCommand::SetInteractionMode(_)
+                | DriverCommand::AnswerQuestion { .. }
+                | DriverCommand::Configure(_) => {}
                 DriverCommand::Shutdown => break,
             }
         }
@@ -213,7 +216,7 @@ async fn harness() -> Harness {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
-            orchestration: false,
+            interaction_mode: None,
         })
         .await
         .unwrap();

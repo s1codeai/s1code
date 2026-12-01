@@ -261,4 +261,3 @@ test("closing the window keeps the app running until it is reopened", async () =
   await app.waitFor("text:fix parser");
   expect(app.windowIds()).toEqual(["main"]);
 });
-

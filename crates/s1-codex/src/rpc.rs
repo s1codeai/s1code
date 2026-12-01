@@ -488,7 +488,9 @@ impl AppServer {
             match approval::without_turn(&method, &params) {
                 approval::Plan::Reply(result) => self.respond(&id, result),
                 approval::Plan::Error { code, message } => self.respond_error(&id, code, &message),
-                approval::Plan::Ask(..) => self.respond_error(&id, -32603, "Internal error"),
+                approval::Plan::Ask(..) | approval::Plan::Question { .. } => {
+                    self.respond_error(&id, -32603, "Internal error")
+                }
             }
         }
     }

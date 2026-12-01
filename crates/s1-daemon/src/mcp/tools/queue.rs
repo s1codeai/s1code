@@ -1,0 +1,495 @@
+use s1_protocol::ids::{RequestId, TaskId, ThreadId, TurnId};
+use s1_protocol::item::{ItemBody, ItemStatus, Question};
+use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::task::CompletionDelivery;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::Context;
+use super::messaging::output_request_problem;
+use crate::mcp::args::{Limit, nullable};
+use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
+use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use crate::store::{QueuedMessage, TaskUpdate};
+
+const LIST_TEXT_CHARS: usize = 1_000;
+const READ_TEXT_CHARS: usize = 16_000;
+const DEFAULT_LIST_LIMIT: usize = 20;
+const TEXT_MAX_CHARS: usize = 100_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueAction {
+    List,
+    Read,
+    Edit,
+    Cancel,
+    Reorder,
+    PromoteToSteer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueArgs {
+    action: QueueAction,
+    environment_id: Option<String>,
+    thread_id: Option<ThreadId>,
+    queued_run_id: Option<TurnId>,
+    text: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    before_run_id: Option<Option<TurnId>>,
+    target_run_id: Option<TurnId>,
+    #[serde(default)]
+    cursor: usize,
+    limit: Option<Limit<100>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueEntry {
+    queued_run_id: TurnId,
+    text: String,
+    truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum QueueResult {
+    #[serde(rename_all = "camelCase")]
+    List {
+        items: Vec<QueueEntry>,
+        next_cursor: Option<usize>,
+    },
+    Entry(QueueEntry),
+    Written {
+        sequence: u64,
+    },
+}
+
+fn required<T>(value: Option<T>, name: &str) -> ToolResult<T> {
+    value.ok_or_else(|| ToolError::invalid(format!("This action needs `{name}`.")))
+}
+
+fn refused(message: impl Into<String>) -> ToolError {
+    ToolError::new(FailureCode::OrchestrationError, message)
+}
+
+fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
+    let total = entry.text.chars().count();
+    QueueEntry {
+        queued_run_id: entry.turn_id.clone(),
+        text: entry.text.chars().take(max_chars).collect(),
+        truncated: total > max_chars,
+    }
+}
+
+fn is_automatic(entry: &QueuedMessage) -> bool {
+    entry
+        .client_msg_id
+        .as_ref()
+        .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
+}
+
+fn target_thread(cx: &Context<'_>, thread_id: Option<&ThreadId>) -> ToolResult<ThreadSummary> {
+    let id = thread_id.unwrap_or(&cx.scope.thread_id);
+    cx.thread(id, "The thread was not found.")
+}
+
+fn written(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<QueueResult> {
+    cx.engine.notices().status_changed();
+    Ok(QueueResult::Written {
+        sequence: cx.store().thread(thread)?.last_seq,
+    })
+}
+
+pub fn queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
+    ensure_local(args.environment_id.as_deref())?;
+    match args.action {
+        QueueAction::List | QueueAction::Read => read_queue(cx, args),
+        _ => write_queue(cx, args),
+    }
+}
+
+fn read_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
+    let thread = target_thread(cx, args.thread_id.as_ref())?;
+    let entries = cx.store().queued(&thread.thread_id)?;
+    if args.action == QueueAction::Read {
+        let run = required(args.queued_run_id, "queuedRunId")?;
+        let entry = entries
+            .iter()
+            .find(|entry| entry.turn_id == run)
+            .ok_or_else(|| ToolError::invalid("The queued message was not found."))?;
+        return Ok(QueueResult::Entry(entry_view(entry, READ_TEXT_CHARS)));
+    }
+    let limit = Limit::or(args.limit, DEFAULT_LIST_LIMIT);
+    let items: Vec<QueueEntry> = entries
+        .iter()
+        .skip(args.cursor)
+        .take(limit)
+        .map(|entry| entry_view(entry, LIST_TEXT_CHARS))
+        .collect();
+    let end = args.cursor + limit;
+    Ok(QueueResult::List {
+        items,
+        next_cursor: (end < entries.len()).then_some(end),
+    })
+}
+
+fn write_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
+    let caller = cx.live_caller()?;
+    let thread = target_thread(cx, args.thread_id.as_ref())?;
+    cx.within_limits(&caller, &thread)?;
+    let run = required(args.queued_run_id, "queuedRunId")?;
+    let entries = cx.store().queued(&thread.thread_id)?;
+    let entry = entries.iter().find(|entry| entry.turn_id == run);
+    match args.action {
+        QueueAction::Edit => {
+            let text = required(args.text, "text")?;
+            if text.chars().count() > TEXT_MAX_CHARS {
+                return Err(ToolError::invalid(
+                    "text must be at most 100000 characters.",
+                ));
+            }
+            if text.trim().eq_ignore_ascii_case("/logout") {
+                return Err(ToolError::invalid(
+                    "A queued message cannot be edited into a provider sign-out.",
+                ));
+            }
+            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
+            if text.trim().is_empty() {
+                return Err(refused(format!(
+                    "Queued run {run} cannot be edited to an empty message."
+                )));
+            }
+            if is_automatic(entry) {
+                return Err(refused("Automatic completion deliveries cannot be edited."));
+            }
+            if let Some(problem) = entry
+                .output_schema
+                .as_ref()
+                .and_then(|schema| output_request_problem(schema, &text))
+            {
+                return Err(refused(problem));
+            }
+            cx.store().edit_queued(entry, &text)?;
+            written(cx, &thread.thread_id)
+        }
+        QueueAction::Cancel => {
+            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
+            cx.store().remove_queued(&entry.queue_id)?;
+            if is_automatic(entry) {
+                dispose_wake(cx, entry)?;
+            }
+            written(cx, &thread.thread_id)
+        }
+        QueueAction::Reorder => {
+            let before = required(args.before_run_id, "beforeRunId")?;
+            let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
+            if is_automatic(entry) {
+                return Err(refused(
+                    "Automatic completion deliveries cannot be reordered.",
+                ));
+            }
+            let before_entry = match &before {
+                Some(before) => Some(
+                    entries
+                        .iter()
+                        .find(|candidate| candidate.turn_id == *before)
+                        .ok_or_else(|| refused(format!("Queue target {before} is not queued.")))?,
+                ),
+                None => None,
+            };
+            if before_entry.is_some_and(is_automatic) {
+                return Err(refused(
+                    "Queued messages cannot be reordered ahead of automatic completion delivery.",
+                ));
+            }
+            cx.store().move_queued(
+                &thread.thread_id,
+                &entry.queue_id,
+                before_entry.map(|candidate| candidate.queue_id.as_str()),
+            )?;
+            written(cx, &thread.thread_id)
+        }
+        QueueAction::PromoteToSteer => {
+            let target_run = required(args.target_run_id, "targetRunId")?;
+            let active = cx
+                .store()
+                .runs(&thread.thread_id)?
+                .pop()
+                .filter(|last| last.ended_at.is_none());
+            let Some(active) = active else {
+                return Err(refused(format!(
+                    "Thread {} is not active.",
+                    thread.thread_id
+                )));
+            };
+            let entry = entry.ok_or_else(|| refused(format!("Queued run {run} is not queued.")))?;
+            if is_automatic(entry) {
+                return Err(refused(
+                    "Automatic completion deliveries cannot be promoted to Steer.",
+                ));
+            }
+            if entry.fresh_context {
+                return Err(refused(
+                    "A message that starts a fresh session can't steer the current turn.",
+                ));
+            }
+            if entry.output_schema.is_some() {
+                return Err(refused(
+                    "A message that asks for a result can't steer the current turn.",
+                ));
+            }
+            if active.turn_id != target_run || thread.status != ThreadStatus::Running {
+                return Err(refused(
+                    "The current turn is not running yet. Try again once it is.",
+                ));
+            }
+            cx.engine.steer_queued(&thread.thread_id, &entry.turn_id);
+            written(cx, &thread.thread_id)
+        }
+        QueueAction::List | QueueAction::Read => {
+            unreachable!("read actions are handled before writes")
+        }
+    }
+}
+
+fn dispose_wake(cx: &Context<'_>, entry: &QueuedMessage) -> ToolResult<()> {
+    let ids = entry
+        .client_msg_id
+        .as_ref()
+        .and_then(|id| id.as_str().strip_prefix(WAKE_CLIENT_PREFIX))
+        .unwrap_or_default();
+    for task in ids.split(',').filter(|id| !id.is_empty()) {
+        cx.store().update_task(
+            &TaskId::from_raw(task),
+            TaskUpdate::delivery(CompletionDelivery::Disposed),
+            now_ms(),
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PendingAction {
+    List,
+    Read,
+    Respond,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingArgs {
+    action: PendingAction,
+    environment_id: Option<String>,
+    thread_id: Option<ThreadId>,
+    request_id: Option<RequestId>,
+    answers: Option<Map<String, Value>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionView {
+    id: String,
+    header: String,
+    question: String,
+    options: Vec<OptionView>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    multi_select: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OptionView {
+    label: String,
+    description: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PendingResult {
+    #[serde(rename_all = "camelCase")]
+    List {
+        request_ids: Vec<RequestId>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Read {
+        request_id: RequestId,
+        questions: Vec<QuestionView>,
+    },
+    Responded {
+        sequence: u64,
+    },
+}
+
+struct Asked {
+    status: ItemStatus,
+    questions: Vec<Question>,
+}
+
+fn questions_in(cx: &Context<'_>, thread: &ThreadId) -> ToolResult<Vec<(RequestId, Asked)>> {
+    Ok(cx
+        .store()
+        .timeline(thread)?
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::Question {
+                request_id,
+                questions,
+                ..
+            } => Some((
+                request_id,
+                Asked {
+                    status: item.status,
+                    questions,
+                },
+            )),
+            _ => None,
+        })
+        .collect())
+}
+
+fn pending_question(
+    cx: &Context<'_>,
+    thread: &ThreadId,
+    request_id: &RequestId,
+) -> ToolResult<Vec<Question>> {
+    let asked = questions_in(cx, thread)?
+        .into_iter()
+        .find(|(id, _)| id == request_id)
+        .map(|(_, asked)| asked)
+        .ok_or_else(|| ToolError::invalid("The pending user-input request was not found."))?;
+    match asked.status {
+        ItemStatus::Pending | ItemStatus::Running => Ok(asked.questions),
+        ItemStatus::Completed => Err(ToolError::invalid(
+            "The user-input request was already answered.",
+        )),
+        ItemStatus::Failed => Err(ToolError::invalid(
+            "The user-input request is no longer pending (expired).",
+        )),
+        ItemStatus::Cancelled => Err(ToolError::invalid(
+            "The user-input request is no longer pending (cancelled).",
+        )),
+    }
+}
+
+fn answer_values(value: &Value) -> Option<Vec<String>> {
+    match value {
+        Value::String(text) => Some(vec![text.clone()]),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect(),
+        Value::Object(map) => map.get("answers").and_then(answer_values),
+        _ => None,
+    }
+}
+
+pub fn has_pending_question(cx: &crate::engine::Engine, thread: &ThreadId) -> bool {
+    cx.store().timeline(thread).is_ok_and(|items| {
+        items.iter().any(|item| {
+            matches!(item.body, ItemBody::Question { .. })
+                && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
+        })
+    })
+}
+
+pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingResult> {
+    ensure_local(args.environment_id.as_deref())?;
+    if args.action == PendingAction::Respond {
+        let caller = cx.live_caller()?;
+        let thread = target_thread(cx, args.thread_id.as_ref())?;
+        cx.within_limits(&caller, &thread)?;
+        let request_id = required(args.request_id, "requestId")?;
+        let answers = required(args.answers, "answers")?;
+        let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+        let mut decoded = std::collections::BTreeMap::new();
+        for (id, value) in answers {
+            if !questions.iter().any(|question| question.id == id) {
+                continue;
+            }
+            let values = answer_values(&value).ok_or_else(|| {
+                ToolError::new(
+                    FailureCode::OrchestrationError,
+                    "The operation could not be completed.",
+                )
+            })?;
+            decoded.insert(id, values);
+        }
+        cx.engine
+            .answer_question(&thread.thread_id, request_id, decoded)
+            .await
+            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
+        return Ok(PendingResult::Responded {
+            sequence: cx.store().thread(&thread.thread_id)?.last_seq,
+        });
+    }
+    let thread = target_thread(cx, args.thread_id.as_ref())?;
+    match args.action {
+        PendingAction::List => Ok(PendingResult::List {
+            request_ids: questions_in(cx, &thread.thread_id)?
+                .into_iter()
+                .filter(|(_, asked)| {
+                    matches!(asked.status, ItemStatus::Pending | ItemStatus::Running)
+                })
+                .map(|(id, _)| id)
+                .collect(),
+        }),
+        _ => {
+            let request_id = required(args.request_id, "requestId")?;
+            let questions = pending_question(cx, &thread.thread_id, &request_id)?;
+            Ok(PendingResult::Read {
+                request_id,
+                questions: questions
+                    .into_iter()
+                    .map(|question| QuestionView {
+                        id: question.id,
+                        header: question.header,
+                        question: question.question,
+                        options: question
+                            .options
+                            .into_iter()
+                            .map(|option| OptionView {
+                                label: option.label,
+                                description: option.description,
+                            })
+                            .collect(),
+                        multi_select: question.multi_select,
+                    })
+                    .collect(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn before_run_id_keeps_null_apart_from_absent() {
+        let explicit: QueueArgs =
+            serde_json::from_value(json!({ "action": "reorder", "beforeRunId": null })).unwrap();
+        assert_eq!(explicit.before_run_id, Some(None));
+        let absent: QueueArgs = serde_json::from_value(json!({ "action": "reorder" })).unwrap();
+        assert_eq!(absent.before_run_id, None);
+    }
+
+    #[test]
+    fn list_results_serialize_like_t3() {
+        let list = QueueResult::List {
+            items: Vec::new(),
+            next_cursor: None,
+        };
+        assert_eq!(
+            serde_json::to_value(list).unwrap(),
+            json!({ "items": [], "nextCursor": null })
+        );
+        assert_eq!(
+            serde_json::to_value(QueueResult::Written { sequence: 3 }).unwrap(),
+            json!({ "sequence": 3 })
+        );
+    }
+}

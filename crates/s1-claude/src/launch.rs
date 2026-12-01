@@ -9,7 +9,8 @@ use command_fds::{CommandFdExt, FdMapping};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use s1_protocol::permission::PermissionMode;
-use s1_provider::Env;
+use s1_protocol::task::InteractionMode;
+use s1_provider::{Env, expand_home};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
 use crate::wire::SDK_VERSION;
@@ -44,12 +45,55 @@ const HOST_SESSION_VARIABLES: &[&str] = &[
     "CLAUDE_AGENT_SDK_VERSION",
 ];
 
-pub fn permission_mode_flag(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::ApprovalRequired => "default",
-        PermissionMode::AutoAcceptEdits => "acceptEdits",
-        PermissionMode::FullAccess => "bypassPermissions",
+const MANAGED_SETTINGS: &str = if cfg!(target_os = "macos") {
+    "/Library/Application Support/ClaudeCode/managed-settings.json"
+} else {
+    "/etc/claude-code/managed-settings.json"
+};
+
+pub fn auto_mode_disabled(env: &Env, cwd: &Path) -> bool {
+    let config_dir = env
+        .get("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| PathBuf::from(expand_home(dir, env)))
+        .or_else(|| env.get("HOME").map(|home| Path::new(home).join(".claude")));
+    let mut sources = vec![PathBuf::from(MANAGED_SETTINGS)];
+    if let Some(dir) = config_dir {
+        sources.push(dir.join("settings.json"));
     }
+    sources.push(cwd.join(".claude").join("settings.json"));
+    sources.push(cwd.join(".claude").join("settings.local.json"));
+    sources.iter().any(|path| settings_disable_auto(path))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoModeSettings {
+    disable_auto_mode: Option<String>,
+    permissions: Option<AutoModePermissions>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutoModePermissions {
+    disable_auto_mode: Option<String>,
+}
+
+impl AutoModeSettings {
+    fn disables_auto(&self) -> bool {
+        let permissions = self
+            .permissions
+            .as_ref()
+            .and_then(|p| p.disable_auto_mode.as_deref());
+        [self.disable_auto_mode.as_deref(), permissions].contains(&Some("disable"))
+    }
+}
+
+fn settings_disable_auto(path: &Path) -> bool {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<AutoModeSettings>(&text).ok())
+        .is_some_and(|settings| settings.disables_auto())
 }
 
 pub fn claude_environment(base: &Env) -> Env {
@@ -114,10 +158,26 @@ pub struct LaunchSpec {
     pub session_id: String,
     pub resume: bool,
     pub mode: PermissionMode,
+    pub interaction_mode: InteractionMode,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub fast: bool,
+    pub auto_disabled: bool,
+    pub mcp_server: Option<String>,
     pub extra: Vec<String>,
+}
+
+impl LaunchSpec {
+    pub fn permission_mode_flag(&self) -> &'static str {
+        match (self.interaction_mode, self.mode) {
+            (InteractionMode::Plan, _) => "plan",
+            (_, PermissionMode::ApprovalRequired) => "default",
+            (_, PermissionMode::AutoAcceptEdits) => "acceptEdits",
+            (_, PermissionMode::Auto) if self.auto_disabled => "default",
+            (_, PermissionMode::Auto) => "auto",
+            (_, PermissionMode::FullAccess) => "bypassPermissions",
+        }
+    }
 }
 
 pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
@@ -144,12 +204,15 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
         args.push(format!("--resume={}", spec.session_id));
     }
     args.push("--tools=default".into());
-    args.push(format!(
-        "--permission-mode={}",
-        permission_mode_flag(spec.mode)
-    ));
+    args.push(format!("--permission-mode={}", spec.permission_mode_flag()));
     if spec.mode == PermissionMode::FullAccess {
         args.push("--allow-dangerously-skip-permissions".into());
+    }
+    if let Some(server) = spec.mcp_server.as_deref() {
+        args.push(format!(
+            "--allowedTools={}",
+            mcp_allowed_tools(server, spec.mode).join(",")
+        ));
     }
     args.push("--include-partial-messages".into());
     args.push(format!("--add-dir={}", spec.cwd.display()));
@@ -166,6 +229,75 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     });
     args.extend(spec.extra.iter().cloned());
     args
+}
+
+const READ_ONLY_MCP_TOOLS: &[&str] = &[
+    "orchestrator_capabilities",
+    "s1_background_wait",
+    "s1_thread_list",
+    "s1_thread_wait",
+    "s1_worktree_status",
+    "s1_worktree_list",
+    "s1_project_list",
+    "s1_project_read",
+    "s1_thread_search",
+    "s1_environment_links",
+    "s1_submit_output",
+];
+
+pub fn mcp_allowed_tools(server: &str, mode: PermissionMode) -> Vec<String> {
+    if mode == PermissionMode::ApprovalRequired {
+        READ_ONLY_MCP_TOOLS
+            .iter()
+            .map(|tool| format!("mcp__{server}__{tool}"))
+            .collect()
+    } else {
+        vec![format!("mcp__{server}__*")]
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchArgs {
+    pub rest: Vec<String>,
+    pub append_system_prompt: Vec<String>,
+}
+
+pub fn split_append_system_prompt(args: &[String], cwd: &Path, env: &Env) -> LaunchArgs {
+    let mut rest = Vec::new();
+    let mut inline = Vec::new();
+    let mut files = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let (flag, value) = match arg.split_once('=') {
+            Some((flag, value)) => (flag, Some(value.to_owned())),
+            None => (arg.as_str(), None),
+        };
+        let target = match flag {
+            "--append-system-prompt" => &mut inline,
+            "--append-system-prompt-file" => &mut files,
+            _ => {
+                rest.push(arg.clone());
+                continue;
+            }
+        };
+        if let Some(value) = value.or_else(|| iter.next().cloned()) {
+            target.push(value);
+        }
+    }
+    let mut append_system_prompt: Vec<String> = files
+        .iter()
+        .filter_map(|file| {
+            let path = PathBuf::from(expand_home(file, env));
+            std::fs::read_to_string(cwd.join(path)).ok()
+        })
+        .map(|text| text.strip_suffix('\n').map(str::to_owned).unwrap_or(text))
+        .collect();
+    append_system_prompt.extend(inline);
+    append_system_prompt.retain(|text| !text.is_empty());
+    LaunchArgs {
+        rest,
+        append_system_prompt,
+    }
 }
 
 pub fn wrapper_cwd(cwd: &Path) -> String {
@@ -339,11 +471,71 @@ mod tests {
             session_id: "11111111-2222-4333-8444-555555555555".into(),
             resume,
             mode,
+            interaction_mode: InteractionMode::Default,
             model: Some("claude-opus-5-5".into()),
             effort: None,
             fast: false,
+            auto_disabled: false,
+            mcp_server: None,
             extra: Vec::new(),
         }
+    }
+
+    #[test]
+    fn mcp_tools_are_preapproved_like_t3() {
+        assert_eq!(
+            mcp_allowed_tools("s1code", PermissionMode::FullAccess),
+            vec!["mcp__s1code__*".to_owned()]
+        );
+        let read_only = mcp_allowed_tools("s1code", PermissionMode::ApprovalRequired);
+        assert!(read_only.contains(&"mcp__s1code__orchestrator_capabilities".to_owned()));
+        assert!(!read_only.iter().any(|t| t.ends_with("delegate_task")));
+        let mut s = spec(false, PermissionMode::AutoAcceptEdits);
+        s.mcp_server = Some("s1code".into());
+        assert!(session_args(&s).contains(&"--allowedTools=mcp__s1code__*".to_owned()));
+    }
+
+    #[test]
+    fn launch_append_system_prompt_moves_into_initialize_like_t3() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("extra.md"), "from file\n").unwrap();
+        let args: Vec<String> = [
+            "--append-system-prompt",
+            "inline",
+            "--append-system-prompt-file=extra.md",
+            "--verbose",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let split = split_append_system_prompt(&args, dir.path(), &Env::new());
+        assert_eq!(split.rest, vec!["--verbose".to_owned()]);
+        assert_eq!(
+            split.append_system_prompt,
+            vec!["from file".to_owned(), "inline".to_owned()]
+        );
+    }
+
+    #[test]
+    fn auto_mode_maps_like_t3_and_falls_back_when_settings_disable_it() {
+        let mut auto = spec(false, PermissionMode::Auto);
+        assert_eq!(auto.permission_mode_flag(), "auto");
+        auto.auto_disabled = true;
+        assert_eq!(auto.permission_mode_flag(), "default");
+        let mut plan = spec(false, PermissionMode::FullAccess);
+        plan.interaction_mode = InteractionMode::Plan;
+        assert_eq!(plan.permission_mode_flag(), "plan");
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = Env::new();
+        env.insert("HOME".into(), dir.path().display().to_string());
+        assert!(!auto_mode_disabled(&env, dir.path()));
+        std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+        std::fs::write(
+            dir.path().join(".claude").join("settings.json"),
+            r#"{"permissions":{"disableAutoMode":"disable"}}"#,
+        )
+        .unwrap();
+        assert!(auto_mode_disabled(&env, dir.path()));
     }
 
     #[test]

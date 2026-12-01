@@ -1,0 +1,1371 @@
+mod common;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_daemon::engine::Engine;
+use s1_daemon::mcp::Capability;
+use s1_daemon::store::{NewThread, Store};
+use s1_protocol::ids::TaskId;
+use s1_protocol::item::DelegationStatus;
+use s1_protocol::model::{ThreadSummary, now_ms};
+use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::{CompletionDelivery, CompletionWake};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+struct Harness {
+    engine: Arc<Engine>,
+    endpoint: String,
+    thread: ThreadSummary,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness() -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    let endpoint = engine.start_mcp().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = store
+        .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
+        .unwrap();
+    let thread = store
+        .create_thread(
+            NewThread {
+                project_id: project.project_id,
+                parent_thread_id: None,
+                title: "Parent".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    Harness {
+        engine,
+        endpoint,
+        thread,
+        _dir: dir,
+    }
+}
+
+fn token(h: &Harness) -> String {
+    let capabilities: BTreeSet<Capability> = [Capability::Orchestration].into_iter().collect();
+    h.engine
+        .mcp()
+        .registry
+        .issue(&h.thread.thread_id, "fake", false, capabilities)
+        .1
+}
+
+async fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, String) {
+    let url = endpoint.strip_prefix("http://").unwrap();
+    let (authority, path) = url.split_once('/').unwrap();
+    let mut stream = TcpStream::connect(authority).await.unwrap();
+    let body = body.to_string();
+    let auth = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
+    let request = format!(
+        "POST /{path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-06-18\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let status = text[9..12].parse().unwrap();
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
+    (status, body)
+}
+
+fn json_body(raw: &str) -> Value {
+    let start = raw.find('{').unwrap();
+    let end = raw.rfind('}').unwrap();
+    serde_json::from_str(&raw[start..=end]).unwrap()
+}
+
+async fn rpc(h: &Harness, token: &str, method: &str, params: Value) -> Value {
+    let (status, body) = post(
+        &h.endpoint,
+        Some(token),
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    json_body(&body)
+}
+
+#[tokio::test]
+async fn rejects_requests_without_a_thread_credential() {
+    let h = harness().await;
+    assert!(h.endpoint.starts_with("http://127.0.0.1:"));
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(post(&h.endpoint, None, &body).await.0, 401);
+    assert_eq!(post(&h.endpoint, Some("forged"), &body).await.0, 401);
+}
+
+#[tokio::test]
+async fn serves_t3_tools_over_http_with_a_bearer_token() {
+    let h = harness().await;
+    let token = token(&h);
+    let init = rpc(
+        &h,
+        &token,
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0" }
+        }),
+    )
+    .await;
+    assert_eq!(init["result"]["serverInfo"]["name"], "s1code");
+
+    let list = rpc(&h, &token, "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"orchestrator_capabilities"));
+    assert!(names.contains(&"s1_thread_read"));
+    assert!(!names.contains(&"s1_background_wait"));
+    assert!(!names.contains(&"s1_environment_links"));
+
+    let caps = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "orchestrator_capabilities", "arguments": {} }),
+    )
+    .await;
+    let structured = &caps["result"]["structuredContent"];
+    assert_eq!(structured["inheritedProviderInstanceId"], "fake");
+    assert_eq!(structured["runtimeMode"], "full-access");
+    assert_eq!(structured["features"]["appOwnedSubagents"], true);
+
+    let threads = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_list", "arguments": {} }),
+    )
+    .await;
+    let listed = &threads["result"]["structuredContent"]["threads"][0];
+    assert_eq!(listed["threadId"], h.thread.thread_id.as_str());
+    assert_eq!(
+        listed["link"],
+        format!("[Parent](s1-thread://v2/local/{})", h.thread.thread_id)
+    );
+
+    let remote = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_read", "arguments": { "threadId": h.thread.thread_id, "environmentId": "vps" } }),
+    )
+    .await;
+    assert_eq!(remote["result"]["isError"], true);
+    assert!(remote["result"].get("structuredContent").is_none());
+    let failure = tool_output(&remote["result"]);
+    assert_eq!(failure["_tag"], "OrchestratorMcpFailure");
+    assert_eq!(failure["code"], "invalid_request");
+
+    let unknown = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "task_status", "arguments": { "taskId": "t", "verbose": true } }),
+    )
+    .await;
+    assert_eq!(unknown["result"]["isError"], true);
+    let text = unknown["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with(
+        "Unknown argument \"verbose\". Accepted arguments: taskId.\nExpected inputSchema: {"
+    ));
+}
+
+fn tool_output(result: &Value) -> Value {
+    if result["isError"] == true {
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        serde_json::from_str(text).unwrap_or_else(|_| json!({ "text": text }))
+    } else {
+        result["structuredContent"].clone()
+    }
+}
+
+async fn wait_until(mut check: impl FnMut() -> bool) {
+    for _ in 0..400 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("condition not reached");
+}
+
+async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
+    engine.refresh_agents().await;
+    let endpoint = engine.start_mcp().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = store
+        .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
+        .unwrap();
+    let thread = store
+        .create_thread(
+            NewThread {
+                project_id: project.project_id,
+                parent_thread_id: None,
+                title: "Parent".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: mode,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    Harness {
+        engine,
+        endpoint,
+        thread,
+        _dir: dir,
+    }
+}
+
+async fn start_parent_turn(h: &Harness) {
+    start_parent_turn_as(h, "first").await;
+}
+
+async fn start_parent_turn_as(h: &Harness, client_msg_id: &str) {
+    h.engine
+        .store()
+        .enqueue_message(
+            &h.thread.thread_id,
+            &s1_protocol::ids::ClientMsgId::from_raw(client_msg_id),
+            "Plan the work",
+            now_ms(),
+        )
+        .unwrap();
+    h.engine.wake(&h.thread.thread_id);
+    let store = h.engine.store().clone();
+    let id = h.thread.thread_id.clone();
+    wait_until(|| {
+        store
+            .runs(&id)
+            .unwrap()
+            .last()
+            .is_some_and(|r| r.ended_at.is_none())
+    })
+    .await;
+}
+
+async fn call(h: &Harness, token: &str, name: &str, arguments: Value) -> Value {
+    let response = rpc(
+        h,
+        token,
+        "tools/call",
+        json!({ "name": name, "arguments": arguments }),
+    )
+    .await;
+    tool_output(&response["result"])
+}
+
+#[tokio::test]
+async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
+    let h = paced_harness(Duration::from_millis(40), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Review the auth flow\nReport findings.", "role": "review" }),
+    )
+    .await;
+    let task_id = started["taskId"].as_str().unwrap().to_owned();
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    assert_eq!(started["workState"], "working");
+    assert_eq!(
+        started["next"],
+        "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left."
+    );
+    assert_eq!(started["providerInstanceId"], "fake");
+
+    let child = h
+        .engine
+        .store()
+        .thread(&s1_protocol::ids::ThreadId::from_raw(child_id.clone()))
+        .unwrap();
+    assert_eq!(child.parent_thread_id, Some(h.thread.thread_id.clone()));
+    assert_eq!(child.title, "Review the auth flow\nReport findings.");
+    assert_eq!(child.permission_mode, PermissionMode::FullAccess);
+
+    let store = h.engine.store().clone();
+    let task_key = TaskId::from_raw(task_id.clone());
+    wait_until(|| {
+        store
+            .task(&task_key)
+            .unwrap()
+            .is_some_and(|t| t.completion_delivery == Some(CompletionDelivery::Delivered))
+    })
+    .await;
+    let row = h.engine.store().task(&task_key).unwrap().unwrap();
+    assert_eq!(row.status, DelegationStatus::Completed);
+    assert!(row.summary.is_some());
+
+    let parent = h.thread.thread_id.clone();
+    wait_until(|| {
+        store.timeline(&parent).unwrap().iter().any(|item| {
+            matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text.starts_with(&format!("Delegated task {task_id}")))
+        })
+    })
+    .await;
+
+    let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
+    assert_eq!(status["status"], "completed");
+    assert_eq!(status["workState"], "result_available");
+    assert!(status["summary"].is_string());
+    assert!(status.get("next").is_none());
+}
+
+#[tokio::test]
+async fn delegated_questions_wake_the_parent_and_answer_through_pending_request() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Pick storage\nask:Which database?" }),
+    )
+    .await;
+    let task_id = started["taskId"].as_str().unwrap().to_owned();
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    let child = s1_protocol::ids::ThreadId::from_raw(child_id.clone());
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+    wait_until(|| {
+        store.queued(&parent).unwrap().iter().any(|entry| {
+            entry
+                .client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:question:"))
+        })
+    })
+    .await;
+    let wake = store
+        .queued(&parent)
+        .unwrap()
+        .into_iter()
+        .find(|entry| {
+            entry
+                .client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:question:"))
+        })
+        .unwrap();
+    assert!(wake.text.starts_with(&format!(
+        "Delegated task {task_id} is blocked on a question and cannot continue until it is answered."
+    )));
+
+    let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
+    assert_eq!(status["hasPendingQuestion"], true);
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": child_id }),
+    )
+    .await;
+    assert_eq!(read["thread"]["pendingRequestCount"], 1);
+
+    let listed = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "list", "threadId": child_id }),
+    )
+    .await;
+    let request_id = listed["requestIds"][0].as_str().unwrap().to_owned();
+    assert!(wake.text.contains(&format!("requestId {request_id}")));
+    let question = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
+    )
+    .await;
+    assert_eq!(question["questions"][0]["question"], "Which database?");
+    assert_eq!(question["questions"][0]["header"], "Question");
+
+    let answered = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({
+            "action": "respond",
+            "threadId": child_id,
+            "requestId": request_id,
+            "answers": { "Which database?": "SQLite" }
+        }),
+    )
+    .await;
+    assert!(answered["sequence"].is_u64(), "{answered}");
+    let again = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
+    )
+    .await;
+    assert_eq!(
+        again["message"],
+        "The user-input request was already answered."
+    );
+
+    let task_key = TaskId::from_raw(task_id.clone());
+    wait_until(|| {
+        store
+            .task(&task_key)
+            .unwrap()
+            .is_some_and(|t| t.status == DelegationStatus::Completed)
+    })
+    .await;
+    let row = store.task(&task_key).unwrap().unwrap();
+    assert_eq!(row.summary.as_deref(), Some("Answer: SQLite"));
+    let answers = store
+        .timeline(&child)
+        .unwrap()
+        .into_iter()
+        .find_map(|item| match item.body {
+            s1_protocol::item::ItemBody::Question { answers, .. } => answers,
+            _ => None,
+        });
+    assert_eq!(
+        answers,
+        Some([("Which database?".to_owned(), vec!["SQLite".to_owned()])].into())
+    );
+}
+
+async fn upload(url: &str, length: Option<usize>, body: &[u8]) -> (u16, String) {
+    let rest = url.strip_prefix("http://").unwrap();
+    let (authority, path) = rest.split_once('/').unwrap();
+    let mut stream = TcpStream::connect(authority).await.unwrap();
+    let framing = length.map_or_else(
+        || "Transfer-Encoding: chunked\r\n".to_owned(),
+        |n| format!("Content-Length: {n}\r\n"),
+    );
+    let head =
+        format!("POST /{path} HTTP/1.1\r\nHost: {authority}\r\n{framing}Connection: close\r\n\r\n");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    if length.is_some() {
+        stream.write_all(body).await.unwrap();
+    } else {
+        stream
+            .write_all(format!("{:x}\r\n", body.len()).as_bytes())
+            .await
+            .unwrap();
+        stream.write_all(body).await.unwrap();
+        stream.write_all(b"\r\n0\r\n\r\n").await.unwrap();
+    }
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let text = String::from_utf8_lossy(&response).into_owned();
+    let status = text[9..12].parse().unwrap();
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
+    (status, body)
+}
+
+#[tokio::test]
+async fn attachments_upload_launch_and_resend_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let prepared = call(
+        &h,
+        &token,
+        "s1_attachment_prepare_upload",
+        json!({ "upload": { "type": "file", "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 } }),
+    )
+    .await;
+    let attachment_id = prepared["attachmentId"].as_str().unwrap().to_owned();
+    assert!(attachment_id.starts_with("pending-") && attachment_id.ends_with("-md"));
+    let relative = prepared["relativeUrl"].as_str().unwrap();
+    assert!(relative.starts_with("/api/attachments/upload/"));
+    let url = prepared["uploadUrl"].as_str().unwrap().to_owned();
+    assert!(url.ends_with(relative));
+
+    assert_eq!(
+        upload(&url, Some(4), b"hell").await,
+        (400, "Content-Length must match the upload size.".into())
+    );
+    assert_eq!(
+        upload(&url, None, b"hello!").await,
+        (400, "Body was 6 bytes, expected 5.".into())
+    );
+    let forged = format!("{}x", url);
+    assert_eq!(
+        upload(&forged, Some(5), b"hello").await,
+        (404, "Not Found".into())
+    );
+    assert_eq!(upload(&url, Some(5), b"hello").await.0, 204);
+    assert_eq!(upload(&url, Some(5), b"hello").await.0, 204);
+    assert_eq!(
+        upload(&url, Some(5), b"world").await,
+        (409, "Attachment already uploaded.".into())
+    );
+
+    let attachment = json!({ "type": "file", "id": attachment_id, "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 });
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Read the notes", "message": "Summarize", "attachments": [attachment] }),
+    )
+    .await;
+    let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+    let store = h.engine.store().clone();
+    let sent = |thread: &s1_protocol::ids::ThreadId| {
+        store
+            .timeline(thread)
+            .unwrap()
+            .into_iter()
+            .filter_map(|item| match item.body {
+                s1_protocol::item::ItemBody::UserMsg { attachments, .. } => Some(attachments),
+                _ => None,
+            })
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    wait_until(|| !sent(&child).is_empty()).await;
+    let claimed = sent(&child)[0].clone();
+    assert!(
+        claimed
+            .id
+            .starts_with(&format!("{}-", child.as_str().to_lowercase()))
+    );
+    let dir = home.path().join("attachments");
+    assert_eq!(
+        std::fs::read(dir.join(format!("{}.md", claimed.id))).unwrap(),
+        b"hello"
+    );
+
+    let rejected = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "message": "y", "attachments": [{ "type": "file", "id": claimed.id, "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 }] }),
+    )
+    .await;
+    assert_eq!(
+        rejected["message"],
+        "A new thread accepts only pending attachment uploads."
+    );
+
+    let resent = call(
+        &h,
+        &token,
+        "s1_thread_send_attachments",
+        json!({ "threadId": child.as_str(), "message": "Again", "attachments": [
+            { "type": "file", "id": claimed.id, "name": "ignored", "mimeType": "text/plain", "sizeBytes": 5 },
+            attachment
+        ] }),
+    )
+    .await;
+    assert!(resent["messageId"].is_string(), "{resent}");
+    wait_until(|| sent(&child).len() == 3).await;
+    let again = sent(&child);
+    assert_eq!(again[1], claimed);
+    assert_ne!(again[2].id, claimed.id);
+
+    let foreign = call(
+        &h,
+        &token,
+        "s1_thread_send_attachments",
+        json!({ "attachments": [{ "type": "file", "id": claimed.id, "name": "n", "mimeType": "text/plain", "sizeBytes": 5 }] }),
+    )
+    .await;
+    assert_eq!(
+        foreign["message"],
+        "Attachments must be pending uploads or already belong to the target thread."
+    );
+
+    let discarded = call(
+        &h,
+        &token,
+        "s1_attachment_discard",
+        json!({ "attachmentId": attachment_id }),
+    )
+    .await;
+    assert_eq!(discarded, json!({}));
+    assert!(!dir.join(format!("{attachment_id}.md")).exists());
+    let twice = call(
+        &h,
+        &token,
+        "s1_attachment_discard",
+        json!({ "attachmentId": attachment_id }),
+    )
+    .await;
+    assert_eq!(
+        twice["message"],
+        "Only the caller that prepared a pending upload can discard it."
+    );
+}
+
+#[tokio::test]
+async fn titles_regenerate_in_the_background_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+
+    let updated = call(
+        &h,
+        &token,
+        "s1_thread_update",
+        json!({ "action": "regenerate_title", "clientRequestId": "regen-1" }),
+    )
+    .await;
+    assert_eq!(updated["title"], "Parent", "{updated}");
+    let command = updated["commandId"].as_str().unwrap();
+    assert_eq!(updated["titleRegeneration"]["requestId"], command);
+    assert!(updated["titleRegeneration"]["startedAt"].is_string());
+    wait_until(|| store.thread(&parent).unwrap().title == "Regenerated Title").await;
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": parent.as_str() }),
+    )
+    .await;
+    assert!(read["thread"]["titleRegeneration"].is_null(), "{read}");
+
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Seed", "message": "Fix the flaky login test", "generateTitle": true }),
+    )
+    .await;
+    let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+    wait_until(|| store.thread(&child).unwrap().title == "Generated Title").await;
+}
+
+#[tokio::test]
+async fn delegation_refuses_wider_modes_and_needs_an_active_parent_run() {
+    let h = paced_harness(Duration::from_millis(40), PermissionMode::AutoAcceptEdits).await;
+    let token = token(&h);
+    let idle = call(&h, &token, "delegate_task", json!({ "task": "x" })).await;
+    assert_eq!(idle["code"], "parent_not_active");
+    start_parent_turn(&h).await;
+    let token = self::token(&h);
+    let wider = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "x", "runtimeMode": "full-access" }),
+    )
+    .await;
+    assert_eq!(wider["code"], "runtime_mode_escalation_denied");
+    let unknown = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "x", "target": { "providerInstanceId": "nope" } }),
+    )
+    .await;
+    assert_eq!(unknown["code"], "provider_unavailable");
+}
+
+#[tokio::test]
+async fn wait_mode_times_out_without_cancelling_and_upgrades_the_wake() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let waited = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Slow work", "mode": "wait", "timeoutMs": 100 }),
+    )
+    .await;
+    assert_eq!(waited["waitTimedOut"], true);
+    let task_id = waited["taskId"].as_str().unwrap();
+    let row = h
+        .engine
+        .store()
+        .task(&TaskId::from_raw(task_id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.completion_wake, CompletionWake::Always);
+    assert_ne!(row.status, DelegationStatus::Cancelled);
+    let cancelled = call(&h, &token, "task_cancel", json!({ "taskId": task_id })).await;
+    assert!(matches!(
+        cancelled["status"].as_str(),
+        Some("cancel_requested" | "cancelled")
+    ));
+}
+
+fn sibling(h: &Harness) -> ThreadSummary {
+    h.engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: h.thread.project_id.clone(),
+                parent_thread_id: None,
+                title: "Sibling".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::FullAccess,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+}
+
+fn token_for(h: &Harness, thread: &ThreadSummary) -> String {
+    let capabilities: BTreeSet<Capability> = [Capability::Orchestration].into_iter().collect();
+    h.engine
+        .mcp()
+        .registry
+        .issue(&thread.thread_id, "fake", false, capabilities)
+        .1
+}
+
+async fn wait_for_active_run(h: &Harness, thread: &ThreadSummary) {
+    let store = h.engine.store().clone();
+    let id = thread.thread_id.clone();
+    wait_until(|| {
+        store
+            .runs(&id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_none())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let other = sibling(&h);
+
+    let sent = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({
+            "threadId": other.thread_id,
+            "message": "Summarize the repo",
+            "outputSchema": { "type": "object", "required": ["ok"], "properties": { "ok": { "type": "boolean" } } },
+            "clientRequestId": "send-1"
+        }),
+    )
+    .await;
+    assert_eq!(sent["delivery"], "started", "{sent}");
+    assert_eq!(sent["status"], "starting");
+    assert_eq!(
+        sent["link"],
+        format!(
+            "[{}](s1-thread://v2/local/{})",
+            other.title, other.thread_id
+        )
+    );
+    let run_id = sent["runId"].as_str().unwrap().to_owned();
+    let replay = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Summarize the repo", "clientRequestId": "send-1" }),
+    )
+    .await;
+    assert_eq!(replay["runId"], run_id.as_str());
+
+    wait_for_active_run(&h, &other).await;
+    let other_token = token_for(&h, &other);
+    let wrong = call(
+        &h,
+        &other_token,
+        "s1_submit_output",
+        json!({ "json": "{\"ok\":5}" }),
+    )
+    .await;
+    assert_eq!(wrong["code"], "invalid_request");
+    assert!(
+        wrong["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The result does not match the schema.\n")
+    );
+    let submitted = call(
+        &h,
+        &other_token,
+        "s1_submit_output",
+        json!({ "json": "{\"ok\":true}" }),
+    )
+    .await;
+    assert_eq!(submitted["runId"], run_id.as_str());
+
+    let waited = call(
+        &h,
+        &token,
+        "s1_thread_wait",
+        json!({ "threadId": other.thread_id, "untilOutput": true, "timeoutMs": 20000 }),
+    )
+    .await;
+    assert_eq!(waited["runId"], run_id.as_str());
+    assert_eq!(waited["status"], "completed");
+    assert_eq!(waited["timedOut"], false);
+    assert_eq!(waited["output"], json!({ "ok": true }));
+
+    let parent = h.thread.clone();
+    let store = h.engine.store().clone();
+    wait_until(|| {
+        store
+            .runs(&parent.thread_id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+    })
+    .await;
+    start_parent_turn_as(&h, "second").await;
+    let first = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Keep going" }),
+    )
+    .await;
+    assert_eq!(first["delivery"], "started", "{first}");
+    wait_for_active_run(&h, &other).await;
+    let queued_a = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "First queued", "mode": "queue" }),
+    )
+    .await;
+    assert_eq!(queued_a["delivery"], "queued");
+    let queued_b = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": other.thread_id, "message": "Second queued", "mode": "queue" }),
+    )
+    .await;
+    let listed = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "list", "threadId": other.thread_id }),
+    )
+    .await;
+    let texts: Vec<&str> = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["First queued", "Second queued"]);
+    let moved = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "reorder", "threadId": other.thread_id, "queuedRunId": queued_b["runId"], "beforeRunId": queued_a["runId"] }),
+    )
+    .await;
+    assert!(moved["sequence"].is_u64());
+    call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "edit", "threadId": other.thread_id, "queuedRunId": queued_a["runId"], "text": "First, edited" }),
+    )
+    .await;
+    let missing = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "cancel", "threadId": other.thread_id }),
+    )
+    .await;
+    assert_eq!(missing["message"], "This action needs `queuedRunId`.");
+    call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "cancel", "threadId": other.thread_id, "queuedRunId": queued_b["runId"] }),
+    )
+    .await;
+    let read = call(
+        &h,
+        &token,
+        "s1_queue",
+        json!({ "action": "read", "threadId": other.thread_id, "queuedRunId": queued_a["runId"] }),
+    )
+    .await;
+    assert_eq!(read["text"], "First, edited");
+    assert_eq!(read["truncated"], false);
+
+    let interrupted = call(
+        &h,
+        &token,
+        "s1_thread_interrupt",
+        json!({ "threadId": other.thread_id }),
+    )
+    .await;
+    assert_eq!(interrupted["status"], "interrupt_requested");
+    let steer_idle = call(
+        &h,
+        &token,
+        "s1_thread_send",
+        json!({ "threadId": h.thread.thread_id, "message": "x", "mode": "steer", "freshContext": true }),
+    )
+    .await;
+    assert_eq!(steer_idle["delivery"], "queued");
+
+    let pending = call(
+        &h,
+        &token,
+        "s1_pending_request",
+        json!({ "action": "list" }),
+    )
+    .await;
+    assert_eq!(pending, json!({ "requestIds": [] }));
+}
+
+async fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test]
+async fn launch_and_create_threads_follow_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    let root = std::path::PathBuf::from(
+        &h.engine
+            .store()
+            .project(&h.thread.project_id)
+            .unwrap()
+            .workspace_root,
+    );
+    git(&root, &["init", "-q", "-b", "main"]).await;
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    )
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({
+            "title": "Fix the login bug\nand more",
+            "message": "Fix it",
+            "workspaceStrategy": { "type": "worktree", "baseRef": "main", "startFromOrigin": false },
+            "clientRequestId": "launch-1"
+        }),
+    )
+    .await;
+    assert_eq!(launched["status"], "starting", "{launched}");
+    assert_eq!(launched["modelSelection"]["instanceId"], "fake");
+    let thread_id = launched["threadId"].as_str().unwrap().to_owned();
+    let thread = h
+        .engine
+        .store()
+        .thread(&s1_protocol::ids::ThreadId::from_raw(thread_id.clone()))
+        .unwrap();
+    assert_eq!(thread.title, "Fix the login bug");
+    assert_eq!(thread.parent_thread_id, None);
+    assert_eq!(thread.created_by, s1_protocol::model::Actor::Agent);
+    let worktree = thread.worktree_path.clone().unwrap();
+    assert!(worktree.starts_with(&home.path().join("worktrees").display().to_string()));
+    assert!(thread.branch.as_deref().unwrap().starts_with("s1code/"));
+    let replay = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Fix the login bug", "clientRequestId": "launch-1" }),
+    )
+    .await;
+    assert_eq!(replay["threadId"], thread_id.as_str());
+
+    let missing = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "workspaceStrategy": { "type": "worktree", "baseRef": "nope", "startFromOrigin": false } }),
+    )
+    .await;
+    assert_eq!(missing["code"], "invalid_request");
+    let message = missing["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Base ref \"nope\" does not resolve to a commit in project"),
+        "{message}"
+    );
+    assert!(message.ends_with("No thread was created. Pass a branch, tag, or commit that exists there, or set startFromOrigin:true if it exists only on a remote."));
+
+    let wider = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "interactionMode": "default", "runtimeMode": "full-access" }),
+    )
+    .await;
+    assert!(wider.get("threadId").is_some(), "{wider}");
+
+    let batch = call(
+        &h,
+        &token,
+        "create_threads",
+        json!({ "threads": [{ "prompt": "Write the docs\nthoroughly" }, { "title": "Second" }, {}] }),
+    )
+    .await;
+    let threads = batch["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 3);
+    assert_eq!(threads[0]["title"], "Write the docs");
+    assert_eq!(threads[0]["status"], "starting");
+    assert_eq!(threads[1]["title"], "Second");
+    assert_eq!(threads[1]["status"], "idle");
+    assert_eq!(threads[1]["runId"], Value::Null);
+    assert_eq!(threads[2]["title"], "Parent thread 3");
+    assert_eq!(threads[0]["createdBy"], "agent");
+    assert_eq!(threads[0]["creationSource"], "mcp");
+}
+
+#[tokio::test]
+async fn thread_management_tools_follow_t3() {
+    let h = paced_harness(Duration::from_millis(200), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let other = sibling(&h);
+    let other_id = other.thread_id.as_str();
+
+    let renamed = call(
+        &h,
+        &token,
+        "s1_thread_update",
+        json!({ "threadId": other_id, "action": "rename", "title": "Login fixes\nignored" }),
+    )
+    .await;
+    assert_eq!(renamed["title"], "Login fixes");
+    assert_eq!(renamed["titleRegeneration"], Value::Null);
+    let invalid = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_update", "arguments": { "threadId": other_id, "action": "rename" } }),
+    )
+    .await;
+    assert!(
+        invalid["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("rename requires title; regenerate_title does not accept one.")
+    );
+
+    let pinned = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "pin" }),
+    )
+    .await;
+    assert!(pinned["sequence"].is_u64(), "{pinned}");
+    let snooze_past = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "snooze", "snoozedUntil": "2000-01-01T00:00:00Z" }),
+    )
+    .await;
+    assert_eq!(
+        snooze_past["message"],
+        format!("Thread {other_id} snooze wake time 2000-01-01T00:00:00Z is not in the future.")
+    );
+    call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "settle" }),
+    )
+    .await;
+    let organized = h
+        .engine
+        .store()
+        .thread(&other.thread_id)
+        .unwrap()
+        .organization;
+    assert!(organized.settled());
+    assert_eq!(organized.pinned_at, None);
+    let listed = call(&h, &token, "s1_thread_list", json!({ "settled": true })).await;
+    assert_eq!(listed["threads"][0]["threadId"], other_id);
+    assert_eq!(listed["threads"][0]["settled"], true);
+    let unread = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "mark_unread" }),
+    )
+    .await;
+    assert_eq!(
+        unread["message"],
+        format!("Thread {other_id} has no completed run to mark unread.")
+    );
+    let own_settle = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "action": "settle" }),
+    )
+    .await;
+    assert_eq!(own_settle, json!({ "settlesWhenTurnEnds": true }));
+
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_configure",
+        json!({ "threadId": other_id }),
+    )
+    .await;
+    assert_eq!(read["modelSelection"]["instanceId"], "fake");
+    assert_eq!(read["runtimeMode"], "full-access");
+
+    let found = call(&h, &token, "s1_thread_search", json!({ "query": "login" })).await;
+    assert_eq!(found["matches"][0]["threadId"], other_id);
+    assert_eq!(found["matches"][0]["source"], "title");
+    let short = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_search", "arguments": { "query": "x" } }),
+    )
+    .await;
+    assert_eq!(short["result"]["isError"], true);
+
+    let parent = h.thread.clone();
+    let store = h.engine.store().clone();
+    wait_until(|| {
+        store
+            .runs(&parent.thread_id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+    })
+    .await;
+    start_parent_turn_as(&h, "again").await;
+    let forked = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "fork", "threadId": h.thread.thread_id }),
+    )
+    .await;
+    let fork_id = forked["targetThreadId"].as_str().unwrap().to_owned();
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&s1_protocol::ids::ThreadId::from_raw(fork_id.clone()))
+            .unwrap()
+            .title,
+        "Parent fork"
+    );
+    let status = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "status", "threadId": fork_id }),
+    )
+    .await;
+    assert_eq!(status["transfers"][0]["status"], "pending");
+    assert_eq!(
+        status["transfers"][0]["sourceThreadId"],
+        h.thread.thread_id.as_str()
+    );
+    let not_fork = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "merge_back", "threadId": other_id, "targetThreadId": h.thread.thread_id }),
+    )
+    .await;
+    assert_eq!(
+        not_fork["message"],
+        format!("Thread {other_id} is not a fork of {}.", h.thread.thread_id)
+    );
+}
+
+#[tokio::test]
+async fn worktree_tools_follow_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::AutoAcceptEdits).await;
+    let root = std::path::PathBuf::from(
+        &h.engine
+            .store()
+            .project(&h.thread.project_id)
+            .unwrap()
+            .workspace_root,
+    );
+    git(&root, &["init", "-q", "-b", "main"]).await;
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    )
+    .await;
+    git(&root, &["branch", "feature/x"]).await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let capabilities: BTreeSet<Capability> = [Capability::Orchestration, Capability::Worktree]
+        .into_iter()
+        .collect();
+    let token = h
+        .engine
+        .mcp()
+        .registry
+        .issue(&h.thread.thread_id, "fake", false, capabilities)
+        .1;
+
+    let status = call(&h, &token, "s1_worktree_status", json!({})).await;
+    assert_eq!(status["attached"], false);
+    assert_eq!(status["defaultStartFromOrigin"], true);
+
+    let refs = call(
+        &h,
+        &token,
+        "s1_worktree_list",
+        json!({ "refKind": "local" }),
+    )
+    .await;
+    assert_eq!(refs["isRepo"], true);
+    assert_eq!(refs["refs"][0]["name"], "main");
+    assert_eq!(refs["refs"][0]["current"], true);
+    assert_eq!(refs["totalCount"], 2);
+    let too_many = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_worktree_list", "arguments": { "limit": 500 } }),
+    )
+    .await;
+    assert_eq!(too_many["result"]["isError"], true);
+
+    let taken = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/x", "startFromOrigin": false }),
+    )
+    .await;
+    assert_eq!(taken["_tag"], "WorktreeMcpFailure");
+    assert_eq!(taken["code"], "invalid_request");
+    let moved = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/y", "startFromOrigin": false, "continuationPrompt": "Continue there" }),
+    )
+    .await;
+    assert_eq!(moved["branch"], "feature/y", "{moved}");
+    assert_eq!(moved["baseRef"], "main");
+    assert_eq!(moved["startedFromOrigin"], false);
+    assert_eq!(moved["setupScript"], json!({ "status": "skipped" }));
+    assert_eq!(
+        moved["continuation"],
+        json!({ "status": "scheduled", "delivery": "queued" })
+    );
+    assert!(moved["note"].as_str().unwrap().ends_with(
+        "Project setup scripts do not run for a handoff from a thread below Full access."
+    ));
+    let thread = h.engine.store().thread(&h.thread.thread_id).unwrap();
+    assert_eq!(thread.branch.as_deref(), Some("feature/y"));
+    let again = call(
+        &h,
+        &token,
+        "s1_worktree_handoff",
+        json!({ "branch": "feature/z" }),
+    )
+    .await;
+    assert_eq!(again["code"], "already_in_worktree");
+
+    let stop = call(
+        &h,
+        &token,
+        "s1_workflow_stop",
+        json!({ "threadId": h.thread.thread_id, "subagentId": "n1" }),
+    )
+    .await;
+    assert_eq!(stop["message"], "This workflow is no longer running.");
+}

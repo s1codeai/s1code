@@ -41,6 +41,9 @@ pub enum StopReason {
 }
 
 impl StopReason {
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
+    }
     pub fn as_str(self) -> &'static str {
         unit_name(&self)
     }

@@ -1,15 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::item::ActionCode;
-use crate::names::{from_unit_name, unit_name};
+use crate::macros::string_enum;
 use crate::shell::{DELETE_PROGRAMS, effective_words, is_compound, program};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PermissionMode {
-    ApprovalRequired,
-    AutoAcceptEdits,
-    FullAccess,
+string_enum! {
+    #[derive(PartialOrd, Ord)]
+    pub enum PermissionMode {
+        ApprovalRequired => "approval-required",
+        AutoAcceptEdits => "auto-accept-edits",
+        Auto => "auto",
+        FullAccess => "full-access",
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,14 +36,6 @@ pub struct SessionScope {
 }
 
 impl PermissionMode {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
-    }
-
     pub fn narrow(self, requested: PermissionMode) -> PermissionMode {
         self.min(requested)
     }
@@ -51,7 +45,7 @@ impl PermissionMode {
         let allowed = match self {
             Self::FullAccess => true,
             Self::AutoAcceptEdits => matches!(action, Read | Search | List | Edit | Create | Move),
-            Self::ApprovalRequired => matches!(action, Read | Search | List),
+            Self::ApprovalRequired | Self::Auto => matches!(action, Read | Search | List),
         };
         if allowed {
             Verdict::Allow
@@ -150,7 +144,18 @@ mod tests {
             allowed(AutoAcceptEdits),
             vec![Read, Search, List, Edit, Create, Move]
         );
+        assert_eq!(allowed(Auto), vec![Read, Search, List]);
         assert_eq!(allowed(FullAccess), all.to_vec());
+    }
+
+    #[test]
+    fn auto_ranks_between_auto_edits_and_full_access_like_t3() {
+        use PermissionMode::*;
+        assert!(AutoAcceptEdits < Auto && Auto < FullAccess);
+        assert_eq!(Auto.narrow(FullAccess), Auto);
+        assert_eq!(FullAccess.narrow(Auto), Auto);
+        assert_eq!(PermissionMode::parse("auto"), Some(Auto));
+        assert_eq!(serde_json::to_value(Auto).unwrap(), "auto");
     }
 
     #[test]

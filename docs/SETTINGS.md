@@ -78,7 +78,7 @@
 | 设置 | 控件 | 存储 | 生效 |
 | :--- | :--- | :--- | :--- |
 | Default agent | 下拉 | Daemon | 新对话页预选；工作区自己的默认 Agent 优先；未设置时取第一个可用的 |
-| Default permissions | 下拉：逐项审批 / 自动编辑 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
+| Default permissions | 下拉：逐项审批 / 自动编辑 / 自动审查 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
 | Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 ⇧Enter 换行，⌘ Enter 模式下 Enter 换行 |
 | Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
 

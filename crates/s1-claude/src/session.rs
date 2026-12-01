@@ -9,18 +9,20 @@ use nix::sys::signal::Signal;
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::InteractionMode;
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
-    TurnOptions, expand_home,
+    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SavedAttachment, SessionConfig,
+    StartError, TurnOptions, expand_home,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::attachments::{self, Budget};
 use crate::launch::{
-    ExitInfo, LaunchSpec, permission_mode_flag, push_tail, schedule_close_escalation, session_args,
-    session_environment, signal_group, spawn_group,
+    ExitInfo, LaunchSpec, push_tail, schedule_close_escalation, session_args, session_environment,
+    signal_group, spawn_group,
 };
 use crate::normalize::{
     Ctx, TailRequest, TaskState, Turn, conversation_missing, signed_out_message,
@@ -72,6 +74,7 @@ struct Process {
     exited: Arc<AtomicBool>,
     stderr: Arc<Mutex<String>>,
     mode: PermissionMode,
+    interaction: InteractionMode,
     options: TurnOptions,
     active_mode: String,
     resumed: bool,
@@ -97,6 +100,12 @@ impl Process {
         self.writer = None;
         schedule_close_escalation(self.pid, self.exited.clone());
     }
+}
+
+struct PendingQuestion {
+    request_id: String,
+    tool_use_id: String,
+    input: Value,
 }
 
 struct PendingApproval {
@@ -129,15 +138,19 @@ pub struct Session {
     session_id: String,
     has_turns: bool,
     desired_mode: PermissionMode,
+    desired_interaction: InteractionMode,
     desired: TurnOptions,
+    background: crate::background::Roster,
     process: Option<Process>,
     retired: Vec<Process>,
     next_generation: u64,
     turn: Option<Turn>,
     pending: Vec<PendingApproval>,
+    questions: Vec<PendingQuestion>,
     tasks: TaskState,
     tails: HashMap<String, TailHandle>,
     idle_epoch: u64,
+    attachment_budget: Budget,
     signed_out: String,
     task_root: PathBuf,
 }
@@ -296,7 +309,9 @@ impl Session {
         Self {
             has_turns: config.resume.is_some(),
             desired_mode: config.mode,
+            desired_interaction: config.interaction_mode,
             desired: TurnOptions::of(&config),
+            background: crate::background::Roster::default(),
             program,
             events,
             commands,
@@ -308,9 +323,11 @@ impl Session {
             next_generation: 0,
             turn: None,
             pending: Vec::new(),
+            questions: Vec::new(),
             tasks,
             tails: HashMap::new(),
             idle_epoch: 0,
+            attachment_budget: Budget::default(),
             signed_out,
             task_root,
             config,
@@ -353,18 +370,38 @@ impl Session {
     }
 
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
+        if self.background.clear() {
+            self.emit(DriverEvent::BackgroundTasks(Vec::new()));
+        }
+        let launch = crate::launch::split_append_system_prompt(
+            &self.config.args,
+            &self.config.cwd,
+            &self.config.env,
+        );
+        let append_system_prompt = self
+            .config
+            .instructions
+            .iter()
+            .map(|instruction| instruction.text.clone())
+            .chain(launch.append_system_prompt)
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let spec = LaunchSpec {
             program: self.program.clone(),
             cwd: self.config.cwd.clone(),
             session_id: self.session_id.clone(),
             resume,
             mode: self.desired_mode,
+            interaction_mode: self.desired_interaction,
             model: self.desired.model.clone(),
             effort: self.desired.effort.clone(),
             fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
-            extra: self.config.args.clone(),
+            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
+            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
+            extra: launch.rest,
         };
         let args = session_args(&spec);
+        let active_mode = spec.permission_mode_flag().to_owned();
         let env = session_environment(&self.config.env, resume);
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
@@ -445,6 +482,7 @@ impl Session {
         let _ = writer_tx.send(initialize_frame(
             &initialize_id,
             self.config.title.as_deref(),
+            Some(append_system_prompt.as_str()).filter(|text| !text.is_empty()),
         ));
         self.process = Some(Process {
             generation,
@@ -454,8 +492,9 @@ impl Session {
             exited,
             stderr: stderr_tail,
             mode: self.desired_mode,
+            interaction: self.desired_interaction,
             options: self.desired.clone(),
-            active_mode: permission_mode_flag(self.desired_mode).to_owned(),
+            active_mode,
             resumed: resume,
             initialize_id,
             initialized: false,
@@ -557,6 +596,7 @@ impl Session {
     fn reset_session(&mut self) {
         self.session_id = uuid_v4();
         self.has_turns = false;
+        self.attachment_budget = Budget::default();
         self.tasks = TaskState {
             known: false,
             list: None,
@@ -612,13 +652,17 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) -> Flow {
         match command {
-            DriverCommand::Prompt { text } => self.on_prompt(text),
+            DriverCommand::Prompt { text, attachments } => self.on_prompt(&text, &attachments),
             DriverCommand::Interrupt => {
                 self.on_interrupt();
                 Flow::Continue
             }
             DriverCommand::SetMode(mode) => {
                 self.desired_mode = mode;
+                Flow::Continue
+            }
+            DriverCommand::SetInteractionMode(mode) => {
+                self.desired_interaction = mode;
                 Flow::Continue
             }
             DriverCommand::Configure(options) => {
@@ -632,29 +676,72 @@ impl Session {
                 self.on_answer(&request_key, decision);
                 Flow::Continue
             }
+            DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            } => {
+                self.on_answer_question(&request_key, &answers);
+                Flow::Continue
+            }
             DriverCommand::Shutdown => Flow::Stop,
         }
     }
 
-    fn on_prompt(&mut self, text: String) -> Flow {
+    fn on_prompt(&mut self, text: &str, attachments: &[SavedAttachment]) -> Flow {
         self.idle_epoch += 1;
+        if self
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.interrupted || self.process.as_ref().is_none_or(|p| p.closing))
+        {
+            self.emit(DriverEvent::SteerRejected {
+                attachments: attachments.to_vec(),
+                text: text.to_owned(),
+            });
+            return Flow::Continue;
+        }
+        let content = attachments::content(text, attachments, &mut self.attachment_budget);
         if let Some(turn) = self.turn.as_mut() {
             if self.process.as_ref().is_some_and(|p| !p.closing) && !turn.interrupted {
-                let uuid = uuid_v4();
-                turn.steered = true;
-                turn.pending_steers.insert(uuid.clone());
-                self.write(user_message_frame(&text, &uuid, true));
-            } else {
-                self.emit(DriverEvent::SteerRejected { text });
+                match content {
+                    Ok(content) => {
+                        let uuid = uuid_v4();
+                        turn.steered = true;
+                        turn.pending_steers.insert(uuid.clone());
+                        self.write(user_message_frame(&content, &uuid, true));
+                    }
+                    Err(error) => {
+                        tracing::warn!("steer rejected: {error}");
+                        self.emit(DriverEvent::SteerRejected {
+                            text: text.to_owned(),
+                            attachments: attachments.to_vec(),
+                        });
+                    }
+                }
             }
             return Flow::Continue;
         }
-        self.turn = Some(Turn::new(text.clone()));
+        let content = match content {
+            Ok(content) => content,
+            Err(error) => {
+                self.turn = Some(Turn::default());
+                self.finish_turn(
+                    StopReason::Failed,
+                    Some((SystemCode::AgentError, error.to_string())),
+                    Usage::default(),
+                );
+                return Flow::Continue;
+            }
+        };
+        self.turn = Some(Turn::new(content.clone()));
         let needs_new = match &self.process {
             None => true,
             Some(process) => {
                 process.closing
                     || process.mode != self.desired_mode
+                    || process.interaction != self.desired_interaction
+                    || (process.active_mode == "plan"
+                        && self.desired_interaction == InteractionMode::Default)
                     || process.options != self.desired
             }
         };
@@ -667,7 +754,7 @@ impl Session {
                 return self.fail_hard(format!("Failed to spawn Claude Code process: {error}"));
             }
         }
-        self.write(user_message_frame(&text, &uuid_v4(), false));
+        self.write(user_message_frame(&content, &uuid_v4(), false));
         Flow::Continue
     }
 
@@ -751,10 +838,40 @@ impl Session {
                 request_key: pending.request_id,
             });
         }
+        for question in std::mem::take(&mut self.questions) {
+            self.emit(DriverEvent::QuestionWithdrawn {
+                request_key: question.request_id,
+            });
+        }
+    }
+
+    fn on_answer_question(
+        &mut self,
+        request_key: &str,
+        answers: &std::collections::BTreeMap<String, Vec<String>>,
+    ) {
+        let Some(index) = self
+            .questions
+            .iter()
+            .position(|question| question.request_id == request_key)
+        else {
+            return;
+        };
+        let question = self.questions.remove(index);
+        let updated = crate::wire::question_input(&question.input, answers);
+        self.write(crate::wire::question_answer(
+            &question.request_id,
+            &question.tool_use_id,
+            &updated,
+        ));
     }
 
     fn arm_idle(&mut self) {
-        if self.turn.is_some() || !self.pending.is_empty() || self.live_process().is_none() {
+        if self.turn.is_some()
+            || !self.pending.is_empty()
+            || !self.questions.is_empty()
+            || self.live_process().is_none()
+        {
             return;
         }
         self.idle_epoch += 1;
@@ -935,6 +1052,10 @@ impl Session {
         if id == process.initialize_id {
             if success {
                 process.initialized = true;
+                if let Some(mcp) = self.config.mcp.as_ref() {
+                    let frame = crate::wire::mcp_set_servers_frame(&control_request_id(), mcp);
+                    self.write(frame);
+                }
             } else {
                 process.init_error = Some(
                     str_field(response, "error")
@@ -1038,7 +1159,21 @@ impl Session {
         self.emit_all(out);
         match tool_name.as_str() {
             "AskUserQuestion" => {
-                self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
+                let questions = crate::wire::questions_of(&input);
+                if questions.is_empty() {
+                    self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
+                    return;
+                }
+                self.questions.push(PendingQuestion {
+                    request_id: request_id.to_owned(),
+                    tool_use_id: tool_use_id.clone(),
+                    input: input.clone(),
+                });
+                self.emit(DriverEvent::Question {
+                    request_key: request_id.to_owned(),
+                    tool_key: Some(tool_use_id.clone()),
+                    questions,
+                });
                 return;
             }
             "ExitPlanMode" => {
@@ -1142,6 +1277,14 @@ impl Session {
         }
         let kind = str_field(frame, "type").unwrap_or_default();
         let subtype = str_field(frame, "subtype").unwrap_or_default();
+        if kind == "assistant" {
+            self.background.on_assistant(frame);
+        }
+        if kind == "system" && self.background.on_system(frame) {
+            self.emit(DriverEvent::BackgroundTasks(
+                self.background.tasks().to_vec(),
+            ));
+        }
         if kind == "system" {
             if let Some(mode) = str_field(frame, "permissionMode")
                 && let Some(process) = self.process.as_mut()

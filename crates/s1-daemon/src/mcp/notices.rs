@@ -1,0 +1,98 @@
+use std::sync::Mutex;
+
+use s1_protocol::event::StopReason;
+use s1_protocol::ids::{RequestId, ThreadId};
+use tokio::sync::{mpsc, watch};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    TurnEnded {
+        thread: ThreadId,
+        stop: StopReason,
+    },
+    QuestionAsked {
+        thread: ThreadId,
+        request_id: RequestId,
+    },
+}
+
+pub struct Notices {
+    tx: mpsc::UnboundedSender<Notice>,
+    rx: Mutex<Option<mpsc::UnboundedReceiver<Notice>>>,
+    changes: watch::Sender<u64>,
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        Self {
+            tx,
+            rx: Mutex::new(Some(rx)),
+            changes: watch::Sender::new(0),
+        }
+    }
+}
+
+impl Notices {
+    pub fn turn_ended(&self, thread: &ThreadId, stop: StopReason) {
+        let notice = Notice::TurnEnded {
+            thread: thread.clone(),
+            stop,
+        };
+        if self.tx.send(notice).is_err() {
+            tracing::debug!("orchestration notice dropped after shutdown");
+        }
+    }
+
+    pub fn question_asked(&self, thread: &ThreadId, request_id: &RequestId) {
+        let notice = Notice::QuestionAsked {
+            thread: thread.clone(),
+            request_id: request_id.clone(),
+        };
+        if self.tx.send(notice).is_err() {
+            tracing::debug!("orchestration notice dropped after shutdown");
+        }
+    }
+
+    pub fn status_changed(&self) {
+        self.changes.send_modify(|generation| *generation += 1);
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    pub(super) fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<Notice>> {
+        self.rx.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn buffers_notices_until_the_consumer_starts() {
+        let notices = Notices::default();
+        let thread = ThreadId::new();
+        notices.turn_ended(&thread, StopReason::EndTurn);
+        let mut rx = notices.take_receiver().unwrap();
+        assert!(notices.take_receiver().is_none());
+        assert_eq!(
+            rx.recv().await,
+            Some(Notice::TurnEnded {
+                thread,
+                stop: StopReason::EndTurn
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn status_changes_wake_subscribers() {
+        let notices = Notices::default();
+        let mut changes = notices.subscribe();
+        notices.status_changed();
+        changes.changed().await.unwrap();
+        assert_eq!(*changes.borrow_and_update(), 1);
+    }
+}

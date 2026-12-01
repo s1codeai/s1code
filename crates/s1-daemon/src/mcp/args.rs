@@ -1,0 +1,161 @@
+use std::ops::Deref;
+
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value};
+
+use s1_protocol::task::ProviderOption;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Text<const MAX: usize>(String);
+
+pub type Prompt = Text<120_000>;
+pub type Title = Text<512>;
+pub type RequestKey = Text<256>;
+pub type Name = Text<{ usize::MAX }>;
+
+impl<const MAX: usize> Text<MAX> {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl<const MAX: usize> Deref for Text<MAX> {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de, const MAX: usize> Deserialize<'de> for Text<MAX> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(D::Error::custom("expected a non-empty string"));
+        }
+        if trimmed.chars().count() > MAX {
+            return Err(D::Error::custom(format!(
+                "expected at most {MAX} characters"
+            )));
+        }
+        Ok(Self(trimmed.to_owned()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limit<const MAX: usize>(usize);
+
+impl<const MAX: usize> Limit<MAX> {
+    pub fn get(self) -> usize {
+        self.0
+    }
+
+    pub fn or(limit: Option<Self>, default: usize) -> usize {
+        limit.map_or(default, Self::get)
+    }
+}
+
+impl<'de, const MAX: usize> Deserialize<'de> for Limit<MAX> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match u64::deserialize(deserializer)? {
+            0 => Err(D::Error::custom("expected a positive integer")),
+            value => Ok(Self(usize::try_from(value).unwrap_or(MAX).min(MAX))),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Options(pub Vec<ProviderOption>);
+
+impl<'de> Deserialize<'de> for Options {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Form {
+            List(Vec<ProviderOption>),
+            Record(Map<String, Value>),
+        }
+        let options = match Form::deserialize(deserializer)? {
+            Form::List(list) => list,
+            Form::Record(record) => record
+                .into_iter()
+                .map(|(id, value)| ProviderOption { id, value })
+                .collect(),
+        };
+        Ok(Self(
+            options.into_iter().filter(|o| !o.value.is_null()).collect(),
+        ))
+    }
+}
+
+pub fn nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+pub fn json_or_text<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    match Option::<Value>::deserialize(deserializer)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(D::Error::custom),
+        Some(value) => serde_json::from_value(value)
+            .map(Some)
+            .map_err(D::Error::custom),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[derive(Debug, Deserialize)]
+    struct Probe {
+        #[serde(default, deserialize_with = "json_or_text")]
+        target: Option<Target>,
+        limit: Option<Limit<100>>,
+        title: Option<Title>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Target {
+        options: Option<Options>,
+    }
+
+    #[test]
+    fn decodes_like_t3_boundaries() {
+        let probe: Probe = serde_json::from_value(json!({
+            "target": "{\"options\":{\"effort\":\"high\",\"fast\":null}}",
+            "limit": 500,
+            "title": "  Review  ",
+        }))
+        .unwrap();
+        let options = probe.target.unwrap().options.unwrap().0;
+        assert_eq!(
+            options,
+            vec![ProviderOption {
+                id: "effort".into(),
+                value: json!("high")
+            }]
+        );
+        assert_eq!(probe.limit.unwrap().get(), 100);
+        assert_eq!(probe.title.unwrap().as_str(), "Review");
+        assert!(serde_json::from_value::<Probe>(json!({ "limit": 0 })).is_err());
+        assert!(serde_json::from_value::<Probe>(json!({ "title": "  " })).is_err());
+    }
+}

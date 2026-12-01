@@ -71,7 +71,7 @@ fn create(h: &Harness) -> ThreadCreateParams {
         permission_mode: None,
         model_id: None,
         effort: None,
-        orchestration: false,
+        interaction_mode: None,
     }
 }
 
@@ -185,6 +185,7 @@ async fn settings_round_trip_and_shape_new_threads() {
             effort: Some("max".into()),
             agent_id: None,
             archived: None,
+            interaction_mode: None,
             pinned: None,
         })
         .await

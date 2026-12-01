@@ -119,7 +119,7 @@ pub struct ThreadView {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
-    pub orchestration_enabled: bool,
+    pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
     pub archived: bool,
@@ -174,6 +174,35 @@ pub struct PlanEntryView {
     pub status: PlanEntryStatus,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct QuestionOptionView {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct QuestionView {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    pub options: Vec<QuestionOptionView>,
+    pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AnswerView {
+    pub question_id: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct AttachmentView {
+    pub kind: String,
+    pub name: String,
+    pub mime_type: String,
+    pub size_bytes: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
@@ -206,6 +235,11 @@ pub struct ItemView {
     pub child_thread_id: Option<String>,
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
+    pub wake: bool,
+    pub request_id: String,
+    pub questions: Vec<QuestionView>,
+    pub answers: Vec<AnswerView>,
+    pub attachments: Vec<AttachmentView>,
     pub system_code: Option<SystemCode>,
     pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
@@ -332,12 +366,12 @@ pub fn thread(
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
         permission_mode: t.permission_mode.into(),
-        orchestration_enabled: t.orchestration_enabled,
+        interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
         archived: t.archived,
-        pinned: t.pinned_at.is_some(),
-        pinned_at: t.pinned_at.map(|at| at as f64),
+        pinned: t.organization.pinned_at.is_some(),
+        pinned_at: t.organization.pinned_at.map(|at| at as f64),
         created_at: t.created_at as f64,
         updated_at: t.updated_at as f64,
     }
@@ -407,6 +441,11 @@ pub fn item(i: &Item) -> ItemView {
         child_thread_id: None,
         conclusion: None,
         delegated_by: None,
+        wake: false,
+        request_id: String::new(),
+        questions: Vec::new(),
+        answers: Vec::new(),
+        attachments: Vec::new(),
         system_code: None,
         reset_reason: None,
         created_at: i.created_at as f64,
@@ -416,10 +455,23 @@ pub fn item(i: &Item) -> ItemView {
         ItemBody::UserMsg {
             text,
             delegated_from,
-            ..
+            client_msg_id,
+            attachments,
         } => {
             view.text = text.clone();
+            view.attachments = attachments
+                .iter()
+                .map(|a| AttachmentView {
+                    kind: a.kind.as_str().to_owned(),
+                    name: a.name.clone(),
+                    mime_type: a.mime_type.clone(),
+                    size_bytes: a.size_bytes as f64,
+                })
+                .collect();
             view.delegated_by = delegated_from.as_ref().map(|d| d.agent_id.clone());
+            view.wake = client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:"));
         }
         ItemBody::AgentMsg { text } => view.text = text.clone(),
         ItemBody::Thought { text, duration_ms } => {
@@ -432,6 +484,39 @@ pub fn item(i: &Item) -> ItemView {
                 .map(|e| PlanEntryView {
                     content: e.content.clone(),
                     status: e.status.into(),
+                })
+                .collect();
+        }
+        ItemBody::ProposedPlan { text } => view.text = text.clone(),
+        ItemBody::Question {
+            request_id,
+            questions,
+            answers,
+        } => {
+            view.request_id = request_id.to_string();
+            view.questions = questions
+                .iter()
+                .map(|q| QuestionView {
+                    id: q.id.clone(),
+                    header: q.header.clone(),
+                    question: q.question.clone(),
+                    options: q
+                        .options
+                        .iter()
+                        .map(|o| QuestionOptionView {
+                            label: o.label.clone(),
+                            description: o.description.clone(),
+                        })
+                        .collect(),
+                    multi_select: q.multi_select,
+                })
+                .collect();
+            view.answers = answers
+                .iter()
+                .flatten()
+                .map(|(question_id, values)| AnswerView {
+                    question_id: question_id.clone(),
+                    values: values.clone(),
                 })
                 .collect();
         }

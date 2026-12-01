@@ -229,7 +229,7 @@ mod tests {
             ThreadStatus::as_str,
         );
         round_trip(
-            &every!(PermissionMode: ApprovalRequired, AutoAcceptEdits, FullAccess),
+            &every!(PermissionMode: ApprovalRequired, AutoAcceptEdits, Auto, FullAccess),
             PermissionMode::as_str,
         );
         round_trip(

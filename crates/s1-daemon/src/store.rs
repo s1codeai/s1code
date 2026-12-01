@@ -4,17 +4,27 @@ use std::sync::{Mutex, MutexGuard};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage};
-use s1_protocol::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
+use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
-    PendingPermission, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp,
+    Actor, CreationSource, Organization, PendingPermission, ProjectSummary, SettledOverride,
+    ThreadStatus, ThreadSummary, Timestamp,
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
-use serde::{Deserialize, Serialize};
 
 use crate::db;
+
+mod queue;
+mod receipts;
+mod tasks;
+mod transfers;
+
+pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
+pub use tasks::{DelegatedTask, TaskUpdate};
+pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -73,29 +83,33 @@ pub struct NewThread {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: PermissionMode,
-    pub orchestration_enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct QueuedMessage {
-    pub queue_id: String,
-    pub thread_id: ThreadId,
-    pub client_msg_id: Option<ClientMsgId>,
-    pub item_id: ItemId,
-    pub text: String,
-    pub created_at: Timestamp,
-}
-
-#[derive(Serialize, Deserialize)]
-struct QueuePayload {
-    item_id: ItemId,
-    text: String,
+    pub interaction_mode: InteractionMode,
+    pub created_by: Actor,
+    pub creation_source: CreationSource,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Enqueued {
-    New(QueuedMessage),
-    Duplicate(ItemId),
+pub struct RunRow {
+    pub turn_id: TurnId,
+    pub stop_reason: Option<StopReason>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub fresh_context: bool,
+    pub output_schema: Option<serde_json::Value>,
+    pub output: Option<serde_json::Value>,
+}
+
+fn json_column(index: usize, text: Option<String>) -> rusqlite::Result<Option<serde_json::Value>> {
+    text.map(|text| {
+        serde_json::from_str(&text).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                index,
+                rusqlite::types::Type::Text,
+                err.into(),
+            )
+        })
+    })
+    .transpose()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -214,20 +228,23 @@ impl Store {
             model_id: new.model_id,
             effort: new.effort,
             permission_mode: new.permission_mode,
-            orchestration_enabled: new.orchestration_enabled,
+            interaction_mode: new.interaction_mode,
+            created_by: new.created_by,
+            creation_source: new.creation_source,
+            organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,
             branch: None,
             archived: false,
-            pinned_at: None,
             created_at: at,
             updated_at: at,
         };
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-                permission_mode, orchestration_enabled, status, created_at, updated_at, effort)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
+                permission_mode, interaction_mode, status, created_at, updated_at, effort,
+                created_by, creation_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -236,10 +253,12 @@ impl Store {
                 thread.agent_id,
                 thread.model_id,
                 thread.permission_mode.as_str(),
-                thread.orchestration_enabled,
+                thread.interaction_mode.as_str(),
                 thread.status.as_str(),
                 at,
-                thread.effort
+                thread.effort,
+                thread.created_by.as_str(),
+                thread.creation_source.as_str()
             ],
         )?;
         Ok(thread)
@@ -310,7 +329,8 @@ impl Store {
             && patch.model_id.is_none()
             && patch.effort.is_none()
             && patch.agent_id.is_none()
-            && patch.archived.is_none();
+            && patch.archived.is_none()
+            && patch.interaction_mode.is_none();
         let changed = self.lock().execute(
             "UPDATE threads SET
                 title = COALESCE(?2, title),
@@ -320,6 +340,7 @@ impl Store {
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
+                interaction_mode = COALESCE(?11, interaction_mode),
                 pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
              WHERE thread_id = ?1",
             params![
@@ -332,7 +353,8 @@ impl Store {
                 at,
                 patch.effort,
                 patch.pinned,
-                pin_only
+                pin_only,
+                patch.interaction_mode.map(InteractionMode::as_str)
             ],
         )?;
         if changed == 0 {
@@ -572,6 +594,36 @@ impl Store {
         Ok(())
     }
 
+    pub fn record_turn_request(
+        &self,
+        turn: &TurnId,
+        fresh_context: bool,
+        output_schema: Option<&serde_json::Value>,
+    ) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE turns SET fresh_context = ?2, output_schema = ?3 WHERE turn_id = ?1",
+            params![
+                turn.as_str(),
+                fresh_context,
+                output_schema.map(serde_json::Value::to_string)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn submit_output(
+        &self,
+        turn: &TurnId,
+        output: &serde_json::Value,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE turns SET output_json = ?2, output_submitted_at = ?3 WHERE turn_id = ?1",
+            params![turn.as_str(), output.to_string(), at],
+        )?;
+        Ok(())
+    }
+
     pub fn end_turn(
         &self,
         turn: &TurnId,
@@ -594,6 +646,39 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn timeline(&self, thread: &ThreadId) -> StoreResult<Vec<Item>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload_json FROM thread_items WHERE thread_id = ?1 ORDER BY first_seq ASC",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |r| r.get::<_, String>(0))?;
+        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+    }
+
+    pub fn runs(&self, thread: &ThreadId) -> StoreResult<Vec<RunRow>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
+                 output_json FROM turns
+             WHERE thread_id = ?1 ORDER BY started_at ASC, rowid ASC",
+        )?;
+        let rows = stmt.query_map(params![thread.as_str()], |r| {
+            Ok(RunRow {
+                turn_id: TurnId::from_raw(r.get::<_, String>(0)?),
+                stop_reason: r
+                    .get::<_, Option<String>>(1)?
+                    .map(|reason| parse_column(1, &reason, StopReason::parse))
+                    .transpose()?,
+                started_at: r.get(2)?,
+                ended_at: r.get(3)?,
+                fresh_context: r.get(4)?,
+                output_schema: json_column(5, r.get(5)?)?,
+                output: json_column(6, r.get(6)?)?,
+            })
+        })?;
+        rows.map(|r| Ok(r?)).collect()
     }
 
     pub fn turns_for(&self, thread: &ThreadId, items: &[Item]) -> StoreResult<Vec<TurnSummary>> {
@@ -636,129 +721,64 @@ impl Store {
         Ok(out)
     }
 
-    pub fn enqueue_message(
+    pub fn set_organization(
         &self,
         thread: &ThreadId,
-        client_msg_id: &ClientMsgId,
-        text: &str,
+        organization: &Organization,
+        touch: bool,
         at: Timestamp,
-    ) -> StoreResult<Enqueued> {
-        let mut conn = self.lock();
-        let tx = conn.transaction()?;
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
-                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(item_id) = existing {
-            return Ok(Enqueued::Duplicate(ItemId::from_raw(item_id)));
-        }
-        let queued: Option<String> = tx
-            .query_row(
-                "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(json) = queued {
-            let payload: QueuePayload = serde_json::from_str(&json)?;
-            return Ok(Enqueued::Duplicate(payload.item_id));
-        }
-        let entry = QueuedMessage {
-            queue_id: format!("que_{}", ItemId::new().as_str().trim_start_matches("itm_")),
-            thread_id: thread.clone(),
-            client_msg_id: Some(client_msg_id.clone()),
-            item_id: ItemId::new(),
-            text: text.to_owned(),
-            created_at: at,
-        };
-        let payload = serde_json::to_string(&QueuePayload {
-            item_id: entry.item_id.clone(),
-            text: entry.text.clone(),
-        })?;
-        tx.execute(
-            "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json, created_at)
-             VALUES (?1, ?2, 'user_msg', ?3, ?4, ?5)",
-            params![entry.queue_id, thread.as_str(), client_msg_id.as_str(), payload, at],
+    ) -> StoreResult<ThreadSummary> {
+        self.lock().execute(
+            "UPDATE threads SET pinned_at = ?2, pin_order_key = ?3, settled_override = ?4,
+                 settled_at = ?5, unsettled_at = ?6, snoozed_until = ?7, snoozed_at = ?8,
+                 last_snooze_wake_at = ?9, last_visited_at = ?10,
+                 updated_at = CASE WHEN ?11 THEN ?12 ELSE updated_at END
+             WHERE thread_id = ?1",
+            params![
+                thread.as_str(),
+                organization.pinned_at,
+                organization.pin_order_key,
+                organization.settled_override.map(SettledOverride::as_str),
+                organization.settled_at,
+                organization.unsettled_at,
+                organization.snoozed_until,
+                organization.snoozed_at,
+                organization.last_snooze_wake_at,
+                organization.last_visited_at,
+                touch,
+                at
+            ],
         )?;
-        tx.commit()?;
-        Ok(Enqueued::New(entry))
+        self.thread(thread)
     }
 
-    pub fn next_queued(&self, thread: &ThreadId) -> StoreResult<Option<QueuedMessage>> {
-        let row = self
-            .lock()
-            .query_row(
-                "SELECT queue_id, client_msg_id, payload_json, created_at FROM thread_queue
-                 WHERE thread_id = ?1 ORDER BY created_at, rowid LIMIT 1",
-                [thread.as_str()],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, Option<String>>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, i64>(3)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((queue_id, client_msg_id, json, created_at)) = row else {
-            return Ok(None);
-        };
-        let payload: QueuePayload = serde_json::from_str(&json)?;
-        Ok(Some(QueuedMessage {
-            queue_id,
-            thread_id: thread.clone(),
-            client_msg_id: client_msg_id.map(ClientMsgId::from_raw),
-            item_id: payload.item_id,
-            text: payload.text,
-            created_at,
-        }))
-    }
-
-    pub fn deliver_queued(
-        &self,
-        entry: &QueuedMessage,
-        turn: &TurnId,
-        at: Timestamp,
-    ) -> StoreResult<(u64, Item)> {
-        let item = Item {
-            item_id: entry.item_id.clone(),
-            turn_id: turn.clone(),
-            status: ItemStatus::Completed,
-            body: ItemBody::UserMsg {
-                text: entry.text.clone(),
-                client_msg_id: entry.client_msg_id.clone(),
-                delegated_from: None,
-            },
-            created_at: at,
-            updated_at: at,
-        };
-        let event = ThreadEvent::for_item(item.clone());
-        let mut conn = self.lock();
-        let tx = conn.transaction()?;
-        let seq = next_seq(&tx, &entry.thread_id)?;
-        insert_event(&tx, &entry.thread_id, seq, &event, at)?;
-        upsert_item(&tx, &entry.thread_id, &item, seq)?;
-        tx.execute(
-            "DELETE FROM thread_queue WHERE queue_id = ?1",
-            [&entry.queue_id],
-        )?;
-        bump_thread(&tx, &entry.thread_id, seq, at)?;
-        tx.commit()?;
-        Ok((seq, item))
-    }
-
-    pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
-        let n: i64 = self.lock().query_row(
-            "SELECT count(*) FROM thread_queue WHERE thread_id = ?1",
-            [thread.as_str()],
+    pub fn smallest_pin_order_key(&self) -> StoreResult<Option<String>> {
+        Ok(self.lock().query_row(
+            "SELECT MIN(pin_order_key) FROM threads WHERE pinned_at IS NOT NULL",
+            [],
             |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_branch(&self, thread: &ThreadId, branch: Option<&str>) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE threads SET branch = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), branch],
         )?;
-        Ok(n as u64)
+        Ok(())
+    }
+
+    pub fn set_worktree(
+        &self,
+        thread: &ThreadId,
+        worktree_path: &str,
+        branch: Option<&str>,
+    ) -> StoreResult<ThreadSummary> {
+        self.lock().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3 WHERE thread_id = ?1",
+            params![thread.as_str(), worktree_path, branch],
+        )?;
+        self.thread(thread)
     }
 
     pub fn insert_permission(
@@ -880,8 +900,9 @@ impl Store {
         }
         report.expired_permissions = expired;
         report.failed_delegations = self.lock().execute(
-            "UPDATE delegations SET status = 'failed', final_summary = 'daemon_restarted', completed_at = ?1
-             WHERE status IN ('running', 'queued')",
+            "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
+                 completed_at = ?1, updated_at = ?1
+             WHERE status IN ('queued', 'starting', 'running', 'waiting')",
             [at],
         )?;
         Ok(report)
@@ -933,8 +954,10 @@ impl Store {
 
 const THREAD_SELECT: &str =
     "SELECT thread_id, project_id, parent_thread_id, title, agent_id, model_id,
-    permission_mode, orchestration_enabled, status, last_seq, worktree_path, branch, archived_at,
-    created_at, updated_at, effort, pinned_at FROM threads";
+    permission_mode, interaction_mode, status, last_seq, worktree_path, branch, archived_at,
+    created_at, updated_at, effort, created_by, creation_source, pinned_at, pin_order_key,
+    settled_override, settled_at, unsettled_at, snoozed_until, snoozed_at, last_snooze_wake_at,
+    last_visited_at FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -947,11 +970,18 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     })
 }
 
+fn parse_column<T>(index: usize, value: &str, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
+    parse(value).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            Type::Text,
+            Box::new(UnknownValue(value.to_owned())),
+        )
+    })
+}
 fn parsed<T>(r: &Row<'_>, index: usize, parse: fn(&str) -> Option<T>) -> rusqlite::Result<T> {
     let value: String = r.get(index)?;
-    parse(&value).ok_or_else(|| {
-        rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(UnknownValue(value)))
-    })
+    parse_column(index, &value, parse)
 }
 
 fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
@@ -963,7 +993,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         agent_id: r.get(4)?,
         model_id: r.get(5)?,
         permission_mode: parsed(r, 6, PermissionMode::parse)?,
-        orchestration_enabled: r.get(7)?,
+        interaction_mode: parsed(r, 7, InteractionMode::parse)?,
         status: parsed(r, 8, ThreadStatus::parse)?,
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
@@ -972,11 +1002,26 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
-        pinned_at: r.get(16)?,
+        created_by: parse_column(16, &r.get::<_, String>(16)?, Actor::parse)?,
+        creation_source: parse_column(17, &r.get::<_, String>(17)?, CreationSource::parse)?,
+        organization: Organization {
+            pinned_at: r.get(18)?,
+            pin_order_key: r.get(19)?,
+            settled_override: r
+                .get::<_, Option<String>>(20)?
+                .map(|text| parse_column(20, &text, SettledOverride::parse))
+                .transpose()?,
+            settled_at: r.get(21)?,
+            unsettled_at: r.get(22)?,
+            snoozed_until: r.get(23)?,
+            snoozed_at: r.get(24)?,
+            last_snooze_wake_at: r.get(25)?,
+            last_visited_at: r.get(26)?,
+        },
     })
 }
 
-fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
+pub(super) fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u64> {
     let last: i64 = tx
         .query_row(
             "SELECT last_seq FROM threads WHERE thread_id = ?1",
@@ -988,7 +1033,7 @@ fn next_seq(tx: &rusqlite::Transaction<'_>, thread: &ThreadId) -> StoreResult<u6
     Ok(last as u64 + 1)
 }
 
-fn insert_event(
+pub(super) fn insert_event(
     tx: &rusqlite::Transaction<'_>,
     thread: &ThreadId,
     seq: u64,
@@ -1010,7 +1055,7 @@ fn insert_event(
     Ok(())
 }
 
-fn upsert_item(
+pub(super) fn upsert_item(
     tx: &rusqlite::Transaction<'_>,
     thread: &ThreadId,
     item: &Item,
@@ -1033,7 +1078,7 @@ fn upsert_item(
     Ok(())
 }
 
-fn bump_thread(
+pub(super) fn bump_thread(
     tx: &rusqlite::Transaction<'_>,
     thread: &ThreadId,
     seq: u64,
@@ -1050,6 +1095,7 @@ fn bump_thread(
 mod tests {
     use super::*;
     use s1_protocol::event::DeltaChannel;
+    use s1_protocol::ids::ClientMsgId;
     use s1_protocol::item::ActionCode;
 
     fn setup() -> (Store, ThreadSummary) {
@@ -1065,7 +1111,9 @@ mod tests {
                     model_id: None,
                     effort: Some("high".into()),
                     permission_mode: PermissionMode::ApprovalRequired,
-                    orchestration_enabled: false,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
                 },
                 1,
             )
@@ -1082,8 +1130,29 @@ mod tests {
             effort: None,
             agent_id: None,
             archived: None,
+            interaction_mode: None,
             pinned: None,
         }
+    }
+
+    #[test]
+    fn interaction_mode_round_trips() {
+        let (store, thread) = setup();
+        assert_eq!(thread.interaction_mode, InteractionMode::Default);
+        let plan = store
+            .update_thread(
+                &ThreadUpdateParams {
+                    interaction_mode: Some(InteractionMode::Plan),
+                    ..patch(&thread)
+                },
+                1,
+            )
+            .unwrap();
+        assert_eq!(plan.interaction_mode, InteractionMode::Plan);
+        assert_eq!(
+            store.thread(&thread.thread_id).unwrap().interaction_mode,
+            InteractionMode::Plan
+        );
     }
 
     #[test]
@@ -1115,20 +1184,20 @@ mod tests {
         let mut pin = patch(&thread);
         pin.pinned = Some(true);
         let pinned = store.update_thread(&pin, 5).unwrap();
-        assert_eq!(pinned.pinned_at, Some(5));
+        assert_eq!(pinned.organization.pinned_at, Some(5));
         assert_eq!(pinned.updated_at, thread.updated_at);
         let again = store.update_thread(&pin, 9).unwrap();
-        assert_eq!(again.pinned_at, Some(5));
+        assert_eq!(again.organization.pinned_at, Some(5));
         let mut archive = patch(&thread);
         archive.archived = Some(true);
         let archived = store.update_thread(&archive, 10).unwrap();
         assert!(archived.archived);
-        assert_eq!(archived.pinned_at, Some(5));
+        assert_eq!(archived.organization.pinned_at, Some(5));
         let mut unpin = patch(&thread);
         unpin.pinned = Some(false);
         let cleared = store.update_thread(&unpin, 11).unwrap();
-        assert_eq!(cleared.pinned_at, None);
-        assert_eq!(store.threads().unwrap()[0].pinned_at, None);
+        assert_eq!(cleared.organization.pinned_at, None);
+        assert_eq!(store.threads().unwrap()[0].organization.pinned_at, None);
     }
 
     #[test]
@@ -1179,7 +1248,9 @@ mod tests {
                     model_id: None,
                     effort: None,
                     permission_mode: PermissionMode::ApprovalRequired,
-                    orchestration_enabled: false,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
                 },
                 2,
             )

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{
-    ActionCode, CommandOutput, ItemBody, ItemStatus, Location, PlanEntry, PlanEntryStatus,
+    ActionCode, CommandOutput, ItemBody, ItemStatus, Location, PlanEntry, PlanEntryStatus, Question,
 };
 use s1_protocol::permission::Decision;
 use tokio::sync::mpsc;
@@ -40,6 +40,22 @@ impl Provider for FakeProvider {
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
         let pace = self.pace;
         Box::pin(async move { Ok(spawn_session(config, pace)) })
+    }
+
+    fn text_model(&self) -> Option<&'static str> {
+        Some("fake-text")
+    }
+
+    fn generate(
+        &self,
+        request: crate::TextRequest,
+    ) -> BoxFuture<Result<serde_json::Value, crate::TextError>> {
+        let title = if request.prompt.contains("The previous title was") {
+            "Regenerated Title"
+        } else {
+            "Generated Title"
+        };
+        Box::pin(async move { Ok(serde_json::json!({ "title": title, "needsRefinement": false })) })
     }
 
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
@@ -80,8 +96,8 @@ impl Turn<'_> {
                 command = self.rx.recv() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
-                    Some(DriverCommand::Prompt { text }) => {
-                        self.emit(DriverEvent::SteerRejected { text });
+                    Some(DriverCommand::Prompt { text, attachments }) => {
+                        self.emit(DriverEvent::SteerRejected { text, attachments });
                     }
                     Some(_) => {}
                 },
@@ -174,12 +190,51 @@ impl Turn<'_> {
                     request_key: key,
                     decision,
                 }) if key == request_key => return Ok(decision),
-                Some(DriverCommand::Prompt { text }) => {
-                    self.emit(DriverEvent::SteerRejected { text });
+                Some(DriverCommand::Prompt { text, attachments }) => {
+                    self.emit(DriverEvent::SteerRejected { text, attachments });
                 }
                 Some(_) => {}
             }
         }
+    }
+
+    async fn ask(&mut self, question: &str) -> Result<(), Stop> {
+        let request_key = format!("question-{}", self.n);
+        self.emit(DriverEvent::Question {
+            request_key: request_key.clone(),
+            tool_key: None,
+            questions: vec![Question {
+                id: question.to_owned(),
+                header: "Question".into(),
+                question: question.to_owned(),
+                options: Vec::new(),
+                multi_select: false,
+            }],
+        });
+        let answer = loop {
+            match self.rx.recv().await {
+                None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
+                Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
+                Some(DriverCommand::AnswerQuestion {
+                    request_key: key,
+                    answers,
+                }) if key == request_key => {
+                    break answers
+                        .into_values()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                }
+                Some(_) => {}
+            }
+        };
+        let reply = format!("Answer: {answer}");
+        self.text(
+            &format!("answer-{}", self.n),
+            DeltaChannel::Message,
+            &[&reply],
+        )
+        .await
     }
 
     async fn run(&mut self) -> Result<(), Stop> {
@@ -321,7 +376,7 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
         let mut n = 0u32;
         while let Some(command) = rx.recv().await {
             match command {
-                DriverCommand::Prompt { .. } => {
+                DriverCommand::Prompt { text, .. } => {
                     n += 1;
                     let mut turn = Turn {
                         n,
@@ -330,7 +385,14 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
                         tx: &tx,
                         rx: &mut rx,
                     };
-                    let stop = match turn.run().await {
+                    let asked = text
+                        .split_once("ask:")
+                        .map(|(_, rest)| rest.lines().next().unwrap_or_default().trim().to_owned());
+                    let outcome = match asked {
+                        Some(question) => turn.ask(&question).await,
+                        None => turn.run().await,
+                    };
+                    let stop = match outcome {
                         Ok(()) => StopReason::EndTurn,
                         Err(Stop::Interrupted) => StopReason::Cancelled,
                         Err(Stop::Shutdown) => break,
@@ -374,6 +436,9 @@ mod tests {
             title: None,
             client_name: "test".into(),
             client_version: "0".into(),
+            mcp: None,
+            instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 
@@ -386,7 +451,7 @@ mod tests {
                 native_id: "fake-thr_1".into()
             })
         );
-        handle.send(DriverCommand::Prompt { text: "go".into() });
+        handle.send(DriverCommand::prompt("go"));
         let mut kinds = Vec::new();
         loop {
             let event = handle.events.recv().await.unwrap();
@@ -420,7 +485,7 @@ mod tests {
             .await
             .unwrap();
         handle.events.recv().await;
-        handle.send(DriverCommand::Prompt { text: "go".into() });
+        handle.send(DriverCommand::prompt("go"));
         handle.events.recv().await;
         handle.send(DriverCommand::Interrupt);
         loop {

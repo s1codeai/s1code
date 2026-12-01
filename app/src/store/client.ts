@@ -4,6 +4,7 @@ import {
   type ActionResult,
   type AgentSettingsView,
   type AgentView,
+  type AnswerView,
   type ApprovalView,
   type Connection,
   type DaemonInfoView,
@@ -26,6 +27,7 @@ export type {
   ActionResult,
   AgentKind,
   AgentSettingsView,
+  AnswerView,
   AgentStatus,
   AgentView,
   ApprovalView,
@@ -355,6 +357,12 @@ function failed(code: FailureCode): ActionResult {
 
 export function resolveApproval(approval: ApprovalView, decision: Decision): Promise<ActionResult> {
   return Client.resolvePermission(approval.envId, approval.requestId, decision);
+}
+
+export async function answerQuestion(requestId: string, answers: AnswerView[]): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknownThread");
+  return Client.answerQuestion(selected.envId, selected.threadId, requestId, answers);
 }
 
 export async function sendMessage(text: string): Promise<ActionResult> {

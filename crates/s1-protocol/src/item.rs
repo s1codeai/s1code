@@ -1,7 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::ids::{ClientMsgId, ItemId, TaskId, ThreadId, TurnId};
+use std::collections::BTreeMap;
+
+use crate::attachment::Attachment;
+use crate::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
+use crate::macros::string_enum;
 use crate::model::Timestamp;
 use crate::names::{tag_name, unit_name};
 
@@ -81,6 +85,8 @@ pub enum ItemBody {
         client_msg_id: Option<ClientMsgId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delegated_from: Option<DelegatedFrom>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     AgentMsg {
         text: String,
@@ -92,6 +98,15 @@ pub enum ItemBody {
     },
     Plan {
         entries: Vec<PlanEntry>,
+    },
+    ProposedPlan {
+        text: String,
+    },
+    Question {
+        request_id: RequestId,
+        questions: Vec<Question>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answers: Option<BTreeMap<String, Vec<String>>>,
     },
     ReadSearch {
         action: ActionCode,
@@ -181,6 +196,23 @@ impl ItemBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<QuestionOption>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi_select: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegatedFrom {
     pub parent_thread_id: ThreadId,
     pub agent_id: String,
@@ -238,14 +270,26 @@ impl CommandOutput {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DelegationStatus {
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Cancelled,
+string_enum! {
+    pub enum DelegationStatus {
+        Queued => "queued",
+        Starting => "starting",
+        Running => "running",
+        Waiting => "waiting",
+        Completed => "completed",
+        Failed => "failed",
+        Interrupted => "interrupted",
+        Cancelled => "cancelled",
+    }
+}
+
+impl DelegationStatus {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Interrupted | Self::Cancelled
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

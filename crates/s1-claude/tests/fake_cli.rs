@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use s1_claude::ClaudeProvider;
 use s1_protocol::event::{DeltaChannel, StopReason};
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::inherited;
 use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig};
@@ -140,6 +140,15 @@ while True:
         tool_turn("req-1", False)
     elif text == "cancel":
         tool_turn("req-2", True)
+    elif text == "ask":
+        init()
+        ask = {"questions": [{"question": "Which database?", "header": "Storage", "options": [{"label": "SQLite", "description": "Local file"}, {"label": "Postgres"}], "multiSelect": False}]}
+        out({"type": "assistant", "message": {"id": "msg_ask", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_ask", "name": "AskUserQuestion", "input": ask}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-ask"})
+        out({"type": "control_request", "request_id": "req-ask", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": ask, "tool_use_id": "toolu_ask"}})
+        reply = wait_response("req-ask")
+        answers = reply.get("updatedInput", {}).get("answers", {})
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
+        result("answered")
     elif text == "wait":
         init()
         stream(0, "msg_wait", ["working"])
@@ -212,6 +221,9 @@ impl Harness {
             title: Some("Fake thread".into()),
             client_name: "s1code".into(),
             client_version: "0.1.0".into(),
+            mcp: None,
+            instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 
@@ -332,9 +344,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
         serde_json::json!({"subtype": "initialize", "title": "Fake thread", "promptSuggestions": false})
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "hello".into(),
-    });
+    handle.send(DriverCommand::prompt("hello"));
     let events = until(&mut handle, turn_ended).await;
     let deltas: Vec<String> = events
         .iter()
@@ -369,7 +379,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert_eq!(prompt["parent_tool_use_id"], Value::Null);
     assert_eq!(prompt["uuid"].as_str().unwrap().len(), 36);
 
-    handle.send(DriverCommand::Prompt { text: "run".into() });
+    handle.send(DriverCommand::prompt("run"));
     let events = until(&mut handle, |e| matches!(e, DriverEvent::Approval(_))).await;
     assert!(events.iter().any(|e| matches!(
         e,
@@ -412,9 +422,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-1","response":{"behavior":"allow","updatedInput":{"command":"echo hi","description":"say hi"},"toolUseID":"toolu_1","decisionClassification":"user_temporary"}}}"#
     );
 
-    handle.send(DriverCommand::Prompt {
-        text: "wait".into(),
-    });
+    handle.send(DriverCommand::prompt("wait"));
     until(
         &mut handle,
         |e| matches!(e, DriverEvent::Text { delta, .. } if delta == "working"),
@@ -450,9 +458,7 @@ async fn drives_a_fake_cli_through_text_approval_interrupt_and_mode_change() {
     assert!(!group_alive(first_pgid), "closed CLI group is gone");
 
     handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
-    handle.send(DriverCommand::Prompt {
-        text: "hello".into(),
-    });
+    handle.send(DriverCommand::prompt("hello"));
     let events = until(&mut handle, turn_ended).await;
     assert!(matches!(
         events.last(),
@@ -486,6 +492,7 @@ async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     next(&mut handle).await;
     handle.send(DriverCommand::Prompt {
         text: "wait".into(),
+        attachments: Vec::new(),
     });
     until(
         &mut handle,
@@ -495,12 +502,13 @@ async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     handle.send(DriverCommand::Interrupt);
     handle.send(DriverCommand::Prompt {
         text: "late".into(),
+        attachments: Vec::new(),
     });
     let events = until(&mut handle, turn_ended).await;
     assert!(
         events
             .iter()
-            .any(|e| matches!(e, DriverEvent::SteerRejected { text } if text == "late")),
+            .any(|e| matches!(e, DriverEvent::SteerRejected { text, .. } if text == "late")),
         "{events:?}"
     );
     shutdown(handle).await;
@@ -514,9 +522,7 @@ async fn withdrawn_approval_is_answered_with_the_cancel_body() {
         .await
         .expect("start");
     assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
-    handle.send(DriverCommand::Prompt {
-        text: "cancel".into(),
-    });
+    handle.send(DriverCommand::prompt("cancel"));
     let events = until(&mut handle, turn_ended).await;
     assert!(
         events
@@ -537,6 +543,63 @@ async fn withdrawn_approval_is_answered_with_the_cancel_body() {
     assert_eq!(
         harness.raw_log("responses.jsonl")[0],
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"req-2","response":{"behavior":"deny","message":"User cancelled tool execution.","toolUseID":"toolu_1","decisionClassification":"user_reject","interrupt":true}}}"#
+    );
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ask_user_question_round_trips_the_answers() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::prompt("ask"));
+    let events = until(&mut handle, |e| matches!(e, DriverEvent::Question { .. })).await;
+    let Some(DriverEvent::Question {
+        request_key,
+        questions,
+        ..
+    }) = events.last()
+    else {
+        panic!("question event");
+    };
+    assert_eq!(request_key, "req-ask");
+    assert_eq!(
+        questions,
+        &vec![Question {
+            id: "Which database?".into(),
+            header: "Storage".into(),
+            question: "Which database?".into(),
+            options: vec![
+                QuestionOption {
+                    label: "SQLite".into(),
+                    description: "Local file".into(),
+                },
+                QuestionOption {
+                    label: "Postgres".into(),
+                    description: "Postgres".into(),
+                },
+            ],
+            multi_select: false,
+        }]
+    );
+    handle.send(DriverCommand::AnswerQuestion {
+        request_key: request_key.clone(),
+        answers: [("Which database?".to_owned(), vec!["SQLite".to_owned()])].into(),
+    });
+    until(&mut handle, turn_ended).await;
+    let response = &harness.log("responses.jsonl")[0]["response"]["response"];
+    assert_eq!(response["behavior"], "allow");
+    assert_eq!(response["toolUseID"], "toolu_ask");
+    assert_eq!(
+        response["updatedInput"]["answers"]["Which database?"],
+        "SQLite"
+    );
+    assert_eq!(
+        response["updatedInput"]["questions"][0]["header"],
+        "Storage"
     );
     shutdown(handle).await;
 }

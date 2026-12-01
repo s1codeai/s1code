@@ -7,6 +7,7 @@ use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, 
 use crate::permission::{Decision, PermissionMode};
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
+use crate::task::InteractionMode;
 use crate::version::ProtocolVersion;
 
 macro_rules! op {
@@ -122,8 +123,8 @@ pub struct ThreadCreateParams {
     pub model_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    #[serde(default)]
-    pub orchestration: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_mode: Option<InteractionMode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +157,7 @@ pub struct ThreadUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_mode: Option<InteractionMode>,
     pub pinned: Option<bool>,
 }
 
@@ -188,6 +190,13 @@ pub struct DaemonInfo {
     pub log_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell_path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswerParams {
+    pub thread_id: ThreadId,
+    pub request_id: RequestId,
+    pub answers: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +252,12 @@ op!(
     PermissionResolveParams,
     Empty
 );
+op!(
+    QuestionAnswer,
+    "question.answer",
+    QuestionAnswerParams,
+    Empty
+);
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
 op!(AgentRefresh, "agent.refresh", Empty, Vec<AgentInfo>);
 op!(SettingsGet, "settings.get", Empty, Settings);
@@ -287,12 +302,12 @@ mod tests {
     }
 
     #[test]
-    fn thread_create_defaults_orchestration_off() {
+    fn thread_create_defaults_leave_modes_to_the_daemon() {
         let params: ThreadCreateParams = serde_json::from_value(serde_json::json!({
             "project_id": "prj_1", "agent_id": "claude"
         }))
         .unwrap();
-        assert!(!params.orchestration);
+        assert!(params.interaction_mode.is_none());
         assert!(params.permission_mode.is_none());
         assert!(params.effort.is_none());
     }

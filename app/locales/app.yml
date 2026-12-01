@@ -16,6 +16,10 @@ nav.settings:
   en: "Settings"
   zh-CN: "设置"
 
+sidebar.planReady:
+  en: "Plan ready"
+  zh-CN: "计划已就绪"
+
 sidebar.noWorkspaces:
   en: "No workspaces yet"
   zh-CN: "还没有工作区"
@@ -216,6 +220,50 @@ step.stopped:
   en: "Stopped"
   zh-CN: "已中断"
 
+step.delegationResult:
+  en: "Delegated results arrived"
+  zh-CN: "子任务结果已送达"
+
+step.asking:
+  en: "Asking"
+  zh-CN: "正在提问"
+
+step.asked:
+  en: "Asked"
+  zh-CN: "提问"
+
+question.asking:
+  en: "%{agent} needs an answer"
+  zh-CN: "%{agent} 需要你的回答"
+
+question.other:
+  en: "Other answer"
+  zh-CN: "其他回答"
+
+question.answer:
+  en: "Your answer"
+  zh-CN: "你的回答"
+
+question.submit:
+  en: "Submit"
+  zh-CN: "提交"
+
+question.dismissed:
+  en: "Dismissed"
+  zh-CN: "已撤回"
+
+attachment.image:
+  en: "Image"
+  zh-CN: "图片"
+
+attachment.file:
+  en: "File"
+  zh-CN: "文件"
+
+plan.proposed:
+  en: "Plan"
+  zh-CN: "计划"
+
 step.delegated:
   en: "Delegated"
   zh-CN: "委派"
@@ -315,6 +363,18 @@ list.separator:
 delegation.queued:
   en: "queued"
   zh-CN: "排队中"
+
+delegation.starting:
+  en: "starting"
+  zh-CN: "启动中"
+
+delegation.waiting:
+  en: "waiting"
+  zh-CN: "等待中"
+
+delegation.interrupted:
+  en: "interrupted"
+  zh-CN: "已中断"
 
 delegation.running:
   en: "running"
@@ -448,6 +508,14 @@ chip.subagents:
   en: "Subagents"
   zh-CN: "子任务"
 
+composer.mentionModels:
+  en: "Models"
+  zh-CN: "模型"
+
+composer.mentionThreads:
+  en: "Threads"
+  zh-CN: "线程"
+
 composer.followUp:
   en: "Send a follow-up"
   zh-CN: "继续对话"
@@ -496,6 +564,14 @@ permission.autoEdit:
 permission.autoEditHint:
   en: "File reads and edits run freely, commands and deletes ask first"
   zh-CN: "读写文件自动放行，命令与删除先问你"
+
+permission.auto:
+  en: "Auto"
+  zh-CN: "自动审查"
+
+permission.autoHint:
+  en: "The agent's automatic review approves routine actions and asks about risky ones"
+  zh-CN: "由 Agent 的自动审查放行常规操作，有风险的仍会问你"
 
 permission.fullAccess:
   en: "Full access"

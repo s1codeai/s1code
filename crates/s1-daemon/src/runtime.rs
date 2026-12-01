@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,14 +8,16 @@ use s1_protocol::event::{
 };
 use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{
-    ActionCode, ContextResetReason, Item, ItemBody, ItemStatus, PlanEntry, SystemCode,
+    ActionCode, ContextResetReason, Item, ItemBody, ItemStatus, PlanEntry, Question, SystemCode,
 };
 use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
 use s1_protocol::settings::FollowUp;
+use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::{
-    ApprovalRequest, DriverCommand, DriverEvent, Env, SessionConfig, StartError, TurnOptions,
+    ApprovalRequest, DriverCommand, DriverEvent, Env, SavedAttachment, SessionConfig, StartError,
+    TurnOptions,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -34,6 +36,7 @@ pub struct Shared {
     pub store: Arc<Store>,
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
+    pub mcp: Arc<crate::mcp::Mcp>,
 }
 
 pub enum Command {
@@ -49,6 +52,13 @@ pub enum Command {
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
     ModeChanged(PermissionMode),
+    InteractionModeChanged(InteractionMode),
+    Steer(TurnId),
+    AnswerQuestion {
+        request_id: RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+        reply: oneshot::Sender<Result<(), RpcError>>,
+    },
     Configure,
     Reload,
     Shutdown {
@@ -77,6 +87,23 @@ impl RuntimeHandle {
             request_id,
             decision,
             by,
+            reply,
+        }) {
+            return Err(RpcError::new(ErrorCode::Internal));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(RpcError::new(ErrorCode::Internal)))
+    }
+
+    pub async fn answer_question(
+        &self,
+        request_id: RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+    ) -> Result<(), RpcError> {
+        let (reply, rx) = oneshot::channel();
+        if !self.send(Command::AnswerQuestion {
+            request_id,
+            answers,
             reply,
         }) {
             return Err(RpcError::new(ErrorCode::Internal));
@@ -118,6 +145,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         permissions: HashMap::new(),
         approved_tools: HashSet::new(),
         session_allow: HashSet::new(),
+        questions: HashMap::new(),
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
@@ -167,16 +195,17 @@ struct Runtime {
     permissions: HashMap<RequestId, Pending>,
     approved_tools: HashSet<String>,
     session_allow: HashSet<String>,
+    questions: HashMap<RequestId, (String, Item)>,
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
     interrupting: bool,
-    rejected: Vec<String>,
+    rejected: Vec<(String, Vec<SavedAttachment>)>,
 }
 
 enum Next {
-    Queued(QueuedMessage),
-    Rejected(String),
+    Queued(Box<QueuedMessage>),
+    Rejected(String, Vec<SavedAttachment>),
 }
 
 impl Runtime {
@@ -184,7 +213,7 @@ impl Runtime {
         if let Ok(thread) = self.shared.store.thread(&self.thread_id)
             && let Ok(project) = self.shared.store.project(&thread.project_id)
         {
-            self.cwd = PathBuf::from(project.workspace_root);
+            self.cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
         }
         loop {
             if self.turn.is_none() {
@@ -244,6 +273,7 @@ impl Runtime {
                 self.shared
                     .hub
                     .publish_env(&EnvEvent::ThreadUpserted { thread });
+                self.shared.mcp.notices.status_changed();
             }
             Err(err) => tracing::error!(thread = %self.thread_id, "status update failed: {err}"),
         }
@@ -267,8 +297,14 @@ impl Runtime {
 
     async fn start_next(&mut self) {
         if !self.rejected.is_empty() {
-            let text = std::mem::take(&mut self.rejected).join("\n\n");
-            self.start_turn(Next::Rejected(text)).await;
+            let (texts, attachments): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut self.rejected).into_iter().unzip();
+            let text = texts.join("\n\n");
+            self.start_turn(Next::Rejected(
+                text,
+                attachments.into_iter().flatten().collect(),
+            ))
+            .await;
             return;
         }
         let entry = match self.store().next_queued(&self.thread_id) {
@@ -279,19 +315,30 @@ impl Runtime {
                 return;
             }
         };
-        self.start_turn(Next::Queued(entry)).await;
+        self.start_turn(Next::Queued(Box::new(entry))).await;
     }
 
     async fn start_turn(&mut self, next: Next) {
-        let turn_id = TurnId::new();
+        let (turn_id, fresh, schema) = match &next {
+            Next::Queued(entry) => (
+                entry.turn_id.clone(),
+                entry.fresh_context,
+                entry.output_schema.as_ref(),
+            ),
+            Next::Rejected(..) => (TurnId::new(), false, None),
+        };
+        if fresh && let Err(err) = self.fresh_context() {
+            tracing::warn!(thread=%self.thread_id,"fresh context before turn failed: {err}");
+        }
         let at = now_ms();
         if let Err(err) = self
             .store()
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
+            .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
-            if let Next::Rejected(text) = next {
-                self.rejected.push(text);
+            if let Next::Rejected(text, attachments) = next {
+                self.rejected.push((text, attachments));
             }
             return;
         }
@@ -300,7 +347,7 @@ impl Runtime {
             trigger: TurnTrigger::User,
             at,
         });
-        let text = match next {
+        let (mut text, attachments) = match next {
             Next::Queued(entry) => {
                 match self.store().deliver_queued(&entry, &turn_id, at) {
                     Ok((seq, item)) => {
@@ -312,9 +359,12 @@ impl Runtime {
                     }
                     Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
                 }
-                entry.text
+                (
+                    crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id)),
+                    self.saved_attachments(&entry),
+                )
             }
-            Next::Rejected(text) => text,
+            Next::Rejected(text, attachments) => (text, attachments),
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
@@ -328,7 +378,12 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        if !self.driver(DriverCommand::Prompt { text }) {
+        match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
+            Ok(Some(context)) => text = format!("{context}\n\n{text}"),
+            Ok(None) => {}
+            Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
+        }
+        if !self.driver(DriverCommand::Prompt { text, attachments }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -346,12 +401,27 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if let Some(path) = &thread.worktree_path {
+            self.cwd = PathBuf::from(path);
+        } else if let Ok(project) = self.store().project(&thread.project_id) {
+            self.cwd = PathBuf::from(project.workspace_root);
+        }
         if !self.shared.launcher.is_enabled(&thread.agent_id) {
             return Err((
                 RpcError::new(ErrorCode::AgentDisabled).with("agent_id", thread.agent_id.clone()),
                 SystemCode::AgentError,
             ));
         }
+        let mount = self
+            .shared
+            .launcher
+            .registry()
+            .get(&thread.agent_id)
+            .and_then(|spec| self.shared.mcp.mount(&thread, spec.kind));
+        let (mcp, instructions) = match mount {
+            Some(mount) => (Some(mount.server), mount.instructions),
+            None => (None, Vec::new()),
+        };
         let config = SessionConfig {
             thread_key: self.thread_id.to_string(),
             cwd: self.cwd.clone(),
@@ -366,6 +436,9 @@ impl Runtime {
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
+            mcp,
+            instructions,
+            interaction_mode: thread.interaction_mode,
         };
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
@@ -392,6 +465,7 @@ impl Runtime {
             commands: handle.commands,
             events: handle.events,
         });
+        self.shared.mcp.rosters.open(&self.thread_id);
         Ok(())
     }
 
@@ -429,6 +503,17 @@ impl Runtime {
                 self.forget_kind_allows();
                 self.driver(DriverCommand::SetMode(mode));
             }
+            Command::InteractionModeChanged(mode) => {
+                self.driver(DriverCommand::SetInteractionMode(mode));
+            }
+            Command::Steer(turn) => self.steer_queued(&turn),
+            Command::AnswerQuestion {
+                request_id,
+                answers,
+                reply,
+            } => {
+                let _ = reply.send(self.answer_question(&request_id, answers));
+            }
         }
     }
 
@@ -454,36 +539,92 @@ impl Runtime {
         }
         loop {
             let entry = match self.store().next_queued(&self.thread_id) {
-                Ok(Some(entry)) => entry,
-                Ok(None) => return,
+                Ok(Some(entry)) if !entry.own_turn => entry,
+                Ok(_) => return,
                 Err(err) => {
                     tracing::error!(thread = %self.thread_id, "queue read failed: {err}");
                     return;
                 }
             };
-            let text = entry.text.clone();
-            match self.store().deliver_queued(&entry, &turn_id, now_ms()) {
-                Ok((seq, item)) => {
-                    self.shared.hub.publish_thread(
-                        &self.thread_id,
-                        seq,
-                        &ThreadEvent::UserMsg { item },
-                    );
-                }
-                Err(err) => {
-                    tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
-                    return;
-                }
-            }
-            self.end_stream();
-            if !self.driver(DriverCommand::Prompt { text }) {
+            if !self.deliver_into_turn(entry, &turn_id) {
                 return;
             }
         }
     }
 
+    fn steer_queued(&mut self, queued: &TurnId) {
+        let Some(turn_id) = self.turn.clone() else {
+            return;
+        };
+        if self.conn.is_none() {
+            return;
+        }
+        match self.store().queued_run(&self.thread_id, queued) {
+            Ok(Some(entry)) => {
+                self.deliver_into_turn(entry, &turn_id);
+            }
+            Ok(None) => {}
+            Err(err) => tracing::error!(thread = %self.thread_id, "queue read failed: {err}"),
+        }
+    }
+
+    fn context_thread(&self, id: &str) -> Option<crate::mcp::context::ThreadRecord> {
+        self.store()
+            .thread(&ThreadId::from_raw(id))
+            .ok()
+            .map(|thread| crate::mcp::context::ThreadRecord {
+                thread_id: thread.thread_id.to_string(),
+                title: thread.title,
+            })
+    }
+
+    fn saved_attachments(&self, entry: &QueuedMessage) -> Vec<SavedAttachment> {
+        let dir = self.shared.mcp.attachments.dir();
+        entry
+            .attachments
+            .iter()
+            .map(|attachment| SavedAttachment {
+                path: crate::attachments::path_of(&dir, attachment),
+                attachment: attachment.clone(),
+            })
+            .collect()
+    }
+
+    fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
+        let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
+        match self.store().deliver_queued(&entry, turn_id, now_ms()) {
+            Ok((seq, item)) => {
+                self.shared.hub.publish_thread(
+                    &self.thread_id,
+                    seq,
+                    &ThreadEvent::UserMsg { item },
+                );
+            }
+            Err(err) => {
+                tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
+                return false;
+            }
+        }
+        self.shared.mcp.notices.status_changed();
+        self.end_stream();
+        let attachments = self.saved_attachments(&entry);
+        self.driver(DriverCommand::Prompt { text, attachments })
+    }
+
     fn on_driver_event(&mut self, event: DriverEvent) {
         match event {
+            DriverEvent::Question {
+                request_key,
+                tool_key: _,
+                questions,
+            } => self.on_question(request_key, questions),
+            DriverEvent::QuestionWithdrawn { request_key } => {
+                self.on_question_withdrawn(&request_key)
+            }
+            DriverEvent::BackgroundTasks(tasks) => {
+                self.shared.mcp.rosters.replace(&self.thread_id, tasks);
+                self.shared.mcp.notices.status_changed();
+            }
             DriverEvent::Ready { native_id } => {
                 if let Err(err) = self
                     .store()
@@ -530,9 +671,9 @@ impl Runtime {
             DriverEvent::ApprovalWithdrawn { request_key } => {
                 self.on_approval_withdrawn(&request_key)
             }
-            DriverEvent::SteerRejected { text } => {
+            DriverEvent::SteerRejected { text, attachments } => {
                 tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
-                self.rejected.push(text);
+                self.rejected.push((text, attachments));
             }
             DriverEvent::TurnEnded {
                 stop,
@@ -541,6 +682,7 @@ impl Runtime {
             } => self.end_turn(stop, failure, usage),
             DriverEvent::Exited { detail } => {
                 self.conn = None;
+                self.shared.mcp.rosters.close(&self.thread_id);
                 self.forget_kind_allows();
                 if self.turn.is_some() {
                     self.end_turn(
@@ -555,6 +697,7 @@ impl Runtime {
 
     fn on_driver_closed(&mut self) {
         self.conn = None;
+        self.shared.mcp.rosters.close(&self.thread_id);
         if self.turn.is_some() {
             self.end_turn(
                 StopReason::Failed,
@@ -801,6 +944,84 @@ impl Runtime {
         SessionScope::for_request(action, request.command.as_deref())
     }
 
+    fn on_question(&mut self, request_key: String, questions: Vec<Question>) {
+        let Some(turn) = self.turn.clone() else {
+            self.driver(DriverCommand::AnswerQuestion {
+                request_key,
+                answers: BTreeMap::new(),
+            });
+            return;
+        };
+        self.end_stream();
+        let request_id = RequestId::new();
+        let item = Item::new(
+            turn,
+            ItemStatus::Pending,
+            ItemBody::Question {
+                request_id: request_id.clone(),
+                questions,
+                answers: None,
+            },
+            now_ms(),
+        );
+        self.emit(ThreadEvent::for_item(item.clone()));
+        self.questions
+            .insert(request_id.clone(), (request_key, item));
+        self.set_status(ThreadStatus::WaitingApproval);
+        self.shared
+            .mcp
+            .notices
+            .question_asked(&self.thread_id, &request_id);
+    }
+
+    fn settle_question(
+        &mut self,
+        request_id: &RequestId,
+        status: ItemStatus,
+        answers: Option<BTreeMap<String, Vec<String>>>,
+    ) -> Option<String> {
+        let (request_key, mut item) = self.questions.remove(request_id)?;
+        if let ItemBody::Question {
+            answers: stored, ..
+        } = &mut item.body
+        {
+            *stored = answers;
+        }
+        item.status = status;
+        item.updated_at = now_ms();
+        self.emit(ThreadEvent::for_item(item));
+        if self.turn.is_some() && self.questions.is_empty() && self.permissions.is_empty() {
+            self.set_status(ThreadStatus::Running);
+        }
+        Some(request_key)
+    }
+
+    fn answer_question(
+        &mut self,
+        request_id: &RequestId,
+        answers: BTreeMap<String, Vec<String>>,
+    ) -> Result<(), RpcError> {
+        let request_key = self
+            .settle_question(request_id, ItemStatus::Completed, Some(answers.clone()))
+            .ok_or_else(|| RpcError::new(ErrorCode::NotFound).with("kind", "question"))?;
+        self.driver(DriverCommand::AnswerQuestion {
+            request_key,
+            answers,
+        });
+        Ok(())
+    }
+
+    fn on_question_withdrawn(&mut self, request_key: &str) {
+        let found = self
+            .questions
+            .iter()
+            .find(|(_, (key, _))| key == request_key)
+            .map(|(id, _)| id.clone());
+        if let Some(request_id) = found {
+            self.settle_question(&request_id, ItemStatus::Cancelled, None);
+        }
+    }
+
     fn on_approval(&mut self, request: ApprovalRequest) {
         if self.turn.is_none() {
             self.driver(DriverCommand::Answer {
@@ -980,6 +1201,13 @@ impl Runtime {
         self.emit_tool(tool_key);
     }
 
+    fn cancel_questions(&mut self) {
+        let pending: Vec<RequestId> = self.questions.keys().cloned().collect();
+        for request_id in pending {
+            self.settle_question(&request_id, ItemStatus::Cancelled, None);
+        }
+    }
+
     fn cancel_permissions(&mut self, outcome_code: PermissionOutcome) {
         let pending: Vec<Pending> = self.permissions.drain().map(|(_, p)| p).collect();
         for p in pending {
@@ -1002,6 +1230,7 @@ impl Runtime {
             return;
         };
         self.cancel_permissions(PermissionOutcome::Cancelled);
+        self.cancel_questions();
         if let Some((code, text)) = failure {
             self.system_item(&turn, code, detail(&text));
         }
@@ -1043,6 +1272,7 @@ impl Runtime {
             StopReason::Failed => ThreadStatus::Failed,
             _ => ThreadStatus::Completed,
         });
+        self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
     }
 
     fn cancel(&mut self) {
@@ -1052,6 +1282,7 @@ impl Runtime {
         self.interrupting = true;
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);
+        self.cancel_questions();
     }
 
     fn fresh_context(&mut self) -> Result<(), RpcError> {
@@ -1079,6 +1310,7 @@ impl Runtime {
         if let Some(conn) = self.conn.take() {
             let _ = conn.commands.send(DriverCommand::Shutdown);
         }
+        self.shared.mcp.rosters.close(&self.thread_id);
         self.forget_kind_allows();
     }
 

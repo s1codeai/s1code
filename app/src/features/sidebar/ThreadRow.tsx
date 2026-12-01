@@ -88,16 +88,18 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
   const menuOpen = signal(false);
   const cardOpen = signal(false);
   const live = () => source() === "live";
+  const plan = () => props.thread.status === "completed" && props.thread.interactionMode === "plan" && rowState(props.thread) !== "attention";
   const row = () => (
     <ListItem
       testID={`thread-${props.thread.threadId}`}
       label={props.thread.title || t("thread.untitled")}
+      tooltip={plan() ? <Tip label={t("sidebar.planReady")} placement="right" /> : undefined}
       indent={props.nested === true}
       tone={props.thread.archived || child() ? "3" : "2"}
       selected={currentThreadId() === props.thread.threadId}
       leading={
         <View class="w-4 shrink-0 items-center">
-          <StatusGlyph state={rowState(props.thread)} testID={`glyph-${props.thread.threadId}`} />
+          <StatusGlyph plan={plan()} state={rowState(props.thread)} testID={`glyph-${props.thread.threadId}`} />
         </View>
       }
       actions={isNarrow() ? <NarrowActions thread={props.thread} /> : live() ? <HoverActions thread={props.thread} /> : undefined}

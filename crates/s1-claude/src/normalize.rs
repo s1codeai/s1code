@@ -1,3 +1,4 @@
+use crate::attachments::Content;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -117,7 +118,7 @@ pub struct TailRequest {
 
 #[derive(Debug, Default)]
 pub struct Turn {
-    pub prompt: String,
+    pub prompt: Content,
     pub interrupted: bool,
     pub steered: bool,
     pub pending_steers: HashSet<String>,
@@ -352,7 +353,7 @@ pub fn echoed_prompt_uuids(frame: &Value) -> Vec<String> {
 }
 
 impl Turn {
-    pub fn new(prompt: String) -> Self {
+    pub fn new(prompt: Content) -> Self {
         Self {
             prompt,
             ..Self::default()
@@ -1029,7 +1030,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             Self {
-                turn: Turn::new("prompt".into()),
+                turn: Turn::new(Content::Text("prompt".into())),
                 tasks: TaskState::default(),
                 out: Vec::new(),
             }
