@@ -6,14 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
-use s1_provider::{Env, ProviderStatus};
+use s1_provider::{Env, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::launch::{
-    apply_sdk_environment, claude_environment, expand_home, schedule_close_escalation,
-    signal_process,
+    apply_sdk_environment, claude_environment, schedule_close_escalation, signal_process,
 };
 use crate::wire::{control_request_id, probe_initialize_frame};
 

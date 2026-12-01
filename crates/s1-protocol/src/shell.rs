@@ -80,7 +80,13 @@ pub fn split_words(command: &str) -> Option<Vec<String>> {
     while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
-            (Some('"'), '\\') => current.push(chars.next()?),
+            (Some('"'), '\\') => match chars.next()? {
+                escaped @ ('"' | '\\' | '$' | '`') => current.push(escaped),
+                other => {
+                    current.push('\\');
+                    current.push(other);
+                }
+            },
             (Some(_), c) => current.push(c),
             (None, '\'' | '"') => {
                 quote = Some(c);
@@ -214,6 +220,26 @@ mod tests {
             vec!["git", "commit", "-m", "a b", "c d"]
         );
         assert!(split_words("unterminated 'quote").is_none());
+    }
+
+    #[test]
+    fn splits_like_a_posix_shell() {
+        assert_eq!(
+            split_words(r#" -c model="o3 mini" --flag 'a b' x\ y "q\"t" "a\.b" "#).unwrap(),
+            vec![
+                "-c",
+                "model=o3 mini",
+                "--flag",
+                "a b",
+                "x y",
+                "q\"t",
+                "a\\.b"
+            ]
+        );
+        assert_eq!(split_words("").unwrap(), Vec::<String>::new());
+        assert_eq!(split_words("''").unwrap(), vec![String::new()]);
+        assert!(split_words("'open").is_none());
+        assert!(split_words("trailing\\").is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use s1_protocol::settings::{AgentSettings, Settings, SettingsUpdateParams};
+use s1_protocol::shell::split_words;
 use s1_protocol::{ErrorCode, RpcError};
 
 const MAX_LAUNCH_ARGS: usize = 64;
@@ -189,7 +190,7 @@ fn validate_agent(agent: &AgentSettings) -> Result<(), RpcError> {
         }
     }
     if let Some(args) = agent.launch_args.as_deref() {
-        let words = split_args(args).ok_or_else(|| invalid("launch_args"))?;
+        let words = split_words(args).ok_or_else(|| invalid("launch_args"))?;
         if words.len() > MAX_LAUNCH_ARGS {
             return Err(invalid("launch_args"));
         }
@@ -240,60 +241,6 @@ fn normalize(mut agent: AgentSettings) -> AgentSettings {
     agent
 }
 
-pub fn split_args(text: &str) -> Option<Vec<String>> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut in_word = false;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => {
-                in_word = true;
-                loop {
-                    match chars.next()? {
-                        '\'' => break,
-                        other => current.push(other),
-                    }
-                }
-            }
-            '"' => {
-                in_word = true;
-                loop {
-                    match chars.next()? {
-                        '"' => break,
-                        '\\' => match chars.next()? {
-                            escaped @ ('"' | '\\' | '$' | '`') => current.push(escaped),
-                            other => {
-                                current.push('\\');
-                                current.push(other);
-                            }
-                        },
-                        other => current.push(other),
-                    }
-                }
-            }
-            '\\' => {
-                in_word = true;
-                current.push(chars.next()?);
-            }
-            c if c.is_whitespace() => {
-                if in_word {
-                    words.push(std::mem::take(&mut current));
-                    in_word = false;
-                }
-            }
-            c => {
-                in_word = true;
-                current.push(c);
-            }
-        }
-    }
-    if in_word {
-        words.push(current);
-    }
-    Some(words)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,18 +248,6 @@ mod tests {
 
     fn known(id: &str) -> bool {
         id == "claude" || id == "codex"
-    }
-
-    #[test]
-    fn splits_like_a_shell() {
-        assert_eq!(
-            split_args(r#" -c model="o3 mini" --flag 'a b' x\ y "q\"t" "#).unwrap(),
-            vec!["-c", "model=o3 mini", "--flag", "a b", "x y", "q\"t"]
-        );
-        assert_eq!(split_args("").unwrap(), Vec::<String>::new());
-        assert_eq!(split_args("''").unwrap(), vec![String::new()]);
-        assert!(split_args("'open").is_none());
-        assert!(split_args("trailing\\").is_none());
     }
 
     #[test]

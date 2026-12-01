@@ -2,11 +2,11 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use s1_provider::{Env, ProviderStatus};
+use s1_provider::{Env, ProviderStatus, expand_home};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
-use crate::rpc::{AppServer, RpcError, app_server_env, expand_home};
+use crate::rpc::{AppServer, RpcError, app_server_env};
 use crate::wire;
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);

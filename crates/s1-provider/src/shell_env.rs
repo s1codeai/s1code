@@ -20,6 +20,16 @@ pub enum ReadError {
     Failed,
 }
 
+pub fn expand_home(path: &str, env: &Env) -> String {
+    match env.get("HOME").filter(|h| !h.is_empty()) {
+        Some(home) if path == "~" => home.clone(),
+        Some(home) if path.starts_with("~/") => {
+            format!("{}/{}", home.trim_end_matches('/'), &path[2..])
+        }
+        _ => path.to_owned(),
+    }
+}
+
 pub fn inherited() -> Env {
     std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
@@ -379,6 +389,17 @@ fn read_path_from_launchctl(env: &Env) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expands_a_leading_tilde_only() {
+        let mut env = Env::new();
+        assert_eq!(expand_home("~/bin/x", &env), "~/bin/x");
+        env.insert("HOME".into(), "/Users/me/".into());
+        assert_eq!(expand_home("~", &env), "/Users/me/");
+        assert_eq!(expand_home("~/bin/x", &env), "/Users/me/bin/x");
+        assert_eq!(expand_home("~other/x", &env), "~other/x");
+        assert_eq!(expand_home("/opt/x", &env), "/opt/x");
+    }
 
     #[test]
     fn capture_command_for_zsh_matches_t3() {
