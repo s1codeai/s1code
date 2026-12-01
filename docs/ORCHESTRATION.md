@@ -563,22 +563,40 @@ sequenceDiagram
 
 ---
 
-## 12. 照搬后与 s1code 既有设计冲突的地方
+## 12. 决定记录
 
-**已定（照 T3）**：不设上限；`environmentId` 与全部参数；唤醒策略；去掉 `access` 与 `shared` 写入串行；33 个工具；所有线程默认挂载且不提供关闭开关；`wait` 上限 45 秒。
+2026-12-01 确认：全部照 T3。
 
-**下面 4 处会推翻 ARCHITECTURE / FRONTEND 里已经定下的内容，按你的要求默认照 T3，列出来让你知道影响：**
+- 不设并发与深度上限；`environmentId` 与全部参数照 T3。
+- 唤醒策略、去掉 `access` 与 `shared` 写入串行、33 个工具、所有线程默认挂载且不提供关闭开关、`wait` 上限 45 秒。
+- Daemon 在本机回环地址提供 `/mcp`（取代 stdio `mcp-bridge`）。
+- Daemon 之间照 T3 peer link 走 HTTPS 或 Tailscale 上的 OAuth；云端 Daemon 在 NAT 后面时由 `s1-relay` 承担 T3 Connect 的角色。
+- 权限四档，加入 `auto`。
+- 模型 chip 按模型厂商 logo 的色相着色（FRONTEND §1 的唯一例外）。
 
-1. **Daemon 开本机 HTTP 监听**（`/mcp` 与附件上传）。ARCHITECTURE §3 第 6 条写着「不暴露裸 HTTP 端口」；照 T3，本机 Agent 走 `127.0.0.1` 加每会话 Bearer token，原来的 stdio `mcp-bridge` 不再需要。
-2. **Daemon 之间走 HTTPS 或 Tailscale 上的 `/mcp` 加 OAuth**，而不是 ARCHITECTURE §6 的 Noise_IK。云端 Daemon 在 NAT 后面时，T3 依赖自家的 T3 Connect 隧道；s1code 需要让 `s1-relay` 承担同样的角色（转发 `/mcp` 的 HTTPS 流量），这是 §6 的改动。客户端与 Daemon 之间仍按原设计。
-3. **权限从三档改为四档**，加入 `auto`，映射见 §5.4。ARCHITECTURE §10 与设置页需要同步。
-4. **chip 着色**：T3 按 provider logo 的色相给模型 chip 着色，FRONTEND §1 规定「只有一种墨色」。这是纯视觉问题，需要你定一下用哪个。
-
-确认后同步修改：ARCHITECTURE §1、§3、§6、§8、§9.2、§10，ROADMAP M2 与 M3，FRONTEND 的输入区、时间线与右侧面板，SETTINGS 的 Labs 与权限，以及 `crates/s1-daemon/src/db.rs`、`crates/s1-protocol` 的相关类型。
+ARCHITECTURE、ROADMAP、FRONTEND、SETTINGS 已同步。
 
 ---
 
-## 13. 实施顺序
+## 13. Rust 移植
+
+T3 是 TypeScript + Effect，s1code 是 Rust。代码不能逐行搬，但工具定义、参数、返回字段、错误码与文案、状态机、注入文本都是数据，原样移植；行为按 T3 的源码一一对应实现。
+
+| T3 | s1code |
+| :--- | :--- |
+| `effect/ai` 的 `Tool.make` + Schema | [orchestration-tools.json](./orchestration-tools.json) 作为唯一来源，Daemon 编译时嵌入；入参用 serde 结构体解码（照 T3 的宽进：`target`、`schedule` 等接受 JSON 字符串形式） |
+| `McpHttpServer`（Effect HTTP） | `rmcp` 的 `StreamableHttpService`（无状态、JSON 响应）挂在 `hyper` 上，路由 `/mcp`；处理函数从请求的 `http::request::Parts` 读 `Authorization` |
+| `McpSessionRegistry` | `s1-daemon/src/mcp/registry.rs`：32 字节随机 token、只存 SHA-256、作用域与能力集、活跃窗口 |
+| `McpToolExposure`、`EnabledWhen` | `tools/list` 时按作用域过滤 |
+| `OrchestratorMcpService` | `s1-daemon/src/mcp/orchestrator.rs`：对 `Engine` 与 `Store` 调用 |
+| `Orchestrator` 的投影与命令 | `Store` 的表与 `runtime` 的命令；唤醒批次存在父 run 上 |
+| `ClaudeAdapterV2` 的注入 | `s1-claude`：`initialize` 加 `appendSystemPrompt`，会话开始后发 `mcp_set_servers` |
+| `CodexAdapterV2` 的注入 | `s1-codex`：`thread/start` 配置加 `mcp_servers.s1code` 与 `s1code-direct`，`turn/start` 加 `additionalContext` 与 `collaborationMode` |
+| `evals/mcp-tool-use` | 保持 TypeScript，放在仓库的 `evals/` 下，读取 s1code 的注入文本与工具定义 |
+
+---
+
+## 14. 实施顺序
 
 1. **协议与存储**：§5 的全部状态、四档权限与 plan 模式、唤醒批次。
 2. **`/mcp`**：HTTP 监听、凭证签发与校验、可见条件、预算测试；附件上传地址。
