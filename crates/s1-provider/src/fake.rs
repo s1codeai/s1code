@@ -37,6 +37,22 @@ impl Provider for FakeProvider {
         Box::pin(async move { Ok(spawn_session(config, pace)) })
     }
 
+    fn text_model(&self) -> Option<&'static str> {
+        Some("fake-text")
+    }
+
+    fn generate(
+        &self,
+        request: crate::TextRequest,
+    ) -> BoxFuture<Result<serde_json::Value, crate::TextError>> {
+        let title = if request.prompt.contains("The previous title was") {
+            "Regenerated Title"
+        } else {
+            "Generated Title"
+        };
+        Box::pin(async move { Ok(serde_json::json!({ "title": title, "needsRefinement": false })) })
+    }
+
     fn probe(&self, _env: Env, _program: String) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {

@@ -171,6 +171,13 @@ impl Launcher {
         Some(provider.start(config))
     }
 
+    pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, Effective)> {
+        let spec = self.registry.get(agent_id)?;
+        let provider = self.providers.get(&spec.kind)?.clone();
+        let settings = self.settings.get().agent_or_default(agent_id);
+        Some((provider, self.effective(spec, &settings)))
+    }
+
     pub fn forget(&self, agent_id: &str) {
         self.statuses
             .lock()

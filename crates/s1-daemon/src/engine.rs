@@ -202,6 +202,10 @@ impl Engine {
         &self.shared.store
     }
 
+    pub fn launcher(&self) -> &Arc<Launcher> {
+        &self.shared.launcher
+    }
+
     pub fn hub(&self) -> &Arc<Hub> {
         &self.shared.hub
     }

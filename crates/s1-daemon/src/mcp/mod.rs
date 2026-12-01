@@ -39,6 +39,7 @@ pub struct Mcp {
     pub notices: Notices,
     pub rosters: roster::Rosters,
     pub attachments: crate::attachments::Attachments,
+    pub titles: crate::titles::TitleJobs,
     endpoint: OnceLock<String>,
 }
 

@@ -642,6 +642,46 @@ async fn attachments_upload_launch_and_resend_like_t3() {
 }
 
 #[tokio::test]
+async fn titles_regenerate_in_the_background_like_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let store = h.engine.store().clone();
+    let parent = h.thread.thread_id.clone();
+
+    let updated = call(
+        &h,
+        &token,
+        "s1_thread_update",
+        json!({ "action": "regenerate_title", "clientRequestId": "regen-1" }),
+    )
+    .await;
+    assert_eq!(updated["title"], "Parent", "{updated}");
+    let command = updated["commandId"].as_str().unwrap();
+    assert_eq!(updated["titleRegeneration"]["requestId"], command);
+    assert!(updated["titleRegeneration"]["startedAt"].is_string());
+    wait_until(|| store.thread(&parent).unwrap().title == "Regenerated Title").await;
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_read",
+        json!({ "threadId": parent.as_str() }),
+    )
+    .await;
+    assert!(read["thread"]["titleRegeneration"].is_null(), "{read}");
+
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Seed", "message": "Fix the flaky login test", "generateTitle": true }),
+    )
+    .await;
+    let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+    wait_until(|| store.thread(&child).unwrap().title == "Generated Title").await;
+}
+
+#[tokio::test]
 async fn delegation_refuses_wider_modes_and_needs_an_active_parent_run() {
     let h = paced_harness(Duration::from_millis(40), PermissionMode::AutoAcceptEdits).await;
     let token = token(&h);

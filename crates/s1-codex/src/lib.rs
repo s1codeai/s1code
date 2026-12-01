@@ -7,6 +7,7 @@ mod probe;
 mod provider;
 mod rpc;
 mod session;
+mod text;
 mod usage;
 mod wire;
 

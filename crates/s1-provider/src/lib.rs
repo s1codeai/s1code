@@ -6,6 +6,7 @@ pub mod fake;
 pub mod output;
 pub mod registry;
 pub mod shell_env;
+pub mod text;
 
 pub use attachment::SavedAttachment;
 pub use driver::{
@@ -15,3 +16,4 @@ pub use driver::{
 pub use output::HeadTail;
 pub use registry::{AgentKind, AgentRegistry, AgentSpec};
 pub use shell_env::Env;
+pub use text::{TextError, TextRequest};

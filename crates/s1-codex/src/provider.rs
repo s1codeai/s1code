@@ -571,4 +571,15 @@ impl s1_provider::Provider for CodexProvider {
         let provider = self.clone();
         Box::pin(async move { CodexProvider::shutdown(&provider).await })
     }
+
+    fn text_model(&self) -> Option<&'static str> {
+        Some(crate::text::TEXT_MODEL)
+    }
+
+    fn generate(
+        &self,
+        request: s1_provider::TextRequest,
+    ) -> s1_provider::BoxFuture<Result<serde_json::Value, s1_provider::TextError>> {
+        Box::pin(crate::text::generate(request))
+    }
 }
