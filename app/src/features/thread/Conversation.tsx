@@ -83,24 +83,40 @@ export function Conversation() {
   const above = signal(false);
   const below = signal(false);
   let list: ListRef | null = null;
-  let reading: { index: number; offset: number } | null = null;
   let pinned = true;
+  let settling = false;
+  let reading: { index: number; offset: number } | null = null;
+  const follow = signal(true);
   const track = () => {
     void list?.measureScrollPosition().then((position) => {
-      reading = position;
+      if (!settling) reading = position;
     });
   };
   effect(() => {
     rows();
-    if (pinned) list?.scrollToEnd({ animated: false });
+    void Promise.resolve().then(() => {
+      if (pinned) list?.scrollToEnd({ animated: false });
+      track();
+    });
   });
   const seen = untracked(() => lastToggled()?.serial ?? 0);
   effect(() => {
     const toggle = lastToggled();
     if (!toggle || toggle.serial <= seen || toggle.threadId !== untracked(currentThreadId)) return;
     const kept = reading;
-    if (!kept) return;
-    list?.scrollToIndex({ index: kept.index, viewOffset: -kept.offset, viewPosition: 0, animated: false });
+    pinned = false;
+    settling = true;
+    follow.set(false);
+    void list
+      ?.measureScrollPosition()
+      .then((after) => {
+        const moved = kept && after && (after.index !== kept.index || Math.abs(after.offset - kept.offset) > 1);
+        if (kept && moved) list?.scrollToIndex({ index: kept.index, viewOffset: -kept.offset, viewPosition: 0, animated: false });
+        return list?.measureScrollPosition();
+      })
+      .finally(() => {
+        settling = false;
+      });
   });
   const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
   return (
@@ -112,7 +128,7 @@ export function Conversation() {
         }}
         each={rows()}
         keyExtractor={(row) => row.key}
-        maintainVisibleContentPosition={{ autoscrollToBottomThreshold: pinSlack }}
+        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
         estimatedItemSize={32}
         onLoadMoreAtStart={() => void loadOlder()}
         onViewableItemsChange={({ viewableItems }) => {
@@ -124,7 +140,10 @@ export function Conversation() {
         onScroll={(event) => {
           const remaining = event.contentSize.height - event.offset.y - event.size.height;
           away.set(remaining > 240);
-          pinned = remaining <= pinSlack;
+          if (!settling) {
+            pinned = remaining <= pinSlack;
+            follow.set(pinned);
+          }
           above.set(event.offset.y > 1);
           below.set(remaining > 1);
           track();

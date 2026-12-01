@@ -54,6 +54,7 @@ export function isExpanded(threadId: string | null, key: string): boolean {
 
 export function toggleExpanded(threadId: string | null, key: string) {
   if (!threadId) return;
+  toggled.update((last) => ({ threadId, key, serial: (last?.serial ?? 0) + 1 }));
   expanded.update((current) => {
     const next = new Map(current);
     const keys = new Set(next.get(threadId) ?? []);
@@ -62,7 +63,6 @@ export function toggleExpanded(threadId: string | null, key: string) {
     next.set(threadId, keys);
     return next;
   });
-  toggled.update((last) => ({ threadId, key, serial: (last?.serial ?? 0) + 1 }));
 }
 
 export const lastToggled = () => toggled();
