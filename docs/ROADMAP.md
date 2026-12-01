@@ -93,22 +93,22 @@
 ### M2：多 Agent、编排、写入隔离
 
 - [ ] `agents.toml` 与 `PATH` 探测；Agent 与模型选择，模型列表取自 Agent 声明。（已提前完成：Claude Code 与 Codex 照 T3 Code 的方案直连已安装的 CLI，登录 shell 环境探测，安装与登录状态检查；模型与推理强度选择、Agent 配置的设置页已于 2026-12-01 完成，见 SETTINGS.md）
-- [ ] `s1-daemon mcp-bridge`：3 个工具，Schema 合计约 400 tokens，token 走环境变量。
-- [ ] 编排器：按需挂载、权限继承不越权、并发与深度上限、过程隔离、结论回传、全部结束或首个失败时唤醒、`wait` 超时转异步、轮询限流。
-- [ ] 写入隔离：共享工作区内可写子任务串行；最小 Worktree（创建、回报分支与增删行数、清理）。
+- [ ] 编排（照搬 T3，见 ORCHESTRATION.md §13）：本机 HTTP `/mcp` 与每会话凭证、29 个工具（多环境 4 个随 M3）、唤醒批次与交付、四档权限与 plan 模式、Claude 与 Codex 注入、预算测试、移植 T3 的编排评测。
+- [ ] Worktree：照 T3 的 `isolation: "worktree"` 与 `workspaceStrategy`，从父 checkout 的提交创建。
 - [ ] 新上下文；更换 Agent 等同新上下文。
 - [ ] 界面：委派行、子 Thread、工作台的变更与子任务标签。
 
 **验收**
 
 - 开启编排的 Thread 里，让 Agent A 同时委派两个子任务（一个只读审计、一个可写）；子任务的审批可在父 Thread 的输入框上方处理；两个都结束后父 Thread 被唤醒一次并汇总。
-- 两个可写子任务在共享工作区内先后执行；改用 Worktree 隔离后并行执行且互不影响。
+- 两个可写子任务用 `isolation: "worktree"` 并行执行且互不影响；在 Claude 线程里输入 `@` 选择 Codex 模型并要求审查，父 Agent 用 `delegate_task` 派给该模型。
 - 新上下文后 Agent 不再记得之前的内容，界面仍在同一个 Thread。
 
 ### M3：远程连接（一）配对、Noise、Tailscale
 
 - [ ] X25519 身份密钥；`s1://pair` 链接编解码；配对握手（`code` 作为预共享密钥）与失败限速。
 - [ ] `s1-daemon pair`、`devices list`、`devices revoke`。
+- [ ] 关联环境（照 T3 peer link）：OAuth 配对登录对方 `/mcp`、密钥库、`S1-Mode-Limit`、转发、远程子任务、移交与 `thread_import`、`@机器`、4 个环境工具。
 - [ ] Noise_IK 包装层；`TailscaleTransport`；指数退避重连。
 - [ ] 断线期间的消息、条目更新、子任务结束、待审批全部能补齐。
 - [ ] 界面：配对弹窗、多环境左栏、连接状态与重连提示。

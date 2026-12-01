@@ -17,9 +17,11 @@
 | 界面风格 | 文字优先的极简风格 | 见 FRONTEND.md §1 |
 | 国际化 | 从第一行界面代码起走 i18n；默认语言 `en`，随附 `zh-CN` | 文案与代码分离，英文同时是最终回退语言 |
 | 开发内环 | NSH Web 目标 + 固定场景数据；macOS 原生每日回归 | Web 目标迭代最快，但与原生差异最大，不能只看 Web |
-| 远程认证 | 所有远程传输统一 Noise_IK | 一条握手路径，不再为 Tailscale 单独做签名挑战 |
-| 并行写入 | 同一工作区同时只运行一个可写子任务；其余只读，或进入独立 Worktree | 避免两个 Agent 互相覆盖文件 |
-| 子任务唤醒 | 全部结束或首个失败时才唤醒父 Thread | 避免父 Agent 被唤醒后只能回答「还在等」 |
+| 远程认证 | 客户端与远程 Daemon 之间统一 Noise_IK | 一条握手路径，不再为 Tailscale 单独做签名挑战 |
+| 编排 | 完全照搬 T3 Code 的实现模式：33 个工具、本机 HTTP `/mcp`、唤醒与权限规则、peer link | T3 已经用真实使用与 eval 验证过；见 [ORCHESTRATION.md](./ORCHESTRATION.md) |
+| 并行写入 | 照 T3：子任务默认在父 checkout 里运行，需要隔离时用 `isolation: "worktree"` | 串行会把并行调研也拖成串行 |
+| 子任务唤醒 | 照 T3：异步子任务一到终态就唤醒父 Thread，同时已终态的合并为一条 | 父 Agent 能先处理早到的结果 |
+| 并发与嵌套 | 不设上限 | 编排交给 Agent 与用户 |
 
 ## 2. 工程约定
 
@@ -35,12 +37,12 @@
 2. **语言边界即职责边界**：长连接、加解密、设备私钥、本机 Daemon 托管、增量同步、状态折叠全部在 Rust；TSX 只做组合与呈现。
 3. **接入照搬 T3 Code**：Claude Code 与 Codex 用各自的原生协议直连用户已安装的 CLI，做法与 T3 Code 一致；驱动层把两家的消息归一化成同一套条目模型，上层不区分来源。
 4. **本地与远程同构**：本机与远程开发机走同一套协议、状态机与同步机制。
-5. **上下文克制**：按需挂载 3 个编排工具，子会话过程隔离，事件唤醒而非轮询，手动开启新上下文。
-6. **安全默认**：不暴露裸 HTTP 端口；远程流量端到端加密，中继看不到明文；私钥不出 Rust。
+5. **编排照搬 T3**：所有线程默认挂载编排工具（Claude 下按需加载），子会话过程隔离，事件唤醒而非轮询，手动开启新上下文。
+6. **安全默认**：客户端连接不暴露裸 HTTP 端口；Daemon 只在本机回环地址提供 `/mcp` 给自己的 Agent（每会话 Bearer token），Daemon 之间照 T3 走 HTTPS 或 Tailscale 上的 OAuth；远程流量端到端加密，中继看不到明文；私钥不出 Rust。
 
 | 阶段 | 范围 |
 | :--- | :--- |
-| **Phase 1（MVP）** | 多 Agent 接入、自主编排、远程连接（本机托管 / Tailscale / 中继）、3 档权限与审批、macOS 桌面客户端；布局从第一天起支持窄屏 |
+| **Phase 1（MVP）** | 多 Agent 接入、自主编排、远程连接（本机托管 / Tailscale / 中继）、4 档权限与审批、macOS 桌面客户端；布局从第一天起支持窄屏 |
 | **Phase 2** | iOS / Android 发布、完整 Worktree 工作流、交互式终端、项目 Scripts、直连 HTTPS / 局域网传输 |
 | **Phase 3** | PR / Issue 监控、定时任务、Linux / Windows / TUI 目标、Agent 动态界面卡片 |
 
@@ -70,13 +72,14 @@ flowchart LR
 
     subgraph Host["开发机（Linux / macOS）"]
         D["s1-daemon<br/>SQLite · 编排器 · 归一化 · 权限"]
-        B["mcp-bridge<br/>stdio MCP，3 个工具"]
+        B["/mcp<br/>本机 HTTP · 每会话 Bearer"]
         A1["claude<br/>stream-json"]
         A2["codex app-server<br/>JSON-RPC"]
         D <-->|"stdio"| A1
         D <-->|"stdio"| A2
-        A1 -.->|"按需挂载"| B
-        B <-->|"本机 IPC"| D
+        A1 -.->|"HTTP"| B
+        A2 -.->|"HTTP"| B
+        B <--> D
     end
 
     C <--> L
@@ -128,7 +131,7 @@ s1code/
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff，以及不联网的假驱动 `FakeProvider` |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
-| `crates/s1-daemon` | 无头 Daemon 及 `mcp-bridge` / `pair` / `devices` 子命令，SQLite，编排器 |
+| `crates/s1-daemon` | 无头 Daemon 及 `pair` / `devices` 子命令，SQLite，编排器与 `/mcp` |
 | `crates/s1-relay` | 零知识中继 |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态、固定场景数据源。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
@@ -169,7 +172,7 @@ flowchart TD
 | 客户端框架 | Native Shell（`nsh.dev`）mixed | Rust 引擎 + 各平台原生视图；TSX 热更新；一份代码出 macOS / iOS / Android / Web |
 | 界面行为层 | `nsh/base` | 虚拟列表、Markdown、Diff、输入、弹层等的行为，不带外观 |
 | Agent 接入 | 自写的 stream-json 与 JSON-RPC 行协议层 | 照 T3 Code v0.1.13 的报文与流程实现，不依赖任何 Agent SDK，见 §9 |
-| MCP 编排桥 | `rmcp` | 官方 Rust MCP SDK，stdio 传输 |
+| MCP 编排服务 | `rmcp`（streamable HTTP server）+ `hyper` | 官方 Rust MCP SDK；照 T3 在本机 HTTP 上提供 `/mcp` |
 | 异步与网络 | `tokio`、`axum`、`tokio-tungstenite` | Daemon、中继与客户端原生端共用 |
 | 加密 | `snow`、`x25519-dalek` | Noise 握手与静态密钥；不再使用 Ed25519 签名 |
 | 持久化 | `rusqlite`（bundled，WAL） | 单文件、无外部依赖 |
@@ -232,7 +235,11 @@ sequenceDiagram
 - 中继只看到路由头（`daemon_id`、`session_id`）与密文。
 - 每连接帧大小上限 4 MB，发送队列有界，写满即断开，由客户端重连补帧。可选 `relay_access_key` 准入。
 
-### 6.4 私钥存放
+### 6.4 Daemon 之间
+
+照 T3 的 peer link（[ORCHESTRATION.md](./ORCHESTRATION.md) §9）：一台 Daemon 以 OAuth MCP 客户端身份登录另一台的 `/mcp`，只接受 https，明文 http 只允许本机与 Tailscale 地址。云端 Daemon 在 NAT 后面时，`s1-relay` 承担 T3 Connect 的角色，转发 `/mcp` 的 HTTPS 流量。客户端与 Daemon 之间仍按 §6.1 到 §6.3。
+
+### 6.5 私钥存放
 
 私钥只存在于 Rust 侧。MVP 阶段存 `~/.s1code/keys/`（权限 `0600`）；M4 之前在 macOS 与 iOS 上改存系统 Keychain。NSH 自带的 `Storage` 是明文键值存储，不用于密钥。
 
@@ -293,46 +300,13 @@ Thread 流的订阅规则：
 
 ## 8. 多 Agent 编排
 
-### 8.1 按需挂载的 3 个工具
+完全照搬 T3 Code 的实现模式，规格见 [ORCHESTRATION.md](./ORCHESTRATION.md)，工具定义见 [orchestration-tools.json](./orchestration-tools.json)。要点：
 
-- 普通对话不注入任何编排工具，零额外开销。
-- Thread 开启编排后，Daemon 给 Agent 挂载一个 stdio MCP server。注入方式照 T3：Claude 用启动后的 `mcp_set_servers` 控制请求，Codex 用 `thread/start` 的 `config` 里的 `mcp_servers.s1`（M2 实现）：
-  ```text
-  command: /path/to/s1-daemon
-  args: ["mcp-bridge", "--socket", "/path/to/daemon.sock", "--thread", "<thread_id>"]
-  env: [{ "name": "S1_BRIDGE_TOKEN", "value": "<ephemeral_ipc_token>" }]
-  ```
-  token 走环境变量，不出现在命令行参数里（Spike C 用 `ps` 核对过）。MCP server 名固定为 `s1`：Claude 把工具报为 `mcp__s1__s1_delegate`，Codex 报为 `mcpToolCall`（server `s1`、tool `s1_delegate`），归一化按「server 名 + 工具名」识别。
-- 三个工具的 Schema 合计约 400 tokens：
-
-| 工具 | 参数 | 说明 |
-| :--- | :--- | :--- |
-| `s1_delegate` | `agent`, `task`, `access?: "read" \| "write"`, `isolation?: "shared" \| "worktree"`, `mode?: "async" \| "wait"` | 创建子 Thread 并派发任务，默认 `async` 立即返回 `task_id` |
-| `s1_task` | `action: "status" \| "cancel"`, `task_id` | 查询已结束任务的结果，或取消运行中的任务 |
-| `s1_thread` | `action: "list" \| "read" \| "send"`, `thread_id?`, `message?` | 列出子 Thread、读取结论、追发指令 |
-
-### 8.2 写入隔离
-
-| 组合 | 行为 |
-| :--- | :--- |
-| `access: "read"` | 可并行。子 Thread 的编辑与命令请求一律拒绝 |
-| `access: "write"`, `isolation: "shared"` | 同一工作区同时只运行一个，其余排队 |
-| `access: "write"`, `isolation: "worktree"` | 可并行。每个子任务在自己的 Worktree 与分支里工作，结束后回报分支名与增删行数；合并留给父 Agent 或用户 |
-
-只读约束依赖 Agent 发起权限询问，见 §10.2；需要硬保证时用 Worktree。
-
-### 8.3 上下文治理
-
-1. **过程隔离**：子 Agent 的读文件、试错、日志全部留在子 Thread 的 Agent 会话里，不进父 Thread。
-2. **结论完整回传**：子 Agent 结束时把最终回答完整交给父 Thread；超过 16 KB 才截断，并附完整内容的落盘路径。
-3. **事件唤醒**：父 Agent 派发后结束当前轮，Thread 进入 `waiting_children`。它名下的子任务**全部结束**，或**任意一个失败**时，Daemon 把结果合并成一条通知，作为新一轮唤醒父 Thread。
-4. **`wait` 模式有上限**：阻塞等待最多 60 秒，超时后工具返回「已转为异步，结束后会通知」。各家 CLI 对 MCP 工具调用都有超时。
-5. **禁止轮询由 Daemon 执行**：对运行中的任务重复查询 `status`，Daemon 直接返回固定答复并计数，不只靠工具描述劝阻。
-6. **新上下文**：用户可随时让 Thread 重开底层 Agent 会话。界面仍在同一个 Thread，插入一条分割线。更换 Agent 等同于新上下文。
-
-### 8.4 上限
-
-单个父 Thread 的并发子任务默认 4 个，嵌套深度默认 2 层，界面提供一键全部取消。
+- **工具**：33 个编排相关工具，描述与参数与 T3 逐字一致，只替换品牌名；不属于编排、s1code 也还没有的产品功能暂不挂载。所有线程默认挂载，不提供关闭开关。
+- **传输**：Daemon 在本机 HTTP 监听上提供 `/mcp`，每个 Agent 会话一枚 Bearer token；Claude 用 `mcp_set_servers` 注册 HTTP 服务，Codex 在 `thread/start` 配置里注册 `s1code` 与只放阻塞工具的 `s1code-direct`。
+- **规则**：`async` 与 `wait`（≤45 秒，超时升级唤醒），异步子任务逐个唤醒、同批合并、结果内联 16 KB，子任务权限不越级，子线程照常挂工具，不设并发与深度上限。
+- **注入**：Claude 用 `initialize` 的 `appendSystemPrompt`，Codex 用每轮 `turn/start` 的 `additionalContext`，文本取 T3 原文，只去掉未挂载工具的说明。
+- **多环境**：所有工具带 `environmentId`，Daemon 之间照 T3 peer link（§6.4）。
 
 ---
 
@@ -359,6 +333,7 @@ Claude Code 与 Codex 照 T3 Code v0.1.13（MIT 许可，github.com/pingdotgg/t3
 | :--- | :--- | :--- |
 | `approval-required` | `default` | `untrusted` / `readOnly` |
 | `auto-accept-edits` | `acceptEdits` | `on-request` / `workspaceWrite` |
+| `auto` | `auto` | `on-request` + `approvalsReviewer: auto_review` / `workspaceWrite` |
 | `full-access` | `bypassPermissions`（另加 `--allow-dangerously-skip-permissions`） | `granular`（只保留 MCP 询问）/ `dangerFullAccess` |
 
 Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一轮生效。原生会话 id（Claude 的 session id、Codex 的 thread id）存在 `threads.agent_session_id`，重连与崩溃后都用它恢复。
@@ -409,19 +384,20 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 ## 10. 权限
 
-### 10.1 三档
+### 10.1 四档
 
 | 模式 | Daemon 对 Agent 审批请求的裁决 |
 | :--- | :--- |
 | `approval-required` | 只读放行，其余等待用户 |
 | `auto-accept-edits` | `read` / `search` / `list` / `edit` / `create` / `move` 放行；`execute` 与 `delete` 等待用户 |
+| `auto` | 照 T3：常规操作由 provider 的自动审查放行（Claude `auto`、Codex `auto_review`），送到 Daemon 的请求等待用户；provider 不支持时退回逐项审批 |
 | `full-access` | 全部放行；Codex 涉及网络访问等 T3 总会询问的请求仍然询问 |
 
 各档对应的 Claude `--permission-mode` 与 Codex 审批、沙箱策略见 §9.1。
 
 ### 10.2 保证范围
 
-- 三档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
+- 四档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
 - 真正的保证来自 Agent 自己的模式加沙箱（Codex 的 `readOnly` / `workspaceWrite`）或 Worktree。
 
 ### 10.3 审批
@@ -433,7 +409,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 ### 10.4 子 Thread
 
-子 Thread 默认继承父 Thread 的权限档位；委派时可以收窄，不能放宽，越权的请求降级为父级档位。
+照 T3：子 Thread 默认继承父 Thread 的权限档位；委派时可以收窄，不能放宽。继承来的档位目标 provider 不支持时降到它支持的最高一档，显式请求高于父级的直接拒绝（`runtime_mode_escalation_denied`）。
 
 ---
 
@@ -469,7 +445,6 @@ CREATE TABLE threads (
     model_id               TEXT,
     effort                 TEXT,
     permission_mode        TEXT NOT NULL,
-    orchestration_enabled  INTEGER NOT NULL DEFAULT 0,
     agent_session_id       TEXT,
     status                 TEXT NOT NULL,
     worktree_path          TEXT,
@@ -581,8 +556,7 @@ Agent 进程随 Daemon 一起结束（Claude 由看护脚本在 Daemon 退出后
 | 重启前的状态 | 处理 |
 | :--- | :--- |
 | `running` 的 Thread | 标记 `interrupted`，追加一条系统事件，未结束的条目标为已取消；下一次发消息时用保存的会话 id 恢复（Claude `--resume`，Codex `thread/resume`） |
-| `running` 或 `queued` 的委派 | 标记 `failed`，原因 `daemon_restarted`，并按 §8.3 的规则唤醒父 Thread |
-| `waiting_children` 的父 Thread | 子任务已全部进入终态，立即投递唤醒通知 |
+| `running` 或 `queued` 的委派 | 照 T3 的恢复逻辑：子线程的会话按原生 id 恢复；已终态但未送达的结果在启动时投递唤醒（ORCHESTRATION.md §5.2） |
 | `pending` 的权限请求 | 标记 `expired`，界面明确提示 |
 | 队列中的消息 | 保留，Thread 恢复可用后继续发送 |
 
