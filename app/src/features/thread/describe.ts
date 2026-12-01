@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, tn } from "../../i18n/format";
-import type { ApprovalView, ItemView } from "../../store/client";
+import { threads, type ApprovalView, type ItemView } from "../../store/client";
 import { baseName } from "./paths";
 
 export type TrailerTone = "4" | "warning" | "destructive";
@@ -67,6 +67,27 @@ function systemText(code: string): string {
     default:
       return t("system.unknown");
   }
+}
+
+function childStatus(item: ItemView): string {
+  const child = item.childThreadId ? threads().find((thread) => thread.threadId === item.childThreadId) : undefined;
+  switch (child?.status) {
+    case "running":
+      return "running";
+    case "waiting_approval":
+      return "waiting";
+    case "completed":
+    case "failed":
+    case "cancelled":
+    case "interrupted":
+      return child.status;
+    default:
+      return item.taskStatus;
+  }
+}
+
+function firstLine(text: string): string {
+  return text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
 }
 
 function delegationStatus(status: string): { text: string; tone: TrailerTone } {
@@ -162,15 +183,18 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         expandable: true,
       };
     }
+    case "user_msg":
+      return { verb: t("step.delegationResult"), object: firstLine(item.text), live: false, expandable: item.text.length > 0 };
     case "delegation": {
-      const status = delegationStatus(item.taskStatus);
+      const live = childStatus(item);
+      const status = delegationStatus(live);
       return {
         verb: actionVerb("delegate", false),
         who: item.agentId,
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,
-        live: item.taskStatus === "running" || item.taskStatus === "starting",
+        live: live === "running" || live === "starting",
         expandable: item.conclusion != null || item.childThreadId != null,
       };
     }

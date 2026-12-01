@@ -10,6 +10,7 @@ export type Row =
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }
   | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "text"; key: string; gap: Gap; itemId: string }
+  | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "thinking"; key: string; gap: Gap }
   | { kind: "footer"; key: string; gap: Gap; itemId: string; endedAt: number }
   | { kind: "files"; key: string; gap: Gap; turnId: string; files: FileChange[] }
@@ -110,6 +111,8 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
       continue;
     }
     if (current.kind === "agent_msg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "proposed_plan") builder.block({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
+    else if (current.kind === "user_msg" && current.wake) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
     else if (current.kind === "context_reset") builder.block({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     else if (stepKinds.has(current.kind)) builder.step({ kind: "step", key: `step:${current.itemId}`, itemId: current.itemId, nested: false });
     index += 1;
@@ -121,13 +124,14 @@ export function buildRows(input: RowInput): Row[] {
   const turns = new Map(input.turns.map((turn) => [turn.turnId, turn]));
   for (const group of groupByTurn(input.ids, input.item)) {
     const turn = turns.get(group.turnId);
-    const users = group.items.filter((i) => i.kind === "user_msg");
-    const rest = group.items.filter((i) => i.kind !== "user_msg");
+    const users = group.items.filter((i) => i.kind === "user_msg" && !i.wake);
+    const rest = group.items.filter((i) => i.kind !== "user_msg" || i.wake);
     for (const user of users) builder.block({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
     const ended = turn?.endedAt != null;
     const answers = rest.filter((i) => i.kind === "agent_msg");
     const final = ended ? answers.at(-1) : undefined;
-    const process = final ? rest.filter((i) => i.itemId !== final.itemId) : rest;
+    const plans = ended ? rest.filter((i) => i.kind === "proposed_plan") : [];
+    const process = rest.filter((i) => i.itemId !== final?.itemId && !plans.includes(i));
     if (ended && turn) {
       const key = turnKey(turn.turnId);
       const open = input.isOpen(key);
@@ -145,6 +149,7 @@ export function buildRows(input: RowInput): Row[] {
       const busy = rest.some((i) => i.kind !== "plan" && isLive(i));
       if (running && !busy) builder.step({ kind: "thinking", key: `thinking:${group.turnId}` });
     }
+    for (const plan of plans) builder.block({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
     if (final) {
       builder.block({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId });
       builder.block({ kind: "footer", key: `footer:${group.turnId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 }, true);

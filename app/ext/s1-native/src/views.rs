@@ -200,6 +200,7 @@ pub struct ItemView {
     pub child_thread_id: Option<String>,
     pub conclusion: Option<String>,
     pub delegated_by: Option<String>,
+    pub wake: bool,
     pub tool: String,
     pub code: String,
     pub created_at: f64,
@@ -443,10 +444,13 @@ pub fn item(i: &Item) -> ItemView {
         ItemBody::UserMsg {
             text,
             delegated_from,
-            ..
+            client_msg_id,
         } => {
             view.text = text.clone();
             view.delegated_by = delegated_from.as_ref().map(|d| d.agent_id.clone());
+            view.wake = client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:"));
         }
         ItemBody::AgentMsg { text } => view.text = text.clone(),
         ItemBody::Thought { text, duration_ms } => {
