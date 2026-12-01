@@ -98,7 +98,7 @@ impl Collector<'_> {
         if !trimmed.is_empty() {
             self.problem(
                 offset,
-                format!("user-facing text in {context}: \"{trimmed}\""),
+                format!("user-facing text in {context}: \"{trimmed}\". Use t(key) with entries in both en and zh-CN."),
             );
         }
     }
@@ -241,11 +241,11 @@ mod tests {
         assert_eq!(
             texts(&found.problems),
             [
-                "2:15 user-facing text in `title` attribute: \"Settings\"",
-                "2:38 user-facing text in `aria-label` attribute: \"Close\"",
-                "3:5 user-facing text in JSX: \"Hello\"",
-                "4:6 user-facing text in JSX expression: \"World\"",
-                "6:25 user-facing text in `placeholder` attribute: \"Search\"",
+                "2:15 user-facing text in `title` attribute: \"Settings\". Use t(key) with entries in both en and zh-CN.",
+                "2:38 user-facing text in `aria-label` attribute: \"Close\". Use t(key) with entries in both en and zh-CN.",
+                "3:5 user-facing text in JSX: \"Hello\". Use t(key) with entries in both en and zh-CN.",
+                "4:6 user-facing text in JSX expression: \"World\". Use t(key) with entries in both en and zh-CN.",
+                "6:25 user-facing text in `placeholder` attribute: \"Search\". Use t(key) with entries in both en and zh-CN.",
             ]
         );
         assert_eq!(texts(&found.keys), ["6:44 field.name"]);

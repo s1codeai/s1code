@@ -301,8 +301,8 @@ mod tests {
                 "app/src/features/view.tsx:4:8: key \"absent.key\" is missing from app/locales/app.yml",
                 "app/src/features/view.tsx:4:26: key \"items.other\" is missing from app/locales/app.yml",
                 "app/src/features/view.tsx:4:41: t() key must be a string literal",
-                "app/src/features/view.tsx:5:24: user-facing text in `placeholder` attribute: \"Type here\"",
-                "app/src/features/view.tsx:6:5: user-facing text in JSX: \"Plain text\"",
+                "app/src/features/view.tsx:5:24: user-facing text in `placeholder` attribute: \"Type here\". Use t(key) with entries in both en and zh-CN.",
+                "app/src/features/view.tsx:6:5: user-facing text in JSX: \"Plain text\". Use t(key) with entries in both en and zh-CN.",
             ]
         );
     }

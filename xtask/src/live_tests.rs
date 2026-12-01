@@ -3,7 +3,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{Argument, CallExpression, Expression, ObjectExpression, ObjectPropertyKind};
+use oxc_ast::ast::{
+    Argument, CallExpression, Expression, ImportDeclarationSpecifier, ObjectExpression,
+    ObjectPropertyKind, Statement,
+};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
@@ -38,7 +41,31 @@ pub fn opens(source: &str, kind: SourceType) -> Result<Vec<Open>, String> {
         );
         return Err(message);
     }
+    let mut names = vec!["open"];
+    for statement in &parsed.program.body {
+        if let Statement::ImportDeclaration(import) = statement
+            && import.source.value == "nsh/test"
+        {
+            for specifier in import.specifiers.iter().flatten() {
+                match specifier {
+                    ImportDeclarationSpecifier::ImportSpecifier(binding)
+                        if binding.imported.name() == "open" =>
+                    {
+                        names.push(binding.local.name.as_str())
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
+                        return Err(
+                            "use a named open import from nsh/test so its scene can be checked"
+                                .into(),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     let mut finder = Finder {
+        names,
         index: LineIndex::new(source),
         found: Vec::new(),
     };
@@ -47,13 +74,15 @@ pub fn opens(source: &str, kind: SourceType) -> Result<Vec<Open>, String> {
 }
 
 struct Finder<'s> {
+    names: Vec<&'s str>,
     index: LineIndex<'s>,
     found: Vec<Open>,
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if is_open(call) {
+        if matches!(&call.callee, Expression::Identifier(identifier) if self.names.contains(&identifier.name.as_str()))
+        {
             let (line, col) = self.index.position(call.span().start as usize);
             self.found.push(Open {
                 line,
@@ -63,10 +92,6 @@ impl<'a> Visit<'a> for Finder<'_> {
         }
         walk::walk_call_expression(self, call);
     }
-}
-
-fn is_open(call: &CallExpression<'_>) -> bool {
-    matches!(&call.callee, Expression::Identifier(identifier) if identifier.name == "open")
 }
 
 enum Lookup<'b, 'a> {
@@ -168,56 +193,70 @@ fn literal(expression: &Expression<'_>) -> Option<String> {
     }
 }
 
+pub fn shots_command(shown: &str) -> String {
+    let name = shown.rsplit('/').next().unwrap_or(shown);
+    format!("scripts/shots.sh {}", name.trim_end_matches(".test.tsx"))
+}
+
 fn describe(shown: &str, open: &Open) -> Option<String> {
     let Open { line, col, verdict } = open;
+    let runner = if LIVE_TESTS.contains(&shown) {
+        shots_command(shown)
+    } else {
+        format!("cargo xtask test-app {shown}")
+    };
     match verdict {
         Verdict::Scene => None,
         Verdict::Live(reason) => Some(format!(
             "{shown}:{line}:{col}: open() connects to the live daemon and the user's real data in ~/.s1code because {reason}. Give it a literal scene, for example storage: {{ scene: \"final\" }}. A test that must be live goes in {TABLE} and runs only through the isolated script scripts/shots.sh."
         )),
         Verdict::Unknown(reason) => Some(format!(
-            "{shown}:{line}:{col}: cannot confirm that open() uses a scene because {reason}. Write storage: {{ scene: \"final\" }} as an object literal inside the open() call, after any spread."
+            "{shown}:{line}:{col}: cannot confirm that open() uses a scene because {reason}. Write storage: {{ scene: \"final\" }} as an object literal inside the open() call, after any spread. Then run {runner}."
         )),
     }
+}
+
+pub fn check_file(root: &Path, path: &Path) -> Result<Vec<String>> {
+    let shown = relative(root, path);
+    let source = fs::read_to_string(path).with_context(|| format!("reading {shown}"))?;
+    let kind = SourceType::from_path(path)?;
+    let found = match opens(&source, kind) {
+        Ok(found) => found,
+        Err(message) => return Ok(vec![format!("{shown}: {message}")]),
+    };
+    let registered = LIVE_TESTS.contains(&shown.as_str());
+    let mut problems = Vec::new();
+    for open in &found {
+        if registered && matches!(open.verdict, Verdict::Live(_)) {
+            continue;
+        }
+        if let Some(problem) = describe(&shown, open) {
+            problems.push(problem);
+        }
+    }
+    if registered && found.iter().all(|open| open.verdict == Verdict::Scene) {
+        problems.push(format!(
+            "{shown}: scene-only file. Remove it from {TABLE} and use cargo xtask test-app {shown}."
+        ));
+    }
+    Ok(problems)
 }
 
 pub fn check(root: &Path) -> Result<Vec<String>> {
     let app = root.join("app");
     let mut problems = Vec::new();
-    let mut live_files = Vec::new();
+    for listed in LIVE_TESTS {
+        if !root.join(listed).is_file() {
+            problems.push(format!(
+                "{listed}: missing registered file. Restore it for {} or remove it from {TABLE}.",
+                shots_command(listed)
+            ));
+        }
+    }
     for path in files(&app, &[app.join("ext"), app.join(".nsh")]) {
         let shown = relative(root, &path);
-        if !shown.ends_with(".test.tsx") && !shown.ends_with(".test.ts") {
-            continue;
-        }
-        let source =
-            fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-        let kind = SourceType::from_path(&path)
-            .with_context(|| format!("unknown source type for {}", path.display()))?;
-        let found = match opens(&source, kind) {
-            Ok(found) => found,
-            Err(message) => {
-                problems.push(format!("{shown}: parse error: {message}"));
-                continue;
-            }
-        };
-        let risky: Vec<String> = found
-            .iter()
-            .filter_map(|open| describe(&shown, open))
-            .collect();
-        if risky.is_empty() {
-            continue;
-        }
-        if !LIVE_TESTS.contains(&shown.as_str()) {
-            problems.extend(risky);
-        }
-        live_files.push(shown);
-    }
-    for listed in LIVE_TESTS {
-        if !live_files.iter().any(|file| file == listed) {
-            problems.push(format!(
-                "{listed}: listed in {TABLE} but every open() in it uses a scene. Remove it from the list."
-            ));
+        if shown.ends_with(".test.tsx") || shown.ends_with(".test.ts") {
+            problems.extend(check_file(root, &path)?);
         }
     }
     Ok(problems)
@@ -287,6 +326,42 @@ mod tests {
         ] {
             assert!(matches!(one(source), Verdict::Unknown(_)), "{source}");
         }
+    }
+
+    #[test]
+    fn checks_aliased_open_even_when_imported_after_the_call() {
+        assert!(matches!(
+            one("launch('App'); import { open as launch } from 'nsh/test';"),
+            Verdict::Live(_)
+        ));
+    }
+
+    #[test]
+    fn diagnoses_missing_scene_only_and_ambiguous_registered_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join(super::LIVE_TESTS[0]);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        assert!(
+            super::check(root)
+                .unwrap()
+                .iter()
+                .all(|s| s.contains("missing registered file"))
+        );
+        for (source, hint) in [
+            (
+                "open('App', {storage: {scene: 'final'}});",
+                "cargo xtask test-app",
+            ),
+            ("open('App', settings);", "cannot confirm"),
+        ] {
+            std::fs::write(&file, source).unwrap();
+            let problems = super::check_file(root, &file).unwrap();
+            assert_eq!(problems.len(), 1);
+            assert!(problems[0].contains(hint));
+        }
+        std::fs::write(&file, "open('App');").unwrap();
+        assert!(super::check_file(root, &file).unwrap().is_empty());
     }
 
     #[test]
