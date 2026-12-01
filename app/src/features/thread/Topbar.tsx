@@ -1,7 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentItemIds, currentThread, freshContext, item, source, startScene } from "../../store/client";
-import { Button as BaseButton } from "nsh/base";
 import { Tip } from "../../ui/Tip";
 import { DiffCounts } from "./FileList";
 import { fileChanges } from "./rows";
@@ -10,6 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { archiveWithConfirm } from "../shell/archive";
@@ -72,16 +72,16 @@ function ChangesButton() {
   const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
   return (
     <If when={changes().length > 0}>
-      <BaseButton
+      <Pressable
         testID="chip-changes"
-        accessibilityLabel={t("chip.changes")}
+        label={t("chip.changes")}
+        shape="chip"
         selected={workbenchTab() === "changes"}
         tooltip={<Tip label={t("chip.changes")} placement="bottom" />}
         onPress={() => (workbenchTab() === "changes" ? toggleWorkbench() : openWorkbench("changes", changes()[0]?.path))}
-        class="h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3"
       >
         <DiffCounts added={totals().added} removed={totals().removed} />
-      </BaseButton>
+      </Pressable>
     </If>
   );
 }

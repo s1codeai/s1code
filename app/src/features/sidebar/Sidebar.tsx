@@ -1,5 +1,4 @@
 import { effect, signal, View, Scroll, type JSX } from "nsh";
-import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
 import {
@@ -27,6 +26,7 @@ import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, HoverCard, Menu, MenuHeader, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
@@ -474,19 +474,14 @@ function SectionHeader(props: { label: string; open: boolean; testID: string; on
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >
-      <BaseButton
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        onPress={props.onToggle}
-        class="group h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
-      >
+      <Pressable testID={props.testID} label={props.label} shape="fill" onPress={props.onToggle}>
         <Txt tone="3" hoverTone="2" lines={1}>
           {props.label}
         </Txt>
         <If when={hovered() || !props.open}>
           <Icon name={props.open ? "chevron-down" : "chevron-right"} size={12} tone="4" hoverTone="2" />
         </If>
-      </BaseButton>
+      </Pressable>
       {props.trailing}
     </View>
   );

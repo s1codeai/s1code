@@ -1,8 +1,8 @@
 import { signal, View } from "nsh";
-import { Button as BaseButton } from "nsh/base";
 import { t } from "nsh/i18n";
 import { item } from "../../store/client";
 import { HoverCard } from "../../ui/Menu";
+import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import type { Row } from "./rows";
 
@@ -12,21 +12,20 @@ const maxBars = 28;
 
 export function anchorsOf(rows: Row[]): Anchor[] {
   const anchors: Anchor[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
+  rows.forEach((row, index) => {
+    const last = anchors.at(-1);
     if (row.kind === "bubble") {
       anchors.push({ index, itemId: row.itemId, replyId: null });
-    } else if (row.kind === "text" && anchors.length > 0) {
-      anchors[anchors.length - 1].replyId = row.itemId;
+    } else if (row.kind === "text" && last) {
+      last.replyId = row.itemId;
     }
-  }
+  });
   return anchors;
 }
 
 export function activeAnchor(anchors: Anchor[], firstVisible: number, lastVisible: number): number {
   let active = -1;
-  for (let position = 0; position < anchors.length; position += 1) {
-    const index = anchors[position].index;
+  for (const [position, { index }] of anchors.entries()) {
     if (index >= firstVisible && index <= lastVisible) return position;
     if (index < firstVisible) active = position;
   }
@@ -69,14 +68,14 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
       open={open()}
       onOpenChange={(next) => open.set(next)}
       trigger={
-        <BaseButton
+        <Pressable
           testID={`nav-mark-${props.anchor.itemId}`}
-          accessibilityLabel={t("thread.jumpTo", { text: plain(item(props.anchor.itemId)?.text ?? "", 60) })}
+          label={t("thread.jumpTo", { text: plain(item(props.anchor.itemId)?.text ?? "", 60) })}
+          shape="mark"
           onPress={() => {
             open.set(false);
             props.onJump(props.anchor);
           }}
-          class="group h-2.5 w-6 justify-center pl-[14px]"
         >
           <View
             class="h-0.5 w-1.5 rounded-full transition-colors duration-100 group-hover:bg-fg-1"
@@ -86,7 +85,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
               "bg-fg-4": !props.active && props.distance > 1,
             }}
           />
-        </BaseButton>
+        </Pressable>
       }
     >
       <Preview anchor={props.anchor} />

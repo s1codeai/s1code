@@ -470,7 +470,7 @@ impl Client {
         }
         let title = title.trim().to_owned();
         if title.is_empty() {
-            return ActionResult::failed("invalid_params");
+            return ActionResult::failed(FailureCode::InvalidParams);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {

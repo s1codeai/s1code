@@ -1,11 +1,14 @@
 import { keymap, Scroll, signal, View } from "nsh";
-import { Button as BaseButton, Input as BaseInput, Popover } from "nsh/base";
 import { t } from "nsh/i18n";
 import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { Popover } from "../../ui/Popover";
+import { Pressable } from "../../ui/Pressable";
+import { Segmented } from "../../ui/Segmented";
+import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { effortLabel, effortsFor, modelName, persist, tierLabel, visibleModels } from "../settings/common";
@@ -29,7 +32,8 @@ function findAgent(id: string | undefined): AgentView | undefined {
 
 function monogram(agent: AgentView): string {
   const words = agent.name.split(/\s+/).filter((word) => word.length > 0);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+  const [first, second] = words;
+  if (first && second) return (first.charAt(0) + second.charAt(0)).toUpperCase();
   return agent.name.slice(0, 2).toUpperCase();
 }
 
@@ -66,19 +70,19 @@ function Rail(props: { prefix: string; focus: string | undefined; locked: boolea
         {(agent) => {
           const disabled = () => !agent().available || (props.locked && agent().agentId !== props.current);
           return (
-            <BaseButton
+            <Pressable
               testID={`${props.prefix}-${agent().agentId}`}
-              accessibilityLabel={agent().name}
+              label={agent().name}
+              shape="tile"
               selected={props.focus === agent().agentId}
               disabled={disabled()}
               tooltip={<Tip label={agent().name} detail={props.locked && agent().agentId !== props.current ? t("agent.switchNote") : undefined} placement="right" />}
               onPress={() => props.onFocus(agent().agentId)}
-              class="group size-8 items-center justify-center rounded-lg hover:bg-surface-2 selected:bg-surface-3 disabled:opacity-35"
             >
               <Txt size="small" weight="semibold" tone="3" hoverTone="1">
                 {monogram(agent())}
               </Txt>
-            </BaseButton>
+            </Pressable>
           );
         }}
       </Each>
@@ -88,13 +92,7 @@ function Rail(props: { prefix: string; focus: string | undefined; locked: boolea
 
 function ModelRow(props: { label: string; checked: boolean; shortcut?: string; testID?: string; onPress: () => void }) {
   return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      selected={props.checked}
-      onPress={props.onPress}
-      class="group h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2 selected:bg-surface-2"
-    >
+    <Pressable testID={props.testID} label={props.label} shape="option" selected={props.checked} onPress={props.onPress}>
       <Txt grow lines={1}>
         {props.label}
       </Txt>
@@ -102,19 +100,13 @@ function ModelRow(props: { label: string; checked: boolean; shortcut?: string; t
         <Icon name="check" size={12} tone="2" />
       </If>
       <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
-    </BaseButton>
+    </Pressable>
   );
 }
 
 function EffortRow(props: { label: string; note?: string; checked: boolean; testID?: string; onPress: () => void }) {
   return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      selected={props.checked}
-      onPress={props.onPress}
-      class="group h-8 w-full shrink-0 flex-row items-center gap-2 rounded-(--radius-row) px-2.5 hover:bg-surface-2"
-    >
+    <Pressable testID={props.testID} label={props.label} shape="option" highlightSelected={false} selected={props.checked} onPress={props.onPress}>
       <Txt grow lines={1}>
         {props.label}
       </Txt>
@@ -128,35 +120,26 @@ function EffortRow(props: { label: string; note?: string; checked: boolean; test
       <If when={props.checked}>
         <Icon name="check" size={12} tone="1" />
       </If>
-    </BaseButton>
+    </Pressable>
   );
 }
 
 function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) {
   const tiers = () => props.model?.serviceTiers ?? [];
   const current = () => agentSettings(props.agent.agentId).serviceTier;
-  const options = () => [{ id: "", name: t("picker.standard") }, ...tiers()];
+  const options = () => [
+    { value: "", label: t("picker.standard") },
+    ...tiers().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name), icon: tier.id === "fast" ? ("zap" as const) : undefined })),
+  ];
   return (
     <If when={tiers().length > 0}>
-      <View class="shrink-0 flex-row gap-0.5 rounded-lg bg-surface-2 p-0.5" testID="picker-speed">
-        <Each of={options()} key={(option) => option.id}>
-          {(option) => (
-            <BaseButton
-              accessibilityLabel={option().name}
-              selected={current() === option().id}
-              onPress={() => persist(saveAgentSettings(props.agent.agentId, { serviceTier: option().id }))}
-              class="group h-6 flex-row items-center gap-1 rounded-md border border-transparent px-2.5 selected:border-line-1 selected:bg-raised selected:shadow-sm"
-            >
-              <If when={option().id === "fast"}>
-                <Icon name="zap" size={12} tone="3" hoverTone="1" />
-              </If>
-              <Txt size="small" tone="3" hoverTone="1">
-                {option().id ? tierLabel(option().id, option().name) : option().name}
-              </Txt>
-            </BaseButton>
-          )}
-        </Each>
-      </View>
+      <Segmented
+        testID="picker-speed"
+        label={t("settings.model.speed")}
+        value={current()}
+        options={options()}
+        onChange={(value) => persist(saveAgentSettings(props.agent.agentId, { serviceTier: value }))}
+      />
     </If>
   );
 }
@@ -228,22 +211,18 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
       <View class="min-h-0 flex-1 flex-row">
         <Rail prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} locked={props.agentLocked} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col">
-          <View class="mx-2.5 mt-2 h-9 shrink-0 flex-row items-center gap-2 border-b border-line-1 px-1">
-            <Icon name="search" size={14} tone="4" />
-            <BaseInput
+          <View class="mx-2.5 mt-2">
+            <SearchField
               testID="picker-search"
+              variant="underline"
               value={query()}
               placeholder={t("picker.search")}
-              accessibilityLabel={t("picker.search")}
               autoFocus
-              autoCorrect={false}
-              submitBehavior="submit"
-              onChange={({ value }) => query.set(value)}
+              onChange={(value) => query.set(value)}
               onSubmit={() => {
                 const first = list()[0];
                 if (first) pick(first.modelId);
               }}
-              class="h-full min-w-0 flex-1 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1"
             />
           </View>
           <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-1.5 py-1.5">
@@ -328,10 +307,9 @@ export function ModelPicker(props: ModelPickerProps) {
   return (
     <Popover
       open={open()}
-      onOpenChange={(event) => open.set(event.open)}
+      onOpenChange={(next) => open.set(next)}
       placement="top"
       align="end"
-      offset={8}
       trigger={
         <PickerTrigger
           testID={props.testID}
@@ -339,9 +317,6 @@ export function ModelPicker(props: ModelPickerProps) {
           effort={props.effort ? effortLabel(props.effort) : ""}
         />
       }
-      popupClass="overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-lg transition-all duration-100"
-      popupStartingClass="opacity-0 translate-y-1"
-      popupEndingClass="opacity-0"
     >
       <PickerBody {...props} close={() => open.set(false)} />
     </Popover>

@@ -2,8 +2,8 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { InputField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
-import { Input as BaseInput } from "nsh/base";
 
 export type ConfirmRequest = { title: string; body: string; action: string; destructive?: boolean };
 
@@ -85,17 +85,14 @@ export function PromptHost() {
       }}
     >
       <View class="gap-4 px-1.5 pb-1">
-        <BaseInput
+        <InputField
           testID="prompt-input"
           value={promptDraft()}
           placeholder={prompt()?.placeholder ?? ""}
-          accessibilityLabel={prompt()?.title ?? ""}
+          label={prompt()?.title ?? ""}
           autoFocus
-          autoCorrect={false}
-          submitBehavior="submit"
-          onChange={({ value }) => promptDraft.set(value)}
+          onChange={(value) => promptDraft.set(value)}
           onSubmit={() => settlePrompt(true)}
-          class="h-8 rounded-(--radius-row) border border-line-2 bg-raised px-2.5 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
         />
         <View class="flex-row justify-end gap-2">
           <Button variant="outline" label={t("common.cancel")} onPress={() => settlePrompt(false)} testID="prompt-cancel" />

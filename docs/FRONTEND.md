@@ -284,4 +284,4 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.2），动词文字由�
 - 上下文环：14 的圆环、2 线宽，数据取最近一轮结束时 Agent 报告的上下文占用与窗口；80% 起变黄，90% 起变红。
 - 快捷键一律拆成单独的键帽（16 高、3 圆角），提示框里文字与键帽间距 12。
 
-截图回归用 `scripts/polish-shots.sh`（隔离的数据目录与假 Agent），输出在 `app/shots/polish-*.png`。
+截图回归用 `scripts/shots.sh polish`（隔离的数据目录与假 Agent），输出在 `app/shots/polish-*.png`。
