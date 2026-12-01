@@ -346,6 +346,11 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if let Some(path) = &thread.worktree_path {
+            self.cwd = PathBuf::from(path);
+        } else if let Ok(project) = self.store().project(&thread.project_id) {
+            self.cwd = PathBuf::from(project.workspace_root);
+        }
         if !self.shared.launcher.is_enabled(&thread.agent_id) {
             return Err((
                 RpcError::new(ErrorCode::AgentDisabled).with("agent_id", thread.agent_id.clone()),

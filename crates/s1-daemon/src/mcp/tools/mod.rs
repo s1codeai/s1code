@@ -1,3 +1,4 @@
+pub mod background;
 pub mod capabilities;
 pub mod launch;
 pub mod manage;
@@ -8,6 +9,7 @@ pub mod search;
 pub mod tasks;
 pub mod threads;
 pub mod transfer;
+pub mod worktrees;
 
 use std::sync::Arc;
 
@@ -46,6 +48,11 @@ pub enum ToolName {
     ThreadConfigure,
     ThreadSearch,
     ThreadTransfer,
+    WorktreeStatus,
+    WorktreeList,
+    WorktreeHandoff,
+    BackgroundWait,
+    WorkflowStop,
 }
 
 impl ToolName {
@@ -71,6 +78,11 @@ impl ToolName {
         Self::ThreadConfigure,
         Self::ThreadSearch,
         Self::ThreadTransfer,
+        Self::WorktreeStatus,
+        Self::WorktreeList,
+        Self::WorktreeHandoff,
+        Self::BackgroundWait,
+        Self::WorkflowStop,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -96,6 +108,11 @@ impl ToolName {
             Self::ThreadConfigure => "s1_thread_configure",
             Self::ThreadSearch => "s1_thread_search",
             Self::ThreadTransfer => "s1_thread_transfer",
+            Self::WorktreeStatus => "s1_worktree_status",
+            Self::WorktreeList => "s1_worktree_list",
+            Self::WorktreeHandoff => "s1_worktree_handoff",
+            Self::BackgroundWait => "s1_background_wait",
+            Self::WorkflowStop => "s1_workflow_stop",
         }
     }
 
@@ -227,6 +244,11 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadConfigure => encode(manage::configure(cx, decode(args)?).await),
         ToolName::ThreadSearch => encode(search::search(cx, decode(args)?)),
         ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?)),
+        ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?)),
+        ToolName::WorktreeList => encode(worktrees::list(cx, decode(args)?).await),
+        ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),
+        ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
+        ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
     }
 }
 
