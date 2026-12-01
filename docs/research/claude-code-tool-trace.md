@@ -16,7 +16,8 @@ Claude Desktop 6.28899.6, Code, macOS, light appearance, Traditional Chinese UI,
 | Failure | Printing expected failure to stderr | Print expected failure to stderr and exit 7, with a red 失敗 suffix |
 | Plan | Seven checklist rows with the active entry in stronger ink | The checklist disappears after the turn |
 | Delegation | Counting markers independently | Two child rows and two returned-message rows |
-| Thinking and approval | Neither produced an individually observable reference row in this run | No desktop timing recorded |
+| Thinking | Opus 5.5 at high effort showed dots, elapsed seconds and 思考中 on the same line before the next tool. Another turn returned to 思考中 after a command. | The reasoning indicator disappeared when the next activity took its place. |
+| Approval | Manual mode kept the progressive tool description and mark above the command card. The card included a description, command and decision controls above the composer. Two concurrent read requests also produced a waiting row for the other request. | Allow once removed the card. The executing line showed its description and elapsed time. The completed command appeared inside its segment. |
 
 ![Live read and plan](claude-code-shots/live-read.jpg)
 
@@ -42,9 +43,31 @@ An edit opens beneath its row. It repeats the filename and presents old and new 
 
 The command opens in a separate outlined monospace line. Plain monospace output follows below it. The first six complete lines of the 250-line result are visible above the composer in this screenshot. This measures viewport clipping only.
 
-A ScreenCaptureKit run requested 60 fps and sampled the content region beneath the command while closing its detail. The sampled pixels stayed constant until 115.5 ms after the synthetic click, then reached their settled layout at 132.2 ms. Consecutive samples across the change were 16.7 ms apart. This bounds the visible layout change for this interaction. The click-to-paint delay includes event delivery and rendering. The footage did not resolve a height interpolation, a chevron easing curve, a shimmer period or a distinct entrance duration.
+A second throwaway session used a 900 × 700 pt Code window in both appearances. Window-only ScreenCaptureKit streams requested 60 Hz. The recorder retained presentation timestamps, including gaps when the compositor sent no new image. The light activity movie used macOS window video capture with variable sample intervals. Its frame sheets give the decoded frame index and presentation time in milliseconds. Times in different sheets have separate origins.
 
-s1code retains its turn-wide elapsed disclosure and its normalized action verbs. It adopts the current target on active exploration, persistent chevrons, counted command groups, a live checklist, subordinate result rows and inline result text where the provider supplies it. Its 150 ms chevron transition is a design choice.
+| Element | Trigger | Visible change | Measured interval and easing | Evidence |
+| --- | --- | --- | --- | --- |
+| Live text | Stable, long command description | A highlight travels left to right over the glyphs. The timer stays outside the sweep. | Peaks repeated 3,000 ms apart. On a 268 px label the half-maximum band measured 121–125 px. The peak in the first traversal moved from x=66 to 165 to 218 over two 100 ms intervals. The motion slows towards the right edge. The next traversal repeated those positions to within one pixel. | [Label crops at 33.6–37.2 s](claude-code-shots/live-label-frames.png) |
+| Execution mark | One foreground command kept its description for 32 s | Four warm dots form a square. Opposite pairs travel past one another, briefly lining up on a diagonal, then the square reforms. Read and thinking calls also showed a single dot and a three-dot line. | In the fixed execution crop, mean absolute red-minus-blue channel difference at a 2.50 s lag was 0.09 levels, versus 0.63 at 1.25 s and 4.14 at 0.63 s. Successive moving pairs change about every 625 ms. The 2.50 s period applies to this execution variant. | [Mark sequence](claude-code-shots/mark-frames.png) |
+| Label change | File target arrives, or command gives way to thinking | Both strings briefly occupy the same baseline. The outgoing glyphs fade as the new glyphs appear. The suffix moves horizontally as the label width changes. | Command text was intact at 39,033 ms. At 39,083 ms both labels were present. The old text reached background near 39,150 ms. Suffix travel decelerated over roughly 200 ms. The first 50 ms sample gap limits the precision of the onset. | [Read](claude-code-shots/read-frames.png) · [Command to thinking](claude-code-shots/think-frames.png) |
+| Live group entrance | Submit the high-effort turn | The warm dot appeared at the activity baseline, then began changing shape. | Frame 28 had no colored mark. Frame 29 already had 3,514 summed levels of red minus blue in the crop, versus 4,063 at frame 31. The first visible dot arrived within one capture interval. | [Activity entrance](claude-code-shots/activity-entrance.png) |
+| Checklist entrance | First plan entry and subsequent updates | The box took its height immediately, pushing the activity down. The first entry faded in at its final position. A subsequent entry occupied its full row on the first changed sample. | First entry nearly transparent at 8,150 ms and legible at 8,317 ms, about 170 ms. Second row arrived between 8,317 and 8,350 ms. | [Checklist entrance](claude-code-shots/entrance-frames.png) |
+| Children and detail | Open or close disclosure | Children take or release their full layout height between adjacent samples. | Open took at most 18 ms between frames 19 and 20. Close took at most 22 ms between 55 and 56. The earlier command-detail close had a 16.7 ms interval between old and settled layouts, 115.5–132.2 ms after the click. | [Layout](claude-code-shots/disclosure-frames.png) |
+| Chevron | Same click | The chevron rotates independently of the child layout. | Opening produced four intermediate angles before the down angle, frames 20–23. Last resting horizontal to first settled vertical measured 90 ms, with most rotation in the first half. Closing had two intermediate samples, then the settled angle at frame 58, 58 ms after frame 55. | [Chevron enlarged 4×](claude-code-shots/chevron-frames.png) |
+| End of turn | Command completes and a one-word answer arrives | Live command and completed description overlap. The mark fades and the label moves left into its space. The answer appears below. | Largest layout change at 10,275 ms. The main overlap is visible at 10,345 ms. Text movement decelerates and is within a pixel of its resting position by about 10,550 ms. | [Completion](claude-code-shots/end-of-turn.png) |
+| Thinking and approval | High effort, then a manual permission decision in a separate turn | The thinking suffix shares the activity line with elapsed time. Approval retains the target above the card. The elapsed suffix returns after approval. | State observations. The waiting trace did not switch to a separate modal or hide the pending command. | [Thinking](claude-code-shots/high-effort-thinking.png) · [Light approval](claude-code-shots/approval-light.png) · [Dark approval](claude-code-shots/approval-dark.png) |
+
+For the sweep, the analysis isolated glyph pixels against the background, subtracted the darkest observed value for each pixel, then smoothed the column differences with a 17 px box filter. For the mark, the analysis isolated its colored pixels and compared the same crop over a range of time lags, resampled at 60 Hz using the nearest original frame. Interpolated frames were never used to count transition states.
+
+| Sampled pixels | Light RGB | Dark RGB | Effective black / white coverage |
+| --- | --- | --- | --- |
+| Background | 255,255,255 | 25,25,25 | Reference |
+| Summary, child verb, unaccented command description, elapsed suffix | 102,102,102 | 156,156,156 | 60% black on white / 57% white on the dark surface |
+| Filename inside completed read child | 25,25,25 | 239,239,239 | 90% / 93% |
+
+The color samples use the darkest solid glyph pixels in light appearance and the brightest in dark appearance. Effective coverage is calculated against black or white and the measured background. It describes the composite pixels, not a unique CSS alpha. [Matched appearance crops](claude-code-shots/ink-tiers.png)
+
+s1code retains the outer elapsed disclosure. Inside it, prose separates counted action segments. The native and Web implementations use a gradient mask over live text and a four-dot execution pattern. The label crossfade and chevron rotation use NSH opacity and transform support. Automatic interpolation of intrinsic text width is unavailable in those motion channels. The failure suffix keeps its own layout space at narrow widths, including on a collapsed outer turn.
 
 ## Provider evidence
 
@@ -56,7 +79,7 @@ The normalized model already represents read/search locations, file hunks, comma
 
 ## s1code fixed-scene comparison
 
-The final scene was opened at a height of 820 pt and the elapsed-time disclosure expanded before capture. The two revisions use the same fixture. Screenshots are lossless WebP exports of the platform captures.
+The final scene was opened at a height of 820 pt and the elapsed-time disclosure expanded before capture. The before images show the first-pass fixture. The after fixture adds a completed Claude child-tool result and a Codex exit-7 command to the second segment. The fixtures share the original prose break, final answer and file list. Screenshots are lossless WebP exports of the platform captures.
 
 | Width | Language | Appearance | macOS | Web |
 | --- | --- | --- | --- | --- |
