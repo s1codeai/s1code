@@ -23,7 +23,7 @@ const texts: Record<FailureCode, () => string> = {
   agentAuthRequired: () => t("failure.agentAuthRequired"),
   agentDisabled: () => t("failure.agentDisabled"),
   restartFailed: () => t("failure.restartFailed"),
-  invalidParams: () => t("failure.invalidFolder"),
+  invalidParams: generic,
   protocolMismatch: generic,
   handshakeRequired: generic,
   invalidRequest: generic,

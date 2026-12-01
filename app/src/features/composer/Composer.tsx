@@ -12,32 +12,22 @@ import {
   settings,
   updateModel,
   updatePermission,
-  type ActionResult,
 } from "../../store/client";
-import { Icon } from "../../ui/Icon";
+import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { composerStyle } from "../../ui/layout";
-import { Menu, MenuItem } from "../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
-import { showToast } from "../../ui/Toast";
+import { report, reportAsync } from "../shell/feedback";
 import { draftOf, setDraft } from "../shell/state";
-import { failureText } from "../shell/failures";
-import { effortsFor } from "../settings/common";
+import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
 import { ModelPicker } from "./ModelPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
-
-export function report(result: ActionResult) {
-  if (!result.ok) showToast(() => failureText(result.code));
-}
-
-export function reportAsync(pending: Promise<ActionResult>) {
-  pending.then(report).catch(() => showToast(() => failureText(null)));
-}
 
 function Dock() {
   const pending = () => approvalsFor(currentThreadId());
@@ -50,14 +40,7 @@ export function PlusButton(props: { testID: string }) {
       testID={props.testID}
       label={t("composer.add")}
       placement="top"
-      trigger={
-        <View
-          testID={props.testID}
-          class="group size-6 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4"
-        >
-          <Icon name="plus" size={14} tone="3" hoverTone="2" />
-        </View>
-      }
+      trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" testID={props.testID} />}
     >
       <MenuItem label={t("composer.addFiles")} disabled />
       <MenuItem label={t("composer.referenceFile")} disabled />
@@ -99,10 +82,7 @@ function ThreadPicker() {
       effort={thread()?.effort ?? ""}
       permission={thread()?.permissionMode ?? "approval-required"}
       agentLocked
-      onModel={(model, effort) => {
-        const allowed = effortsFor(agent(), model);
-        reportAsync(updateModel(model, effort && allowed.includes(effort) ? effort : ""));
-      }}
+      onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {
         if (mode !== thread()?.permissionMode) reportAsync(updatePermission(mode));
       }}
@@ -138,7 +118,7 @@ export function Composer() {
   return (
     <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
       <Dock />
-      <View class="w-full flex-row items-end gap-1 rounded-[21px] border border-line-1 bg-raised px-2 py-2">
+      <Frame kind="composer">
         <PlusButton testID="plus-menu" />
         <Input
           testID="composer-input"
@@ -151,7 +131,7 @@ export function Composer() {
         />
         <ThreadPicker />
         <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
-      </View>
+      </Frame>
       <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
     </View>
   );

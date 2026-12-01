@@ -12,17 +12,19 @@ import {
   type ProjectView,
 } from "../../store/client";
 import { Button } from "../../ui/Button";
+import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
 import { gutter, isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { PlusButton, report, SendButton } from "../composer/Composer";
+import { PlusButton, SendButton } from "../composer/Composer";
 import { EnvMenu } from "../composer/EnvBar";
 import { ModelPicker } from "../composer/ModelPicker";
-import { effortsFor } from "../settings/common";
+import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
+import { report } from "../shell/feedback";
 import { setDrawerOpen } from "../shell/state";
 import { pickProject } from "./actions";
 
@@ -118,8 +120,7 @@ function Compose() {
   const choose = (model: string, effort: string) => {
     const agent = chosenAgent();
     if (!agent) return;
-    const allowed = effortsFor(agent, model);
-    modelChoice.set({ agentId: agent.agentId, model, effort: effort && allowed.includes(effort) ? effort : "" });
+    modelChoice.set({ agentId: agent.agentId, model, effort: clampEffort(agent, model, effort) });
   };
   return (
     <View class="w-full gap-2">
@@ -127,7 +128,7 @@ function Compose() {
         <ProjectMenu />
         <EnvMenu testID="new-env-menu" placement="bottom" />
       </View>
-      <View class="w-full rounded-(--radius-input) border border-line-1 bg-raised px-2 pt-2.5 pb-2">
+      <Frame kind="composer-box">
         <Input
           testID="new-input"
           variant="box"
@@ -155,7 +156,7 @@ function Compose() {
           />
           <SendButton busy={false} disabled={!ready()} testID="new-send" onSend={() => void submit()} />
         </View>
-      </View>
+      </Frame>
     </View>
   );
 }

@@ -1,12 +1,13 @@
-import { Image, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
-import mark from "../../../../assets/logo/mark.svg";
 import { agents, appVersion, source } from "../../../store/client";
+import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
-import { SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingCard, SettingGroup, SettingHeroRow, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { statusText } from "../common";
-import { copyText, currentDaemonInfo, loadDaemonInfo } from "./Environment";
+import { copyText } from "../../shell/feedback";
+import { currentDaemonInfo, loadDaemonInfo } from "./Environment";
 
 function Value(props: { text: string }) {
   return (
@@ -36,18 +37,9 @@ export function AboutPage() {
       <SettingsHeader title={t("settings.page.about")} />
       <View class="pt-6">
         <SettingCard>
-          <View class="mx-3 flex-row items-center gap-3 border-t border-line-1 py-3.5">
-            <View class="size-9 items-center justify-center rounded-[9px] bg-ink">
-              <Image src={mark} class="size-[26px] tint-on-ink" />
-            </View>
-            <View class="min-w-0 flex-1 gap-0.5">
-              <Txt weight="medium">{t("settings.about.product")}</Txt>
-              <Txt size="small" tone="3">
-                {appVersion()}
-              </Txt>
-            </View>
+          <SettingHeroRow leading={<AppMark />} title={t("settings.about.product")} description={appVersion()}>
             <Button variant="outline" icon="copy" label={t("settings.about.copy")} onPress={() => copyText(diagnostics())} testID="about-copy" />
-          </View>
+          </SettingHeroRow>
         </SettingCard>
       </View>
       <SettingGroup label={t("settings.group.versions")}>

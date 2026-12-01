@@ -1,0 +1,45 @@
+import { t } from "nsh/i18n";
+import { source, type ThreadView } from "../../store/client";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { copyText } from "../shell/feedback";
+import { deleteWithConfirm, renameWithPrompt, toggleArchive, togglePin } from "./actions";
+import { isUnread, markSeen, markUnread } from "./view";
+
+export function ThreadMenu(props: { thread: ThreadView }) {
+  const live = () => source() === "live";
+  return (
+    <>
+      <MenuItem
+        testID="thread-menu-pin"
+        icon={props.thread.pinned ? "pin-off" : "pin"}
+        label={props.thread.pinned ? t("thread.unpin") : t("thread.pin")}
+        disabled={!live()}
+        onSelect={() => togglePin(props.thread)}
+      />
+      <MenuItem testID="thread-menu-rename" icon="pencil" label={t("more.rename")} disabled={!live()} onSelect={() => void renameWithPrompt(props.thread)} />
+      <MenuItem
+        testID="thread-menu-unread"
+        icon="bell"
+        label={isUnread(props.thread) ? t("thread.markRead") : t("thread.markUnread")}
+        onSelect={() => (isUnread(props.thread) ? markSeen(props.thread) : markUnread(props.thread))}
+      />
+      <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
+      <MenuSeparator />
+      <MenuItem
+        testID="thread-menu-archive"
+        icon={props.thread.archived ? "unarchive" : "archive"}
+        label={props.thread.archived ? t("thread.unarchive") : t("more.archive")}
+        disabled={!live()}
+        onSelect={() => toggleArchive(props.thread)}
+      />
+      <MenuItem
+        testID="thread-menu-delete"
+        icon="trash"
+        destructive
+        label={t("thread.delete")}
+        disabled={!live()}
+        onSelect={() => void deleteWithConfirm(props.thread)}
+      />
+    </>
+  );
+}

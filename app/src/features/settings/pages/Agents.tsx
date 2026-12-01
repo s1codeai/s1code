@@ -19,7 +19,8 @@ import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } f
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { persist, statusGlyph, statusText } from "../common";
+import { persist } from "../../shell/feedback";
+import { statusGlyph, statusText } from "../common";
 
 const checking = signal(false);
 

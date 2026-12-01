@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { formatDuration, joinParts, tn } from "../../i18n/format";
+import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
 import type { ApprovalView, ItemView } from "../../store/client";
 import { baseName } from "./paths";
 
@@ -132,9 +132,12 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       };
     case "exec_command": {
       if (approval) {
+        const sentence = splitAtSlot(t("step.waitApproval", { command: slot }));
         return {
-          verb: t("step.waiting"),
-          object: t("step.waitApproval", { command: item.command }),
+          verb: sentence.before,
+          object: item.command,
+          trailer: sentence.after || undefined,
+          trailerTone: "4",
           live: false,
           expandable: false,
         };

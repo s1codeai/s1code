@@ -1,50 +1,19 @@
-import { signal, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { tn } from "../../../i18n/format";
-import {
-  agents,
-  projects,
-  removeProject,
-  renameProject,
-  revealPath,
-  setProjectAgent,
-  settings,
-  source,
-  threadsOf,
-  type ProjectView,
-} from "../../../store/client";
+import { agents, projects, setProjectAgent, settings, source, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
-import { Menu, MenuItem, MenuSeparator } from "../../../ui/Menu";
+import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
-import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
-import { askConfirm } from "../../shell/confirm";
-import { persist, shortPath } from "../common";
-
-function MoreTrigger() {
-  return (
-    <View class="group size-[26px] items-center justify-center rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-2">
-      <Icon name="more" size={16} tone="3" hoverTone="1" />
-    </View>
-  );
-}
+import { persist, reveal } from "../../shell/feedback";
+import { shortPath } from "../../shell/names";
+import { removeWorkspace, renameWorkspace } from "../../sidebar/actions";
 
 function WorkspaceRow(props: { project: ProjectView }) {
-  const renaming = signal(false);
   const live = () => source() === "live";
   const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
-  const remove = async () => {
-    const count = threadsOf(props.project).length;
-    const ok = await askConfirm({
-      title: t("settings.workspace.removeTitle", { name: props.project.name }),
-      body: tn("settings.workspace.removeBody", count),
-      action: t("settings.workspace.remove"),
-      destructive: true,
-    });
-    if (ok) persist(removeProject(props.project));
-  };
   return (
     <SettingRow
       title={props.project.name}
@@ -52,21 +21,6 @@ function WorkspaceRow(props: { project: ProjectView }) {
       clamp
       testID={`workspace-${props.project.projectId}`}
       leading={<Icon name="folder" size={16} tone="3" />}
-      detail={
-        <If when={renaming()}>
-          <View class="flex-row pt-1">
-            <TextField
-              label={t("settings.workspace.rename")}
-              placeholder={props.project.name}
-              value={props.project.name}
-              onCommit={(name) => {
-                renaming.set(false);
-                if (name.trim()) persist(renameProject(props.project, name.trim()));
-              }}
-            />
-          </View>
-        </If>
-      }
     >
       <Select
         testID={`workspace-${props.project.projectId}-agent`}
@@ -81,11 +35,22 @@ function WorkspaceRow(props: { project: ProjectView }) {
         ]}
         onChange={(value) => persist(setProjectAgent(props.project, value))}
       />
-      <Menu label={t("settings.workspace.more")} align="end" width="narrow" trigger={<MoreTrigger />} testID={`workspace-${props.project.projectId}-more`}>
-        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => renaming.set(true)} />
-        <MenuItem label={t("settings.workspace.reveal")} onSelect={() => revealPath(props.project.workspaceRoot)} />
+      <Menu
+        label={t("settings.workspace.more")}
+        align="end"
+        width="narrow"
+        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} />}
+        testID={`workspace-${props.project.projectId}-more`}
+      >
+        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => void renameWorkspace(props.project)} />
+        <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
         <MenuSeparator />
-        <MenuItem label={t("settings.workspace.remove")} disabled={!live()} onSelect={() => void remove()} testID={`workspace-${props.project.projectId}-remove`} />
+        <MenuItem
+          label={t("settings.workspace.remove")}
+          disabled={!live()}
+          onSelect={() => void removeWorkspace(props.project)}
+          testID={`workspace-${props.project.projectId}-remove`}
+        />
       </Menu>
     </SettingRow>
   );

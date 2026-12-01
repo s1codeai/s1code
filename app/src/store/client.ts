@@ -11,7 +11,6 @@ import {
   type ItemUpdate,
   type ItemView,
   type ProjectView,
-  type SceneView,
   type SettingsView,
   type ThreadView,
   type TurnView,
@@ -30,7 +29,6 @@ export type {
   ModelView,
   PlanEntryView,
   ProjectView,
-  SceneView,
   SettingsView,
   ThreadView,
   TurnView,
@@ -60,14 +58,26 @@ const seenApprovals = new Set<string>();
 const approvalListeners = new Set<(added: ApprovalView[], removed: string[]) => void>();
 const threadListeners = new Set<(previous: ThreadView[], next: ThreadView[]) => void>();
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
-const sceneSignal = signal<SceneView>(Client.scene());
 const selection = signal<Selection | null>(null);
 const itemIdsSignal = signal<string[]>([]);
 const turnsSignal = signal<TurnView[]>([]);
 const items = new Map<string, ItemEntry>();
 let threadStops: (() => void)[] = [];
 
-Client.onEnvironments((next) => environmentsSignal.set(next));
+const connectionListeners = new Set<(connection: string) => void>();
+
+Client.onEnvironments((next) => {
+  const before = environmentsSignal().find((env) => env.envId === LOCAL)?.connection;
+  environmentsSignal.set(next);
+  const after = next.find((env) => env.envId === LOCAL)?.connection;
+  if (after === undefined || after === before) return;
+  for (const listener of connectionListeners) listener(after);
+});
+
+export function onLocalConnectionChanged(listener: (connection: string) => void): () => void {
+  connectionListeners.add(listener);
+  return () => connectionListeners.delete(listener);
+}
 Client.onProjects(LOCAL, (next) => projectsSignal.set(next));
 Client.onThreads(LOCAL, (next) => {
   const previous = threadsSignal();
@@ -98,7 +108,6 @@ export function onApprovalsChanged(listener: (added: ApprovalView[], removed: st
   approvalListeners.add(listener);
   return () => approvalListeners.delete(listener);
 }
-Client.onScene((next) => sceneSignal.set(next));
 
 function applyUpdate(value: Signal<ItemView | undefined>, update: ItemUpdate) {
   if (update.kind === "append") {
@@ -163,7 +172,7 @@ function selectDefault() {
   if (first) openThread(first.threadId, first.envId);
 }
 
-export const environments = () => environmentsSignal();
+export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
 export const localEnvironment = () => environmentsSignal().find((env) => env.envId === LOCAL);
 export const projects = () => projectsSignal();
 export const agents = () => agentsSignal();
@@ -176,7 +185,6 @@ export const threads = () => threadsSignal().filter((thread) => !thread.archived
 export const allThreads = () => threadsSignal();
 export const archivedThreads = () => threadsSignal().filter((thread) => thread.archived);
 export const approvals = () => approvalsSignal();
-export const scene = () => sceneSignal();
 export const currentItemIds = () => itemIdsSignal();
 export const currentTurns = () => turnsSignal();
 export const currentThreadId = () => selection()?.threadId ?? null;
@@ -259,7 +267,6 @@ export const refreshAgents = () => Client.refreshAgents(LOCAL);
 export const daemonInfo = (): Promise<DaemonInfoView | null> => Client.daemonInfo(LOCAL).then((info) => info ?? null);
 export const restartDaemon = () => Client.restartDaemon(LOCAL);
 export const revealPath = (path: string) => Client.revealPath(path);
-export const openPath = (path: string) => Client.openPath(path);
 export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
 export const setProjectAgent = (project: ProjectView, agentId: string) =>
   Client.setProjectAgent(project.envId, project.projectId, agentId);

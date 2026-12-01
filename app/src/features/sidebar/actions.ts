@@ -1,4 +1,3 @@
-import { Clipboard } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import {
@@ -9,14 +8,20 @@ import {
   renameThread,
   restoreThread,
   setPinned,
+  startNewThread,
   type ProjectView,
   type ThreadView,
 } from "../../store/client";
-import { showToast } from "../../ui/Toast";
-import { reportAsync } from "../composer/Composer";
 import { prefs } from "../settings/prefs";
 import { archiveWithConfirm } from "../shell/archive";
 import { askConfirm, askText, confirmIf } from "../shell/confirm";
+import { reportAsync } from "../shell/feedback";
+import { setDrawerOpen } from "../shell/state";
+
+export function newChat(projectId?: string) {
+  setDrawerOpen(false);
+  startNewThread(projectId);
+}
 
 export function togglePin(thread: ThreadView) {
   reportAsync(setPinned(thread, !thread.pinned));
@@ -40,12 +45,6 @@ export async function deleteWithConfirm(thread: ThreadView) {
     destructive: true,
   });
   if (ok) reportAsync(deleteThread(thread));
-}
-
-export function copyText(text: string) {
-  Clipboard.writeText(text)
-    .then((result) => showToast(() => (result === "failed" ? t("toast.copyFailed") : t("toast.copied"))))
-    .catch(() => showToast(() => t("toast.copyFailed")));
 }
 
 export async function renameWorkspace(project: ProjectView) {

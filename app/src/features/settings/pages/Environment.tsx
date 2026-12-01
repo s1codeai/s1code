@@ -1,11 +1,11 @@
-import { Clipboard, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../../i18n/format";
 import {
   daemonInfo,
   localEnvironment,
+  onLocalConnectionChanged,
   restartDaemon,
-  revealPath,
   saveMaintenance,
   settings,
   source,
@@ -16,15 +16,9 @@ import { Glyph } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
-import { showToast } from "../../../ui/Toast";
 import { Txt } from "../../../ui/Txt";
-import { persist, shortPath } from "../common";
-
-export function copyText(text: string) {
-  Clipboard.writeText(text)
-    .then((result) => showToast(() => (result === "failed" ? t("toast.copyFailed") : t("toast.copied"))))
-    .catch(() => showToast(() => t("toast.copyFailed")));
-}
+import { copyText, persist, reveal } from "../../shell/feedback";
+import { shortPath } from "../../shell/names";
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);
@@ -46,7 +40,7 @@ function PathRow(props: { title: string; path: string; testID?: string; reveal?:
       </View>
       <IconButton icon="copy" size={26} iconSize={14} label={t("settings.env.copy")} onPress={() => copyText(props.path)} />
       <If when={props.reveal !== false}>
-        <IconButton icon="external" size={26} iconSize={14} label={t("settings.env.reveal")} onPress={() => revealPath(props.path)} />
+        <IconButton icon="external" size={26} iconSize={14} label={t("settings.env.reveal")} onPress={() => reveal(props.path)} />
       </If>
     </SettingRow>
   );
@@ -62,14 +56,23 @@ function statusLine(daemon: DaemonInfoView): string {
 
 function restart() {
   restarting.set(true);
-  persist(
-    restartDaemon().finally(() => {
-      setTimeout(() => {
-        restarting.set(false);
-        loadDaemonInfo();
-      }, 1500);
-    }),
-  );
+  let dropped = false;
+  const stop = onLocalConnectionChanged((connection) => {
+    if (connection !== "online") dropped = true;
+    else if (dropped) {
+      finish();
+      loadDaemonInfo();
+    }
+  });
+  function finish() {
+    stop();
+    restarting.set(false);
+  }
+  const pending = restartDaemon();
+  pending.then((result) => {
+    if (!result.ok) finish();
+  }, finish);
+  persist(pending);
 }
 
 export function EnvironmentPage() {
