@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -47,31 +47,6 @@ export function Button(props: ButtonProps) {
         {props.label}
       </Txt>
       {props.trailing}
-    </BaseButton>
-  );
-}
-
-export type ChipProps = {
-  children: JSX.Element;
-  testID?: string;
-  accessibilityLabel: string;
-  disabled?: boolean;
-  selected?: boolean;
-  onPress?: () => void;
-};
-
-export function Chip(props: ChipProps) {
-  return (
-    <BaseButton
-      testID={props.testID}
-      disabled={props.disabled}
-      selected={props.selected}
-      accessibilityLabel={props.accessibilityLabel}
-      hitSlop={isNarrow() ? 8 : 0}
-      onPress={props.onPress}
-      class="group h-7 shrink-0 flex-row items-center gap-1.5 rounded-full border border-line-2 bg-raised px-3 transition-colors duration-100 hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
-    >
-      <View class="flex-row items-center gap-1.5">{props.children}</View>
     </BaseButton>
   );
 }
