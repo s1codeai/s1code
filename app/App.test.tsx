@@ -15,7 +15,7 @@ test("english replay ends with a collapsed turn, the answer and its files", asyn
   expect(texts).toContain("Fix the failing parser test");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(texts).toContain("This Mac");
+  expect(texts).toContain("sandbox · This Mac");
   expect(texts).toContain("sandbox");
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
@@ -136,7 +136,7 @@ test("chinese replay is fully translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN", scene: "final" } });
   await app.waitFor("text:工作了", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["本机", "设置", "1 个文件已更改", "变更", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["sandbox · 本机", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
   expect(texts).not.toContain("Worked for");
@@ -233,7 +233,7 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
   const app = await open("./App.tsx", { width: 760, height: 800, storage: { scene: "final" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.layout("id:sidebar")?.width).toBe(204);
+  expect(app.layout("id:sidebar")?.width).toBe(220);
   await app.press("id:chip-changes");
   await app.waitFor("id:workbench");
   await app.waitFor("id:workbench-diff");

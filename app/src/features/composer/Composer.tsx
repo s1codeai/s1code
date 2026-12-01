@@ -7,54 +7,29 @@ import {
   currentThread,
   currentThreadId,
   currentTurns,
-  item,
-  currentItemIds,
+  projectOf,
   sendMessage,
   settings,
   updateModel,
   updatePermission,
   type ActionResult,
 } from "../../store/client";
-import { Chip } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Input } from "../../ui/Input";
-import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { composerStyle } from "../../ui/layout";
+import { Menu, MenuItem } from "../../ui/Menu";
+import { Tip } from "../../ui/Tip";
 import { showToast } from "../../ui/Toast";
-import { Txt } from "../../ui/Txt";
-import { draftOf, openWorkbench, setDraft } from "../shell/state";
+import { draftOf, setDraft } from "../shell/state";
 import { failureText } from "../shell/failures";
-import { effortLabel, effortsFor, modelName, visibleModels } from "../settings/common";
+import { effortsFor } from "../settings/common";
 import { prefs } from "../settings/prefs";
-import { DiffCounts } from "../thread/FileList";
-import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
-import { StatusLine } from "./StatusLine";
+import { EnvBar } from "./EnvBar";
+import { ModelPicker } from "./ModelPicker";
 
-export const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
-
-export function permissionLabel(mode: string): string {
-  switch (mode) {
-    case "auto-accept-edits":
-      return t("permission.autoEdit");
-    case "full-access":
-      return t("permission.fullAccess");
-    default:
-      return t("permission.askEveryTime");
-  }
-}
-
-export function permissionHint(mode: string): string {
-  switch (mode) {
-    case "auto-accept-edits":
-      return t("permission.autoEditHint");
-    case "full-access":
-      return t("permission.fullAccessHint");
-    default:
-      return t("permission.askEveryTimeHint");
-  }
-}
+export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 export function report(result: ActionResult) {
   if (!result.ok) showToast(() => failureText(result.code));
@@ -64,118 +39,23 @@ export function reportAsync(pending: Promise<ActionResult>) {
   pending.then(report).catch(() => showToast(() => failureText(null)));
 }
 
-function PermissionMenu() {
-  const mode = () => currentThread()?.permissionMode ?? "approval-required";
+function Dock() {
+  const pending = () => approvalsFor(currentThreadId());
+  return <If when={pending()[0]}>{(approval) => <ApprovalDock approval={approval()} />}</If>;
+}
+
+export function PlusButton(props: { testID: string }) {
   return (
     <Menu
-      testID="permission-menu"
-      label={t("composer.permission")}
-      align="end"
-      placement="top"
-      width="wide"
-      trigger={<MenuTrigger testID="permission-menu" label={permissionLabel(mode())} />}
-    >
-      <Each of={[...permissionModes]}>
-        {(option) => (
-          <MenuItem
-            checkable
-            checked={mode() === option()}
-            label={permissionLabel(option())}
-            description={permissionHint(option())}
-            onSelect={() => {
-              if (option() !== mode()) reportAsync(updatePermission(option()));
-            }}
-          />
-        )}
-      </Each>
-      <MenuSeparator />
-      <MenuNote text={t("permission.inheritNote")} />
-    </Menu>
-  );
-}
-
-export function EffortMenu(props: { efforts: string[]; effort: string; testID: string; onChoose: (effort: string) => void }) {
-  return (
-    <If when={props.efforts.length > 0}>
-      <Menu
-        testID={props.testID}
-        label={t("settings.model.effort")}
-        align="end"
-        placement="top"
-        width="narrow"
-        trigger={<MenuTrigger testID={props.testID} label={props.effort ? effortLabel(props.effort) : t("composer.effortDefault")} />}
-      >
-        <MenuNote text={t("settings.model.effort")} />
-        <MenuItem
-          testID={`${props.testID}-default`}
-          checkable
-          checked={!props.effort}
-          label={t("settings.model.agentDefault")}
-          onSelect={() => props.onChoose("")}
-        />
-        <Each of={props.efforts}>
-          {(entry) => (
-            <MenuItem
-              testID={`${props.testID}-${entry()}`}
-              checkable
-              checked={props.effort === entry()}
-              label={effortLabel(entry())}
-              onSelect={() => props.onChoose(entry())}
-            />
-          )}
-        </Each>
-      </Menu>
-    </If>
-  );
-}
-
-function AgentMenu() {
-  const thread = () => currentThread();
-  const agent = () => agents().find((candidate) => candidate.agentId === thread()?.agentId);
-  const model = () => thread()?.modelId ?? "";
-  const effort = () => thread()?.effort ?? "";
-  const agentName = () => agent()?.name ?? thread()?.agentId ?? "";
-  const label = () => (model() ? modelName(agent(), model()) : agentName());
-  const choose = (nextModel: string, nextEffort: string) => {
-    const allowed = effortsFor(agent(), nextModel);
-    reportAsync(updateModel(nextModel, nextEffort && allowed.includes(nextEffort) ? nextEffort : ""));
-  };
-  return (
-    <>
-      <Menu testID="agent-menu" label={t("composer.agent")} align="end" placement="top" trigger={<MenuTrigger testID="agent-menu" label={label()} />}>
-        <MenuNote text={agentName()} />
-        <MenuItem testID="model-default" checkable checked={!model()} label={t("settings.model.agentDefault")} onSelect={() => choose("", effort())} />
-        <Each of={visibleModels(agent())} key={(entry) => entry.modelId}>
-          {(entry) => (
-            <MenuItem
-              testID={`model-${entry().modelId}`}
-              checkable
-              checked={model() === entry().modelId}
-              label={entry().name}
-              onSelect={() => choose(entry().modelId, effort())}
-            />
-          )}
-        </Each>
-        <MenuSeparator />
-        <MenuNote text={t("agent.switchNote")} />
-      </Menu>
-      <EffortMenu testID="effort-menu" efforts={effortsFor(agent(), model())} effort={effort()} onChoose={(next) => choose(model(), next)} />
-    </>
-  );
-}
-
-function PlusMenu() {
-  return (
-    <Menu
-      testID="plus-menu"
+      testID={props.testID}
       label={t("composer.add")}
       placement="top"
       trigger={
         <View
-          testID="plus-menu"
-          class="group size-[26px] items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 aria-expanded:bg-surface-3"
+          testID={props.testID}
+          class="group size-6 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4"
         >
-          <Icon name="plus" size={14} tone="2" hoverTone="1" />
+          <Icon name="plus" size={14} tone="3" hoverTone="2" />
         </View>
       }
     >
@@ -185,26 +65,48 @@ function PlusMenu() {
   );
 }
 
-function Dock() {
-  const pending = () => approvalsFor(currentThreadId());
-  const changes = () => fileChanges(currentItemIds().map((id) => item(id)).filter((value) => value !== undefined));
-  const totals = () => changes().reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
+export function SendButton(props: { busy: boolean; disabled: boolean; testID: string; onSend: () => void; onStop?: () => void }) {
   return (
     <If
-      when={pending()[0]}
+      when={props.busy}
       else={
-        <If when={changes().length > 0}>
-          <View class="flex-row flex-wrap gap-1.5">
-            <Chip accessibilityLabel={t("chip.changes")} onPress={() => openWorkbench("changes", changes()[0]?.path)} testID="chip-changes">
-              <Txt>{t("chip.changes")}</Txt>
-              <DiffCounts added={totals().added} removed={totals().removed} />
-            </Chip>
-          </View>
-        </If>
+        <IconButton
+          icon="arrow-up"
+          variant="solid"
+          size={24}
+          iconSize={14}
+          label={t("composer.send")}
+          tooltip={<Tip label={t("composer.send")} shortcut={prefs().sendKey === "mod-enter" ? "mod+enter" : "enter"} placement="top" />}
+          disabled={props.disabled}
+          onPress={props.onSend}
+          testID={props.testID}
+        />
       }
     >
-      {(approval) => <ApprovalDock approval={approval()} />}
+      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID="stop" />
     </If>
+  );
+}
+
+function ThreadPicker() {
+  const thread = () => currentThread();
+  const agent = () => agents().find((candidate) => candidate.agentId === thread()?.agentId);
+  return (
+    <ModelPicker
+      testID="agent-menu"
+      agentId={thread()?.agentId}
+      model={thread()?.modelId ?? ""}
+      effort={thread()?.effort ?? ""}
+      permission={thread()?.permissionMode ?? "approval-required"}
+      agentLocked
+      onModel={(model, effort) => {
+        const allowed = effortsFor(agent(), model);
+        reportAsync(updateModel(model, effort && allowed.includes(effort) ? effort : ""));
+      }}
+      onPermission={(mode) => {
+        if (mode !== thread()?.permissionMode) reportAsync(updatePermission(mode));
+      }}
+    />
   );
 }
 
@@ -234,9 +136,10 @@ export function Composer() {
     }
   };
   return (
-    <View testID="composer" class="w-full max-w-[748px] self-center gap-2">
+    <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
       <Dock />
-      <Frame kind="composer">
+      <View class="w-full flex-row items-end gap-1 rounded-[21px] border border-line-1 bg-raised px-2 py-2">
+        <PlusButton testID="plus-menu" />
         <Input
           testID="composer-input"
           value={draft()}
@@ -246,31 +149,10 @@ export function Composer() {
           onSubmit={() => void send()}
           onComposingChange={(active) => composing.set(active)}
         />
-        <View class="flex-row items-center gap-0.5 pt-1">
-          <PlusMenu />
-          <View class="flex-1" />
-          <PermissionMenu />
-          <AgentMenu />
-          <View class="ml-1">
-            <If
-              when={busy()}
-              else={
-                <IconButton
-                  icon="arrow-up"
-                  variant="solid"
-                  label={t("composer.send")}
-                  disabled={!draft().trim() || sending()}
-                  onPress={() => void send()}
-                  testID="send"
-                />
-              }
-            >
-              <IconButton icon="stop" variant="solid" label={t("composer.stop")} onPress={() => reportAsync(cancelRun())} testID="stop" />
-            </If>
-          </View>
-        </View>
-      </Frame>
-      <StatusLine />
+        <ThreadPicker />
+        <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
+      </View>
+      <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
     </View>
   );
 }

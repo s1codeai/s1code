@@ -15,13 +15,13 @@ cargo xtask lint-app
 cargo xtask check-app
 cargo test -p s1-daemon
 ./scripts/live-e2e.sh
-./scripts/settings-shots.sh
+./scripts/shots.sh settings
 ```
 
 - `cargo xtask ci`：全量检查，包含 fmt、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
 - `cargo xtask check-deps`：校验内部 crate 依赖方向（允许表在 `xtask`，见 ARCHITECTURE §5）。
 - `cargo xtask lint-app`：用 oxlint 检查 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX（配置 `app/.oxlintrc.json`），并拦截没有字面量 `scene` 的测试 `open()`；需本机有 `oxlint` 或 Node 的 `npx`。
-- `cargo xtask check-app`：依次运行 `s1-native` 的 `cargo fmt --check`、`nsh check app`、`nsh build app`、`s1-native` 的 clippy，以及 `app/` 下除 `visual/` 与 `LIVE_TESTS` 外的 `nsh test`（目前是 `App.test.tsx`）；需本机安装 NSH 0.7.2（macOS CI 同步运行）。
+- `cargo xtask check-app`：依次运行 `s1-native` 的 `cargo fmt --check`、`nsh check app`、`nsh build app`、`s1-native` 的 clippy，以及 `app/` 下除 `visual/` 与 `LIVE_TESTS` 外的 `nsh test`；需本机安装 NSH 0.7.2（macOS CI 同步运行）。
   - `nsh build` 的 `warn`（未知 class、在参数里解构 props 等）按 NSH 文档一律算失败；唯一放行的是「导出缺少文档注释」，因为本仓库不写注释，代价是 TSX 声明里没有说明文字。
   - TS 严格选项照 T3 Code：`noUncheckedIndexedAccess`、`noImplicitOverride`、`verbatimModuleSyntax`、`erasableSyntaxOnly`。`exactOptionalPropertyTypes` 暂不开启：NSH 0.7.2 生成的 `nsh/base` 声明里可选属性不带 `| undefined`，透传 `testID={props.testID}` 这类惯用写法会整片报错；等上游声明补齐再开。
   - `s1-native` 的 clippy 与 NSH 共用 `app/target`，避免同一份依赖编译两遍。
@@ -41,7 +41,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 - `agents` 每行打印 id、状态（`ready` / `not_installed` / `unauthenticated`）、版本、名称。
 - 数据目录默认 `~/.s1code/`，那是开发者正在用的真实数据，所以上面的命令先把 `S1_HOME`（等同 `--home`）指到临时目录；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` 指定短路径。
 - 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`。
-- `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。
+- `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。它每轮结束时报告递增的上下文用量（上限 200k），可用来看输入框的上下文用量环。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
 - 当前直连本机安装的 `claude`、`codex`（照 T3 Code 的方式），计划接入 agy（Gemini）与通用 ACP Agent（接入规则见 [AGENTS.md](../AGENTS.md)）。Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
 - 可执行文件不在登录 shell 的 `PATH` 里时，在设置的 Agents 页填写路径（写入 `~/.s1code/settings.json`），或在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1 与 [SETTINGS.md](./SETTINGS.md)。
@@ -152,13 +152,13 @@ cargo test -p s1-client-core
 cargo xtask check-app
 cargo xtask lint-app
 ./scripts/live-e2e.sh
-./scripts/settings-shots.sh
+./scripts/shots.sh settings
 ```
 
-- **不要运行不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包含连接真实 Daemon 的可视测试。连真实 Daemon 的测试登记在 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`（目前只有 `visual/settings.test.tsx`），只能通过 `scripts/settings-shots.sh` 这类隔离脚本运行；只用固定场景的可视测试（如 `visual/walk.test.tsx`）可以像上面那样显式指定文件运行。
+- **不要运行不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包含连接真实 Daemon 的可视测试。连真实 Daemon 的测试登记在 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，只能通过隔离脚本 `scripts/shots.sh` 运行；只用固定场景的可视测试（如 `visual/walk.test.tsx`）可以像上面那样显式指定文件运行。
 - 所有无头用例都显式设置 `scene`，不会连接真实 Daemon；关窗不退出的用例以 `platform: "macos"` 打开。
 - `scripts/live-e2e.sh` 用 `nsh test App.tsx` 的标准输入步骤模式驱动真实连接，步骤在 `scripts/live-e2e.steps.js`；它在隔离的临时目录里起 Daemon，不碰 `~/.s1code`，也不占用 `nsh run` 的开发会话。
 - `App.test.tsx` 是无头用例，英文与中文各跑一遍（中文用 `open("./App.tsx", { storage: { locale: "zh-CN", scene: "final" } })`），覆盖回放结束后的条目与审批状态、三层展开、审批停靠、手动场景、三个宽度、语言切换，并断言没有 `en.` / `zh-CN.` 前缀的缺键文案。
-- `visual/settings.test.tsx` 连接真实 Daemon 截设置页，只能用 `scripts/settings-shots.sh` 运行（隔离的数据目录与假 Agent）。
+- `visual/settings.test.tsx` 与 `visual/polish.test.tsx` 连接真实 Daemon 截设置页和对话界面，只能用 `scripts/shots.sh settings|polish` 运行（隔离的数据目录与假 Agent）。
 - `visual/walk.test.tsx` 在 macOS 与 Web 宿主上走一遍三个宽度、两种主题、两种语言并截图，文件写到 `app/shots/walk-*.png`（已在 `app/.gitignore` 里忽略）。截图用 `nsh test` 的窗口截图能力，只截应用自己的窗口；无头运行时截图不可用，用例直接结束。
 - 宿主实际使用的锁文件是 `app/.nsh/rust/Cargo.lock`，已纳入版本控制；`app/ext/s1-native/Cargo.lock` 只供在 crate 目录里 `cargo check`。

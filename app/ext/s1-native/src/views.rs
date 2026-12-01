@@ -119,6 +119,8 @@ pub struct ThreadView {
     pub orchestration_enabled: bool,
     pub status: String,
     pub archived: bool,
+    pub pinned: bool,
+    pub pinned_at: Option<f64>,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -146,6 +148,8 @@ pub struct TurnView {
     pub started_at: f64,
     pub ended_at: Option<f64>,
     pub stop_reason: Option<String>,
+    pub context_tokens: Option<f64>,
+    pub context_window: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -456,6 +460,8 @@ pub fn thread(env_id: &str, t: &ThreadSummary) -> ThreadView {
         orchestration_enabled: t.orchestration_enabled,
         status: t.status.as_str().to_owned(),
         archived: t.archived,
+        pinned: t.pinned_at.is_some(),
+        pinned_at: t.pinned_at.map(|at| at as f64),
         created_at: t.created_at as f64,
         updated_at: t.updated_at as f64,
     }
@@ -485,6 +491,8 @@ pub fn turn(t: &TurnState) -> TurnView {
         started_at: t.started_at as f64,
         ended_at: t.ended_at.map(|at| at as f64),
         stop_reason: t.stop_reason.map(|r| r.as_str().to_owned()),
+        context_tokens: t.context_tokens.map(|v| v as f64),
+        context_window: t.context_window.map(|v| v as f64),
     }
 }
 

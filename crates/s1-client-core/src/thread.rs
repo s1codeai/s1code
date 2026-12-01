@@ -13,6 +13,8 @@ pub struct TurnState {
     pub started_at: Timestamp,
     pub ended_at: Option<Timestamp>,
     pub stop_reason: Option<StopReason>,
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
 }
 
 impl From<TurnSummary> for TurnState {
@@ -23,6 +25,8 @@ impl From<TurnSummary> for TurnState {
             started_at: t.started_at,
             ended_at: t.ended_at,
             stop_reason: None,
+            context_tokens: t.context_tokens,
+            context_window: t.context_window,
         }
     }
 }
@@ -171,6 +175,8 @@ impl ThreadState {
                         started_at: at,
                         ended_at: None,
                         stop_reason: None,
+                        context_tokens: None,
+                        context_window: None,
                     });
                 }
                 ThreadChange {
@@ -182,11 +188,13 @@ impl ThreadState {
                 turn_id,
                 stop_reason,
                 at,
-                ..
+                usage,
             } => {
                 if let Some(turn) = self.turns.iter_mut().find(|t| t.turn_id == turn_id) {
                     turn.ended_at = Some(at);
                     turn.stop_reason = Some(stop_reason);
+                    turn.context_tokens = usage.context_tokens;
+                    turn.context_window = usage.context_window;
                 }
                 ThreadChange {
                     turns_changed: true,
@@ -404,5 +412,51 @@ mod tests {
         );
         assert!(state.running_turn().is_none());
         assert_eq!(state.turns()[0].ended_at, Some(200));
+    }
+
+    #[test]
+    fn context_usage_comes_from_snapshot_and_turn_end() {
+        let mut state = ThreadState::default();
+        let old = TurnId::from_raw("trn_1");
+        state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 4,
+            items: vec![msg("itm_a", &old, "a")],
+            turns: vec![TurnSummary {
+                turn_id: old.clone(),
+                trigger: TurnTrigger::User,
+                started_at: 1,
+                ended_at: Some(2),
+                context_tokens: Some(12_000),
+                context_window: Some(200_000),
+            }],
+            has_more: false,
+        });
+        assert_eq!(state.turns()[0].context_tokens, Some(12_000));
+        assert_eq!(state.turns()[0].context_window, Some(200_000));
+        let next = TurnId::from_raw("trn_2");
+        state.apply(
+            5,
+            ThreadEvent::TurnStarted {
+                turn_id: next.clone(),
+                trigger: TurnTrigger::User,
+                at: 3,
+            },
+        );
+        assert_eq!(state.turns()[1].context_tokens, None);
+        state.apply(
+            6,
+            ThreadEvent::TurnEnded {
+                turn_id: next,
+                stop_reason: StopReason::EndTurn,
+                at: 4,
+                usage: s1_protocol::event::Usage {
+                    context_tokens: Some(15_500),
+                    context_window: Some(200_000),
+                    ..Default::default()
+                },
+            },
+        );
+        assert_eq!(state.turns()[1].context_tokens, Some(15_500));
+        assert_eq!(state.turns()[1].context_window, Some(200_000));
     }
 }

@@ -15,7 +15,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 `~/Applications/s1code.app` 的 Daemon 也连着 `~/.s1code/run/daemon.sock`。测试、预览、调试一律使用临时 `S1_HOME`（socket 默认就在里面；路径要短，macOS socket 路径上限约 104 字节），不要多个会话共用一个固定的 `S1_SOCKET`。此前一个未设 `scene` 的可视测试就曾误连真实数据并归档了用户的真实对话。
 2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 或按路径、工作树字符串搜索 PID 后杀进程；只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`，见 `scripts/live-e2e.sh`）。
 3. **绝不占 8790 端口**：NSH 开发会话按端口加锁（`~/Library/Caches/nsh/dev-sessions/<port>.lock`），用户常在默认端口 `8790` 运行 `nsh run`。预览请改用其他端口并配合隔离的 `S1_HOME`。
-4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包括连真实数据的可视测试。测试一律显式指定文件（如 `nsh test App.test.tsx`）；连真实 Daemon 的测试（`LIVE_TESTS`，目前只有 `visual/settings.test.tsx`）只通过 `scripts/settings-shots.sh` 这类隔离脚本运行。新测试的 `open()` 必须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一）；确需连真实 Daemon 的测试要登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，`cargo xtask lint-app` 会拦未登记的和无法静态确认的。
+4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包括连真实数据的可视测试。测试一律显式指定文件（如 `nsh test App.test.tsx`）；连真实 Daemon 的测试（登记在 `LIVE_TESTS`）只通过隔离脚本 `scripts/shots.sh` 运行。新测试的 `open()` 必须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一）；确需连真实 Daemon 的测试要登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，`cargo xtask lint-app` 会拦未登记的和无法静态确认的。
 
 ## 3. 改全每个面
 

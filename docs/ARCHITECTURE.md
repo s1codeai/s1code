@@ -420,10 +420,10 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 | :--- | :--- |
 | `trusted_devices` | 已配对客户端设备的 X25519 公钥与吊销状态 |
 | `projects` | 工作区路径与默认 Agent |
-| `threads` | Thread 元数据、父子关系、权限档位、模型/强度、原生会话 id、`last_seq` 与归档时间 |
+| `threads` | Thread 元数据、父子关系、权限档位、模型/强度、原生会话 id、`last_seq`、归档与置顶时间 |
 | `thread_events` | 只追加的事件日志，按 `(thread_id, seq)` 唯一 |
 | `thread_items` | 物化条目视图，保存每个条目最新状态及首末 `seq`；快照直接读它 |
-| `turns` | 每轮触发来源、结束原因与 token 统计 |
+| `turns` | 每轮触发来源、结束原因、token 统计与上下文用量 |
 | `thread_queue` | 持久化消息队列（用户消息与唤醒通知），按 `(thread_id, client_msg_id)` 去重 |
 | `delegations` | 编排委派任务状态、访问/隔离模式、最终摘要与落盘路径 |
 | `pending_permissions` | 挂起及已裁决的审批请求，保证断线重连后仍可呈现 |
@@ -432,6 +432,8 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 - 消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
 - 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
+- 置顶由 `thread.update` 的 `pinned` 设置或清除，只改置顶不动 `updated_at`，归档不清除置顶。
+- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[模型].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`。
 
 ---
 

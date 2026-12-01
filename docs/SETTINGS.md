@@ -153,4 +153,4 @@ s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、�
 
 - Rust：`s1-protocol` 设置的序列化与默认值；`s1-daemon` 设置文件的保存、校验、拆分参数、坏文件另存；Launcher 按设置生成探测与启动的命令、环境和模型目录；数据库迁移；`tests/settings.rs` 走真实 server 覆盖读写与广播、默认值、停用、删除与工作区、`daemon.info`、排队与插话；Claude 的 `--effort` 与 fastMode 参数，Codex 的 `effort` / `serviceTier` 与目录映射。
 - 前端：`App.test.tsx` 覆盖切换语言、九个页面在英文与中文下无缺键、偏好落盘、设置搜索跳转、窄屏导航。
-- 截图：`scripts/settings-shots.sh` 在隔离的数据目录里起带假 Agent 的 Daemon，用 macOS 宿主截下每一页，图片在 `app/shots/settings-*.png`。这个用例连接真实 Daemon，只能通过脚本运行，不要裸跑。
+- 截图：`scripts/shots.sh settings` 在隔离的数据目录里起带假 Agent 的 Daemon，用 macOS 宿主截下每一页，图片在 `app/shots/settings-*.png`。这个用例连接真实 Daemon，只能通过脚本运行，不要裸跑。

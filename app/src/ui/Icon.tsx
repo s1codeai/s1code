@@ -32,8 +32,8 @@ export function Icon(props: IconProps) {
         "tint-warning": tone() === "warning",
         "tint-success": tone() === "success",
         "tint-destructive": tone() === "destructive",
-        "group-hover:tint-fg-1 group-selected:tint-fg-1 group-aria-expanded:tint-fg-1": props.hoverTone === "1",
-        "group-hover:tint-fg-2 group-aria-expanded:tint-fg-2": props.hoverTone === "2",
+        "group-selected:tint-fg-1 group-aria-expanded:tint-fg-1": props.hoverTone === "1",
+        "group-selected:tint-fg-2 group-aria-expanded:tint-fg-2": props.hoverTone === "2",
       }}
     />
   );
