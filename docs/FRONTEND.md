@@ -116,7 +116,7 @@ Daemon 只下发动作代码与数据（ARCHITECTURE §9.2），动词文字由�
 | 状态 | 左栏行首 | 对话里 | 输入框 |
 | :--- | :--- | :--- | :--- |
 | `idle`、已读的 `completed` | 灰点 | — | `Send a follow-up` |
-| `running`、`waiting_children` | 点阵逐格明暗 | 进行态步骤行脉动；或一行 `Waiting for 1 subagent …` | 运行中占位文字随「Messages while working」设置变为排队或插话，发送键变停止键 |
+| `running` | 点阵逐格明暗 | 进行态步骤行脉动 | 运行中占位文字随「Messages while working」设置变为排队或插话，发送键变停止键 |
 | `waiting_approval` | 琥珀色圆点 | 一行 `Waiting for your approval to run …` | 上方出现审批块 |
 | 未读的 `completed` | 蓝色圆点 | — | — |
 | `failed` / `interrupted` | 红色圆点 | 委派行尾注 `not finished` 或 `stopped` | — |
