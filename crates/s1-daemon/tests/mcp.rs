@@ -178,3 +178,188 @@ async fn serves_t3_tools_over_http_with_a_bearer_token() {
         "invalid_request"
     );
 }
+
+async fn wait_until(mut check: impl FnMut() -> bool) {
+    for _ in 0..400 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("condition not reached");
+}
+
+async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
+    engine.refresh_agents().await;
+    let endpoint = engine.start_mcp().await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = store
+        .create_project(&dir.path().display().to_string(), "repo", None, now_ms())
+        .unwrap();
+    let thread = store
+        .create_thread(
+            NewThread {
+                project_id: project.project_id,
+                parent_thread_id: None,
+                title: "Parent".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: mode,
+                orchestration_enabled: false,
+            },
+            now_ms(),
+        )
+        .unwrap();
+    Harness {
+        engine,
+        endpoint,
+        thread,
+        _dir: dir,
+    }
+}
+
+async fn start_parent_turn(h: &Harness) {
+    h.engine
+        .store()
+        .enqueue_message(
+            &h.thread.thread_id,
+            &s1_protocol::ids::ClientMsgId::from_raw("first"),
+            "Plan the work",
+            now_ms(),
+        )
+        .unwrap();
+    h.engine.wake(&h.thread.thread_id);
+    let store = h.engine.store().clone();
+    let id = h.thread.thread_id.clone();
+    wait_until(|| {
+        store
+            .runs(&id)
+            .unwrap()
+            .last()
+            .is_some_and(|r| r.ended_at.is_none())
+    })
+    .await;
+}
+
+async fn call(h: &Harness, token: &str, name: &str, arguments: Value) -> Value {
+    let response = rpc(
+        h,
+        token,
+        "tools/call",
+        json!({ "name": name, "arguments": arguments }),
+    )
+    .await;
+    response["result"]["structuredContent"].clone()
+}
+
+#[tokio::test]
+async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
+    let h = paced_harness(Duration::from_millis(40), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let started = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Review the auth flow\nReport findings.", "role": "review" }),
+    )
+    .await;
+    let task_id = started["taskId"].as_str().unwrap().to_owned();
+    let child_id = started["childThreadId"].as_str().unwrap().to_owned();
+    assert_eq!(started["workState"], "working");
+    assert_eq!(
+        started["next"],
+        "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left."
+    );
+    assert_eq!(started["providerInstanceId"], "fake");
+
+    let child = h
+        .engine
+        .store()
+        .thread(&s1_protocol::ids::ThreadId::from_raw(child_id.clone()))
+        .unwrap();
+    assert_eq!(child.parent_thread_id, Some(h.thread.thread_id.clone()));
+    assert_eq!(child.title, "Review the auth flow");
+    assert_eq!(child.permission_mode, PermissionMode::FullAccess);
+
+    let store = h.engine.store().clone();
+    let task_key = task_id.clone();
+    wait_until(|| {
+        store
+            .task(&task_key)
+            .unwrap()
+            .is_some_and(|t| t.completion_delivery == "delivered")
+    })
+    .await;
+    let row = h.engine.store().task(&task_id).unwrap().unwrap();
+    assert_eq!(row.status, "completed");
+    assert!(row.summary.is_some());
+
+    let parent = h.thread.thread_id.clone();
+    wait_until(|| {
+        store.timeline(&parent).unwrap().iter().any(|item| {
+            matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text.starts_with(&format!("Delegated task {task_id}")))
+        })
+    })
+    .await;
+
+    let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
+    assert_eq!(status["status"], "completed");
+    assert_eq!(status["workState"], "result_available");
+    assert!(status["summary"].is_string());
+    assert!(status.get("next").is_none());
+}
+
+#[tokio::test]
+async fn delegation_refuses_wider_modes_and_needs_an_active_parent_run() {
+    let h = paced_harness(Duration::from_millis(40), PermissionMode::AutoAcceptEdits).await;
+    let token = token(&h);
+    let idle = call(&h, &token, "delegate_task", json!({ "task": "x" })).await;
+    assert_eq!(idle["code"], "parent_not_active");
+    start_parent_turn(&h).await;
+    let token = self::token(&h);
+    let wider = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "x", "runtimeMode": "full-access" }),
+    )
+    .await;
+    assert_eq!(wider["code"], "runtime_mode_escalation_denied");
+    let unknown = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "x", "target": { "providerInstanceId": "nope" } }),
+    )
+    .await;
+    assert_eq!(unknown["code"], "provider_unavailable");
+}
+
+#[tokio::test]
+async fn wait_mode_times_out_without_cancelling_and_upgrades_the_wake() {
+    let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let waited = call(
+        &h,
+        &token,
+        "delegate_task",
+        json!({ "task": "Slow work", "mode": "wait", "timeoutMs": 100 }),
+    )
+    .await;
+    assert_eq!(waited["waitTimedOut"], true);
+    let task_id = waited["taskId"].as_str().unwrap();
+    let row = h.engine.store().task(task_id).unwrap().unwrap();
+    assert_eq!(row.completion_wake, "always");
+    assert!(!matches!(row.status.as_str(), "cancelled"));
+    let cancelled = call(&h, &token, "task_cancel", json!({ "taskId": task_id })).await;
+    assert!(matches!(
+        cancelled["status"].as_str(),
+        Some("cancel_requested" | "cancelled")
+    ));
+}

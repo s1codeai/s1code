@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage};
 use s1_protocol::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
-use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
+use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
     PendingPermission, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp,
 };
@@ -61,6 +61,7 @@ pub struct QueuedMessage {
     pub client_msg_id: Option<ClientMsgId>,
     pub item_id: ItemId,
     pub text: String,
+    pub delegated_from: Option<DelegatedFrom>,
     pub created_at: Timestamp,
 }
 
@@ -68,12 +69,67 @@ pub struct QueuedMessage {
 struct QueuePayload {
     item_id: ItemId,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegated_from: Option<DelegatedFrom>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Enqueued {
     New(QueuedMessage),
     Duplicate(ItemId),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskRow {
+    pub task_id: String,
+    pub parent_thread_id: ThreadId,
+    pub parent_run_id: Option<String>,
+    pub child_thread_id: Option<ThreadId>,
+    pub title: Option<String>,
+    pub task: String,
+    pub role: Option<String>,
+    pub isolation: String,
+    pub mode: String,
+    pub provider_instance_id: String,
+    pub model: Option<String>,
+    pub options: serde_json::Value,
+    pub runtime_mode: String,
+    pub interaction_mode: String,
+    pub status: String,
+    pub completion_wake: String,
+    pub completion_delivery: String,
+    pub summary: Option<String>,
+    pub client_request_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub completed_at: Option<i64>,
+}
+
+fn task_row(r: &Row<'_>) -> rusqlite::Result<TaskRow> {
+    Ok(TaskRow {
+        task_id: r.get(0)?,
+        parent_thread_id: ThreadId::from_raw(r.get::<_, String>(1)?),
+        parent_run_id: r.get(2)?,
+        child_thread_id: r.get::<_, Option<String>>(3)?.map(ThreadId::from_raw),
+        title: r.get(4)?,
+        task: r.get(5)?,
+        role: r.get(6)?,
+        isolation: r.get(7)?,
+        mode: r.get(8)?,
+        provider_instance_id: r.get(9)?,
+        model: r.get(10)?,
+        options: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or(serde_json::Value::Null),
+        runtime_mode: r.get(12)?,
+        interaction_mode: r.get(13)?,
+        status: r.get(14)?,
+        completion_wake: r.get(15)?,
+        completion_delivery: r.get(16)?,
+        summary: r.get(17)?,
+        client_request_id: r.get(18)?,
+        created_at: r.get(19)?,
+        updated_at: r.get(20)?,
+        completed_at: r.get(21)?,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -639,6 +695,17 @@ impl Store {
         text: &str,
         at: Timestamp,
     ) -> StoreResult<Enqueued> {
+        self.enqueue_message_from(thread, client_msg_id, text, None, at)
+    }
+
+    pub fn enqueue_message_from(
+        &self,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        text: &str,
+        delegated_from: Option<DelegatedFrom>,
+        at: Timestamp,
+    ) -> StoreResult<Enqueued> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let existing: Option<String> = tx
@@ -669,11 +736,13 @@ impl Store {
             client_msg_id: Some(client_msg_id.clone()),
             item_id: ItemId::new(),
             text: text.to_owned(),
+            delegated_from: delegated_from.clone(),
             created_at: at,
         };
         let payload = serde_json::to_string(&QueuePayload {
             item_id: entry.item_id.clone(),
             text: entry.text.clone(),
+            delegated_from,
         })?;
         tx.execute(
             "INSERT INTO thread_queue (queue_id, thread_id, kind, client_msg_id, payload_json, created_at)
@@ -711,8 +780,129 @@ impl Store {
             client_msg_id: client_msg_id.map(ClientMsgId::from_raw),
             item_id: payload.item_id,
             text: payload.text,
+            delegated_from: payload.delegated_from,
             created_at,
         }))
+    }
+
+    pub fn set_worktree(
+        &self,
+        thread: &ThreadId,
+        worktree_path: &str,
+        branch: Option<&str>,
+    ) -> StoreResult<ThreadSummary> {
+        self.lock().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3 WHERE thread_id = ?1",
+            params![thread.as_str(), worktree_path, branch],
+        )?;
+        self.thread(thread)
+    }
+
+    pub fn clear_queue(&self, thread: &ThreadId) -> StoreResult<usize> {
+        Ok(self.lock().execute(
+            "DELETE FROM thread_queue WHERE thread_id = ?1",
+            [thread.as_str()],
+        )?)
+    }
+
+    pub fn insert_task(&self, task: &TaskRow) -> StoreResult<()> {
+        self.lock().execute(
+            "INSERT INTO delegated_tasks (task_id, parent_thread_id, parent_run_id, child_thread_id,
+                 title, task, role, isolation, mode, provider_instance_id, model, options_json,
+                 runtime_mode, interaction_mode, status, completion_wake, completion_delivery,
+                 summary, client_request_id, created_at, updated_at, completed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18, ?19, ?20, ?21, ?22)",
+            params![
+                task.task_id,
+                task.parent_thread_id.as_str(),
+                task.parent_run_id,
+                task.child_thread_id.as_ref().map(|t| t.as_str()),
+                task.title,
+                task.task,
+                task.role,
+                task.isolation,
+                task.mode,
+                task.provider_instance_id,
+                task.model,
+                task.options.to_string(),
+                task.runtime_mode,
+                task.interaction_mode,
+                task.status,
+                task.completion_wake,
+                task.completion_delivery,
+                task.summary,
+                task.client_request_id,
+                task.created_at,
+                task.updated_at,
+                task.completed_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn tasks_where(&self, clause: &str, value: &str) -> StoreResult<Vec<TaskRow>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT task_id, parent_thread_id, parent_run_id, child_thread_id, title, task, role,
+                 isolation, mode, provider_instance_id, model, options_json, runtime_mode,
+                 interaction_mode, status, completion_wake, completion_delivery, summary,
+                 client_request_id, created_at, updated_at, completed_at
+             FROM delegated_tasks WHERE {clause} ORDER BY created_at, rowid"
+        ))?;
+        let rows = stmt.query_map([value], task_row)?;
+        rows.map(|r| Ok(r?)).collect()
+    }
+
+    pub fn task(&self, task_id: &str) -> StoreResult<Option<TaskRow>> {
+        Ok(self
+            .tasks_where("task_id = ?1", task_id)?
+            .into_iter()
+            .next())
+    }
+
+    pub fn tasks_for_parent(&self, parent: &ThreadId) -> StoreResult<Vec<TaskRow>> {
+        self.tasks_where("parent_thread_id = ?1", parent.as_str())
+    }
+
+    pub fn task_for_child(&self, child: &ThreadId) -> StoreResult<Option<TaskRow>> {
+        Ok(self
+            .tasks_where("child_thread_id = ?1", child.as_str())?
+            .into_iter()
+            .last())
+    }
+
+    pub fn update_task(
+        &self,
+        task_id: &str,
+        status: Option<&str>,
+        summary: Option<&str>,
+        completion_wake: Option<&str>,
+        completion_delivery: Option<&str>,
+        at: Timestamp,
+    ) -> StoreResult<()> {
+        let terminal = status
+            .is_some_and(|s| matches!(s, "completed" | "failed" | "cancelled" | "interrupted"));
+        self.lock().execute(
+            "UPDATE delegated_tasks SET
+                 status = COALESCE(?2, status),
+                 summary = COALESCE(?3, summary),
+                 completion_wake = COALESCE(?4, completion_wake),
+                 completion_delivery = COALESCE(?5, completion_delivery),
+                 completed_at = CASE WHEN ?6 THEN ?7 ELSE completed_at END,
+                 updated_at = ?7
+             WHERE task_id = ?1",
+            params![
+                task_id,
+                status,
+                summary,
+                completion_wake,
+                completion_delivery,
+                terminal,
+                at
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn deliver_queued(
@@ -728,7 +918,7 @@ impl Store {
             body: ItemBody::UserMsg {
                 text: entry.text.clone(),
                 client_msg_id: entry.client_msg_id.clone(),
-                delegated_from: None,
+                delegated_from: entry.delegated_from.clone(),
             },
             created_at: at,
             updated_at: at,
@@ -873,8 +1063,9 @@ impl Store {
         }
         report.expired_permissions = expired;
         report.failed_delegations = self.lock().execute(
-            "UPDATE delegations SET status = 'failed', final_summary = 'daemon_restarted', completed_at = ?1
-             WHERE status IN ('running', 'queued')",
+            "UPDATE delegated_tasks SET status = 'interrupted', completion_delivery = 'pending',
+                 completed_at = ?1, updated_at = ?1
+             WHERE status IN ('queued', 'starting', 'running', 'waiting')",
             [at],
         )?;
         Ok(report)

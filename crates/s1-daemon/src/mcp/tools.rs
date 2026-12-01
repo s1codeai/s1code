@@ -12,6 +12,9 @@ use crate::engine::Engine;
 
 pub const IMPLEMENTED: &[&str] = &[
     "orchestrator_capabilities",
+    "delegate_task",
+    "task_status",
+    "task_cancel",
     "s1_thread_list",
     "s1_thread_read",
     "s1_project_list",
@@ -46,6 +49,9 @@ type Outcome = Result<Value, Failure>;
 pub async fn call(engine: &Arc<Engine>, scope: &Scope, name: &str, args: Value) -> Outcome {
     match name {
         "orchestrator_capabilities" => capabilities(engine, scope, &args),
+        "delegate_task" => super::delegation::delegate(engine, scope, &args).await,
+        "task_status" => super::delegation::task_status(engine, scope, &args),
+        "task_cancel" => super::delegation::task_cancel(engine, scope, &args),
         "s1_thread_list" => thread_list(engine, scope, &args),
         "s1_thread_read" => thread_read(engine, &args),
         "s1_project_list" => project_list(engine, &args),
