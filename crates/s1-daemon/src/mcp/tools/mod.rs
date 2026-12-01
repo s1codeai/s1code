@@ -1,4 +1,5 @@
 pub mod capabilities;
+pub mod launch;
 pub mod messaging;
 pub mod projects;
 pub mod queue;
@@ -35,6 +36,8 @@ pub enum ToolName {
     SubmitOutput,
     Queue,
     PendingRequest,
+    ThreadLaunch,
+    CreateThreads,
 }
 
 impl ToolName {
@@ -53,6 +56,8 @@ impl ToolName {
         Self::SubmitOutput,
         Self::Queue,
         Self::PendingRequest,
+        Self::ThreadLaunch,
+        Self::CreateThreads,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -71,6 +76,8 @@ impl ToolName {
             Self::SubmitOutput => "s1_submit_output",
             Self::Queue => "s1_queue",
             Self::PendingRequest => "s1_pending_request",
+            Self::ThreadLaunch => "s1_thread_launch",
+            Self::CreateThreads => "create_threads",
         }
     }
 
@@ -195,6 +202,8 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::SubmitOutput => encode(messaging::submit_output(cx, decode(args)?)),
         ToolName::Queue => encode(queue::queue(cx, decode(args)?)),
         ToolName::PendingRequest => encode(queue::pending_request(cx, decode(args)?)),
+        ToolName::ThreadLaunch => encode(launch::launch(cx, decode(args)?).await),
+        ToolName::CreateThreads => encode(launch::create_threads(cx, decode(args)?).await),
     }
 }
 

@@ -691,6 +691,14 @@ impl Store {
         Ok(out)
     }
 
+    pub fn set_branch(&self, thread: &ThreadId, branch: Option<&str>) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE threads SET branch = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), branch],
+        )?;
+        Ok(())
+    }
+
     pub fn set_worktree(
         &self,
         thread: &ThreadId,

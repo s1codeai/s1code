@@ -632,3 +632,126 @@ async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     .await;
     assert_eq!(pending, json!({ "requestIds": [] }));
 }
+
+async fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test]
+async fn launch_and_create_threads_follow_t3() {
+    let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
+    let root = std::path::PathBuf::from(
+        &h.engine
+            .store()
+            .project(&h.thread.project_id)
+            .unwrap()
+            .workspace_root,
+    );
+    git(&root, &["init", "-q", "-b", "main"]).await;
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    )
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(s1_daemon::engine::DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let token = token(&h);
+
+    let launched = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({
+            "title": "Fix the login bug\nand more",
+            "message": "Fix it",
+            "workspaceStrategy": { "type": "worktree", "baseRef": "main", "startFromOrigin": false },
+            "clientRequestId": "launch-1"
+        }),
+    )
+    .await;
+    assert_eq!(launched["status"], "starting", "{launched}");
+    assert_eq!(launched["modelSelection"]["instanceId"], "fake");
+    let thread_id = launched["threadId"].as_str().unwrap().to_owned();
+    let thread = h
+        .engine
+        .store()
+        .thread(&s1_protocol::ids::ThreadId::from_raw(thread_id.clone()))
+        .unwrap();
+    assert_eq!(thread.title, "Fix the login bug");
+    assert_eq!(thread.parent_thread_id, None);
+    assert_eq!(thread.created_by, s1_protocol::model::Actor::Agent);
+    let worktree = thread.worktree_path.clone().unwrap();
+    assert!(worktree.starts_with(&home.path().join("worktrees").display().to_string()));
+    assert!(thread.branch.as_deref().unwrap().starts_with("s1code/"));
+    let replay = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Fix the login bug", "clientRequestId": "launch-1" }),
+    )
+    .await;
+    assert_eq!(replay["threadId"], thread_id.as_str());
+
+    let missing = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "workspaceStrategy": { "type": "worktree", "baseRef": "nope", "startFromOrigin": false } }),
+    )
+    .await;
+    assert_eq!(missing["code"], "invalid_request");
+    let message = missing["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Base ref \"nope\" does not resolve to a commit in project"),
+        "{message}"
+    );
+    assert!(message.ends_with("No thread was created. Pass a branch, tag, or commit that exists there, or set startFromOrigin:true if it exists only on a remote."));
+
+    let wider = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "x", "interactionMode": "default", "runtimeMode": "full-access" }),
+    )
+    .await;
+    assert!(wider.get("threadId").is_some(), "{wider}");
+
+    let batch = call(
+        &h,
+        &token,
+        "create_threads",
+        json!({ "threads": [{ "prompt": "Write the docs\nthoroughly" }, { "title": "Second" }, {}] }),
+    )
+    .await;
+    let threads = batch["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 3);
+    assert_eq!(threads[0]["title"], "Write the docs");
+    assert_eq!(threads[0]["status"], "starting");
+    assert_eq!(threads[1]["title"], "Second");
+    assert_eq!(threads[1]["status"], "idle");
+    assert_eq!(threads[1]["runId"], Value::Null);
+    assert_eq!(threads[2]["title"], "Parent thread 3");
+    assert_eq!(threads[0]["createdBy"], "agent");
+    assert_eq!(threads[0]["creationSource"], "mcp");
+}
