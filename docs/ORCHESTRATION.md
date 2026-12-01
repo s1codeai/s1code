@@ -603,16 +603,24 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 
 ### 13.1 尚未对齐 T3 的地方
 
-缺的都是 s1code 还没有的底层能力，接口与文案已照 T3，能力补上后行为随之对齐：
+下列各项已补齐，行为照 T3：
 
-- **附件**：`s1_attachment_prepare_upload`、`s1_attachment_discard`、`s1_thread_send_attachments` 未挂载，`s1_thread_launch` 的附件如实报未找到。需要消息协议与两个驱动支持附件后再接。
-- **标题生成**：`s1_thread_update` 的 `regenerate_title` 报不可用（s1code 没有生成标题的模型调用）。
-- **向用户提问**：s1code 的驱动还不转发 Claude 的 AskUserQuestion 与 Codex 的 user input 请求，`s1_pending_request` 列表恒为空。
-- **后台命令**：还没有跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 照 T3 文案报未匹配。
+- **附件**：`s1_attachment_prepare_upload` 签发 HMAC 令牌，`POST /api/attachments/upload/<token>` 落盘到 `<home>/attachments`；`s1_attachment_discard` 只许签发者丢弃；`s1_thread_send_attachments` 与 `s1_thread_launch` 把待传附件复制进目标线程的编号。消息正文末尾列出保存路径；Claude 收到图片与 PDF 文档块（会话 28 MiB / 100 页预算），Codex 收到 data URL 图片。
+- **标题生成**：`regenerate_title` 与 launch 的 `generateTitle` 在后台调用代理 CLI（`claude -p --json-schema`、`codex exec --output-schema`），提示词、上下文截取、标题清洗与失败信息照 T3；改名或归档撤销进行中的生成。
+- **向用户提问**：Claude 的 AskUserQuestion 与 Codex 的 `item/tool/requestUserInput` 成为提问条目，界面在输入框上方作答，父线程被唤醒后可用 `s1_pending_request` 代答。
+- **后台命令**：跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 与线程状态照 T3。
+- **搜索**：拼写容错、连写词、NFKD 去重音与两轮排序已移植。
+- **线程链接**：`[标题](s1-thread://v2/local/<id>)`，与 T3 的 `formatThreadLink` 一致；`@` 线程芯片送给代理前投影成 `<s1_context>` 信封。
+- **输入框**：RichEditor，`@` 提及是行内芯片（模型带厂商色点），草稿仍以文本保存。
+- **评测执行器**：`cargo xtask mcp-tool-use`（Rust），支持 `--dry-run` 与 `--context`；真实运行需 `ANTHROPIC_API_KEY`，全量约 25–45 美元。
+
+仍未对齐：
+
 - **workflow 与 setup 脚本**：没有 Claude workflow 与项目 setup 脚本，`s1_workflow_stop` 与 handoff 的 `setupScript` 照 T3 的「不在运行」「no-script」作答。
-- **搜索**：`s1_thread_search` 移植了打分的主体，暂未移植拼写容错与 Unicode 去重音。
-- **输入框**：`@` 菜单与模型 chip 先建在现有 Input 上（chip 显示在输入框上方）；行内 chip 的 RichEditor 版本随输入法 spike 一起做。
-- **评测执行器**：83 个用例已移植（`evals/mcp-tool-use`），跑真实模型的执行器待用 Rust 写。
+- **文档文本抽取**：T3 为 docx、xlsx、pptx、odt、epub、ipynb 等生成 `.txt` 侧车并在提示里注明；s1code 只给出保存路径，由代理自行读取。
+- **评测的 Codex 模型**：T3 的 Codex 评测走代码模式沙箱（模型写 JavaScript 由 T3 执行），Rust 执行器暂不支持 `gpt-*` 模型。
+- **标题生成设置**：T3 可在设置里指定生成标题的模型与标题说明；s1code 固定用线程所属代理的轻量模型（Claude `claude-haiku-5-5`、Codex `gpt-6-luna`），不带标题说明。
+- **M3**：关联环境、移交与 PR 工具未实现，相关用例待功能上线后才能跑通。
 
 ---
 
