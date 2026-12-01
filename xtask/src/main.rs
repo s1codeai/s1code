@@ -1,9 +1,11 @@
 mod check_app;
 mod check_deps;
 mod ci;
+mod colors;
 mod comments;
 mod eval;
 mod i18n;
+mod item_pages;
 mod lint_app;
 mod live_tests;
 mod source;
