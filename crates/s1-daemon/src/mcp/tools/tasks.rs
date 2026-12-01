@@ -72,13 +72,19 @@ impl<T: Copy> Inheritable<T> {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Target {
+pub(super) struct Target {
     provider_instance_id: Option<Name>,
     driver_kind: Option<Name>,
     model: Option<Name>,
     options: Option<Options>,
     environment_id: Option<String>,
     project_id: Option<ProjectId>,
+}
+
+impl Target {
+    pub(super) fn model_name(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,7 +197,7 @@ pub fn task_prompt(task: &str, role: Option<Role>) -> String {
     }
 }
 
-fn resolve_agent<'a>(
+pub(super) fn resolve_agent<'a>(
     agents: &'a [AgentInfo],
     parent: &ThreadSummary,
     target: &Target,
@@ -231,7 +237,7 @@ fn resolve_agent<'a>(
     Ok(agent)
 }
 
-fn resolve_model(
+pub(super) fn resolve_model(
     engine: &Engine,
     agent: &AgentInfo,
     parent: &ThreadSummary,
@@ -313,7 +319,7 @@ pub fn resolve_interaction_mode(
     )
 }
 
-fn resolve_options(
+pub(super) fn resolve_options(
     agent: &AgentInfo,
     parent: &ThreadSummary,
     target: &Target,
@@ -332,7 +338,7 @@ fn resolve_options(
     }
 }
 
-fn effort_of(options: &[ProviderOption]) -> Option<String> {
+pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
     options
         .iter()
         .find(|option| matches!(option.id.as_str(), "effort" | "reasoningEffort"))
@@ -352,7 +358,6 @@ fn worktrees_root(engine: &Engine) -> PathBuf {
 async fn prepare_worktree(
     engine: &Engine,
     parent: &ThreadSummary,
-    child: &ThreadId,
 ) -> ToolResult<worktree::Worktree> {
     let project = engine.store().project(&parent.project_id)?;
     let root = PathBuf::from(&project.workspace_root);
@@ -363,11 +368,13 @@ async fn prepare_worktree(
     let base = worktree::head(&parent_cwd)
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
+    let branch = worktree::temporary_branch();
+    let common = worktree::common_dir(&root)
+        .await
+        .unwrap_or_else(|_| root.join(".git"));
     let tree = worktree::Worktree {
-        path: worktrees_root(engine)
-            .join(&project.name)
-            .join(child.as_str()),
-        branch: format!("s1code/{child}"),
+        path: worktree::managed_path(&worktrees_root(engine), &root, &common, &branch),
+        branch,
     };
     worktree::add(&root, &tree, &base).await.map_err(|err| {
         ToolError::new(
@@ -447,7 +454,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     )?;
     let child = match isolation {
         Isolation::Shared => child,
-        Isolation::Worktree => match prepare_worktree(cx.engine, &parent, &child.thread_id).await {
+        Isolation::Worktree => match prepare_worktree(cx.engine, &parent).await {
             Ok(tree) => cx.store().set_worktree(
                 &child.thread_id,
                 &tree.path.to_string_lossy(),
