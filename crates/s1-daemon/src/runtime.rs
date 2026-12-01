@@ -485,9 +485,12 @@ impl Runtime {
     fn on_driver_event(&mut self, event: DriverEvent) {
         match event {
             DriverEvent::Ready { native_id } => {
-                let _ = self
+                if let Err(err) = self
                     .store()
-                    .set_agent_session(&self.thread_id, Some(&native_id));
+                    .set_agent_session(&self.thread_id, Some(&native_id))
+                {
+                    tracing::error!(thread = %self.thread_id, "agent session save failed: {err}");
+                }
             }
             DriverEvent::ResumeFailed { detail } => {
                 tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
@@ -777,10 +780,11 @@ impl Runtime {
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::Item { item })
             && status.is_terminal()
-        {
-            let _ = self
+            && let Err(err) = self
                 .store()
-                .compact_item_events(&self.thread_id, &item_id, seq);
+                .compact_item_events(&self.thread_id, &item_id, seq)
+        {
+            tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
         }
     }
 
@@ -1006,7 +1010,9 @@ impl Runtime {
 
     fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        let _ = self.store().end_turn(turn, stop, usage, at);
+        if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
+            tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
+        }
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,

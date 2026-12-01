@@ -11,6 +11,7 @@ const MAX_HEALTH_MINUTES: u32 = 24 * 60;
 
 pub struct SettingsStore {
     path: Option<PathBuf>,
+    read_only: bool,
     current: RwLock<Settings>,
 }
 
@@ -26,29 +27,37 @@ impl SettingsStore {
     pub fn in_memory(settings: Settings) -> Self {
         Self {
             path: None,
+            read_only: false,
             current: RwLock::new(settings),
         }
     }
 
     pub fn load(path: &Path) -> Self {
-        let settings = match std::fs::read_to_string(path) {
+        let (settings, read_only) = match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Settings>(&text) {
-                Ok(settings) => settings,
+                Ok(settings) => (settings, false),
                 Err(err) => {
                     tracing::warn!(path = %path.display(), "settings file is invalid, using defaults: {err}");
                     let backup = path.with_extension("json.invalid");
-                    let _ = std::fs::copy(path, backup);
-                    Settings::default()
+                    let kept = match std::fs::copy(path, &backup) {
+                        Ok(_) => true,
+                        Err(err) => {
+                            tracing::error!(path = %backup.display(), "cannot back up invalid settings, refusing to overwrite them: {err}");
+                            false
+                        }
+                    };
+                    (Settings::default(), !kept)
                 }
             },
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Settings::default(), false),
             Err(err) => {
-                tracing::warn!(path = %path.display(), "cannot read settings, using defaults: {err}");
-                Settings::default()
+                tracing::error!(path = %path.display(), "cannot read settings, using defaults without saving: {err}");
+                (Settings::default(), true)
             }
         };
         Self {
             path: Some(path.to_owned()),
+            read_only,
             current: RwLock::new(settings),
         }
     }
@@ -135,6 +144,11 @@ impl SettingsStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
+        if self.read_only {
+            return Err(RpcError::internal(
+                "settings file could not be read or backed up",
+            ));
+        }
         let text = serde_json::to_string_pretty(settings).map_err(RpcError::internal)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(RpcError::internal)?;
@@ -397,5 +411,28 @@ mod tests {
         let store = SettingsStore::load(&path);
         assert_eq!(store.get(), Settings::default());
         assert!(dir.path().join("settings.json.invalid").exists());
+    }
+
+    #[test]
+    fn invalid_file_is_never_overwritten_when_it_cannot_be_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{ not json").unwrap();
+        std::fs::create_dir(dir.path().join("settings.json.invalid")).unwrap();
+        let store = SettingsStore::load(&path);
+        assert_eq!(store.get(), Settings::default());
+        let result = store.update(
+            SettingsUpdateParams {
+                agents: vec![AgentSettings {
+                    enabled: false,
+                    ..AgentSettings::new("codex")
+                }],
+                ..SettingsUpdateParams::default()
+            },
+            known,
+        );
+        assert_eq!(result.unwrap_err().code, ErrorCode::Internal);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+        assert_eq!(store.get(), Settings::default());
     }
 }
