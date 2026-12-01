@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
   agents,
@@ -11,6 +11,7 @@ import {
   currentItemIds,
   sendMessage,
   settings,
+  threads,
   updateModel,
   updatePermission,
 } from "../../store/client";
@@ -29,6 +30,8 @@ import { prefs } from "../settings/prefs";
 import { DiffCounts } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
+import { activeMention, insertSuggestion, modelSuggestions, threadSuggestions, type Suggestion } from "./mentions";
+import { MentionList, ModelChips } from "./MentionPanel";
 import { StatusLine } from "./StatusLine";
 
 export const permissionModes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
@@ -220,7 +223,63 @@ export function Composer() {
     return running && (status === "running" || status === "waiting_approval");
   };
   const draft = () => draftOf(currentThreadId());
+  const caret = signal(0);
+  const highlighted = signal(0);
+  const dismissed = signal<string | null>(null);
+  const selection = signal<{ start: number } | undefined>(undefined);
+  const mention = () => activeMention(draft(), caret());
+  const suggestions = (): Suggestion[] => {
+    const active = mention();
+    if (!active || dismissed() === `${active.start}:${active.query}`) return [];
+    return [
+      ...modelSuggestions(agents(), active.query),
+      ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
+    ];
+  };
+  const listOpen = () => suggestions().length > 0;
+  const choose = (suggestion: Suggestion) => {
+    const active = mention();
+    if (!active) return;
+    const next = insertSuggestion(draft(), active, suggestion);
+    setDraft(currentThreadId(), next.text);
+    caret.set(next.caret);
+    selection.set({ start: next.caret });
+    highlighted.set(0);
+  };
+  const move = (step: number) => {
+    const count = suggestions().length;
+    if (count > 0) highlighted.set((highlighted() + step + count) % count);
+  };
+  let unbindList: (() => void) | null = null;
+  const bindList = (open: boolean) => {
+    if (open && !unbindList) {
+      unbindList = keymap.bind(
+        {
+          up: () => move(-1),
+          down: () => move(1),
+          tab: () => {
+            const entry = suggestions()[highlighted()];
+            if (entry) choose(entry);
+          },
+          escape: () => {
+            const active = mention();
+            if (active) dismissed.set(`${active.start}:${active.query}`);
+          },
+        },
+        { when: "always" },
+      );
+    } else if (!open && unbindList) {
+      unbindList();
+      unbindList = null;
+    }
+    return open;
+  };
   const send = async () => {
+    const entry = suggestions()[highlighted()];
+    if (entry) {
+      choose(entry);
+      return;
+    }
     if (composing() || sending()) return;
     const text = draft();
     const threadId = currentThreadId();
@@ -238,14 +297,22 @@ export function Composer() {
   };
   return (
     <View testID="composer" class="w-full max-w-[748px] self-center gap-2">
-      <Dock />
+      <If when={bindList(listOpen())} else={<Dock />}>
+        <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
+      </If>
+      <ModelChips draft={draft()} onChange={(text) => setDraft(currentThreadId(), text)} />
       <Frame kind="composer">
         <Input
           testID="composer-input"
           value={draft()}
           placeholder={busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp")}
           sendKey={prefs().sendKey}
-          onChange={(value) => setDraft(currentThreadId(), value)}
+          onChange={(value) => {
+            setDraft(currentThreadId(), value);
+            highlighted.set(0);
+          }}
+          onCaretChange={(position) => caret.set(position)}
+          selectedRange={selection()}
           onSubmit={() => void send()}
           onComposingChange={(active) => composing.set(active)}
         />

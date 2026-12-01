@@ -452,6 +452,18 @@ chip.subagents:
   en: "Subagents"
   zh-CN: "子任务"
 
+composer.mentionModels:
+  en: "Models"
+  zh-CN: "模型"
+
+composer.mentionThreads:
+  en: "Threads"
+  zh-CN: "线程"
+
+chip.removeModel:
+  en: "Remove %{model}"
+  zh-CN: "移除 %{model}"
+
 composer.followUp:
   en: "Send a follow-up"
   zh-CN: "继续对话"
