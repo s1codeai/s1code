@@ -254,7 +254,7 @@ mod tests {
                     model_id: None,
                     effort: None,
                     permission_mode: PermissionMode::Auto,
-                    orchestration_enabled: false,
+                    interaction_mode: Default::default(),
                 },
                 0,
             )

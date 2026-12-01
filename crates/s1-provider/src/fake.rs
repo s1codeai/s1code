@@ -363,6 +363,7 @@ mod tests {
             client_version: "0".into(),
             mcp: None,
             instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::InteractionMode;
 use s1_provider::{DriverCommand, DriverEvent, SessionConfig, StartError};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -88,9 +89,15 @@ struct Failure {
     auth: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Policy {
+    mode: PermissionMode,
+    interaction: InteractionMode,
+}
+
 struct Turn {
     generation: u64,
-    mode: PermissionMode,
+    policy: Policy,
     text: String,
     native_id: Option<String>,
     started: bool,
@@ -107,10 +114,10 @@ struct Turn {
 }
 
 impl Turn {
-    fn new(generation: u64, mode: PermissionMode, text: String) -> Self {
+    fn new(generation: u64, policy: Policy, text: String) -> Self {
         Self {
             generation,
-            mode,
+            policy,
             text,
             native_id: None,
             started: false,
@@ -138,7 +145,7 @@ struct Session {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
-    mode: PermissionMode,
+    policy: Policy,
     input_tx: Route,
     events: mpsc::UnboundedSender<DriverEvent>,
     items: Items,
@@ -169,7 +176,10 @@ pub fn spawn(parts: Parts) {
         inner,
         cwd: config.cwd.to_string_lossy().into_owned(),
         items: Items::new(config.cwd.clone()),
-        mode: config.mode,
+        policy: Policy {
+            mode: config.mode,
+            interaction: config.interaction_mode,
+        },
         effort: config.effort.clone(),
         service_tier: config.service_tier.clone(),
         config,
@@ -207,7 +217,7 @@ struct LaunchTask {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
-    mode: PermissionMode,
+    policy: Policy,
     route: Route,
     attached: bool,
     generation: u64,
@@ -266,7 +276,8 @@ impl LaunchTask {
             effort: self.effort.as_deref(),
             service_tier: self.service_tier.as_deref(),
             summary,
-            mode: self.mode,
+            mode: self.policy.mode,
+            interaction_mode: self.policy.interaction,
             additional_context: wire::additional_context(&self.config.instructions),
         });
         match server.request_deadline("turn/start", params, None).await {
@@ -377,7 +388,8 @@ impl Session {
         match command {
             DriverCommand::Prompt { text } => self.on_prompt(text),
             DriverCommand::Interrupt => self.on_interrupt(),
-            DriverCommand::SetMode(mode) => self.mode = mode,
+            DriverCommand::SetMode(mode) => self.policy.mode = mode,
+            DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,
             DriverCommand::Configure(options) => {
                 if options.model.is_some() {
                     self.model = options.model;
@@ -419,7 +431,7 @@ impl Session {
         let attached = self.inner.begin_turn(self.id);
         self.activity.0 = true;
         let input = wire::text_input(&text);
-        self.turn = Some(Turn::new(self.generation, self.mode, text));
+        self.turn = Some(Turn::new(self.generation, self.policy, text));
         self.launch(input, attached);
     }
 
@@ -437,7 +449,7 @@ impl Session {
             model: self.model.clone(),
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
-            mode: turn.mode,
+            policy: turn.policy,
             route: self.input_tx.clone(),
             attached,
             generation: turn.generation,
@@ -866,7 +878,7 @@ impl Session {
     fn on_request(&mut self, id: Value, method: &str, params: &Value) {
         let plan = {
             let turn = self.turn.as_ref().map(|t| ActiveTurn {
-                mode: t.mode,
+                mode: t.policy.mode,
                 native_id: t.native_id.as_deref(),
             });
             let ctx = Context {

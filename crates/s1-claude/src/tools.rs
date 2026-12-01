@@ -371,6 +371,11 @@ impl ToolView<'_> {
             "edit" | "multiedit" | "write" | "notebookedit" => self.edit(),
             "webfetch" => self.generic(ActionCode::Fetch, input_str(self.input, &["url"])),
             "websearch" => self.generic(ActionCode::Fetch, input_str(self.input, &["query"])),
+            "exitplanmode" => ItemBody::ProposedPlan {
+                text: input_str(self.input, &["plan"])
+                    .unwrap_or_default()
+                    .to_owned(),
+            },
             "agent" | "task" => self.generic(
                 ActionCode::Delegate,
                 input_str(self.input, &["description", "subagent_type", "prompt"]),
@@ -999,6 +1004,13 @@ mod tests {
                 tool: "create_issue".into(),
                 target: Some("github".into()),
                 result: Some(Value::String("created".into())),
+            }
+        );
+        let plan = json!({"plan": "1. Read\n2. Fix"});
+        assert_eq!(
+            view("ExitPlanMode", &plan, None).body(),
+            ItemBody::ProposedPlan {
+                text: "1. Read\n2. Fix".into()
             }
         );
         let agent = json!({"description": "Explore repo", "prompt": "..."});

@@ -404,7 +404,7 @@ impl Engine {
                         permission_mode: params
                             .permission_mode
                             .unwrap_or_else(|| settings.permission_mode()),
-                        orchestration_enabled: params.orchestration,
+                        interaction_mode: params.interaction_mode.unwrap_or_default(),
                     },
                     now_ms(),
                 )?;
@@ -470,6 +470,10 @@ impl Engine {
         {
             self.runtime(&params.thread_id)
                 .send(Command::ModeChanged(mode));
+        }
+        if thread.interaction_mode != before.interaction_mode {
+            self.runtime(&params.thread_id)
+                .send(Command::InteractionModeChanged(thread.interaction_mode));
         }
         if thread.model_id != before.model_id || thread.effort != before.effort {
             self.runtime(&params.thread_id).send(Command::Configure);

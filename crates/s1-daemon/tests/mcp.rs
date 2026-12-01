@@ -41,7 +41,7 @@ async fn harness() -> Harness {
                 model_id: None,
                 effort: None,
                 permission_mode: PermissionMode::FullAccess,
-                orchestration_enabled: false,
+                interaction_mode: Default::default(),
             },
             now_ms(),
         )
@@ -211,7 +211,7 @@ async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
                 model_id: None,
                 effort: None,
                 permission_mode: mode,
-                orchestration_enabled: false,
+                interaction_mode: Default::default(),
             },
             now_ms(),
         )

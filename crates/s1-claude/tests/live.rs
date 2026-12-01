@@ -23,6 +23,7 @@ fn live_config(cwd: &std::path::Path) -> SessionConfig {
         client_version: env!("CARGO_PKG_VERSION").into(),
         mcp: None,
         instructions: Vec::new(),
+        interaction_mode: Default::default(),
     }
 }
 

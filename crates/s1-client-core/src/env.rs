@@ -172,7 +172,7 @@ mod tests {
             model_id: None,
             effort: None,
             permission_mode: PermissionMode::ApprovalRequired,
-            orchestration_enabled: false,
+            interaction_mode: Default::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,

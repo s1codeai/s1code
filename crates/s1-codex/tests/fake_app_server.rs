@@ -58,6 +58,7 @@ impl Fake {
             client_version: "9.9.9".into(),
             mcp: None,
             instructions: Vec::new(),
+            interaction_mode: Default::default(),
         }
     }
 

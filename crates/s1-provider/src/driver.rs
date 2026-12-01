@@ -4,6 +4,7 @@ use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, SystemCode};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::InteractionMode;
 use tokio::sync::mpsc;
 
 use crate::shell_env::Env;
@@ -25,6 +26,7 @@ pub struct SessionConfig {
     pub client_version: String,
     pub mcp: Option<McpServerConfig>,
     pub instructions: Vec<Instruction>,
+    pub interaction_mode: InteractionMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +107,7 @@ pub enum DriverCommand {
     },
     Interrupt,
     SetMode(PermissionMode),
+    SetInteractionMode(InteractionMode),
     Configure(TurnOptions),
     Answer {
         request_key: String,
