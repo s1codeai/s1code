@@ -220,6 +220,34 @@ step.delegationResult:
   en: "Delegated results arrived"
   zh-CN: "子任务结果已送达"
 
+step.asking:
+  en: "Asking"
+  zh-CN: "正在提问"
+
+step.asked:
+  en: "Asked"
+  zh-CN: "提问"
+
+question.asking:
+  en: "%{agent} needs an answer"
+  zh-CN: "%{agent} 需要你的回答"
+
+question.other:
+  en: "Other answer"
+  zh-CN: "其他回答"
+
+question.answer:
+  en: "Your answer"
+  zh-CN: "你的回答"
+
+question.submit:
+  en: "Submit"
+  zh-CN: "提交"
+
+question.dismissed:
+  en: "Dismissed"
+  zh-CN: "已撤回"
+
 plan.proposed:
   en: "Plan"
   zh-CN: "计划"

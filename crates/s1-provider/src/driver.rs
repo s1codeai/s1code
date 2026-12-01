@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, SystemCode};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
@@ -99,6 +100,14 @@ pub enum DriverEvent {
         detail: String,
     },
     BackgroundTasks(Vec<BackgroundTask>),
+    Question {
+        request_key: String,
+        tool_key: Option<String>,
+        questions: Vec<Question>,
+    },
+    QuestionWithdrawn {
+        request_key: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +131,10 @@ pub enum DriverCommand {
     Answer {
         request_key: String,
         decision: Decision,
+    },
+    AnswerQuestion {
+        request_key: String,
+        answers: BTreeMap<String, Vec<String>>,
     },
     Shutdown,
 }

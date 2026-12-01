@@ -155,6 +155,7 @@ fn fake_driver(log: Log) -> DriverHandle {
                 }
                 DriverCommand::SetMode(_)
                 | DriverCommand::SetInteractionMode(_)
+                | DriverCommand::AnswerQuestion { .. }
                 | DriverCommand::Configure(_) => {}
                 DriverCommand::Shutdown => break,
             }

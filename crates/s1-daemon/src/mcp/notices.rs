@@ -1,12 +1,19 @@
 use std::sync::Mutex;
 
 use s1_protocol::event::StopReason;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::ids::{RequestId, ThreadId};
 use tokio::sync::{mpsc, watch};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    TurnEnded { thread: ThreadId, stop: StopReason },
+    TurnEnded {
+        thread: ThreadId,
+        stop: StopReason,
+    },
+    QuestionAsked {
+        thread: ThreadId,
+        request_id: RequestId,
+    },
 }
 
 pub struct Notices {
@@ -31,6 +38,16 @@ impl Notices {
         let notice = Notice::TurnEnded {
             thread: thread.clone(),
             stop,
+        };
+        if self.tx.send(notice).is_err() {
+            tracing::debug!("orchestration notice dropped after shutdown");
+        }
+    }
+
+    pub fn question_asked(&self, thread: &ThreadId, request_id: &RequestId) {
+        let notice = Notice::QuestionAsked {
+            thread: thread.clone(),
+            request_id: request_id.clone(),
         };
         if self.tx.send(notice).is_err() {
             tracing::debug!("orchestration notice dropped after shutdown");

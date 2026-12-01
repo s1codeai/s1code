@@ -341,6 +341,102 @@ struct AllowResult<'a> {
 }
 
 #[derive(Serialize)]
+struct QuestionAnswerResult<'a> {
+    behavior: &'static str,
+    #[serde(rename = "updatedInput")]
+    updated_input: &'a serde_json::Value,
+    #[serde(rename = "toolUseID")]
+    tool_use_id: &'a str,
+}
+
+pub fn question_answer(
+    request_id: &str,
+    tool_use_id: &str,
+    updated_input: &serde_json::Value,
+) -> String {
+    success_response(
+        request_id,
+        QuestionAnswerResult {
+            behavior: "allow",
+            updated_input,
+            tool_use_id,
+        },
+    )
+}
+
+pub fn questions_of(input: &serde_json::Value) -> Vec<s1_protocol::item::Question> {
+    let text = |value: &serde_json::Value, key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    input
+        .get("questions")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let question = text(entry, "question");
+            if question.is_empty() {
+                return None;
+            }
+            let header = Some(text(entry, "header"))
+                .filter(|header| !header.is_empty())
+                .unwrap_or_else(|| format!("Question {}", index + 1));
+            let options = entry
+                .get("options")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let label = text(option, "label");
+                    if label.is_empty() {
+                        return None;
+                    }
+                    let description = Some(text(option, "description"))
+                        .filter(|description| !description.is_empty())
+                        .unwrap_or_else(|| label.clone());
+                    Some(s1_protocol::item::QuestionOption { label, description })
+                })
+                .collect();
+            Some(s1_protocol::item::Question {
+                id: question.clone(),
+                header,
+                question,
+                options,
+                multi_select: entry
+                    .get("multiSelect")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+pub fn question_input(
+    input: &serde_json::Value,
+    answers: &std::collections::BTreeMap<String, Vec<String>>,
+) -> serde_json::Value {
+    let joined: serde_json::Map<String, serde_json::Value> = answers
+        .iter()
+        .map(|(question, values)| {
+            (
+                question.clone(),
+                serde_json::Value::String(values.join(", ")),
+            )
+        })
+        .collect();
+    serde_json::json!({
+        "questions": input.get("questions").cloned().unwrap_or(serde_json::Value::Array(Vec::new())),
+        "answers": joined,
+    })
+}
+
+#[derive(Serialize)]
 struct DenyResult<'a> {
     behavior: &'static str,
     message: &'a str,

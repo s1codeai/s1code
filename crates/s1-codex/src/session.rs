@@ -151,6 +151,7 @@ struct Session {
     items: Items,
     usage: TurnUsage,
     approvals: HashMap<String, Pending>,
+    questions: HashMap<String, Value>,
     turn: Option<Turn>,
     finished: HashSet<String>,
     generation: u64,
@@ -190,6 +191,7 @@ pub fn spawn(parts: Parts) {
         events,
         usage: TurnUsage::default(),
         approvals: HashMap::new(),
+        questions: HashMap::new(),
         turn: None,
         finished: HashSet::new(),
         generation: 0,
@@ -327,7 +329,7 @@ impl Session {
             return;
         }
         let activity = (
-            self.turn.is_some() || !self.approvals.is_empty(),
+            self.turn.is_some() || !self.approvals.is_empty() || !self.questions.is_empty(),
             self.items.has_running(),
         );
         if activity != self.activity {
@@ -401,6 +403,10 @@ impl Session {
                 request_key,
                 decision,
             } => self.on_answer(&request_key, decision),
+            DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            } => self.on_answer_question(&request_key, &answers),
             DriverCommand::Shutdown => self.shutdown(),
         }
     }
@@ -840,6 +846,13 @@ impl Session {
     }
 
     fn withdraw_approvals(&mut self, out: &mut Vec<DriverEvent>) {
+        let mut questions: Vec<String> = self.questions.drain().map(|(key, _)| key).collect();
+        questions.sort();
+        out.extend(
+            questions
+                .into_iter()
+                .map(|request_key| DriverEvent::QuestionWithdrawn { request_key }),
+        );
         let mut keys: Vec<String> = self.approvals.keys().cloned().collect();
         keys.sort();
         for key in keys {
@@ -901,6 +914,31 @@ impl Session {
                 out.push(DriverEvent::Approval(request));
                 self.emit_all(out);
             }
+            Plan::Question {
+                request_key,
+                questions,
+            } => {
+                self.questions.insert(request_key.clone(), id);
+                self.emit(DriverEvent::Question {
+                    request_key,
+                    tool_key: params
+                        .get("itemId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    questions,
+                });
+            }
+        }
+    }
+
+    fn on_answer_question(
+        &mut self,
+        request_key: &str,
+        answers: &std::collections::BTreeMap<String, Vec<String>>,
+    ) {
+        if let Some(id) = self.questions.remove(request_key) {
+            self.server
+                .respond(&id, approval::question_response(answers));
         }
     }
 
@@ -919,6 +957,12 @@ impl Session {
     }
 
     fn on_resolved(&mut self, request_key: &str) {
+        if self.questions.remove(request_key).is_some() {
+            self.emit(DriverEvent::QuestionWithdrawn {
+                request_key: request_key.to_owned(),
+            });
+            return;
+        }
         let Some(pending) = self.approvals.remove(request_key) else {
             return;
         };

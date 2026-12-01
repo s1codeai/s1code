@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::ids::{ClientMsgId, ItemId, TaskId, ThreadId, TurnId};
+use std::collections::BTreeMap;
+
+use crate::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
 use crate::macros::string_enum;
 use crate::model::Timestamp;
 
@@ -108,6 +110,12 @@ pub enum ItemBody {
     ProposedPlan {
         text: String,
     },
+    Question {
+        request_id: RequestId,
+        questions: Vec<Question>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answers: Option<BTreeMap<String, Vec<String>>>,
+    },
     ReadSearch {
         action: ActionCode,
         target: String,
@@ -183,6 +191,7 @@ impl ItemBody {
             Self::ExecCommand { .. } => "exec_command",
             Self::Delegation { .. } => "delegation",
             Self::ProposedPlan { .. } => "proposed_plan",
+            Self::Question { .. } => "question",
             Self::Generic { .. } => "generic",
             Self::ContextReset { .. } => "context_reset",
             Self::System { .. } => "system",
@@ -206,6 +215,23 @@ impl ItemBody {
             params: Map::new(),
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub id: String,
+    pub header: String,
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<QuestionOption>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi_select: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,9 +8,9 @@ use s1_protocol::ids::{ClientMsgId, ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, RunCancel, SettingsUpdate, ThreadCreate,
-    ThreadCreateParams, ThreadDelete, ThreadFreshContext, ThreadHistory, ThreadHistoryParams,
-    ThreadRef, ThreadUpdate, ThreadUpdateParams,
+    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFreshContext,
+    ThreadHistory, ThreadHistoryParams, ThreadRef, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -370,6 +370,23 @@ pub async fn resolve(session: SessionHandle, request_id: String, decision: &str)
         decision,
     };
     done(session.request::<PermissionResolve>(&params).await)
+}
+
+pub async fn answer_question(
+    session: SessionHandle,
+    thread_id: String,
+    request_id: String,
+    answers: Vec<views::AnswerView>,
+) -> ActionResult {
+    let params = QuestionAnswerParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        request_id: RequestId::from_raw(request_id),
+        answers: answers
+            .into_iter()
+            .map(|answer| (answer.question_id, answer.values))
+            .collect(),
+    };
+    done(session.request::<QuestionAnswer>(&params).await)
 }
 
 pub async fn load_older(session: SessionHandle, thread_id: String) -> ActionResult {

@@ -11,8 +11,8 @@ use crate::publish::{
 use crate::scene;
 use crate::state::{Mode, SUBSCRIBERS, is_scene, local};
 use crate::views::{
-    ActionResult, AgentView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
-    ProjectView, SceneView, SettingsView, ThreadView, TurnView,
+    ActionResult, AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate,
+    ItemView, ProjectView, SceneView, SettingsView, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
@@ -348,6 +348,23 @@ impl Client {
         if let Some(session) = live::session() {
             return live::resolve(session, request_id, &decision).await;
         }
+        offline_code()
+    }
+
+    pub async fn answer_question(
+        env_id: String,
+        thread_id: String,
+        request_id: String,
+        answers: Vec<AnswerView>,
+    ) -> ActionResult {
+        if let Some(rejected) = check_thread(&env_id, &thread_id) {
+            return rejected;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(session) = live::session() {
+            return live::answer_question(session, thread_id, request_id, answers).await;
+        }
+        let _ = (request_id, answers);
         offline_code()
     }
 

@@ -101,6 +101,12 @@ impl Process {
     }
 }
 
+struct PendingQuestion {
+    request_id: String,
+    tool_use_id: String,
+    input: Value,
+}
+
 struct PendingApproval {
     request_id: String,
     tool_name: String,
@@ -139,6 +145,7 @@ pub struct Session {
     next_generation: u64,
     turn: Option<Turn>,
     pending: Vec<PendingApproval>,
+    questions: Vec<PendingQuestion>,
     tasks: TaskState,
     tails: HashMap<String, TailHandle>,
     idle_epoch: u64,
@@ -314,6 +321,7 @@ impl Session {
             next_generation: 0,
             turn: None,
             pending: Vec::new(),
+            questions: Vec::new(),
             tasks,
             tails: HashMap::new(),
             idle_epoch: 0,
@@ -664,6 +672,13 @@ impl Session {
                 self.on_answer(&request_key, decision);
                 Flow::Continue
             }
+            DriverCommand::AnswerQuestion {
+                request_key,
+                answers,
+            } => {
+                self.on_answer_question(&request_key, &answers);
+                Flow::Continue
+            }
             DriverCommand::Shutdown => Flow::Stop,
         }
     }
@@ -784,10 +799,40 @@ impl Session {
                 request_key: pending.request_id,
             });
         }
+        for question in std::mem::take(&mut self.questions) {
+            self.emit(DriverEvent::QuestionWithdrawn {
+                request_key: question.request_id,
+            });
+        }
+    }
+
+    fn on_answer_question(
+        &mut self,
+        request_key: &str,
+        answers: &std::collections::BTreeMap<String, Vec<String>>,
+    ) {
+        let Some(index) = self
+            .questions
+            .iter()
+            .position(|question| question.request_id == request_key)
+        else {
+            return;
+        };
+        let question = self.questions.remove(index);
+        let updated = crate::wire::question_input(&question.input, answers);
+        self.write(crate::wire::question_answer(
+            &question.request_id,
+            &question.tool_use_id,
+            &updated,
+        ));
     }
 
     fn arm_idle(&mut self) {
-        if self.turn.is_some() || !self.pending.is_empty() || self.live_process().is_none() {
+        if self.turn.is_some()
+            || !self.pending.is_empty()
+            || !self.questions.is_empty()
+            || self.live_process().is_none()
+        {
             return;
         }
         self.idle_epoch += 1;
@@ -1075,7 +1120,21 @@ impl Session {
         self.emit_all(out);
         match tool_name.as_str() {
             "AskUserQuestion" => {
-                self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
+                let questions = crate::wire::questions_of(&input);
+                if questions.is_empty() {
+                    self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
+                    return;
+                }
+                self.questions.push(PendingQuestion {
+                    request_id: request_id.to_owned(),
+                    tool_use_id: tool_use_id.clone(),
+                    input: input.clone(),
+                });
+                self.emit(DriverEvent::Question {
+                    request_key: request_id.to_owned(),
+                    tool_key: Some(tool_use_id.clone()),
+                    questions,
+                });
                 return;
             }
             "ExitPlanMode" => {

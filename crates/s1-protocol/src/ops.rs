@@ -188,6 +188,13 @@ pub struct DaemonInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswerParams {
+    pub thread_id: ThreadId,
+    pub request_id: RequestId,
+    pub answers: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionResolveParams {
     pub request_id: RequestId,
     pub decision: Decision,
@@ -238,6 +245,12 @@ op!(
     PermissionResolve,
     "permission.resolve",
     PermissionResolveParams,
+    Empty
+);
+op!(
+    QuestionAnswer,
+    "question.answer",
+    QuestionAnswerParams,
     Empty
 );
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);

@@ -53,8 +53,70 @@ pub struct Pending {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plan {
     Reply(Value),
-    Error { code: i64, message: String },
+    Error {
+        code: i64,
+        message: String,
+    },
     Ask(Box<Ask>),
+    Question {
+        request_key: String,
+        questions: Vec<s1_protocol::item::Question>,
+    },
+}
+
+pub fn questions_of(params: &Value) -> Vec<s1_protocol::item::Question> {
+    let text = |value: &Value, key: &str| {
+        str_field(value, key)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    params
+        .get("questions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let id = text(entry, "id");
+            let question = text(entry, "question");
+            if id.is_empty() || question.is_empty() {
+                return None;
+            }
+            let options = entry
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|option| {
+                    let label = text(option, "label");
+                    (!label.is_empty()).then(|| s1_protocol::item::QuestionOption {
+                        description: Some(text(option, "description"))
+                            .filter(|description| !description.is_empty())
+                            .unwrap_or_else(|| label.clone()),
+                        label,
+                    })
+                })
+                .collect();
+            Some(s1_protocol::item::Question {
+                id,
+                header: Some(text(entry, "header"))
+                    .filter(|header| !header.is_empty())
+                    .unwrap_or_else(|| format!("Question {}", index + 1)),
+                question,
+                options,
+                multi_select: false,
+            })
+        })
+        .collect()
+}
+
+pub fn question_response(answers: &std::collections::BTreeMap<String, Vec<String>>) -> Value {
+    let answers: serde_json::Map<String, Value> = answers
+        .iter()
+        .map(|(id, values)| (id.clone(), json!({ "answers": values })))
+        .collect();
+    json!({ "answers": answers })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,7 +220,7 @@ pub fn plan(id: &Value, method: &str, params: &Value, ctx: &Context<'_>) -> Plan
         ELICITATION => elicitation(id, params, ctx),
         LEGACY_EXEC => legacy_exec(id, params, ctx),
         LEGACY_PATCH => legacy_patch(id, params, ctx),
-        USER_INPUT => user_input(params, ctx),
+        USER_INPUT => user_input(id, params, ctx),
         _ => Plan::Error {
             code: -32601,
             message: format!("Method not found: {method}"),
@@ -560,7 +622,7 @@ fn legacy_patch(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     )
 }
 
-fn user_input(params: &Value, ctx: &Context<'_>) -> Plan {
+fn user_input(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     let valid =
         modern_ids(params).is_some() && params.get("questions").is_some_and(Value::is_array);
     if !valid {
@@ -570,7 +632,14 @@ fn user_input(params: &Value, ctx: &Context<'_>) -> Plan {
     if modern_turn(ctx, turn_id).is_none() {
         return internal();
     }
-    Plan::Reply(json!({ "answers": {} }))
+    let questions = questions_of(params);
+    if questions.is_empty() {
+        return Plan::Reply(json!({ "answers": {} }));
+    }
+    Plan::Question {
+        request_key: id_key(id),
+        questions,
+    }
 }
 
 pub fn response(pending: &Pending, decision: Decision) -> Value {
@@ -1266,6 +1335,37 @@ mod tests {
         assert_eq!(
             response(&pending, Decision::AllowOnce),
             json!({ "decision": "approved" })
+        );
+    }
+
+    #[test]
+    fn user_input_requests_become_questions() {
+        let items = Items(HashMap::new());
+        let params = json!({
+            "threadId": "thr", "turnId": "trn", "itemId": "q1", "isBlocking": true,
+            "questions": [{ "id": "env", "header": "Target", "question": "Which environment?", "options": [{ "label": "staging", "description": "Safe" }] }]
+        });
+        let Plan::Question {
+            request_key,
+            questions,
+        } = plan(
+            &json!(7),
+            USER_INPUT,
+            &params,
+            &ctx(Some(PermissionMode::ApprovalRequired), &items),
+        )
+        else {
+            panic!("expected a question");
+        };
+        assert_eq!(request_key, "7");
+        assert_eq!(questions[0].id, "env");
+        assert_eq!(questions[0].options[0].label, "staging");
+        let answers = [("env".to_owned(), vec!["staging".to_owned()])]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            question_response(&answers),
+            json!({ "answers": { "env": { "answers": ["staging"] } } })
         );
     }
 

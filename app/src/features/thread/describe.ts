@@ -183,6 +183,17 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         expandable: true,
       };
     }
+    case "question": {
+      const dismissed = item.status === "cancelled" || item.status === "failed";
+      return {
+        verb: live ? t("step.asking") : t("step.asked"),
+        object: item.questions[0]?.question ?? "",
+        trailer: dismissed ? t("question.dismissed") : undefined,
+        trailerTone: "4",
+        live,
+        expandable: item.answers.length > 0,
+      };
+    }
     case "user_msg":
       return { verb: t("step.delegationResult"), object: firstLine(item.text), live: false, expandable: item.text.length > 0 };
     case "delegation": {

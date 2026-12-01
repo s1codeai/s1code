@@ -4,6 +4,7 @@ import {
   type ActionResult,
   type AgentSettingsView,
   type AgentView,
+  type AnswerView,
   type ApprovalView,
   type DaemonInfoView,
   type EnvironmentView,
@@ -19,6 +20,7 @@ import {
 export type {
   ActionResult,
   AgentSettingsView,
+  AnswerView,
   AgentView,
   ApprovalView,
   DaemonInfoView,
@@ -330,6 +332,12 @@ function failed(code: string): ActionResult {
 
 export function resolveApproval(approval: ApprovalView, decision: Decision): Promise<ActionResult> {
   return Client.resolvePermission(approval.envId, approval.requestId, decision);
+}
+
+export async function answerQuestion(requestId: string, answers: AnswerView[]): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknown_thread");
+  return Client.answerQuestion(selected.envId, selected.threadId, requestId, answers);
 }
 
 export async function sendMessage(text: string): Promise<ActionResult> {
