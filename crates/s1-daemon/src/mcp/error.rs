@@ -112,7 +112,7 @@ impl<'a> From<&'a ToolError> for FailurePayload<'a> {
 
 pub fn ensure_local(environment_id: Option<&str>) -> ToolResult<()> {
     match environment_id {
-        None => Ok(()),
+        None | Some(super::LOCAL_ENVIRONMENT) => Ok(()),
         Some(id) => Err(ToolError::unlinked_environment(id)),
     }
 }
