@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { localEnvironment, revealPath, type EnvironmentView } from "../../store/client";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
-import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { shortPath } from "../settings/common";
@@ -53,19 +52,19 @@ function connectionGlyph(env: EnvironmentView | undefined): "success" | "warning
   }
 }
 
-function EnvTrigger(props: { root?: string; testID: string }) {
+function EnvTrigger(props: { root?: string; project?: string; testID: string }) {
   const env = () => localEnvironment();
   const online = () => env()?.connection === "online";
   return (
     <View
       testID={props.testID}
-      class="group h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
+      class="group -mx-1.5 h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
     >
       <If when={online()} else={<Glyph kind={connectionGlyph(env())} testID="connection-glyph" />}>
         <Icon name="laptop" size={14} tone="2" />
       </If>
       <Txt tone="2" lines={1} shrink>
-        {props.root && !isNarrow() ? t("envbar.location", { env: environmentName(env()), path: shortPath(props.root) }) : environmentName(env())}
+        {props.project ? t("envbar.location", { env: environmentName(env()), project: props.project }) : environmentName(env())}
       </Txt>
       <If when={!online()}>
         <Txt size="small" tone="warning" lines={1} testID="connection-detail">
@@ -77,10 +76,10 @@ function EnvTrigger(props: { root?: string; testID: string }) {
   );
 }
 
-export function EnvMenu(props: { root?: string; testID: string; placement?: "top" | "bottom" }) {
+export function EnvMenu(props: { root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
   const env = () => localEnvironment();
   return (
-    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger root={props.root} testID={props.testID} />}>
+    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger root={props.root} project={props.project} testID={props.testID} />}>
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
         checkable
@@ -103,10 +102,10 @@ export function EnvMenu(props: { root?: string; testID: string; placement?: "top
   );
 }
 
-export function EnvBar(props: { root?: string }) {
+export function EnvBar(props: { root?: string; project?: string }) {
   return (
-    <View testID="status-line" class="h-7 flex-row items-center gap-2 pl-0.5 pr-[3px]">
-      <EnvMenu root={props.root} testID="env-menu" />
+    <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[9px]">
+      <EnvMenu root={props.root} project={props.project} testID="env-menu" />
       <View class="flex-1" />
       <ContextRing />
     </View>

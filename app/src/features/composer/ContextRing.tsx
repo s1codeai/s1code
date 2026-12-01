@@ -39,7 +39,7 @@ function Ring(props: { usage: ContextUsage }) {
   };
   return (
     <Canvas
-      class="size-4"
+      class="size-3.5"
       draw={(cx, size) => {
         const center = size.width / 2;
         const radius = center - 1.5;
@@ -74,7 +74,7 @@ export function ContextRing() {
           <View
             testID="context-ring"
             accessibilityLabel={label()}
-            class="size-6 items-center justify-center rounded-full hover:bg-surface-2"
+            class="-mr-[3px] size-5 items-center justify-center rounded-full"
             tooltip={<Tip label={label()} detail={detail()} placement="top" />}
           >
             <Ring usage={usage()} />

@@ -1662,8 +1662,8 @@ envbar.runOn:
   zh-CN: "运行在"
 
 envbar.location:
-  en: "%{env} · %{path}"
-  zh-CN: "%{env} · %{path}"
+  en: "%{project} · %{env}"
+  zh-CN: "%{project} · %{env}"
 
 time.now:
   en: "now"
