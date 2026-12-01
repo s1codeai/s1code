@@ -3,6 +3,7 @@ pub mod event;
 pub mod ids;
 pub mod item;
 pub mod model;
+pub mod names;
 pub mod ops;
 pub mod permission;
 pub mod rpc;

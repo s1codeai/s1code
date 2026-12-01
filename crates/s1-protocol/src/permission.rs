@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::item::ActionCode;
+use crate::names::{from_unit_name, unit_name};
 use crate::shell::{effective_words, is_compound, program};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -34,20 +35,11 @@ pub struct SessionScope {
 
 impl PermissionMode {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ApprovalRequired => "approval-required",
-            Self::AutoAcceptEdits => "auto-accept-edits",
-            Self::FullAccess => "full-access",
-        }
+        unit_name(&self)
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        Some(match value {
-            "approval-required" => Self::ApprovalRequired,
-            "auto-accept-edits" => Self::AutoAcceptEdits,
-            "full-access" => Self::FullAccess,
-            _ => return None,
-        })
+        from_unit_name(value)
     }
 
     pub fn narrow(self, requested: PermissionMode) -> PermissionMode {

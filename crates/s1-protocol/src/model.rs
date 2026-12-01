@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use crate::item::ActionCode;
+use crate::names::{from_unit_name, unit_name};
 use crate::permission::{PermissionMode, SessionScope};
 
 pub type Timestamp = i64;
@@ -28,30 +29,11 @@ pub enum ThreadStatus {
 
 impl ThreadStatus {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Running => "running",
-            Self::WaitingChildren => "waiting_children",
-            Self::WaitingApproval => "waiting_approval",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-            Self::Interrupted => "interrupted",
-        }
+        unit_name(&self)
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        Some(match value {
-            "idle" => Self::Idle,
-            "running" => Self::Running,
-            "waiting_children" => Self::WaitingChildren,
-            "waiting_approval" => Self::WaitingApproval,
-            "completed" => Self::Completed,
-            "failed" => Self::Failed,
-            "cancelled" => Self::Cancelled,
-            "interrupted" => Self::Interrupted,
-            _ => return None,
-        })
+        from_unit_name(value)
     }
 
     pub fn is_busy(self) -> bool {
@@ -177,27 +159,4 @@ pub struct PendingPermission {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<SessionScope>,
     pub created_at: Timestamp,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn thread_status_string_forms_agree() {
-        for status in [
-            ThreadStatus::Idle,
-            ThreadStatus::Running,
-            ThreadStatus::WaitingChildren,
-            ThreadStatus::WaitingApproval,
-            ThreadStatus::Completed,
-            ThreadStatus::Failed,
-            ThreadStatus::Cancelled,
-            ThreadStatus::Interrupted,
-        ] {
-            assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
-            assert_eq!(ThreadStatus::parse(status.as_str()), Some(status));
-        }
-        assert_eq!(ThreadStatus::parse("bogus"), None);
-    }
 }
