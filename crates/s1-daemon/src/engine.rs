@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{ThreadStatus, Timestamp, now_ms};
+use s1_protocol::model::{AgentStatus, ThreadStatus, Timestamp, now_ms};
 use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
@@ -221,7 +221,7 @@ impl Engine {
         }
         self.agents()
             .iter()
-            .all(|a| a.status.as_deref() != Some("checking"))
+            .all(|a| a.status != Some(AgentStatus::Checking))
     }
 
     pub fn spawn_agent_refresh(self: &Arc<Self>) {

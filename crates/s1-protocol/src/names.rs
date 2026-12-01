@@ -194,7 +194,7 @@ mod tests {
     use crate::ErrorCode;
     use crate::event::{PermissionOutcome, StopReason, TurnTrigger};
     use crate::item::ActionCode;
-    use crate::model::ThreadStatus;
+    use crate::model::{AgentKind, AgentStatus, ThreadStatus};
     use crate::permission::PermissionMode;
     use crate::settings::FollowUp;
 
@@ -250,6 +250,11 @@ mod tests {
             PermissionOutcome::as_str,
         );
         round_trip(&every!(FollowUp: Queue, Steer), FollowUp::as_str);
+        round_trip(&every!(AgentKind: Claude, Codex, Fake), AgentKind::as_str);
+        round_trip(
+            &every!(AgentStatus: Checking, Disabled, NotInstalled, Unauthenticated, Ready),
+            AgentStatus::as_str,
+        );
         assert_eq!(PermissionMode::FullAccess.as_str(), "full-access");
         assert_eq!(
             ThreadStatus::parse("waiting_approval"),
