@@ -50,7 +50,7 @@ sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
 uuid = { version = "1.29", features = ["v4"] }
-time = { version = "0.3", features = ["formatting", "macros"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 jsonschema = { version = "0.64", default-features = false }
 
 [workspace.lints.rust]

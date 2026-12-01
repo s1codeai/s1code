@@ -755,3 +755,165 @@ async fn launch_and_create_threads_follow_t3() {
     assert_eq!(threads[0]["createdBy"], "agent");
     assert_eq!(threads[0]["creationSource"], "mcp");
 }
+
+#[tokio::test]
+async fn thread_management_tools_follow_t3() {
+    let h = paced_harness(Duration::from_millis(200), PermissionMode::FullAccess).await;
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let other = sibling(&h);
+    let other_id = other.thread_id.as_str();
+
+    let renamed = call(
+        &h,
+        &token,
+        "s1_thread_update",
+        json!({ "threadId": other_id, "action": "rename", "title": "Login fixes\nignored" }),
+    )
+    .await;
+    assert_eq!(renamed["title"], "Login fixes");
+    assert_eq!(renamed["titleRegeneration"], Value::Null);
+    let invalid = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_update", "arguments": { "threadId": other_id, "action": "rename" } }),
+    )
+    .await;
+    assert!(
+        invalid["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("rename requires title; regenerate_title does not accept one.")
+    );
+
+    let pinned = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "pin" }),
+    )
+    .await;
+    assert!(pinned["sequence"].is_u64(), "{pinned}");
+    let snooze_past = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "snooze", "snoozedUntil": "2000-01-01T00:00:00Z" }),
+    )
+    .await;
+    assert_eq!(
+        snooze_past["message"],
+        format!("Thread {other_id} snooze wake time 2000-01-01T00:00:00Z is not in the future.")
+    );
+    call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "settle" }),
+    )
+    .await;
+    let organized = h
+        .engine
+        .store()
+        .thread(&other.thread_id)
+        .unwrap()
+        .organization;
+    assert!(organized.settled());
+    assert_eq!(organized.pinned_at, None);
+    let listed = call(&h, &token, "s1_thread_list", json!({ "settled": true })).await;
+    assert_eq!(listed["threads"][0]["threadId"], other_id);
+    assert_eq!(listed["threads"][0]["settled"], true);
+    let unread = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": other_id, "action": "mark_unread" }),
+    )
+    .await;
+    assert_eq!(
+        unread["message"],
+        format!("Thread {other_id} has no completed run to mark unread.")
+    );
+    let own_settle = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "action": "settle" }),
+    )
+    .await;
+    assert_eq!(own_settle, json!({ "settlesWhenTurnEnds": true }));
+
+    let read = call(
+        &h,
+        &token,
+        "s1_thread_configure",
+        json!({ "threadId": other_id }),
+    )
+    .await;
+    assert_eq!(read["modelSelection"]["instanceId"], "fake");
+    assert_eq!(read["runtimeMode"], "full-access");
+
+    let found = call(&h, &token, "s1_thread_search", json!({ "query": "login" })).await;
+    assert_eq!(found["matches"][0]["threadId"], other_id);
+    assert_eq!(found["matches"][0]["source"], "title");
+    let short = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "s1_thread_search", "arguments": { "query": "x" } }),
+    )
+    .await;
+    assert_eq!(short["result"]["isError"], true);
+
+    let parent = h.thread.clone();
+    let store = h.engine.store().clone();
+    wait_until(|| {
+        store
+            .runs(&parent.thread_id)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+    })
+    .await;
+    start_parent_turn_as(&h, "again").await;
+    let forked = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "fork", "threadId": h.thread.thread_id }),
+    )
+    .await;
+    let fork_id = forked["targetThreadId"].as_str().unwrap().to_owned();
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&s1_protocol::ids::ThreadId::from_raw(fork_id.clone()))
+            .unwrap()
+            .title,
+        "Parent fork"
+    );
+    let status = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "status", "threadId": fork_id }),
+    )
+    .await;
+    assert_eq!(status["transfers"][0]["status"], "pending");
+    assert_eq!(
+        status["transfers"][0]["sourceThreadId"],
+        h.thread.thread_id.as_str()
+    );
+    let not_fork = call(
+        &h,
+        &token,
+        "s1_thread_transfer",
+        json!({ "action": "merge_back", "threadId": other_id, "targetThreadId": h.thread.thread_id }),
+    )
+    .await;
+    assert_eq!(
+        not_fork["message"],
+        format!("Thread {other_id} is not a fork of {}.", h.thread.thread_id)
+    );
+}

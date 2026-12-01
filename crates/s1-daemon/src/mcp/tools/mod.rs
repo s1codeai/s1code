@@ -1,10 +1,13 @@
 pub mod capabilities;
 pub mod launch;
+pub mod manage;
 pub mod messaging;
 pub mod projects;
 pub mod queue;
+pub mod search;
 pub mod tasks;
 pub mod threads;
+pub mod transfer;
 
 use std::sync::Arc;
 
@@ -38,6 +41,11 @@ pub enum ToolName {
     PendingRequest,
     ThreadLaunch,
     CreateThreads,
+    ThreadUpdate,
+    ThreadOrganize,
+    ThreadConfigure,
+    ThreadSearch,
+    ThreadTransfer,
 }
 
 impl ToolName {
@@ -58,6 +66,11 @@ impl ToolName {
         Self::PendingRequest,
         Self::ThreadLaunch,
         Self::CreateThreads,
+        Self::ThreadUpdate,
+        Self::ThreadOrganize,
+        Self::ThreadConfigure,
+        Self::ThreadSearch,
+        Self::ThreadTransfer,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -78,6 +91,11 @@ impl ToolName {
             Self::PendingRequest => "s1_pending_request",
             Self::ThreadLaunch => "s1_thread_launch",
             Self::CreateThreads => "create_threads",
+            Self::ThreadUpdate => "s1_thread_update",
+            Self::ThreadOrganize => "s1_thread_organize",
+            Self::ThreadConfigure => "s1_thread_configure",
+            Self::ThreadSearch => "s1_thread_search",
+            Self::ThreadTransfer => "s1_thread_transfer",
         }
     }
 
@@ -204,6 +222,11 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::PendingRequest => encode(queue::pending_request(cx, decode(args)?)),
         ToolName::ThreadLaunch => encode(launch::launch(cx, decode(args)?).await),
         ToolName::CreateThreads => encode(launch::create_threads(cx, decode(args)?).await),
+        ToolName::ThreadUpdate => encode(manage::update(cx, decode(args)?).await),
+        ToolName::ThreadOrganize => encode(manage::organize(cx, decode(args)?).await),
+        ToolName::ThreadConfigure => encode(manage::configure(cx, decode(args)?).await),
+        ToolName::ThreadSearch => encode(search::search(cx, decode(args)?)),
+        ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?)),
     }
 }
 

@@ -19,9 +19,11 @@ use crate::db;
 mod queue;
 mod receipts;
 mod tasks;
+mod transfers;
 
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
+pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -689,6 +691,45 @@ impl Store {
         }
         out.sort_by_key(|t| t.started_at);
         Ok(out)
+    }
+
+    pub fn set_organization(
+        &self,
+        thread: &ThreadId,
+        organization: &Organization,
+        touch: bool,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        self.lock().execute(
+            "UPDATE threads SET pinned_at = ?2, pin_order_key = ?3, settled_override = ?4,
+                 settled_at = ?5, unsettled_at = ?6, snoozed_until = ?7, snoozed_at = ?8,
+                 last_snooze_wake_at = ?9, last_visited_at = ?10,
+                 updated_at = CASE WHEN ?11 THEN ?12 ELSE updated_at END
+             WHERE thread_id = ?1",
+            params![
+                thread.as_str(),
+                organization.pinned_at,
+                organization.pin_order_key,
+                organization.settled_override.map(SettledOverride::as_str),
+                organization.settled_at,
+                organization.unsettled_at,
+                organization.snoozed_until,
+                organization.snoozed_at,
+                organization.last_snooze_wake_at,
+                organization.last_visited_at,
+                touch,
+                at
+            ],
+        )?;
+        self.thread(thread)
+    }
+
+    pub fn smallest_pin_order_key(&self) -> StoreResult<Option<String>> {
+        Ok(self.lock().query_row(
+            "SELECT MIN(pin_order_key) FROM threads WHERE pinned_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn set_branch(&self, thread: &ThreadId, branch: Option<&str>) -> StoreResult<()> {
