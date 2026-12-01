@@ -154,12 +154,25 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
     let kind = str_of(item, "type")?;
     let status = item_status(str_of(item, "status"));
     let body = match kind {
-        "mcpToolCall" => ItemBody::Generic {
-            action: ActionCode::Call,
-            tool: str_of(item, "tool").unwrap_or_default().to_owned(),
-            target: trimmed(str_of(item, "server")),
-            result: mcp_result(item),
-        },
+        "mcpToolCall" => {
+            let server = str_of(item, "server").unwrap_or_default();
+            let tool = str_of(item, "tool").unwrap_or_default();
+            let arguments = item.get("arguments").cloned().unwrap_or(Value::Null);
+            match s1_provider::delegation::delegation_body(
+                server,
+                tool,
+                &arguments,
+                mcp_result(item).as_ref(),
+            ) {
+                Some(body) => body,
+                None => ItemBody::Generic {
+                    action: ActionCode::Call,
+                    tool: tool.to_owned(),
+                    target: trimmed(Some(server)),
+                    result: mcp_result(item),
+                },
+            }
+        }
         "dynamicToolCall" => ItemBody::Generic {
             action: ActionCode::Call,
             tool: str_of(item, "tool").unwrap_or_default().to_owned(),

@@ -355,6 +355,14 @@ pub struct ToolView<'a> {
 impl ToolView<'_> {
     pub fn body(&self) -> ItemBody {
         if let Some((server, tool)) = is_mcp_tool(self.name) {
+            if let Some(body) = s1_provider::delegation::delegation_body(
+                server,
+                tool,
+                self.input,
+                self.generic_result().as_ref(),
+            ) {
+                return body;
+            }
             return ItemBody::Generic {
                 action: ActionCode::Call,
                 tool: tool.to_owned(),
