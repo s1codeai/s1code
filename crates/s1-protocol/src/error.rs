@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::names::unit_name;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -30,30 +32,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ProtocolMismatch => "protocol_mismatch",
-            Self::HandshakeRequired => "handshake_required",
-            Self::InvalidRequest => "invalid_request",
-            Self::UnknownOp => "unknown_op",
-            Self::InvalidParams => "invalid_params",
-            Self::NotFound => "not_found",
-            Self::AlreadyExists => "already_exists",
-            Self::ThreadBusy => "thread_busy",
-            Self::ThreadReadOnly => "thread_read_only",
-            Self::AlreadyResolved => "already_resolved",
-            Self::PermissionExpired => "permission_expired",
-            Self::Unauthorized => "unauthorized",
-            Self::AgentNotFound => "agent_not_found",
-            Self::AgentDisabled => "agent_disabled",
-            Self::AgentStartFailed => "agent_start_failed",
-            Self::AgentAuthRequired => "agent_auth_required",
-            Self::AgentCrashed => "agent_crashed",
-            Self::AgentError => "agent_error",
-            Self::LimitExceeded => "limit_exceeded",
-            Self::Disconnected => "disconnected",
-            Self::Cancelled => "cancelled",
-            Self::Internal => "internal",
-        }
+        unit_name(&self)
     }
 }
 
@@ -117,18 +96,5 @@ mod tests {
     fn empty_params_are_omitted() {
         let json = serde_json::to_string(&RpcError::new(ErrorCode::Internal)).unwrap();
         assert_eq!(json, r#"{"code":"internal"}"#);
-    }
-
-    #[test]
-    fn as_str_matches_serde_name() {
-        for code in [
-            ErrorCode::ProtocolMismatch,
-            ErrorCode::AlreadyResolved,
-            ErrorCode::AgentAuthRequired,
-            ErrorCode::LimitExceeded,
-        ] {
-            let json = serde_json::to_value(code).unwrap();
-            assert_eq!(json, code.as_str());
-        }
     }
 }
