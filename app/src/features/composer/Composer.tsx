@@ -1,4 +1,5 @@
-import { keymap, signal, View } from "nsh";
+import { effect, signal, untracked, View } from "nsh";
+import { RichEditor } from "nsh/base";
 import { t } from "nsh/i18n";
 import {
   agents,
@@ -19,7 +20,7 @@ import { Chip } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Input } from "../../ui/Input";
+import { isCompact } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
@@ -32,8 +33,9 @@ import { fileChanges } from "../thread/rows";
 import { ApprovalDock } from "./ApprovalDock";
 import { QuestionDock } from "./QuestionDock";
 import { pendingQuestion } from "./questions";
-import { activeMention, insertSuggestion, modelSuggestions, threadSuggestions, type Suggestion } from "./mentions";
-import { MentionList, ModelChips } from "./MentionPanel";
+import { createComposerEditor } from "./editor";
+import { modelSuggestions, threadSuggestions, type Suggestion } from "./mentions";
+import { MentionList } from "./MentionPanel";
 import { StatusLine } from "./StatusLine";
 
 export const permissionModes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
@@ -225,7 +227,6 @@ function Dock() {
 }
 
 export function Composer() {
-  const composing = signal(false);
   const sending = signal(false);
   const busy = () => {
     const status = currentThread()?.status;
@@ -233,65 +234,57 @@ export function Composer() {
     return running && (status === "running" || status === "waiting_approval");
   };
   const draft = () => draftOf(currentThreadId());
-  const caret = signal(0);
   const highlighted = signal(0);
-  const dismissed = signal<string | null>(null);
-  const selection = signal<{ start: number } | undefined>(undefined);
-  const mention = () => activeMention(draft(), caret());
+  const editor = createComposerEditor({
+    modelLabel: (instanceId, model) => modelName(agents().find((agent) => agent.agentId === instanceId), model),
+    onChange: (text) => {
+      setDraft(currentThreadId(), text);
+      highlighted.set(0);
+    },
+    onSend: () => void send(),
+  });
+  effect(() => editor.load(draft()));
+  effect(() => editor.setSendKey(prefs().sendKey));
   const suggestions = (): Suggestion[] => {
-    const active = mention();
-    if (!active || dismissed() === `${active.start}:${active.query}`) return [];
+    const active = editor.mention();
+    if (!active) return [];
     return [
       ...modelSuggestions(agents(), active.query),
       ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
     ];
   };
-  const listOpen = () => suggestions().length > 0;
-  const choose = (suggestion: Suggestion) => {
-    const active = mention();
-    if (!active) return;
-    const next = insertSuggestion(draft(), active, suggestion);
-    setDraft(currentThreadId(), next.text);
-    caret.set(next.caret);
-    selection.set({ start: next.caret });
+  const listOpen = () => (editor.mention()?.open ?? false) && suggestions().length > 0;
+  const choose = (entry: Suggestion) => {
+    editor.choose(entry);
     highlighted.set(0);
   };
   const move = (step: number) => {
     const count = suggestions().length;
     if (count > 0) highlighted.set((highlighted() + step + count) % count);
   };
-  let unbindList: (() => void) | null = null;
-  const bindList = (open: boolean) => {
-    if (open && !unbindList) {
-      unbindList = keymap.bind(
-        {
-          up: () => move(-1),
-          down: () => move(1),
-          tab: () => {
-            const entry = suggestions()[highlighted()];
-            if (entry) choose(entry);
-          },
-          escape: () => {
-            const active = mention();
-            if (active) dismissed.set(`${active.start}:${active.query}`);
-          },
-        },
-        { when: "always" },
-      );
-    } else if (!open && unbindList) {
-      unbindList();
-      unbindList = null;
-    }
-    return open;
-  };
+  effect(() => {
+    if (editor.mention()?.open && suggestions().length === 0) untracked(() => editor.closeList());
+  });
+  effect(() => {
+    const { key, count } = editor.captured();
+    if (count === 0) return;
+    untracked(() => {
+      if (key === "ArrowUp") move(-1);
+      else if (key === "ArrowDown") move(1);
+      else if (key === "Enter" || key === "Tab") {
+        const entry = suggestions()[highlighted()];
+        if (entry) choose(entry);
+      }
+    });
+  });
   const send = async () => {
-    const entry = suggestions()[highlighted()];
-    if (entry) {
-      choose(entry);
+    if (listOpen()) {
+      const entry = suggestions()[highlighted()];
+      if (entry) choose(entry);
       return;
     }
-    if (composing() || sending()) return;
-    const text = draft();
+    if (editor.session.composing || sending()) return;
+    const text = editor.text();
     const threadId = currentThreadId();
     if (!text.trim()) return;
     sending.set(true);
@@ -305,26 +298,25 @@ export function Composer() {
       sending.set(false);
     }
   };
+  const placeholder = () =>
+    busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
   return (
     <View testID="composer" class="w-full max-w-[748px] self-center gap-2">
-      <If when={bindList(listOpen())} else={<Dock />}>
+      <If when={listOpen()} else={<Dock />}>
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
-      <ModelChips draft={draft()} onChange={(text) => setDraft(currentThreadId(), text)} />
       <Frame kind="composer">
-        <Input
+        <RichEditor
+          editor={editor.session}
           testID="composer-input"
-          value={draft()}
-          placeholder={busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp")}
-          sendKey={prefs().sendKey}
-          onChange={(value) => {
-            setDraft(currentThreadId(), value);
-            highlighted.set(0);
+          placeholder={placeholder()}
+          accessibilityLabel={placeholder()}
+          class="min-h-9 max-h-[132px] px-2 pt-1.5 pb-0.5 text-fg-1"
+          classList={{
+            "text-[15px] leading-6": !isCompact(),
+            "text-[14px] leading-[22px]": isCompact(),
           }}
-          onCaretChange={(position) => caret.set(position)}
-          selectedRange={selection()}
-          onSubmit={() => void send()}
-          onComposingChange={(active) => composing.set(active)}
+          classes={{ placeholder: "text-fg-4", caret: "bg-fg-1", selection: "bg-focus/25" }}
         />
         <View class="flex-row items-center gap-0.5 pt-1">
           <PlusMenu />

@@ -12,8 +12,6 @@ export type InputProps = {
   onChange: (value: string) => void;
   onSubmit?: () => void;
   onComposingChange?: (composing: boolean) => void;
-  onCaretChange?: (caret: number) => void;
-  selectedRange?: { start: number; end?: number };
 };
 
 export function Input(props: InputProps) {
@@ -40,8 +38,6 @@ export function Input(props: InputProps) {
         if (modEnter()) unbind = keymap.bind("mod+enter", () => props.onSubmit?.(), { when: "always" });
       }}
       onBlur={release}
-      selectedRange={props.selectedRange}
-      onSelectionChange={({ end }) => props.onCaretChange?.(end)}
       onCompositionChange={({ composing }) => props.onComposingChange?.(composing)}
       class="min-h-9 max-h-[132px] px-2 pt-1.5 pb-0.5 text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
       classList={{

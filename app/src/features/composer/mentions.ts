@@ -8,27 +8,12 @@ export type MentionAgent = {
 
 export type MentionThread = { threadId: string; title: string };
 
-export type ActiveMention = { start: number; end: number; query: string };
-
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
   | { kind: "thread"; key: string; label: string; detail: string; token: string };
 
-export type ModelToken = { start: number; end: number; instanceId: string; model: string };
-
 const MODEL_LIMIT = 8;
 const THREAD_LIMIT = 5;
-const MODEL_TOKEN = /model:([^\s/]+)\/(\S+)/g;
-
-export function activeMention(text: string, caret: number): ActiveMention | null {
-  const before = text.slice(0, caret);
-  const at = before.lastIndexOf("@");
-  if (at < 0) return null;
-  const query = before.slice(at + 1);
-  if (/\s/.test(query)) return null;
-  if (at > 0 && !/\s/.test(before[at - 1])) return null;
-  return { start: at, end: caret, query };
-}
 
 function terms(query: string): string[] {
   return query
@@ -89,25 +74,6 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       detail: thread.threadId,
       token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
     }));
-}
-
-export function insertSuggestion(text: string, mention: ActiveMention, suggestion: Suggestion): { text: string; caret: number } {
-  const insert = `${suggestion.token} `;
-  const next = text.slice(0, mention.start) + insert + text.slice(mention.end).replace(/^ /, "");
-  return { text: next, caret: mention.start + insert.length };
-}
-
-export function modelTokens(text: string): ModelToken[] {
-  return [...text.matchAll(MODEL_TOKEN)].map((match) => ({
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-    instanceId: match[1],
-    model: match[2],
-  }));
-}
-
-export function removeToken(text: string, token: ModelToken): string {
-  return (text.slice(0, token.start) + text.slice(token.end)).replace(/ {2,}/g, " ").trimStart();
 }
 
 const LOGO_COLORS: Record<string, string> = { claude: "#d97757" };
