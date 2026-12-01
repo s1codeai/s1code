@@ -38,7 +38,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 - **自建 UI 层**：组件基于 `nsh/base` 建在 `app/src/ui/`，业务组件（`app/src/features/`）不直接引 `nsh/base`，全仓不引 `nsh-longbridge`（`cargo xtask lint-app` 强制拦截）。
 - **Shell 命令分类**：凡判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容用户的 `rtk` 改写）。
 - **继承用户配置**：Agent 默认继承用户本机 `~/.claude`、`~/.codex` 配置（含 hooks），不要靠禁用用户配置来「修」问题。
-- **不压制警告**：禁止用 `#[allow(...)]` 压制 Rust 警告（clippy `allow_attributes` 会拦）；确实需要豁免时先征得开发者同意。
+- **不压制警告**：禁止用 `#[allow(...)]` 压制 Rust 警告（clippy `allow_attributes` 会拦）；确实需要豁免时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`，没写理由或已不再触发的豁免同样会被 clippy 拦下。
 
 ## 5. Agent 接入规则
 
@@ -57,7 +57,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 - `cargo xtask ci`：fmt 检查、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
 - `cargo xtask check-deps`：校验 crate 依赖方向（允许表在 `xtask`，见 `docs/ARCHITECTURE.md` §5）。
 - `cargo xtask lint-app`：用 oxlint 检查 `app/` 的 TSX（配置 `app/.oxlintrc.json`，规则照 T3 Code 选：correctness / suspicious / perf 与导入边界），并拦截没有 `scene` 的测试；范围是 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX；需本机安装 `oxlint` 或 Node 的 `npx`。TSX 里不能写 lint 豁免注释，报错就改代码。
-- `cargo xtask check-app`：运行 `nsh check app`（TSX 类型检查，开了 `noUncheckedIndexedAccess` 与 `noImplicitOverride`）与 `s1-native` 的 clippy；需本机安装 NSH 0.7.2，macOS CI 同步运行。
+- `cargo xtask check-app`：按 NSH 官方验证流程运行 `s1-native` 的 fmt 与 clippy、`nsh check app`（TS 严格选项与 T3 Code 相同，`exactOptionalPropertyTypes` 除外）、`nsh build app`（任何 `warn` 都算失败）和 `app/` 下除 `visual/` 与 `LIVE_TESTS` 外的无头测试；需本机安装 NSH 0.7.2，macOS CI 同步运行。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为 `cd app && nsh test App.test.tsx`；真实桥接 `./scripts/live-e2e.sh`。
 
 测试原则：

@@ -10,7 +10,7 @@ use oxc_span::{GetSpan, SourceType};
 
 use crate::source::{LineIndex, files, relative};
 
-const LIVE_TESTS: &[&str] = &["app/visual/settings.test.tsx"];
+pub const LIVE_TESTS: &[&str] = &["app/visual/settings.test.tsx"];
 const SCENES: [&str; 3] = ["live", "manual", "final"];
 const TABLE: &str = "LIVE_TESTS in xtask/src/live_tests.rs";
 
