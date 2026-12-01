@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, InitializeResult,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
@@ -10,7 +10,7 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use super::catalog;
 use super::error::FailurePayload;
 use super::registry::Scope;
-use super::tools::{self, Context};
+use super::tools::{self, CallError, Context};
 use crate::engine::Engine;
 
 #[derive(Clone)]
@@ -25,6 +25,13 @@ fn scope_of(context: &RequestContext<RoleServer>) -> Result<Scope, McpError> {
         .and_then(|parts| parts.extensions.get::<Scope>())
         .cloned()
         .ok_or_else(|| McpError::invalid_request("thread_credential_required", None))
+}
+
+fn invalid_arguments(tool: &Tool, message: &str) -> CallToolResult {
+    let schema = serde_json::to_string(&*tool.input_schema).unwrap_or_default();
+    CallToolResult::error(vec![ContentBlock::text(format!(
+        "{message}\nExpected inputSchema: {schema}"
+    ))])
 }
 
 impl ServerHandler for Handler {
@@ -51,7 +58,10 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let scope = scope_of(&context)?;
-        let Some(tool) = catalog::resolve(&request.name, &scope) else {
+        let (Some(tool), Some(definition)) = (
+            catalog::resolve(&request.name, &scope),
+            catalog::definition(&request.name),
+        ) else {
             return Err(McpError::invalid_params(
                 format!("Unknown tool: {}", request.name),
                 None,
@@ -62,12 +72,18 @@ impl ServerHandler for Handler {
             engine: &self.engine,
             scope: &scope,
         };
-        let result = match tools::call(&cx, tool, request.arguments.unwrap_or_default()).await {
+        let outcome =
+            match catalog::normalize_arguments(definition, request.arguments.unwrap_or_default()) {
+                Ok(args) => tools::call(&cx, tool, args).await,
+                Err(message) => Err(CallError::Arguments(message)),
+            };
+        let result = match outcome {
             Ok(value) => CallToolResult::structured(value),
-            Err(error) => {
-                let payload = serde_json::to_value(FailurePayload::from(&error))
+            Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
+            Err(CallError::Failed(error)) => {
+                let payload = serde_json::to_string(&FailurePayload::from(&error))
                     .map_err(|err| McpError::internal_error(err.to_string(), None))?;
-                CallToolResult::structured_error(payload)
+                CallToolResult::error(vec![ContentBlock::text(payload)])
             }
         };
         Ok(result.into())
