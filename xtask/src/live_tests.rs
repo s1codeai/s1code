@@ -83,14 +83,14 @@ struct Key {
 
 const STORAGE: Key = Key {
     name: "storage",
-    spread_before: "a spread in the options may set storage",
-    spread_after: "a spread after storage may replace it",
+    spread_before: "a spread or computed key in the options may set storage",
+    spread_after: "a spread or computed key after storage may replace it",
 };
 
 const SCENE: Key = Key {
     name: "scene",
-    spread_before: "a spread in storage may set scene",
-    spread_after: "a spread after scene may replace it",
+    spread_before: "a spread or computed key in storage may set scene",
+    spread_after: "a spread or computed key after scene may replace it",
 };
 
 fn lookup<'b, 'a>(object: &'b ObjectExpression<'a>, key: &Key) -> Lookup<'b, 'a> {
@@ -98,18 +98,20 @@ fn lookup<'b, 'a>(object: &'b ObjectExpression<'a>, key: &Key) -> Lookup<'b, 'a>
     let mut spread_seen = false;
     let mut spread_later = false;
     for property in &object.properties {
-        match property {
+        let dynamic = match property {
             ObjectPropertyKind::ObjectProperty(property) => {
                 if property.key.is_specific_static_name(key.name) {
                     value = Some(&property.value);
                     spread_later = false;
                 }
+                property.key.static_name().is_none()
             }
-            ObjectPropertyKind::SpreadProperty(_) => {
-                spread_seen = true;
-                if value.is_some() {
-                    spread_later = true;
-                }
+            ObjectPropertyKind::SpreadProperty(_) => true,
+        };
+        if dynamic {
+            spread_seen = true;
+            if value.is_some() {
+                spread_later = true;
             }
         }
     }
@@ -247,6 +249,8 @@ mod tests {
             r#"open("./App.tsx", { ...wide, storage: { scene: "final" } });"#,
             r#"open("./App.tsx", { storage: { locale: "zh-CN", scene: "manual" } });"#,
             r#"open("./App.tsx", { storage: { ...base, scene: `live` } });"#,
+            r#"open("./App.tsx", { storage: { ["locale"]: "en", scene: "final" } });"#,
+            r#"open("./App.tsx", { storage: { ["scene"]: "final" } });"#,
         ] {
             assert_eq!(one(source), Verdict::Scene, "{source}");
         }
@@ -276,6 +280,10 @@ mod tests {
             r#"open("../App.tsx", { storage: { scene: "final", ...override } });"#,
             r#"open("../App.tsx", { storage: { scene: mode } });"#,
             r#"open("../App.tsx", { storage: { scene: `${mode}` } });"#,
+            r#"open("../App.tsx", { storage: { scene: "final", [key]: "typo" } });"#,
+            r#"open("../App.tsx", { storage: { [key]: "final" } });"#,
+            r#"open("../App.tsx", { storage: { scene: "final" }, [key]: {} });"#,
+            r#"open("../App.tsx", { [key]: { scene: "final" } });"#,
         ] {
             assert!(matches!(one(source), Verdict::Unknown(_)), "{source}");
         }

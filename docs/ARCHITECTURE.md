@@ -48,7 +48,7 @@
 
 - **客户端**：桌面端启动时拉起并托管本机 `s1-daemon`（已在运行则复用），同时可连接任意多个远程 Daemon（称为环境）。关闭窗口不中断任何任务。
 - **`s1-daemon`**：单二进制，负责 Agent 进程生命周期、归一化、编排调度、权限裁决与 SQLite 持久化。
-- **`s1-relay`**：极简中继，只按 `daemon_id` 转发密文帧。
+- **`s1-relay`**（规划中，尚未创建）：极简中继，只按 `daemon_id` 转发密文帧。
 
 ```mermaid
 flowchart LR
@@ -63,7 +63,7 @@ flowchart LR
     subgraph Net["传输（统一 Transport + Noise_IK）"]
         L["Local<br/>Unix Socket"]
         TS["Tailscale<br/>WebSocket"]
-        R["s1-relay<br/>WSS 密文转发"]
+        R["s1-relay（规划）<br/>WSS 密文转发"]
     end
 
     subgraph Host["开发机（Linux / macOS）"]
@@ -465,7 +465,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 `s1-native` 是一个 nshm 模块，对 TSX 暴露状态与动作两类接口（具体导出函数见 `app/ext/s1-native/src/client.rs`）。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数；文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法在 0.7.2 编译不过，因此状态读取采用「同步快照 + 变更监听」：
 
 - **环境与列表状态**：启动时取一次快照，之后由 Rust 在变更时推送（环境、工作区、Thread 摘要、Agent、待审批、设置等），每个订阅返回 `Stop` 句柄并随 owner 自动释放。
-- **Thread 条目按需订阅**：`threadItems(threadId)` 只推条目 id 列表（增删时变化）；`item(itemId)` 推单个条目的 `ItemUpdate { kind: full | append }`，流式文本只传追加的片段，整条只在结束或重连补齐时推一次，避免高频全量穿过桥接。某 Thread 的首个 `onThreadItems` 监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
+- **Thread 条目按需订阅**：`threadItems(threadId)` 只推条目 id 列表（增删时变化）；`item(itemId)` 推单个条目的 `ItemUpdate { kind: full | append }`，一批更新里某条目只有文字追加时只传追加的片段，其他变化（新建、状态或字段变化、结束、重连补齐）才推整条，避免高频全量穿过桥接。某 Thread 的首个 `onThreadItems` 监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
 - **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句；固定场景下除审批外返回只读回放错误码。`revealPath`、`openPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
 
 TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作；日后升级到带 Rust Accessor 的 NSH 版本时只改 `src/store`。
