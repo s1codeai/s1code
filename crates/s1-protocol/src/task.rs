@@ -51,6 +51,27 @@ string_enum! {
     }
 }
 
+string_enum! {
+    pub enum TransferKind {
+        Fork => "fork",
+        ProviderHandoff => "provider_handoff",
+        MergeBack => "merge_back",
+        SubagentSpawn => "subagent_spawn",
+        SubagentResult => "subagent_result",
+    }
+}
+
+string_enum! {
+    pub enum TransferStatus {
+        Pending => "pending",
+        ResolvedNative => "resolved_native",
+        ResolvedPortable => "resolved_portable",
+        Failed => "failed",
+        Consumed => "consumed",
+        Superseded => "superseded",
+    }
+}
+
 impl DelegationMode {
     pub fn completion_wake(self) -> CompletionWake {
         match self {

@@ -42,10 +42,10 @@ pub struct ModelSelectionArg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSelection {
-    instance_id: String,
-    model: String,
+    pub instance_id: String,
+    pub model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    options: Vec<ProviderOption>,
+    pub options: Vec<ProviderOption>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -235,7 +235,7 @@ fn option_problems(agent: &AgentInfo, model: &str, options: &[ProviderOption]) -
     problems
 }
 
-fn validate_selection(
+pub(super) fn validate_selection(
     agents: &[AgentInfo],
     selection: ModelSelectionArg,
 ) -> ToolResult<ModelSelection> {
@@ -279,7 +279,7 @@ fn validate_selection(
     })
 }
 
-fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> ModelSelection {
+pub(super) fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> ModelSelection {
     let agents = cx.engine.agents();
     let effort_id = agents
         .iter()

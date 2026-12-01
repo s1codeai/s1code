@@ -322,7 +322,12 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        let text = crate::mcp::prompt::provider_text(&entry);
+        let mut text = crate::mcp::prompt::provider_text(&entry);
+        match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
+            Ok(Some(context)) => text = format!("{context}\n\n{text}"),
+            Ok(None) => {}
+            Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
+        }
         if !self.driver(DriverCommand::Prompt { text }) {
             self.conn = None;
             self.end_turn(
