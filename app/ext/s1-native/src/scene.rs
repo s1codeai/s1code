@@ -3,10 +3,11 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 use s1_client_core::{FrameChange, Replay};
 use s1_protocol::ids::RequestId;
+use s1_protocol::permission::Decision;
 
+use crate::failure::{ActionResult, FailureCode};
 use crate::publish::{previous_threads, publish, publish_reset};
 use crate::state::{Mode, Scene, Source, generation, replace, with_scene};
-use crate::views::{ActionResult, FailureCode};
 
 const APPROVAL_SCENE: &str = "approval";
 
@@ -65,7 +66,7 @@ pub fn start(name: &str, mode: Mode) -> ActionResult {
     ActionResult::ok()
 }
 
-pub fn resolve(request_id: &str, decision: &str) -> ActionResult {
+pub fn resolve(request_id: &str, decision: Decision) -> ActionResult {
     let request = RequestId::from_raw(request_id);
     let pending = with_scene(|scene| {
         scene
@@ -78,7 +79,7 @@ pub fn resolve(request_id: &str, decision: &str) -> ActionResult {
     if !pending {
         return ActionResult::failed(FailureCode::PermissionNotPending);
     }
-    if decision == "deny" {
+    if decision == Decision::Deny {
         return ActionResult::failed(FailureCode::SceneRecordsApproval);
     }
     let expected = crate::state::STATE.with(|s| {
