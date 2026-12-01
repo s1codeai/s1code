@@ -39,6 +39,7 @@ getrandom.workspace = true
 uuid.workspace = true
 time.workspace = true
 jsonschema.workspace = true
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
