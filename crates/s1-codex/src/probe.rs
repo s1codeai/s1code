@@ -2,7 +2,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use s1_provider::{Env, ProviderStatus, expand_home};
+use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -13,9 +13,6 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(4);
 pub const STARTUP_WORK_GRACE: Duration = Duration::from_secs(60);
 pub const STARTUP_WORK_POLL: Duration = Duration::from_millis(500);
-pub const TIMED_OUT_MESSAGE: &str = "Timed out while checking Codex app-server provider status.";
-pub const NOT_AUTHENTICATED_MESSAGE: &str =
-    "Codex CLI is not authenticated. Run `codex login` and try again.";
 
 pub fn not_installed_message(program: &str) -> String {
     let hint = if program == "codex" {
@@ -32,32 +29,20 @@ pub fn probe_env(env: &Env) -> Env {
     env
 }
 
-pub fn status_from_account(version: Option<String>, account: &Value, env: &Env) -> ProviderStatus {
+pub fn status_from_account(version: Option<String>, account: &Value) -> ProviderStatus {
     let signed_in = account.get("account").is_some_and(|a| !a.is_null());
     let requires_auth = account.get("requiresOpenaiAuth").and_then(Value::as_bool) == Some(true);
-    let (authenticated, message) = if signed_in {
-        (Some(true), None)
+    let authenticated = if signed_in {
+        Some(true)
     } else if requires_auth {
-        let message = match env
-            .get("CODEX_HOME")
-            .map(|h| h.trim())
-            .filter(|h| !h.is_empty())
-        {
-            Some(home) => format!(
-                "Codex CLI is not authenticated. Run `codex login` with CODEX_HOME set to {} and try again.",
-                Value::String(home.to_owned())
-            ),
-            None => NOT_AUTHENTICATED_MESSAGE.to_owned(),
-        };
-        (Some(false), Some(message))
+        Some(false)
     } else {
-        (None, None)
+        None
     };
     ProviderStatus {
         installed: true,
         version,
         authenticated,
-        message,
         models: Vec::new(),
     }
 }
@@ -72,25 +57,21 @@ async fn handshake(server: &AppServer) -> Result<(Option<String>, Value), RpcErr
     Ok((version, account))
 }
 
-pub async fn probe(env: &Env, program: &str, extra: &[String]) -> ProviderStatus {
-    let env = probe_env(env);
-    let server = match AppServer::spawn(program, extra, &env) {
+pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
+    let env = probe_env(&command.env);
+    let program = command.program.as_str();
+    let server = match AppServer::spawn(program, &command.args, &env) {
         Ok(server) => server,
         Err(_) => {
             return ProviderStatus {
                 installed: false,
-                version: None,
-                authenticated: None,
-                message: Some(not_installed_message(program)),
-                models: Vec::new(),
+                ..ProviderStatus::default()
             };
         }
     };
     let outcome = tokio::time::timeout(PROBE_TIMEOUT, handshake(&server)).await;
     let models = match &outcome {
-        Ok(Ok((_, account)))
-            if status_from_account(None, account, &env).authenticated != Some(false) =>
-        {
+        Ok(Ok((_, account))) if status_from_account(None, account).authenticated != Some(false) => {
             server
                 .list_models()
                 .await
@@ -103,19 +84,14 @@ pub async fn probe(env: &Env, program: &str, extra: &[String]) -> ProviderStatus
     let status = match outcome {
         Err(_) => ProviderStatus {
             installed: true,
-            version: None,
-            authenticated: None,
-            message: Some(TIMED_OUT_MESSAGE.to_owned()),
-            models: Vec::new(),
+            ..ProviderStatus::default()
         },
-        Ok(Err(error)) => ProviderStatus {
+        Ok(Err(_)) => ProviderStatus {
             installed: true,
             version: cli_version(&env, program).await,
-            authenticated: None,
-            message: Some(format!("Codex app-server provider probe failed: {error}.")),
-            models: Vec::new(),
+            ..ProviderStatus::default()
         },
-        Ok(Ok((version, account))) => status_from_account(version, &account, &env),
+        Ok(Ok((version, account))) => status_from_account(version, &account),
     };
     ProviderStatus { models, ..status }
 }
@@ -176,11 +152,9 @@ mod tests {
 
     #[test]
     fn account_states_map_like_t3() {
-        let env = Env::new();
         let ready = status_from_account(
             Some("0.172.0".into()),
             &json!({ "account": { "type": "chatgpt", "email": "a@b", "planType": "plus" }, "requiresOpenaiAuth": true }),
-            &env,
         );
         assert_eq!(
             ready,
@@ -188,37 +162,19 @@ mod tests {
                 installed: true,
                 version: Some("0.172.0".into()),
                 authenticated: Some(true),
-                message: None,
                 models: Vec::new(),
             }
         );
         let missing = status_from_account(
             None,
             &json!({ "account": null, "requiresOpenaiAuth": true }),
-            &env,
         );
         assert_eq!(missing.authenticated, Some(false));
-        assert_eq!(missing.message.as_deref(), Some(NOT_AUTHENTICATED_MESSAGE));
-        let mut home = Env::new();
-        home.insert("CODEX_HOME".into(), "/tmp/codex home".into());
-        let missing = status_from_account(
-            None,
-            &json!({ "account": null, "requiresOpenaiAuth": true }),
-            &home,
-        );
-        assert_eq!(
-            missing.message.as_deref(),
-            Some(
-                "Codex CLI is not authenticated. Run `codex login` with CODEX_HOME set to \"/tmp/codex home\" and try again."
-            )
-        );
         let custom = status_from_account(
             None,
             &json!({ "account": null, "requiresOpenaiAuth": false }),
-            &env,
         );
         assert_eq!(custom.authenticated, None);
-        assert_eq!(custom.message, None);
     }
 
     #[test]

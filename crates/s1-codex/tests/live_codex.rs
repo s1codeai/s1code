@@ -4,14 +4,20 @@ use s1_codex::CodexProvider;
 use s1_protocol::event::StopReason;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::{fix_path, inherited};
-use s1_provider::{DriverCommand, DriverEvent, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, LaunchCommand, SessionConfig};
 
 #[tokio::test]
 #[ignore]
 async fn live_codex_turn_in_approval_required_mode() {
     let env = fix_path(inherited());
     let provider = CodexProvider::new();
-    let status = provider.probe(&env, "codex").await;
+    let status = provider
+        .probe(&LaunchCommand {
+            program: "codex".into(),
+            args: Vec::new(),
+            env: env.clone(),
+        })
+        .await;
     eprintln!("probe: {status:?}");
     assert!(status.installed, "{status:?}");
     assert_eq!(status.authenticated, Some(true), "{status:?}");

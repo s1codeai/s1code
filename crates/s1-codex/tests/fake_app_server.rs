@@ -7,7 +7,9 @@ use s1_codex::CodexProvider;
 use s1_protocol::event::StopReason;
 use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError};
+use s1_provider::{
+    DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig, StartError,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -712,12 +714,22 @@ async fn shutdown_unsubscribes_and_closes_events() {
 async fn probe_reads_version_and_account() {
     let fake = fake();
     let provider = CodexProvider::new();
-    let status = provider.probe(&fake.env(), &fake.program).await;
+    let status = provider
+        .probe(&LaunchCommand {
+            program: fake.program.clone(),
+            args: vec!["-c".into(), "model=o9-mini".into()],
+            env: fake.env(),
+        })
+        .await;
     assert!(status.installed);
     assert_eq!(status.version.as_deref(), Some("0.172.0"));
     assert_eq!(status.authenticated, Some(true));
-    assert_eq!(status.message, None);
     let spawn = &fake.of_kind("spawn")[0];
+    let argv: Vec<String> = serde_json::from_value(spawn["argv"].clone()).unwrap();
+    assert!(
+        argv.windows(2).any(|w| w == ["-c", "model=o9-mini"]),
+        "{argv:?}"
+    );
     assert_eq!(spawn["mise"], "1");
     assert_eq!(spawn["originator"], "s1code");
     assert_eq!(
@@ -727,16 +739,14 @@ async fn probe_reads_version_and_account() {
     assert_eq!(fake.received("account/read")[0]["params"], json!({}));
 
     let missing = provider
-        .probe(&fake.env(), "/definitely/not/here/codex")
+        .probe(&LaunchCommand {
+            program: "/definitely/not/here/codex".into(),
+            args: Vec::new(),
+            env: fake.env(),
+        })
         .await;
     assert!(!missing.installed);
     assert_eq!(missing.version, None);
-    assert!(
-        missing
-            .message
-            .unwrap()
-            .contains("Could not start Codex CLI")
-    );
 
     let not_found = provider
         .start(SessionConfig {
