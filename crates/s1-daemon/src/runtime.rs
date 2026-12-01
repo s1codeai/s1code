@@ -23,7 +23,7 @@ use tokio::time::Instant;
 
 use crate::hub::Hub;
 use crate::launcher::Launcher;
-use crate::store::{QueuedMessage, Store};
+use crate::store::{PermissionStatus, QueuedMessage, Store};
 
 const DELTA_FLUSH: Duration = Duration::from_millis(75);
 const TOOL_FLUSH: Duration = Duration::from_millis(250);
@@ -891,9 +891,7 @@ impl Runtime {
     ) -> Result<(), RpcError> {
         let Some(pending) = self.permissions.remove(request_id) else {
             return Err(match self.store().permission(request_id) {
-                Ok((_, status)) if status == "pending" => {
-                    RpcError::new(ErrorCode::PermissionExpired)
-                }
+                Ok((_, PermissionStatus::Pending)) => RpcError::new(ErrorCode::PermissionExpired),
                 Ok(_) => RpcError::new(ErrorCode::AlreadyResolved),
                 Err(err) => err.into(),
             });
