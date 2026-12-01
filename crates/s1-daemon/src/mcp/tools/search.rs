@@ -5,6 +5,7 @@ use s1_protocol::item::ItemBody;
 use s1_protocol::model::{ThreadSummary, Timestamp, now_ms};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 use super::Context;
 use crate::mcp::error::{ToolResult, ensure_local};
@@ -88,7 +89,11 @@ pub struct SearchResult {
 }
 
 pub fn fold(text: &str) -> String {
-    let lowered = text
+    let stripped: String = text
+        .nfkd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .collect();
+    let lowered = stripped
         .to_lowercase()
         .replace('ς', "σ")
         .replace(['\u{2018}', '\u{2019}'], "'");
@@ -104,19 +109,101 @@ fn words(text: &str) -> Vec<&str> {
         .collect()
 }
 
+const WHOLE_WORD: f64 = 1.0;
+const MID_WORD: f64 = 0.3;
+const TYPO: f64 = 0.45;
+const JOINED_WORDS: f64 = 0.6;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct TokenScore {
     score: f64,
     whole: bool,
+    start: bool,
 }
 
-fn token_score(token: &str, field: &str, mid_word: bool) -> TokenScore {
+fn within_one_edit(left: &[char], right: &[char], swap_only: bool) -> bool {
+    let allowed = if swap_only { 0 } else { 1 };
+    if left.len().abs_diff(right.len()) > allowed {
+        return false;
+    }
+    let same = left.iter().zip(right).take_while(|(a, b)| a == b).count();
+    let (rest_left, rest_right) = (&left[same..], &right[same..]);
+    let swapped = rest_left.len() > 1
+        && rest_right.len() > 1
+        && rest_left[0] == rest_right[1]
+        && rest_left[1] == rest_right[0]
+        && rest_left[2..] == rest_right[2..];
+    if swap_only {
+        return swapped;
+    }
+    let tail = |slice: &[char]| slice.get(1..).unwrap_or_default().to_vec();
+    swapped
+        || rest_left == rest_right
+        || tail(rest_left) == tail(rest_right)
+        || tail(rest_left) == rest_right
+        || rest_left == tail(rest_right).as_slice()
+}
+
+fn typo_score(token: &str, field: &str) -> Option<f64> {
+    let token: Vec<char> = token.chars().collect();
+    if token.len() < 3 || !token.iter().any(|c| c.is_alphabetic()) {
+        return None;
+    }
+    let short = token.len() <= 4;
+    for word in words(field) {
+        let word: Vec<char> = word.chars().collect();
+        let first_kept = word.first() == token.first()
+            || (token.len() > 3 && word.first() == token.get(1) && word.get(1) == token.first());
+        if !first_kept {
+            continue;
+        }
+        let lengths = if short {
+            vec![token.len(), token.len() + 1]
+        } else {
+            vec![token.len(), token.len() - 1, token.len() + 1]
+        };
+        for length in lengths.into_iter().filter(|length| *length <= word.len()) {
+            if within_one_edit(&token, &word[..length], short && length == token.len()) {
+                return Some(TYPO);
+            }
+        }
+    }
+    None
+}
+
+fn joined_score(token: &str, field: &str) -> Option<f64> {
+    let parts = words(field);
+    for start in 0..parts.len() {
+        let mut joined = String::new();
+        for (offset, word) in parts[start..].iter().enumerate() {
+            joined.push_str(word);
+            if offset == 0 {
+                continue;
+            }
+            if joined == token {
+                return Some(JOINED_WORDS);
+            }
+            let tail = token.strip_prefix(joined.trim_end_matches(*word));
+            let partial = tail.is_some_and(|rest| !rest.is_empty() && word.starts_with(rest));
+            if partial && (start == 0 || tail.is_some_and(|rest| rest.chars().count() >= 3)) {
+                return Some(JOINED_WORDS);
+            }
+            if !token.starts_with(&joined) {
+                break;
+            }
+        }
+    }
+    None
+}
+
+fn token_score(token: &str, field: &str, mid_word: bool, primary: bool, typos: bool) -> TokenScore {
     let mut best = TokenScore::default();
     for word in words(field) {
         if word == token {
             return TokenScore {
-                score: 1.0,
+                score: WHOLE_WORD,
                 whole: true,
+                start: true,
             };
         }
         if word.starts_with(token) {
@@ -125,12 +212,33 @@ fn token_score(token: &str, field: &str, mid_word: bool) -> TokenScore {
                 best = TokenScore {
                     score,
                     whole: false,
+                    start: true,
                 };
             }
         }
     }
     if best.score == 0.0 && mid_word && token.chars().count() >= 4 && field.contains(token) {
-        best.score = 0.3;
+        best.score = MID_WORD;
+    }
+    if best.score <= MID_WORD
+        && primary
+        && let Some(score) = joined_score(token, field)
+    {
+        return TokenScore {
+            score,
+            whole: false,
+            start: false,
+        };
+    }
+    if best.score <= MID_WORD
+        && typos
+        && let Some(score) = typo_score(token, field)
+    {
+        return TokenScore {
+            score,
+            whole: false,
+            start: false,
+        };
     }
     best
 }
@@ -146,6 +254,7 @@ struct Ranked {
     quality: f64,
     whole_words: usize,
     score: f64,
+    strong: bool,
 }
 
 fn class(quality: f64) -> u8 {
@@ -168,6 +277,7 @@ fn rank_title(
     thread: &ThreadSummary,
     project: &str,
     now: Timestamp,
+    typos: bool,
 ) -> Option<Ranked> {
     let title = fold(&thread.title);
     let branch = thread
@@ -199,6 +309,7 @@ fn rank_title(
             quality,
             whole_words: 1,
             score: quality * boost(now, thread.updated_at),
+            strong: true,
         });
     }
     let tokens: Vec<&str> = query.split(' ').filter(|token| !token.is_empty()).collect();
@@ -206,15 +317,17 @@ fn rank_title(
     let mut total = 0.0;
     let mut counted = 0;
     let mut whole_words = 0;
+    let mut strong = true;
     for token in &tokens {
         let best = fields
             .iter()
-            .map(|field| {
-                let scored = token_score(token, &field.text, field.mid_word);
-                (scored.score * field.weight, scored.whole)
+            .enumerate()
+            .map(|(index, field)| {
+                let scored = token_score(token, &field.text, field.mid_word, index == 0, typos);
+                (scored.score * field.weight, scored.whole, scored.start)
             })
             .fold(
-                (0.0, false),
+                (0.0, false, false),
                 |acc, next| if next.0 > acc.0 { next } else { acc },
             );
         if best.0 == 0.0 {
@@ -226,6 +339,7 @@ fn rank_title(
         total += best.0;
         counted += 1;
         whole_words += usize::from(best.1);
+        strong &= best.2;
     }
     if counted == 0 {
         return None;
@@ -240,6 +354,7 @@ fn rank_title(
         quality,
         whole_words,
         score: quality * boost(now, thread.updated_at),
+        strong,
     })
 }
 
@@ -453,16 +568,23 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
                 .is_none_or(|project| *project == thread.project_id)
         })
         .collect();
-    let mut titled: Vec<(&ThreadSummary, Ranked)> = candidates
-        .iter()
-        .filter_map(|thread| {
-            let project_name = projects
-                .iter()
-                .find(|candidate| candidate.project_id == thread.project_id)
-                .map_or("", |candidate| candidate.name.as_str());
-            rank_title(&query, exact, thread, project_name, now).map(|ranked| (*thread, ranked))
-        })
-        .collect();
+    let rank = |typos: bool| -> Vec<(&ThreadSummary, Ranked)> {
+        candidates
+            .iter()
+            .filter_map(|thread| {
+                let project_name = projects
+                    .iter()
+                    .find(|candidate| candidate.project_id == thread.project_id)
+                    .map_or("", |candidate| candidate.name.as_str());
+                rank_title(&query, exact, thread, project_name, now, typos)
+                    .map(|ranked| (*thread, ranked))
+            })
+            .collect()
+    };
+    let mut titled = rank(false);
+    if !titled.iter().any(|(_, ranked)| ranked.strong) {
+        titled = rank(true);
+    }
     titled.sort_by(|left, right| compare_ranked(&left.1, &right.1));
     let title_ids: Vec<&ThreadId> = titled.iter().map(|(thread, _)| &thread.thread_id).collect();
     let remaining: Vec<&ThreadSummary> = candidates
@@ -507,13 +629,49 @@ mod tests {
 
     #[test]
     fn tokens_score_like_t3() {
-        assert_eq!(token_score("login", "fix login bug", true).score, 1.0);
-        let prefix = token_score("log", "fix login bug", true).score;
+        assert_eq!(
+            token_score("login", "fix login bug", true, true, false).score,
+            1.0
+        );
+        let prefix = token_score("log", "fix login bug", true, true, false).score;
         assert!((prefix - (0.7 + 0.2 * 3.0 / 5.0)).abs() < 1e-9);
-        assert_eq!(token_score("ogin", "fix login bug", true).score, 0.3);
-        assert_eq!(token_score("ogin", "fix login bug", false).score, 0.0);
+        assert_eq!(
+            token_score("ogin", "fix login bug", true, true, false).score,
+            0.3
+        );
+        assert_eq!(
+            token_score("ogin", "fix login bug", false, false, false).score,
+            0.0
+        );
         assert_eq!(class(1.5), 3);
         assert_eq!(class(0.69), 1);
+    }
+
+    #[test]
+    fn typos_and_joined_words_follow_t3() {
+        assert_eq!(
+            token_score("githbu", "github actions", false, true, true).score,
+            TYPO
+        );
+        assert_eq!(
+            token_score("githbu", "github actions", false, true, false).score,
+            0.0
+        );
+        assert_eq!(
+            token_score("srv", "server setup", false, true, true).score,
+            TYPO
+        );
+        assert_eq!(
+            token_score("cron", "configure", false, true, true).score,
+            0.0
+        );
+        assert_eq!(token_score("ihtub", "github", false, true, true).score, 0.0);
+        assert_eq!(
+            token_score("vscode", "vs code setup", false, true, false).score,
+            JOINED_WORDS
+        );
+        assert_eq!(token_score("123", "pr 124", false, true, true).score, 0.0);
+        assert_eq!(fold("Café Ünïcode"), "cafe unicode");
     }
 
     #[test]
