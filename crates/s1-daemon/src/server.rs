@@ -9,7 +9,7 @@ use s1_protocol::ops::{
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Notify, broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::engine::Engine;
@@ -42,14 +42,23 @@ pub async fn handle_connection(engine: Arc<Engine>, conn: Connection) {
             }
         }
     });
+    let lagged = Arc::new(Notify::new());
     let mut session = Session {
         engine,
         out,
         greeted: false,
         subscriptions: HashMap::new(),
+        lagged: lagged.clone(),
     };
     loop {
-        match reader.recv_json::<Request>().await {
+        let received = tokio::select! {
+            received = reader.recv_json::<Request>() => received,
+            _ = lagged.notified() => {
+                tracing::warn!("closing connection whose env subscription lagged");
+                break;
+            }
+        };
+        match received {
             Ok(Some(request)) => session.on_request(request).await,
             Ok(None) => break,
             Err(TransportError::Json(err)) => {
@@ -74,6 +83,7 @@ struct Session {
     out: mpsc::UnboundedSender<ServerMessage>,
     greeted: bool,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
+    lagged: Arc<Notify>,
 }
 
 impl Session {
@@ -140,6 +150,7 @@ impl Session {
             serde_json::to_value(snapshot).map_err(RpcError::internal),
         );
         let out = self.out.clone();
+        let lagged = self.lagged.clone();
         let task = tokio::spawn(async move {
             loop {
                 match live.recv().await {
@@ -151,6 +162,8 @@ impl Session {
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(n)) => {
                         tracing::warn!("env subscriber lagged by {n}");
+                        lagged.notify_one();
+                        break;
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
