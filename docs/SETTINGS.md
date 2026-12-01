@@ -1,6 +1,6 @@
 # s1code 设置
 
-> **状态**：v1（2026-12-01）。样式稿：[prototype/settings.html](./prototype/settings.html)，浏览器直接打开，可交互，含全部页面、状态与功能清单。
+> 样式稿：[prototype/settings.html](./prototype/settings.html)，浏览器直接打开，可交互，含全部页面与状态。
 > 调研依据：[research/cursor-settings.md](./research/cursor-settings.md)（界面）、[research/t3code-settings.md](./research/t3code-settings.md)（设置项）。
 
 ## 1. 结论
@@ -25,17 +25,19 @@
 
 存储一栏：**客户端** 存在 NSH `Storage` 的 `prefs`（以及原有的 `locale`、`theme`），只影响这台设备；**Daemon** 存在 `~/.s1code/settings.json`，对连到这个 Daemon 的所有客户端生效，变化经环境流的 `settings_changed` 事件同步。
 
+默认值以代码为准，不在本文重复：客户端偏好见 `app/src/features/settings/prefs.ts`，Daemon 设置见 `crates/s1-protocol/src/settings.rs`。
+
 ### 3.1 General
 
-| 设置 | 控件 | 默认 | 存储 | 生效 |
-| :--- | :--- | :--- | :--- | :--- |
-| Language | 下拉：English / 简体中文 / 跟随系统 | English | 客户端 | 已有 |
-| Theme | 分段：跟随系统 / 浅色 / 深色 | 跟随系统 | 客户端 | 已有 |
-| Time format | 下拉：相对时间 / 12 小时制 / 24 小时制 | 相对时间 | 客户端 | 回答下方与已归档列表的时间；不是今天的带日期 |
-| Approval requests | 开关 | 开 | 客户端 | 窗口在后台时新审批发系统通知（原来总是发） |
-| Finished chats | 开关 | 关 | 客户端 | 窗口在后台时，主对话从运行转为完成或失败就发通知，点通知打开该对话 |
-| Confirm before archiving | 开关 | 关 | 客户端 | 左栏悬停按钮、右键菜单、顶栏更多菜单归档前弹确认 |
-| Confirm before deleting | 开关 | 开 | 客户端 | 已归档页删除前弹确认 |
+| 设置 | 控件 | 存储 | 生效 |
+| :--- | :--- | :--- | :--- |
+| Language | 下拉：English / 简体中文 / 跟随系统 | 客户端 | 界面语言 |
+| Theme | 分段：跟随系统 / 浅色 / 深色 | 客户端 | 外观 |
+| Time format | 下拉：相对时间 / 12 小时制 / 24 小时制 | 客户端 | 回答下方与已归档列表的时间；不是今天的带日期 |
+| Approval requests | 开关 | 客户端 | 窗口在后台时新审批发系统通知 |
+| Finished chats | 开关 | 客户端 | 窗口在后台时，主对话从运行转为完成或失败就发通知，点通知打开该对话 |
+| Confirm before archiving | 开关 | 客户端 | 左栏悬停按钮、右键菜单、顶栏更多菜单归档前弹确认 |
+| Confirm before deleting | 开关 | 客户端 | 已归档页删除前弹确认 |
 
 ### 3.2 Agents
 
@@ -73,12 +75,12 @@
 
 ### 3.4 Chat
 
-| 设置 | 控件 | 默认 | 存储 | 生效 |
-| :--- | :--- | :--- | :--- | :--- |
-| Default agent | 下拉 | 第一个可用的 | Daemon | 新对话页预选；工作区自己的默认 Agent 优先 |
-| Default permissions | 下拉：逐项审批 / 自动编辑 / 完全放行 | 逐项审批 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
-| Send with | 分段：Enter / ⌘ Enter | Enter | 客户端 | 输入框提交键；Enter 模式下 ⇧Enter 换行，⌘ Enter 模式下 Enter 换行 |
-| Messages while working | 下拉：排队 / 插话 | 排队 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
+| 设置 | 控件 | 存储 | 生效 |
+| :--- | :--- | :--- | :--- |
+| Default agent | 下拉 | Daemon | 新对话页预选；工作区自己的默认 Agent 优先；未设置时取第一个可用的 |
+| Default permissions | 下拉：逐项审批 / 自动编辑 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
+| Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 ⇧Enter 换行，⌘ Enter 模式下 Enter 换行 |
+| Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
 
 ### 3.5 Workspaces
 
@@ -102,55 +104,30 @@ s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、�
 
 ## 4. 输入框里的变化
 
-- 模型菜单（原来只读的 Agent 菜单）：Agent 默认 + 可见模型，选中写入该对话的 `model_id`。
+- 模型菜单：Agent 默认 + 可见模型，选中写入该对话的 `model_id`。
 - 推理强度菜单：只在当前模型有可选强度时出现，选中写入该对话的 `effort`；换模型时不被新模型支持的强度回到默认。
 - 新对话页同样有模型与强度两个菜单，默认值取自 Models 页；Agent 菜单只列启用的 Agent。
 
 ## 5. 协议与后端
 
-| 新增 | 说明 |
-| :--- | :--- |
-| `settings.get` / `settings.update` | 读写 `Settings`；更新按 Agent 整条替换，回到默认值的条目不写入文件；校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found` |
-| `agent.refresh` | 立即探测全部启用的 Agent，返回最新 `AgentInfo` |
-| `daemon.info` | 名称、版本、协议、PID、启动时间、各路径、登录 shell 的 `PATH` |
-| `thread.delete` | 删除对话；广播 `thread_removed`，子对话广播 `thread_upserted` |
-| `project.update` / `project.remove` | 改名与默认 Agent（空字符串清除）；移除工作区并停掉其下对话 |
-| 事件 `settings_changed` | 环境流；快照里也带 `settings` |
-| `ThreadSummary.effort` | 创建与更新参数同名字段；更新时空字符串表示清除（`model_id` 同理） |
-| `AgentInfo` | 增加 `enabled`、`kind`、`command`（有效可执行文件）、`efforts`、`models`（含 `efforts`、`default_effort`、`service_tiers`、`custom`、`hidden`）、`checked_at`；`status` 增加 `disabled` |
-| 错误码 `agent_disabled` | — |
-| 数据库 v2 | `threads.effort` |
+操作在 `crates/s1-protocol/src/ops.rs`，`settings_changed` 事件在 `event.rs`，`Settings` 结构与默认值在 `settings.rs`。语义规则：
 
-`settings.json` 示例：
+- `settings.update` 按 Agent 整条替换；回到默认值的条目不写入文件，所以 `settings.json` 只留用户改过的项。
+- 校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found`。
+- 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
+- 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`，工作区的默认 Agent。
+- 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
+- `agents.toml` 仍然有效，设置文件里的值优先。
 
 ```json
-{
-  "defaults": { "agent_id": "codex", "permission_mode": "auto-accept-edits", "follow_up": "steer" },
-  "agents": [
-    {
-      "agent_id": "claude",
-      "home_dir": "~/.claude-work",
-      "env": { "ANTHROPIC_LOG": "debug" },
-      "launch_args": "--fallback-model sonnet",
-      "custom_models": ["claude-opus-5-5"],
-      "hidden_models": ["haiku"],
-      "default_effort": "high",
-      "service_tier": "fast"
-    },
-    { "agent_id": "codex", "default_model": "gpt-6.2-sol", "service_tier": "priority" }
-  ],
-  "maintenance": { "keep_awake": true, "health_check_minutes": 15 }
-}
+{ "defaults": { "agent_id": "codex", "follow_up": "steer" },
+  "agents": [{ "agent_id": "claude", "launch_args": "--fallback-model sonnet" }] }
 ```
-
-文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。`agents.toml` 仍然有效，设置文件里的值优先。
 
 ## 6. 组件
 
-`app/src/ui/` 新增 `Switch`（32 × 20，开启为墨色）、`Select`（26 高、细描边的触发器 + 菜单）、`Segmented`、`TextField`（失焦或回车提交）、`SearchField`、`Kbd`、`Setting`（`SettingsHeader`、`SettingGroup`、`SettingCard`、`SettingRow`、`SettingBlock`）；`Button` 增加 `danger`；`Menu` 增加 `narrow` 宽度；主题令牌增加 `track`、`knob`、`knob-on`、`radius-card`。设置页面在 `app/src/features/settings/`，确认弹窗在 `features/shell/confirm.tsx`。
+设置页面在 `app/src/features/settings/`，设置行与卡片在 `app/src/ui/Setting.tsx`，确认弹窗在 `app/src/features/shell/confirm.tsx`。
 
 ## 7. 测试
 
-- Rust：`s1-protocol` 设置的序列化与默认值；`s1-daemon` 设置文件的保存、校验、拆分参数、坏文件另存；Launcher 按设置生成探测与启动的命令、环境和模型目录；数据库迁移；`tests/settings.rs` 走真实 server 覆盖读写与广播、默认值、停用、删除与工作区、`daemon.info`、排队与插话；Claude 的 `--effort` 与 fastMode 参数，Codex 的 `effort` / `serviceTier` 与目录映射。
-- 前端：`App.test.tsx` 覆盖切换语言、九个页面在英文与中文下无缺键、偏好落盘、设置搜索跳转、窄屏导航。
-- 截图：`scripts/shots.sh settings` 在隔离的数据目录里起带假 Agent 的 Daemon，用 macOS 宿主截下每一页，图片在 `app/shots/settings-*.png`。这个用例连接真实 Daemon，只能通过脚本运行，不要裸跑。
+Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`（见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4）。

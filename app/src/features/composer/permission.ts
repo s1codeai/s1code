@@ -1,25 +1,24 @@
 import { t } from "nsh/i18n";
+import type { PermissionMode } from "../../store/client";
 
-export const permissionModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+export const permissionModes: PermissionMode[] = ["approvalRequired", "autoAcceptEdits", "fullAccess"];
 
-export function permissionLabel(mode: string): string {
-  switch (mode) {
-    case "auto-accept-edits":
-      return t("permission.autoEdit");
-    case "full-access":
-      return t("permission.fullAccess");
-    default:
-      return t("permission.askEveryTime");
-  }
+const labels: Record<PermissionMode, () => string> = {
+  approvalRequired: () => t("permission.askEveryTime"),
+  autoAcceptEdits: () => t("permission.autoEdit"),
+  fullAccess: () => t("permission.fullAccess"),
+};
+
+const hints: Record<PermissionMode, () => string> = {
+  approvalRequired: () => t("permission.askEveryTimeHint"),
+  autoAcceptEdits: () => t("permission.autoEditHint"),
+  fullAccess: () => t("permission.fullAccessHint"),
+};
+
+export function permissionLabel(mode: PermissionMode): string {
+  return labels[mode]();
 }
 
-export function permissionHint(mode: string): string {
-  switch (mode) {
-    case "auto-accept-edits":
-      return t("permission.autoEditHint");
-    case "full-access":
-      return t("permission.fullAccessHint");
-    default:
-      return t("permission.askEveryTimeHint");
-  }
+export function permissionHint(mode: PermissionMode): string {
+  return hints[mode]();
 }

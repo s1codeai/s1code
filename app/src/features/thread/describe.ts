@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
-import { formatDuration, joinParts, tn } from "../../i18n/format";
-import type { ApprovalView, ItemView } from "../../store/client";
+import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
+import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode } from "../../store/client";
 import { baseName } from "./paths";
 
 export type TrailerTone = "4" | "warning" | "destructive";
@@ -17,72 +17,45 @@ export type StepText = {
   expandable: boolean;
 };
 
-function actionVerb(action: string, live: boolean): string {
-  switch (action) {
-    case "read":
-      return live ? t("step.reading") : t("step.read");
-    case "search":
-      return live ? t("step.searching") : t("step.searched");
-    case "list":
-      return live ? t("step.listing") : t("step.listed");
-    case "edit":
-      return live ? t("step.editing") : t("step.edited");
-    case "create":
-      return live ? t("step.creating") : t("step.created");
-    case "delete":
-      return live ? t("step.deleting") : t("step.deleted");
-    case "move":
-      return live ? t("step.moving") : t("step.moved");
-    case "execute":
-      return live ? t("step.running") : t("step.ran");
-    case "delegate":
-      return live ? t("step.delegating") : t("step.delegated");
-    case "fetch":
-      return live ? t("step.fetching") : t("step.fetched");
-    default:
-      return live ? t("step.calling") : t("step.called");
-  }
+type Verb = { live: () => string; done: () => string };
+
+const verbs: Record<ActionCode, Verb> = {
+  read: { live: () => t("step.reading"), done: () => t("step.read") },
+  search: { live: () => t("step.searching"), done: () => t("step.searched") },
+  list: { live: () => t("step.listing"), done: () => t("step.listed") },
+  edit: { live: () => t("step.editing"), done: () => t("step.edited") },
+  create: { live: () => t("step.creating"), done: () => t("step.created") },
+  delete: { live: () => t("step.deleting"), done: () => t("step.deleted") },
+  move: { live: () => t("step.moving"), done: () => t("step.moved") },
+  execute: { live: () => t("step.running"), done: () => t("step.ran") },
+  delegate: { live: () => t("step.delegating"), done: () => t("step.delegated") },
+  fetch: { live: () => t("step.fetching"), done: () => t("step.fetched") },
+  call: { live: () => t("step.calling"), done: () => t("step.called") },
+};
+
+function actionVerb(action: ActionCode | null | undefined, live: boolean): string {
+  const verb = verbs[action ?? "call"];
+  return live ? verb.live() : verb.done();
 }
 
-function systemText(code: string): string {
-  switch (code) {
-    case "interrupted":
-      return t("system.interrupted");
-    case "agent_exited":
-      return t("system.agentExited");
-    case "agent_error":
-      return t("system.agentError");
-    case "agent_auth_required":
-      return t("system.authRequired");
-    case "permission_expired":
-      return t("system.permissionExpired");
-    case "permission_denied":
-      return t("system.permissionDenied");
-    case "turn_cancelled":
-      return t("system.turnCancelled");
-    case "waiting_children":
-      return t("system.waitingChildren");
-    case "children_received":
-      return t("system.childrenReceived");
-    default:
-      return t("system.unknown");
-  }
+const systemTexts: Record<SystemCode, () => string> = {
+  interrupted: () => t("system.interrupted"),
+  agentExited: () => t("system.agentExited"),
+  agentError: () => t("system.agentError"),
+  agentAuthRequired: () => t("system.authRequired"),
+};
+
+function systemText(code: SystemCode | null | undefined): string {
+  return code ? systemTexts[code]() : t("system.unknown");
 }
 
-function delegationStatus(status: string): { text: string; tone: TrailerTone } {
-  switch (status) {
-    case "queued":
-      return { text: t("delegation.queued"), tone: "4" };
-    case "running":
-      return { text: t("delegation.running"), tone: "4" };
-    case "completed":
-      return { text: t("delegation.completed"), tone: "4" };
-    case "failed":
-      return { text: t("delegation.failed"), tone: "destructive" };
-    default:
-      return { text: t("delegation.stopped"), tone: "destructive" };
-  }
-}
+const delegationTexts: Record<DelegationStatus, () => { text: string; tone: TrailerTone }> = {
+  queued: () => ({ text: t("delegation.queued"), tone: "4" }),
+  running: () => ({ text: t("delegation.running"), tone: "4" }),
+  completed: () => ({ text: t("delegation.completed"), tone: "4" }),
+  failed: () => ({ text: t("delegation.failed"), tone: "destructive" }),
+  cancelled: () => ({ text: t("delegation.stopped"), tone: "destructive" }),
+};
 
 function searchTrailer(item: ItemView): string | undefined {
   if (item.matches == null) return undefined;
@@ -109,8 +82,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "plan":
       return { verb: t("step.plan"), object: planSummary(item), live: false, expandable: item.entries.length > 0 };
     case "system":
-      return { verb: systemText(item.code), live: false, expandable: false };
-    case "read_search": {
+      return { verb: systemText(item.systemCode), live: false, expandable: false };
+    case "readSearch": {
       const read = item.action === "read";
       return {
         verb: actionVerb(item.action, live),
@@ -121,7 +94,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         expandable: item.preview.length > 0 || item.locations.length > 0,
       };
     }
-    case "edit_diff":
+    case "editDiff":
       return {
         verb: actionVerb(item.action, live),
         object: baseName(item.newPath ?? item.path),
@@ -130,11 +103,14 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         live,
         expandable: item.hunks.length > 0,
       };
-    case "exec_command": {
+    case "execCommand": {
       if (approval) {
+        const sentence = splitAtSlot(t("step.waitApproval", { command: slot }));
         return {
-          verb: t("step.waiting"),
-          object: t("step.waitApproval", { command: item.command }),
+          verb: sentence.before,
+          object: item.command,
+          trailer: sentence.after || undefined,
+          trailerTone: "4",
           live: false,
           expandable: false,
         };
@@ -157,7 +133,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       };
     }
     case "delegation": {
-      const status = delegationStatus(item.taskStatus);
+      const status = delegationTexts[item.taskStatus ?? "queued"]();
       return {
         verb: actionVerb("delegate", false),
         who: item.agentId,
@@ -174,8 +150,8 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
 }
 
 export function exploredSummary(items: ItemView[]): StepText {
-  const files = new Set(items.filter((i) => i.kind === "read_search" && i.action === "read").map((i) => i.target)).size;
-  const searches = items.filter((i) => i.kind === "read_search" && i.action !== "read").length;
+  const files = new Set(items.filter((i) => i.kind === "readSearch" && i.action === "read").map((i) => i.target)).size;
+  const searches = items.filter((i) => i.kind === "readSearch" && i.action !== "read").length;
   const pages = items.filter((i) => i.kind === "generic").length;
   const parts: string[] = [];
   if (files > 0) parts.push(tn("explore.files", files));

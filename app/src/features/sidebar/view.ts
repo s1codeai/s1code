@@ -1,5 +1,5 @@
 import { signal, Storage } from "nsh";
-import { approvalsFor, currentThreadId, threadStatus, type ThreadView } from "../../store/client";
+import { approvalsFor, currentThreadId, type ThreadStatus, type ThreadView } from "../../store/client";
 import { draftOf } from "../shell/state";
 
 export type Grouping = "workspace" | "none";
@@ -134,11 +134,20 @@ export function isUnread(thread: ThreadView): boolean {
   return thread.updatedAt > mark;
 }
 
+const statusState: Record<ThreadStatus, RowState | null> = {
+  waitingApproval: "attention",
+  failed: "error",
+  interrupted: "error",
+  running: "working",
+  idle: null,
+  completed: null,
+  cancelled: null,
+};
+
 export function rowState(thread: ThreadView): RowState {
-  const status = threadStatus(thread);
-  if (approvalsFor(thread.threadId).length > 0 || status === "waiting_approval") return "attention";
-  if (status === "failed" || status === "interrupted") return "error";
-  if (status === "running" || status === "waiting_children") return "working";
+  if (approvalsFor(thread.threadId).length > 0) return "attention";
+  const fromStatus = statusState[thread.status];
+  if (fromStatus) return fromStatus;
   if (isUnread(thread)) return "unread";
   if (draftOf(thread.threadId).trim().length > 0) return "draft";
   return "done";

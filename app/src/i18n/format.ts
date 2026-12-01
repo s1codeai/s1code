@@ -48,3 +48,11 @@ export function formatClock(atMs: number, mode: "12h" | "24h", nowMs: number = D
 export function formatStamp(atMs: number, mode: "relative" | "12h" | "24h", nowMs: number = Date.now()): string {
   return mode === "relative" ? formatAge(atMs, nowMs) : formatClock(atMs, mode, nowMs);
 }
+
+export const slot = "\u0000";
+
+export function splitAtSlot(text: string): { before: string; after: string } {
+  const at = text.indexOf(slot);
+  if (at < 0) return { before: text, after: "" };
+  return { before: text.slice(0, at).trimEnd(), after: text.slice(at + slot.length).trimStart() };
+}

@@ -8,7 +8,8 @@ import { SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../
 import { Switch } from "../../../ui/Switch";
 import { SearchField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { effortLabel, effortsFor, persist, tierLabel, visibleModels } from "../common";
+import { persist } from "../../shell/feedback";
+import { effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
 
 const FAST = "fast";
 

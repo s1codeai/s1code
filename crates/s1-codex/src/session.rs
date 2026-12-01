@@ -402,6 +402,10 @@ impl Session {
 
     fn on_prompt(&mut self, text: String) {
         if let Some(turn) = self.turn.as_mut() {
+            if turn.interrupting {
+                self.emit(DriverEvent::SteerRejected { text });
+                return;
+            }
             turn.steer.push(text);
             self.flush_steer();
             return;
@@ -458,11 +462,13 @@ impl Session {
         let texts = std::mem::take(&mut turn.steer);
         let server = self.server.clone();
         let thread_id = self.native_id.clone();
+        let events = self.events.clone();
         tokio::spawn(async move {
             for text in texts {
                 let params = wire::turn_steer_params(&thread_id, &turn_id, &text);
                 if let Err(error) = server.request("turn/steer", params).await {
                     tracing::warn!(%error, "codex turn/steer failed");
+                    let _ = events.send(DriverEvent::SteerRejected { text });
                 }
             }
         });
@@ -853,6 +859,11 @@ impl Session {
             self.items.cancel_running(Some(turn_id), &mut out);
         }
         self.withdraw_approvals(&mut out);
+        out.extend(
+            turn.steer
+                .into_iter()
+                .map(|text| DriverEvent::SteerRejected { text }),
+        );
         out.push(DriverEvent::TurnEnded {
             stop,
             failure,
@@ -923,7 +934,12 @@ impl Session {
         let mut out = Vec::new();
         self.items.cancel_running(None, &mut out);
         self.withdraw_approvals(&mut out);
-        if self.turn.take().is_some() {
+        if let Some(turn) = self.turn.take() {
+            out.extend(
+                turn.steer
+                    .into_iter()
+                    .map(|text| DriverEvent::SteerRejected { text }),
+            );
             out.push(DriverEvent::TurnEnded {
                 stop: StopReason::Failed,
                 failure: Some((SystemCode::AgentExited, detail.clone())),

@@ -12,6 +12,60 @@ const VALUE_PROXIES: &[&str] = &["timeout", "gtimeout"];
 const RTK: &str = "rtk";
 const RTK_RUNNERS: &[&str] = &["run", "bypass", "test", "err", "summary", "proxy"];
 const RTK_ALIASES: &[(&str, &str)] = &[("read", "cat"), ("lint", "eslint")];
+pub(crate) const DELETE_PROGRAMS: &[&str] = &["rm", "rmdir", "unlink", "shred"];
+const SEARCH_PROGRAMS: &[&str] = &["grep", "rg", "ag", "egrep", "fgrep"];
+const READ_PROGRAMS: &[&str] = &["cat", "head", "tail", "less", "bat", "nl"];
+const LIST_PROGRAMS: &[&str] = &["ls", "tree", "find", "fd"];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandClass {
+    Search { target: String },
+    Read { path: Option<String> },
+    List { path: Option<String> },
+    Delete { paths: Vec<String> },
+    Move { from: String, to: String },
+}
+
+pub fn classify(command: &str) -> Option<CommandClass> {
+    if command.is_empty() || is_compound(command) {
+        return None;
+    }
+    let words = effective_words(command)?;
+    let name = program(&words)?;
+    let args = &words[1..];
+    let operands: Vec<String> = args
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .cloned()
+        .collect();
+    let first_arg = args.first().map(String::as_str);
+    Some(match name {
+        n if SEARCH_PROGRAMS.contains(&n) => CommandClass::Search {
+            target: operands.first().cloned().unwrap_or_else(|| n.to_owned()),
+        },
+        n if READ_PROGRAMS.contains(&n) => CommandClass::Read {
+            path: operands.last().cloned(),
+        },
+        "sed" if first_arg == Some("-n") => CommandClass::Read {
+            path: operands.last().cloned(),
+        },
+        n if LIST_PROGRAMS.contains(&n) => CommandClass::List {
+            path: operands.first().cloned(),
+        },
+        "git" if first_arg == Some("ls-files") => CommandClass::List { path: None },
+        n if DELETE_PROGRAMS.contains(&n) && !operands.is_empty() => {
+            CommandClass::Delete { paths: operands }
+        }
+        "mv" if operands.len() == 2 => {
+            let mut operands = operands.into_iter();
+            CommandClass::Move {
+                from: operands.next()?,
+                to: operands.next()?,
+            }
+        }
+        _ => return None,
+    })
+}
 
 pub fn is_compound(command: &str) -> bool {
     COMPOUND_MARKERS.iter().any(|m| command.contains(m))
@@ -26,7 +80,13 @@ pub fn split_words(command: &str) -> Option<Vec<String>> {
     while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
-            (Some('"'), '\\') => current.push(chars.next()?),
+            (Some('"'), '\\') => match chars.next()? {
+                escaped @ ('"' | '\\' | '$' | '`') => current.push(escaped),
+                other => {
+                    current.push('\\');
+                    current.push(other);
+                }
+            },
             (Some(_), c) => current.push(c),
             (None, '\'' | '"') => {
                 quote = Some(c);
@@ -163,6 +223,26 @@ mod tests {
     }
 
     #[test]
+    fn splits_like_a_posix_shell() {
+        assert_eq!(
+            split_words(r#" -c model="o3 mini" --flag 'a b' x\ y "q\"t" "a\.b" "#).unwrap(),
+            vec![
+                "-c",
+                "model=o3 mini",
+                "--flag",
+                "a b",
+                "x y",
+                "q\"t",
+                "a\\.b"
+            ]
+        );
+        assert_eq!(split_words("").unwrap(), Vec::<String>::new());
+        assert_eq!(split_words("''").unwrap(), vec![String::new()]);
+        assert!(split_words("'open").is_none());
+        assert!(split_words("trailing\\").is_none());
+    }
+
+    #[test]
     fn rtk_wrappers_are_transparent() {
         assert_eq!(eff("rtk read src/a.rs"), vec!["cat", "src/a.rs"]);
         assert_eq!(
@@ -188,6 +268,53 @@ mod tests {
         assert_eq!(eff("timeout 30 rtk read a.txt"), vec!["cat", "a.txt"]);
         assert_eq!(eff("time"), vec!["time"]);
         assert_eq!(program(&eff("/usr/bin/git status")), Some("git"));
+    }
+
+    #[test]
+    fn classifies_read_search_list_delete_and_move() {
+        let class = |c: &str| classify(c);
+        assert_eq!(
+            class("rg -n TODO src"),
+            Some(CommandClass::Search {
+                target: "TODO".into()
+            })
+        );
+        assert_eq!(
+            class("rtk read src/a.rs"),
+            Some(CommandClass::Read {
+                path: Some("src/a.rs".into())
+            })
+        );
+        assert_eq!(
+            class("sed -n 1,5p a.txt"),
+            Some(CommandClass::Read {
+                path: Some("a.txt".into())
+            })
+        );
+        assert_eq!(class("ls"), Some(CommandClass::List { path: None }));
+        assert_eq!(
+            class("git ls-files"),
+            Some(CommandClass::List { path: None })
+        );
+        for program in ["rm -rf", "rmdir", "unlink", "shred -u"] {
+            assert_eq!(
+                class(&format!("{program} build")),
+                Some(CommandClass::Delete {
+                    paths: vec!["build".into()]
+                }),
+                "{program}"
+            );
+        }
+        assert_eq!(
+            class("mv a b"),
+            Some(CommandClass::Move {
+                from: "a".into(),
+                to: "b".into()
+            })
+        );
+        assert_eq!(class("rm"), None);
+        assert_eq!(class("cat a | head"), None);
+        assert_eq!(class("cargo test"), None);
     }
 
     #[test]

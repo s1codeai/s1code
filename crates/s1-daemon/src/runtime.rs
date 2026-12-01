@@ -23,7 +23,7 @@ use tokio::time::Instant;
 
 use crate::hub::Hub;
 use crate::launcher::Launcher;
-use crate::store::{QueuedMessage, Store};
+use crate::store::{PermissionStatus, QueuedMessage, Store};
 
 const DELTA_FLUSH: Duration = Duration::from_millis(75);
 const TOOL_FLUSH: Duration = Duration::from_millis(250);
@@ -121,6 +121,8 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
+        interrupting: false,
+        rejected: Vec::new(),
     };
     tokio::spawn(runtime.run());
     RuntimeHandle { tx }
@@ -168,6 +170,13 @@ struct Runtime {
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
+    interrupting: bool,
+    rejected: Vec<String>,
+}
+
+enum Next {
+    Queued(QueuedMessage),
+    Rejected(String),
 }
 
 impl Runtime {
@@ -257,6 +266,11 @@ impl Runtime {
     }
 
     async fn start_next(&mut self) {
+        if !self.rejected.is_empty() {
+            let text = std::mem::take(&mut self.rejected).join("\n\n");
+            self.start_turn(Next::Rejected(text)).await;
+            return;
+        }
         let entry = match self.store().next_queued(&self.thread_id) {
             Ok(Some(entry)) => entry,
             Ok(None) => return,
@@ -265,10 +279,10 @@ impl Runtime {
                 return;
             }
         };
-        self.start_turn(entry).await;
+        self.start_turn(Next::Queued(entry)).await;
     }
 
-    async fn start_turn(&mut self, entry: QueuedMessage) {
+    async fn start_turn(&mut self, next: Next) {
         let turn_id = TurnId::new();
         let at = now_ms();
         if let Err(err) = self
@@ -276,6 +290,9 @@ impl Runtime {
             .start_turn(&self.thread_id, &turn_id, TurnTrigger::User, at)
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
+            if let Next::Rejected(text) = next {
+                self.rejected.push(text);
+            }
             return;
         }
         self.emit(ThreadEvent::TurnStarted {
@@ -283,16 +300,22 @@ impl Runtime {
             trigger: TurnTrigger::User,
             at,
         });
-        match self.store().deliver_queued(&entry, &turn_id, at) {
-            Ok((seq, item)) => {
-                self.shared.hub.publish_thread(
-                    &self.thread_id,
-                    seq,
-                    &ThreadEvent::UserMsg { item },
-                );
+        let text = match next {
+            Next::Queued(entry) => {
+                match self.store().deliver_queued(&entry, &turn_id, at) {
+                    Ok((seq, item)) => {
+                        self.shared.hub.publish_thread(
+                            &self.thread_id,
+                            seq,
+                            &ThreadEvent::UserMsg { item },
+                        );
+                    }
+                    Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
+                }
+                entry.text
             }
-            Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
-        }
+            Next::Rejected(text) => text,
+        };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
         if let Err((error, code)) = self.ensure_conn().await {
@@ -305,7 +328,7 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        if !self.driver(DriverCommand::Prompt { text: entry.text }) {
+        if !self.driver(DriverCommand::Prompt { text }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -424,6 +447,7 @@ impl Runtime {
             return;
         };
         if self.conn.is_none()
+            || self.interrupting
             || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
         {
             return;
@@ -461,9 +485,12 @@ impl Runtime {
     fn on_driver_event(&mut self, event: DriverEvent) {
         match event {
             DriverEvent::Ready { native_id } => {
-                let _ = self
+                if let Err(err) = self
                     .store()
-                    .set_agent_session(&self.thread_id, Some(&native_id));
+                    .set_agent_session(&self.thread_id, Some(&native_id))
+                {
+                    tracing::error!(thread = %self.thread_id, "agent session save failed: {err}");
+                }
             }
             DriverEvent::ResumeFailed { detail } => {
                 tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
@@ -502,6 +529,10 @@ impl Runtime {
             DriverEvent::Approval(request) => self.on_approval(request),
             DriverEvent::ApprovalWithdrawn { request_key } => {
                 self.on_approval_withdrawn(&request_key)
+            }
+            DriverEvent::SteerRejected { text } => {
+                tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
+                self.rejected.push(text);
             }
             DriverEvent::TurnEnded {
                 stop,
@@ -749,10 +780,11 @@ impl Runtime {
         let item_id = item.item_id.clone();
         if let Some(seq) = self.emit(ThreadEvent::Item { item })
             && status.is_terminal()
-        {
-            let _ = self
+            && let Err(err) = self
                 .store()
-                .compact_item_events(&self.thread_id, &item_id, seq);
+                .compact_item_events(&self.thread_id, &item_id, seq)
+        {
+            tracing::error!(thread = %self.thread_id, "item compaction failed: {err}");
         }
     }
 
@@ -891,9 +923,7 @@ impl Runtime {
     ) -> Result<(), RpcError> {
         let Some(pending) = self.permissions.remove(request_id) else {
             return Err(match self.store().permission(request_id) {
-                Ok((_, status)) if status == "pending" => {
-                    RpcError::new(ErrorCode::PermissionExpired)
-                }
+                Ok((_, PermissionStatus::Pending)) => RpcError::new(ErrorCode::PermissionExpired),
                 Ok(_) => RpcError::new(ErrorCode::AlreadyResolved),
                 Err(err) => err.into(),
             });
@@ -980,7 +1010,9 @@ impl Runtime {
 
     fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        let _ = self.store().end_turn(turn, stop, usage, at);
+        if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
+            tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
+        }
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -999,6 +1031,7 @@ impl Runtime {
             usage,
         });
         self.turn = None;
+        self.interrupting = false;
         self.tools.clear();
         self.dirty_tools.clear();
         self.approved_tools.clear();
@@ -1016,6 +1049,7 @@ impl Runtime {
         if self.turn.is_none() {
             return;
         }
+        self.interrupting = true;
         self.driver(DriverCommand::Interrupt);
         self.cancel_permissions(PermissionOutcome::Cancelled);
     }

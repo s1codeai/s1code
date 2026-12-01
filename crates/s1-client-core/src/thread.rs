@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, TurnTrigger};
 use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
-use s1_protocol::model::{PendingPermission, Timestamp};
+use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +108,24 @@ impl ThreadState {
 
     pub fn running_turn(&self) -> Option<&TurnState> {
         self.turns.iter().rev().find(|t| t.ended_at.is_none())
+    }
+
+    pub fn settled_status(&self) -> Option<ThreadStatus> {
+        if self.running_turn().is_some() {
+            return None;
+        }
+        let last = self.turns.last()?;
+        Some(match last.stop_reason {
+            Some(StopReason::Cancelled) => ThreadStatus::Cancelled,
+            Some(StopReason::Failed) => ThreadStatus::Failed,
+            Some(
+                StopReason::EndTurn
+                | StopReason::MaxTokens
+                | StopReason::MaxTurnRequests
+                | StopReason::Refusal,
+            ) => ThreadStatus::Completed,
+            None => ThreadStatus::Idle,
+        })
     }
 
     pub fn apply_subscription(&mut self, subscription: ThreadSubscription) -> ThreadChange {

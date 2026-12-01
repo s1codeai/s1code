@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::names::unit_name;
 use crate::permission::PermissionMode;
 
 fn enabled_by_default() -> bool {
@@ -18,18 +19,7 @@ pub enum FollowUp {
 
 impl FollowUp {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Queue => "queue",
-            Self::Steer => "steer",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "queue" => Some(Self::Queue),
-            "steer" => Some(Self::Steer),
-            _ => None,
-        }
+        unit_name(&self)
     }
 }
 

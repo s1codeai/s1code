@@ -1,31 +1,18 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, deleteThread, projects, restoreThread, source, type ThreadView } from "../../../store/client";
+import { archivedThreads, projectOf, restoreThread, source, type ThreadView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingCard, SettingRow, SettingsHeader } from "../../../ui/Setting";
-import { confirmIf } from "../../shell/confirm";
-import { persist } from "../common";
+import { persist } from "../../shell/feedback";
+import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
-
-function workspaceName(thread: ThreadView): string {
-  return projects().find((project) => project.projectId === thread.projectId)?.name ?? "";
-}
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const live = () => source() === "live";
-  const remove = async () => {
-    const ok = await confirmIf(prefs().confirmDelete, {
-      title: t("settings.archived.deleteTitle"),
-      body: t("settings.archived.deleteBody", { title: props.thread.title || t("thread.untitled") }),
-      action: t("settings.archived.delete"),
-      destructive: true,
-    });
-    if (ok) persist(deleteThread(props.thread));
-  };
   const meta = () => {
-    const name = workspaceName(props.thread);
+    const name = projectOf(props.thread)?.name ?? "";
     const when = formatStamp(props.thread.updatedAt, prefs().timeFormat);
     return name ? t("settings.archived.meta", { workspace: name, when }) : when;
   };
@@ -44,7 +31,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
         iconSize={14}
         label={t("settings.archived.delete")}
         disabled={!live()}
-        onPress={() => void remove()}
+        onPress={() => void deleteWithConfirm(props.thread)}
         testID={`archived-${props.thread.threadId}-delete`}
       />
     </SettingRow>
