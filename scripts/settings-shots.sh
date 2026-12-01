@@ -10,7 +10,11 @@ daemon="$root/target/debug/s1-daemon"
 daemon_pid=""
 
 stop_daemons() {
-  for pid in $daemon_pid $(lsof -t -- "$socket" 2>/dev/null || true); do
+  if [ -n "$daemon_pid" ]; then
+    { kill -9 "$daemon_pid" && wait "$daemon_pid"; } 2>/dev/null || true
+    daemon_pid=""
+  fi
+  for pid in $(lsof -t -- "$socket" 2>/dev/null || true); do
     kill -9 "$pid" 2>/dev/null || true
   done
 }
@@ -25,8 +29,8 @@ trap cleanup EXIT
 cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
 export S1_FAKE_AGENT=1
 mkdir -p "$work/home" "$work/project-a" "$work/project-b" "$root/app/shots"
-("$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 & echo $! >"$work/daemon.pid")
-daemon_pid="$(cat "$work/daemon.pid")"
+"$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &
+daemon_pid=$!
 for _ in $(seq 1 50); do
   [ -S "$socket" ] && break
   sleep 0.1

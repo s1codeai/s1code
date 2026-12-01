@@ -15,7 +15,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 `~/Applications/s1code.app` 的 Daemon 也连着 `~/.s1code/run/daemon.sock`。测试、预览、调试一律使用临时 `S1_HOME` 和短路径 `S1_SOCKET`（macOS socket 路径上限约 104 字节）。此前一个未设 `scene` 的可视测试就曾误连真实数据并归档了用户的真实对话。
 2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 或按路径、工作树字符串搜索 PID 后杀进程；只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`，见 `scripts/live-e2e.sh`）。
 3. **绝不占 8790 端口**：NSH 开发会话按端口加锁（`~/Library/Caches/nsh/dev-sessions/<port>.lock`），用户常在默认端口 `8790` 运行 `nsh run`。预览请改用其他端口并配合隔离的 `S1_HOME`。
-4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包括连真实数据的可视测试。无头行为测试显式指定文件（如 `nsh test App.test.tsx`），可视测试只通过 `scripts/settings-shots.sh` 这类隔离脚本运行。新测试的 `open()` 必须在 `storage` 里带 `scene`；确需连真实 Daemon 的测试要登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，`cargo xtask lint-app` 会拦未登记的。
+4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包括连真实数据的可视测试。无头行为测试显式指定文件（如 `nsh test App.test.tsx`），可视测试只通过 `scripts/settings-shots.sh` 这类隔离脚本运行。新测试的 `open()` 必须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一）；确需连真实 Daemon 的测试要登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，`cargo xtask lint-app` 会拦未登记的和无法静态确认的。
 
 ## 3. 改全每个面
 
@@ -25,6 +25,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 - **语言**：`en` 与 `zh-CN` 同步更新；界面布局先看英文（英文通常更长）。
 - **分层**：线上协议改动从 `s1-protocol` 起步，顺次更新 `s1-daemon`、`s1-client-core`、`app/ext/s1-native`、`app/`。
 - **入口**：左栏、`⌘K` 搜索、设置页、右键菜单；修一处不等于修全。
+- **客户端**：macOS 原生窗口与 Web 目标两条渲染路径，布局、焦点与快捷键两端都要看（Web 目标只有固定场景）。
 - **反向状态**：有进就要有出且可见（如能归档就能取消归档），禁止单行道。
 - **断线重连**：Daemon 断开重连后，增量补齐、审批与线程状态依然正确。
 - **文档**：检查本次改动是否让现有文档不再准确，见第 7 节。
@@ -55,7 +56,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 - `cargo xtask ci`：fmt 检查、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
 - `cargo xtask check-deps`：校验 crate 依赖方向（允许表在 `xtask`，见 `docs/ARCHITECTURE.md` §5）。
-- `cargo xtask lint-app`：用 oxlint 检查 `app/` 的 TSX（配置 `app/.oxlintrc.json`，规则照 T3 Code 选：correctness / suspicious / perf 与导入边界），并拦截没有 `scene` 的测试；需本机安装 `oxlint` 或 Node 的 `npx`。TSX 里不能写 lint 豁免注释，报错就改代码。
+- `cargo xtask lint-app`：用 oxlint 检查 `app/` 的 TSX（配置 `app/.oxlintrc.json`，规则照 T3 Code 选：correctness / suspicious / perf 与导入边界），并拦截没有 `scene` 的测试；范围是 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX；需本机安装 `oxlint` 或 Node 的 `npx`。TSX 里不能写 lint 豁免注释，报错就改代码。
 - `cargo xtask check-app`：运行 `nsh check app`（TSX 类型检查，开了 `noUncheckedIndexedAccess` 与 `noImplicitOverride`）与 `s1-native` 的 clippy；需本机安装 NSH 0.7.2，macOS CI 同步运行。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为 `cd app && nsh test App.test.tsx`；真实桥接 `./scripts/live-e2e.sh`。
 

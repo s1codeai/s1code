@@ -20,7 +20,7 @@ cargo test -p s1-daemon
 
 - `cargo xtask ci`：全量检查，包含 fmt、`clippy --locked -D warnings`、`test --locked`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`。
 - `cargo xtask check-deps`：校验内部 crate 依赖方向（允许表在 `xtask`，见 ARCHITECTURE §5）。
-- `cargo xtask lint-app`：用 oxlint 检查 `app/` 的 TSX（配置 `app/.oxlintrc.json`），需本机有 `oxlint` 或 Node 的 `npx`。
+- `cargo xtask lint-app`：用 oxlint 检查 `app/` 下除 `.nsh/`、`ext/`、`shots/` 外的 TS/TSX（配置 `app/.oxlintrc.json`），并拦截没有字面量 `scene` 的测试 `open()`；需本机有 `oxlint` 或 Node 的 `npx`。
 - `cargo xtask check-app`：运行 `nsh check app` 与 `s1-native` 扩展检查，需本机安装 NSH（macOS CI 同步运行）。
 - 局部迭代：`cargo test -p <crate>`；前端无头行为测试在 `app/` 下运行 `nsh test App.test.tsx`（不要跑不带参数的 `nsh test`）。
 
@@ -28,6 +28,7 @@ cargo test -p s1-daemon
 
 ```sh
 cargo build -p s1-daemon
+export S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)"
 S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ./target/debug/s1-daemon agents
 ./target/debug/s1-daemon chat --agent fake --approve session "Fix the failing parser test"
@@ -35,7 +36,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ```
 
 - `agents` 每行打印 id、状态（`ready` / `not_installed` / `unauthenticated`）、版本、名称。
-- 数据目录默认 `~/.s1code/`（用户正在使用的真实数据，测试与调试不要碰它），可用 `--home` 或环境变量 `S1_HOME` 改到临时目录；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` / `S1_SOCKET` 指定短路径。
+- 数据目录默认 `~/.s1code/`，那是开发者正在用的真实数据，所以上面的命令先把 `S1_HOME`（等同 `--home`）指到临时目录；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` 指定短路径。
 - 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`。
 - `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
@@ -99,7 +100,7 @@ macOS 原生窗口（先编出 Daemon，开发构建会在 `target/debug/` 里�
 ```sh
 cargo build -p s1-daemon
 cd app
-nsh run
+S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)" S1_SOCKET=/tmp/s1dev.sock nsh run --port 8797
 ```
 
 | 环境变量 | 作用 |
@@ -108,14 +109,14 @@ nsh run
 | `S1_SOCKET` | socket 路径，默认 `<数据目录>/run/daemon.sock`；数据目录较深时用它缩短路径 |
 | `S1_DAEMON_BIN` | 指定 `s1-daemon` 的位置；不设时依次找应用可执行文件旁边、开发构建的 `target/debug` 与 `target/release`、`PATH` |
 
-测试、预览或调试时使用临时目录与短路径 socket，不要动 `~/.s1code`：`S1_HOME=/tmp/s1dev S1_SOCKET=/tmp/s1dev.sock nsh run`。
+不设 `S1_HOME` 时客户端会连 `~/.s1code` 的真实数据；默认端口 `8790` 留给开发者自己的日常会话，所以示例都用临时目录和别的端口。
 
-Web 目标（默认端口 `8790`，预览请换其他端口避免与用户会话冲突）：
+Web 目标（只用固定场景，不连 Daemon）：
 
 ```sh
 cd app
 export AR_wasm32_unknown_unknown=~/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/llvm-ar
-nsh run --target web
+nsh run --target web --port 8798
 ```
 
 - TSX 保存即热更新；Rust 改动会重新编译并重启，界面状态丢失。保存 `locales/app.yml` 不会触发更新，要再保存任一 TSX 文件或重启（NSH 0.7.2 的限制）。

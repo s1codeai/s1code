@@ -11,9 +11,24 @@ use oxc_span::{GetSpan, SourceType};
 use crate::source::{LineIndex, files, relative};
 
 const LIVE_TESTS: &[&str] = &["app/visual/settings.test.tsx"];
+const SCENES: [&str; 3] = ["live", "manual", "final"];
 const TABLE: &str = "LIVE_TESTS in xtask/src/live_tests.rs";
 
-pub fn live_opens(source: &str, kind: SourceType) -> Result<Vec<(usize, usize)>, String> {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Scene,
+    Live(String),
+    Unknown(&'static str),
+}
+
+#[derive(Debug)]
+pub struct Open {
+    pub line: usize,
+    pub col: usize,
+    pub verdict: Verdict,
+}
+
+pub fn opens(source: &str, kind: SourceType) -> Result<Vec<Open>, String> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, kind).parse();
     if parsed.fatal_error || parsed.diagnostics.has_errors() {
@@ -33,14 +48,18 @@ pub fn live_opens(source: &str, kind: SourceType) -> Result<Vec<(usize, usize)>,
 
 struct Finder<'s> {
     index: LineIndex<'s>,
-    found: Vec<(usize, usize)>,
+    found: Vec<Open>,
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if is_open(call) && connects_live(call) {
-            self.found
-                .push(self.index.position(call.span().start as usize));
+        if is_open(call) {
+            let (line, col) = self.index.position(call.span().start as usize);
+            self.found.push(Open {
+                line,
+                col,
+                verdict: verdict(call),
+            });
         }
         walk::walk_call_expression(self, call);
     }
@@ -50,44 +69,114 @@ fn is_open(call: &CallExpression<'_>) -> bool {
     matches!(&call.callee, Expression::Identifier(identifier) if identifier.name == "open")
 }
 
-fn connects_live(call: &CallExpression<'_>) -> bool {
-    let Some(options) = call.arguments.get(1) else {
-        return true;
-    };
-    let Argument::ObjectExpression(options) = options else {
-        return false;
-    };
-    let mut storage = None;
-    for property in &options.properties {
+enum Lookup<'b, 'a> {
+    Found(&'b Expression<'a>),
+    Missing,
+    Hidden(&'static str),
+}
+
+struct Key {
+    name: &'static str,
+    spread_before: &'static str,
+    spread_after: &'static str,
+}
+
+const STORAGE: Key = Key {
+    name: "storage",
+    spread_before: "a spread in the options may set storage",
+    spread_after: "a spread after storage may replace it",
+};
+
+const SCENE: Key = Key {
+    name: "scene",
+    spread_before: "a spread in storage may set scene",
+    spread_after: "a spread after scene may replace it",
+};
+
+fn lookup<'b, 'a>(object: &'b ObjectExpression<'a>, key: &Key) -> Lookup<'b, 'a> {
+    let mut value = None;
+    let mut spread_seen = false;
+    let mut spread_later = false;
+    for property in &object.properties {
         match property {
             ObjectPropertyKind::ObjectProperty(property) => {
-                if property.key.is_specific_static_name("storage") {
-                    storage = Some(&property.value);
+                if property.key.is_specific_static_name(key.name) {
+                    value = Some(&property.value);
+                    spread_later = false;
                 }
             }
-            ObjectPropertyKind::SpreadProperty(_) => {}
+            ObjectPropertyKind::SpreadProperty(_) => {
+                spread_seen = true;
+                if value.is_some() {
+                    spread_later = true;
+                }
+            }
         }
     }
-    match storage {
-        None => true,
-        Some(Expression::ObjectExpression(storage)) => lacks_scene(storage),
-        Some(_) => false,
+    match value {
+        Some(_) if spread_later => Lookup::Hidden(key.spread_after),
+        Some(value) => Lookup::Found(value),
+        None if spread_seen => Lookup::Hidden(key.spread_before),
+        None => Lookup::Missing,
     }
 }
 
-fn lacks_scene(storage: &ObjectExpression<'_>) -> bool {
-    let mut scene = false;
-    for property in &storage.properties {
-        match property {
-            ObjectPropertyKind::ObjectProperty(property) => {
-                if property.key.is_specific_static_name("scene") {
-                    scene = true;
-                }
-            }
-            ObjectPropertyKind::SpreadProperty(_) => return false,
-        }
+fn verdict(call: &CallExpression<'_>) -> Verdict {
+    let Some(options) = call.arguments.get(1) else {
+        return Verdict::Live("it has no options, so no storage".to_owned());
+    };
+    let Argument::ObjectExpression(options) = options else {
+        return Verdict::Unknown("its options are not an object literal");
+    };
+    let storage = match lookup(options, &STORAGE) {
+        Lookup::Found(Expression::ObjectExpression(storage)) => storage,
+        Lookup::Found(_) => return Verdict::Unknown("storage is not an object literal"),
+        Lookup::Missing => return Verdict::Live("it has no storage".to_owned()),
+        Lookup::Hidden(reason) => return Verdict::Unknown(reason),
+    };
+    let scene = match lookup(storage, &SCENE) {
+        Lookup::Found(scene) => scene,
+        Lookup::Missing => return Verdict::Live("storage has no scene".to_owned()),
+        Lookup::Hidden(reason) => return Verdict::Unknown(reason),
+    };
+    match literal(scene) {
+        Some(name) if SCENES.contains(&name.as_str()) => Verdict::Scene,
+        Some(name) => Verdict::Live(format!(
+            "scene \"{name}\" is not one of {}",
+            SCENES.join(", ")
+        )),
+        None => Verdict::Unknown("scene is not a string literal"),
     }
-    !scene
+}
+
+fn literal(expression: &Expression<'_>) -> Option<String> {
+    match expression {
+        Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
+            .quasis
+            .iter()
+            .map(|quasi| {
+                quasi
+                    .value
+                    .cooked
+                    .and_then(|cooked| cooked.as_str().map(str::to_owned))
+            })
+            .collect(),
+        _ => None,
+    }
+}
+
+fn describe(shown: &str, open: &Open) -> Option<String> {
+    let Open { line, col, verdict } = open;
+    match verdict {
+        Verdict::Scene => None,
+        Verdict::Live(reason) => Some(format!(
+            "{shown}:{line}:{col}: open() connects to the live daemon and the user's real data in ~/.s1code because {reason}. Give it a literal scene, for example storage: {{ scene: \"final\" }}. A test that must be live goes in {TABLE} and runs only through an isolated script such as scripts/settings-shots.sh."
+        )),
+        Verdict::Unknown(reason) => Some(format!(
+            "{shown}:{line}:{col}: cannot confirm that open() uses a scene because {reason}. Write storage: {{ scene: \"final\" }} as an object literal inside the open() call, after any spread."
+        )),
+    }
 }
 
 pub fn check(root: &Path) -> Result<Vec<String>> {
@@ -103,30 +192,29 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let kind = SourceType::from_path(&path)
             .with_context(|| format!("unknown source type for {}", path.display()))?;
-        let opens = match live_opens(&source, kind) {
-            Ok(opens) => opens,
+        let found = match opens(&source, kind) {
+            Ok(found) => found,
             Err(message) => {
                 problems.push(format!("{shown}: parse error: {message}"));
                 continue;
             }
         };
-        if opens.is_empty() {
+        let risky: Vec<String> = found
+            .iter()
+            .filter_map(|open| describe(&shown, open))
+            .collect();
+        if risky.is_empty() {
             continue;
         }
-        live_files.push(shown.clone());
-        if LIVE_TESTS.contains(&shown.as_str()) {
-            continue;
+        if !LIVE_TESTS.contains(&shown.as_str()) {
+            problems.extend(risky);
         }
-        for (line, col) in opens {
-            problems.push(format!(
-                "{shown}:{line}:{col}: open() without a `scene` in storage connects to the live daemon and the user's real data in ~/.s1code. Give it a scene, for example storage: {{ scene: \"final\" }}. A test that must be live goes in {TABLE} and runs only through an isolated script such as scripts/settings-shots.sh."
-            ));
-        }
+        live_files.push(shown);
     }
     for listed in LIVE_TESTS {
         if !live_files.iter().any(|file| file == listed) {
             problems.push(format!(
-                "{listed}: listed in {TABLE} but has no live open(). Remove it from the list."
+                "{listed}: listed in {TABLE} but every open() in it uses a scene. Remove it from the list."
             ));
         }
     }
@@ -137,50 +225,64 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
 mod tests {
     use oxc_span::SourceType;
 
-    use super::live_opens;
+    use super::{Verdict, opens};
 
-    fn opens(source: &str) -> usize {
-        live_opens(source, SourceType::tsx()).unwrap().len()
+    fn verdicts(source: &str) -> Vec<Verdict> {
+        opens(source, SourceType::tsx())
+            .unwrap()
+            .into_iter()
+            .map(|open| open.verdict)
+            .collect()
+    }
+
+    fn one(source: &str) -> Verdict {
+        let mut found = verdicts(source);
+        assert_eq!(found.len(), 1, "{source}");
+        found.remove(0)
     }
 
     #[test]
-    fn scene_storage_is_not_live() {
-        assert_eq!(
-            opens(r#"open("./App.tsx", { ...wide, storage: { scene: "final" } });"#),
-            0
-        );
-        assert_eq!(
-            opens(r#"open("./App.tsx", { storage: { locale: "zh-CN", scene: "manual" } });"#),
-            0
-        );
+    fn literal_scenes_are_safe() {
+        for source in [
+            r#"open("./App.tsx", { ...wide, storage: { scene: "final" } });"#,
+            r#"open("./App.tsx", { storage: { locale: "zh-CN", scene: "manual" } });"#,
+            r#"open("./App.tsx", { storage: { ...base, scene: `live` } });"#,
+        ] {
+            assert_eq!(one(source), Verdict::Scene, "{source}");
+        }
     }
 
     #[test]
-    fn missing_scene_is_live() {
-        assert_eq!(
-            opens(r#"open("../App.tsx", { width: 1200, storage: {} });"#),
-            1
-        );
-        assert_eq!(opens(r#"open("../App.tsx", { width: 1200 });"#), 1);
-        assert_eq!(opens(r#"open("../App.tsx");"#), 1);
-        assert_eq!(
-            opens(r#"open("../App.tsx", { storage: { locale: "en" } });"#),
-            1
-        );
+    fn missing_or_invalid_scenes_are_live() {
+        for source in [
+            r#"open("../App.tsx", { width: 1200, storage: {} });"#,
+            r#"open("../App.tsx", { width: 1200 });"#,
+            r#"open("../App.tsx");"#,
+            r#"open("../App.tsx", { storage: { locale: "en" } });"#,
+            r#"open("../App.tsx", { storage: { scene: "typo" } });"#,
+        ] {
+            assert!(matches!(one(source), Verdict::Live(_)), "{source}");
+        }
     }
 
     #[test]
-    fn storage_built_elsewhere_is_not_judged() {
-        assert_eq!(opens(r#"open("../App.tsx", { ...size, storage });"#), 0);
-        assert_eq!(opens(r#"open("../App.tsx", { storage: { ...base } });"#), 0);
-        assert_eq!(opens(r#"open("../App.tsx", options);"#), 0);
+    fn unconfirmable_options_are_rejected() {
+        for source in [
+            r#"open("../App.tsx", options);"#,
+            r#"open("../App.tsx", { ...size, storage });"#,
+            r#"open("../App.tsx", { ...size });"#,
+            r#"open("../App.tsx", { storage: { scene: "final" }, ...override });"#,
+            r#"open("../App.tsx", { storage: { ...base } });"#,
+            r#"open("../App.tsx", { storage: { scene: "final", ...override } });"#,
+            r#"open("../App.tsx", { storage: { scene: mode } });"#,
+            r#"open("../App.tsx", { storage: { scene: `${mode}` } });"#,
+        ] {
+            assert!(matches!(one(source), Verdict::Unknown(_)), "{source}");
+        }
     }
 
     #[test]
     fn other_calls_are_ignored() {
-        assert_eq!(
-            opens(r#"window.open("https://example.com"); app.open("x", {});"#),
-            0
-        );
+        assert!(verdicts(r#"window.open("https://example.com"); app.open("x", {});"#).is_empty());
     }
 }

@@ -98,7 +98,7 @@ flowchart LR
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-daemon` | 无头 Daemon 及 `mcp-bridge` / `pair` / `devices` / `chat` 子命令，SQLite，编排器 |
-| `crates/s1-relay` | 零知识中继 |
+| `crates/s1-relay` | 零知识中继（规划中，尚未创建） |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态、固定场景数据源。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
@@ -134,7 +134,7 @@ flowchart TD
     CX --> PR
     PV --> PR
     TR --> WI["s1-wire"]
-    RE["s1-relay"] --> WI
+    RE["s1-relay（规划）"] --> WI
 ```
 
 ### 5.1 第三方选型
@@ -168,7 +168,7 @@ Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`*
 
 Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
 
-**仅供 Web 目标开发使用的本机 WebSocket**：浏览器连不了 Unix Socket。Daemon 提供 `--dev-ws 127.0.0.1:<port>`，默认关闭，开启时必须校验一次性 token 与 `Origin`，否则任何网页都能驱动本机 Agent。发布构建不带这个开关。
+**仅供 Web 目标开发使用的本机 WebSocket**：浏览器连不了 Unix Socket。计划由 Daemon 提供 `--dev-ws 127.0.0.1:<port>`（尚未实现，Web 目标目前只用固定场景），默认关闭，开启时必须校验一次性 token 与 `Origin`，否则任何网页都能驱动本机 Agent。发布构建不带这个开关。
 
 ### 6.2 身份与配对
 
@@ -462,12 +462,11 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 ### 13.2 桥接契约
 
-`s1-native` 是一个 nshm 模块，对 TSX 暴露状态、动作与通知三类接口（具体导出函数见 `app/ext/s1-native/src/`）。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数；文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法在 0.7.2 编译不过，因此状态读取采用「同步快照 + 变更监听」：
+`s1-native` 是一个 nshm 模块，对 TSX 暴露状态与动作两类接口（具体导出函数见 `app/ext/s1-native/src/client.rs`）。NSH 0.7.2 可用的原语是 `#[module]` 函数（同步或返回 Promise）与 `Callback<T>` 参数；文档里「Rust 返回 Signal、TSX 得到只读 Accessor」的写法在 0.7.2 编译不过，因此状态读取采用「同步快照 + 变更监听」：
 
 - **环境与列表状态**：启动时取一次快照，之后由 Rust 在变更时推送（环境、工作区、Thread 摘要、Agent、待审批、设置等），每个订阅返回 `Stop` 句柄并随 owner 自动释放。
-- **Thread 条目按需订阅**：`threadItems(threadId)` 只推条目 id 列表（增删时变化）；`item(itemId)` 推单个条目的 `ItemUpdate { kind: full | append }`，流式文本只传增量片段。某 Thread 的首个 `onThreadItems` 监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
-- **异步动作**：所有变更与系统操作返回 Promise，统一以 `{ ok, code, id }` 或 `{ code, params }` 报告结果，不返回自然语言错误句；固定场景下除审批外返回只读回放错误码。
-- **一次性通知**：`onNotice` 只发代码与参数（如重连补齐事件数）。
+- **Thread 条目按需订阅**：`threadItems(threadId)` 只推条目 id 列表（增删时变化）；`item(itemId)` 推单个条目的 `ItemUpdate { kind: full | append }`，流式文本只传追加的片段，整条只在结束或重连补齐时推一次，避免高频全量穿过桥接。某 Thread 的首个 `onThreadItems` 监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
+- **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句；固定场景下除审批外返回只读回放错误码。`revealPath`、`openPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
 
 TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作；日后升级到带 Rust Accessor 的 NSH 版本时只改 `src/store`。
 
@@ -485,7 +484,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 ### 13.5 开发内环
 
-- 日常可用 `nsh run App.tsx --target web` 快速迭代 TSX；Rust 改动会重新编译并重置界面状态，浏览器端日志只在浏览器控制台。
+- 日常可用 `nsh run App.tsx --target web --port 8798` 快速迭代 TSX；Rust 改动会重新编译并重置界面状态，浏览器端日志只在浏览器控制台。
 - Web 目标需要 `wasm32-unknown-unknown` 与 `llvm-ar`，见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.1。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid`，在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，`s1-client-core` 与 `s1-native` 以 `default-features = false` 引用。
 - 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 目标默认只接固定场景；需要连真实 Daemon 时走 §6.1 的开发用 WebSocket。
