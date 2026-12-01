@@ -44,12 +44,51 @@ const HOST_SESSION_VARIABLES: &[&str] = &[
     "CLAUDE_AGENT_SDK_VERSION",
 ];
 
-pub fn permission_mode_flag(mode: PermissionMode) -> &'static str {
+pub fn permission_mode_flag(mode: PermissionMode, auto_disabled: bool) -> &'static str {
     match mode {
         PermissionMode::ApprovalRequired => "default",
         PermissionMode::AutoAcceptEdits => "acceptEdits",
+        PermissionMode::Auto if auto_disabled => "default",
+        PermissionMode::Auto => "auto",
         PermissionMode::FullAccess => "bypassPermissions",
     }
+}
+
+const MANAGED_SETTINGS: &str = if cfg!(target_os = "macos") {
+    "/Library/Application Support/ClaudeCode/managed-settings.json"
+} else {
+    "/etc/claude-code/managed-settings.json"
+};
+
+pub fn auto_mode_disabled(env: &Env, cwd: &Path) -> bool {
+    let config_dir = env
+        .get("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| PathBuf::from(expand_home(dir, env)))
+        .or_else(|| env.get("HOME").map(|home| Path::new(home).join(".claude")));
+    let mut sources = vec![PathBuf::from(MANAGED_SETTINGS)];
+    if let Some(dir) = config_dir {
+        sources.push(dir.join("settings.json"));
+    }
+    sources.push(cwd.join(".claude").join("settings.json"));
+    sources.push(cwd.join(".claude").join("settings.local.json"));
+    sources.iter().any(|path| settings_disable_auto(path))
+}
+
+fn settings_disable_auto(path: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    let disabled = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()) == Some("disable");
+    disabled(value.get("disableAutoMode"))
+        || disabled(
+            value
+                .get("permissions")
+                .and_then(|p| p.get("disableAutoMode")),
+        )
 }
 
 pub fn claude_environment(base: &Env) -> Env {
@@ -117,6 +156,7 @@ pub struct LaunchSpec {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub fast: bool,
+    pub auto_disabled: bool,
     pub extra: Vec<String>,
 }
 
@@ -146,7 +186,7 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     args.push("--tools=default".into());
     args.push(format!(
         "--permission-mode={}",
-        permission_mode_flag(spec.mode)
+        permission_mode_flag(spec.mode, spec.auto_disabled)
     ));
     if spec.mode == PermissionMode::FullAccess {
         args.push("--allow-dangerously-skip-permissions".into());
@@ -351,8 +391,26 @@ mod tests {
             model: Some("claude-opus-5-5".into()),
             effort: None,
             fast: false,
+            auto_disabled: false,
             extra: Vec::new(),
         }
+    }
+
+    #[test]
+    fn auto_mode_maps_like_t3_and_falls_back_when_settings_disable_it() {
+        assert_eq!(permission_mode_flag(PermissionMode::Auto, false), "auto");
+        assert_eq!(permission_mode_flag(PermissionMode::Auto, true), "default");
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = Env::new();
+        env.insert("HOME".into(), dir.path().display().to_string());
+        assert!(!auto_mode_disabled(&env, dir.path()));
+        std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
+        std::fs::write(
+            dir.path().join(".claude").join("settings.json"),
+            r#"{"permissions":{"disableAutoMode":"disable"}}"#,
+        )
+        .unwrap();
+        assert!(auto_mode_disabled(&env, dir.path()));
     }
 
     #[test]

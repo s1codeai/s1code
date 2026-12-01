@@ -8,6 +8,7 @@ use crate::shell::{effective_words, is_compound, program};
 pub enum PermissionMode {
     ApprovalRequired,
     AutoAcceptEdits,
+    Auto,
     FullAccess,
 }
 
@@ -37,6 +38,7 @@ impl PermissionMode {
         match self {
             Self::ApprovalRequired => "approval-required",
             Self::AutoAcceptEdits => "auto-accept-edits",
+            Self::Auto => "auto",
             Self::FullAccess => "full-access",
         }
     }
@@ -45,6 +47,7 @@ impl PermissionMode {
         Some(match value {
             "approval-required" => Self::ApprovalRequired,
             "auto-accept-edits" => Self::AutoAcceptEdits,
+            "auto" => Self::Auto,
             "full-access" => Self::FullAccess,
             _ => return None,
         })
@@ -59,7 +62,7 @@ impl PermissionMode {
         let allowed = match self {
             Self::FullAccess => true,
             Self::AutoAcceptEdits => matches!(action, Read | Search | List | Edit | Create | Move),
-            Self::ApprovalRequired => matches!(action, Read | Search | List),
+            Self::ApprovalRequired | Self::Auto => matches!(action, Read | Search | List),
         };
         if allowed {
             Verdict::Allow
@@ -159,7 +162,18 @@ mod tests {
             allowed(AutoAcceptEdits),
             vec![Read, Search, List, Edit, Create, Move]
         );
+        assert_eq!(allowed(Auto), vec![Read, Search, List]);
         assert_eq!(allowed(FullAccess), all.to_vec());
+    }
+
+    #[test]
+    fn auto_ranks_between_auto_edits_and_full_access_like_t3() {
+        use PermissionMode::*;
+        assert!(AutoAcceptEdits < Auto && Auto < FullAccess);
+        assert_eq!(Auto.narrow(FullAccess), Auto);
+        assert_eq!(FullAccess.narrow(Auto), Auto);
+        assert_eq!(PermissionMode::parse("auto"), Some(Auto));
+        assert_eq!(serde_json::to_value(Auto).unwrap(), "auto");
     }
 
     #[test]

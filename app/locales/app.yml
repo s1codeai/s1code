@@ -492,6 +492,14 @@ permission.autoEditHint:
   en: "File reads and edits run freely, commands and deletes ask first"
   zh-CN: "读写文件自动放行，命令与删除先问你"
 
+permission.auto:
+  en: "Auto"
+  zh-CN: "自动审查"
+
+permission.autoHint:
+  en: "The agent's automatic review approves routine actions and asks about risky ones"
+  zh-CN: "由 Agent 的自动审查放行常规操作，有风险的仍会问你"
+
 permission.fullAccess:
   en: "Full access"
   zh-CN: "完全放行"

@@ -362,9 +362,11 @@ impl Session {
             model: self.desired.model.clone(),
             effort: self.desired.effort.clone(),
             fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
+            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
             extra: self.config.args.clone(),
         };
         let args = session_args(&spec);
+        let spec_auto_disabled = spec.auto_disabled;
         let env = session_environment(&self.config.env, resume);
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
@@ -455,7 +457,7 @@ impl Session {
             stderr: stderr_tail,
             mode: self.desired_mode,
             options: self.desired.clone(),
-            active_mode: permission_mode_flag(self.desired_mode).to_owned(),
+            active_mode: permission_mode_flag(self.desired_mode, spec_auto_disabled).to_owned(),
             resumed: resume,
             initialize_id,
             initialized: false,

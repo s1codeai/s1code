@@ -98,6 +98,11 @@ pub fn turn_policy(mode: PermissionMode) -> TurnPolicy {
             approvals_reviewer: "user",
             sandbox_policy: json!({ "type": "workspaceWrite" }),
         },
+        PermissionMode::Auto => TurnPolicy {
+            approval_policy: json!("on-request"),
+            approvals_reviewer: "auto_review",
+            sandbox_policy: json!({ "type": "workspaceWrite" }),
+        },
         PermissionMode::FullAccess => TurnPolicy {
             approval_policy: json!({
                 "granular": {
@@ -501,6 +506,14 @@ mod tests {
                 "collaborationMode": { "mode": "default", "settings": { "model": "gpt-6-luna" } }
             })
         );
+    }
+
+    #[test]
+    fn auto_mode_uses_codex_auto_review_like_t3() {
+        let policy = turn_policy(PermissionMode::Auto);
+        assert_eq!(policy.approval_policy, json!("on-request"));
+        assert_eq!(policy.approvals_reviewer, "auto_review");
+        assert_eq!(policy.sandbox_policy, json!({ "type": "workspaceWrite" }));
     }
 
     #[test]
