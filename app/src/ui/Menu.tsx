@@ -119,7 +119,7 @@ export function HoverCard(props: HoverCardProps) {
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"
     >
-      <View class="gap-1" classList={{ "w-[240px] gap-1.5": !props.compact, "max-w-[280px]": props.compact === true }}>
+      <View class="gap-1" classList={{ "w-[240px] gap-1.5": !props.compact, "max-w-[260px]": props.compact === true }}>
         {props.children}
       </View>
     </BaseHoverCard>

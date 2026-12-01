@@ -1,10 +1,11 @@
-import { computed, List, signal, View, type ListRef } from "nsh";
+import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
 import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
+import { EdgeFade } from "../../ui/EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnStyle, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { isExpanded } from "../shell/state";
+import { isExpanded, lastToggled } from "../shell/state";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
@@ -15,6 +16,8 @@ import { buildRows, type Gap, type Row } from "./rows";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
+
+const pinSlack = 32;
 
 function rowBody(kind: Row["kind"], row: () => Row) {
   let last = row();
@@ -82,7 +85,44 @@ export function Conversation() {
   const anchors = computed(() => anchorsOf(rows()));
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
   const away = signal(false);
+  const above = signal(false);
+  const below = signal(false);
   let list: ListRef | null = null;
+  let pinned = true;
+  let settling = false;
+  let reading: { index: number; offset: number } | null = null;
+  const follow = signal(true);
+  const track = () => {
+    void list?.measureScrollPosition().then((position) => {
+      if (!settling) reading = position;
+    });
+  };
+  effect(() => {
+    rows();
+    void Promise.resolve().then(() => {
+      if (pinned) list?.scrollToEnd({ animated: false });
+      track();
+    });
+  });
+  const seen = untracked(() => lastToggled()?.serial ?? 0);
+  effect(() => {
+    const toggle = lastToggled();
+    if (!toggle || toggle.serial <= seen || toggle.threadId !== untracked(currentThreadId)) return;
+    const kept = reading;
+    pinned = false;
+    settling = true;
+    follow.set(false);
+    void list
+      ?.measureScrollPosition()
+      .then((after) => {
+        const moved = kept && after && (after.index !== kept.index || Math.abs(after.offset - kept.offset) > 1);
+        if (kept && moved) list?.scrollToIndex({ index: kept.index, viewOffset: -kept.offset, viewPosition: 0, animated: false });
+        return list?.measureScrollPosition();
+      })
+      .finally(() => {
+        settling = false;
+      });
+  });
   const jump = (anchor: Anchor) => list?.scrollToIndex({ index: anchor.index, animated: true, viewPosition: 0, viewOffset: 12 });
   return (
     <View class="min-h-0 flex-1">
@@ -93,20 +133,33 @@ export function Conversation() {
         }}
         each={rows()}
         keyExtractor={(row) => row.key}
-        alignment="bottom"
+        maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
         estimatedItemSize={32}
         onLoadMoreAtStart={() => void loadOlder()}
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
           const indexes = viewableItems.map((token) => token.index);
           visible.set({ first: Math.min(...indexes), last: Math.max(...indexes) });
+          track();
         }}
-        onScroll={(event) => away.set(event.contentSize.height - event.offset.y - event.size.height > 240)}
+        onScroll={(event) => {
+          const remaining = event.contentSize.height - event.offset.y - event.size.height;
+          away.set(remaining > 240);
+          if (!settling) {
+            pinned = remaining <= pinSlack;
+            follow.set(pinned);
+          }
+          above.set(event.offset.y > 1);
+          below.set(remaining > 1);
+          track();
+        }}
         contentClass="pt-2.5 pb-[26px]"
         class="flex-1"
       >
         {(row) => <RowView row={row} />}
       </List>
+      <EdgeFade edge="top" visible={above()} testID="fade-top" />
+      <EdgeFade edge="bottom" visible={below()} testID="fade-bottom" />
       <If when={!isNarrow()}>
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>

@@ -366,11 +366,11 @@ explore.reads.other:
   zh-CN: "读取了 %{count} 个文件"
 
 explore.searches.one:
-  en: "Ran %{count} search"
+  en: "Searched %{count} time"
   zh-CN: "搜索了 %{count} 次"
 
 explore.searches.other:
-  en: "Ran %{count} searches"
+  en: "Searched %{count} times"
   zh-CN: "搜索了 %{count} 次"
 
 explore.pages.one:

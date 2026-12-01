@@ -1,4 +1,4 @@
-import { colorScheme, effect, reduceMotion, signal, View, type JSX } from "nsh";
+import { colorScheme, effect, reduceMotion, signal, token, View, type JSX } from "nsh";
 
 const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 
@@ -21,8 +21,8 @@ export function TraceActivity(props: { live: boolean; waiting?: boolean; childre
     const center = 50 + 105 * Math.tanh((elapsed() % 3000 - 1150) / 295);
     const dark = colorScheme() === "dark";
     if (center < -45 || center > 145) return { opacity: dark ? 0.75 : 1 };
-    const edge = dark ? "rgba(0,0,0,0.75)" : "black";
-    const peak = dark ? "black" : "rgba(0,0,0,0.6)";
+    const edge = dark ? token("fg-2") : token("ink");
+    const peak = dark ? token("ink") : token("fg-3");
     return { maskImage: `linear-gradient(to right, ${edge} ${center - 45}%, ${peak} ${center}%, ${edge} ${center + 45}%)` };
   };
   const position = (x: number, y: number) => {

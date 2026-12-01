@@ -30,7 +30,7 @@ function Label(props: { text: StepText }) {
       </If>
       <If when={props.text.object}>
         {(object) => (
-          <Txt size="step" tone={props.text.live ? "2" : "1"} lines={1} shrink>
+          <Txt size="step" tone="2" lines={1} shrink>
             {object()}
           </Txt>
         )}
