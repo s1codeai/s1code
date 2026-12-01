@@ -184,6 +184,7 @@ async fn settings_round_trip_and_shape_new_threads() {
             effort: Some("max".into()),
             agent_id: None,
             archived: None,
+            pinned: None,
         })
         .await
         .unwrap();

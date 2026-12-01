@@ -42,7 +42,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 - `agents` 每行打印 id、状态（`ready` / `not_installed` / `unauthenticated`）、版本、名称。
 - 数据目录默认 `~/.s1code/`，可用 `--home` 或环境变量 `S1_HOME` 改；数据库是其中的 `s1code.db`，socket 是 `run/daemon.sock`。macOS 的 socket 路径上限约 104 字节，数据目录不要放得太深，或用 `--socket` 指定短路径。
 - 日志级别用 `S1_LOG` 控制，例如 `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`。
-- `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。
+- `S1_FAKE_AGENT=1` 时多注册一个 `fake` Agent（不联网的假驱动），调试命令行、联调脚本与演示用它，不消耗额度。它每轮结束时报告递增的上下文用量（上限 200k），可用来看输入框的上下文用量环。
 - `chat` 是调试工具：创建或复用项目，新建 Thread，发送一条消息，按「动作代码 + 对象」逐行打印条目，一轮结束即退出。审批默认在终端里询问，`--approve once|session|deny` 可自动回答。
 - 只支持 Claude Code 与 Codex，直接用本机安装的 `claude`、`codex`（照 T3 Code 的方式），Daemon 启动时从登录 shell 读取 `PATH` 来找它们，并检查版本与登录状态。登录用各自的 CLI 完成（`claude` 里 `/login`，`codex login`）。
 - 可执行文件不在登录 shell 的 `PATH` 里时，在设置的 Agents 页填写路径（写入 `~/.s1code/settings.json`），或在 `~/.s1code/agents.toml` 里写绝对路径，见 ARCHITECTURE §9.1 与 [SETTINGS.md](./SETTINGS.md)。
