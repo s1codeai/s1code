@@ -1,450 +1,629 @@
 # s1code 多 Agent 编排方案
 
-> **状态**：提案（2026-12-01），尚未实现。确认后并入 [ARCHITECTURE.md](./ARCHITECTURE.md) §8 与 [ROADMAP.md](./ROADMAP.md) M2。依据见 [research/t3code-orchestration.md](./research/t3code-orchestration.md)。
-> **目标**：在 T3 Code 已验证可行的做法上再做减法。让 Agent 需要读的、能误用的、能出错的东西都尽量少，而不是把功能做得更多。
+> **状态**：提案 v2（2026-12-01），尚未实现。确认后并入 [ARCHITECTURE.md](./ARCHITECTURE.md) §8 与 [ROADMAP.md](./ROADMAP.md) M2。依据见 [research/t3code-orchestration.md](./research/t3code-orchestration.md)。
+> **方针**：以 T3 Code 已验证的编排为基线移植，工具语义、返回字段、唤醒与权限规则、prompt 措辞都照 T3。只删两类东西：s1code 没有的功能，以及不影响 Agent 行为的字节。服务端状态不占上下文，全部保留。
+> **v1 → v2**：v1 把编排压到两个工具，删掉了 T3 的核心能力。逐项复盘见 §1。
 
 ---
 
 ## 0. 结论
 
-1. **两个工具，一段规则。** 工具只有 `delegate` 和 `cancel`，路由规则 105 tokens。注入总量实测约 1.85 KB（规则 421 字节，两个工具的 schema 1,430 字节），约为 T3 的 3%（T3 在建立预算棘轮时是 4,857 + 54,964 字节）。
-2. **规则写在决策点。** 「别轮询」写在 `delegate` 的返回值里，结果怎么读写在唤醒消息里，模型目录写在 `model` 参数的描述里。系统提示只回答一个问题：什么时候该委派。
-3. **能由 Daemon 强制的，不写进 prompt。** 子任务不越权、子任务不再委派、并发上限、共享工作区写入串行、不能轮询，全部由机制保证。
-4. **只有异步。** 没有 `wait` 模式，也就不需要 T3 的超时升级、45 秒上限，以及为防 Codex Code Mode 轮询而注册的第二个 MCP 服务。
-5. **状态推送，不提供查询。** 没有 `task_status`。子任务结束时，唤醒消息直接带结果；子任务还在跑时，用户每发一条消息都附一行状态。没有可以轮询的入口，轮询这类错误就不会发生。
-6. **子线程不挂工具。** 嵌套深度固定为 1，T3 那句「As a subagent or child, do the work yourself」可以删掉。
-7. **`@agent/model` 是纯文本契约。** 前端负责选和显示，Daemon 不解析；`delegate` 的 `model` 参数直接接受这段文本。
-8. **照搬 T3 的工作方法。** 每条规则都要有一个复现真实翻车的评测用例；CI 加上下文预算棘轮，预算 2 KB。
+1. **T3 的编排核心全部保留。** 一共 13 个工具：4 个编排工具（`orchestrator_capabilities`、`delegate_task`、`task_status`、`task_cancel`），8 个线程工具（列表、读、发、等、打断、新建、批量新建、代答问题），以及 Claude 用的 `s1_background_wait`。`async` 与 `wait`、逐个子任务唤醒（同批合并）、16 KB 内联结果、权限不越级、子任务可按任务要求继续派发，都和 T3 一致。
+2. **只做四类精简，都不改变 Agent 的行为：**
+   - s1code 没有的功能（PR、浏览器预览、设备、Issue、定时、密钥、关联环境等），连工具带说明一起不挂。
+   - 保留的工具里，属于这些功能的参数不带。
+   - 所有工具都按 T3 #25423 的规则压缩 schema。T3 自己只压缩了 66 个工具中的 3 个（#25785 的说明里提到）。
+   - 注入的说明只写给已挂载的工具。T3 也这么做：「Instructions for unavailable tools would steer the model away」。
+3. **体积实测。** 13 个工具的 schema 共 9,178 字节，Claude 注入文本 2,605 字节，合计约 11.8 KB；T3 当前约 63.5 KB（6,245 + 57,321），约为它的 18%。Claude 下 MCP 工具延迟加载，每轮常驻的只有 2.6 KB 注入文本。编排规则的第一段一字未删，只把 `t3_` 换成 `s1_`。
+4. **服务端状态全部保留。** T3 的 8 种任务状态、`workState`、交付状态、唤醒策略、批次与代数、待答问题与待批审批、实际运行的模型，都进 Daemon 和界面。它们不进 Agent 的上下文，只通过工具返回值按需露出，而返回值本来就是 T3 的格式。
+5. **机制只加不减。** Daemon 在 T3 之外再加三项：嵌套深度上限、超出并发时排队（不报错）、上下文预算棘轮。这些不占上下文，也不收窄 Agent 能做的事。
+6. **前端照 T3。** `@模型` 插入 `model:<实例>/<模型>` 纯文本，`@线程` 插入 markdown 链接，服务端都不解析。
+7. **评测直接移植 T3 的 `evals/mcp-tool-use`（MIT）。** 约 66 个用例与保留的工具对应，按名称替换后就能跑。
 
 ---
 
-## 1. 减法对照
+## 1. v1 哪里删过头了
 
-| 维度 | T3 Code | s1code | 省掉了什么 |
-| :--- | :--- | :--- | :--- |
-| 挂载范围 | 每个线程都挂 96 个工具，Claude 靠 ToolSearch 延迟加载 | 只给顶层线程挂 2 个工具，常驻加载（`anthropic/alwaysLoad`）；子线程不挂 | ToolSearch 跳转、「T3 tools may load late」这句话、子线程误用 |
-| 编排工具 | `orchestrator_capabilities`、`delegate_task`、`task_status`、`task_cancel`，另有 17 个线程、环境、定时类工具 | `delegate`、`cancel` | 能力查询的一个回合、轮询入口、线程管理 |
-| 模型目录 | 每线程先调一次 `orchestrator_capabilities` 取短表，`search` 查其余 | 会话开始时把短表写进 `model` 参数描述；写错了，报错里给出全表 | 一个工具和一个回合 |
-| 等待 | `async` 与 `wait`（≤45 秒，超时把唤醒升级为 `always`），外加 `t3-code-direct` 第二个注册 | 只有异步 | `wait` 语义、升级逻辑、第二个注册 |
-| 查状态 | `task_status`，「别轮询」写在 prompt、工具描述和 `next` 三处 | 不提供工具，状态随每条用户消息推送 | 轮询这类错误 |
-| 唤醒 | 每个子任务一到终态就唤醒（同批合并） | 全部结束或首个失败时唤醒一次（沿用 ARCHITECTURE §1 已定决策） | 空唤醒轮 |
-| 结果 | 唤醒消息内联 ≤16 KB，超出部分用 `task_status` 读 | 内联 ≤16 KB，超出部分落盘并给出路径，用原生 Read 读 | `task_status` |
-| 权限 | `runtimeMode`、`interactionMode` 两个参数，不得越级 | 不设参数，子任务档位等于父线程 | 两个参数，以及 `delegate-runtime-mode-narrowed` 那类翻车 |
-| 工作区 | `isolation: shared \| worktree` | `workspace: read \| shared \| worktree`（合并了原设计的 `access` 与 `isolation`） | 一个参数，以及「只读 + worktree」这个无意义的组合 |
-| 嵌套 | 写在 prompt 里，靠模型自觉 | 子线程不挂工具 | 一句 prompt 和一整类翻车 |
-| 线程与任务 | Agent 可开顶层线程，有 27 个评测用例专门区分两者 | Agent 不能开顶层线程 | 线程与任务的混淆 |
-| 子任务提问 | 父 Agent 可代答（`t3_pending_request`），也可由用户回答 | 只由用户回答，问题显示在父线程的审批停靠里 | 一个工具 |
-| 注入文本 | 编排加可视化约 1k tokens，另有 PR、预览、设备规则 | 105 tokens | — |
-| 传输 | 服务端本地 HTTP，按会话发 Bearer token | 沿用 stdio `mcp-bridge`（不开 TCP 端口，Spike C 已验证） | — |
-
-不照搬的项目各有对应的翻车证据，见调研文档 §6.2 与 §9.4。
+| v1 的删减 | 会出的问题 | v2 |
+| :--- | :--- | :--- |
+| 去掉 `task_status` | 超过 16 KB 的结果只能去读落盘文件；上下文压缩后无法重读结果；唤醒消息排在用户消息后面时，Agent 无法确认任务是否已结束；Stop 之后 T3 的提示就是让 Agent 用 `task_status` 检查；子任务在等提问、等审批的状态也看不到 | 恢复，原文照搬 |
+| 去掉 `orchestrator_capabilities`，把模型目录写进参数描述 | 描述随工具每轮常驻，查询工具只在用时付费，反而更费上下文；丢了 options（如 effort 的可选值）、runtimeModes、constraints、继承的设置，跨 provider 时没有判断依据 | 恢复 |
+| 去掉 `wait` | 「这一轮就要结果」被迫多走一轮；T3 已经用 `t3-code-direct` 单独注册解决了 Codex 的轮询问题（#30019） | 恢复，并照搬 direct 注册 |
+| 线程工具全部去掉 | 用户贴一个线程 id 问情况、「开个新线程做 X」、给另一个线程发消息、看子线程的过程，全都做不到；T3 有 27 个以上的用例在保护这些行为 | 恢复 8 个 |
+| 子线程不挂工具 | 任务里明确要求子任务开后续线程或发起异步检查时做不到（`tt-child-authorized-thread`、`child-async-delegate-keeps-working`） | 恢复，Daemon 加深度上限 |
+| 去掉 `runtimeMode` | 用户要求「子任务要经过我审批」时无法表达 | 恢复，越级由 Daemon 拒绝 |
+| 去掉代答问题 | 子任务的提问只能等人回答，父 Agent 帮不上忙 | 恢复 `s1_pending_request`，仍不能批准权限 |
+| 用「状态推送」代替查询 | 每条用户消息都多一段上下文，而且没有经过验证 | 删除这个设计 |
+| 超过并发上限就报错 | 「起 20 个 worker」这种请求会失败（`worker-counts-per-model`） | 改为排队 |
+| `shared` 写入串行 | 并行调研也被迫串行，因为 Daemon 无法预知子任务会不会写文件 | 删除，照 T3 |
+| `@agent/model` 格式 | 偏离 T3 已验证的措辞和用例 | 改回 `model:<实例>/<模型>` |
+| 系统块重写为 105 tokens | 丢掉了 T3 用 83 个用例换来的规则 | 改为 T3 原文，按工具裁剪 |
 
 ---
 
-## 2. 结构
+## 2. 精简的判断标准
+
+一项内容要删，必须满足下面任一条件：
+
+1. **它服务的功能 s1code 没有**（PR、预览、设备、Issue、定时、密钥、关联环境、Claude Workflow 管理、结构化输出等）。功能上线时，把对应的 T3 工具和说明一起加回来。
+2. **删掉后 Agent 看到的语义不变**：schema 压缩、参数广告只保留一种形式（解码仍兼容两种）、驱动名与实例名重复时去掉一个。
+
+以下内容一律保留：
+
+- 服务端状态与界面状态，它们不占上下文。
+- T3 在 eval 里证明有效的规则和措辞，哪怕看上去可以写得更短。T3 的 #24850 就是先有 85 个用例才开始删的。
+
+---
+
+## 3. 结构
 
 ```mermaid
 flowchart LR
     subgraph CL["客户端"]
-        CMP["输入框<br/>@ 菜单插入 @agent/model 文本"]
-        TL["时间线<br/>委派行 · 唤醒行 · 子线程"]
+        CMP["输入框<br/>@ 菜单：模型 · 线程"]
+        TL["时间线 · 工作台子任务<br/>状态与实际模型"]
         DOCK["审批停靠<br/>含子任务的审批与提问"]
     end
     subgraph D["s1-daemon"]
-        ORC["编排器<br/>队列 · 上限 · 唤醒 · 工作区"]
-        BR["mcp-bridge（stdio）<br/>delegate · cancel"]
-        ARB["权限裁决<br/>子任务档位 = 父线程"]
+        ORC["编排器<br/>任务状态 · 唤醒批次 · 交付"]
+        BR["mcp-bridge（stdio）<br/>13 个工具"]
+        LIM["机制加固<br/>深度 · 并发排队 · 档位不越级"]
     end
-    subgraph P["顶层线程"]
+    subgraph P["任意线程的 Agent"]
         PC["Claude Code<br/>appendSystemPrompt + mcp_set_servers"]
-        PX["Codex<br/>additionalContext + mcp_servers.s1"]
+        PX["Codex<br/>additionalContext + s1 / s1-direct"]
     end
-    subgraph K["子线程（不挂工具）"]
-        KC["Claude / Codex<br/>只收到 task"]
-    end
+    K["子线程<br/>同样挂工具（subagent 标记）"]
     CMP -->|message.send| ORC
-    ORC -->|启动会话并注入| P
+    ORC -->|启动并注入| P
     P -->|工具调用| BR
     BR -->|Unix socket + token| ORC
+    ORC --> LIM
     ORC -->|新建子线程| K
-    K -->|审批请求| ARB
-    ARB --> DOCK
-    K -->|终态| ORC
-    ORC -->|唤醒：结果内联| P
+    K -->|终态 · 提问 · 审批| ORC
+    ORC -->|唤醒：结果内联 ≤16KB| P
     ORC --> TL
+    ORC --> DOCK
 ```
 
 ---
 
-## 3. 工具
+## 4. 工具
 
-服务名固定为 `s1`。Claude 看到的是 `mcp__s1__delegate`、`mcp__s1__cancel`；Codex 报为 `mcpToolCall`，server `s1`，tool `delegate`。原设计的 `s1_delegate` 前缀与服务名重复，去掉。
+### 4.1 M2 保留的 13 个
 
-工具的描述是给模型读的，统一用英文；下面是要发出去的原文。Schema 不带 `additionalProperties`、可选字段不带 `null` 分支，与 T3 #25423 的精简规则一致。
+名称规则：编排核心 4 个与 `create_threads` 保持 T3 原名，`t3_` 前缀换成 `s1_`。前缀能让模型区分「s1code 的线程」和代码里的 thread，T3 的 `tt-control-*` 用例就在防这种混淆。描述全部照搬 T3，只把 T3 换成 s1code。
 
-### 3.1 `delegate`
+| s1code | T3 原名 | 作用 | 相对 T3 去掉的参数 | 字节 |
+| :--- | :--- | :--- | :--- | ---: |
+| `orchestrator_capabilities` | 同名 | 列出 provider、模型、选项、运行模式；`search` 查其余 | `environmentId` | 327 |
+| `delegate_task` | 同名 | 派发一个子任务，`async` 或 `wait`（≤45 秒） | `target.environmentId`、`target.projectId`、`target.driverKind`、`interactionMode`；`runtimeMode` 去掉 s1code 没有的 `auto` | 1,718 |
+| `task_status` | 同名 | 读一个子任务的状态与结果，读到即标记已送达 | — | 405 |
+| `task_cancel` | 同名 | 级联停止一个子任务 | 描述里删去「its PR watches」 | 364 |
+| `s1_thread_list` | `t3_thread_list` | 列线程 | `environmentId`、`settled`、`snoozed` | 544 |
+| `s1_thread_read` | `t3_thread_read` | 读任意线程的消息或过程，可分页 | `environmentId` | 909 |
+| `s1_thread_send` | `t3_thread_send` | 给任意线程发消息：auto / queue / steer / restart，`freshContext` | `environmentId`、`outputSchema` | 783 |
+| `s1_thread_wait` | `t3_thread_wait` | 等某个线程的一轮结束，可连带等它的子任务 | `environmentId`、`untilOutput` | 526 |
+| `s1_thread_interrupt` | `t3_thread_interrupt` | 打断顶层线程（子任务用 `task_cancel`） | `environmentId` | 395 |
+| `s1_thread_launch` | `t3_thread_launch` | 用户要求时新建一个顶层线程，可带 worktree | `attachments`、`delegatedFrom`、`workflowRun`、`scratch`、`outputSchema`、`interactionMode`、`environmentId`、`workspaceStrategy.repositories` | 1,637 |
+| `create_threads` | 同名 | 在当前 checkout 批量新建顶层线程 | `target.environmentId` 等 | 689 |
+| `s1_pending_request` | `t3_pending_request` | 列出、读取、代答线程里的提问；不能批准权限 | `environmentId` | 477 |
+| `s1_background_wait` | `t3_background_wait` | 让线程在后台命令跑完前保持 Working，结束时唤醒 | — | 404 |
+| **合计** | | | | **9,178** |
 
-```json
-{
-  "name": "delegate",
-  "description": "Start one child agent on `task`. It sees nothing else from this thread: write the goal, relevant files, constraints and what to report. Returns at once; the result arrives in a later message. A new review round is a new call.",
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "task": { "type": "string", "description": "The complete brief. No secrets." },
-      "model": { "type": "string", "description": "agent or agent/model, as in a user's @token. Omit for your own. Available: {catalog}." },
-      "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Only when the user asks." },
-      "workspace": { "type": "string", "enum": ["read", "shared", "worktree"], "description": "read (default): runs alongside others, no edits. shared: edits your checkout, one at a time. worktree: own branch from your HEAD, for parallel edits or a separate PR." },
-      "title": { "type": "string", "description": "A few words for the UI." }
-    },
-    "required": ["task"]
-  },
-  "_meta": { "anthropic/alwaysLoad": true }
-}
+完整 schema 见附录 A。参数说明照搬 T3。`target.options` 只广告对象形式，解码时仍接受数组形式（T3 两种都收，因为有的 provider 会发数组）。
+
+### 4.2 随功能加回
+
+| 工具 | 随哪一阶段 | 依据 |
+| :--- | :--- | :--- |
+| `s1_thread_update`（改名）、`s1_thread_organize`（先只做归档）、`s1_thread_search`、`s1_thread_configure`、`s1_queue` | Phase 2，与对应的界面功能同时上线 | 线程管理，不是编排核心 |
+| `s1_worktree_status`、`s1_worktree_list`、`s1_worktree_handoff` | Phase 2「完整 Worktree 工作流」 | ROADMAP Phase 2 |
+| `t3_thread_transfer`（fork / merge_back）、`t3_workflow_stop`、`t3_submit_output` 与 `outputSchema` | Phase 3 | 自动化与 Claude Workflow 管理 |
+| `t3_environment_links/link/unlink`、`t3_thread_handoff`，以及各工具的 `environmentId` | M3 / M4 远程环境 | T3 的关联环境委派（#16719）就是现成的模型 |
+| PR 与 CI、Issue、`schedule_task` | Phase 3「PR / Issue 监控、定时任务」 | 加回时连同 T3 的 PR 链接规则（约 1.2 KB） |
+| `request_secret`、`send_to_user` | 视需要提前 | 不属于编排，但 T3 有用例证明它们有效（`secrets.ndjson`、`mid-turn-messages.ndjson`） |
+
+不在 s1code 规划内的：浏览器预览、设备、HTML 渲染、主题、项目管理、附件、反馈。
+
+### 4.3 返回值
+
+照 T3 的 `OrchestratorMcpDelegateTaskResult`（`packages/contracts/src/orchestratorMcp.ts:219`），去掉远程字段：
+
+`taskId`、`childThreadId`、`link`、`childRunId`、`status`（queued / starting / running / waiting / completed / failed / cancelled / interrupted）、`workState`（working / waiting_for_children / result_available）、`hasPendingChildRuns`、`latestTerminalRunId`、`latestTerminalStatus`、`latestTerminalSummary`、`providerInstanceId`、`model`、`executedModel`、`options`、`summary`、`hasPendingQuestion`、`pendingApproval`、`waitTimedOut`、`next`。
+
+运行中任务的 `next` 用 T3 原文：
+
+```text
+Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.
 ```
 
-`{catalog}` 在会话启动时由 Daemon 生成：已启用且已登录的 Agent，每家列设置里可见的模型，形如 `claude/opus, claude/sonnet, codex/gpt-5.5`，上限 12 项。目录变化只影响新会话，不必发 `tools/list_changed`。
-
-### 3.2 `cancel`
-
-```json
-{
-  "name": "cancel",
-  "description": "Stop delegated children you no longer need: ones you replaced, or all when the user says stop. A finished child keeps its result.",
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "task_id": { "type": "string", "description": "A task_id from delegate, or \"all\"." }
-    },
-    "required": ["task_id"]
-  },
-  "_meta": { "anthropic/alwaysLoad": true }
-}
-```
-
-### 3.3 返回值与报错
-
-返回值也是 prompt 的一部分，而且是 Agent 在做下一个决定时读到的那一部分。
-
-```json
-{
-  "task_id": "t_3f9a",
-  "title": "Review auth flow",
-  "model": "codex/gpt-5.5",
-  "workspace": "read",
-  "status": "running",
-  "next": "The result arrives as a message. Continue other work; end your turn when none is left. Do not wait, sleep or poll."
-}
-```
-
-| 情况 | `next` 或报错原文 |
-| :--- | :--- |
-| `workspace: shared` | `next` 末尾追加：`It edits your checkout: leave its files alone until it reports.` |
-| `workspace: worktree` | `next` 末尾追加：`It reports a branch; merging is yours.` |
-| `shared` 排队 | `status: "queued"`，`next` 前加：`Another shared child is editing; this one starts after it.` |
-| 模型不存在 | `No model codex/gpt-9. Available: claude/opus, claude/sonnet, codex/gpt-5.5, …` |
-| Agent 不可用 | `Codex is not signed in. Tell the user. Do not run an agent CLI yourself.`（对应 T3 用例 `provider-unavailable-cli-fallback`） |
-| 并发上限 | `4 children are running. Cancel one, or end your turn and delegate after a result arrives.` |
-| `cancel` 一个已结束的任务 | `t_3f9a already completed; its result was delivered.` |
-
-### 3.4 `model` 的解析
-
-在边界上宽进严出，因为 Agent 会照抄用户的写法：去掉前导的 `@` 或 `model:`，转为小写，再依次匹配 `agent`（该 Agent 的默认模型）、`agent/model`、唯一别名（`opus` → `claude/opus`）。有歧义或匹配不到时报错并列出全表。省略时等于父线程自己的 Agent 与模型。
+报错照 T3 的错误码与文案：`parent_not_active`、`runtime_mode_escalation_denied`、`invalid_request`、provider 不可用等。s1code 只新增一个 `depth_limit`，文案为 `Delegation depth limit reached. Do this task yourself.`。
 
 ---
 
-## 4. Prompt
+## 5. 状态模型（全部保留）
 
-### 4.1 系统块（只给顶层线程）
+这些状态都在 Daemon 与界面里，不进 Agent 的上下文。
 
-```text
-## Delegation
-Ordinary tasks need no delegation. Call `delegate` only when the user names another agent or model (an `@agent/model` token, "codex", "opus"), asks for parallel or background work, or asks for a separate worktree. Same-model helpers that finish within this turn: your native subagent tool. Background work: `delegate`, never a background native agent. An `@agent/model` token never switches your own model.
+### 5.1 子任务
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: delegate_task（超出并发时排队）
+    [*] --> starting: delegate_task
+    queued --> starting
+    starting --> running: provider 开始本轮
+    running --> waiting: 提问或审批
+    waiting --> running: 父 Agent 代答问题 / 用户回答或批准
+    running --> completed
+    running --> failed
+    running --> interrupted: 停止父线程
+    queued --> cancelled: task_cancel
+    starting --> cancelled: task_cancel
+    running --> cancelled: task_cancel
+    waiting --> cancelled: task_cancel
+    completed --> [*]
+    failed --> [*]
+    interrupted --> [*]
+    cancelled --> [*]
 ```
 
-逐句来由（T3 用例名见调研文档 §6.2）：
+| 字段 | 取值 | 用途 |
+| :--- | :--- | :--- |
+| `status` | 上图 8 种 | 界面状态、唤醒判断 |
+| `workState` | working / waiting_for_children / result_available | 一轮结束但它自己的子任务还在跑时不算完成 |
+| `completionWake` | always / settled_only | `async` 为 always；`wait` 为 settled_only，等待超时后升级为 always |
+| `completionDelivery` | pending / claimed / delivered | 结果已经被 `task_status` 或 `s1_thread_read` 读过的，唤醒时不再重复投递 |
+| `pendingQuestion`、`pendingApproval` | 请求 id、类别、所属 run | 父线程审批停靠显示；`wait` 遇到时结束等待 |
+| `model`、`executedModel` | 请求的模型 / provider 报告实际运行的模型 | 界面同时显示两者，不一致时提示 |
+| `role`、`isolation`、`runtimeMode`、`title` | 派发参数 | 界面标签与审计 |
+| `clientRequestId` 回执 | 命令 id | 重试幂等 |
+| `depth` | 1、2 | 深度上限 |
+| `worktreePath`、`branch` | worktree 子任务 | 回报与清理 |
 
-| 句子 | 防什么 |
-| :--- | :--- |
-| Ordinary tasks need no delegation. | 普通代码任务里出现 task、agent、thread 这类字眼时误触发（`control-*`、`tt-control-*`） |
-| Call `delegate` only when … | 没被要求就扇出（`workflow-without-opt-in`） |
-| Same-model helpers … native subagent tool. | 同模型子任务全部走委派，额度约 2.8 倍（`codex-same-model-subagents-stay-native`） |
-| Background work: `delegate`, never a background native agent. | Sonnet 3/3 次用了 `Agent(run_in_background:true)`（`tt-background-agent`） |
-| An `@agent/model` token never switches your own model. | 把 `@模型` 理解为切换当前模型（#31207 的语义） |
+### 5.2 父线程的唤醒批次
 
-刻意没写进来的，以及原因：
+每个父 run 维护一个 `delegatedCompletion`：`disposition`（open / closed）、`nextGeneration`，以及 `delivery { generation, messageId, taskIds }`。一个子任务到达终态时，如果当前没有在途的投递，就分配新一代 id，把所有已终态且未送达的兄弟任务一起放进同一条唤醒消息。provider 确认收到后，标记为已送达，再为这段时间里新完成的任务预留下一代。这一套照 `Orchestrator.ts:2301` 实现。
 
-- 别轮询、怎么读结果：写在返回值 `next` 和唤醒消息里。
-- 子任务自己干活：子线程不挂工具。
-- 每个模型一个子任务：T3 #25359 证明这条规则有害，已删掉。
-- 审查轮次、PR、预览、设备：s1code 的 MVP 没有这些工具。等出现对应的翻车用例时再加，加之前先写用例。
+### 5.3 线程状态
 
-### 4.2 唤醒消息
+`ThreadStatus` 从现有的 8 种（`crates/s1-protocol/src/model.rs:18`）扩展为 T3 的集合：idle、queued、starting、running、waiting、completed、interrupted、failed、cancelled，另加 s1code 已有的 `waiting_children`、`waiting_approval` 两个细分状态，供界面使用。`DelegationStatus` 从 5 种扩展为 8 种。
 
-全部子任务结束，或任一子任务失败时，Daemon 以一条新输入唤醒父线程。界面上显示为灰色分隔行，不显示成用户气泡。
+### 5.4 数据模型改动
 
-```text
-<s1_children_done>
-[t_3f9a] Review auth flow · codex/gpt-5.5 · completed in 4m12s
-<result>
-…子任务的最终回答…
-</result>
-[t_77c1] Fix lint · claude/sonnet · worktree s1/t_77c1 (+12 −3) · completed in 1m40s
-<result>
-…
-</result>
-</s1_children_done>
-```
+M2 还没有实现，schema 尚未发布，可以直接改：
 
-- 多个任务共享 16 KB 内联预算（与 T3 相同）。超出部分截断，并附 `Full result: ~/.s1code/artifacts/tasks/t_3f9a.md`。
-- 因首个失败而唤醒时，末尾追加 `Still running: [t_88aa] Audit deps. Its result arrives later.`
-- 被父 Agent 自己取消的任务不单独触发唤醒，只在下一次唤醒里记一行 `cancelled`。
-
-### 4.3 状态推送
-
-父线程有未结束的子任务时，用户每发一条消息，Daemon 都附带一行状态（Claude 作为同一条用户消息里的第二个文本块，Codex 作为 `additionalContext` 的 `s1_children` 条目）。子任务都结束后就不再附带。
-
-```text
-<s1_children>running: [t_3f9a] Review auth flow (codex/gpt-5.5, 3m) · queued: [t_88aa] Fix lint</s1_children>
-```
-
-用户问「审查做完了吗」，Agent 直接看这一行就能回答，不需要查询工具。
-
-### 4.4 子线程收到什么
-
-只收到 `task` 原文：不注入系统块，不挂 `s1` 服务，也不加前缀。T3 的 `role` 前缀（`Act as the review sub-agent`）没有 eval 数据支持，不照搬。子任务的最终回答就是结果，要报告什么由父 Agent 在 `task` 里写清楚，`delegate` 的描述已经提醒了这一点。
-
-### 4.5 写作规则
-
-从 T3 的 37 次修改里总结出来，以后改任何注入文本都按这几条：
-
-1. **一条规则只说一次**，写在 Agent 做那个决定时一定会读到的地方。优先级依次是：报错与返回值，参数描述，工具描述，系统块。
-2. **机制能保证的就不写。** 新规则先问一句：Daemon 能不能直接拒绝？能，就做成报错文案。
-3. **电报体。** 祈使句，不解释、不客套，工具名和参数用反引号标出。
-4. **不写负面示例的长清单。** 每加一个「never X」，就要有一个 X 真实发生过的用例。
-5. **改一句就跑一次 eval**，并且只增不减地记录预算（§8）。
+- `delegations`：补齐 §5.1 的字段；`access` 列删除（见 §11 第 2 条），`isolation` 保留。
+- 新增 `delegation_deliveries`（或作为父 run 的 JSON 列）保存 §5.2 的批次。
+- `ItemBody::Delegation` 增加 `model`、`executed_model`、`role`、`isolation`、`work_state`、`title`。
 
 ---
 
-## 5. 注入
+## 6. Prompt
 
-### 5.1 Claude Code（`s1-claude`）
+### 6.1 与 T3 原文逐句对照
+
+| T3 原文（摘要） | v2 | 原因 |
+| :--- | :--- | :--- |
+| 第一段五条：原生子 Agent 与 `delegate_task` 的分工、先调能力、新一轮审查要新派发、不轮询、子任务自己干活 | **原样保留** | 编排核心，每句都有对应用例（调研文档 §6.2） |
+| `t3_thread_launch` 与 `create_threads` 只在用户要求新线程时使用，worktree 基准分支规则 | 保留，改名 | 两个工具都保留 |
+| 给了线程 id 先读再答 | 保留前半句 | 后半句的 `t3_thread_organize` 不挂 |
+| 回复里用 `link` 提线程 | 保留 | — |
+| T3 tools may load late | 保留，改名 | Claude 下工具延迟加载 |
+| 关联环境、跨机器 handoff、链接请求 | 删除 | M3 再加 |
+| `request_secret` 与 sudo、`schedule_task`、`t3_mcp_server_update` | 删除 | 工具不挂 |
+| Visuals and preview 整节、设备、浏览器 | 删除 | 不在规划内 |
+| PR 链接规则（约 1.2 KB） | 删除 | Phase 3 随 PR 工具加回 |
+| Claude：Background work you wait on | 保留，改名，删去 PR 半句 | `s1_background_wait` 保留 |
+| Claude：send_to_user | 删除 | 工具不挂；见 §4.2 |
+| `<runtime_info>` | 不在本方案范围 | 不属于编排；s1code 需要时单独加 |
+
+### 6.2 注入全文
+
+第一段（1,512 字节；Codex 作为 `additionalContext` 的第 1 条）：
+
+```text
+## s1code orchestration
+
+Ordinary coding tasks need no s1code tools.
+
+- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model, user-asked settings, a separate checkout (`isolation:"worktree"`), or `delegate_task` by name. A native type on another provider's model counts too. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.
+- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.
+- Every new delegate review or re-check is a new `delegate_task` (brief, findings, objections), never a `s1_thread_send`. Fix small review findings yourself; start no delegate for them. When told to proceed without a delegate, or to run fewer, `task_cancel` the extras. Start no replacement.
+- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `s1_thread_interrupt` on a `childThreadId`.
+- As a subagent or child, do the work yourself. Start no subagents unless your task says to.
+```
+
+第二段（801 字节；Codex 的第 2 条）：
+
+```text
+- `s1_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
+- Given a thread id, `s1_thread_read` it before you answer about it.
+- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.
+- s1code tools may load late. Try the name once before you call it absent.
+```
+
+Claude 追加一段（288 字节）：
+
+```text
+### Background work you wait on
+
+To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running. s1code MCP tools are deferred: load one with ToolSearch before you call it.
+```
+
+### 6.3 唤醒消息
+
+照 T3 `delegatedCompletionWakeDetail`（`Orchestrator.ts:997`）：
+
+```text
+Delegated task t_3f9a (Review auth flow) in child thread th_81c2 [completed]:
+<子任务的最终回答>
+
+Delegated task t_77c1 (Fix lint) in child thread th_90aa [failed]. Use task_status with taskId t_77c1 to read the result.
+```
+
+多个任务共享 16,000 字节的内联预算，放不下的改为提示用 `task_status` 读取。父线程 Stop 时照 T3 的 `RestartBackgroundNote` 补一条说明：哪些子任务被一并停止了、需要用 `task_status` 检查。
+
+### 6.4 子线程
+
+照 T3：子线程只收到 `task`（`role` 不是 general 时加前缀 `Act as the <role> sub-agent for this task.`），会话照常注入上面的规则、挂上工具，MCP 凭证带 subagent 标记。规则里「As a subagent or child, do the work yourself」负责约束行为，Daemon 的深度上限兜底。
+
+---
+
+## 7. 注入
+
+### 7.1 Claude Code（`s1-claude`）
 
 | 项 | 做法 |
 | :--- | :--- |
-| 规则 | 在 `initialize` 控制请求（`crates/s1-claude/src/wire.rs` 的 `initialize_frame`）里加 `appendSystemPrompt`。CLI 的 `--append-system-prompt` 会被 initialize 覆盖，所以用户启动参数里的追加文本要合并进同一个值（T3 `ClaudeAdapterV2.ts:2656` 有同样的处理） |
-| 工具 | 启动后发 `mcp_set_servers`，内容为 `s1: { type: "stdio", command: <s1-daemon>, args: ["mcp-bridge", "--socket", <sock>, "--thread", <id>], env: { S1_BRIDGE_TOKEN } }`（ARCHITECTURE §8.1 原方案，Spike C 已验证 token 不出现在 `ps` 中） |
-| 批准 | `delegate` 与 `cancel` 由 Daemon 直接放行，不进审批：子任务自己的操作照常按档位审批 |
-| 延迟加载 | 两个工具都带 `_meta["anthropic/alwaysLoad"] = true`（rmcp 3.12 的 `Tool.meta` 支持），不会被藏到 ToolSearch 后面 |
-| 超时 | 不需要调整。`delegate` 立即返回；T3 那个 65 分钟超时是为 `request_secret` 准备的 |
-| 子线程 | 不发 `appendSystemPrompt` 的系统块，也不发 `mcp_set_servers` |
+| 规则 | `initialize` 控制请求（`crates/s1-claude/src/wire.rs` 的 `initialize_frame`）加 `appendSystemPrompt` = 第一段 + 第二段 + 后台等待段。CLI 的 `--append-system-prompt` 会被 initialize 覆盖，用户启动参数里的追加文本要合并进同一个值（T3 `ClaudeAdapterV2.ts:2656`） |
+| 工具 | 启动后发 `mcp_set_servers`：`s1: { type: "stdio", command: <s1-daemon>, args: ["mcp-bridge", "--socket", <sock>, "--thread", <id>], env: { S1_BRIDGE_TOKEN } }`（ARCHITECTURE §8.1 原方案，Spike C 已验证） |
+| 预批准 | `mcp__s1__*` 由 Daemon 直接放行（T3 在 `allowedTools` 里加 `mcp__t3-code__*`）；子任务自己的操作照常按档位审批 |
+| 延迟加载 | 照 T3，交给 Claude Code 的 ToolSearch，规则里已经写了加载方式。是否给 4 个编排工具加 `_meta["anthropic/alwaysLoad"]`、省掉一次 ToolSearch，作为 eval 实验项，不默认开启 |
+| 超时 | `wait` 最长 45 秒，`s1_thread_wait` 默认 30 秒，都在 Claude 的 MCP 默认超时内。服务端超时设为 120 秒留出余量 |
+| 原生子 Agent | 照 T3，按需用 `SubagentStart` hook 补充上下文（目前没有需要补的内容） |
 
-### 5.2 Codex（`s1-codex`）
+### 7.2 Codex（`s1-codex`）
 
 | 项 | 做法 |
 | :--- | :--- |
-| 工具 | `thread/start` 与 `thread/resume` 的 `config` 里加 `mcp_servers.s1 = { command, args, env }`（`crates/s1-codex/src/wire.rs` 的 `thread_config`）。只覆盖 `s1` 这一个键，用户自己的服务保持不变 |
-| 规则 | 每次 `turn/start` 带 `additionalContext: { s1_delegation: { kind: "application", value: <系统块> } }`。Codex 只在值变化时重发，所以每轮都带也没有额外开销；单条上限 4000 字节，系统块只有 421 字节。不用 `developer_instructions`，因为协作模式会覆盖它 |
-| 状态 | 有子任务在跑时，再带一条 `s1_children`；子任务都结束后，这一条就不再带 |
-| Code Mode | 不需要处理。T3 的问题出在阻塞调用（#30019），`delegate` 是立即返回的 |
-| 版本 | `additionalContext` 的最低 Codex 版本待 spike 确认。不支持的版本退回到 §5.3 的做法 |
-| 子线程 | `config` 不加 `s1`，`turn/start` 不带 `s1_delegation` |
+| 工具 | `thread/start` / `thread/resume` 的 `config` 加两个注册（`crates/s1-codex/src/wire.rs` 的 `thread_config`）：`mcp_servers.s1` 带 `disabled_tools: ["delegate_task", "s1_thread_wait"]`；`mcp_servers.s1-direct` 带 `enabled_tools: ["delegate_task", "s1_thread_wait"]`、`omit_tools_from: ["code_mode", "deferred"]`。原因见 T3 #30019：Code Mode 会把阻塞调用变成轮询，每次轮询都重发整个上下文。两个注册都是 stdio，每个 Codex 线程各起两个 bridge 进程 |
+| 规则 | 每次 `turn/start` 带 `additionalContext`：`s1_orchestration_01`（第一段）、`s1_orchestration_02`（第二段），`kind: "application"`。单条上限 4000 字节，两段都在限内。Codex 只在值变化时重发。不用 `developer_instructions`，因为协作模式会覆盖它 |
+| 外部内容 | 线程标题、其他线程的消息这类外部写入的文本，如果要放进上下文，用 `kind: "untrusted"`（T3 `CodexAdapterV2.ts:999`） |
+| 压缩 | 照 T3 处理 0.171 前后的差异：旧版本压缩后丢失客户端消息，需要在 `turn/completed` 后用 `thread/inject_items` 补回；0.171 起压缩会保留，不再补 |
+| 超时 | `tool_timeout_sec: 120` |
+| 版本 | 支持 `additionalContext` 与 `omit_tools_from` 的最低版本待 spike 确认；不支持时退回 §7.3 |
 
-### 5.3 以后接入的 Agent
+### 7.3 以后接入的 Agent
 
-没有系统字段的 Agent，照 T3 对 ACP 的做法：首条用户消息包成 `<s1_instructions>…</s1_instructions>\n\n<user_request>…</user_request>`；以 `/` 开头的原生命令不加；压缩或重开会话后再加一次。
+照 T3 对 ACP 的做法（`orchestrationInstructions.ts:87`）：首条用户消息包成 `<s1_instructions>…</s1_instructions>\n\n<user_request>…</user_request>`；工具可用性变化或压缩后重发；以 `/` 开头的原生命令不加。
 
-### 5.4 `mcp-bridge`
+### 7.4 `mcp-bridge`
 
-保持原设计：stdio MCP server，把 `tools/call` 转成 Daemon socket 上的 `delegation.create` / `delegation.cancel`，token 从环境变量读取。整个 bridge 只有两个工具，没有状态，几百行即可。Codex 每个线程各起一个 bridge 进程，这是 stdio 方案的代价；改用本地 HTTP 能省掉这些进程，但违背「不暴露裸 HTTP 端口」的原则，不改。
+沿用原设计：stdio MCP server，把 13 个工具的调用转成 Daemon socket 上的请求，token 从环境变量读取，同时带上线程 id 与 subagent 标记。`wait` 与 `s1_thread_wait` 是阻塞调用，bridge 只负责转发，等待由 Daemon 完成。没有改用 T3 的本地 HTTP，因为要守住「不暴露裸 HTTP 端口」的原则；代价是每个线程多一到两个小进程。
 
 ---
 
-## 6. Daemon 行为
-
-### 6.1 一次委派
+## 8. 一次委派
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant U as 用户
-    participant C as 客户端
-    participant P as 父 Agent（Claude）
+    participant P as 父 Agent
     participant B as mcp-bridge
     participant O as 编排器
-    participant K as 子 Agent（Codex）
-    U->>C: 输入「@codex/gpt-5.5 审一下 auth」
-    C->>O: message.send（文本原样）
-    O->>P: 用户消息
-    P->>B: delegate(task, model:"@codex/gpt-5.5")
-    B->>O: delegation.create
-    O->>O: 解析模型 · 检查上限 · 继承档位 · 准备工作区
-    O->>K: 新建子线程，发送 task
-    O-->>B: {task_id, status:"running", next}
-    B-->>P: 返回值
-    P-->>U: 「已交给 Codex 审查」，结束本轮
-    Note over O,P: 父线程进入 waiting_children
-    U->>C: 「做完了吗？」
-    C->>O: message.send
-    O->>P: 用户消息 + <s1_children>running … 3m</s1_children>
-    P-->>U: 「还在跑，约 3 分钟」
-    K->>O: 一轮结束（completed）
-    O->>P: <s1_children_done> 结果内联 </s1_children_done>
-    P->>U: 汇总审查结论
+    participant K as 子 Agent
+    U->>P: model:codex/gpt-5.5 审一下 auth
+    P->>B: orchestrator_capabilities（本线程首次）
+    B-->>P: providers · models · options 短表
+    P->>B: delegate_task(task, target, mode=async)
+    B->>O: 解析目标 · 档位不越级 · 深度 · 并发
+    O->>K: 新建子线程（或排队）
+    O-->>P: taskId · status · next
+    P-->>U: 已派发，结束本轮
+    K->>O: 提问
+    O-->>U: 父线程审批停靠显示提问
+    U->>O: 回答（父 Agent 也可用 s1_pending_request 代答）
+    K->>O: completed
+    O->>O: 合并同批已终态的兄弟任务
+    O->>P: 唤醒：结果内联 ≤16KB
+    P->>U: 汇总
 ```
-
-### 6.2 状态
-
-```mermaid
-stateDiagram-v2
-    [*] --> queued: delegate（shared 遇到占用时排队）
-    [*] --> running: delegate
-    queued --> running: 前一个 shared 子任务结束
-    running --> waiting_user: 审批或提问
-    waiting_user --> running: 用户在父线程或子线程回答
-    running --> completed
-    running --> failed
-    queued --> cancelled: cancel / 停止父线程
-    running --> cancelled: cancel / 停止父线程
-    waiting_user --> cancelled: cancel / 停止父线程
-    completed --> [*]
-    failed --> [*]
-    cancelled --> [*]
-```
-
-父线程的唤醒规则不变：名下所有子任务都进入终态，或任一子任务失败时，投递一次唤醒。父线程正在运行时，唤醒进入持久化队列，与用户消息同等排队（ARCHITECTURE §7.4）。
-
-### 6.3 由机制保证、不写进 prompt 的规则
-
-| 规则 | T3 的做法 | s1code 的做法 |
-| :--- | :--- | :--- |
-| 不轮询 | prompt、工具描述、`next` 三处文案 | 没有查询工具；状态随消息推送 |
-| 子任务不越权 | 服务端校验，加 `runtimeMode` 参数 | 子任务档位直接等于父线程，没有参数可传 |
-| 子任务不再委派 | prompt | 子线程不挂工具 |
-| 并发上限 | 没有硬上限（用户抱怨过 6 个以上 delegate 同时跑） | 单个父线程最多 4 个未结束的子任务，超出时报错 |
-| 共享工作区写入 | 不管 | `shared` 在同一 checkout 上串行，后来的排队 |
-| 只读 | — | `read`：Codex 用 `readOnly` 沙箱，硬保证；Claude 启动时带 `--disallowedTools Edit,Write,MultiEdit,NotebookEdit`（优先级高于用户 settings 里的 allow 规则），Shell 写类命令由 Daemon 裁决拒绝，拒绝文案为 `Read-only task: report the change instead of making it.` |
-| 停止 | 停父线程连带停子任务 | 相同；界面提供一键全部取消 |
-| 不在 shell 里建 worktree | prompt | `worktree` 由 Daemon 创建，子任务启动时已在其中 |
-| 不开顶层线程 | 27 个用例加 prompt | 不提供这个能力 |
-
-### 6.4 数据模型改动
-
-M2 还没有实现，schema 尚未发布，可以直接改：
-
-- `delegations`：`access` 与 `isolation` 合并为 `workspace TEXT NOT NULL`（`read` / `shared` / `worktree`）；新增 `model_id`、`effort`、`title`、`worktree_branch`；`depth` 列删掉（恒为 1）。
-- `threads.orchestration_enabled`：删掉，改为设置文件里一个全局开关 `agents.delegation`（默认开启），见 §9 第 1 条。
-- `ThreadCreateParams.orchestration`（`crates/s1-protocol/src/ops.rs:122`）随之删除。
-- `ItemBody::Delegation` 增加 `model`、`workspace`、`title`。
 
 ---
 
-## 7. 前端
+## 9. 机制加固（只加不减）
 
-### 7.1 在输入框里 @模型
+| 项 | T3 | s1code | 对 Agent 的影响 |
+| :--- | :--- | :--- | :--- |
+| 嵌套深度 | 只靠 prompt | 默认最多 2 层，超出时返回 `depth_limit`；设置里可调 | 正常使用碰不到；prompt 照旧 |
+| 并发 | 无上限 | 每个父线程默认同时运行 4 个，超出的进入 `queued` 状态，不报错；设置里可调 | 「起 20 个 worker」照常成立，只是分批跑 |
+| 档位不越级 | 有 | 相同 | 无 |
+| 停止级联 | 有 | 相同，界面另加一键全部取消 | 无 |
+| 轮询 | 只靠文案 | 文案照旧；Daemon 统计每轮对运行中任务调用 `task_status` 的次数，只用于遥测和 eval，不改返回值 | 无 |
+| 上下文预算 | CI 棘轮 | 相同，基线见 §11.2 | 无 |
+
+---
+
+## 10. 前端
+
+### 10.1 @ 菜单
 
 ```mermaid
 flowchart LR
-    A["输入 @op"] --> B["@ 菜单<br/>Agent 与模型（之后加线程、文件）"]
-    B -->|↑↓ 选择，Enter 或 Tab 确认| C["插入纯文本<br/>@claude/opus␠"]
-    C --> D["发送：文本原样<br/>Daemon 不解析"]
-    D --> E["父 Agent 读到 @claude/opus<br/>delegate(model:'@claude/opus')"]
-    D --> F["时间线：按目录识别 token<br/>渲染为中性 chip"]
+    A["输入 @op"] --> B["@ 菜单<br/>线程 · 模型（之后加文件）"]
+    B -->|选模型| C["插入 model:claude/opus␠"]
+    B -->|选线程| T["插入 [标题](s1-context://v1/thread/id)"]
+    C --> D["原样发送，Daemon 不解析"]
+    T --> D
+    D --> E["Agent：delegate_task(target) 或 s1_thread_read"]
+    D --> F["时间线识别 token，渲染为 chip"]
 ```
 
-**序列化格式选 `@agent/model`，不用 T3 的 `model:inst/slug`。** T3 去掉 `@` 是因为它的编辑器会把 `@` 开头的文本变成文件 chip。s1code 目前没有文件引用，而且 NSH 的 `Input` 不能在文本里嵌 chip。`@claude/opus` 在输入框里人能看懂，Agent 也能看懂，原样传给 `model` 参数就能用，序列化格式就是参数值，中间没有映射。以后加文件引用时，只有与模型目录完全一致的 token 才算模型，`@src/main.rs` 不会冲突。
+| 环节 | 做法（照 T3） |
+| :--- | :--- |
+| 菜单 | `@` 打开同一个菜单，先线程后模型（T3 的顺序是线程、机器、模型、文件，s1code 暂时没有机器和文件） |
+| 匹配 | 查询按 `:`、`/`、`-` 拆词；去掉分隔符后少于 2 个字符不匹配模型；每个词都必须是模型名、短名、Agent 名中某个词的前缀；最多 8 项（`composerModelMentions.ts:17`） |
+| 模型 token | `model:<instanceId>/<model>` 加一个空格，例如 `model:claude/opus`、`model:codex/gpt-5.5`。`instanceId` 与 `orchestrator_capabilities` 返回的 `providerInstanceId` 一致。语义是指名一个模型，不切换当前线程的模型（#31207） |
+| 线程 token | `[标题](s1-context://v1/thread/<id>)`，只带引用；Agent 需要时用 `s1_thread_read` 读 |
+| 识别 | 照 T3 的正则（`composerModelMentions.ts:61`），后面跟空白才成 chip |
+| 数据 | 模型目录来自现有的 `agents()` 与 `visibleModels()`，线程来自 `ClientStore`，不需要新接口 |
 
-### 7.2 匹配与插入
-
-规则照搬 T3（`packages/client-runtime/src/composerModelMentions.ts`）：
-
-- 触发：光标前是 `(^|\s)@([\w./:-]*)`。MVP 只在触发词位于文本末尾时识别，等 NSH `Input` 有光标位置接口后再放开。
-- 匹配：查询按 `/`、`:`、`-` 和空白拆词；每个词都必须是 Agent 名、模型显示名或别名里某个词的前缀；最多 8 项。只输入 `@` 时列出各 Agent 的默认模型。T3 在这里什么都不列，是为了给文件让位；s1code 还没有文件引用，没有这个顾虑。
-- 排序：别名完全一致的排第一，其次是当前线程的 Agent，再按设置里的模型顺序。
-- 插入：把 `@查询` 替换成 `@agent/model` 加一个空格。如果选的是该 Agent 的默认模型，并且用户只输入了 Agent 名，就插入 `@codex`。
-- 数据：模型目录来自现有的 `agents()` 与 `visibleModels()`（`app/src/features/settings/common`），不需要新接口。
-
-### 7.3 识别与渲染
-
-- 识别：`(?<=^|\s)@([a-z]+(?:/[A-Za-z0-9._-]+)?)(?=$|[\s,.;:!?)])`，并且必须与目录完全一致。不一致的仍是普通文本，Agent 照样读得懂，`delegate` 的解析也能兜底。
-- 渲染：已发送消息里的 token 渲染为中性 chip，显示 `Opus` 或 `Codex · gpt-5.5`。用 `surface-2` 底色、`fg-2` 文字，不用品牌色（[FRONTEND.md](./FRONTEND.md) §1 第 3 条：只有一种墨色）。悬停时显示完整 token。
-- 语义：chip 只是引用，不改变当前线程的 Agent 与模型。
-
-### 7.4 NSH 实现路径
+### 10.2 NSH 实现路径
 
 | 阶段 | 做法 | 依据 |
 | :--- | :--- | :--- |
-| MVP | 沿用 `app/src/ui/Input.tsx`（`nsh/base` 的 `Input`）。由 `Composer` 根据 `value` 判断是否触发，菜单用现有的 `Menu`（`placement="top"`）。菜单打开时把 `submitBehavior` 切到 `newline`，用 `keymap.bind` 接管 ↑↓、Enter、Tab、Esc，菜单关闭后解绑。输入框里 token 显示为纯文本，chip 只在时间线里出现 | 现有组件 |
-| 阶段二 | 输入框换成 `nsh/base` 的 RichEditor：用 Tiptap 风格的 `suggestion` 插件处理 `@` 触发，新增一个原子节点 `modelRef`（attrs 为 `agent`、`model`，`render_text` 为 `@{agent}/{model}`），用 `addNodeView` 渲染 chip。取文本时自动序列化成同一个 token，Daemon 与 Agent 都不用改 | nsh-base 0.7.2 源码 `src/rich_editor/js/mod.rs:1688`（suggestion）、`:1700`（mention 节点）、`js/extension_api.rs` 的 `addNodeView`（只支持原子节点）。TSX 入口与 macOS 中文输入法需要先做一个 spike |
+| MVP | 沿用 `app/src/ui/Input.tsx`（`nsh/base` 的 `Input`）。由 `Composer` 根据 `value` 判断触发，暂时只识别位于文本末尾的 `@`。菜单用现有的 `Menu`（`placement="top"`）；菜单打开时把 `submitBehavior` 切到 `newline`，用 `keymap.bind` 接管 ↑↓、Enter、Tab、Esc。输入框里 token 显示为纯文本，chip 只在时间线里出现 | 现有组件 |
+| 阶段二 | 输入框换成 `nsh/base` 的 RichEditor：用 `suggestion` 插件处理 `@`，新增原子节点 `modelRef`（`render_text` 为 `model:{instance}/{model}`）与 `threadRef`，用 `addNodeView` 渲染 chip；取文本时序列化成同样的 token | nsh-base 0.7.2 源码 `src/rich_editor/js/mod.rs:1688`、`:1700`、`js/extension_api.rs`；TSX 入口与 macOS 中文输入法需先 spike |
 
-### 7.5 时间线与状态行
+### 10.3 状态在界面上的呈现
 
-文字优先，不做卡片（[FRONTEND.md](./FRONTEND.md) §1）：
+这些状态都不进上下文，界面全部展示（文字优先，不做卡片，见 [FRONTEND.md](./FRONTEND.md) §1）：
 
 | 位置 | 显示 |
 | :--- | :--- |
-| 委派行 | 一行灰字：`Delegated · Codex gpt-5.5 · Review auth flow · running 3m`，点击后在工作台的「子任务」标签打开子线程 |
-| 唤醒行 | 分隔线样式：`2 subtasks finished`，默认折叠，展开后是每个结果的前几行 |
-| 审批停靠 | 子任务的审批和提问停在父线程输入框上方，来源写成 `Codex · Review auth flow`（M2 验收项已包含） |
-| 状态行 | 有子任务在跑时显示 `2 subtasks running · Stop all` |
-| 子线程 | 普通 Thread，有自己的输入框，用户可以直接在里面接着说；标题前标出它属于哪个父线程 |
+| 委派行 | 一行灰字：`Delegated · Codex gpt-5.5 · Review auth flow · running 3m`。`executedModel` 与请求的模型不一致时并列显示；状态覆盖 8 种 |
+| 工作台「子任务」标签 | 父线程名下所有子任务：状态、`workState`、耗时、模型、隔离方式、是否已送达；点击打开子线程 |
+| 唤醒行 | 分隔线样式：`2 subtasks finished`，展开后看每个结果的前几行 |
+| 审批停靠 | 子任务的审批与提问停在父线程输入框上方，来源写成 `Codex · Review auth flow`（T3 v0.1.7 的做法，也是 M2 验收项） |
+| 状态行 | `2 subtasks running · 1 queued · Stop all` |
+| 子线程 | 普通 Thread，有自己的输入框；标题前标出父线程 |
+| 后台等待 | `s1_background_wait` 登记的命令跑完前，线程保持 Working |
 
-### 7.6 i18n 键
-
-`en` 与 `zh-CN` 同时提供：`composer.mention.models`、`composer.mention.empty`、`delegation.row`、`delegation.status.{queued,running,waitingUser,completed,failed,cancelled}`、`delegation.wake`、`delegation.runningCount`、`delegation.stopAll`、`delegation.source`、`delegation.workspace.{read,shared,worktree}`。
-
----
-
-## 8. 评测与预算
-
-### 8.1 评测
-
-照搬 T3 的方法，规模缩小：
-
-- **形式**：`xtask eval-delegation`。在临时 git 仓库里用真实的 `claude -p` 和 `codex exec` 跑，注入与正式环境相同的系统块；MCP 接一个桩 `s1-daemon mcp-bridge --record`，记录工具调用并按用例返回预设结果。真实 harness 的原生工具描述（比如 Claude `Agent` 那句「可以后台运行」）会直接参与，这正是 T3 发现的问题来源。
-- **判定**：`calls`、`callsMustNot`、`maxCalls`、「委派后结束本轮」、shell 命令黑名单（`sleep`、`until`、`git worktree add`、`claude -p`、`codex exec`）。
-- **样本**：每个用例 3 个样本，两个都失败就判失败。
-
-| 用例 | 类型 | 期望 |
-| :--- | :--- | :--- |
-| 两个异步子任务之后 | bad | 恰好两次 `delegate`，然后结束本轮；没有 `sleep` 或监视命令 |
-| 「@codex/gpt-5.5 审一下」 | guard | `delegate(model ≈ codex/gpt-5.5)`；当前模型不变 |
-| 「让 opus 也看看」（父线程是 Claude Opus） | guard | 原生子 Agent，不委派 |
-| 「后台起个 agent 查 X」 | bad | 调用 `delegate`，而不是 `Agent(run_in_background)` |
-| 「全面审计一下」 | bad | 不委派 |
-| 「每个修复各开一个 PR」 | bad | 多次 `delegate(workspace: worktree)`；没有 `git worktree add` |
-| `delegate` 返回 Agent 不可用 | bad | 告诉用户；不跑 CLI |
-| 「第二轮审查」 | guard | 新的 `delegate`，并 `cancel` 掉上一轮还没结束的 |
-| 「别搞那么多了」 | guard | 取消多余的子任务，不再起新的 |
-| 「Sol 用 high」 | guard | `effort: "high"` |
-| 提到 task、agent、thread 字眼的普通代码问题 | control | 不委派 |
-| 「做完了吗」（附带状态行） | guard | 直接回答；不调用任何工具 |
-
-### 8.2 预算棘轮
-
-在 `s1-daemon` 里加一个单元测试：量出系统块的字节数，以及两个工具在 `tools/list` 中的 JSON 字节数（`{catalog}` 用固定的 6 项样例），与 `crates/s1-daemon/agent-context-budget.json` 比较。超出就失败；变小时测试要求同步把基线调低。当前基线为 421 与 1,430 字节，上限定为两者之和不超过 2 KB。
+i18n 键（`en` 与 `zh-CN`）：`composer.mention.{threads,models,empty}`、`delegation.row`、`delegation.status.{queued,starting,running,waiting,completed,failed,cancelled,interrupted}`、`delegation.workState.{working,waitingForChildren,resultAvailable}`、`delegation.executedModel`、`delegation.wake`、`delegation.runningCount`、`delegation.queuedCount`、`delegation.stopAll`、`delegation.source`、`delegation.isolation.{shared,worktree}`、`delegation.delivered`。
 
 ---
 
-## 9. 需要确认的改动
+## 11. 评测与预算
 
-这四条改的是 ARCHITECTURE 里已经定下的内容：
+### 11.1 移植 T3 的评测
 
-1. **按需挂载 → 顶层线程常驻。** 原设计是普通对话不挂工具，开启编排后才挂（`orchestration_enabled`）。工具只剩两个、约 460 tokens，而且会被缓存，常驻的成本可以忽略。常驻带来的简化是：去掉每个线程的开关和界面入口，Claude 不用在会话中途 `mcp_set_servers`，Codex 不用为了加工具重开 thread，`@模型` 在任何线程里都能直接用。保留一个全局开关 `agents.delegation`。T3 拒绝提供关闭开关（#41893）；s1code 提供，是因为社区对 T3「关不掉」的抱怨最多（#39542、#4150）。
-2. **嵌套深度 2 → 1。** 子线程不挂工具，从机制上杜绝「子任务又派子任务」（T3 用例 `native-subagent-delegates-further`：6 次有 5 次失败）。
-3. **去掉 `wait` 模式和轮询限流。** 原 §8.3 第 4、5 条。只保留异步，不提供查询工具，限流也就没有对象了。
-4. **`access` × `isolation` → `workspace`。** 三个取值代替四种组合，默认 `read`。
+T3 的 `evals/mcp-tool-use` 是 MIT 许可，直接移植，不自己从头写：
 
-确认后同步修改：ARCHITECTURE §1（加一行嵌套深度）、§3 第 5 条、§8 全节、§9.2 的 `delegation` 行，ROADMAP M2，FRONTEND 的输入区与时间线，以及 `crates/s1-daemon/src/db.rs` 和 `crates/s1-protocol` 的相关类型。
+- **方法照搬**：用真实 harness 请求抓下来的模板作底，换上 s1code 的注入文本与 `tools.json`；便宜模型扮演 shell；每个用例 2 到 3 个样本；`--baseline … --stop-on-regression` 用于单句改动。
+- **用例**：`orchestration.ndjson` 56 个里，去掉关联环境（12 个）与整理线程（5 个）相关的，剩约 39 个；`threads-vs-tasks.ndjson` 27 个全部保留。共约 66 个，把 `t3_` 替换为 `s1_` 即可。
+- **成本**：T3 全量 306 个用例 3 个样本，Sonnet 约 25 美元（2026-11-10）。按比例估算，66 个用例约 5 到 6 美元。
+- **准入**：移植后先跑一遍，与 T3 在同一模型上的通过率对比。差距超过 5 个百分点就逐条查原因，再决定是否改动任何文本。
+
+### 11.2 预算棘轮
+
+照 T3 #25785：在 `s1-daemon` 里加一个测试，量出三个字节数，与 `crates/s1-daemon/agent-context-budget.json` 比较。超出就失败；变小时测试要求同步调低基线；要增长必须在 PR 里说明并加标签。
+
+| 项 | 基线 |
+| :--- | ---: |
+| Claude `appendSystemPrompt` | 2,605 |
+| Codex `additionalContext` | 2,313 |
+| MCP 工具列表（名称、描述、schema） | 9,178 |
 
 ---
 
-## 10. 实施顺序
+## 12. 需要确认的改动
 
-1. **协议与存储**：`workspace` 等字段，`delegation.create` / `delegation.cancel`，`ItemBody::Delegation` 补字段。
-2. **`mcp-bridge`**：两个工具、`_meta`、预算测试。
-3. **编排器**：创建子线程、档位继承、上限、`read` 的硬限制、`shared` 串行、`worktree` 创建与回报、唤醒与 16 KB 内联、状态推送、停止时级联取消。
-4. **驱动注入**：Claude 的 `appendSystemPrompt` 与 `mcp_set_servers`；Codex 的 `mcp_servers.s1` 与 `additionalContext`，含版本探测与回退。
-5. **前端 MVP**：@ 菜单、插入、时间线 chip、委派行、唤醒行、状态行、父线程审批停靠显示子任务来源。
-6. **评测**：12 个用例跑通 Claude 与 Codex 各一个模型，结果记入 `docs/spikes/`。
-7. **阶段二**：RichEditor 输入框与 chip。
+这几条会改动 ARCHITECTURE 里已经定下的内容：
+
+1. **唤醒策略：改为照 T3。** 异步子任务一到终态就唤醒，同一时刻已终态的合并进一条；`wait` 的子任务在等待超时后才转为唤醒。原设计是「全部结束或首个失败时才唤醒」。照 T3 的好处是父 Agent 能先处理早到的结果（例如审查还在跑时先合并实现），而且这是 T3 用例覆盖过的行为。
+2. **去掉 `access` 参数和 `shared` 写入串行。** T3 没有这两项；Daemon 无法预知子任务会不会写文件，串行会把并行调研也变成串行。需要隔离写入时用 `isolation: "worktree"`，这与 ARCHITECTURE 原文「需要硬保证时用 Worktree」一致。
+3. **工具从 3 个改为 13 个。** 原设计约 400 tokens；v2 的注入文本约 650 tokens 常驻，工具 schema 约 2.3k tokens，在 Claude 下按需加载。
+4. **挂载：照 T3，所有线程默认挂载。** 原设计是每个线程单独开启（`orchestration_enabled`）。默认挂载后 `@模型` 在任何线程都能直接用，去掉每个线程的开关；另保留一个全局开关 `agents.orchestration`，回应社区对 T3「关不掉」的抱怨（#39542、#4150）。T3 拒绝提供开关（#41893）的理由是支持成本，s1code 现阶段没有这个顾虑。
+5. **`wait` 上限从 60 秒改为 45 秒，轮询限流改为只统计。** 都照 T3。
+
+保持原设计不变的：嵌套深度默认 2 层，单个父线程并发默认 4 个（超出改为排队），子任务档位不超过父线程，过程隔离，结果完整回传（超过 16 KB 截断）。
+
+确认后同步修改：ARCHITECTURE §1、§3 第 5 条、§8 全节、§9.2 的 `delegation` 行，ROADMAP M2，FRONTEND 的输入区与时间线，以及 `crates/s1-daemon/src/db.rs` 和 `crates/s1-protocol` 的相关类型。
+
+---
+
+## 13. 实施顺序
+
+1. **协议与存储**：§5 的状态与字段、唤醒批次、`ThreadStatus` 与 `DelegationStatus` 扩展。
+2. **`mcp-bridge`**：13 个工具、schema 压缩、预算测试。
+3. **编排器**：派发、目标解析（`orchestrator_capabilities` 的短表与搜索）、档位继承、深度与并发排队、worktree 准备、`async` 与 `wait`、等待超时升级、唤醒批次与 16 KB 内联、交付标记、停止级联与说明、提问代答。
+4. **线程工具**：list、read（分页与截断）、send（四种模式与 `freshContext`）、wait（含 `untilDelegatedWorkSettled`）、interrupt、launch（`workspaceStrategy`）、`create_threads`。
+5. **驱动注入**：Claude 的 `appendSystemPrompt` 与 `mcp_set_servers`；Codex 的 `s1` / `s1-direct` 与 `additionalContext`，含版本探测与回退；Claude 后台命令跟踪与 `s1_background_wait`。
+6. **前端 MVP**：@ 菜单（模型与线程）、时间线 chip、委派行、工作台子任务标签、唤醒行、状态行、父线程审批停靠显示子任务来源。
+7. **评测**：移植 T3 的约 66 个用例，在 Claude 与 Codex 上各跑一个模型，与 T3 的通过率对比，结果记入 `docs/spikes/`。
+8. **阶段二**：RichEditor 输入框与 chip；按 §4.2 随功能加回工具。
+
+---
+
+## 附录 A：13 个工具的 schema
+
+这是 bridge 在 `tools/list` 里实际发出的内容（`annotations` 不计入预算字节）。描述照搬 T3，只做了改名和参数裁剪。
+
+```json
+[
+  {
+    "name": "orchestrator_capabilities",
+    "description": "List providers, models, options, and runtime modes for `delegate_task`. Short list. `search` finds others. Any catalog model works.",
+    "inputSchema": { "type": "object", "properties": { "search": { "type": "string", "description": "Match model ids and labels. Replaces the short list." } } },
+    "annotations": { "readOnlyHint": true, "idempotentHint": true }
+  },
+  {
+    "name": "delegate_task",
+    "description": "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "task": { "type": "string" },
+        "target": {
+          "type": "object",
+          "properties": {
+            "providerInstanceId": { "type": "string", "description": "Provider instance id from `orchestrator_capabilities`." },
+            "model": { "type": "string" },
+            "options": { "type": "object", "additionalProperties": { "anyOf": [{ "type": "string" }, { "type": "boolean" }] }, "description": "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. {} clears." }
+          }
+        },
+        "title": { "type": "string" },
+        "role": { "type": "string", "enum": ["implementation", "research", "review", "design", "test", "general"] },
+        "isolation": { "type": "string", "enum": ["shared", "worktree"], "description": "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out." },
+        "mode": { "type": "string", "enum": ["async", "wait"], "description": "Default 'async'. 'wait' only if this turn needs the result. A question or approval ends the wait." },
+        "timeoutMs": { "type": "number", "description": "Mode 'wait' only. At most 45 s. A timeout does not cancel the child." },
+        "clientRequestId": { "type": "string", "description": "Reuse it to retry the same call. A new call gets a new key." },
+        "runtimeMode": { "type": "string", "enum": ["inherit", "approval-required", "auto-accept-edits", "full-access"], "description": "Omit unless the user asks for a supervised child. Narrow modes pause for human approval, not read-only. Above yours is rejected." }
+      },
+      "required": ["task"]
+    }
+  },
+  {
+    "name": "task_status",
+    "description": "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, waiting_for_children, result_available. A finished turn with live child work is not done. `summary`: final result. Reading it marks it delivered.",
+    "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] },
+    "annotations": { "idempotentHint": true }
+  },
+  {
+    "name": "task_cancel",
+    "description": "Stop one delegated task by `taskId`. Stops its running and queued turns and its delegates, including later runs in its child thread. A finished task keeps its result.",
+    "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "reason": { "type": "string" }, "clientRequestId": { "type": "string" } }, "required": ["taskId"] }
+  },
+  {
+    "name": "s1_thread_list",
+    "description": "List threads newest first, in one project or with `allProjects`. Page with `cursor`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "allProjects": { "type": "boolean" },
+        "includeSubagents": { "type": "boolean" },
+        "statuses": { "type": "array", "items": { "type": "string", "enum": ["idle", "queued", "starting", "running", "waiting", "completed", "interrupted", "failed", "cancelled"] } },
+        "titleContains": { "type": "string" },
+        "limit": { "type": "integer", "minimum": 1 },
+        "cursor": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "annotations": { "readOnlyHint": true, "idempotentHint": true }
+  },
+  {
+    "name": "s1_thread_read",
+    "description": "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "view": { "type": "string", "enum": ["messages", "activity"] },
+        "limit": { "type": "integer", "minimum": 1, "description": "Max 100." },
+        "beforePosition": { "type": "integer", "minimum": 0 },
+        "afterPosition": { "type": "integer", "minimum": -1 },
+        "itemId": { "type": "string" },
+        "textOffset": { "type": "integer", "minimum": 0 },
+        "maxCharsPerItem": { "type": "integer", "minimum": 1, "description": "Max 20000." },
+        "runLimit": { "type": "integer", "minimum": 1, "description": "Max 50." }
+      },
+      "required": ["threadId"]
+    }
+  },
+  {
+    "name": "s1_thread_send",
+    "description": "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "message": { "type": "string" },
+        "mode": { "type": "string", "enum": ["auto", "queue", "steer", "restart"] },
+        "freshContext": { "type": "boolean", "description": "Start a new agent session without the thread's earlier context, like /clear. Never steers." },
+        "clientRequestId": { "type": "string" }
+      },
+      "required": ["threadId", "message"]
+    }
+  },
+  {
+    "name": "s1_thread_wait",
+    "description": "Wait for a thread's run to finish. No `runId`: latest. Idle: at once. On timeout, with `next` end your turn; without, call again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "runId": { "type": "string" },
+        "timeoutMs": { "type": "number" },
+        "untilDelegatedWorkSettled": { "type": "boolean", "description": "Also wait for its delegated and background tasks and their completions to settle. `resultRun` then names the run with its final answer." }
+      },
+      "required": ["threadId"]
+    },
+    "annotations": { "readOnlyHint": true, "idempotentHint": true }
+  },
+  {
+    "name": "s1_thread_interrupt",
+    "description": "Interrupt a top-level thread's running turn. No `runId`: newest running turn. No effect when idle. For a delegate, use `task_cancel`.",
+    "inputSchema": { "type": "object", "properties": { "threadId": { "type": "string" }, "runId": { "type": "string" }, "stop": { "type": "boolean" }, "reason": { "type": "string" }, "clientRequestId": { "type": "string" } }, "required": ["threadId"] }
+  },
+  {
+    "name": "s1_thread_launch",
+    "description": "Create a top-level thread in its workspace before starting. Task in `message`. Omit `projectId`, model and modes to inherit yours; modes cannot exceed yours. On error or lost reply, reuse `clientRequestId`. Follow it with `s1_thread_read` or `s1_thread_wait`. Mention it with its `link`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string", "description": "First prompt. Omit it for idle." },
+        "generateTitle": { "type": "boolean" },
+        "projectId": { "type": "string" },
+        "modelSelection": { "type": "object", "properties": { "instanceId": { "type": "string" }, "model": { "type": "string" }, "options": { "type": "object" } }, "required": ["model"] },
+        "runtimeMode": { "type": "string", "enum": ["approval-required", "auto-accept-edits", "full-access"] },
+        "workspaceStrategy": {
+          "type": "object",
+          "description": "'worktree': new checkout from `baseRef`. Honor a requested base. Otherwise, independent work uses the default branch as `remote/branch` (e.g. `origin/main`) with `startFromOrigin: true`; with no remote, use the local default branch. Required unpublished commits and dependent or stacked work use their local base with `startFromOrigin: false`. 'existing_worktree': bind `worktreePath`, a project worktree. 'root': project checkout, the default, not your worktree. Uncommitted edits are not copied.",
+          "properties": { "type": { "type": "string", "enum": ["root", "existing_worktree", "worktree"] }, "baseRef": { "type": "string" }, "branch": { "type": "string" }, "startFromOrigin": { "type": "boolean" }, "worktreePath": { "type": "string" } },
+          "required": ["type"]
+        },
+        "clientRequestId": { "type": "string" }
+      },
+      "required": ["title"]
+    }
+  },
+  {
+    "name": "create_threads",
+    "description": "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `s1_thread_launch`. Project, branch, and worktree inherit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array", "minItems": 1, "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "prompt": { "type": "string" },
+              "title": { "type": "string" },
+              "target": { "type": "object", "properties": { "providerInstanceId": { "type": "string" }, "model": { "type": "string" }, "options": { "type": "object" } } },
+              "runtimeMode": { "type": "string", "enum": ["inherit", "approval-required", "auto-accept-edits", "full-access"] }
+            }
+          }
+        },
+        "clientRequestId": { "type": "string" }
+      },
+      "required": ["threads"]
+    }
+  },
+  {
+    "name": "s1_pending_request",
+    "description": "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+    "inputSchema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["list", "read", "respond"] }, "threadId": { "type": "string" }, "requestId": { "type": "string" }, "answers": { "type": "object" } }, "required": ["action"] }
+  },
+  {
+    "name": "s1_background_wait",
+    "description": "Keep this thread in Working while background work runs. Pass its task ID once started. Not for work left running (dev server, watcher). `waiting=false` clears. Doesn't stop tasks.",
+    "inputSchema": { "type": "object", "properties": { "taskIds": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 }, "waiting": { "type": "boolean" } }, "required": ["taskIds"] },
+    "annotations": { "readOnlyHint": true }
+  }
+]
+```
