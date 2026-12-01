@@ -22,7 +22,8 @@ use crate::store::{DelegatedTask, NewMessage, NewThread, StoreResult, TaskUpdate
 pub const RUNNING_TASK_NEXT: &str = "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
 const DEFAULT_WAIT: Duration = Duration::from_secs(30);
 const MAX_WAIT: Duration = Duration::from_secs(45);
-const TITLE_CHARS: usize = 80;
+const SUBAGENT_TITLE_MAX: usize = 72;
+const SUBAGENT_TITLE_KEEP: usize = 69;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,17 +175,42 @@ pub struct CancelResult {
     status: CancelStatus,
 }
 
-pub fn first_line_title(text: &str) -> String {
-    let line = text
-        .lines()
+pub fn first_line_title(text: &str) -> Option<String> {
+    text.split(['\r', '\n', '\u{2028}', '\u{2029}'])
         .map(str::trim)
         .find(|line| !line.is_empty())
-        .unwrap_or_default();
-    let mut title: String = line.chars().take(TITLE_CHARS).collect();
-    if line.chars().count() > TITLE_CHARS {
-        title.push('…');
+        .map(str::to_owned)
+}
+
+pub fn truncate_utf16(text: &str, max: usize, keep: usize) -> String {
+    if text.encode_utf16().count() <= max {
+        return text.to_owned();
     }
-    title
+    let mut units = 0;
+    let kept: String = text
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= keep
+        })
+        .collect();
+    format!("{kept}...")
+}
+
+pub fn subagent_title(
+    parent_title: &str,
+    title: Option<&str>,
+    prompt: &str,
+    ordinal: usize,
+) -> String {
+    let detail = title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .or_else(|| Some(prompt.trim()).filter(|prompt| !prompt.is_empty()));
+    match detail {
+        Some(detail) => truncate_utf16(detail, SUBAGENT_TITLE_MAX, SUBAGENT_TITLE_KEEP),
+        None => format!("{parent_title} subagent {ordinal}"),
+    }
 }
 
 pub fn task_prompt(task: &str, role: Option<Role>) -> String {
@@ -435,7 +461,13 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         resolve_interaction_mode(parent.interaction_mode, args.interaction_mode)?;
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
     let mode = args.mode.unwrap_or(DelegationMode::Async);
-    let title = first_line_title(args.title.as_deref().unwrap_or(&args.task));
+    let ordinal = cx.store().tasks_for_parent(&parent.thread_id)?.len() + 1;
+    let title = subagent_title(
+        &parent.title,
+        args.title.as_deref().and_then(first_line_title).as_deref(),
+        &args.task,
+        ordinal,
+    );
     let at = now_ms();
     let child = cx.store().create_thread(
         NewThread {
@@ -770,8 +802,24 @@ mod tests {
     #[test]
     fn titles_and_prompts_follow_t3() {
         assert_eq!(
-            first_line_title("\n  Review the auth flow\nmore"),
-            "Review the auth flow"
+            first_line_title("\n  Review the auth flow\nmore").as_deref(),
+            Some("Review the auth flow")
+        );
+        assert_eq!(first_line_title(" \n "), None);
+        assert_eq!(
+            subagent_title(
+                "Parent",
+                None,
+                "  Review the auth flow\nReport findings.  ",
+                1
+            ),
+            "Review the auth flow\nReport findings."
+        );
+        assert_eq!(subagent_title("Parent", None, " ", 3), "Parent subagent 3");
+        let long = "x".repeat(80);
+        assert_eq!(
+            subagent_title("P", Some(&long), "", 1),
+            format!("{}...", "x".repeat(69))
         );
         assert_eq!(
             task_prompt("Do it", Some(Role::Review)),

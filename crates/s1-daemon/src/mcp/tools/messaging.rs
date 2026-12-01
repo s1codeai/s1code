@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::Context;
-use super::tasks::{RUNNING_TASK_NEXT, first_line_title};
+use super::tasks::{RUNNING_TASK_NEXT, subagent_title};
 use super::threads::Status;
 use crate::engine::Engine;
 use crate::mcp::args::{Prompt, RequestKey};
@@ -309,7 +309,7 @@ fn follow_up_task(
         parent_thread_id: original.parent_thread_id.clone(),
         parent_run_id: parent_run,
         child_thread_id: Some(child.thread_id.clone()),
-        title: first_line_title(&entry.text),
+        title: subagent_title(&child.title, None, &entry.text, 1),
         task: entry.text.clone(),
         role: None,
         isolation: Isolation::Shared,

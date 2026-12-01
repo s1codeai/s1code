@@ -15,7 +15,7 @@ use time::macros::format_description;
 use super::messaging::output_request_problem;
 use super::tasks::{
     Inheritable, Target, effort_of, first_line_title, resolve_agent, resolve_interaction_mode,
-    resolve_model, resolve_options, resolve_runtime_mode,
+    resolve_model, resolve_options, resolve_runtime_mode, truncate_utf16,
 };
 use super::threads::Status;
 use super::{Context, driver_kind, effective_model};
@@ -600,7 +600,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         NewThread {
             project_id: project.project_id.clone(),
             parent_thread_id: None,
-            title: first_line_title(&args.title),
+            title: first_line_title(&args.title).unwrap_or_else(|| args.title.as_str().to_owned()),
             agent_id: selection.instance_id.clone(),
             model_id: Some(selection.model.clone()).filter(|model| !model.is_empty()),
             effort: effort_of(&selection.options),
@@ -763,30 +763,25 @@ fn batch_title(parent: &ThreadSummary, request: &CreateThreadRequest, index: usi
     let detail = request
         .title
         .as_deref()
-        .map(first_line_title)
-        .filter(|title| !title.is_empty())
+        .and_then(first_line_title)
         .or_else(|| {
-            request.prompt.as_deref().and_then(|prompt| {
-                prompt
-                    .trim()
-                    .split(['\r', '\n', '\u{2028}', '\u{2029}'])
-                    .next()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .map(str::to_owned)
-            })
+            request
+                .prompt
+                .as_deref()
+                .and_then(|prompt| {
+                    prompt
+                        .trim()
+                        .split(['\r', '\n', '\u{2028}', '\u{2029}'])
+                        .next()
+                })
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
         });
-    let Some(detail) = detail else {
-        return format!("{} thread {}", parent.title, index + 1);
-    };
-    if detail.encode_utf16().count() <= BATCH_TITLE_CHARS {
-        return detail;
+    match detail {
+        Some(detail) => truncate_utf16(&detail, BATCH_TITLE_CHARS, BATCH_TITLE_CHARS - 3),
+        None => format!("{} thread {}", parent.title, index + 1),
     }
-    let mut cut: String = detail.chars().take(BATCH_TITLE_CHARS - 3).collect();
-    while cut.encode_utf16().count() > BATCH_TITLE_CHARS - 3 {
-        cut.pop();
-    }
-    format!("{cut}...")
 }
 
 pub async fn create_threads(
