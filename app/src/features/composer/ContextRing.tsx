@@ -6,14 +6,9 @@ import { Tip } from "../../ui/Tip";
 export type ContextUsage = { used: number; max: number | null };
 
 export function contextUsage(): ContextUsage | null {
-  const turns = currentTurns();
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    const turn = turns[index];
-    if (turn.contextTokens != null && turn.contextTokens > 0) {
-      return { used: turn.contextTokens, max: turn.contextWindow != null && turn.contextWindow > 0 ? turn.contextWindow : null };
-    }
-  }
-  return null;
+  const turn = currentTurns().findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
+  if (turn?.contextTokens == null) return null;
+  return { used: turn.contextTokens, max: turn.contextWindow != null && turn.contextWindow > 0 ? turn.contextWindow : null };
 }
 
 function percent(usage: ContextUsage): number | null {

@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${1:-}" in
+  settings | polish) name="$1" ;;
+  *)
+    echo "usage: $0 settings|polish" >&2
+    exit 2
+    ;;
+esac
+
 root="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$HOME/.nsh/bin:$PATH"
 work="$(mktemp -d "${TMPDIR:-/tmp}/s1-shots.XXXXXX")"
@@ -26,17 +34,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
+seed() {
+  local project="$1"
+  shift
+  for prompt in "$@"; do
+    "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/$project" --approve once "$prompt" >/dev/null 2>&1
+  done
+}
+
 cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
 export S1_FAKE_AGENT=1
-mkdir -p "$work/home" "$work/project-a" "$work/project-b" "$root/app/shots"
+mkdir -p "$work/home" "$work/polish-alpha" "$work/polish-beta" "$root/app/shots"
 "$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 50); do
   [ -S "$socket" ] && break
   sleep 0.1
 done
-"$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/project-a" --approve once "Fix the flaky parser test" >/dev/null 2>&1
-"$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/project-b" --approve once "Draft release notes" >/dev/null 2>&1
+seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
+seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
 
 cd "$root/app"
-S1_HOME="$work/home" S1_SOCKET="$socket" nsh test visual/settings.test.tsx --target macos
+S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "visual/$name.test.tsx" --target macos

@@ -10,7 +10,7 @@ use oxc_span::{GetSpan, SourceType};
 
 use crate::source::{LineIndex, files, relative};
 
-pub const LIVE_TESTS: &[&str] = &["app/visual/settings.test.tsx"];
+pub const LIVE_TESTS: &[&str] = &["app/visual/polish.test.tsx", "app/visual/settings.test.tsx"];
 const SCENES: [&str; 3] = ["live", "manual", "final"];
 const TABLE: &str = "LIVE_TESTS in xtask/src/live_tests.rs";
 
@@ -173,7 +173,7 @@ fn describe(shown: &str, open: &Open) -> Option<String> {
     match verdict {
         Verdict::Scene => None,
         Verdict::Live(reason) => Some(format!(
-            "{shown}:{line}:{col}: open() connects to the live daemon and the user's real data in ~/.s1code because {reason}. Give it a literal scene, for example storage: {{ scene: \"final\" }}. A test that must be live goes in {TABLE} and runs only through an isolated script such as scripts/settings-shots.sh."
+            "{shown}:{line}:{col}: open() connects to the live daemon and the user's real data in ~/.s1code because {reason}. Give it a literal scene, for example storage: {{ scene: \"final\" }}. A test that must be live goes in {TABLE} and runs only through the isolated script scripts/shots.sh."
         )),
         Verdict::Unknown(reason) => Some(format!(
             "{shown}:{line}:{col}: cannot confirm that open() uses a scene because {reason}. Write storage: {{ scene: \"final\" }} as an object literal inside the open() call, after any spread."
