@@ -1,6 +1,6 @@
 # s1code Multi-Agent Orchestration Design
 
-> **Status**: v4 confirmed on 2026-12-01, being implemented in the order of §14; implemented behavior is governed by code and tests. Research basis: [research/t3code-orchestration.md](./research/t3code-orchestration.md).
+> **Status**: v4 confirmed on 2026-12-01; M2 local orchestration is shipped in `crates/s1-daemon/src/mcp/` and tested in `crates/s1-daemon/tests/mcp.rs` (remaining gaps in §13.1, deferred scope in §2 and §4.3). Research basis: [research/t3code-orchestration.md](./research/t3code-orchestration.md).
 > **Policy**: Contracts and behavior match T3 Code verbatim—wherever T3 has an established approach, copy it directly rather than inventing our own; write the code in idiomatic Rust (§13). Replace branding only; product features outside orchestration that s1code does not yet have (PRs, browser preview, devices, etc.) are omitted for now and will be copied the same way when they ship.
 > **Tool definitions**: Full definitions of all 33 tools live in [orchestration-tools.json](./orchestration-tools.json), taken from the actual definitions shipped on T3 open-source `main` `a5031e5e`.
 
@@ -10,49 +10,30 @@
 
 1. **Copy tools with zero deviation.** All 33 orchestration-related tools keep T3's descriptions and schemas verbatim, replacing only `t3_` with `s1_` and T3 with s1code.
 2. **Copy transport.** The Daemon serves `/mcp` on a local HTTP listener and issues one Bearer token per Agent session (T3 `McpSessionRegistry`); attachment uploads use upload URLs on the same listener. Both Claude and Codex connect over HTTP, with Codex adding a separate direct registration.
-3. **Copy multi-environment.** One Daemon logs into another's `/mcp` as an OAuth MCP client (T3 peer link); every tool carries `environmentId`, and `delegate_task` can dispatch subtasks to a cloud Daemon.
+3. **Copy multi-environment.** One Daemon logs into another's `/mcp` as an OAuth MCP client (T3 peer link, deferred to M3); every tool carries `environmentId`, and `delegate_task` can dispatch subtasks to a cloud Daemon.
 4. **Copy rules.** Four permission tiers (including `auto`), `async` and `wait`, per-completion wakeup coalesced into batches, 16 KB inline results, no permission escalation, child threads also receive tools, no concurrency or depth caps, enabled by default on all threads with no opt-out toggle (T3 #41893).
-5. **Copy prompts.** Verbatim orchestration instructions, omitting only instructions for unmounted tools (which is itself T3's rule). Sizes: Claude 3,073 bytes, Codex 2,774 bytes, tools 22,265 bytes.
+5. **Copy prompts.** Verbatim orchestration instructions, omitting only instructions for unmounted tools (T3's own rule). Source of truth lives in `crates/s1-daemon/src/mcp/instructions.rs`, with exact byte budgets enforced by `crates/s1-daemon/src/mcp/budget.rs`.
 6. **Copy state.** T3's task statuses, `workState`, delivery states, wakeup batches, thread organization states, and lineage all go into the Daemon and UI.
 7. **Copy frontend.** Composer uses NSH's RichEditor (matching T3's Tiptap editor), `@` menu orders threads, machines, models, and files, serialized into plain-text tokens in messages; subtask opening behavior, approval bubbling, stop, and archive rules match T3.
-8. **Copy evals.** Port T3's `evals/mcp-tool-use` (MIT) and its workflow.
+8. **Port eval cases & Rust runner.** Port T3's 83 `evals/mcp-tool-use` cases (MIT) with a Rust runner (`cargo xtask mcp-tool-use`, Claude models only; external paid CI workflow and Codex code-mode runner are not ported—see [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)).
 9. **The 4 conflicts with prior s1code design** caused by copying T3 are listed in §12: local HTTP listener, Daemon-to-Daemon transport, permission tier count, and chip colors.
 
 ---
 
-## 1. Revision History
+## 1. Porting Rules
 
-| Version | Approach | Issues |
-| :--- | :--- | :--- |
-| v1 | Compressed to two tools (`delegate` and `cancel`), 105-token rules, push status instead of query | Cut proven core capabilities from T3 |
-| v2 | Restored 13 core orchestration tools | Still trimmed parameters, dropped `environmentId`, added custom concurrency & depth caps |
-| v3 | Full parameters, 33 tools, removed caps | Still had custom deviations (see table below) |
-| v4 | Full parity with T3 | — |
-
-Changes reverted back to T3 from v3 → v4:
-
-| Custom v3 choice | v4 (T3 approach) |
-| :--- | :--- |
-| Removed `auto` from `runtimeMode` | Kept; s1code adopts T3's four permission tiers and mappings (§5.4) |
-| Removed `workflowRun` from `s1_thread_launch` | Kept verbatim |
-| Changed attachments to local file paths; added `environmentId` to attachment tools | Restored T3's upload-URL flow and original parameters |
-| stdio `mcp-bridge` | Local HTTP `/mcp` + per-session Bearer token |
-| Reused `s1://pair` and Noise_IK between Daemons | T3 peer link: OAuth client logging into peer `/mcp` |
-| Global toggle `agents.orchestration` | Not offered (explicitly rejected in T3 #41893) |
-| 120-second MCP timeout | 65 minutes (reserved by T3 for `request_secret`, copied verbatim) |
-| `depth` field, cancel-all button | Removed; stopping the parent thread cascades to subtasks (T3) |
-| Plain-text `Input` for MVP recognizing only trailing `@` | RichEditor inline chips (matching T3's Tiptap) |
-| "Settings → Environments" | Matches T3's "Settings → Labs → Linked environments", off by default |
-| Eval gate "gap > 5 percentage points" | T3 workflow: must fail before change, must pass after change, `--baseline --stop-on-regression` |
-
----
-
-## 2. Porting Rules
-
-1. **Copy verbatim**: tools, parameters, descriptions, return fields, error codes and copy, injected prompts, wakeup and permission rules, transport and credentials, multi-environment, frontend interactions, and eval workflow all follow T3 open-source `main` `a5031e5e`.
+1. **Copy verbatim**: tools, parameters, descriptions, return fields, error codes and copy, injected prompts, wakeup and permission rules, transport and credentials, multi-environment, frontend interactions, and eval cases all follow T3 open-source `main` `a5031e5e`.
 2. **Replace branding only**: `t3_` → `s1_`, T3 Code → s1code, MCP server names `t3-code` / `t3-code-direct` → `s1code` / `s1code-direct`, `t3-context://` → `s1-context://`, `T3-Mode-Limit` → `S1-Mode-Limit`, `t3code-peer-link` → `s1code-peer-link`.
 3. **Port product features as they ship**: product features that s1code does not yet have omit both their tools and instructions. This is T3's own rule: "Instructions for unavailable tools would steer the model away" (`CodexDeveloperInstructions.ts`). When a feature ships, add T3's instructions back verbatim.
 4. **Where T3 conflicts with prior s1code design**, list it explicitly in §12 rather than compromising silently.
+
+---
+
+## 2. Shipped vs. Deferred
+
+- **Shipped (M2 local orchestration)**: SQLite task/thread/queue schema (`crates/s1-daemon/src/db.rs`), local HTTP `/mcp` server and per-session Bearer credentials (`crates/s1-daemon/src/mcp/server.rs`, `registry.rs`), 29 local tools dispatched in `crates/s1-daemon/src/mcp/tools/` with scope-based visibility in `catalog.rs`, wakeup batch coalescing (`wake.rs`), worktree isolation (`worktree.rs`), Claude/Codex prompt and MCP injection, context-byte budget tests (`budget.rs`), RichEditor `@` mentions, and the 83 ported eval cases + Rust runner (`xtask/src/eval/`). See §13.1 for small remaining gaps within M2.
+- **Deferred (M3)**: peer link (OAuth pairing, secret store, `S1-Mode-Limit`, forwarding, remote subtasks, `s1_thread_handoff` / `thread_import`, `@machine`), the 4 linked-environment tools (hidden by `catalog.rs`), and cloud traversal.
+- **Deferred (Phase 3+ / unscheduled)**: product-specific tools listed in §4.3 (PR/CI, issues, scheduling, `request_secret`, `send_to_user`, browser/devices/HTML/themes).
 
 ---
 
@@ -95,44 +76,44 @@ flowchart LR
 
 ### 4.1 Catalog
 
-| Group | s1code | T3 Original | Bytes | Visibility (per T3 `EnabledWhen`) | Milestone |
-| :--- | :--- | :--- | ---: | :--- | :--- |
-| Orchestration core | `orchestrator_capabilities` | same | 292 | Always | M2 |
-| | `delegate_task` | same | 1,927 | In-thread | M2 |
-| | `task_status` | same | 405 | In-thread | M2 |
-| | `task_cancel` | same | 398 | In-thread | M2 |
-| | `s1_thread_list` | `t3_thread_list` | 676 | Always | M2 |
-| | `s1_thread_read` | `t3_thread_read` | 943 | Always | M2 |
-| | `s1_thread_send` | `t3_thread_send` | 983 | Always | M2 |
-| | `s1_thread_wait` | `t3_thread_wait` | 690 | Always | M2 |
-| | `s1_thread_interrupt` | `t3_thread_interrupt` | 446 | Always | M2 |
-| | `s1_thread_launch` | `t3_thread_launch` | 3,132 | Always | M2 |
-| | `create_threads` | same | 1,232 | In-thread | M2 |
-| | `s1_pending_request` | `t3_pending_request` | 511 | Always | M2 |
-| | `s1_background_wait` | `t3_background_wait` | 404 | Providers that can hold open on background work (Claude) | M2 |
-| Thread & worktree | `s1_submit_output` | `t3_submit_output` | 326 | In-thread | M2 |
-| | `s1_thread_organize` | `t3_thread_organize` | 547 | Always | M2 |
-| | `s1_thread_update` | `t3_thread_update` | 449 | Always | M2 |
-| | `s1_thread_search` | `t3_thread_search` | 430 | Always | M2 |
-| | `s1_thread_configure` | `t3_thread_configure` | 485 | Always | M2 |
-| | `s1_queue` | `t3_queue` | 852 | Always | M2 |
-| | `s1_worktree_status` | `t3_worktree_status` | 240 | In-thread | M2 |
-| | `s1_worktree_list` | `t3_worktree_list` | 522 | Always | M2 |
-| | `s1_worktree_handoff` | `t3_worktree_handoff` | 811 | In-thread | M2 |
-| | `s1_thread_transfer` | `t3_thread_transfer` | 803 | Always | M2 |
-| Projects | `s1_project_list` | `t3_project_list` | 248 | Always | M2 |
-| | `s1_project_read` | `t3_project_read` | 225 | Always | M2 |
-| Attachments | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | 530 | Always | M2 |
-| | `s1_attachment_discard` | `t3_attachment_discard` | 206 | Always | M2 |
-| | `s1_thread_send_attachments` | `t3_thread_send_attachments` | 878 | Always | M2 |
-| Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | 366 | Always | M2 |
-| Multi-environment | `s1_environment_links` | `t3_environment_links` | 326 | Linked environments enabled | M3 |
-| | `s1_environment_link` | `t3_environment_link` | 941 | Linked environments enabled | M3 |
-| | `s1_environment_unlink` | `t3_environment_unlink` | 327 | Linked environments enabled | M3 |
-| | `s1_thread_handoff` | `t3_thread_handoff` | 714 | Linked environments enabled | M3 |
-| **Total** | **33** | | **22,265** | | |
+Exact tool schemas live in [orchestration-tools.json](./orchestration-tools.json), runtime visibility is enforced in `crates/s1-daemon/src/mcp/catalog.rs`, and byte totals are checked by `crates/s1-daemon/src/mcp/budget.rs` (`cargo xtask mcp-tool-use --context` prints current sizes).
 
-- **Bytes**: counted over name, description, and `inputSchema` in `tools/list`.
+| Group | s1code | T3 Original | Visibility (per T3 `EnabledWhen`) | Milestone |
+| :--- | :--- | :--- | :--- | :--- |
+| Orchestration core | `orchestrator_capabilities` | same | Always | M2 |
+| | `delegate_task` | same | In-thread | M2 |
+| | `task_status` | same | In-thread | M2 |
+| | `task_cancel` | same | In-thread | M2 |
+| | `s1_thread_list` | `t3_thread_list` | Always | M2 |
+| | `s1_thread_read` | `t3_thread_read` | Always | M2 |
+| | `s1_thread_send` | `t3_thread_send` | Always | M2 |
+| | `s1_thread_wait` | `t3_thread_wait` | Always | M2 |
+| | `s1_thread_interrupt` | `t3_thread_interrupt` | Always | M2 |
+| | `s1_thread_launch` | `t3_thread_launch` | Always | M2 |
+| | `create_threads` | same | In-thread | M2 |
+| | `s1_pending_request` | `t3_pending_request` | Always | M2 |
+| | `s1_background_wait` | `t3_background_wait` | Providers that can hold open on background work (Claude) | M2 |
+| Thread & worktree | `s1_submit_output` | `t3_submit_output` | In-thread | M2 |
+| | `s1_thread_organize` | `t3_thread_organize` | Always | M2 |
+| | `s1_thread_update` | `t3_thread_update` | Always | M2 |
+| | `s1_thread_search` | `t3_thread_search` | Always | M2 |
+| | `s1_thread_configure` | `t3_thread_configure` | Always | M2 |
+| | `s1_queue` | `t3_queue` | Always | M2 |
+| | `s1_worktree_status` | `t3_worktree_status` | In-thread | M2 |
+| | `s1_worktree_list` | `t3_worktree_list` | Always | M2 |
+| | `s1_worktree_handoff` | `t3_worktree_handoff` | In-thread | M2 |
+| | `s1_thread_transfer` | `t3_thread_transfer` | Always | M2 |
+| Projects | `s1_project_list` | `t3_project_list` | Always | M2 |
+| | `s1_project_read` | `t3_project_read` | Always | M2 |
+| Attachments | `s1_attachment_prepare_upload` | `t3_attachment_prepare_upload` | Always | M2 |
+| | `s1_attachment_discard` | `t3_attachment_discard` | Always | M2 |
+| | `s1_thread_send_attachments` | `t3_thread_send_attachments` | Always | M2 |
+| Claude Workflow | `s1_workflow_stop` | `t3_workflow_stop` | Always | M2 |
+| Multi-environment | `s1_environment_links` | `t3_environment_links` | Linked environments enabled | M3 |
+| | `s1_environment_link` | `t3_environment_link` | Linked environments enabled | M3 |
+| | `s1_environment_unlink` | `t3_environment_unlink` | Linked environments enabled | M3 |
+| | `s1_thread_handoff` | `t3_thread_handoff` | Linked environments enabled | M3 |
+
 - **In-thread**: T3's `hiddenFromOutsideClients`; hidden from external MCP clients.
 - **Linked environments enabled**: T3's `hiddenWhileLinksOff`. The `environmentId` parameter remains present on all tools at all times, matching T3.
 - **`t3_thread_import`** is `linkedCallersOnly`, callable only by linked Daemons; it belongs to the Daemon-to-Daemon protocol (§9) and is not listed as an Agent tool.
@@ -163,146 +144,9 @@ All parameters are preserved verbatim from T3. The following require correspondi
 | `<runtime_info>` (tells the Agent its harness, file-link format, and media embedding) | When the UI supports clickable file links and embedded media |
 | Browser preview, devices, HTML rendering, themes, project create/update/delete/clone, feedback, MCP server management | Not currently planned |
 
-### 4.4 Example: `delegate_task`
+### 4.4 Tool Schemas
 
-Below is the `delegate_task` definition, verbatim from what T3 actually serves (captured via ToolSearch in a T3 thread during this research):
-
-```json
-{
-  "name": "delegate_task",
-  "description": "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
-  "inputSchema": {
-    "type": "object",
-    "properties": {
-      "clientRequestId": {
-        "type": "string"
-      },
-      "interactionMode": {
-        "enum": [
-          "inherit",
-          "default",
-          "plan"
-        ],
-        "type": "string"
-      },
-      "isolation": {
-        "description": "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
-        "enum": [
-          "shared",
-          "worktree"
-        ],
-        "type": "string"
-      },
-      "mode": {
-        "description": "Default 'async'. 'wait' only if this turn needs the result. A question or approval ends the wait.",
-        "enum": [
-          "async",
-          "wait"
-        ],
-        "type": "string"
-      },
-      "role": {
-        "enum": [
-          "implementation",
-          "research",
-          "review",
-          "design",
-          "test",
-          "general"
-        ],
-        "type": "string"
-      },
-      "runtimeMode": {
-        "description": "Omit unless the user asks for a supervised child. Narrow modes pause for human approval, not read-only. Above yours is rejected.",
-        "enum": [
-          "inherit",
-          "approval-required",
-          "auto-accept-edits",
-          "auto",
-          "full-access"
-        ],
-        "type": "string"
-      },
-      "target": {
-        "properties": {
-          "driverKind": {
-            "type": "string"
-          },
-          "environmentId": {
-            "type": "string"
-          },
-          "model": {
-            "type": "string"
-          },
-          "options": {
-            "anyOf": [
-              {
-                "items": {
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "value": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "boolean"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "value"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "boolean"
-                    }
-                  ]
-                },
-                "type": "object"
-              }
-            ],
-            "description": "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears."
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "providerInstanceId": {
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "task": {
-        "type": "string"
-      },
-      "timeoutMs": {
-        "description": "Mode 'wait' only. At most 45 s. A timeout does not cancel the child.",
-        "type": "number"
-      },
-      "title": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "task"
-    ]
-  }
-}
-```
+Complete JSON schemas for `delegate_task` and all other tools live in [orchestration-tools.json](./orchestration-tools.json) (embedded at compile time by `crates/s1-daemon/src/mcp/catalog.rs`). Do not duplicate schema payloads here.
 
 ### 4.5 Return Values & Errors
 
@@ -378,9 +222,9 @@ Matches T3's four tiers and mappings (`ClaudeAdapterV2.ts:3866`, `CodexAdapterV2
 
 Under `interactionMode: "plan"`, Claude uses `permissionMode: "plan"`; Codex passes `collaborationMode: { mode, settings }` on every `turn/start`, and must pass `default` when exiting plan mode to clear it.
 
-### 5.5 Data Model Changes
+### 5.5 Data Model
 
-M2 is not yet implemented and the schema is unreleased, so we can update directly: add the §5.1 fields to `delegations` and drop `access`; add wakeup batches to parent runs; add the full run-state set, organization state, and lineage to `threads` and drop `orchestration_enabled`; add `auto` to permission tiers; expand `DelegationStatus` to 8 variants; add `model`, `executed_model`, `role`, `isolation`, `work_state`, `title`, and `remote_child` to `ItemBody::Delegation`.
+Implemented in `crates/s1-daemon/src/db.rs`, `crates/s1-daemon/src/store/tasks.rs`, and `crates/s1-protocol/src/task.rs`: `delegated_tasks` stores the §5.1 fields (no `access` column), parent runs track wakeup batches, `threads` stores the full run-state set, organization state, and lineage (no `orchestration_enabled` toggle), permissions use all four tiers including `auto`, `DelegationStatus` has all 8 variants, and `ItemBody::Delegation` carries `model`, `executed_model`, `role`, `isolation`, `work_state`, `title`, and `remote_child`.
 
 ---
 
@@ -401,42 +245,9 @@ M2 is not yet implemented and the schema is unreleased, so we can update directl
 | Claude: Background work you wait on | Verbatim |
 | Claude: `send_to_user` | Tool not mounted; instructions omitted |
 
-### 6.2 Full Injected Text
+### 6.2 Source and Byte Budget
 
-Paragraph 1 (1,511 bytes; Codex `s1code_orchestration_01`):
-
-```text
-## s1code orchestration
-
-Ordinary coding tasks need no s1code tools.
-
-- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model, user-asked settings, a separate checkout (`isolation:"worktree"`), or `delegate_task` by name. A native type on another provider's model counts too. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.
-- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.
-- Every new delegate review or re-check is a new `delegate_task` (brief, findings, objections), never a `s1_thread_send`. Fix small review findings yourself; start no delegate for them. When told to proceed without a delegate, or to run fewer, `task_cancel` the extras. Start no replacement.
-- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `s1_thread_interrupt` on a `childThreadId`.
-- As a subagent or child, do the work yourself. Start no subagents unless your task says to.
-```
-
-Paragraph 2 (1,263 bytes; Codex `s1code_orchestration_02`):
-
-```text
-- `s1_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
-- Given a thread id, `s1_thread_read` it before you answer about it. Asked to settle a thread, this one too: `s1_thread_organize`.
-- Another machine: `s1_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to s1code tools. Continuing this thread there: `s1_thread_handoff`, not a delegate.
-- Unlinked ("delegate this to my vps"): `s1_environment_link` with a `hint` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
-- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.
-- s1code tools may load late. Try the name once before you call it absent.
-```
-
-Claude addendum (295 bytes):
-
-```text
-### Background work you wait on
-
-To wait for a background command or Monitor you started (tests, a build), call `s1_background_wait` with its task ID before you end your turn. Do not mark work you leave running, or PRs. s1code MCP tools are deferred: load one with ToolSearch before you call it.
-```
-
-Totals: Claude 3,073 bytes, Codex 2,774 bytes.
+The injected instruction sections live in `crates/s1-daemon/src/mcp/instructions.rs` (Paragraph 1 + Paragraph 2 for both providers, plus the background-wait addendum for Claude). Exact UTF-8 byte counts for Claude append text, Codex `additionalContext` sections, and the compact MCP tool catalog JSON are enforced against the committed baseline in `crates/s1-daemon/src/mcp/budget.rs` and checked for growth by `.github/workflows/agent-context-budget.yml`; run `cargo xtask mcp-tool-use --context` to inspect current totals.
 
 ### 6.3 Wakeup Messages, Stop Notes, Child Threads
 
@@ -558,8 +369,8 @@ Visual appearance retains the text-first style from [FRONTEND.md](./FRONTEND.md)
 
 ## 11. Evals & Budget (per T3)
 
-- **Evals**: port `evals/mcp-tool-use` (MIT). Use templates captured from real harness requests, swap in s1code's injected text and [orchestration-tools.json](./orchestration-tools.json), and use a cheap model to play the shell; port all 56 cases from `orchestration.ndjson` and 27 cases from `threads-vs-tasks.ndjson` with `t3_` replaced by `s1_`. Default to 2 samples per case, running a 3rd when the first two disagree. Every change to injected text follows T3's process: run `--dry-run` first to verify cases build, confirm failure on the old text and pass on the new text; for single-sentence edits, use `--baseline <results.jsonl> --stop-on-regression`.
-- **Budget ratchet**: per T3 #25785, tests measure three byte counts and compare against a baseline file—failing if any exceeds `main`; intentional increases require a maintainer-applied `agent-context-increase` label. Current baseline: Claude append 3,073, Codex additional context 2,774, tool list 22,265.
+- **Evals**: 83 cases (56 `orchestration.ndjson` + 27 `threads-vs-tasks.ndjson`) ported from T3 `evals/mcp-tool-use` (MIT) with `t3_` → `s1_` brand substitution and executed by the Rust runner `cargo xtask mcp-tool-use` (Claude models only; see [evals/mcp-tool-use/README.md](../evals/mcp-tool-use/README.md)). CI runs offline case validation (`crates/s1-daemon/tests/eval_cases.rs`), not paid model runs; run targeted paid samples manually only when editing injected orchestration text or tool schemas (always `--dry-run` first).
+- **Budget ratchet**: per T3 #25785, `crates/s1-daemon/src/mcp/budget.rs` asserts exact equality against the committed baseline JSON, and `.github/workflows/agent-context-budget.yml` fails PRs on growth unless labeled `agent-context-increase`. Run `cargo xtask mcp-tool-use --context` to inspect current byte counts.
 
 ---
 
@@ -599,7 +410,7 @@ T3 is TypeScript + Effect; s1code is Rust. What we copy is T3's contract and beh
 | Subtasks table | `store/tasks.rs`: all `DelegatedTask` fields are typed, unknown values error on read rather than silently falling back; partial updates use `TaskUpdate` |
 | `ClaudeAdapterV2` injection | `s1-claude`: `initialize` adds `appendSystemPrompt`, sends `mcp_set_servers` after session start; Claude settings parsed via structs |
 | `CodexAdapterV2` injection | `s1-codex`: `mcp_servers.*` in `thread/start` config serialized from structs; `turn/start` attaches `additionalContext` |
-| `evals/mcp-tool-use` | Kept in TypeScript under `evals/`, reading s1code's injected text and tool definitions |
+| `evals/mcp-tool-use` | Rust runner in `xtask/src/eval/` (`cargo xtask mcp-tool-use`), reading s1code's injected text and tool definitions |
 
 ### 13.1 Remaining Gaps vs. T3
 
@@ -621,17 +432,3 @@ Still unaligned:
 - **Codex models in evals**: T3's Codex evals run through a code-mode sandbox (the model writes JavaScript executed by T3); the Rust runner does not yet support `gpt-*` models.
 - **Title generation settings**: T3 lets settings specify the title-generation model and instructions; s1code always uses the thread agent's lightweight model (Claude `claude-haiku-5-5`, Codex `gpt-6-luna`) with no custom instructions.
 - **M3**: linked environments, handoff, and PR tools are not yet implemented; their eval cases will pass once those features ship.
-
----
-
-## 14. Implementation Order
-
-1. **Protocol & storage**: all §5 states, four permission tiers and plan mode, wakeup batches.
-2. **`/mcp`**: HTTP listener, credential issuance and verification, visibility rules, budget tests; attachment upload endpoint.
-3. **Orchestrator**: `orchestrator_capabilities`, `delegate_task` (`async` and `wait`, timeout escalation, worktree, tier inheritance), wakeup batches and 16 KB inline budget, delivery markers, `task_status`, `task_cancel`, stop cascade and notes, `s1_pending_request`.
-4. **Thread & worktree tools**: list, read, send, wait, interrupt, launch (including `scratch`, attachments, `outputSchema`), `create_threads`, `s1_submit_output`, organize, update, search, configure, queue, transfer, the 3 worktree tools, project queries, the 3 attachment tools, `s1_workflow_stop`.
-5. **Driver injection**: Claude `appendSystemPrompt`, `mcp_set_servers`, `allowedTools`, permission mapping, and background command tracking; Codex `s1code` / `s1code-direct`, `additionalContext`, `collaborationMode`, permission mapping.
-6. **Frontend**: RichEditor composer and `@` menu (starting with a spike for TSX entry and Chinese IME), subtask and approval interactions.
-7. **Evals**: port T3's 83 cases, run one model each on Claude and Codex, and record results under `docs/spikes/`.
-8. **M3**: peer link (OAuth pairing, secret store, `S1-Mode-Limit`, expiry/renewal), forwarding, remote subtasks, handoff and `thread_import`, `@machine`, the 4 environment tools, cloud traversal.
-9. **Copy as features ship**: the product tools and instructions listed in §4.3.

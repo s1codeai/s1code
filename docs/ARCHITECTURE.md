@@ -45,10 +45,10 @@ For language, zero-comment policy, copy i18n, and component-layer import boundar
 ## 4. Overall Topology
 
 - **Client**: On desktop startup, launches and supervises the local `s1-daemon` (reusing it if already running), while also connecting to any number of remote daemons (called environments). Closing the window does not interrupt any running task.
-- **`s1-daemon`**: Single binary responsible for agent process lifecycle, normalization, orchestration scheduling (§8, designed), permission adjudication, and SQLite persistence.
+- **`s1-daemon`**: Single binary responsible for agent process lifecycle, normalization, local orchestration scheduling (§8), permission adjudication, and SQLite persistence.
 - **`s1-relay`**: Minimal relay that forwards ciphertext frames solely by `daemon_id`.
 
-Nodes marked "(designed)" in the diagram (Tailscale, `s1-relay`) are not yet implemented; see §6 and §8 for their designs.
+Nodes marked "(designed)" in the diagram (Tailscale, `s1-relay`) are not yet implemented; see §6 (and §8 / [ORCHESTRATION.md](./ORCHESTRATION.md) §9 for multi-environment peer links) for their designs.
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ flowchart LR
 | `crates/s1-provider` | Shared driver interface (`Provider` trait, session config, emitted events, issued commands, status), agent registry, login-shell environment probing, output truncation and line-level diffs, plus offline `FakeProvider` |
 | `crates/s1-claude` | Claude Code driver: spawns `claude` following T3, stream-json I/O, normalization, and approvals |
 | `crates/s1-codex` | Codex driver: shared `codex app-server`, JSON-RPC I/O, normalization, and approvals |
-| `crates/s1-daemon` | Headless daemon plus `pair` / `devices` subcommands, SQLite, orchestrator, and `/mcp` |
+| `crates/s1-daemon` | Headless daemon (`serve` / `agents` / `chat` CLI; `pair` / `devices` planned in §6), SQLite, orchestrator, and `/mcp` |
 | `crates/s1-relay` | Zero-knowledge relay |
 | `crates/s1-client-core` | Client core: connection management, sync, folding events into UI-readable state, fixed scene data source. Does not depend on NSH and can be tested standalone with `cargo test` |
 | `app/` | NSH mixed project. `App.tsx` is the entry point, `theme.json` holds design tokens, `locales/` holds copy |
@@ -129,7 +129,7 @@ Protocol & Network  s1-protocol; s1-transport → s1-wire
 | Client framework | Native Shell (`nsh.dev`) mixed | Rust engine + native platform views; TSX hot reload; one codebase targeting macOS / iOS / Android / Web |
 | UI behavior layer | `nsh/base` | Behavior for virtualized lists, Markdown, diffs, inputs, overlays, etc., without styling |
 | Agent integration | Hand-written stream-json and JSON-RPC line-protocol layers | Implements T3 Code's wire messages and flows without depending on any Agent SDK; see §9 |
-| MCP orchestration bridge | `rmcp` (designed) | Official Rust MCP SDK, stdio transport |
+| MCP orchestration bridge | `rmcp` | Official Rust MCP SDK, Streamable HTTP at `/mcp` (`crates/s1-daemon/src/mcp/server.rs`) |
 | Async & networking | `tokio`; `axum` and `tokio-tungstenite` for remote transport (designed) | Shared across daemon, relay, and native client |
 | Cryptography | `snow`, `x25519-dalek` (designed) | Noise handshakes and static keys; no Ed25519 signatures |
 | Persistence | `rusqlite` (bundled, WAL) | Single file, zero external dependencies |
@@ -261,7 +261,7 @@ Multiple devices can connect to the same daemon concurrently. Approvals are firs
 
 Mirrors T3 Code's implementation model verbatim. See [ORCHESTRATION.md](./ORCHESTRATION.md) for the specification and [orchestration-tools.json](./orchestration-tools.json) for tool definitions. Highlights:
 
-- **Tools**: 33 orchestration-related tools with descriptions and parameters identical to T3 word-for-word except for brand name replacement; non-orchestration product features that s1code does not yet have are not mounted. Mounted by default on all threads with no disable toggle.
+- **Tools**: 33 tool definitions are embedded in [orchestration-tools.json](./orchestration-tools.json) (matching T3 word-for-word except brand name replacement; non-orchestration product features not yet built are omitted). Runtime visibility is narrower and resolved per session in `crates/s1-daemon/src/mcp/catalog.rs`: the 4 linked-environment tools remain hidden until M3, `s1_background_wait` is scoped to providers that support it (Claude), and in-thread tools are hidden from outside clients. Mounted by default on all threads with no disable toggle.
 - **Transport**: The daemon serves `/mcp` on a local HTTP listener with one Bearer token per agent session; Claude registers the HTTP server via `mcp_set_servers`, while Codex registers `s1code` and a blocking-only `s1code-direct` in `thread/start` config.
 - **Rules**: `async` and `wait` (≤45 s, upgrading to wakeup on timeout), per-completion wakeup for async subtasks with batch coalescing, up to 16 KB inline results, no permission escalation for subtasks, child threads mount tools as usual, and no concurrency or nesting caps.
 - **Prompt injection**: Claude uses `appendSystemPrompt` in `initialize`, and Codex uses `additionalContext` on every `turn/start`, taking T3's verbatim text minus guidance for unmounted tools.
@@ -273,7 +273,15 @@ Mirrors T3 Code's implementation model verbatim. See [ORCHESTRATION.md](./ORCHES
 
 ### 9.1 Integration and Registry
 
-Currently connects directly to two locally installed CLIs, Claude Code and Codex, implemented line-for-line against T3 Code v0.1.13 (MIT license, `github.com/pingdotgg/t3code`) source code (flags, environment variables, wire messages, timeouts, mode mapping, and approval responses all match the source rather than guesswork). Integration of agy (Gemini) and generic ACP agents is planned; see the root [AGENTS.md](../AGENTS.md) for integration rules.
+Currently connects directly to two locally installed CLIs, Claude Code and Codex, implemented line-for-line against T3 Code v0.1.13 (MIT license, `github.com/pingdotgg/t3code`) source code (flags, environment variables, wire messages, timeouts, mode mapping, and approval responses all match the source rather than guesswork). Integration of agy (Gemini, `agy acp`) and generic ACP agents is planned.
+
+Integration rules for all drivers:
+
+- **Official interfaces and strict ACP**: generic ACP agents follow the ACP specification (`https://agentclientprotocol.com/`). The shared ACP adapter must not branch on vendor names or add proprietary extensions or workarounds; when an agent is non-compliant or lacks a capability, downgrade via capability declarations and file an upstream issue with a minimal protocol transcript and spec section.
+- **Honest capabilities**: advertise only capabilities the agent genuinely supports and let orchestration and UI downgrade for the rest; advertising a capability that fails at runtime is an s1code bug.
+- **Native permission modes only**: expose only permission tiers natively supported by the agent rather than simulating missing tiers by auto-approving requests (the settled read-only auto-allow policy remains, provided the UI never promises guarantees the agent cannot enforce).
+- **Passive probing**: background checks for installation, login status, and model catalogs must not open sessions, start user MCP servers, trigger hooks, or launch sign-in flows.
+- **Recorded-trace verification**: verify driver behavior by replaying traces recorded from real agents (see [evals/tool-trace/README.md](../evals/tool-trace/README.md)); use unit tests for pure logic and failure paths that real agents cannot trigger on demand.
 
 | Agent | Crate | Process | Protocol |
 | :--- | :--- | :--- | :--- |
@@ -286,7 +294,7 @@ Both drivers and the fake driver implement the `Provider` trait in `s1-provider`
 
 **Environment and discovery.** On startup, the daemon reads the login shell once following T3 server's `fixPath`: tries `$SHELL`, the account login shell, and `/bin/zsh` in order, running `-ilc` to print `PATH` and other variables (5 s timeout, then an additional 20 s on first timeout; falls back to `launchctl getenv PATH` on macOS if all fail), placing the shell's `PATH` ahead of the inherited one. All agent processes inherit this environment, so launching from the Dock still finds CLIs under `~/.local/bin`.
 
-**Status.** Claude runs `claude --version` followed by a handshake-only startup probe (no model request) to read account info; the probe always passes `--strict-mcp-config` with only managed MCP config so passive probing never starts the user's MCP servers. Codex launches a short-lived app-server and calls `account/read` after `initialize`. Checks run once at startup and every 5 minutes thereafter, retrying after 30 s if any agent is still checking. Results ship in `AgentInfo.status` (see `crates/s1-daemon/src/launcher.rs` for values).
+**Status.** Claude runs `claude --version` followed by a handshake-only startup probe (no model request) to read account info; the probe always passes `--strict-mcp-config` with only managed MCP config so passive probing never starts the user's MCP servers. Codex launches a short-lived app-server and calls `account/read` after `initialize`. Checks run once at startup and thereafter on a configurable refresh interval (default 5 minutes; see `crates/s1-daemon/src/engine.rs`, `crates/s1-protocol/src/settings.rs`, and [SETTINGS.md](./SETTINGS.md)), retrying after 30 s if any agent is still checking. Results ship in `AgentInfo.status` (see `crates/s1-daemon/src/launcher.rs` for values).
 
 **Permission mode mapping:**
 

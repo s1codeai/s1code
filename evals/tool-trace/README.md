@@ -6,12 +6,11 @@ Run from the repository root with the locally authenticated agents. Each run use
 cargo build -p s1-daemon
 trace_dir=$(mktemp -d /tmp/s1t.XXXXXX)
 export S1_HOME="$trace_dir/home"
-export S1_SOCKET="$trace_dir/daemon.sock"
 target/debug/s1-daemon serve &
 trace_pid=$!
 ```
 
-After the daemon reports its listening socket, run the turns and stop the recorded process.
+`s1-daemon` derives the socket path at `$S1_HOME/run/daemon.sock` (it ignores `S1_SOCKET`; pass the same `--socket` flag to both `serve` and `chat` if you need a custom path). After the daemon reports its listening socket, run the turns and stop the recorded process.
 
 ```sh
 for agent in claude codex; do

@@ -82,5 +82,6 @@ cargo xtask mcp-tool-use --model claude-opus-5-5 --out target/mcp-tool-use/opus
 ## 现状
 
 - `crates/s1-daemon/tests/eval_cases.rs` 在 CI 里检查：用例齐全、不再出现 `t3_` 工具名、点到的工具要么在 [orchestration-tools.json](../../docs/orchestration-tools.json) 里，要么是尚未挂载的工具（关联环境、移交、PR 工具），要么是 Agent 自带的工具。
+- 仅在修改注入的编排提示词或工具描述/schema 时才按需手动运行付费模型评测；普通 Rust/UI 改动不需要跑。仓库只移植了用例集与 Rust 执行器，未移植 T3 的外部付费评测 CI workflow（当前 GitHub Actions 仅运行 `ci.yml` 离线检查与 `agent-context-budget.yml` 字节预算检查）。
 - 依赖尚未挂载工具的用例，要等对应功能（M3 关联环境、PR 工具）上线后才能跑通。
 - 执行器已移植为 `cargo xtask mcp-tool-use`（Rust，代码在 `xtask/src/eval/`），只支持 Claude 模型。单元测试覆盖评分规则、每个用例都能构建 Claude 请求，以及用脚本化模型走完的工具循环；还没有用付费模型跑过，暂无基线结果。
