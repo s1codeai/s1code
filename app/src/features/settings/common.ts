@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { ActionResult, AgentView, ModelView } from "../../store/client";
+import type { ActionResult, AgentView, FailureCode, ModelView } from "../../store/client";
 import { showToast } from "../../ui/Toast";
 import { failureText } from "../shell/failures";
 
@@ -75,8 +75,8 @@ export function statusGlyph(agent: AgentView): "success" | "warning" | "destruct
   }
 }
 
-function settingFailure(code: string | null | undefined): string {
-  return code === "invalid_params" ? t("failure.invalidSetting") : failureText(code);
+function settingFailure(code: FailureCode | null | undefined): string {
+  return code === "invalidParams" ? t("failure.invalidSetting") : failureText(code);
 }
 
 export function persist(pending: Promise<ActionResult>) {

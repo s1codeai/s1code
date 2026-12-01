@@ -78,7 +78,9 @@ function EnvEditor(props: { agent: AgentView }) {
   const save = (env: { key: string; value: string }[]) => persist(saveAgentSettings(props.agent.agentId, { env }));
   const setAt = (index: number, change: { key?: string; value?: string }) => {
     const list = saved().map((pair) => ({ ...pair }));
-    list[index] = { ...list[index], ...change };
+    const current = list[index];
+    if (!current) return;
+    list[index] = { ...current, ...change };
     save(list);
   };
   const remove = (index: number) => save(saved().filter((_, i) => i !== index));
