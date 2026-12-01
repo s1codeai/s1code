@@ -712,7 +712,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
     };
     let result = LaunchResult {
         thread_id: thread.thread_id.clone(),
-        link: thread_link(&thread.thread_id),
+        link: thread_link(&thread.thread_id, Some(&thread.title)),
         project_id: project.project_id,
         model_selection: selection,
         status: run_id.as_ref().map(|_| Status::Starting),
@@ -897,7 +897,7 @@ pub async fn create_threads(
             None => None,
         };
         let entry = CreatedThread {
-            link: thread_link(&thread.thread_id),
+            link: thread_link(&thread.thread_id, Some(&thread.title)),
             status: if run_id.is_some() {
                 Status::Starting
             } else {

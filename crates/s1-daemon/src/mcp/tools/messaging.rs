@@ -268,7 +268,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     };
     let result = SendResult {
         thread_id: target.thread_id.clone(),
-        link: thread_link(&target.thread_id),
+        link: thread_link(&target.thread_id, Some(&target.title)),
         message_id: accepted.item_id,
         run_id,
         task_id,

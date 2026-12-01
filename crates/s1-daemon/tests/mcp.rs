@@ -167,7 +167,7 @@ async fn serves_t3_tools_over_http_with_a_bearer_token() {
     assert_eq!(listed["threadId"], h.thread.thread_id.as_str());
     assert_eq!(
         listed["link"],
-        format!("<s1-thread://v1/{}>", h.thread.thread_id)
+        format!("[Parent](s1-thread://v2/local/{})", h.thread.thread_id)
     );
 
     let remote = rpc(
@@ -802,7 +802,10 @@ async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     assert_eq!(sent["status"], "starting");
     assert_eq!(
         sent["link"],
-        format!("<s1-thread://v1/{}>", other.thread_id)
+        format!(
+            "[{}](s1-thread://v2/local/{})",
+            other.title, other.thread_id
+        )
     );
     let run_id = sent["runId"].as_str().unwrap().to_owned();
     let replay = call(

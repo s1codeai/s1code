@@ -56,38 +56,70 @@ impl Failure {
 }
 
 pub async fn receive(engine: &Engine, token: &str, request: Request<Incoming>) -> Reply {
-    if request.method() != Method::POST {
-        return text(StatusCode::NOT_FOUND, "Not Found");
+    let (parts, mut body) = request.into_parts();
+    match accept(engine, token, &parts) {
+        Ok(claims) => persist(engine, &claims, body).await,
+        Err(rejection) => {
+            drain(&mut body).await;
+            rejection.reply()
+        }
     }
-    let Some(claims) = engine.mcp().attachments.verify(token, now_ms()) else {
-        return text(StatusCode::NOT_FOUND, "Not Found");
-    };
-    if let Some(length) = request.headers().get(header::CONTENT_LENGTH) {
+}
+
+enum Rejection {
+    NotFound,
+    LengthMismatch,
+}
+
+impl Rejection {
+    fn reply(self) -> Reply {
+        match self {
+            Self::NotFound => text(StatusCode::NOT_FOUND, "Not Found"),
+            Self::LengthMismatch => text(
+                StatusCode::BAD_REQUEST,
+                "Content-Length must match the upload size.",
+            ),
+        }
+    }
+}
+
+fn accept(engine: &Engine, token: &str, parts: &http::request::Parts) -> Result<Claims, Rejection> {
+    if parts.method != Method::POST {
+        return Err(Rejection::NotFound);
+    }
+    let claims = engine
+        .mcp()
+        .attachments
+        .verify(token, now_ms())
+        .ok_or(Rejection::NotFound)?;
+    if let Some(length) = parts.headers.get(header::CONTENT_LENGTH) {
         let matches = length
             .to_str()
             .ok()
             .and_then(|value| value.trim().parse::<u64>().ok())
             == Some(claims.size_bytes);
         if !matches {
-            return text(
-                StatusCode::BAD_REQUEST,
-                "Content-Length must match the upload size.",
-            );
+            return Err(Rejection::LengthMismatch);
         }
     }
+    Ok(claims)
+}
+
+async fn persist(engine: &Engine, claims: &Claims, mut body: Incoming) -> Reply {
     let dir = engine.mcp().attachments.dir();
-    let target = attachments::final_path(&dir, &claims);
+    let target = attachments::final_path(&dir, claims);
     let Some(file_name) = target
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
     else {
+        drain(&mut body).await;
         return text(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to resolve attachment path.",
         );
     };
     let part = dir.join(format!("{file_name}.{}.part", uuid::Uuid::new_v4()));
-    let outcome = store(&dir, &part, &target, &claims, request.into_body()).await;
+    let outcome = store(&dir, &part, &target, claims, body).await;
     let _ = tokio::fs::remove_file(&part).await;
     match outcome {
         Ok(()) => no_content(),

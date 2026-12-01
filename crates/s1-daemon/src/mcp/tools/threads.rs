@@ -201,7 +201,7 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         thread_id: thread.thread_id.clone(),
         project_id: thread.project_id.clone(),
         title: thread.title.clone(),
-        link: thread_link(&thread.thread_id),
+        link: thread_link(&thread.thread_id, Some(&thread.title)),
         created_by: thread.created_by,
         creation_source: thread.creation_source,
         status: facts.status(thread),

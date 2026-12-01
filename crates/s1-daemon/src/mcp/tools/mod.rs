@@ -211,12 +211,16 @@ impl Context<'_> {
 
 pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
     let start = text.find("s1-thread://v")?;
-    let id = text[start..]
-        .trim_end_matches(['>', ')'])
-        .rsplit('/')
-        .next()?
-        .trim();
-    (!id.is_empty()).then(|| ThreadId::from_raw(id))
+    let href: &str = text[start..]
+        .split(|c: char| c.is_whitespace() || c == '>' || c == ')')
+        .next()?;
+    let path = href.strip_prefix("s1-thread://")?;
+    let id = match path.split_once('/')? {
+        ("v1", id) => id,
+        ("v2", rest) => rest.split_once('/')?.1,
+        _ => return None,
+    };
+    (!id.is_empty() && !id.contains('/')).then(|| ThreadId::from_raw(id))
 }
 
 #[derive(Debug)]
@@ -352,7 +356,19 @@ mod tests {
             parse_thread_link("<s1-thread://v1/thr_ABC>"),
             Some(ThreadId::from_raw("thr_ABC"))
         );
+        assert_eq!(
+            parse_thread_link("see [Fix login](s1-thread://v2/local/thr_ABC) now"),
+            Some(ThreadId::from_raw("thr_ABC"))
+        );
         assert_eq!(parse_thread_link("thr_ABC"), None);
+        assert_eq!(
+            crate::mcp::thread_link(&ThreadId::from_raw("thr_A"), Some("Fix [login]\nflow")),
+            "[Fix login flow](s1-thread://v2/local/thr_A)"
+        );
+        assert_eq!(
+            crate::mcp::thread_link(&ThreadId::from_raw("thr_A"), None),
+            "<s1-thread://v2/local/thr_A>"
+        );
     }
 
     #[test]

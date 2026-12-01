@@ -638,7 +638,10 @@ fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreRes
     Ok(TaskView {
         task_id: task.task_id.clone(),
         child_thread_id: child.cloned(),
-        link: child.map(thread_link),
+        link: child.map(|id| {
+            let title = engine.store().thread(id).ok().map(|thread| thread.title);
+            thread_link(id, title.as_deref())
+        }),
         child_run_id,
         child_node_id: task.task_id.clone(),
         status,

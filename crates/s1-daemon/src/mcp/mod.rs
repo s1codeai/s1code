@@ -94,6 +94,26 @@ pub async fn start(engine: &Arc<Engine>) -> std::io::Result<String> {
     Ok(engine.mcp().endpoint.get_or_init(|| endpoint).clone())
 }
 
-pub fn thread_link(thread_id: &ThreadId) -> String {
-    format!("<s1-thread://v1/{thread_id}>")
+pub const LOCAL_ENVIRONMENT: &str = "local";
+
+fn link_label(label: &str) -> String {
+    label
+        .replace(['[', ']', '\\', '\r', '\n'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn thread_link(thread_id: &ThreadId, title: Option<&str>) -> String {
+    let href = format!("s1-thread://v2/{LOCAL_ENVIRONMENT}/{thread_id}");
+    let label = title.map(link_label).unwrap_or_default();
+    if label.is_empty() {
+        return format!("<{href}>");
+    }
+    let destination = if href.contains(['(', ')']) {
+        format!("<{href}>")
+    } else {
+        href
+    };
+    format!("[{label}]({destination})")
 }
