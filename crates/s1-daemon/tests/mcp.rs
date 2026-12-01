@@ -176,10 +176,32 @@ async fn serves_t3_tools_over_http_with_a_bearer_token() {
     )
     .await;
     assert_eq!(remote["result"]["isError"], true);
-    assert_eq!(
-        remote["result"]["structuredContent"]["code"],
-        "invalid_request"
-    );
+    assert!(remote["result"].get("structuredContent").is_none());
+    let failure = tool_output(&remote["result"]);
+    assert_eq!(failure["_tag"], "OrchestratorMcpFailure");
+    assert_eq!(failure["code"], "invalid_request");
+
+    let unknown = rpc(
+        &h,
+        &token,
+        "tools/call",
+        json!({ "name": "task_status", "arguments": { "taskId": "t", "verbose": true } }),
+    )
+    .await;
+    assert_eq!(unknown["result"]["isError"], true);
+    let text = unknown["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with(
+        "Unknown argument \"verbose\". Accepted arguments: taskId.\nExpected inputSchema: {"
+    ));
+}
+
+fn tool_output(result: &Value) -> Value {
+    if result["isError"] == true {
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        serde_json::from_str(text).unwrap_or_else(|_| json!({ "text": text }))
+    } else {
+        result["structuredContent"].clone()
+    }
 }
 
 async fn wait_until(mut check: impl FnMut() -> bool) {
@@ -255,7 +277,7 @@ async fn call(h: &Harness, token: &str, name: &str, arguments: Value) -> Value {
         json!({ "name": name, "arguments": arguments }),
     )
     .await;
-    response["result"]["structuredContent"].clone()
+    tool_output(&response["result"])
 }
 
 #[tokio::test]

@@ -78,7 +78,19 @@ impl Context<'_> {
     }
 }
 
-pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> ToolResult<Value> {
+#[derive(Debug)]
+pub enum CallError {
+    Arguments(String),
+    Failed(ToolError),
+}
+
+impl From<ToolError> for CallError {
+    fn from(error: ToolError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<Value, CallError> {
     match tool {
         ToolName::OrchestratorCapabilities => encode(capabilities::run(cx, decode(args)?)),
         ToolName::DelegateTask => encode(tasks::delegate(cx, decode(args)?).await),
@@ -91,15 +103,14 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> ToolRes
     }
 }
 
-fn decode<T: DeserializeOwned>(args: JsonObject) -> ToolResult<T> {
-    Ok(serde_json::from_value(Value::Object(args))?)
+fn decode<T: DeserializeOwned>(args: JsonObject) -> Result<T, CallError> {
+    serde_json::from_value(Value::Object(args)).map_err(|err| CallError::Arguments(err.to_string()))
 }
 
-fn encode<T: Serialize>(result: ToolResult<T>) -> ToolResult<Value> {
-    result.and_then(|value| {
-        serde_json::to_value(value)
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))
-    })
+fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {
+    let value = result?;
+    serde_json::to_value(value)
+        .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()).into())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
