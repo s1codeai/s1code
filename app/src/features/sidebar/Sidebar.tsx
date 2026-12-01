@@ -165,7 +165,7 @@ function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
       testID={`thread-${props.thread.threadId}`}
       label={props.thread.title || t("thread.untitled")}
       indent={props.nested === true}
-      tone={props.thread.archived ? "3" : child() ? "2" : "1"}
+      tone={props.thread.archived || child() ? "3" : "2"}
       selected={currentThreadId() === props.thread.threadId}
       leading={
         <View class="w-4 shrink-0 items-center">

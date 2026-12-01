@@ -50,7 +50,7 @@ export function ListItem(props: ListItemProps) {
         {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} tone="3" hoverTone="1" />}
       </If>
       {props.leading}
-      <Txt grow lines={1} fade tone={props.tone ?? "1"} hoverTone="1">
+      <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">
         {props.label}
       </Txt>
       <If when={showActions()}>

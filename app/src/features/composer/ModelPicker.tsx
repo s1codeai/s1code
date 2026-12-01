@@ -38,21 +38,23 @@ function normalized(agent: AgentView | undefined, model: string, effort: string)
   return effort && allowed.includes(effort) ? effort : "";
 }
 
-export function pickerLabel(agent: AgentView | undefined, agentId: string | undefined, model: string, effort: string): string {
-  const name = model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
-  return effort ? `${name} ${effortLabel(effort)}` : name;
+export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
+  return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
 }
 
-function PickerTrigger(props: { label: string; testID: string }) {
+function PickerTrigger(props: { name: string; effort: string; testID: string }) {
   return (
     <View
       testID={props.testID}
-      class="group h-7 max-w-[220px] shrink flex-row items-center gap-1 rounded-full pl-2.5 pr-2 hover:bg-surface-2 aria-expanded:bg-surface-2"
+      class="group h-6 max-w-[240px] shrink flex-row items-center gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
     >
-      <Txt tone="3" hoverTone="1" lines={1} shrink>
-        {props.label}
+      <Txt tone="2" lines={1} shrink>
+        {props.name}
       </Txt>
-      <Icon name="chevron-down" size={12} tone="4" hoverTone="2" />
+      <If when={props.effort}>
+        {(effort) => <Txt tone="3">{effort()}</Txt>}
+      </If>
+      <Icon name="chevron-down" size={12} tone="3" />
     </View>
   );
 }
@@ -330,7 +332,13 @@ export function ModelPicker(props: ModelPickerProps) {
       placement="top"
       align="end"
       offset={8}
-      trigger={<PickerTrigger testID={props.testID} label={pickerLabel(findAgent(props.agentId), props.agentId, props.model, props.effort)} />}
+      trigger={
+        <PickerTrigger
+          testID={props.testID}
+          name={pickerName(findAgent(props.agentId), props.agentId, props.model)}
+          effort={props.effort ? effortLabel(props.effort) : ""}
+        />
+      }
       popupClass="overflow-hidden rounded-(--radius-menu) border border-line-1 bg-raised shadow-lg transition-all duration-100"
       popupStartingClass="opacity-0 translate-y-1"
       popupEndingClass="opacity-0"

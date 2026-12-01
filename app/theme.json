@@ -16,15 +16,15 @@
       "ink": "rgb(28 28 30)",
       "on-ink": "#fafafa",
       "background": "#fafafa",
-      "sidebar": "#f2f2f1",
+      "sidebar": "#efeeed",
       "raised": "#ffffff",
       "fg-1": "rgb(28 28 30)",
       "fg-2": "rgb(28 28 30 / 0.74)",
       "fg-3": "rgb(28 28 30 / 0.62)",
       "fg-4": "rgb(28 28 30 / 0.36)",
       "surface-1": "rgb(28 28 30 / 0.03)",
-      "surface-2": "rgb(28 28 30 / 0.055)",
-      "surface-3": "rgb(28 28 30 / 0.085)",
+      "surface-2": "rgb(28 28 30 / 0.045)",
+      "surface-3": "rgb(28 28 30 / 0.075)",
       "line-1": "rgb(28 28 30 / 0.08)",
       "line-2": "rgb(28 28 30 / 0.12)",
       "scrim": "rgb(0 0 0 / 0.16)",
@@ -53,7 +53,8 @@
       "knob-on": "#ffffff",
       "bubble": "rgb(28 28 30 / 0.055)",
       "kbd": "rgb(28 28 30 / 0.05)",
-      "dot": "rgb(28 28 30 / 0.22)"
+      "dot": "rgb(28 28 30 / 0.22)",
+      "surface-4": "rgb(28 28 30 / 0.11)"
     },
     "dark": {
       "ink": "rgb(238 238 240)",
@@ -96,7 +97,8 @@
       "knob-on": "#151516",
       "bubble": "rgb(238 238 240 / 0.075)",
       "kbd": "rgb(238 238 240 / 0.08)",
-      "dot": "rgb(238 238 240 / 0.26)"
+      "dot": "rgb(238 238 240 / 0.26)",
+      "surface-4": "rgb(238 238 240 / 0.15)"
     }
   }
 }

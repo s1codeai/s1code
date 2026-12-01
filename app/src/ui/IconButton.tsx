@@ -35,7 +35,7 @@ export function IconButton(props: IconButtonProps) {
         "size-[26px]": size() === 26,
         "size-6": size() === 24,
         "rounded-(--radius-row) hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3": variant() === "plain",
-        "rounded-full bg-surface-2 hover:bg-surface-3 active:bg-surface-3": variant() === "round",
+        "rounded-full bg-surface-3 hover:bg-surface-4 active:bg-surface-4": variant() === "round",
         "rounded-full bg-ink hover:opacity-85 active:opacity-75": variant() === "solid",
       }}
     >

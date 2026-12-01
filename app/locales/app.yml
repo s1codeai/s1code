@@ -546,9 +546,6 @@ scene.note:
   en: "This build replays a recorded session and does not connect to a daemon"
   zh-CN: "当前版本回放一段实录会话，不连接 Daemon"
 
-status.location:
-  en: "%{path} · %{transport}"
-  zh-CN: "%{path} · %{transport}"
 
 transport.local:
   en: "Local"

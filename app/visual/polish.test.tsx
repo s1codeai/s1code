@@ -56,6 +56,9 @@ test("polished chat ui against an isolated daemon", async () => {
   }
   await app.wait(2000);
   await capture(app, "08-two-turns");
+  await app.hover("id:worked >> nth=0");
+  await app.wait(400);
+  await capture(app, "08b-worked-hover");
   await app.hover("id:nav-rail");
   await app.wait(500);
   await capture(app, "09-nav-rail-hover");

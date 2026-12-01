@@ -59,12 +59,12 @@ function EnvTrigger(props: { root?: string; testID: string }) {
   return (
     <View
       testID={props.testID}
-      class="group h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-surface-2 aria-expanded:bg-surface-2"
+      class="group h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3"
     >
       <If when={online()} else={<Glyph kind={connectionGlyph(env())} testID="connection-glyph" />}>
-        <Icon name="laptop" size={14} tone="3" hoverTone="1" />
+        <Icon name="laptop" size={14} tone="2" />
       </If>
-      <Txt tone="3" hoverTone="1" lines={1} shrink>
+      <Txt tone="2" lines={1} shrink>
         {props.root && !isNarrow() ? t("envbar.location", { env: environmentName(env()), path: shortPath(props.root) }) : environmentName(env())}
       </Txt>
       <If when={!online()}>
@@ -72,7 +72,7 @@ function EnvTrigger(props: { root?: string; testID: string }) {
           {connectionDetail(env())}
         </Txt>
       </If>
-      <Icon name="chevron-down" size={12} tone="4" hoverTone="2" />
+      <Icon name="chevron-down" size={12} tone="3" />
     </View>
   );
 }

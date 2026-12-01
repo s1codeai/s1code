@@ -76,9 +76,9 @@ export function PlusButton(props: { testID: string }) {
       trigger={
         <View
           testID={props.testID}
-          class="group size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 aria-expanded:bg-surface-3"
+          class="group size-6 shrink-0 items-center justify-center rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4"
         >
-          <Icon name="plus" size={16} tone="2" hoverTone="1" />
+          <Icon name="plus" size={14} tone="3" hoverTone="2" />
         </View>
       }
     >
@@ -96,7 +96,8 @@ export function SendButton(props: { busy: boolean; disabled: boolean; testID: st
         <IconButton
           icon="arrow-up"
           variant="solid"
-          iconSize={16}
+          size={24}
+          iconSize={14}
           label={t("composer.send")}
           tooltip={<Tip label={t("composer.send")} shortcut={prefs().sendKey === "mod-enter" ? "mod+enter" : "enter"} placement="top" />}
           disabled={props.disabled}
@@ -105,7 +106,7 @@ export function SendButton(props: { busy: boolean; disabled: boolean; testID: st
         />
       }
     >
-      <IconButton icon="stop" variant="solid" iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID="stop" />
+      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID="stop" />
     </If>
   );
 }
@@ -160,7 +161,7 @@ export function Composer() {
   return (
     <View testID="composer" class="w-full self-center gap-1.5" style={composerStyle()}>
       <Dock />
-      <View class="w-full flex-row items-end gap-1 rounded-(--radius-input) border border-line-2 bg-raised py-[5px] pl-[7px] pr-[5px] shadow-xs">
+      <View class="w-full flex-row items-end gap-1 rounded-[21px] border border-line-1 bg-raised px-2 py-2">
         <PlusButton testID="plus-menu" />
         <Input
           testID="composer-input"
