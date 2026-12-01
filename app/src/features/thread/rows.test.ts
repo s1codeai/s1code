@@ -18,15 +18,16 @@ test("a denied edit does not contribute to changed files", () => {
   expect(fileChanges([edit])).toEqual([]);
 });
 
-test("adjacent successful shell commands share a disclosure while a failure stays visible", () => {
+test("prose separates mixed segments and failure stays in its segment", () => {
   const items = ["completed", "completed", "failed"].map((status, index) => ({
     itemId: String(index), turnId: "turn", kind: "execCommand", status,
   } as ItemView));
+  items.push({ itemId: "3", turnId: "turn", kind: "agentMsg" } as ItemView, { itemId: "4", turnId: "turn", kind: "readSearch" } as ItemView);
   const rows = buildRows({
     ids: items.map((item) => item.itemId),
     item: (id) => items[Number(id)],
     turns: [],
     isOpen: () => false,
   });
-  expect(rows.map((row) => row.kind)).toEqual(["explored", "step"]);
+  expect(rows.map((row) => row.kind)).toEqual(["explored", "text", "explored"]);
 });

@@ -27,7 +27,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} open={as<"worked">().open} />;
+      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} failures={as<"worked">().failures} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "step":
       return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} />;
     case "explored":
@@ -66,14 +66,19 @@ function RowView(props: { row: () => Row }) {
 }
 
 export function Conversation() {
-  const rows = computed(() =>
-    buildRows({
+  let activeTurnId: string | undefined;
+  const rows = computed(() => {
+    const previousActive = activeTurnId;
+    const turns = currentTurns();
+    activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
+    return buildRows({
       ids: currentItemIds(),
       item,
-      turns: currentTurns(),
+      turns,
+      previousActive,
       isOpen: (key) => isExpanded(currentThreadId(), key),
-    }),
-  );
+    });
+  });
   const anchors = computed(() => anchorsOf(rows()));
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });
   const away = signal(false);

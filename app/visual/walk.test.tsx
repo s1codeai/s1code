@@ -24,13 +24,11 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
   }
 }
 
-async function expandAll(app: Awaited<ReturnType<typeof open>>, worked: string, explored: string) {
+async function expandAll(app: Awaited<ReturnType<typeof open>>) {
   await app.press("id:worked");
-  await app.waitFor(`text:${explored}`);
-  await app.press(`text:${explored}`);
-  await app.wait(150);
-  await app.press(`text:${worked}`);
-  await app.wait(250);
+  await app.press("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.press("id:explored-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
+  await app.press("id:step-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
 }
 
 test("wide english, light and dark", async () => {
@@ -55,9 +53,9 @@ test("wide english, light and dark", async () => {
   await capture(app, "21-wide-light-en-workspace-hover");
   await app.hover("id:composer-input");
   await app.wait(200);
-  await expandAll(app, "Edited", "Explored");
-  await app.press("text:Ran");
-  await app.wait(250);
+  await expandAll(app);
+  await app.press("id:step-itm_01M8NRCM56PSATGAFTK4M4CP98");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("parser::trims_keys")));
   await capture(app, "02-wide-light-en-expanded");
   await app.setColorScheme("dark");
   await app.wait(400);
@@ -88,7 +86,7 @@ test("wide chinese expanded and settings", async () => {
   const app = await settle(open("../App.tsx", { ...wide, storage: { scene: "final", locale: "zh-CN" } }));
   await app.waitFor("text:工作了", { timeout: 10000 });
   if (!(await capture(app, "09-wide-light-zh-final"))) return;
-  await expandAll(app, "编辑", "浏览");
+  await expandAll(app);
   await capture(app, "10-wide-light-zh-expanded");
   await app.press("id:nav-settings");
   await app.wait(400);
