@@ -531,17 +531,19 @@ impl Engine {
                 }
             }
         }
-        if params
-            .agent_id
-            .as_ref()
-            .is_some_and(|agent| *agent != before.agent_id)
-        {
-            if before.status.is_busy() {
-                return Err(RpcError::new(ErrorCode::ThreadBusy));
+        let thread = if agent_id != before.agent_id {
+            if before.parent_thread_id.is_some() {
+                return Err(RpcError::new(ErrorCode::InvalidParams));
             }
-            self.runtime(&params.thread_id).fresh_context().await?;
-        }
-        let thread = self.store().update_thread(params, now_ms())?;
+            if !self.launcher().is_enabled(agent_id) {
+                return Err(RpcError::new(ErrorCode::AgentDisabled));
+            }
+            self.runtime(&params.thread_id)
+                .switch_agent(params.clone())
+                .await?
+        } else {
+            self.store().update_thread(params, now_ms())?
+        };
         if let Some(mode) = params
             .permission_mode
             .filter(|mode| *mode != before.permission_mode)

@@ -11,7 +11,8 @@ for (const locale of ["en", "zh-CN"]) {
     await page.getByTestId("nav-new").click();
     await page.getByTestId("new-agent-menu").click();
     const search = () => page.getByPlaceholder(locale === "en" ? "Search test scenarios…" : "搜索测试场景…");
-    await expect(page.getByTestId(/^model-/)).toHaveCount(41);
+    await page.getByTestId("new-agent-fake").click();
+    await expect(page.getByTestId("model-sidebar-development")).toBeVisible();
     await search().fill("tools-rich");
     await page.getByTestId("model-tools-rich").click();
     const prompt = "Review these changes";
@@ -44,6 +45,7 @@ test("streaming keeps one command row and preserves its disclosure until cancell
   await expect(page.getByTestId("agent-menu")).toBeVisible();
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("Search test scenarios…").fill("stream");
   await page.getByTestId("model-stream").click();
   await page.locator("textarea").fill("Stream the test output");
@@ -72,6 +74,7 @@ test("a terminal error stays visible when its trace is folded", async ({ page })
   await expect(page.getByTestId("agent-menu")).toBeVisible();
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
   await page.getByPlaceholder("搜索测试场景…").fill("error");
   await page.getByTestId("model-error").click();
   await page.locator("textarea").fill("检查失败状态");
@@ -82,4 +85,18 @@ test("a terminal error stays visible when its trace is folded", async ({ page })
   await expect(outcome).toContainText(/[\u3400-\u9fff]/);
   await page.getByTestId("worked").click();
   await expect(outcome).toHaveCount(1);
+});
+
+test("an idle root can switch to an installed provider and return to Fake", async ({ page }) => {
+  await page.goto("/");
+  const picker = page.getByTestId("agent-menu");
+  await picker.click();
+  const codex = page.getByTestId("agent-codex");
+  test.skip(!(await codex.isEnabled()), "Requires an installed Codex CLI");
+  await codex.click();
+  await expect(picker).toContainText("Codex");
+  await picker.click();
+  await page.getByTestId("agent-fake").click();
+  await expect(picker).toContainText("Fake Agent");
+  await expect(page.getByText("New context", { exact: true }).last()).toBeVisible();
 });

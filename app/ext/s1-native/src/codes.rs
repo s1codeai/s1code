@@ -71,6 +71,7 @@ mirror!(
 
 mirror!(
     AgentKind = model::AgentKind {
+        Agy,
         Claude,
         Codex,
         Fake,

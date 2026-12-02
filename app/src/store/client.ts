@@ -302,6 +302,12 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode) {
+  const defaults = agentSettings(agent.agentId);
+  return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode,
+    agent.capabilities.plan ? thread.interactionMode : "default", defaults.defaultModel, defaults.defaultEffort);
+}
+
 export async function updateModel(model: string, effort: string): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");

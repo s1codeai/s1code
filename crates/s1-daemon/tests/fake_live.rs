@@ -362,6 +362,23 @@ async fn complete_requests(h: &Harness, threads: usize) {
 }
 
 #[tokio::test]
+async fn sidebar_replay_finishes_a_real_review_child_and_shows_the_fix() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let items = h.run("sidebar-development").await;
+    assert!(items.iter().any(|item| matches!(&item.body, ItemBody::EditDiff { path, .. } if path.ends_with("ThreadRow.tsx"))));
+    let tasks = h.engine.store().tasks_for_parent(&h.thread).unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].status, DelegationStatus::Completed);
+    let child = h
+        .engine
+        .store()
+        .thread(tasks[0].child_thread_id.as_ref().unwrap())
+        .unwrap();
+    assert_eq!(child.model_id.as_deref(), Some("sidebar-review"));
+}
+
+#[tokio::test]
 async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;

@@ -18,7 +18,6 @@ import { Frame } from "../../ui/Frame";
 import { Input } from "../../ui/Input";
 import { gutter } from "../../ui/layout";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { PlusButton, SendButton } from "../composer/Composer";
 import { EnvMenu } from "../composer/EnvBar";
@@ -27,7 +26,7 @@ import { ModelPicker } from "../composer/ModelPicker";
 import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { report } from "../shell/feedback";
-import { MainBarLead } from "../shell/Chrome";
+import { MainTitleBar } from "../shell/Chrome";
 import { pickProject } from "./actions";
 
 const draft = signal("");
@@ -155,7 +154,6 @@ function Compose() {
             plan={planChoice()}
             onPlan={(plan) => planChoice.set(plan)}
             permission={chosenMode()}
-            agentLocked={false}
             onAgent={(id) => agentChoice.set(id)}
             onModel={choose}
             onPermission={(mode) => modeChoice.set(mode)}
@@ -170,9 +168,7 @@ function Compose() {
 export function NewThread() {
   return (
     <View testID="new-thread" class="h-full min-w-0 flex-1 flex-col bg-background">
-      <TitleBar>
-        <MainBarLead />
-      </TitleBar>
+      <MainTitleBar />
       <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: gutter() }}>
         <View class="w-full max-w-[640px]">
           <If when={projects().length > 0} else={<Empty />}>

@@ -1,8 +1,9 @@
-import { View } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { LogoMark } from "../../ui/AppMark";
 import { IconButton } from "../../ui/IconButton";
-import { isNarrow } from "../../ui/layout";
+import { TitleBar } from "../../ui/TitleBar";
+import { isNarrow, isWide } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { sidebarCollapsed } from "../sidebar/view";
 import { canBack, canForward, goBack, goForward, toggleSidebar } from "./navigation";
@@ -20,39 +21,46 @@ function SidebarToggle(props: { testID: string }) {
   );
 }
 
-export function WindowControls() {
+export function SidebarHeader() {
   return (
-    <View testID="window-controls" class="shrink-0 flex-row items-center gap-0.5">
-      <View class="px-1.5">
-        <LogoMark testID="window-logo" />
-      </View>
-      <SidebarToggle testID="toggle-sidebar" />
-      <IconButton
-        icon="chevron-left"
-        label={t("chrome.back")}
-        tooltip={<Tip label={t("chrome.back")} shortcut="mod+[" placement="bottom" />}
-        disabled={!canBack()}
-        onPress={goBack}
-        testID="nav-back"
-      />
-      <IconButton
-        icon="chevron-right"
-        label={t("chrome.forward")}
-        tooltip={<Tip label={t("chrome.forward")} shortcut="mod+]" placement="bottom" />}
-        disabled={!canForward()}
-        onPress={goForward}
-        testID="nav-forward"
-      />
+    <View class="shrink-0 px-2" classList={{ "w-[260px]": isWide(), "w-[220px]": !isWide() && !isNarrow(), "w-full": isNarrow() }}>
+      <TitleBar>
+        <View testID="window-controls" class="min-w-0 flex-1 flex-row items-center gap-0.5">
+          <View class="min-w-0 flex-1 flex-row items-center">
+            <LogoMark testID="window-logo" />
+          </View>
+          <SidebarToggle testID="toggle-sidebar" />
+          <IconButton
+            icon="chevron-left"
+            label={t("chrome.back")}
+            tooltip={<Tip label={t("chrome.back")} shortcut="mod+[" placement="bottom" />}
+            disabled={!canBack()}
+            onPress={goBack}
+            testID="nav-back"
+          />
+          <IconButton
+            icon="chevron-right"
+            label={t("chrome.forward")}
+            tooltip={<Tip label={t("chrome.forward")} shortcut="mod+]" placement="bottom" />}
+            disabled={!canForward()}
+            onPress={goForward}
+            testID="nav-forward"
+          />
+        </View>
+      </TitleBar>
     </View>
   );
 }
 
-export function MainBarLead() {
+export function MainTitleBar(props: { children?: JSX.Element }) {
   return (
-    <If when={!isNarrow()} else={<SidebarToggle testID="open-drawer" />}>
-      <If when={sidebarCollapsed()}>
-        <WindowControls />
+    <View class="shrink-0 flex-row">
+      <If when={!isNarrow()} else={<TitleBar><SidebarToggle testID="open-drawer" /></TitleBar>}>
+        <If when={sidebarCollapsed()}><SidebarHeader /></If>
       </If>
-    </If>
+      <View class="min-w-0 flex-1">
+        <TitleBar>{props.children}</TitleBar>
+      </View>
+    </View>
   );
 }

@@ -356,6 +356,7 @@ impl Store {
                 title = COALESCE(?2, title),
                 permission_mode = COALESCE(?3, permission_mode),
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
+                agent_session_id = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN agent_session_id ELSE NULL END,
                 agent_id = COALESCE(?5, agent_id),
                 git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,

@@ -13,9 +13,11 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
   expect(app.enabled("id:nav-back")).toBe(false);
   expect(app.enabled("id:nav-forward")).toBe(false);
+  const toggleX = app.layout("id:toggle-sidebar")?.x;
   await app.press("id:toggle-sidebar");
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.shows("id:main >> id:window-controls")).toBe(true);
+  expect(app.layout("id:toggle-sidebar")?.x).toBe(toggleX);
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "1");
   await app.keyboard.press("mod+b");
   await app.waitFor("id:sidebar");

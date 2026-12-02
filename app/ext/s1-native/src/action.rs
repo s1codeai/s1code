@@ -26,6 +26,7 @@ pub struct NewThread {
 
 #[derive(Default)]
 pub struct ThreadPatch {
+    pub agent_id: Option<String>,
     pub interaction_mode: Option<s1_protocol::task::InteractionMode>,
     pub permission_mode: Option<PermissionMode>,
     pub title: Option<String>,
@@ -129,7 +130,7 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 permission_mode: patch.permission_mode,
                 model_id: patch.model_id,
                 effort: patch.effort,
-                agent_id: None,
+                agent_id: patch.agent_id,
                 archived: patch.archived,
                 interaction_mode: patch.interaction_mode,
                 pinned: patch.pinned,

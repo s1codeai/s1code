@@ -10,6 +10,8 @@ use Step::*;
 #[derive(Clone, Copy)]
 enum Step {
     Display,
+    SidebarDevelopment,
+    SidebarReview,
     ShowProfile,
     Catalog,
     Sandbox,
@@ -57,6 +59,16 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario(
+        "sidebar-development",
+        "Reproduce and repair overlapping sidebar menus",
+        &[SidebarDevelopment],
+    ),
+    scenario(
+        "sidebar-review",
+        "Check the sidebar layout after a menu interaction",
+        &[SidebarReview],
+    ),
     scenario(
         "tools-rich",
         "Inspect rich tool results and failed commands",
@@ -241,6 +253,15 @@ impl Turn<'_> {
         for step in scenario.steps {
             match *step {
                 Display => self.display(scenario.name).await?,
+                SidebarReview => {
+                    let cwd = self.cwd.display().to_string();
+                    self.command(&cwd, "./scripts/shots.sh walk", "Verified hover, right-click, archive and drawer at desktop and narrow widths.", 0).await?;
+                    self.message(
+                        "Layout checks passed in English and Chinese, including dark mode.",
+                    )
+                    .await?;
+                }
+                SidebarDevelopment => self.sidebar_development().await?,
                 ShowProfile => {
                     let data = serde_json::json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
                     self.message(&data.to_string()).await?;
@@ -596,6 +617,51 @@ impl Turn<'_> {
 }
 
 impl Turn<'_> {
+    async fn sidebar_development(&mut self) -> Result<(), Stop> {
+        let cwd = self.cwd.display().to_string();
+        let steps = [
+            "Reproduce the overlapping menus",
+            "Fix the row interaction",
+            "Verify both locales and the narrow layout",
+        ];
+        self.progress(&steps, 0);
+        self.message("Hover a workspace thread, then right-click it. The hover card stays above the context menu and intercepts Archive.").await?;
+        self.command(
+            &cwd,
+            "cargo xtask test-app app/Chrome.test.tsx",
+            "FAIL: hover card remained visible after opening the thread menu",
+            1,
+        )
+        .await?;
+        self.progress(&steps, 1);
+        self.workflow_edit(
+            "app/src/features/sidebar/ThreadRow.tsx",
+            "open={hovered()}",
+            "open={hovered() && !menuOpen()}",
+        )
+        .await?;
+        self.progress(&steps, 2);
+        if self.mcp.is_some() {
+            self.orchestration("sidebar-review").await?;
+        }
+        self.command(
+            &cwd,
+            "cargo xtask test-app app/Chrome.test.tsx",
+            "PASS: hover, right-click, dismiss, reopen and archive",
+            0,
+        )
+        .await?;
+        self.command(
+            &cwd,
+            "./scripts/shots.sh walk",
+            "Checked English and Chinese at desktop and drawer widths.",
+            0,
+        )
+        .await?;
+        self.progress(&steps, 3);
+        self.message("The context menu owns the row while open. After dismissal the hover card works again. The archive action and keyboard navigation passed the layout checks.").await
+    }
+
     async fn workflow(&mut self) -> Result<(), Stop> {
         let root = self.cwd.display().to_string();
         let work = self.path(".worktrees/parser");

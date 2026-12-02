@@ -10,7 +10,8 @@ use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, Item, ItemBody, ItemStatus, PlanEntry, Question, SystemCode,
 };
-use s1_protocol::model::{PendingPermission, ThreadStatus, now_ms};
+use s1_protocol::model::{PendingPermission, ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::ops::ThreadUpdateParams;
 use s1_protocol::permission::{Decision, PermissionMode, SessionScope, Verdict, command_is_delete};
 use s1_protocol::settings::FollowUp;
 use s1_protocol::task::InteractionMode;
@@ -48,8 +49,9 @@ pub enum Command {
         by: Option<String>,
         reply: oneshot::Sender<Result<(), RpcError>>,
     },
-    FreshContext {
-        reply: oneshot::Sender<Result<(), RpcError>>,
+    SwitchAgent {
+        patch: ThreadUpdateParams,
+        reply: oneshot::Sender<Result<ThreadSummary, RpcError>>,
     },
     ModeChanged(PermissionMode),
     InteractionModeChanged(InteractionMode),
@@ -112,9 +114,9 @@ impl RuntimeHandle {
             .unwrap_or_else(|_| Err(RpcError::new(ErrorCode::Internal)))
     }
 
-    pub async fn fresh_context(&self) -> Result<(), RpcError> {
+    pub async fn switch_agent(&self, patch: ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {
         let (reply, rx) = oneshot::channel();
-        if !self.send(Command::FreshContext { reply }) {
+        if !self.send(Command::SwitchAgent { patch, reply }) {
             return Err(RpcError::new(ErrorCode::Internal));
         }
         rx.await
@@ -177,6 +179,7 @@ struct Stream {
 }
 
 struct Pending {
+    always_ask: bool,
     request_key: String,
     tool_key: String,
     permission: PendingPermission,
@@ -506,8 +509,8 @@ impl Runtime {
                 let result = self.resolve(&request_id, decision, by.as_deref());
                 let _ = reply.send(result);
             }
-            Command::FreshContext { reply } => {
-                let result = self.fresh_context();
+            Command::SwitchAgent { patch, reply } => {
+                let result = self.switch_agent(&patch);
                 let _ = reply.send(result);
             }
             Command::ModeChanged(mode) => {
@@ -1072,9 +1075,10 @@ impl Runtime {
         } else {
             self.mode().verdict(action)
         };
-        let by_session = scope
-            .as_ref()
-            .is_some_and(|s| self.session_allow.contains(&s.key));
+        let by_session = !request.always_ask
+            && scope
+                .as_ref()
+                .is_some_and(|s| self.session_allow.contains(&s.key));
         let tool_key = request.tool_key.clone().unwrap_or_default();
         if verdict == Verdict::Allow || by_session {
             tracing::info!(
@@ -1124,6 +1128,7 @@ impl Runtime {
         self.permissions.insert(
             permission.request_id.clone(),
             Pending {
+                always_ask: request.always_ask,
                 request_key: request.request_key,
                 tool_key: tool_key.clone(),
                 permission: permission.clone(),
@@ -1198,7 +1203,9 @@ impl Runtime {
             request_key: pending.request_key.clone(),
             decision: answer,
         });
-        if let Some(scope) = session_scope {
+        if !pending.always_ask
+            && let Some(scope) = session_scope
+        {
             self.session_allow.insert(scope.key);
         }
         if decision != Decision::Deny {
@@ -1314,14 +1321,28 @@ impl Runtime {
         self.cancel_questions();
     }
 
+    fn switch_agent(&mut self, patch: &ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {
+        if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
+            return Err(RpcError::new(ErrorCode::ThreadBusy));
+        }
+        let thread = self.store().update_thread(patch, now_ms())?;
+        self.reset_driver();
+        Ok(thread)
+    }
+
     fn fresh_context(&mut self) -> Result<(), RpcError> {
         if self.turn.is_some() {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
-        self.drop_conn();
         self.store()
             .set_agent_session(&self.thread_id, None)
             .map_err(RpcError::from)?;
+        self.reset_driver();
+        Ok(())
+    }
+
+    fn reset_driver(&mut self) {
+        self.drop_conn();
         self.session_allow.clear();
         let item = Item::new(
             TurnId::new(),
@@ -1332,7 +1353,6 @@ impl Runtime {
             now_ms(),
         );
         self.emit(ThreadEvent::ContextReset { item });
-        Ok(())
     }
 
     fn drop_conn(&mut self) {
