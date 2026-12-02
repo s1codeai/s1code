@@ -1,4 +1,5 @@
 [items."M2.H1"]
 status = "doing"
-note = "集成分支 `t3/harness-upgrade` 已含 lint 护栏、Fake 场景、文档与技能、语言策略，尚未合入 `main`"
+pr = "https://github.com/s1codeai/s1code/pull/12"
+note = "PR #12 待合并；合并后标 done"
 date = "2026-12-02"

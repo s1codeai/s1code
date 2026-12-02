@@ -298,7 +298,7 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| 🔄 进行中 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>备注：集成分支 `t3/harness-upgrade` 已含 lint 护栏、Fake 场景、文档与技能、语言策略，尚未合入 `main` | S | repo |
+| 🔄 进行中 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>[PR](https://github.com/s1codeai/s1code/pull/12)<br>备注：PR #12 待合并；合并后标 done | S | repo |
 | ⬜ 未开始 | `M2.H0` | **Web 开发 Daemon 链路**：**Web 开发 Daemon 链路。** 参照 T3 `apps/web/vite.config.ts` 的同源开发代理：浏览器向 NSH 页面同源地址建立 WebSocket，代理到绑定回环地址的 Daemon `--dev-ws` 监听，校验一次性 token 与 `Origin`（ARCHITECTURE §6.1，仅 debug 构建）。先做 spike 决定 socket 放在 TSX 侧把帧交给 `s1-native` 还是由 NSH 暴露，前提是不引入 `wasm-bindgen`；`scripts/web.sh --daemon` 启动全新 `S1_HOME` 且带 `S1_FAKE_AGENT=1` 的 Daemon（先 spike）<br>完成标准：浏览器里对着 Fake 端到端跑通 `/tour` 与第一波全部场景 | M | s1-transport、D、N、scripts |
 | ⬜ 未开始 | `M2.T9` | **Web 开发链路 spike**：Spike：NSH Web 同源开发代理与不引入 `wasm-bindgen` 的浏览器 WebSocket（并行）<br>完成标准：书面给出可行与否及所用 API；不合并代码 | S | N |
 | ⬜ 未开始 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常 | S | s1-transport、D |
