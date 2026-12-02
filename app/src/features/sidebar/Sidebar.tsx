@@ -3,7 +3,6 @@ import { t } from "nsh/i18n";
 import { allThreads, approvals, currentThread, currentThreadId, source } from "../../store/client";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
-import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { openSearch } from "../search/SearchPalette";
 import { setDrawerOpen, setInboxOpen, setSettingsOpen } from "../shell/state";
