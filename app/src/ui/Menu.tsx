@@ -163,7 +163,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
             </Txt>
           }
         >
-          <Txt tone="2" lines={1} shrink>
+          <Txt size={variant() === "inline" ? "small" : "ui"} tone={variant() === "inline" ? "3" : "2"} lines={1} shrink>
             {props.label}
           </Txt>
         </If>
