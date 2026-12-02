@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId};
-use crate::item::ActionCode;
+use crate::item::{ActionCode, DelegationStatus};
 use crate::macros::string_enum;
 use crate::names::{from_unit_name, unit_name};
 use crate::permission::{PermissionMode, SessionScope};
@@ -126,11 +126,20 @@ pub struct GitStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelegationResult {
+    pub status: DelegationStatus,
+    pub preview: Option<String>,
+    pub completed_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThreadSummary {
     pub thread_id: ThreadId,
     pub project_id: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_thread_id: Option<ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation_result: Option<DelegationResult>,
     pub title: String,
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

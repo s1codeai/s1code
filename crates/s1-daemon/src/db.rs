@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -274,6 +274,17 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 8)?;
         tx.commit()?;
     }
+    if version < 9 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN context_agent_id TEXT;
+             UPDATE threads SET context_agent_id = agent_id
+             WHERE agent_session_id IS NOT NULL OR EXISTS
+               (SELECT 1 FROM thread_items WHERE thread_items.thread_id = threads.thread_id AND kind = 'user_msg');",
+        )?;
+        tx.pragma_update(None, "user_version", 9)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -289,8 +300,12 @@ mod tests {
                 include_bytes!("../tests/fixtures/schema-v7.sqlite3").as_slice(),
             ),
             (
-                SCHEMA_VERSION,
+                8,
                 include_bytes!("../tests/fixtures/schema-v8.sqlite3").as_slice(),
+            ),
+            (
+                SCHEMA_VERSION,
+                include_bytes!("../tests/fixtures/schema-v9.sqlite3").as_slice(),
             ),
         ] {
             let dir = tempfile::tempdir().unwrap();
@@ -316,16 +331,32 @@ mod tests {
                 ));
                 conn.execute(
                     "INSERT INTO threads
-                     (thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
-                     VALUES ('fixture-thread','fixture-project','Git snapshot','fake','approval-required','completed',1,1)",
+                     (thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at,agent_session_id)
+                     VALUES ('fixture-thread','fixture-project','Git snapshot','fake','approval-required','completed',1,1,'old-session')",
                     [],
                 ).unwrap();
             } else {
                 assert_eq!(columns(&conn).unwrap(), "TEXT");
             }
+            if version == 8 {
+                conn.execute(
+                    "UPDATE threads SET agent_session_id = 'old-session' WHERE thread_id = 'fixture-thread'",
+                    [],
+                ).unwrap();
+            }
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
+            if version < SCHEMA_VERSION {
+                let owner: String = conn
+                    .query_row(
+                        "SELECT context_agent_id FROM threads WHERE thread_id = 'fixture-thread'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(owner, "fake");
+            }
             let integrity: String = conn
                 .pragma_query_value(None, "integrity_check", |row| row.get(0))
                 .unwrap();
@@ -346,7 +377,7 @@ mod tests {
             assert_eq!(thread.title, "Git snapshot");
             assert_eq!(
                 thread.git_status,
-                (version == SCHEMA_VERSION).then(|| {
+                (version >= 8).then(|| {
                     s1_protocol::model::GitStatus {
                         branch: Some("main".into()),
                         dirty_files: 1,

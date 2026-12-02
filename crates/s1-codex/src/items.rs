@@ -65,7 +65,7 @@ pub fn item_status(status: Option<&str>) -> ItemStatus {
     match status {
         Some("completed") => ItemStatus::Completed,
         Some("failed") => ItemStatus::Failed,
-        Some("declined") => ItemStatus::Cancelled,
+        Some("declined" | "interrupted") => ItemStatus::Cancelled,
         _ => ItemStatus::Running,
     }
 }
@@ -154,31 +154,52 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
     let kind = str_of(item, "type")?;
     let status = item_status(str_of(item, "status"));
     let body = match kind {
-        "mcpToolCall" => {
-            let server = str_of(item, "server").unwrap_or_default();
+        "mcpToolCall" | "dynamicToolCall" => {
+            let (server, result) = if kind == "mcpToolCall" {
+                (str_of(item, "server"), mcp_result(item))
+            } else {
+                (str_of(item, "namespace"), dynamic_result(item))
+            };
             let tool = str_of(item, "tool").unwrap_or_default();
-            let arguments = item.get("arguments").cloned().unwrap_or(Value::Null);
-            match s1_provider::delegation::delegation_body(
-                server,
+            s1_provider::delegation::delegation_body(
+                server.unwrap_or_default(),
                 tool,
-                &arguments,
-                mcp_result(item).as_ref(),
-            ) {
-                Some(body) => body,
-                None => ItemBody::Generic {
-                    action: ActionCode::Call,
-                    tool: tool.to_owned(),
-                    target: trimmed(Some(server)),
-                    result: mcp_result(item),
-                },
+                item.get("arguments").unwrap_or(&Value::Null),
+                result.as_ref(),
+            )
+            .unwrap_or_else(|| ItemBody::Generic {
+                action: ActionCode::Call,
+                tool: tool.to_owned(),
+                target: trimmed(server),
+                result,
+            })
+        }
+        "collabAgentToolCall" => {
+            let tool = str_of(item, "tool")?;
+            let states = item.get("agentsStates").and_then(Value::as_object);
+            let (action, result) = if tool == "spawnAgent" {
+                let message = states.and_then(|states| {
+                    states
+                        .values()
+                        .find_map(|state| trimmed(str_of(state, "message")))
+                });
+                (ActionCode::Delegate, message.map(Value::String))
+            } else {
+                (
+                    ActionCode::Call,
+                    states
+                        .filter(|states| !states.is_empty())
+                        .cloned()
+                        .map(Value::Object),
+                )
+            };
+            ItemBody::Generic {
+                action,
+                tool: tool.to_owned(),
+                target: trimmed(str_of(item, "prompt")),
+                result,
             }
         }
-        "dynamicToolCall" => ItemBody::Generic {
-            action: ActionCode::Call,
-            tool: str_of(item, "tool").unwrap_or_default().to_owned(),
-            target: trimmed(str_of(item, "namespace")),
-            result: dynamic_result(item),
-        },
         "plan" => ItemBody::ProposedPlan {
             text: str_of(item, "text").unwrap_or_default().to_owned(),
         },
@@ -685,6 +706,35 @@ mod tests {
         let mut out = Vec::new();
         items.on_notification(method, &params, &mut out);
         out
+    }
+
+    #[test]
+    fn native_and_dynamic_delegation_calls_are_visible() {
+        let spawn = json!({
+            "type": "collabAgentToolCall", "id": "spawn", "tool": "spawnAgent",
+            "prompt": "Review the parser", "status": "completed", "receiverThreadIds": ["c"],
+            "agentsStates": {"c": {"status": "running", "message": null}}
+        });
+        assert!(matches!(other_body(&spawn), Some((ItemBody::Generic {
+            action: ActionCode::Delegate, target: Some(title), result: None, ..
+        }, ItemStatus::Completed)) if title == "Review the parser"));
+        let wait = json!({"type":"collabAgentToolCall","tool":"wait","status":"interrupted"});
+        assert!(matches!(
+            other_body(&wait),
+            Some((
+                ItemBody::Generic {
+                    action: ActionCode::Call,
+                    ..
+                },
+                ItemStatus::Cancelled
+            ))
+        ));
+        let dynamic = json!({"type":"dynamicToolCall","namespace":"s1code-direct",
+            "tool":"delegate_task","arguments":{"title":"Inspect"},"status":"inProgress"});
+        assert!(
+            matches!(other_body(&dynamic), Some((ItemBody::Delegation { task, .. },
+            ItemStatus::Running)) if task == "Inspect")
+        );
     }
 
     #[test]

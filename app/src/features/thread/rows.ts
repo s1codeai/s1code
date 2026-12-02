@@ -8,6 +8,8 @@ export type Row =
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; failures: number; arriving: boolean; open: boolean }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }
+  | { kind: "delegation"; key: string; gap: Gap; itemId: string }
+  | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "text"; key: string; gap: Gap; itemId: string }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
@@ -43,8 +45,13 @@ const isStep: Record<ItemKind, boolean> = {
   system: true,
 };
 
-function inSegment(item: ItemView | undefined): boolean {
-  return !!item && (isStep[item.kind] || (item.kind === "userMsg" && !!item.wake));
+export function isDelegation(item: ItemView | undefined): boolean {
+  return item?.kind === "delegation" || (item?.kind === "generic" && item.action === "delegate");
+}
+
+function compactTool(item: ItemView | undefined): boolean {
+  return !!item && !isDelegation(item) && !isLive(item) && (item.kind === "readSearch" || item.kind === "editDiff" ||
+    item.kind === "execCommand" || item.kind === "generic");
 }
 
 export function failedItem(item: ItemView): boolean {
@@ -76,11 +83,20 @@ export function fileChanges(items: ItemView[]): FileChange[] {
 
 type Group = { turnId: string; items: ItemView[] };
 
-function groupByTurn(ids: string[], item: (id: string) => ItemView | undefined): Group[] {
+function groupByTurn(input: RowInput, turns: Map<string, TurnView>): Group[] {
   const groups: Group[] = [];
-  for (const id of ids) {
-    const value = item(id);
+  let pendingReset: ItemView | undefined;
+  for (const id of input.ids) {
+    const value = input.item(id);
     if (!value) continue;
+    if (value.kind === "contextReset" && value.resetReason === "userRequested" && !turns.has(value.turnId)) {
+      pendingReset = value;
+      continue;
+    }
+    if (pendingReset) {
+      groups.push({ turnId: pendingReset.turnId, items: [pendingReset] });
+      pendingReset = undefined;
+    }
     const last = groups.at(-1);
     if (last && last.turnId === value.turnId) last.items.push(value);
     else groups.push({ turnId: value.turnId, items: [value] });
@@ -109,25 +125,39 @@ class Builder {
   }
 }
 
-function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) => boolean) {
+function addDelegation(builder: Builder, value: ItemView) {
+  builder.step({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
+}
+
+function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) => boolean, compact: boolean) {
   let index = 0;
   while (index < items.length) {
     const current = items[index];
     if (!current) break;
-    if (inSegment(current)) {
-      let end = index;
-      while (inSegment(items[end + 1])) end += 1;
+    const delegate = isDelegation(current);
+    const grouped = delegate
+      ? isDelegation(items[index + 1])
+      : compact && compactTool(current) && compactTool(items[index + 1]);
+    if (grouped) {
+      let end = index + 1;
+      while (delegate ? isDelegation(items[end + 1]) : compactTool(items[end + 1])) end++;
       const run = items.slice(index, end + 1);
-      const key = exploreKey(current.itemId);
+      const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
       const open = isOpen(key);
-      builder.step({ kind: "explored", key, itemIds: run.map((item) => item.itemId), open });
+      builder.step({ kind: delegate ? "delegates" : "explored", key, itemIds: run.map((item) => item.itemId), open });
       if (open) {
-        for (const nested of run) builder.step({ kind: "step", key: `nested:${nested.itemId}`, itemId: nested.itemId, nested: true });
+        for (const entry of run) {
+          if (delegate) addDelegation(builder, entry);
+          else builder.step({ kind: "step", key: itemKey(entry.itemId), itemId: entry.itemId, nested: true });
+        }
       }
       index = end + 1;
       continue;
     }
-    if (current.kind === "agentMsg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
+    if (delegate) addDelegation(builder, current);
+    else if (isStep[current.kind] || current.wake) {
+      builder.step({ kind: "step", key: itemKey(current.itemId), itemId: current.itemId, nested: false });
+    } else if (current.kind === "agentMsg") builder.block({ kind: "text", key: `text:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "proposedPlan") builder.block({ kind: "plan", key: `plan:${current.itemId}`, itemId: current.itemId });
     else if (current.kind === "contextReset") builder.block({ kind: "rule", key: `rule:${current.itemId}`, itemId: current.itemId });
     index += 1;
@@ -137,7 +167,7 @@ function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) 
 export function buildRows(input: RowInput): Row[] {
   const builder = new Builder();
   const turns = new Map(input.turns.map((turn) => [turn.turnId, turn]));
-  for (const group of groupByTurn(input.ids, input.item)) {
+  for (const group of groupByTurn(input, turns)) {
     const turn = turns.get(group.turnId);
     const users = group.items.filter((i) => i.kind === "userMsg" && !i.wake);
     const rest = group.items.filter((i) => i.kind !== "userMsg" || i.wake);
@@ -148,7 +178,8 @@ export function buildRows(input: RowInput): Row[] {
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));
-    if (ended && turn && process.length > 0) {
+    const foldable = process.length > 1 || (process.length === 1 && !isDelegation(process[0]));
+    if (ended && turn && foldable) {
       const key = turnKey(turn.turnId);
       const open = input.isOpen(key);
       builder.step({
@@ -160,11 +191,12 @@ export function buildRows(input: RowInput): Row[] {
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });
-      if (open && process.every(inSegment)) {
-        for (const nested of process) builder.step({ kind: "step", key: `nested:${nested.itemId}`, itemId: nested.itemId, nested: true });
-      } else if (open) processRows(builder, process, input.isOpen);
+      if (open) processRows(builder, process, input.isOpen, false);
+      else for (const entry of process) {
+        if (isDelegation(entry)) addDelegation(builder, entry);
+      }
     } else {
-      processRows(builder, process, input.isOpen);
+      processRows(builder, process, input.isOpen, true);
       const running = turn !== undefined && !ended;
       const busy = rest.some((i) => i.kind !== "plan" && isLive(i));
       if (running && !busy) builder.step({ kind: "thinking", key: `thinking:${group.turnId}` });

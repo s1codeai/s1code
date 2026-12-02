@@ -769,6 +769,9 @@ pub fn stop_task(
         },
         now_ms(),
     )?;
+    if settles_now {
+        crate::mcp::wake::publish_result(engine, child)?;
+    }
     engine.notices().status_changed();
     Ok(())
 }

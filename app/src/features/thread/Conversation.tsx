@@ -1,6 +1,6 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
+import { currentItemIds, currentThreadId, currentTurns, item, itemForRowLayout, loadOlder } from "../../store/client";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnStyle, isNarrow } from "../../ui/layout";
@@ -13,6 +13,7 @@ import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { Footer } from "./Footer";
 import { buildRows, type Gap, type Row } from "./rows";
+import { SubagentGroup, SubagentRow } from "./Subagents";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
@@ -31,6 +32,10 @@ function rowBody(kind: Row["kind"], row: () => Row) {
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
       return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} failures={as<"worked">().failures} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+    case "delegation":
+      return <SubagentRow value={item(as<"delegation">().itemId)} />;
+    case "delegates":
+      return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
       return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} />;
     case "explored":
@@ -76,7 +81,7 @@ export function Conversation() {
     activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
     return buildRows({
       ids: currentItemIds(),
-      item,
+      item: itemForRowLayout,
       turns,
       previousActive,
       isOpen: (key) => isExpanded(currentThreadId(), key),

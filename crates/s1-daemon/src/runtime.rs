@@ -331,8 +331,8 @@ impl Runtime {
             ),
             Next::Rejected(..) => (TurnId::new(), false, None),
         };
-        if fresh && let Err(err) = self.fresh_context() {
-            tracing::warn!(thread=%self.thread_id,"fresh context before turn failed: {err}");
+        if fresh {
+            self.reset_driver();
         }
         let at = now_ms();
         if let Err(err) = self
@@ -354,15 +354,9 @@ impl Runtime {
         let wake = matches!(&next, Next::Queued(entry) if entry.client_msg_id.as_ref().is_some_and(|id| id.as_str().starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)));
         let (mut text, attachments) = match next {
             Next::Queued(entry) => {
-                match self.store().deliver_queued(&entry, &turn_id, at) {
-                    Ok((seq, item)) => {
-                        self.shared.hub.publish_thread(
-                            &self.thread_id,
-                            seq,
-                            &ThreadEvent::UserMsg { item },
-                        );
-                    }
-                    Err(err) => tracing::error!(thread = %self.thread_id, "deliver failed: {err}"),
+                if !self.deliver_message(&entry, &turn_id, at) {
+                    self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
+                    return;
                 }
                 (
                     crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id)),
@@ -604,20 +598,25 @@ impl Runtime {
             .collect()
     }
 
-    fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
-        let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
-        match self.store().deliver_queued(&entry, turn_id, now_ms()) {
-            Ok((seq, item)) => {
-                self.shared.hub.publish_thread(
-                    &self.thread_id,
-                    seq,
-                    &ThreadEvent::UserMsg { item },
-                );
+    fn deliver_message(&self, entry: &QueuedMessage, turn_id: &TurnId, at: i64) -> bool {
+        match self.store().deliver_queued(entry, turn_id, at) {
+            Ok(events) => {
+                for (seq, event) in events {
+                    self.shared.hub.publish_thread(&self.thread_id, seq, &event);
+                }
+                true
             }
             Err(err) => {
                 tracing::error!(thread = %self.thread_id, "deliver failed: {err}");
-                return false;
+                false
             }
+        }
+    }
+
+    fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
+        let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
+        if !self.deliver_message(&entry, turn_id, now_ms()) {
+            return false;
         }
         self.shared.mcp.notices.status_changed();
         self.end_stream();
@@ -1330,29 +1329,9 @@ impl Runtime {
         Ok(thread)
     }
 
-    fn fresh_context(&mut self) -> Result<(), RpcError> {
-        if self.turn.is_some() {
-            return Err(RpcError::new(ErrorCode::ThreadBusy));
-        }
-        self.store()
-            .set_agent_session(&self.thread_id, None)
-            .map_err(RpcError::from)?;
-        self.reset_driver();
-        Ok(())
-    }
-
     fn reset_driver(&mut self) {
         self.drop_conn();
         self.session_allow.clear();
-        let item = Item::new(
-            TurnId::new(),
-            ItemStatus::Completed,
-            ItemBody::ContextReset {
-                reason: ContextResetReason::UserRequested,
-            },
-            now_ms(),
-        );
-        self.emit(ThreadEvent::ContextReset { item });
     }
 
     fn drop_conn(&mut self) {

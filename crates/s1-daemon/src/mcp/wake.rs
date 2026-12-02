@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use s1_protocol::event::StopReason;
+use s1_protocol::event::{EnvEvent, StopReason};
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::item::{DelegationStatus, ItemBody};
 use s1_protocol::model::now_ms;
@@ -69,6 +69,14 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
         }))
 }
 
+pub(super) fn publish_result(engine: &Engine, child: &ThreadId) -> StoreResult<()> {
+    let thread = engine.store().thread(child)?;
+    engine
+        .hub()
+        .publish_env(&EnvEvent::ThreadUpserted { thread });
+    Ok(())
+}
+
 fn on_turn_ended(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
     let result = settle_child(engine, thread, stop);
     engine.notices().status_changed();
@@ -97,6 +105,7 @@ fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreRe
         },
         now_ms(),
     )?;
+    publish_result(engine, thread)?;
     deliver(engine, &task.parent_thread_id)
 }
 

@@ -496,14 +496,6 @@ explore.failed.other:
   en: "%{count} failed"
   zh-CN: "%{count} 项失败"
 
-explore.steps.one:
-  en: "%{count} step"
-  zh-CN: "%{count} 个步骤"
-
-explore.steps.other:
-  en: "%{count} steps"
-  zh-CN: "%{count} 个步骤"
-
 explore.more.one:
   en: "%{count} more"
   zh-CN: "另有 %{count} 项"
@@ -515,6 +507,22 @@ explore.more.other:
 list.separator:
   en: ", "
   zh-CN: "，"
+
+delegation.group.one:
+  en: "%{count} subagent"
+  zh-CN: "%{count} 个子智能体"
+
+delegation.group.other:
+  en: "%{count} subagents"
+  zh-CN: "%{count} 个子智能体"
+
+delegation.statusCount:
+  en: "%{count} %{status}"
+  zh-CN: "%{count} 个%{status}"
+
+delegation.dispatched:
+  en: "dispatched"
+  zh-CN: "已派发"
 
 delegation.queued:
   en: "queued"
@@ -537,12 +545,12 @@ delegation.running:
   zh-CN: "运行中"
 
 delegation.completed:
-  en: "done"
+  en: "completed"
   zh-CN: "已完成"
 
 delegation.failed:
-  en: "not finished"
-  zh-CN: "未完成"
+  en: "failed"
+  zh-CN: "失败"
 
 delegation.stopped:
   en: "stopped"
@@ -755,8 +763,8 @@ agent.busyLocked:
   zh-CN: "当前轮次结束后可以切换 Agent"
 
 agent.switchNote:
-  en: "Switching agents starts a new context"
-  zh-CN: "中途切换 Agent 会开启新的上下文"
+  en: "The next message starts a new context with this agent"
+  zh-CN: "下一条消息将由此 Agent 开启新的上下文"
 
 more.rename:
   en: "Rename"
@@ -1877,9 +1885,13 @@ picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
 
-picker.agentDefaultHint:
-  en: "Passes no model, so %{agent} uses its own configuration"
-  zh-CN: "不指定模型，由 %{agent} 按自己的配置决定"
+picker.selectModel:
+  en: "Select a model"
+  zh-CN: "请选择模型"
+
+picker.useAgent:
+  en: "Use %{agent}"
+  zh-CN: "使用 %{agent}"
 
 picker.speed:
   en: "Speed"

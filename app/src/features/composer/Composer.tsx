@@ -30,7 +30,7 @@ import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { report, reportAsync } from "../shell/feedback";
 import { draftOf, setDraft } from "../shell/state";
-import { clampEffort, modelName } from "../settings/common";
+import { modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
@@ -88,13 +88,13 @@ export function SendButton(props: { busy: boolean; disabled: boolean; testID: st
 
 function ThreadPicker() {
   const thread = () => currentThread();
-  const agent = () => agents().find((candidate) => candidate.agentId === thread()?.agentId);
   const parent = () => {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
   };
   return (
     <ModelPicker
+      catalog={agents()}
       testID="agent-menu"
       agentId={thread()?.agentId}
       model={thread()?.modelId ?? ""}
@@ -105,13 +105,14 @@ function ThreadPicker() {
       planLocked={parent()?.interactionMode === "plan"}
       onPlan={(plan) => reportAsync(setPlanMode(plan))}
       agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
-      onAgent={(id) => {
+      switchingContext
+      onChoose={(id, model, effort) => {
         const current = thread();
         const next = agents().find((candidate) => candidate.agentId === id);
-        if (current && next) reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode)));
+        if (!current || !next) return;
+        if (current.agentId === id) reportAsync(updateModel(model, effort));
+        else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), model, effort));
       }}
-      closeOnAgentChange
-      onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {
         if (mode !== thread()?.permissionMode) reportAsync(updatePermission(mode));
       }}

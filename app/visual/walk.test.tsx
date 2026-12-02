@@ -35,8 +35,7 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 
 async function expandAll(app: Awaited<ReturnType<typeof open>>) {
   await app.press("id:worked");
-  await app.press("id:trace-segment >> nth=0");
-  await app.press("id:trace-segment >> nth=1");
+  await app.waitFor("text:cargo test");
 }
 
 test("wide english, light and dark", async () => {

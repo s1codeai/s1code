@@ -211,6 +211,7 @@ mod tests {
                     thread_id: thread.clone(),
                     project_id: ProjectId::from_raw("prj_1"),
                     parent_thread_id: None,
+                    delegation_result: None,
                     title: "t".into(),
                     agent_id: "fake".into(),
                     model_id: None,

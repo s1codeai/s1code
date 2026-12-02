@@ -38,7 +38,7 @@ export function Sidebar() {
   });
   return (
     <View testID="sidebar" class="h-full w-full flex-col gap-0.5 bg-sidebar px-2 pb-2">
-      <View class="-mx-2"><SidebarHeader /></View>
+      <SidebarHeader />
       <View class="h-1.5" />
       <ListItem
         testID="nav-new"

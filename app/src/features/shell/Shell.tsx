@@ -69,19 +69,19 @@ function Workspace() {
           <Sidebar />
         </View>
       </If>
-      <View class="h-full min-w-0 flex-1 flex-row">
-        <Main />
-        <If when={workbenchTab() !== null && isWide()}>
-          <View class="h-full min-w-0 flex-[0.92] border-l border-line-1">
-            <Workbench />
-          </View>
-        </If>
-        <If when={workbenchTab() !== null && !isWide()}>
-          <View class="absolute inset-0 z-20">
-            <Workbench />
-          </View>
-        </If>
-      </View>
+      <Main />
+      <If when={workbenchTab() !== null}>
+        <View
+          class="h-full shrink-0"
+          classList={{
+            "w-[36%] min-w-[320px] max-w-[640px] border-l border-line-1": !isNarrow(),
+            "absolute inset-y-0 right-0 z-20": isCompact(),
+            "absolute inset-0 z-20": isNarrow(),
+          }}
+        >
+          <Workbench />
+        </View>
+      </If>
       <If when={isNarrow()}>
         <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
           <Sidebar />

@@ -1,7 +1,7 @@
-import { createMotion, effect, signal, View } from "nsh";
+import { createMotion, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, tn } from "../../i18n/format";
-import { approvals, currentItemIds, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
@@ -120,13 +120,6 @@ function Detail(props: { value: ItemView }) {
           </Txt>
         </Note>
       </If>
-      <If when={props.value.kind === "delegation"}>
-        <Note>
-          <Txt size="small" tone="3">
-            {props.value.conclusion ?? props.value.target}
-          </Txt>
-        </Note>
-      </If>
     </>
   );
 }
@@ -167,62 +160,13 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
 
 export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: boolean }) {
   const values = () => props.itemIds.map((id) => item(id)).filter((value): value is ItemView => value !== undefined);
-  const turn = () => currentTurns().find((entry) => entry.turnId === values()[0]?.turnId);
-  const label = () => exploredSummary(values(), approvals().find((approval) => approval.itemId &&
-    props.itemIds.includes(approval.itemId)), turn()?.endedAt != null);
-  const livePlan = () => {
-    const current = turn();
-    const ids = currentItemIds();
-    if (!current || current.endedAt != null || ids.at(-1) !== props.itemIds.at(-1)) return undefined;
-    for (let index = ids.length - 1; index >= 0; index--) {
-      const id = ids[index];
-      const value = id ? item(id) : undefined;
-      if (!value || value.turnId !== current.turnId) break;
-      if (value.kind === "plan") {
-        const nested = props.open && props.itemIds.includes(value.itemId);
-        return !nested && value.entries.some((entry) => entry.status !== "completed") ? value : undefined;
-      }
-    }
-    return undefined;
-  };
-  const seconds = signal(0);
-  effect(() => {
-    const first = values()[0];
-    if (!label().live || !first) return;
-    const tick = () => seconds.set(Math.max(0, Math.floor((Date.now() - first.createdAt) / 1000)));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  });
-  const text = () => {
-    const current = label();
-    const elapsed = current.live && !current.trailer && seconds() > 0 ? t("time.seconds", { s: seconds() }) : undefined;
-    if (props.open) {
-      return {
-        verb: tn("explore.steps", props.itemIds.length),
-        trailer: current.trailerTone === "destructive" ? current.trailer : elapsed,
-        trailerTone: current.trailerTone === "destructive" ? current.trailerTone : undefined,
-        live: false,
-        expandable: true,
-      };
-    }
-    return elapsed ? { ...current, trailer: elapsed } : current;
-  };
   return (
-    <View class="w-full">
-      <If when={livePlan()}>
-        {(plan) => {
-          const motion = createMotion({ enter: { duration: 180, keyframes: { opacity: [0, 1] } } });
-          return <View style={motion.style}><PlanList value={plan()} /></View>;
-        }}
-      </If>
-      <StepLine
-        testID="trace-segment"
-        text={text()}
-        open={props.open}
-        onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
-      />
-    </View>
+    <StepLine
+      testID="trace-segment"
+      text={exploredSummary(values())}
+      open={props.open}
+      onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
+    />
   );
 }
 

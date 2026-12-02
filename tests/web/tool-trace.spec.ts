@@ -18,14 +18,14 @@ for (const locale of ["en", "zh-CN"]) {
     const prompt = "Review these changes";
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
-    await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
     if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
     await page.getByTestId("worked").click();
     const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
     await expect(lookup).toBeVisible();
     await lookup.click();
-    await expect(page.getByText("Two matches", { exact: false }).last()).toBeVisible();
-    await expect(page.getByText(/"path": "tests\/parser.rs"/).last()).toBeVisible();
+    await expect(page.getByText("Two matches", { exact: false }).filter({ visible: true }).last()).toBeVisible();
+    await expect(page.getByText(/"path": "tests\/parser.rs"/).filter({ visible: true }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("tool-trace.png") });
     await page.getByTestId("agent-menu").click();
     await search().fill("profile");
@@ -34,7 +34,7 @@ for (const locale of ["en", "zh-CN"]) {
     await editor.focus();
     await page.keyboard.insertText(prompt);
     await page.keyboard.press("Enter");
-    await expect(page.getByText(/"profile":"fake"/).last()).toBeInViewport({ timeout: 15000 });
+    await expect(page.getByText(/"profile":"fake"/).filter({ visible: true }).last()).toBeInViewport({ timeout: 15000 });
     await expect(page.getByTestId("worked")).toHaveCount(1);
   });
 }
@@ -50,7 +50,6 @@ test("streaming keeps one command row and preserves its disclosure until cancell
   await page.getByTestId("model-stream").click();
   await page.locator("textarea").fill("Stream the test output");
   await page.getByTestId("new-send").click();
-  await page.getByTestId("trace-segment").click();
   const running = page.getByRole("button", { name: /Running cargo test/ });
   await expect(running).toHaveCount(1);
   await expect(page.getByText(/batch_2::parser_/).last()).toBeVisible();
@@ -93,10 +92,54 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await picker.click();
   const codex = page.getByTestId("agent-codex");
   test.skip(!(await codex.isEnabled()), "Requires an installed Codex CLI");
+  const before = await picker.textContent();
+  const boundaries = page.getByText("New context", { exact: true });
+  const initialCount = await boundaries.count();
   await codex.click();
-  await expect(picker).toContainText("Codex");
+  await expect(picker).toHaveText(before ?? "");
+  const model = page.getByTestId(/^model-/).first();
+  if (await model.count()) {
+    await model.click();
+    const effort = page.getByTestId(/^effort-/).first();
+    if (await effort.isVisible()) {
+      await expect(picker).toHaveText(before ?? "");
+      await effort.click();
+    }
+  } else {
+    await page.getByRole("button", { name: "Use Codex", exact: true }).click();
+  }
+  await expect(page.getByTestId("picker-search")).toHaveCount(0);
+  await expect(picker).not.toHaveText(before ?? "");
+  await expect(boundaries).toHaveCount(initialCount);
   await picker.click();
   await page.getByTestId("agent-fake").click();
-  await expect(picker).toContainText("Fake Agent");
-  await expect(page.getByText("New context", { exact: true }).last()).toBeVisible();
+  await page.getByTestId("model-delegate").click();
+  await expect(picker).toContainText("delegate");
+  await expect(boundaries).toHaveCount(initialCount);
+});
+
+test("delegated results stay visible when the work is folded and reappear in the workbench", async ({ page }, testInfo) => {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
+  await page.getByPlaceholder("Search test scenarios…").fill("tools");
+  await page.getByTestId("model-tools").click();
+  await page.locator("textarea").fill("Review parser cases");
+  await page.getByTestId("new-send").click();
+  const transcript = page.getByTestId("conversation");
+  const task = transcript.getByRole("button", { name: "Review parser cases, completed" });
+  await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
+  await expect(task).toContainText("Reviewed all three cases.");
+  await task.click();
+  await expect(task).toHaveAttribute("aria-expanded", "true");
+  await task.click();
+  await page.getByTestId("worked").click();
+  await expect(task).toHaveCount(1);
+  await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
+  await page.getByTestId("worked").click();
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("tab-subagents").click();
+  await expect(page.getByTestId("workbench").getByRole("button", { name: "Review parser cases, completed" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("subagents.png") });
 });
