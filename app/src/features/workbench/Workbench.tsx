@@ -4,7 +4,7 @@ import { currentItemIds, item, type ItemView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { Tab, Tabs } from "../../ui/Tabs";
 import { Txt } from "../../ui/Txt";
-import { closeWorkbench, openWorkbench, selectedFile, workbenchTab } from "../shell/state";
+import { closeWorkbench, openWorkbench, selectedFile, toggleWorkbenchMaximized, workbenchIsMaximized, workbenchTab } from "../shell/state";
 import { DiffBlock } from "../thread/DiffBlock";
 import { FileRow } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
@@ -37,6 +37,14 @@ function Changes() {
   );
 }
 
+function Subagents() {
+  return (
+    <View class="items-center p-6">
+      <Txt tone="3">{t("workbench.noSubagents")}</Txt>
+    </View>
+  );
+}
+
 export function Workbench() {
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
@@ -58,19 +66,20 @@ export function Workbench() {
           />
         </Tabs>
         <View class="flex-1" />
+        <IconButton
+          icon={workbenchIsMaximized() ? "sidebar" : "panel"}
+          label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
+          onPress={toggleWorkbenchMaximized}
+          testID="maximize-workbench"
+        />
         <IconButton icon="close" label={t("common.close")} onPress={closeWorkbench} testID="close-workbench" />
       </View>
-      <Scroll class="flex-1">
-        <If
-          when={workbenchTab() === "changes"}
-          else={
-            <View class="items-center p-6">
-              <Txt tone="3">{t("workbench.noSubagents")}</Txt>
-            </View>
-          }
-        >
-          <Changes />
-        </If>
+      <Scroll class="flex-1" testID="workbench-body">
+        <View class="w-full">
+          <If when={workbenchTab() === "subagents"} else={<Changes />}>
+            <Subagents />
+          </If>
+        </View>
       </Scroll>
     </View>
   );

@@ -1,6 +1,9 @@
-import { signal } from "nsh";
+import { signal, Storage } from "nsh";
+import { currentThreadId } from "../../store/client";
 
-export type WorkbenchTab = "changes" | "subagents";
+export type WorkbenchSurface = "changes" | "subagents";
+export type WorkbenchTab = WorkbenchSurface;
+export type WorkbenchLayout = "conversation" | "split" | "workbench";
 export type SettingsPage =
   | "general"
   | "agents"
@@ -12,9 +15,17 @@ export type SettingsPage =
   | "environment"
   | "about";
 
+const widthKey = "workbench-width";
+const MIN_WORKBENCH_WIDTH = 280;
+const MAX_WORKBENCH_WIDTH = 720;
+const DEFAULT_WORKBENCH_WIDTH = 420;
+
 const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
+const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
+const workbenchMaximized = signal(false);
+const workbenchMemory = signal<Map<string, WorkbenchTab>>(new Map());
 const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
@@ -26,18 +37,77 @@ const renameTarget = signal<RenameTarget | null>(null);
 export type RenamePlace = "title" | "row" | "settings";
 export type RenameTarget = { id: string; place: RenamePlace };
 
+export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
+export const workbenchMaxWidth = MAX_WORKBENCH_WIDTH;
+
 export const drawerOpen = () => drawer();
 export const setDrawerOpen = (open: boolean) => drawer.set(open);
 
 export const workbenchTab = () => workbench();
 export const selectedFile = () => workbenchFile();
+export const workbenchWidthValue = () => workbenchWidth();
+export const workbenchIsMaximized = () => workbenchMaximized();
+export const workbenchLayout = (): WorkbenchLayout => {
+  if (workbench() === null) return "conversation";
+  return workbenchMaximized() ? "workbench" : "split";
+};
+
 export function openWorkbench(tab: WorkbenchTab, file?: string) {
   workbench.set(tab);
+  workbenchMaximized.set(false);
   if (file !== undefined) workbenchFile.set(file);
+  rememberWorkbench(tab);
 }
-export const closeWorkbench = () => workbench.set(null);
+
+export const closeWorkbench = () => {
+  workbench.set(null);
+  workbenchMaximized.set(false);
+};
+
+export function chooseWorkbenchTab(tab: WorkbenchTab) {
+  workbench.set(tab);
+  rememberWorkbench(tab);
+}
+
 export function toggleWorkbench() {
-  workbench.set(workbench() ? null : "changes");
+  if (workbench()) closeWorkbench();
+  else openWorkbench(threadWorkbench());
+}
+
+export function threadWorkbench(): WorkbenchTab {
+  const threadId = currentThreadId();
+  return (threadId ? workbenchMemory().get(threadId) : undefined) ?? "changes";
+}
+
+export function setWorkbenchWidth(width: number) {
+  const clamped = Math.round(Math.max(MIN_WORKBENCH_WIDTH, Math.min(MAX_WORKBENCH_WIDTH, width)));
+  workbenchWidth.set(clamped);
+  Storage.setItem(widthKey, String(clamped)).catch(() => {});
+}
+
+export function toggleWorkbenchMaximized() {
+  workbenchMaximized.update((current) => !current);
+}
+
+function rememberWorkbench(tab: WorkbenchTab) {
+  const threadId = currentThreadId();
+  if (!threadId) return;
+  workbenchMemory.update((current) => {
+    if (current.get(threadId) === tab) return current;
+    return new Map(current).set(threadId, tab);
+  });
+}
+
+export function restoreWorkbenchForThread(threadId: string | null) {
+  const remembered = threadId ? workbenchMemory().get(threadId) : undefined;
+  if (remembered) workbench.set(remembered);
+  else closeWorkbench();
+}
+
+export async function restoreWorkbench() {
+  const saved = await Storage.getItem(widthKey).catch(() => null);
+  const width = saved === null ? Number.NaN : Number(saved);
+  if (Number.isFinite(width)) workbenchWidth.set(Math.max(MIN_WORKBENCH_WIDTH, Math.min(MAX_WORKBENCH_WIDTH, Math.round(width))));
 }
 
 export const searchOpen = () => searchDialog();

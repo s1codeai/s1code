@@ -203,6 +203,34 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   await app.waitFor("id:workbench", { state: "gone" });
 });
 
+test("the workbench keeps its remembered width and can maximize", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
+  expect(app.layout("id:main")?.width).toBeGreaterThan(0);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main", { state: "gone" });
+  expect(app.layout("id:workbench")?.width).toBeGreaterThan(800);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main");
+  expect(app.shows("id:workbench-pane")).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the workbench tab strip switches surfaces and remembers the thread's choice", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:tab-changes");
+  await app.press("id:tab-subagents");
+  await app.waitFor("text:No subagents in this chat");
+  await app.press("id:close-workbench");
+  await app.press("id:toggle-workbench");
+  await app.waitFor("text:No subagents in this chat");
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

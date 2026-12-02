@@ -812,6 +812,18 @@ workbench.sections:
   en: "Workbench sections"
   zh-CN: "工作台分区"
 
+workbench.maximize:
+  en: "Maximize workbench"
+  zh-CN: "工作台最大化"
+
+workbench.restore:
+  en: "Restore split"
+  zh-CN: "恢复并排"
+
+workbench.resize:
+  en: "Resize workbench"
+  zh-CN: "调整工作台宽度"
+
 workbench.noChanges:
   en: "No file changes in this chat"
   zh-CN: "这个对话没有改动文件"

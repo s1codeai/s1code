@@ -2,6 +2,7 @@ import { effect, keymap, View } from "nsh";
 import { t } from "nsh/i18n";
 import { composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
+import { Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
@@ -15,7 +16,20 @@ import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, source, startNewThread } from "../../store/client";
 import { ConfirmHost } from "./confirm";
 import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
-import { drawerOpen, openSettings, setDrawerOpen, setSettingsOpen, settingsOpen, workbenchTab } from "./state";
+import {
+  drawerOpen,
+  openSettings,
+  restoreWorkbenchForThread,
+  setDrawerOpen,
+  setSettingsOpen,
+  setWorkbenchWidth,
+  settingsOpen,
+  workbenchIsMaximized,
+  workbenchMaxWidth,
+  workbenchMinWidth,
+  workbenchTab,
+  workbenchWidthValue,
+} from "./state";
 
 function Main() {
   return (
@@ -33,6 +47,7 @@ function Main() {
 
 export function Shell() {
   effect(recordPlace);
+  effect(() => restoreWorkbenchForThread(currentThreadId()));
   keymap.bind({
     "mod+[": goBack,
     "mod+]": goForward,
@@ -70,12 +85,7 @@ function Workspace() {
         </View>
       </If>
       <View class="h-full min-w-0 flex-1 flex-row">
-        <Main />
-        <If when={workbenchTab() !== null && isWide()}>
-          <View class="h-full min-w-0 flex-[0.92] border-l border-line-1">
-            <Workbench />
-          </View>
-        </If>
+        <SplitArea />
         <If when={workbenchTab() !== null && !isWide()}>
           <View class="absolute inset-0 z-20">
             <Workbench />
@@ -86,6 +96,49 @@ function Workspace() {
         <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
           <Sidebar />
         </Sheet>
+      </If>
+    </View>
+  );
+}
+
+function SplitArea() {
+  return (
+    <If when={workbenchTab() !== null && isWide() && !workbenchIsMaximized()} else={<WorkbenchColumn />}>
+      <View class="h-full min-w-0 flex-1 flex-row" testID="split-area">
+        <Split
+          size={workbenchWidthValue()}
+          minSize={workbenchMinWidth}
+          maxSize={workbenchMaxWidth}
+          label={t("workbench.resize")}
+          first={<Main />}
+          onResize={setWorkbenchWidth}
+          second={
+            <View class="h-full w-full border-l border-line-1" testID="workbench-pane">
+              <Workbench />
+            </View>
+          }
+        />
+      </View>
+    </If>
+  );
+}
+
+function WorkbenchColumn() {
+  const maximized = () => workbenchIsMaximized();
+  return (
+    <View class="h-full min-w-0 flex-1 flex-row" testID="split-area">
+      <If when={!maximized()}>
+        <Main />
+      </If>
+      <If when={workbenchTab() !== null && isWide()}>
+        <View
+          testID="workbench-pane"
+          class="h-full border-l border-line-1"
+          classList={{ "min-w-0 flex-1": maximized(), "shrink-0": !maximized() }}
+          style={maximized() ? { flexGrow: 1 } : { width: workbenchWidthValue() }}
+        >
+          <Workbench />
+        </View>
       </If>
     </View>
   );
