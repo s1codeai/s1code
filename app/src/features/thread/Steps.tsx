@@ -1,6 +1,6 @@
 import { createMotion, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatDuration, tn } from "../../i18n/format";
+import { formatDuration } from "../../i18n/format";
 import { approvals, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -142,7 +142,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   );
 }
 
-export function WorkedStep(props: { rowKey: string; durationMs: number; failures: number; arriving: boolean; open: boolean }) {
+export function WorkedStep(props: { rowKey: string; durationMs: number; arriving: boolean; open: boolean }) {
   const motion = createMotion({ enter: props.arriving
     ? { duration: 220, keyframes: { opacity: [0, 1] } }
     : undefined });
@@ -150,11 +150,7 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; failures
     <View style={motion.style}>
       <StepLine
         testID="worked"
-        text={{
-          verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true,
-          trailer: !props.open && props.failures ? tn("explore.failed", props.failures) : undefined,
-          trailerTone: "destructive",
-        }}
+        text={{ verb: t("step.worked"), object: formatDuration(props.durationMs), live: false, expandable: true }}
         open={props.open}
         onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
       />

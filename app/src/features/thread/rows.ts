@@ -6,7 +6,7 @@ export type FileChange = { path: string; added: number; removed: number; itemIds
 
 export type Row =
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
-  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; failures: number; arriving: boolean; open: boolean }
+  | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; arriving: boolean; open: boolean }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
@@ -202,7 +202,6 @@ export function buildRows(input: RowInput): Row[] {
         key,
         turnId: turn.turnId,
         arriving: input.previousActive === turn.turnId,
-        failures: process.filter(failedItem).length,
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });

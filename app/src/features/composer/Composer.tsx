@@ -199,7 +199,7 @@ export function Composer() {
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
       <View class="w-full gap-1">
-        <Frame kind="composer">
+        <Frame kind="composer" testID="composer-bar">
           <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
           <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} hasAttachmentButton={agent()?.capabilities.attachments === true} />
           <View class="min-w-0 max-w-[30%] shrink-0">

@@ -1,6 +1,6 @@
 import { effect, keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { columnWidth, composerControlCenter, composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
+import { columnWidth, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
@@ -18,16 +18,16 @@ import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import { drawerOpen, openSettings, setDrawerOpen, setSettingsOpen, settingsOpen, workbenchTab } from "./state";
 
 function Main() {
-  const gutter = signal(12);
+  const gutter = signal(24);
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
       class="h-full min-w-0 flex-1 flex-col bg-background"
-      onLayout={({ bounds }) => gutter.set(composerGutter(bounds.size.width))}
+      onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
     >
       <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
         <Topbar />
-        <Conversation gutter={gutter() + composerControlCenter} />
+        <Conversation gutter={gutter()} />
         <View
           class="w-full shrink-0 self-center pb-3"
           style={{ maxWidth: columnWidth, paddingHorizontal: gutter() }}

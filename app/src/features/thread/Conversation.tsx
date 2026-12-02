@@ -31,7 +31,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} failures={as<"worked">().failures} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "delegation":
       return <SubagentRow value={item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
     case "delegates":

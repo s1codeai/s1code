@@ -228,9 +228,12 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 12000 });
     const panel = app.layout("id:approval-dock");
-    if (!panel || !files) throw new Error("Review panel missing");
+    const composer = app.layout("id:composer-bar");
+    if (!panel || !files || !composer) throw new Error("Review panel missing");
     expect(panel.x).toBe(files.x);
     expect(panel.width).toBe(files.width);
+    expect(composer.x).toBe(files.x);
+    expect(composer.width).toBe(files.width);
     const deny = locale === "zh-CN";
     expect(app.texts()).toContain(deny ? "拒绝" : "Allow once");
     await app.press(deny ? "id:approval-deny" : "id:approval-once");

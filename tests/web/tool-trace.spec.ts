@@ -20,7 +20,10 @@ for (const locale of ["en", "zh-CN"]) {
     await page.getByTestId("new-send").click();
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
     if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
-    await page.getByTestId("worked").click();
+    const worked = page.getByTestId("worked");
+    await expect(worked).not.toContainText(/failed|失败/i);
+    await worked.click();
+    await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
     const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
     await expect(lookup).toBeVisible();
     await lookup.click();
