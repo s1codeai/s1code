@@ -688,6 +688,22 @@ chip.context:
   en: "Context"
   zh-CN: "上下文"
 
+inbox.title:
+  en: "Needs you"
+  zh-CN: "需要你"
+
+inbox.titleCount:
+  en: "Needs you (%{count})"
+  zh-CN: "需要你（%{count}）"
+
+inbox.empty:
+  en: "Nothing needs you right now"
+  zh-CN: "没有需要你处理的请求"
+
+inbox.openThread:
+  en: "Open"
+  zh-CN: "跳转"
+
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"

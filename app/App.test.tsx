@@ -274,6 +274,26 @@ test("the context ring opens a context panel with the same readout", async () =>
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("the inbox lists waiting approvals and clears once handled", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "Check the parser again");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-dock", { timeout: 12000 });
+  await app.press("id:nav-inbox");
+  await app.waitFor("id:inbox-panel");
+  expect(app.shows("id:inbox-empty")).toBe(false);
+  expect(app.texts()).toContain("Deny");
+  expect(app.texts()).toContain("Open");
+  expect(app.shows("id:inbox-once-0")).toBe(true);
+  await app.press("id:inbox-once-0");
+  await app.waitFor("id:inbox-empty");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:inbox-panel", { state: "gone" });
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

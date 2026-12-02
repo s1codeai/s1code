@@ -1,12 +1,13 @@
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, currentThread, currentThreadId, source } from "../../store/client";
+import { allThreads, approvals, currentThread, currentThreadId, source } from "../../store/client";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { TitleBar } from "../../ui/TitleBar";
+import { Txt } from "../../ui/Txt";
 import { openSearch } from "../search/SearchPalette";
 import { WindowControls } from "../shell/Chrome";
-import { setDrawerOpen, setSettingsOpen } from "../shell/state";
+import { setDrawerOpen, setInboxOpen, setSettingsOpen } from "../shell/state";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
@@ -62,6 +63,23 @@ export function Sidebar() {
         onPress={() => {
           setDrawerOpen(false);
           openSearch();
+        }}
+      />
+      <ListItem
+        testID="nav-inbox"
+        tall
+        icon="shield"
+        label={t("inbox.title")}
+        trailing={
+          <If when={approvals().length > 0}>
+            <Txt size="small" tone="warning" tabular testID="inbox-count">
+              {String(approvals().length)}
+            </Txt>
+          </If>
+        }
+        onPress={() => {
+          setDrawerOpen(false);
+          setInboxOpen(true);
         }}
       />
       <Scroll class="flex-1" contentClass="gap-0.5 pb-1.5">

@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { openThread, currentThreadId, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { openThread, currentThreadId, approvals, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -9,7 +9,7 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { agentName } from "../shell/names";
-import { searchOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout } from "../shell/state";
+import { searchOpen, setInboxOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout } from "../shell/state";
 
 const query = signal("");
 
@@ -45,6 +45,11 @@ function items(): CommandItem[] {
   const actions = [
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
+    {
+      id: "action:inbox",
+      label: approvals().length > 0 ? t("inbox.titleCount", { count: approvals().length }) : t("inbox.title"),
+      group: t("search.actions"),
+    },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
@@ -79,6 +84,7 @@ function iconOf(id: string): IconName {
   if (id.startsWith("action:layout-")) return "panel";
   if (id === "action:new") return "plus";
   if (id === "action:open") return "folder-plus";
+  if (id === "action:inbox") return "shield";
   return "sliders";
 }
 
@@ -90,6 +96,7 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:inbox") setInboxOpen(true);
   else if (id === "action:layout-conversation") setWorkbenchLayout("conversation");
   else if (id === "action:layout-split") setWorkbenchLayout("split");
   else if (id === "action:layout-workbench") setWorkbenchLayout("workbench");

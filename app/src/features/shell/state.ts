@@ -28,6 +28,7 @@ const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
 const workbenchMaximized = signal(false);
 const workbenchMemory = signal<Map<string, WorkbenchTab>>(new Map());
 const searchDialog = signal(false);
+const inboxOpen = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
 const expanded = signal<Map<string, Set<string>>>(new Map());
@@ -148,6 +149,9 @@ export async function restoreWorkbench() {
 
 export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
+export const inboxIsOpen = () => inboxOpen();
+export const setInboxOpen = (open: boolean) => inboxOpen.set(open);
+export const toggleInbox = () => inboxOpen.update((open) => !open);
 export const settingsOpen = () => settingsDialog();
 export const setSettingsOpen = (open: boolean) => settingsDialog.set(open);
 export const settingsPage = () => settingsSection();

@@ -2,9 +2,11 @@ import { effect, keymap, View } from "nsh";
 import { t } from "nsh/i18n";
 import { composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
+import { Dialog } from "../../ui/Dialog";
 import { Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
+import { InboxPanel } from "../inbox/InboxPanel";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { SettingsView } from "../settings/SettingsView";
@@ -19,9 +21,11 @@ import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
   cycleWorkbenchLayout,
   drawerOpen,
+  inboxIsOpen,
   openSettings,
   restoreWorkbenchForThread,
   setDrawerOpen,
+  setInboxOpen,
   setSettingsOpen,
   setWorkbenchWidth,
   settingsOpen,
@@ -71,6 +75,18 @@ export function Shell() {
       <If when={!settingsOpen()} else={<SettingsView />}>
         <Workspace />
       </If>
+      <Dialog
+        open={inboxIsOpen()}
+        title={t("inbox.title")}
+        closeLabel={t("common.close")}
+        wide
+        testID="inbox-dialog"
+        onOpenChange={setInboxOpen}
+      >
+        <View class="h-[420px] w-full">
+          <InboxPanel />
+        </View>
+      </Dialog>
       <SearchPalette />
       <ConfirmHost />
       <ToastHost />
