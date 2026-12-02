@@ -4,7 +4,6 @@ import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
-import { isNarrow } from "../../ui/layout";
 import type { StepText } from "./describe";
 
 export type StepLineProps = {
@@ -29,8 +28,7 @@ function Line(props: StepLineProps) {
   return (
     <View
       testID={props.onToggle ? undefined : props.testID}
-      class="max-w-full flex-row items-start gap-2"
-      classList={{ "py-[11px]": isNarrow() && !!props.onToggle, "py-px": !isNarrow() || !props.onToggle }}
+      class="max-w-full flex-row items-start gap-2 py-px"
       style={settle.style}
     >
       <If when={props.icon}>

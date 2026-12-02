@@ -125,6 +125,7 @@ function ThreadPicker() {
 export function Composer() {
   const agent = () => agents().find((a) => a.agentId === currentThread()?.agentId);
   const sending = signal(false);
+  const stacked = signal(false);
   const busy = () => currentThread()?.busy ?? false;
   const draft = () => draftOf(currentThreadId());
   const highlighted = signal(0);
@@ -136,7 +137,12 @@ export function Composer() {
     },
     onSend: () => void send(),
   });
-  effect(() => editor.load(draft()));
+  effect(() => {
+    const text = draft();
+    editor.load(text);
+    if (text.includes("\n")) stacked.set(true);
+    else if (text.length === 0) stacked.set(false);
+  });
   effect(() => editor.setSendKey(prefs().sendKey));
   const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
@@ -199,13 +205,43 @@ export function Composer() {
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
       <View class="w-full gap-1">
-        <Frame kind="composer" testID="composer-bar">
-          <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
-          <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} hasAttachmentButton={agent()?.capabilities.attachments === true} />
-          <View class="min-w-0 max-w-[30%] shrink-0">
-            <ThreadPicker />
+        <Frame kind={stacked() ? "composer-stacked" : "composer"} testID="composer-bar">
+          <View
+            class="min-w-0"
+            classList={{ "flex-1": !stacked(), "mb-2 w-full pr-1": stacked() }}
+            style={stacked() ? undefined : { marginLeft: agent()?.capabilities.attachments ? 28 : 0 }}
+          >
+            <RichEditor
+              editor={editor.session}
+              testID="composer-input"
+              placeholder={placeholder()}
+              hasAttachmentButton={agent()?.capabilities.attachments === true}
+              stacked={stacked()}
+              onContentSizeChange={({ contentSize }) => {
+                if (contentSize.height > 32) stacked.set(true);
+                else if (draft().length < 24 && !draft().includes("\n")) stacked.set(false);
+              }}
+            />
           </View>
-          <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
+          <If when={agent()?.capabilities.attachments}>
+            <View class="absolute bottom-2 left-2 shrink-0">
+              <PlusButton testID="plus-menu" />
+            </View>
+          </If>
+          <View
+            class="min-w-0 shrink-0 flex-row items-center justify-end gap-1"
+            classList={{
+              "max-w-[35%]": !stacked(),
+              "max-w-full self-end pr-2": stacked(),
+              "pl-10": stacked() && agent()?.capabilities.attachments === true,
+              "pl-2": stacked() && agent()?.capabilities.attachments !== true,
+            }}
+          >
+            <View class="min-w-0 shrink">
+              <ThreadPicker />
+            </View>
+            <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
+          </View>
         </Frame>
         <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
       </View>

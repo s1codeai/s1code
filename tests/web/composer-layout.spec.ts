@@ -51,5 +51,26 @@ for (const width of [1180, 420]) {
     const bottomBox = await bottomFade.boundingBox();
     expect(topBox?.height).toBe(48);
     expect(bottomBox?.height).toBe(48);
+    const step = await transcript.getByTestId(/^step-itm_/).first().boundingBox();
+    expect(step?.height).toBeLessThan(30);
+
+    await page.setViewportSize({ width, height: 720 });
+    await editor.click();
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.insertText("Second line to expand the composer into a full-width box.");
+    const bar = await horizontalBounds(page.getByTestId("composer-bar"));
+    const stackedEditor = await horizontalBounds(editor);
+    const stackedPlus = await horizontalBounds(page.getByTestId("plus-menu").first().locator("img").first());
+    const stackedSend = await horizontalBounds(page.getByTestId("send"));
+    const stackedEnv = await horizontalBounds(env.locator("img").first());
+    const stackedRing = await horizontalBounds(page.getByTestId("context-ring").locator("canvas"));
+    const edBox = await editor.boundingBox();
+    const sendBox = await page.getByTestId("send").boundingBox();
+    expect(stackedEditor.left).toBeGreaterThanOrEqual(bar.left);
+    expect(stackedEditor.right).toBeLessThanOrEqual(bar.right - 4);
+    expect(stackedEditor.right - stackedEditor.left).toBeGreaterThan((bar.right - bar.left) - 12);
+    expect((edBox?.y ?? 0) + (edBox?.height ?? 0)).toBeLessThanOrEqual(sendBox?.y ?? 0);
+    expect(stackedEnv.center).toBe(stackedPlus.center);
+    expect(stackedRing.center).toBe(stackedSend.center);
   });
 }
