@@ -49,7 +49,10 @@
 
 .s1{position:relative;height:100%;overflow:hidden;display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
   background:var(--bg);color:var(--t1);font-size:13px;line-height:18px;-webkit-font-smoothing:antialiased}
-.s1.haspn{grid-template-columns:240px minmax(0,1fr) minmax(0,.92fr)}
+.s1.haspn{grid-template-columns:240px minmax(0,1fr) minmax(280px,var(--pw,420px))}
+.s1.haspn.pnmax{grid-template-columns:240px minmax(0,1fr)}
+.s1.haspn.pnmax .mn{display:none}
+.s1.haspn.pnmax .pn{grid-column:2}
 :where(.s1) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
 .s1 button:focus-visible,.s1 textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .s1 button[disabled]{opacity:.42;cursor:default}
@@ -185,11 +188,16 @@ button.st:hover .d,button.st:hover .x{color:var(--t3)}
 .ctxl .re{flex:none;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--line2);border-top-color:var(--warn);animation:s1spin .8s linear infinite}
 .ctxl .warn{color:var(--warn)}
 
-.pn{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:var(--bg)}
-.pn-h{height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--line)}
-.ptab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid transparent;color:var(--t3);white-space:nowrap}
+.pn{position:relative;grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:var(--bg)}
+.pn-rz{position:absolute;inset:0 auto 0 -3px;width:6px;cursor:col-resize;z-index:5}
+.pn-rz:hover{background:var(--line2)}
+.s1.pnmax .pn-rz{display:none}
+.pn-h{height:44px;flex:none;display:flex;align-items:center;gap:3px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.ptab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border-radius:8px;border:1px solid transparent;color:var(--t3);white-space:nowrap;flex:none}
 .ptab:hover{color:var(--t1)}
 .ptab.on{background:var(--s2);border-color:var(--line);color:var(--t1)}
+.ptab .tx{display:grid;place-items:center;width:16px;height:16px;margin-right:-3px;border-radius:4px;color:var(--t4)}
+.ptab .tx:hover{background:var(--s3);color:var(--t1)}
 .pn-b{flex:1;min-height:0;overflow:auto}
 .pn-f{padding:6px;border-bottom:1px solid var(--line)}
 .pdiff{font:12px/20px var(--mono);padding:6px 0}
@@ -198,7 +206,16 @@ button.st:hover .d,button.st:hover .x{color:var(--t3)}
 .tk-h b{font-weight:500}.tk-h .q{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tk-b{margin-top:6px;font-size:14px;line-height:22px;color:var(--t2)}
 .tk-b code{font-size:.86em;background:var(--s2);border-radius:4px;padding:1px 4px}
-.tk .tbn{margin:6px 0 0 -10px}
+.tk-a{display:flex;gap:4px;margin:6px 0 0 -10px}
+.box-h{display:flex;align-items:center;gap:8px;padding:6px 11px;border-bottom:1px solid var(--line);font:12px/18px var(--font-sans,sans-serif);color:var(--t3)}
+.box-h button{color:var(--t2)}.box-h button:hover{color:var(--t1)}
+.box.wrap{padding:0;white-space:normal}
+.box.wrap pre{padding:8px 11px;white-space:pre;overflow:auto}
+.mbar{height:6px;border-radius:99px;background:var(--s2);overflow:hidden;margin:8px 0}
+.mbar i{display:block;height:100%;background:var(--t2);border-radius:99px}
+.qopt{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:99px;border:1px solid var(--line2);color:var(--t2);margin:6px 6px 0 0}
+.qopt.on{background:var(--t1);color:var(--bg);border-color:var(--t1)}
+.igrp{font-size:12px;color:var(--t3);padding:8px 4px 4px}
 
 .scrim{position:absolute;inset:0;z-index:40;background:var(--scrim)}
 .scrim.clear{background:transparent}
@@ -339,7 +356,12 @@ const P={
  server:'<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>',
  folder:'<path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
  copy:'<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
- diff:'<path d="M12 4v8M8 8h8M8 18h8"/>',back:'<path d="M19 12H5M11 6l-6 6 6 6"/>'
+ diff:'<path d="M12 4v8M8 8h8M8 18h8"/>',back:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+ file:'<path d="M7 3.5h6.5L18.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M13 3.5V9h5.5"/>',
+ gauge:'<circle cx="12" cy="12" r="8"/><path d="M12 12l4-3"/>',
+ max:'<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
+ restore:'<path d="M4 14h6v6M20 10h-6V4M14 10l6-6M10 14l-6 6"/>',
+ terminal:'<path d="M5 7l5 5-5 5M12 17h7"/>'
 };
 const ic=(n,z)=>'<svg class="ic" width="'+(z||16)+'" height="'+(z||16)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+P[n]+'</svg>';
 const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -347,24 +369,26 @@ const md=v=>esc(v).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\n/g,'<br>
 
 const M={
 en:{
-'nav.new':'New thread','nav.approvals':'Approvals','nav.settings':'Settings','nav.search':'Search',
+'nav.new':'New thread','nav.approvals':'Needs you','nav.settings':'Settings','nav.search':'Search',
 'env.local':'This Mac','env.ready':'ready','env.reconnecting':'reconnecting','env.offline':'offline','env.paired':'just paired','env.noProjects':'No projects yet',
-'top.more':'More','top.workbench':'Workbench','top.start':'Get started',
+'top.more':'More','top.workbench':'Workbench','top.maximize':'Maximize workbench','top.restore':'Restore split','top.start':'Get started',
 'time.s':'%{s}s','time.ms':'%{m}m %{s}s','time.d':'%{n}d','time.h':'%{n}h','time.now':'Just now',
 'step.worked':'Worked for','step.thought':'Thought','step.thinking':'Thinking','step.plan':'Plan','step.planSum':'%{n} items, %{d} done',
 'step.explored':'Explored','step.exploredSum':'3 files, 1 search, 1 web page','step.exploredChild':'1 file, 1 search',
 'step.read':'Read','step.grep':'Searched','step.fetch':'Fetched','step.edited':'Edited','step.created':'Created','step.ran':'Ran','step.running':'Running',
 'step.delegated':'Delegated','step.waiting':'Waiting','step.received':'Received','step.denied':'Denied','step.stopped':'Stopped',
-'step.lines':'%{n} lines','step.matches':'%{n} matches in %{f} files','step.files':'%{n} files',
+'step.lines':'%{n} lines','step.matches':'%{n} matches in %{f} files','step.files':'%{n} files','step.exit':'exit %{n}',
 'step.waitKids':'for 1 subagent, continues when all finish','step.receivedSum':'2 subagent results, merged into one wake-up','step.waitApproval':'for your approval to run %{cmd}',
 'st.needs':'needs approval','st.running':'running','st.done':'done','st.stopped':'stopped','st.unfinished':'not finished',
-'tl.openChild':'Open subagent thread','tl.filesChanged':'%{n} files changed','tl.review':'Review','tl.copy':'Copy','tl.copied':'Copied','tl.newContext':'New context',
+'tl.openChild':'Open subagent thread','tl.pinChild':'Pin to workbench','tl.openTool':'Open in workbench','tl.openEditor':'Open in editor','tl.filesChanged':'%{n} files changed','tl.review':'Review','tl.copy':'Copy','tl.copied':'Copied','tl.newContext':'New context',
 'tl.delegatedBy':'Delegated by %{agent}','tl.reported':'Result reported to %{thread}','tl.reportedClean':'Result reported to %{thread}, steps stay out of its context','tl.stoppedReported':'Stopped, result reported to %{thread}','tl.moreLines':'%{n} more lines',
-'ap.run':'%{agent} wants to run a command','ap.delete':'%{agent} wants to delete files','ap.afterReconnect':'Available after reconnect',
-'ap.deny':'Deny','ap.session':'Allow %{s} for session','ap.once':'Allow once','ap.open':'Open','ap.title':'Approvals','ap.count':'%{n} waiting','ap.empty':'Nothing needs you right now',
+'ap.run':'%{agent} wants to run a command','ap.delete':'%{agent} wants to delete files','ap.ask':'%{agent} has a question','ap.afterReconnect':'Available after reconnect',
+'ap.deny':'Deny','ap.session':'Allow %{s} for session','ap.once':'Allow once','ap.submit':'Submit answer','ap.open':'Open','ap.title':'Needs you','ap.count':'%{n} waiting','ap.empty':'Nothing needs you right now',
+'ap.qPrompt':'Which rate-limit header format should the middleware emit?','ap.qOpt1':'IETF RateLimit','ap.qOpt2':'Legacy X-RateLimit-*',
 'cp.new':'Describe a task, @ to reference files','cp.steer':'Steer without interrupting','cp.child':'Send a follow-up to the subagent','cp.follow':'Send a follow-up',
 'cp.add':'Add','cp.orch':'Orchestrate','cp.stop':'Stop','cp.send':'Send','cp.context':'Context %{n}%','cp.reconnecting':'Reconnecting to %{env}, will catch up from seq %{seq}',
-'chip.changes':'Changes','chip.subagents':'Subagents','chip.main':'Main thread',
+'chip.changes':'Changes','chip.files':'Files','chip.context':'Context','chip.subagents':'Subagents','chip.tool':'Tool output','chip.main':'Main thread',
+'wb.ctxWindow':'Context window','wb.ctxUsed':'%{used}k / %{max}k tokens (%{pct}%)','wb.ctxMentions':'Session mentions & attachments','wb.ctxBudget':'Instructions & MCP budget','wb.ctxBudgetVal':'Orchestration prompt + 29 tools mounted','wb.readOnly':'Read-only subagent view',
 'perm.approval-required':'Ask every time','perm.auto-accept-edits':'Auto-edit','perm.full-access':'Full access',
 'perm.approval-required.d':'Read-only runs freely, everything else asks first','perm.auto-accept-edits.d':'File reads and edits run freely, commands and deletes ask first','perm.full-access.d':'Everything runs without asking',
 'perm.noteChild':'A subagent cannot exceed the main thread, which is on Auto-edit','perm.noteMain':'Subagents inherit this and cannot go higher',
@@ -403,24 +427,26 @@ en:{
 'demo.cDenied':'The test command was denied, so I did not run it. 6 tests are written to `tests/noise_ik.rs` and are unverified.'
 },
 zh:{
-'nav.new':'新建 Thread','nav.approvals':'审批','nav.settings':'设置','nav.search':'搜索',
+'nav.new':'新建 Thread','nav.approvals':'需要你','nav.settings':'设置','nav.search':'搜索',
 'env.local':'本机','env.ready':'已就绪','env.reconnecting':'重连中','env.offline':'离线','env.paired':'新配对','env.noProjects':'还没有项目',
-'top.more':'更多','top.workbench':'工作台','top.start':'开始',
+'top.more':'更多','top.workbench':'工作台','top.maximize':'工作台最大化','top.restore':'恢复并排','top.start':'开始',
 'time.s':'%{s} 秒','time.ms':'%{m} 分 %{s} 秒','time.d':'%{n} 天','time.h':'%{n} 小时','time.now':'刚刚',
 'step.worked':'工作了','step.thought':'思考','step.thinking':'思考中','step.plan':'计划','step.planSum':'%{n} 项，已完成 %{d} 项',
 'step.explored':'读取','step.exploredSum':'3 个文件，搜索 1 次，获取 1 个网页','step.exploredChild':'1 个文件，搜索 1 次',
 'step.read':'读取','step.grep':'搜索','step.fetch':'获取','step.edited':'编辑','step.created':'新建','step.ran':'运行','step.running':'正在运行',
 'step.delegated':'委派','step.waiting':'等待','step.received':'收到','step.denied':'已拒绝','step.stopped':'已中断',
-'step.lines':'%{n} 行','step.matches':'%{n} 处，%{f} 个文件','step.files':'%{n} 个文件',
+'step.lines':'%{n} 行','step.matches':'%{n} 处，%{f} 个文件','step.files':'%{n} 个文件','step.exit':'退出码 %{n}',
 'step.waitKids':'1 个子任务，全部结束后自动继续','step.receivedSum':'2 个子任务的结果，合并为一次唤醒','step.waitApproval':'你的审批后运行 %{cmd}',
 'st.needs':'等待审批','st.running':'运行中','st.done':'已完成','st.stopped':'已中断','st.unfinished':'未完成',
-'tl.openChild':'打开子 Thread','tl.filesChanged':'%{n} 个文件已更改','tl.review':'查看','tl.copy':'复制','tl.copied':'已复制','tl.newContext':'新上下文',
+'tl.openChild':'打开子 Thread','tl.pinChild':'钉到工作台','tl.openTool':'在工作台打开','tl.openEditor':'在编辑器中打开','tl.filesChanged':'%{n} 个文件已更改','tl.review':'查看','tl.copy':'复制','tl.copied':'已复制','tl.newContext':'新上下文',
 'tl.delegatedBy':'由 %{agent} 委派','tl.reported':'结论已回传 %{thread}','tl.reportedClean':'结论已回传 %{thread}，过程不进入它的上下文','tl.stoppedReported':'已中断，结论已回传 %{thread}','tl.moreLines':'还有 %{n} 行',
-'ap.run':'%{agent} 请求运行命令','ap.delete':'%{agent} 请求删除文件','ap.afterReconnect':'重连后可审批',
-'ap.deny':'拒绝','ap.session':'本会话允许 %{s}','ap.once':'允许一次','ap.open':'跳转','ap.title':'审批','ap.count':'%{n} 项等待处理','ap.empty':'没有需要你处理的请求',
+'ap.run':'%{agent} 请求运行命令','ap.delete':'%{agent} 请求删除文件','ap.ask':'%{agent} 发来提问','ap.afterReconnect':'重连后可处理',
+'ap.deny':'拒绝','ap.session':'本会话允许 %{s}','ap.once':'允许一次','ap.submit':'提交回答','ap.open':'跳转','ap.title':'需要你','ap.count':'%{n} 项等待处理','ap.empty':'没有需要你处理的请求',
+'ap.qPrompt':'限流中间件应当输出哪种响应头格式？','ap.qOpt1':'IETF RateLimit 标准头','ap.qOpt2':'传统 X-RateLimit-* 头',
 'cp.new':'描述任务，@ 引用文件','cp.steer':'追加指令，不打断当前运行','cp.child':'向子任务追加指令','cp.follow':'继续对话',
 'cp.add':'添加','cp.orch':'编排','cp.stop':'停止','cp.send':'发送','cp.context':'上下文 %{n}%','cp.reconnecting':'正在重连 %{env}，恢复后从 seq %{seq} 补齐',
-'chip.changes':'变更','chip.subagents':'子任务','chip.main':'主 Thread',
+'chip.changes':'变更','chip.files':'文件','chip.context':'上下文','chip.subagents':'子任务','chip.tool':'工具详情','chip.main':'主 Thread',
+'wb.ctxWindow':'上下文窗口','wb.ctxUsed':'%{used}k / %{max}k tokens（%{pct}%）','wb.ctxMentions':'本会话提及与附件','wb.ctxBudget':'指令与 MCP 预算','wb.ctxBudgetVal':'已注入编排指令 + 29 个工具','wb.readOnly':'只读子任务并排视图',
 'perm.approval-required':'逐项审批','perm.auto-accept-edits':'自动编辑','perm.full-access':'完全放行',
 'perm.approval-required.d':'只读自动放行，其余都先问你','perm.auto-accept-edits.d':'读写文件自动放行，命令与删除先问你','perm.full-access.d':'全部自动放行，不再打断',
 'perm.noteChild':'子 Thread 的权限不能高于主 Thread（自动编辑）','perm.noteMain':'子 Thread 继承这里的权限，且不能更高',
@@ -510,6 +536,7 @@ const READ_PREV='112  impl Responder {\n113      pub fn new(keys: &StaticKeys, t
 
 const init0=()=>({scene:'parent',theme:'light',drawer:false,ov:null,ox:0,oy:0,pair:0,pairText:'',pairErr:'',paired:false,
   perm:'auto-accept-edits',agent:'claude',orch:true,ex:{t1:true,t2:true,cexec:true},ap:{p1:'pending',p2:'pending'},
+  q1:'pending',qPick:0,pw:420,max:false,pinChild:false,toolOpen:false,treeFile:'noise.rs',
   child:'waiting_approval',why:'',exec:0,woke:false,sum:0,sumDone:false,fresh:null,freshNote:'',offline:false,tab:'envs',
   panel:null,file:'noise',draft:'',sentP:[],sentC:[],toastKey:'',toastArg:null,nPerm:'auto-accept-edits',nAgent:'claude',nOrch:false,nDraft:''});
 
@@ -519,6 +546,7 @@ function mount(el,opts,onChange){
   const tm={};let stick=true,toastT=0;
 
   const pend=()=>Object.keys(APS).filter(k=>s.ap[k]==='pending');
+  const inboxCount=()=>pend().length+(s.q1==='pending'?1:0);
   const parentSt=()=>!s.woke?'waiting_children':(s.sumDone?'':'running');
   const sumText=()=>t(s.child==='completed'?'demo.sumOk':'demo.sumNo');
   const ctx=()=>s.scene==='child'?(s.child==='completed'?17:12):(s.fresh?3:(s.woke?41:38));
@@ -529,7 +557,7 @@ function mount(el,opts,onChange){
   const sec=(pj,env,cls)=>'<div class="sec '+(cls==='off'?'off':'')+'"><span>'+pj+'</span><span class="env '+(cls==='re'?'re':'')+'">'+env+'</span></div>';
   const thr=(to,title,st,when,child)=>'<button class="thr '+(child?'child ':'')+(s.scene===to?'on':'')+'" data-a="'+(to?'go':'noop')+'" data-to="'+to+'">'+gl(st)+'<span class="tt">'+title+'</span>'+(when?'<span class="tm">'+when+'</span>':'')+'</button>';
   function sidebar(){
-    const n=pend().length,p2=s.ap.p2,first=s.scene==='empty';
+    const n=inboxCount(),p2=s.ap.p2,first=s.scene==='empty';
     let list='';
     if(first) list=sec(t('env.local'),t('env.ready'))+'<div class="sb-note">'+t('env.noProjects')+'</div>';
     else list=
@@ -537,7 +565,7 @@ function mount(el,opts,onChange){
       +thr('parent',PARENT,parentSt(),'')
       +thr('child','Write unit tests',s.child==='completed'?'':s.child,'',1)
       +thr('','Audit nonce reuse','','',1)
-      +sec('api-server','devbox-linux')+thr('','Add rate limiter','',t('time.d',{n:3}))
+      +sec('api-server','devbox-linux')+thr('','Add rate limiter',s.q1==='pending'?'waiting_approval':'',t('time.d',{n:3}))
       +sec('ml-trainer','gpu-box')+thr('','Tune dataloader',p2==='pending'?'waiting_approval':(p2==='denied'?'':'running'),'')
       +sec('s1code',t('env.local'))+thr('','Refactor transport trait','',t('time.h',{n:2}))+thr('',t('demo.roadmap'),'completed',t('time.d',{n:1}))
       +(s.paired?sec('gpu-box-2',t('env.paired'))+'<div class="sb-note">'+t('env.noProjects')+'</div>':'')
@@ -545,16 +573,16 @@ function mount(el,opts,onChange){
     return '<aside class="sb"><div class="sb-top"><span class="lights"><i></i><i></i><i></i></span><b class="mark">s1</b><span class="sp"></span>'
       +'<button class="ib" data-a="noop" title="'+t('nav.search')+'">'+ic('search')+'</button></div>'
       +'<button class="nav '+(s.scene==='new'||first?'on':'')+'" data-a="go" data-to="new">'+ic('edit')+'<span>'+t('nav.new')+'</span></button>'
-      +'<button class="nav" data-a="ov" data-ov="approvals">'+ic('shield')+'<span>'+t('nav.approvals')+'</span>'+(n?'<span class="n"><i class="wd"></i>'+n+'</span>':'')+'</button>'
+      +'<button class="nav '+(s.ov==='inbox'||s.ov==='approvals'?'on':'')+'" data-a="ov" data-ov="inbox">'+ic('shield')+'<span>'+t('nav.approvals')+'</span>'+(n?'<span class="n"><i class="wd"></i>'+n+'</span>':'')+'</button>'
       +'<div class="sb-scroll">'+list+'</div>'
       +'<button class="nav '+(s.scene==='settings'?'on':'')+'" data-a="go" data-to="settings">'+ic('sliders')+'<span>'+t('nav.settings')+'</span></button></aside>';
   }
 
   function top(title,ch){
-    const n=pend().length;
+    const n=inboxCount();
     const head=ch?'<button class="par mid" data-a="go" data-to="parent">'+PARENT+'</button><span class="mid">'+ic('chevR',12)+'</span><b>Write unit tests</b>':'<b>'+title+'</b>';
     return '<header class="top"><button class="ib hamb" data-a="drawer">'+ic('menu',18)+'</button><span class="title">'+head+'</span><span class="sp"></span>'
-      +(n?'<button class="napp" data-a="ov" data-ov="approvals"><i class="wd"></i>'+n+'</button>':'')
+      +(n?'<button class="napp" data-a="ov" data-ov="inbox"><i class="wd"></i>'+n+'</button>':'')
       +(isThread()?'<button class="ib" data-a="ov" data-ov="more" title="'+t('top.more')+'">'+ic('more')+'</button><button class="ib" data-a="panel" title="'+t('top.workbench')+'">'+ic('panel')+'</button>':'')+'</header>';
   }
 
@@ -569,7 +597,7 @@ function mount(el,opts,onChange){
   }
   const diffRows=(rows,more)=>rows.map(r=>'<div class="dl '+({'+':'add','-':'del',h:'hunk'}[r[0]]||'')+'"><span class="ln">'+r[1]+'</span><span class="dc">'+esc(r[2])+'</span></div>').join('')
     +(more?'<div class="dl more"><span class="ln"></span><span class="dc">'+t('tl.moreLines',{n:more})+'</span></div>':'');
-  const cmdBox=(cmd,out,stream)=>'<pre class="box"'+(stream?' data-stream="'+stream+'"':'')+'><span class="pr">$ </span><span class="cm">'+esc(cmd)+'</span>'+(out?'\n'+esc(out):'')+'</pre>';
+  const cmdBox=(cmd,out,stream,code,openTool)=>'<div class="box wrap">'+(code!=null||openTool?'<div class="box-h"><span>'+(code!=null?t('step.exit',{n:code}):'')+'</span><span class="sp"></span>'+(openTool?'<button data-a="openTool">'+t('tl.openTool')+'</button>':'')+'</div>':'')+'<pre'+(stream?' data-stream="'+stream+'"':'')+'><span class="pr">$ </span><span class="cm">'+esc(cmd)+'</span>'+(out?'\n'+esc(out):'')+'</pre></div>';
   const note=html=>'<div class="note">'+html+'</div>';
   const bub=v=>'<div class="bub">'+esc(v)+'</div>';
   const p=v=>'<div class="p">'+md(v)+'</div>';
@@ -605,20 +633,22 @@ function mount(el,opts,onChange){
       if(s.ex.g1){
         b.S(line('rd',t('step.read'),'noise.rs',{x:t('step.lines',{n:184})}));
         if(s.ex.rd) b.S('<pre class="box">'+esc(READ_PREV)+'</pre>');
-        b.S(line('',t('step.grep'),'"HandshakeState"',{x:t('step.matches',{n:7,f:3})}));
+        b.S(line('grp',t('step.grep'),'"HandshakeState"',{x:t('step.matches',{n:7,f:3})}));
+        if(s.ex.grp) b.S('<div class="box wrap"><div style="padding:6px"><button class="frow" data-a="tree" data-v="noise.rs"><span class="fn">crates/s1-transport/src/noise.rs:114</span></button><button class="frow" data-a="tree" data-v="trusted.rs"><span class="fn">crates/s1-transport/src/trusted.rs:28</span></button></div></div>');
         b.S(line('',t('step.read'),'trusted.rs',{x:t('step.lines',{n:96})}));
         b.S(line('',t('step.read'),'mod.rs',{x:t('step.lines',{n:41})}));
-        b.S(line('',t('step.fetch'),'noiseprotocol.org/noise.html'));
+        b.S(line('fch',t('step.fetch'),'noiseprotocol.org/noise.html'));
+        if(s.ex.fch) b.S('<div class="box wrap"><div class="box-h"><span style="color:var(--pos)">200</span><span>text/html</span></div><pre>Noise Protocol Framework — IK handshake pattern reference</pre></div>');
       }
       b.B(p(t('demo.p2')));
       b.S(line('diff',t('step.edited'),'noise.rs',{pm:[6,4]}));
       if(s.ex.diff) b.S('<div class="box diff">'+diffRows(DIFF)+'</div>');
       b.S(line('check',t('step.ran'),'cargo check -p s1-transport',{x:dur(0,'2.1')}));
-      if(s.ex.check) b.S(cmdBox('cargo check -p s1-transport','    Checking s1-transport v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.07s'));
+      if(s.ex.check) b.S(cmdBox('cargo check -p s1-transport','    Checking s1-transport v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.07s','',0,1));
     }
     b.B(p(t('demo.p3')));
     b.S(line('dgc',t('step.delegated'),t('demo.task1'),Object.assign({who:'codex'},ds)));
-    if(s.ex.dgc) b.S(note((codexRes()?md(codexRes())+'<br>':'')+'<button class="lk" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button>'));
+    if(s.ex.dgc) b.S(note((codexRes()?md(codexRes())+'<br>':'')+'<button class="lk" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button> &nbsp; <button class="lk" data-a="pinChild">'+t('tl.pinChild')+'</button>'));
     b.S(line('dgg',t('step.delegated'),t('demo.task2'),{who:'gemini',x:doneIn(2,14)}));
     if(s.ex.dgg) b.S(note(md(t('demo.gem'))));
     if(!w) b.S(line('',t('step.waiting'),t('step.waitKids')));
@@ -654,7 +684,7 @@ function mount(el,opts,onChange){
     }else{
       const run=c==='running';
       b.S(line('cexec',t(run?'step.running':(c==='completed'?'step.ran':'step.stopped')),CMD,{live:run,x:c==='completed'?dur(0,'4.8'):''}));
-      if(run||s.ex.cexec) b.S(cmdBox(CMD,EXEC.slice(0,c==='completed'?EXEC.length:s.exec).join('\n'),'cexec'));
+      if(run||s.ex.cexec) b.S(cmdBox(CMD,EXEC.slice(0,c==='completed'?EXEC.length:s.exec).join('\n'),'cexec',c==='completed'?0:null,0));
       if(c==='completed'){b.B(p(t('demo.codexOk')));b.B(foot(t('tl.reportedClean',{thread:PARENT})));}
       if(c==='failed') b.B(foot(t('tl.stoppedReported',{thread:PARENT})));
     }
@@ -673,6 +703,13 @@ function mount(el,opts,onChange){
       +'<button class="tbn" data-a="res" data-id="'+id+'" data-how="denied"'+dis+'>'+t('ap.deny')+'</button>'
       +(A.scope?'<button class="tbn" data-a="res" data-id="'+id+'" data-how="session"'+dis+'>'+esc(parts[0])+'<span class="mid">'+A.scope+'</span>'+esc(parts[1]||'')+'</button>':'')
       +'<button class="pbn" data-a="res" data-id="'+id+'" data-how="once"'+dis+'>'+t('ap.once')+'</button></div></div>';
+  }
+  function qBlock(){
+    const off=s.offline,dis=off?' disabled':'';
+    const opts=[t('ap.qOpt1'),t('ap.qOpt2')];
+    return '<div class="ap"><div class="ap-h"><i class="wd"></i><b>'+t('ap.ask',{agent:AG.claude.n})+'</b><span class="q'+(off?' warn':'')+'">'+(off?t('ap.afterReconnect'):'devbox-linux · Add rate limiter')+'</span></div>'
+      +'<div style="margin:6px 0 4px">'+esc(t('ap.qPrompt'))+'<div>'+opts.map((v,i)=>'<button class="qopt '+(s.qPick===i?'on':'')+'" data-a="qpick" data-v="'+i+'"'+dis+'>'+esc(v)+'</button>').join('')+'</div></div>'
+      +'<div class="ap-f"><button class="pbn" data-a="qsub"'+dis+'>'+t('ap.submit')+'</button></div></div>';
   }
   function composer(ch,big){
     const busy=!big&&(ch?s.child==='running':(s.woke&&!s.sumDone)),id=ch?'codex':(big?s.nAgent:s.agent),mode=ch?'auto-accept-edits':(big?s.nPerm:s.perm);
@@ -697,7 +734,7 @@ function mount(el,opts,onChange){
     }
     const left=s.offline?'<span class="l warn"><i class="re"></i>'+t('cp.reconnecting',{env:'devbox-linux',seq:142})+'</span>'
       :'<span class="l"><i class="on"></i>devbox-linux<span class="q2 mid">~/code/s1code · Tailscale 12ms</span></span>';
-    return '<div class="btm"><div class="btm-in">'+dock+composer(ch)+'<div class="ctxl">'+left+'<span class="sp"></span><span class="q2">'+t('cp.context',{n:ctx()})+'</span></div></div></div>';
+    return '<div class="btm"><div class="btm-in">'+dock+composer(ch)+'<div class="ctxl">'+left+'<span class="sp"></span><button class="q2" data-a="panel" data-v="context">'+t('cp.context',{n:ctx()})+'</button></div></div></div>';
   }
 
   function panel(){
@@ -709,15 +746,36 @@ function mount(el,opts,onChange){
       const cur=ch?'tests':s.file;
       body='<div class="pn-f">'+files.map(f=>'<button class="frow '+(cur===f[0]?'on':'')+'" data-a="file" data-v="'+f[0]+'"><span class="fn">'+f[1]+'</span>'+(f[3]?'<span class="by">'+f[3]+'</span>':'')+'<span class="sp"></span>'+pm(f[2])+'</button>').join('')+'</div>'
         +'<div class="pdiff">'+(cur==='noise'?diffRows(DIFF):diffRows(NEWF,77))+'</div>';
+    }else if(s.panel==='files'){
+      const list=['noise.rs','trusted.rs','mod.rs'];
+      body='<div class="pn-f">'+list.map(f=>'<button class="frow '+(s.treeFile===f?'on':'')+'" data-a="tree" data-v="'+f+'">'+ic('file',14)+'<span class="fn">crates/s1-transport/src/'+f+'</span></button>').join('')+'</div>'
+        +'<div class="box-h"><span>crates/s1-transport/src/'+s.treeFile+'</span><span class="sp"></span><button data-a="noop">'+t('tl.openEditor')+'</button></div>'
+        +'<pre class="pdiff" style="padding:8px 12px">'+esc(READ_PREV)+'</pre>';
+    }else if(s.panel==='context'){
+      const pct=ctx(),used=Math.round(pct*2);
+      body='<div class="tk"><div class="tk-h"><b>'+t('wb.ctxWindow')+'</b><span class="sp"></span><span class="q">'+t('wb.ctxUsed',{used:used,max:200,pct:pct})+'</span></div><div class="mbar"><i style="width:'+pct+'%"></i></div></div>'
+        +'<div class="tk"><div class="tk-h"><b>'+t('wb.ctxMentions')+'</b></div><div class="tk-b"><code>noise.rs</code> · <code>trusted.rs</code></div></div>'
+        +'<div class="tk"><div class="tk-h"><b>'+t('wb.ctxBudget')+'</b></div><div class="tk-b">'+t('wb.ctxBudgetVal')+'</div><div class="tk-a"><button class="tbn" data-a="ov" data-ov="fresh">'+t('more.fresh')+'</button></div></div>';
+    }else if(s.panel==='tool'){
+      body='<div class="box-h"><span>cargo check -p s1-transport</span><span class="sp"></span><span style="color:var(--pos)">'+t('step.exit',{n:0})+'</span></div>'
+        +'<pre class="pdiff" style="padding:8px 12px">$ cargo check -p s1-transport\n    Checking s1-transport v0.1.0\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.07s</pre>';
+    }else if(s.panel==='child'){
+      body='<div class="box-h"><span>'+t('wb.readOnly')+'</span><span class="sp"></span><button data-a="go" data-to="child">'+t('tl.openChild')+'</button></div>'
+        +'<div style="padding:12px 16px"><div class="col" style="font-size:13.5px;line-height:21px">'+tlChild()+'</div></div>';
     }else{
       const ds=delegSt(),col=ds.xc==='warn'?'var(--warn)':ds.xc==='neg'?'var(--neg)':'var(--t3)';
       body='<div class="tk"><div class="tk-h">'+dot('codex')+'<b>Codex</b><span class="q">Write unit tests</span><span class="sp"></span><span style="color:'+col+'">'+ds.x+'</span></div>'
-        +'<div class="tk-b">'+md(codexRes()||t('demo.codexTask'))+'</div><button class="tbn" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button></div>'
+        +'<div class="tk-b">'+md(codexRes()||t('demo.codexTask'))+'</div><div class="tk-a"><button class="tbn" data-a="go" data-to="child">'+t('tl.openChild')+ic('arrowR',13)+'</button><button class="tbn" data-a="pinChild">'+t('tl.pinChild')+'</button></div></div>'
         +'<div class="tk"><div class="tk-h">'+dot('gemini')+'<b>Gemini CLI</b><span class="q">Audit nonce reuse</span><span class="sp"></span><span style="color:var(--t3)">'+doneIn(2,14)+'</span></div><div class="tk-b">'+md(t('demo.gem'))+'</div></div>';
     }
-    return '<aside class="pn"><div class="pn-h"><button class="ptab '+(s.panel==='changes'?'on':'')+'" data-a="panel" data-v="changes">'+ic('diff',14)+t('chip.changes')+'</button>'
+    return '<aside class="pn"><div class="pn-rz" data-rz="1"></div><div class="pn-h">'
+      +'<button class="ptab '+(s.panel==='changes'?'on':'')+'" data-a="panel" data-v="changes">'+ic('diff',14)+t('chip.changes')+'</button>'
+      +'<button class="ptab '+(s.panel==='files'?'on':'')+'" data-a="panel" data-v="files">'+ic('file',14)+t('chip.files')+'</button>'
+      +'<button class="ptab '+(s.panel==='context'?'on':'')+'" data-a="panel" data-v="context">'+ic('gauge',14)+t('chip.context')+'</button>'
       +(ch?'':'<button class="ptab '+(s.panel==='tasks'?'on':'')+'" data-a="panel" data-v="tasks">'+ic('fork',14)+t('chip.subagents')+'</button>')
-      +'<span class="sp"></span><button class="ib" data-a="panel" data-v="close">'+ic('x')+'</button></div><div class="pn-b">'+body+'</div></aside>';
+      +(s.toolOpen?'<button class="ptab '+(s.panel==='tool'?'on':'')+'" data-a="panel" data-v="tool">'+ic('terminal',14)+t('chip.tool')+'<span class="tx" data-a="unpinTool">'+ic('x',12)+'</span></button>':'')
+      +(s.pinChild&&!ch?'<button class="ptab '+(s.panel==='child'?'on':'')+'" data-a="panel" data-v="child">'+dot('codex')+'Write unit tests<span class="tx" data-a="unpinChild">'+ic('x',12)+'</span></button>':'')
+      +'<span class="sp"></span><button class="ib wide" data-a="max" title="'+t(s.max?'top.restore':'top.maximize')+'">'+ic(s.max?'restore':'max',15)+'</button><button class="ib" data-a="panel" data-v="close">'+ic('x')+'</button></div><div class="pn-b">'+body+'</div></aside>';
   }
 
   function home(first){
@@ -771,10 +829,17 @@ function mount(el,opts,onChange){
     const ch=s.scene==='child',big=isNew();
     const ck=on=>'<span class="ck">'+(on?ic('check',13):'')+'</span>';
     const clear='<div class="scrim clear" data-a="close"></div>';
-    if(o==='approvals'){
-      const l=pend();
-      return '<div class="scrim" data-a="close"></div><div class="modal wide"><div class="mh"><b>'+t('ap.title')+'</b><span class="q">'+(l.length?t('ap.count',{n:l.length}):'')+'</span><span class="sp"></span><button class="ib" data-a="close">'+ic('x')+'</button></div>'
-        +(l.length?l.map(id=>apBlock(id,1)).join(''):'<div class="empty">'+t('ap.empty')+'</div>')+'</div>';
+    if(o==='approvals'||o==='inbox'){
+      const l=pend(),n=inboxCount();
+      const devItems=[];
+      if(s.ap.p1==='pending') devItems.push(apBlock('p1',1));
+      if(s.q1==='pending') devItems.push(qBlock());
+      const gpuItems=s.ap.p2==='pending'?[apBlock('p2',1)]:[];
+      let body='';
+      if(devItems.length) body+='<div class="igrp">devbox-linux</div>'+devItems.join('');
+      if(gpuItems.length) body+='<div class="igrp">gpu-box</div>'+gpuItems.join('');
+      return '<div class="scrim" data-a="close"></div><div class="modal wide"><div class="mh"><b>'+t('ap.title')+'</b><span class="q">'+(n?t('ap.count',{n:n}):'')+'</span><span class="sp"></span><button class="ib" data-a="close">'+ic('x')+'</button></div>'
+        +(n?body:'<div class="empty">'+t('ap.empty')+'</div>')+'</div>';
     }
     if(o==='agent'){
       const cur=ch?'codex':(big?s.nAgent:s.agent);
@@ -817,7 +882,7 @@ function mount(el,opts,onChange){
     if(ae&&el.contains(ae)&&ae.dataset&&ae.dataset.fid){fid=ae.dataset.fid;ss=ae.selectionStart;se=ae.selectionEnd;}
     const keep={};['.tl','.sb-scroll','.set','.pn-b'].forEach(q=>{const n=el.querySelector(q);if(n)keep[q]=n.scrollTop});
     const pn=panel();
-    el.innerHTML='<div class="s1 '+(s.drawer?'drawer ':'')+(pn?'haspn':'')+'" data-theme="'+s.theme+'" lang="'+(LANG==='zh'?'zh-CN':'en')+'">'+sidebar()+'<div class="dscrim" data-a="drawer"></div>'+main()+pn+overlay()+(s.toastKey?'<div class="toast">'+esc(t(s.toastKey,s.toastArg))+'</div>':'')+'</div>';
+    el.innerHTML='<div class="s1 '+(s.drawer?'drawer ':'')+(pn?'haspn':'')+(pn&&s.max?' pnmax':'')+'" style="--pw:'+s.pw+'px" data-theme="'+s.theme+'" lang="'+(LANG==='zh'?'zh-CN':'en')+'">'+sidebar()+'<div class="dscrim" data-a="drawer"></div>'+main()+pn+overlay()+(s.toastKey?'<div class="toast">'+esc(t(s.toastKey,s.toastArg))+'</div>':'')+'</div>';
     Object.keys(keep).forEach(q=>{const n=el.querySelector(q);if(n&&!(q==='.tl'&&stick))n.scrollTop=keep[q]});
     const tl=el.querySelector('.tl');if(tl&&(stick||keep['.tl']==null)) tl.scrollTop=tl.scrollHeight;
     const te=el.querySelector('[data-stream="cexec"]');if(te) te.scrollTop=te.scrollHeight;
@@ -847,7 +912,7 @@ function mount(el,opts,onChange){
       if(how==='denied'){s.child='failed';s.why='denied';later('wk',900,wake);}
       else{s.child='running';s.exec=1;every('exec',240,()=>{s.exec++;if(s.exec>=EXEC.length){clr('exec');s.child='completed';if(s.scene==='child')stick=true;render();later('wk',700,wake);}else patchExec();});}
     }
-    if(!pend().length&&s.ov==='approvals') s.ov=null;
+    if(!inboxCount()&&(s.ov==='approvals'||s.ov==='inbox')) s.ov=null;
   }
 
   const act={
@@ -864,8 +929,16 @@ function mount(el,opts,onChange){
       }else s.ox=Math.max(8,s.ox-44);
       s.ov=d.ov;s.drawer=false;if(d.ov==='pair'){s.pair=0;s.pairErr=''}
     },
-    panel(d){const v=d.v;if(v==='close'||(!v&&s.panel)) s.panel=null;else s.panel=v||'changes';if(s.scene==='child'&&s.panel==='tasks')s.panel='changes'},
+    panel(d){const v=d.v;if(v==='close'||(!v&&s.panel)){s.panel=null;s.max=false}else s.panel=v||'changes';if(s.scene==='child'&&(s.panel==='tasks'||s.panel==='child'))s.panel='changes'},
+    max(){s.max=!s.max},
     file(d){s.file=d.v;s.panel='changes'},
+    tree(d){s.treeFile=d.v;s.panel='files'},
+    openTool(){s.toolOpen=true;s.panel='tool'},
+    unpinTool(d,n){if(n&&n.stopPropagation);s.toolOpen=false;if(s.panel==='tool')s.panel='changes'},
+    pinChild(){s.pinChild=true;s.panel='child'},
+    unpinChild(){s.pinChild=false;if(s.panel==='child')s.panel='tasks'},
+    qpick(d){s.qPick=+d.v},
+    qsub(){s.q1='answered';if(!inboxCount()&&(s.ov==='approvals'||s.ov==='inbox'))s.ov=null},
     orch(){s.orch=!s.orch;s.ov=null;toast(s.orch?'toast.orchOn':'toast.orchOff')},
     ex(d){s.ex[d.k]=!s.ex[d.k]},
     res(d){resolve(d.id,d.how)},
@@ -889,8 +962,17 @@ function mount(el,opts,onChange){
   };
   el.addEventListener('click',e=>{
     const n=e.target.closest('[data-a]');if(!n||!el.contains(n)||n.disabled) return;
+    e.stopPropagation();
     const f=act[n.dataset.a];if(!f) return;
     if(f(n.dataset,n)!==false) render();
+  });
+  el.addEventListener('pointerdown',e=>{
+    const rz=e.target.closest('[data-rz]');if(!rz) return;
+    e.preventDefault();
+    const R=el.getBoundingClientRect();
+    const move=ev=>{s.pw=Math.max(280,Math.min(Math.round(R.width-480),Math.round(R.right-ev.clientX)));const root=el.querySelector('.s1');if(root)root.style.setProperty('--pw',s.pw+'px')};
+    const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up)};
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);
   });
   el.addEventListener('input',e=>{const n=e.target;if(n.dataset&&n.dataset.fid){s[n.dataset.fid]=n.value;if(n.closest('.cp'))grow(n);}});
   el.addEventListener('keydown',e=>{
@@ -935,7 +1017,8 @@ function sync(){
   $('themes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.theme===s.theme)));
   $('langs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===LANG)));
 }
-const o0={theme:theme0};['scene','ov','tab','panel'].forEach(k=>{if(H[k])o0[k]=H[k]});if(H.pair)o0.pair=+H.pair;if(H.drawer)o0.drawer=true;
+const o0={theme:theme0};['scene','ov','tab','panel'].forEach(k=>{if(H[k])o0[k]=H[k]});if(H.pair)o0.pair=+H.pair;if(H.drawer)o0.drawer=true;if(H.max)o0.max=true;
+if(H.panel==='tool')o0.toolOpen=true;if(H.panel==='child')o0.pinChild=true;
 if(H.open){o0.ex={t1:true,t2:true,cexec:true};H.open.split(',').forEach(k=>o0.ex[k]=true)}
 const desk=mount($('desk'),o0,()=>sync());all.push(desk);
 all.push(mount($('ph1'),{theme:theme0}));

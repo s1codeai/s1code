@@ -6,3 +6,9 @@ node_modules/
 *.db-wal
 *.db-shm
 /docs/research/shots/
+mise.toml
+mise.*.toml
+mise.lock
+.mise.toml
+.mise.*.toml
+.mise/
