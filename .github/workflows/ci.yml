@@ -115,6 +115,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: tests/web
       - run: npm --prefix tests/web test
+        env:
+          NSH_VERBOSE: "1"
 
   check:
     name: Check
