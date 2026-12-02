@@ -1,15 +1,32 @@
-use s1_protocol::event::{EnvEvent, ThreadEvent};
-use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId};
-use s1_protocol::item::Item;
+use std::collections::BTreeSet;
+
+use s1_protocol::event::{EnvEvent, PermissionOutcome, ThreadEvent};
+use s1_protocol::ids::{ItemId, RequestId, ThreadId};
+use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{AgentInfo, ProjectSummary};
 use s1_protocol::ops::EnvSnapshot;
+use s1_protocol::permission::Decision;
 use s1_protocol::rpc::ServerMessage;
 
 use crate::change::FrameChange;
 use crate::env::EnvState;
-use crate::fixture::{AGENTS, APPROVAL, Fixture, FixtureError};
+use crate::fixture::{self, AGENTS, Fixture, FixtureError, FixtureFrame};
 use crate::store::ClientStore;
 use crate::thread::ThreadState;
+
+const BOOKMARKS: &[(&str, &str)] = &[
+    ("delegate-running", "delegate"),
+    ("delegate-done", "delegate"),
+    ("inbox-pending", "inbox"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayDecisionError {
+    NotPending,
+    ReadOnly,
+    EarlierDecision,
+    Mismatch(PermissionOutcome),
+}
 
 #[derive(Clone, Debug)]
 pub struct Replay {
@@ -29,11 +46,62 @@ impl Replay {
         }
     }
 
-    pub fn approval() -> Result<Self, FixtureError> {
-        let mut seed = approval_seed();
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        fixture::names().chain(BOOKMARKS.iter().map(|(name, _)| *name))
+    }
+
+    pub fn named(name: &str) -> Result<Option<Self>, FixtureError> {
+        let source = BOOKMARKS
+            .iter()
+            .find_map(|(bookmark, source)| (*bookmark == name).then_some(*source))
+            .unwrap_or(name);
+        let Some(text) = fixture::named(source) else {
+            return Ok(None);
+        };
+        let mut fixture = Fixture::parse(text)?;
+        let mut seed = empty_seed();
         seed.agents = serde_json::from_str::<Vec<AgentInfo>>(AGENTS)
             .map_err(|source| FixtureError::Parse { line: 0, source })?;
-        Ok(Self::new(Fixture::parse(APPROVAL)?, seed))
+        if name == "approval" {
+            seed = approval_seed_for(&fixture, seed);
+        } else {
+            let mut initial_frames = 0;
+            for frame in &fixture.frames {
+                let ServerMessage::Event(event) = &frame.msg else {
+                    break;
+                };
+                match event.env_event() {
+                    Some(EnvEvent::ProjectUpserted { project }) => seed.projects.push(project),
+                    Some(EnvEvent::ThreadUpserted { thread }) if thread.last_seq == 0 => {
+                        seed.threads.push(thread);
+                    }
+                    _ => break,
+                }
+                seed.env_seq = event.seq;
+                initial_frames += 1;
+            }
+            fixture.frames.drain(..initial_frames);
+        }
+        if matches!(name, "delegate-running" | "inbox-pending") {
+            let mut store = ClientStore::new(seed.clone());
+            let last = fixture
+                .frames
+                .iter()
+                .position(|frame| {
+                    let ServerMessage::Event(event) = &frame.msg else {
+                        return false;
+                    };
+                    store.apply_frame(event);
+                    reaches_bookmark(name, &store)
+                })
+                .ok_or_else(|| FixtureError::MissingBookmark(name.into()))?;
+            fixture.frames.truncate(last + 1);
+        }
+        Ok(Some(Self::new(fixture, seed)))
+    }
+
+    pub fn approval() -> Result<Self, FixtureError> {
+        Self::named("approval")?.ok_or_else(|| FixtureError::UnknownScene("approval".into()))
     }
 
     pub fn restart(&mut self) {
@@ -93,27 +161,20 @@ impl Replay {
     }
 
     pub fn next_resolution(&self) -> Option<RequestId> {
-        let frame = self.fixture.frames.get(self.cursor)?;
-        let ServerMessage::Event(event) = &frame.msg else {
-            return None;
-        };
-        let resolved = match event.thread_event() {
-            Some((
-                _,
-                ThreadEvent::Permission {
-                    permission,
-                    outcome,
-                },
-            )) if outcome.is_some() => Some(permission.request_id),
-            _ => match event.env_event() {
-                Some(EnvEvent::PermissionResolved { request_id, .. }) => Some(request_id),
-                _ => None,
-            },
-        }?;
-        self.env()
+        let (id, outcome, environment) =
+            recorded_resolution(self.fixture.frames.get(self.cursor)?)?;
+        decision_for(outcome)?;
+        let pending = self
+            .env()
             .permissions()
-            .any(|p| p.request_id == resolved)
-            .then_some(resolved)
+            .any(|pending| pending.request_id == id);
+        let can_finish = environment
+            || self.fixture.frames[self.cursor + 1..].iter().any(|frame| {
+                recorded_resolution(frame).is_some_and(|(related, result, environment)| {
+                    related == id && result == outcome && environment
+                })
+            });
+        (pending && can_finish).then_some(id)
     }
 
     pub fn step(&mut self) -> Option<FrameChange> {
@@ -145,34 +206,115 @@ impl Replay {
         self.play_until(u64::MAX)
     }
 
-    pub fn advance_through_resolution(&mut self, request: &RequestId) -> Option<FrameChange> {
-        if !self.env().permissions().any(|p| &p.request_id == request) {
-            return None;
+    pub fn advance_through_resolution(
+        &mut self,
+        request: &RequestId,
+        decision: Decision,
+    ) -> Result<FrameChange, ReplayDecisionError> {
+        if !self
+            .env()
+            .permissions()
+            .any(|pending| &pending.request_id == request)
+        {
+            return Err(ReplayDecisionError::NotPending);
         }
+
+        let remaining = &self.fixture.frames[self.cursor..];
+        let (last, outcome) = remaining
+            .iter()
+            .enumerate()
+            .find_map(|(index, frame)| {
+                let (id, outcome, environment) = recorded_resolution(frame)?;
+                (environment && &id == request).then_some((index, outcome))
+            })
+            .ok_or(ReplayDecisionError::ReadOnly)?;
+        let recorded = decision_for(outcome).ok_or(ReplayDecisionError::ReadOnly)?;
+        if decision != recorded {
+            return Err(ReplayDecisionError::Mismatch(outcome));
+        }
+        if remaining[..last].iter().any(|frame| {
+            recorded_resolution(frame)
+                .is_some_and(|(id, outcome, _)| &id != request && decision_for(outcome).is_some())
+        }) {
+            return Err(ReplayDecisionError::EarlierDecision);
+        }
+
         let mut merged = FrameChange::default();
-        while !self.is_finished() && self.next_resolution().as_ref() != Some(request) {
-            if let Some(change) = self.step() {
-                merged.merge(change);
-            }
+        for _ in 0..=last {
+            merged.merge(self.step().unwrap());
         }
-        if let Some(at) = self.next_t_ms() {
-            merged.merge(self.play_until(at));
+        let at = self.position_ms();
+        while self.next_t_ms() == Some(at) && self.next_resolution().is_none() {
+            merged.merge(self.step().unwrap());
         }
-        Some(merged)
+        Ok(merged)
     }
 }
 
-pub fn approval_seed() -> EnvSnapshot {
+fn recorded_resolution(frame: &FixtureFrame) -> Option<(RequestId, PermissionOutcome, bool)> {
+    let ServerMessage::Event(event) = &frame.msg else {
+        return None;
+    };
+    match event.event["type"].as_str() {
+        Some("permission") => match event.thread_event()?.1 {
+            ThreadEvent::Permission {
+                permission,
+                outcome: Some(outcome),
+            } => Some((permission.request_id, outcome, false)),
+            _ => None,
+        },
+        Some("permission_resolved") => match event.env_event()? {
+            EnvEvent::PermissionResolved {
+                request_id,
+                outcome,
+                ..
+            } => Some((request_id, outcome, true)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn decision_for(outcome: PermissionOutcome) -> Option<Decision> {
+    match outcome {
+        PermissionOutcome::ApprovedOnce => Some(Decision::AllowOnce),
+        PermissionOutcome::ApprovedSession => Some(Decision::AllowSession),
+        PermissionOutcome::Denied => Some(Decision::Deny),
+        PermissionOutcome::Cancelled | PermissionOutcome::Expired => None,
+    }
+}
+
+fn reaches_bookmark(name: &str, store: &ClientStore) -> bool {
+    if name == "delegate-running" {
+        return store
+            .env()
+            .threads()
+            .filter(|thread| thread.parent_thread_id.is_some() && store.status(thread).is_busy())
+            .count()
+            == 2;
+    }
+    let approval_threads = store
+        .env()
+        .permissions()
+        .map(|permission| &permission.thread_id);
+    let question_threads = store.thread_ids().filter(|id| {
+        store.thread(id).is_some_and(|thread| {
+            thread.items().any(|item| {
+                item.status == ItemStatus::Pending && matches!(item.body, ItemBody::Question { .. })
+            })
+        })
+    });
+    approval_threads
+        .chain(question_threads)
+        .collect::<BTreeSet<_>>()
+        .len()
+        == 3
+}
+
+fn empty_seed() -> EnvSnapshot {
     EnvSnapshot {
-        env_seq: 1,
-        projects: vec![ProjectSummary {
-            project_id: ProjectId::from_raw("prj_01M8NRCKE9EGG93KJ0X0CZDE3R"),
-            name: "sandbox".into(),
-            workspace_root: "/work/sandbox".into(),
-            default_agent_id: Some("fake".into()),
-            created_at: 1_796_026_551_750,
-            updated_at: 1_796_026_551_750,
-        }],
+        env_seq: 0,
+        projects: Vec::new(),
         threads: Vec::new(),
         permissions: Vec::new(),
         agents: Vec::new(),
@@ -180,13 +322,226 @@ pub fn approval_seed() -> EnvSnapshot {
     }
 }
 
+fn approval_seed_for(fixture: &Fixture, mut seed: EnvSnapshot) -> EnvSnapshot {
+    seed.env_seq = 1;
+    let project = fixture.frames.iter().find_map(|frame| {
+        let ServerMessage::Event(event) = &frame.msg else {
+            return None;
+        };
+        let EnvEvent::ThreadUpserted { thread } = event.env_event()? else {
+            return None;
+        };
+        Some(ProjectSummary {
+            project_id: thread.project_id,
+            name: "sandbox".into(),
+            workspace_root: "/work/sandbox".into(),
+            default_agent_id: Some("fake".into()),
+            created_at: 1_796_026_551_750,
+            updated_at: 1_796_026_551_750,
+        })
+    });
+    seed.projects = project.into_iter().collect();
+    seed
+}
+
+pub fn approval_seed() -> EnvSnapshot {
+    let seed = empty_seed();
+    match fixture::named("approval").and_then(|text| Fixture::parse(text).ok()) {
+        Some(fixture) => approval_seed_for(&fixture, seed),
+        None => seed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::item::{ItemBody, ItemStatus};
 
     fn approval() -> Replay {
         Replay::approval().unwrap()
+    }
+
+    #[test]
+    fn bookmarks_resume_the_recorded_child_and_inbox_states() {
+        for name in ["delegate-running", "inbox-pending"] {
+            let mut replay = Replay::named(name).unwrap().unwrap();
+            replay.play_to_end();
+            assert!(reaches_bookmark(name, replay.store()));
+            replay.restart();
+            assert!(!reaches_bookmark(name, replay.store()));
+        }
+
+        let mut replay = Replay::named("delegate-done").unwrap().unwrap();
+        replay.play_to_end();
+        assert_eq!(replay.thread_ids().count(), 3);
+        assert!(
+            replay
+                .thread_ids()
+                .all(|id| replay.thread(id).unwrap().settled_status().is_some())
+        );
+    }
+
+    #[test]
+    fn withdrawal_does_not_pause_manual_playback() {
+        let mut replay = Replay::named("withdraw").unwrap().unwrap();
+        let mut saw_pending = false;
+        while !replay.is_finished() {
+            saw_pending |= replay.env().permissions().count() > 0;
+            assert!(replay.next_resolution().is_none());
+            replay.step();
+        }
+        assert!(saw_pending);
+        assert_eq!(replay.env().permissions().count(), 0);
+    }
+
+    #[test]
+    fn pending_bookmark_cannot_advance_to_a_nonexistent_decision() {
+        let mut replay = Replay::named("inbox-pending").unwrap().unwrap();
+        replay.play_to_end();
+        let request = replay
+            .env()
+            .permissions()
+            .next()
+            .unwrap()
+            .request_id
+            .clone();
+        assert_eq!(
+            replay
+                .advance_through_resolution(&request, Decision::AllowOnce)
+                .unwrap_err(),
+            ReplayDecisionError::ReadOnly
+        );
+    }
+
+    #[test]
+    fn incomplete_decision_does_not_block_playback() {
+        let mut replay = approval();
+        let cut = replay
+            .fixture
+            .frames
+            .iter()
+            .position(|frame| {
+                recorded_resolution(frame).is_some_and(|(_, _, environment)| environment)
+            })
+            .unwrap();
+        replay.fixture.frames.truncate(cut);
+        while !replay.is_finished() {
+            assert!(replay.next_resolution().is_none());
+            replay.step();
+        }
+        let request = replay
+            .env()
+            .permissions()
+            .next()
+            .unwrap()
+            .request_id
+            .clone();
+        assert_eq!(
+            replay
+                .advance_through_resolution(&request, Decision::AllowOnce)
+                .unwrap_err(),
+            ReplayDecisionError::ReadOnly
+        );
+    }
+
+    #[test]
+    fn manual_replay_requires_the_recorded_denial() {
+        let mut replay = Replay::named("approvals").unwrap().unwrap();
+        while !replay.is_finished() {
+            let Some(request) = replay.next_resolution() else {
+                replay.step();
+                continue;
+            };
+            let cursor = replay.cursor();
+            match replay.advance_through_resolution(&request, Decision::AllowOnce) {
+                Ok(_) => continue,
+                Err(ReplayDecisionError::Mismatch(PermissionOutcome::Denied)) => {
+                    assert_eq!(replay.cursor(), cursor);
+                    replay
+                        .advance_through_resolution(&request, Decision::Deny)
+                        .unwrap();
+                    assert!(
+                        !replay
+                            .env()
+                            .permissions()
+                            .any(|pending| pending.request_id == request)
+                    );
+                    return;
+                }
+                Err(error) => panic!("unexpected manual decision {error:?}"),
+            }
+        }
+        panic!("recording did not contain a denial");
+    }
+
+    #[test]
+    fn recorded_session_approval_requires_session_decision() {
+        let mut replay = approval();
+        for frame in &mut replay.fixture.frames {
+            if let ServerMessage::Event(event) = &mut frame.msg
+                && event.event["outcome"].as_str() == Some("approved_once")
+            {
+                event.event["outcome"] = serde_json::json!("approved_session");
+            }
+        }
+        let request = loop {
+            if let Some(request) = replay.next_resolution() {
+                break request;
+            }
+            replay.step().expect("recording with session approval");
+        };
+        let cursor = replay.cursor();
+        assert_eq!(
+            replay
+                .advance_through_resolution(&request, Decision::AllowOnce)
+                .unwrap_err(),
+            ReplayDecisionError::Mismatch(PermissionOutcome::ApprovedSession)
+        );
+        assert_eq!(replay.cursor(), cursor);
+        replay
+            .advance_through_resolution(&request, Decision::AllowSession)
+            .unwrap();
+        assert_eq!(replay.env().permissions().count(), 0);
+    }
+
+    #[test]
+    fn resolving_one_pending_request_cannot_skip_another_recorded_decision() {
+        let mut replay = Replay::named("inbox").unwrap().unwrap();
+        let first = loop {
+            if let Some(request) = replay.next_resolution() {
+                break request;
+            }
+            replay
+                .step()
+                .expect("inbox recording with an approval decision");
+        };
+        let other = replay
+            .env()
+            .permissions()
+            .find(|pending| pending.request_id != first)
+            .expect("second pending request")
+            .request_id
+            .clone();
+        let cursor = replay.cursor();
+        assert_eq!(
+            replay
+                .advance_through_resolution(&other, Decision::AllowOnce)
+                .unwrap_err(),
+            ReplayDecisionError::EarlierDecision
+        );
+        assert_eq!(replay.cursor(), cursor);
+        replay
+            .advance_through_resolution(&first, Decision::AllowOnce)
+            .unwrap();
+        assert!(
+            replay
+                .env()
+                .permissions()
+                .any(|pending| pending.request_id == other)
+        );
+        replay
+            .advance_through_resolution(&other, Decision::AllowOnce)
+            .unwrap();
+        assert_eq!(replay.env().permissions().count(), 0);
     }
 
     #[test]
@@ -333,7 +688,9 @@ mod tests {
                 .map(|p| p.request_id.clone());
         }
         let request = request.expect("pending approval");
-        let change = replay.advance_through_resolution(&request).unwrap();
+        let change = replay
+            .advance_through_resolution(&request, Decision::AllowOnce)
+            .unwrap();
         assert!(change.env.permissions);
         assert_eq!(replay.env().permissions().count(), 0);
         assert!(replay.next_resolution().is_none());
@@ -346,7 +703,12 @@ mod tests {
                 .is_empty()
         );
         assert!(replay.next_t_ms().unwrap() > replay.position_ms());
-        assert!(replay.advance_through_resolution(&request).is_none());
+        assert_eq!(
+            replay
+                .advance_through_resolution(&request, Decision::AllowOnce)
+                .unwrap_err(),
+            ReplayDecisionError::NotPending
+        );
     }
 
     #[test]

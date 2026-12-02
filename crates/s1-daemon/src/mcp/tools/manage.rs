@@ -329,7 +329,7 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
         .unwrap_or_else(|| cx.scope.thread_id.clone());
     let target = cx.thread(&id, "The thread was not found.")?;
     cx.within_limits(&caller, &target)?;
-    let now = now_ms();
+    let now = cx.engine.clock().now_ms();
     let mut organization = target.organization.clone();
     let archived_refusal = || refused(format!("Thread {id} is archived."));
     let touch = match args.action {
@@ -337,7 +337,7 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
             if caller.thread_id == target.thread_id
                 && let Some(run) = active_run(cx.engine, &id)?
             {
-                spawn_settle_after_run(cx.engine.clone(), id.clone(), run, now);
+                spawn_settle_after_run(cx.engine.clone(), id.clone(), run, now_ms());
                 return Ok(OrganizeResult::Deferred {
                     settles_when_turn_ends: true,
                 });
@@ -455,7 +455,7 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
     };
     let thread = cx
         .store()
-        .set_organization(&id, &organization, touch, now)?;
+        .set_organization(&id, &organization, touch, now_ms())?;
     publish(cx.engine, &thread);
     Ok(OrganizeResult::Applied {
         sequence: thread.last_seq,
@@ -557,7 +557,7 @@ fn settle_when_done(
     if current.updated_at < requested_at || settle_blocker(engine, &current)?.is_some() {
         return Ok(Some(()));
     }
-    let organization = settled(current.organization.clone(), now_ms());
+    let organization = settled(current.organization.clone(), engine.clock().now_ms());
     let updated = engine
         .store()
         .set_organization(thread, &organization, true, now_ms())?;

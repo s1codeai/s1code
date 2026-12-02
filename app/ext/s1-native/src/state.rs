@@ -15,12 +15,12 @@ pub const LOCAL: &str = "local";
 pub struct Scene {
     pub replay: Replay,
     pub mode: SceneMode,
+    pub legacy_approval: bool,
 }
 
 pub enum Source {
     Idle,
     Scene(Box<Scene>),
-    #[cfg(not(target_arch = "wasm32"))]
     Live(Box<crate::live::Live>),
 }
 
@@ -62,7 +62,6 @@ pub fn with_store<T>(f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
     STATE.with(|s| match &s.borrow().source {
         Source::Idle => None,
         Source::Scene(scene) => Some(f(scene.replay.store())),
-        #[cfg(not(target_arch = "wasm32"))]
         Source::Live(live) => Some(f(&live.store)),
     })
 }
@@ -91,6 +90,7 @@ pub fn replace(source: Source) -> u64 {
     })
 }
 
+#[derive(Clone)]
 pub struct Link {
     pub connection: Connection,
     pub error: Option<OfflineReason>,
@@ -98,7 +98,7 @@ pub struct Link {
 }
 
 impl Link {
-    const fn plain(connection: Connection) -> Self {
+    pub const fn plain(connection: Connection) -> Self {
         Self {
             connection,
             error: None,
@@ -138,5 +138,7 @@ pub fn link() -> Link {
         Source::Scene(_) => Link::plain(Connection::Online),
         #[cfg(not(target_arch = "wasm32"))]
         Source::Live(live) => Link::from(&live.link),
+        #[cfg(target_arch = "wasm32")]
+        Source::Live(live) => live.link.clone(),
     })
 }

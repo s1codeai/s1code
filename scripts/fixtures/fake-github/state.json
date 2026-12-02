@@ -1,0 +1,37 @@
+{
+  "routes": {
+    "GET /repos/s1-test/demo/pulls/1": {
+      "from": "pull"
+    },
+    "POST /graphql PullRequest": {
+      "body": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "number": 1
+            }
+          }
+        }
+      }
+    },
+    "PUT /repos/s1-test/demo/pulls/1/merge": {
+      "body": {
+        "merged": true
+      },
+      "set": {
+        "pull": {
+          "number": 1,
+          "state": "closed",
+          "merged": true
+        }
+      }
+    }
+  },
+  "values": {
+    "pull": {
+      "number": 1,
+      "state": "open",
+      "merged": false
+    }
+  }
+}

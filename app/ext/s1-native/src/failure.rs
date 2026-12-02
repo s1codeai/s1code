@@ -23,6 +23,8 @@ pub enum FailureCode {
     LiveUnavailable,
     PermissionNotPending,
     RestartFailed,
+    SceneDecisionMismatch,
+    SceneEarlierDecision,
     SceneReadOnly,
     SceneRecordsApproval,
     SceneUnreadable,

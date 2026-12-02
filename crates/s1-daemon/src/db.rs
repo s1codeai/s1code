@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -268,12 +268,93 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 7)?;
         tx.commit()?;
     }
+    if version < 8 {
+        let tx = conn.transaction()?;
+        tx.execute_batch("ALTER TABLE threads ADD COLUMN git_status TEXT;")?;
+        tx.pragma_update(None, "user_version", 8)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_checked_in_databases_to_latest() {
+        for (version, fixture) in [
+            (
+                7,
+                include_bytes!("../tests/fixtures/schema-v7.sqlite3").as_slice(),
+            ),
+            (
+                SCHEMA_VERSION,
+                include_bytes!("../tests/fixtures/schema-v8.sqlite3").as_slice(),
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("fixture.sqlite3");
+            std::fs::write(&path, fixture).unwrap();
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            let before: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(before, version);
+            let columns = |conn: &Connection| {
+                conn.query_row(
+                    "SELECT type FROM pragma_table_info('threads') WHERE name = 'git_status'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+            };
+            if version == 7 {
+                assert!(matches!(
+                    columns(&conn),
+                    Err(rusqlite::Error::QueryReturnedNoRows)
+                ));
+                conn.execute(
+                    "INSERT INTO threads
+                     (thread_id,project_id,title,agent_id,permission_mode,status,created_at,updated_at)
+                     VALUES ('fixture-thread','fixture-project','Git snapshot','fake','approval-required','completed',1,1)",
+                    [],
+                ).unwrap();
+            } else {
+                assert_eq!(columns(&conn).unwrap(), "TEXT");
+            }
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+            assert_eq!(columns(&conn).unwrap(), "TEXT");
+            let integrity: String = conn
+                .pragma_query_value(None, "integrity_check", |row| row.get(0))
+                .unwrap();
+            assert_eq!(integrity, "ok");
+            let name: String = conn
+                .query_row(
+                    "SELECT name FROM projects WHERE project_id = 'fixture-project'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(name, "Migration fixture");
+            drop(conn);
+            let store = crate::store::Store::open(&path).unwrap();
+            let thread = store
+                .thread(&s1_protocol::ids::ThreadId::from_raw("fixture-thread"))
+                .unwrap();
+            assert_eq!(thread.title, "Git snapshot");
+            assert_eq!(
+                thread.git_status,
+                (version == SCHEMA_VERSION).then(|| {
+                    s1_protocol::model::GitStatus {
+                        branch: Some("main".into()),
+                        dirty_files: 1,
+                    }
+                })
+            );
+        }
+    }
 
     #[test]
     fn v1_database_gains_effort_column() {

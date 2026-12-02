@@ -1,0 +1,290 @@
+use super::*;
+use http::{Request, Uri};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::client::conn::http1;
+use hyper_util::rt::TokioIo;
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+
+use crate::driver::McpServerConfig;
+
+fn endpoint(server: &McpServerConfig) -> Result<http::uri::Authority, String> {
+    let url: Uri = server.url.parse().map_err(|_| "Invalid MCP endpoint")?;
+    if url.scheme_str() != Some("http")
+        || url.host() != Some("127.0.0.1")
+        || url.path_and_query().map(|path| path.as_str()) != Some("/mcp")
+    {
+        return Err("Expected the local daemon MCP endpoint".into());
+    }
+    url.authority()
+        .cloned()
+        .ok_or_else(|| "MCP endpoint has no authority".into())
+}
+
+async fn request(
+    authority: &http::uri::Authority,
+    request: Request<Full<Bytes>>,
+) -> Result<Bytes, String> {
+    let stream = TcpStream::connect(authority.as_str())
+        .await
+        .map_err(|error| error.to_string())?;
+    let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
+        .await
+        .map_err(|error| error.to_string())?;
+    tokio::spawn(connection);
+    let response = sender
+        .send_request(request)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("Daemon returned HTTP {}", response.status()));
+    }
+    response
+        .into_body()
+        .collect()
+        .await
+        .map(|body| body.to_bytes())
+        .map_err(|error| error.to_string())
+}
+
+async fn call(server: &McpServerConfig, name: &str, args: Value) -> Result<Value, String> {
+    let authority = endpoint(server)?;
+    let post = Request::post("/mcp")
+        .header("Host", authority.as_str())
+        .header("Authorization", &server.authorization)
+        .header("Accept", "application/json, text/event-stream")
+        .header("Content-Type", "application/json")
+        .header("MCP-Protocol-Version", "2025-06-18")
+        .header("Connection", "close")
+        .body(Full::new(Bytes::from(
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": name, "arguments": args }
+            })
+            .to_string(),
+        )))
+        .map_err(|_| "Invalid MCP request")?;
+    let bytes = request(&authority, post).await?;
+    let data: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let result = &data["result"];
+    if let Some(content) = result
+        .get("structuredContent")
+        .filter(|_| result["isError"] != true)
+    {
+        Ok(content.clone())
+    } else {
+        Err(result["content"][0]["text"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| data["error"]["message"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| "MCP returned no tool result".into()))
+    }
+}
+
+async fn send_demo_attachment(server: &McpServerConfig) -> Result<Value, String> {
+    const NOTES: &[u8] = b"# Sandbox notes\nReview the parser.\n";
+    let mut metadata = json!({
+        "type": "file", "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": NOTES.len()
+    });
+    let prepared = call(
+        server,
+        "s1_attachment_prepare_upload",
+        json!({ "upload": metadata }),
+    )
+    .await?;
+    let id = prepared["attachmentId"]
+        .as_str()
+        .ok_or("Missing upload identifier")?;
+    let path = prepared["relativeUrl"]
+        .as_str()
+        .filter(|path| path.starts_with("/api/attachments/upload/"))
+        .ok_or("Invalid daemon upload path")?;
+    let authority = endpoint(server)?;
+    let post = Request::post(path)
+        .header("Host", authority.as_str())
+        .header("Content-Length", NOTES.len())
+        .header("Connection", "close")
+        .body(Full::new(Bytes::from_static(NOTES)))
+        .map_err(|_| "Invalid attachment upload request")?;
+    metadata["id"] = json!(id);
+    let result = async {
+        request(&authority, post).await?;
+        call(
+            server,
+            "s1_thread_send_attachments",
+            json!({ "mode": "queue", "message": "/attach @src/parser.rs", "attachments": [metadata] }),
+        )
+        .await
+    }
+    .await;
+    if result.is_err() {
+        let _ = call(
+            server,
+            "s1_attachment_discard",
+            json!({ "attachmentId": id }),
+        )
+        .await;
+    }
+    result
+}
+
+impl<'session> Turn<'session> {
+    async fn mcp_call(&mut self, name: &str, args: Value) -> Result<(), Stop> {
+        self.mcp_tool(name, |server| call(server, name, args)).await
+    }
+
+    pub(super) async fn attachment_demo(&mut self) -> Result<(), Stop> {
+        if !self
+            .capabilities
+            .attachments
+            .contains(&s1_protocol::attachment::AttachmentKind::File)
+        {
+            return self.message("File attachments are unavailable.").await;
+        }
+        self.mcp_tool("s1_thread_send_attachments", send_demo_attachment)
+            .await
+    }
+
+    async fn mcp_tool<F: Future<Output = Result<Value, String>>>(
+        &mut self,
+        name: &str,
+        execute: impl FnOnce(&'session McpServerConfig) -> F,
+    ) -> Result<(), Stop> {
+        let key = self.key("mcp");
+        let body = |result| ItemBody::Generic {
+            action: ActionCode::Call,
+            tool: name.into(),
+            target: None,
+            result,
+        };
+        self.tool(&key, ItemStatus::Running, body(None), true);
+        let Some(server) = self.mcp else {
+            self.tool(
+                &key,
+                ItemStatus::Failed,
+                body(Some(json!("Daemon MCP is unavailable."))),
+                true,
+            );
+            return Ok(());
+        };
+        let request = tokio::time::timeout(server.timeout, execute(server));
+        tokio::pin!(request);
+        let outcome = loop {
+            tokio::select! {
+                output = &mut request => break output.unwrap_or_else(|_| Err("MCP request timed out".into())),
+                command = self.command_input() => match command {
+                    None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
+                    Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
+                    Some(DriverCommand::Prompt { text, attachments }) => {
+                        self.emit(DriverEvent::SteerRejected { text, attachments });
+                    }
+                    Some(_) => {}
+                }
+            }
+        };
+        let (status, result) = match outcome {
+            Ok(result) => (ItemStatus::Completed, result),
+            Err(error) => (ItemStatus::Failed, json!(error)),
+        };
+        self.tool(&key, status, body(Some(result)), true);
+        Ok(())
+    }
+
+    async fn inbox_approval(&mut self) -> Result<(), Stop> {
+        let key = self.key("inbox");
+        let cmd = "echo fake-inbox";
+        let body = ItemBody::ExecCommand {
+            command: cmd.into(),
+            cwd: Some(self.cwd.display().to_string()),
+            exit_code: None,
+            duration_ms: None,
+            output: CommandOutput::default(),
+        };
+        self.tool(&key, ItemStatus::Pending, body.clone(), true);
+        let decision = self
+            .approval(&key, ActionCode::Execute, cmd, None, true)
+            .await?;
+        self.tool(
+            &key,
+            if decision == Decision::Deny {
+                ItemStatus::Cancelled
+            } else {
+                ItemStatus::Completed
+            },
+            body,
+            true,
+        );
+        Ok(())
+    }
+
+    pub(super) async fn orchestration(&mut self, scenario: &str) -> Result<(), Stop> {
+        if scenario == "/inbox" {
+            match self.prompt.split_whitespace().nth(1) {
+                Some("question") => {
+                    return self.ask("Which sandbox change should we review?").await;
+                }
+                Some("approval") => return self.inbox_approval().await,
+                _ => {}
+            }
+        }
+        if self.mcp.is_none() {
+            return self
+                .message("Connect the Fake Agent to the daemon MCP endpoint to run this scenario.")
+                .await;
+        }
+        match scenario {
+            "/delegate" => {
+                self.mcp_call(
+                    "delegate_task",
+                    json!({
+                        "task": "/approvals", "title": "Sandbox approvals"
+                    }),
+                )
+                .await?;
+                self.mcp_call(
+                    "delegate_task",
+                    json!({
+                        "task": if self.capabilities.questions { "/question" } else { "/markdown" },
+                        "title": "Sandbox questions", "mode": "wait"
+                    }),
+                )
+                .await?;
+            }
+            "/worktree" => {
+                if super::sandbox::sandbox_repo(self.cwd).await.is_none() {
+                    return self.message("Open a repository created by scripts/sandbox-repo.sh to run this scenario.").await;
+                }
+                for (title, variant) in [
+                    ("Sandbox worktree A", "alpha"),
+                    ("Sandbox worktree B", "beta"),
+                ] {
+                    self.mcp_call("delegate_task", json!({
+                        "task": format!("/edit {variant}"), "title": title, "isolation": "worktree"
+                    })).await?;
+                }
+            }
+            _ => {
+                if !self.capabilities.questions {
+                    return self.message("Questions are unavailable.").await;
+                }
+                self.mcp_call(
+                    "s1_thread_launch",
+                    json!({
+                        "title": "Inbox question", "message": "/inbox question"
+                    }),
+                )
+                .await?;
+                self.mcp_call(
+                    "delegate_task",
+                    json!({
+                        "title": "Inbox child approval", "task": "/inbox approval"
+                    }),
+                )
+                .await?;
+                self.inbox_approval().await?;
+            }
+        }
+        Ok(())
+    }
+}

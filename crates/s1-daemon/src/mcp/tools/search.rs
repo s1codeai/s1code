@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::item::ItemBody;
-use s1_protocol::model::{ThreadSummary, Timestamp, now_ms};
+use s1_protocol::model::{ThreadSummary, Timestamp};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use unicode_normalization::UnicodeNormalization;
@@ -521,7 +521,7 @@ fn message_hits(
             hits.push(hit);
         }
     }
-    let now = now_ms();
+    let now = cx.engine.clock().now_ms();
     hits.sort_by(|left, right| {
         let strong = |hit: &MessageHit| hit.quality >= 0.8;
         let weight = |hit: &MessageHit| {
@@ -557,7 +557,7 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
     let query = fold(&raw);
     let limit = args.limit.map_or(DEFAULT_LIMIT, |limit| limit.0);
     let projects = cx.store().projects()?;
-    let now = now_ms();
+    let now = cx.engine.clock().now_ms();
     let threads = cx.store().threads()?;
     let candidates: Vec<&ThreadSummary> = threads
         .iter()

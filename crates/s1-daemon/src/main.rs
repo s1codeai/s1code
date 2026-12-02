@@ -1,3 +1,6 @@
+#[cfg(all(debug_assertions, feature = "dev-ws"))]
+mod dev_ws;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -39,7 +42,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    Serve,
+    Serve {
+        #[cfg(all(debug_assertions, feature = "dev-ws"))]
+        #[arg(long)]
+        dev_ws: bool,
+    },
     Agents,
     Chat {
         #[arg(long)]
@@ -99,11 +106,18 @@ fn home_dir(cli_home: Option<PathBuf>) -> anyhow::Result<PathBuf> {
 }
 
 fn child_env() -> s1_provider::Env {
-    s1_provider::shell_env::fix_path(s1_provider::shell_env::inherited())
+    let mut env = s1_provider::shell_env::inherited();
+    env.remove("S1_DEV_WS_ORIGIN");
+    env.remove("S1_DEV_WS_SECRET");
+    s1_provider::shell_env::fix_path(env)
 }
 
-fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
-    let registry = AgentRegistry::load(&home.join("agents.toml"))?;
+fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Result<Launcher> {
+    let registry = if fake_only {
+        AgentRegistry::empty()
+    } else {
+        AgentRegistry::load(&home.join("agents.toml"))?
+    };
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
     let mut launcher = Launcher::new(registry, env)
         .with_settings(settings)
@@ -116,7 +130,7 @@ fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
             AgentKind::Fake,
             Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
         );
-    if std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
+    if fake_only || std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
         for profile in s1_provider::fake::Profile::ALL {
             let id = profile.id();
             let provider =
@@ -141,12 +155,30 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
+    #[cfg(all(debug_assertions, feature = "dev-ws"))]
+    let access = if matches!(cli.command, Cmd::Serve { dev_ws: true }) {
+        anyhow::ensure!(
+            cli.home.is_some(),
+            "--dev-ws requires an explicit data directory"
+        );
+        Some(dev_ws::Access::from_env()?)
+    } else {
+        None
+    };
     let home = home_dir(cli.home)?;
     let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
     match cli.command {
-        Cmd::Serve => serve(&home, &socket).await,
+        Cmd::Serve { .. } => {
+            serve(
+                &home,
+                &socket,
+                #[cfg(all(debug_assertions, feature = "dev-ws"))]
+                access,
+            )
+            .await
+        }
         Cmd::Agents => {
-            let launcher = launcher(&home, child_env())?;
+            let launcher = launcher(&home, child_env(), false)?;
             launcher.refresh().await;
             for info in launcher.agents() {
                 println!(
@@ -179,12 +211,20 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
+async fn serve(
+    home: &Path,
+    socket: &Path,
+    #[cfg(all(debug_assertions, feature = "dev-ws"))] access: Option<dev_ws::Access>,
+) -> anyhow::Result<()> {
     std::fs::create_dir_all(home)?;
     let listener = LocalListener::bind(socket).await?;
     let database = home.join("s1code.db");
     let store = Arc::new(Store::open(&database)?);
-    let launcher = Arc::new(launcher(home, child_env())?);
+    #[cfg(all(debug_assertions, feature = "dev-ws"))]
+    let fake_only = access.is_some();
+    #[cfg(not(all(debug_assertions, feature = "dev-ws")))]
+    let fake_only = false;
+    let launcher = Arc::new(launcher(home, child_env(), fake_only)?);
     let name = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
     let engine = Engine::new(store, launcher, &name);
     let log = home.join("logs").join("daemon.log");
@@ -206,6 +246,11 @@ async fn serve(home: &Path, socket: &Path) -> anyhow::Result<()> {
     match engine.start_mcp().await {
         Ok(endpoint) => tracing::info!(%endpoint, "mcp listening"),
         Err(err) => tracing::warn!("mcp server failed to start: {err}"),
+    }
+    #[cfg(all(debug_assertions, feature = "dev-ws"))]
+    if let Some(access) = access {
+        let port = dev_ws::start(engine.clone(), access).await?;
+        println!("S1_DEV_WS_PORT={port}");
     }
     engine.spawn_agent_refresh();
     s1_daemon::awake::spawn(engine.clone());
@@ -234,13 +279,13 @@ async fn chat(
         )
     })?;
     client.hello("s1-daemon-chat").await.map_err(rpc)?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     let agents = loop {
         let agents = client.request::<AgentList>(&Empty {}).await.map_err(rpc)?;
         let checking = agents
             .iter()
             .any(|a| a.agent_id == agent && a.status == AgentStatus::Checking);
-        if !checking || std::time::Instant::now() >= deadline {
+        if !checking || tokio::time::Instant::now() >= deadline {
             break agents;
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;

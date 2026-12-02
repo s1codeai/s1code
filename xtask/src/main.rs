@@ -11,13 +11,14 @@ mod item_pages;
 mod lint_app;
 mod live_tests;
 mod roadmap;
+mod scenarios;
 mod source;
 
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | test-app <file>... | dev-commands | check-doc-lang | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
+const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-doc-lang | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use | check-scenes | record-scenarios>";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1);
@@ -27,6 +28,8 @@ fn main() -> ExitCode {
         Some("check-i18n") => i18n::run(&root),
         Some("check-deps") => check_deps::run(&root),
         Some("lint-app") => lint_app::run(&root),
+        Some("check-scenes") => scenarios::check(&root),
+        Some("record-scenarios") => scenarios::record(&root),
         Some("check-app") => check_app::run(&root),
         Some("lint") => ci::lint(&root),
         Some("dev-commands") => dev_commands::run(&root),

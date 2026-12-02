@@ -13,7 +13,7 @@ Pick the lowest step in the ladder below that actually proves the changed behavi
 | :--- | :--- | :--- |
 | Rust logic, protocol, fixtures, daemon, client-core | `cargo test -p <crate> <filter>` | Unit, driver replay, SQLite/MCP/reconnect, state folding |
 | Headless UI behavior & i18n (`en` + `zh-CN`) | `cargo xtask test-app app/App.test.tsx` | Real `App.tsx` on fixed scenes (add `--target web` for Chrome) |
-| Daily UI iteration (layout, styles, copy) | `./scripts/web.sh [port]` | TSX hot reload on fixed scenes in the browser; live agents and the fake agent through an isolated dev daemon once the `--dev-ws` link lands |
+| Daily UI iteration (layout, styles, copy) | `./scripts/web.sh [port]` | TSX hot reload on named recordings. Use `./scripts/web.sh --daemon [port]` for real Fake turns and MCP in a disposable Git sandbox |
 | Multi-width / theme / locale screenshots | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales in `app/shots/walk-*.png` |
 | Isolated live daemon screenshots | `./scripts/shots.sh settings` or `polish` | `LIVE_TESTS` captures in `app/shots/` with fake agent |
 | Client-daemon bridge & crash recovery | `./scripts/live-e2e.sh` | Real daemon + fake agent connect, approval, restart catch-up |

@@ -121,7 +121,33 @@ fn tests(root: &Path) -> Result<bool> {
     test_app(root, headless_tests(root).into_iter())
 }
 
-pub fn test_app(root: &Path, files: impl Iterator<Item = String>) -> Result<bool> {
+fn test_app_args(mut args: impl Iterator<Item = String>) -> Result<(Vec<String>, Option<String>)> {
+    let mut files = Vec::new();
+    let mut target = None;
+    while let Some(arg) = args.next() {
+        let value = if arg == "--target" {
+            args.next().context("--target requires web or macos")?
+        } else if let Some(value) = arg.strip_prefix("--target=") {
+            value.to_owned()
+        } else {
+            if arg.starts_with('-') {
+                bail!("unsupported test-app option {arg}; use --target web or --target macos");
+            }
+            files.push(arg);
+            continue;
+        };
+        if !matches!(value.as_str(), "web" | "macos") {
+            bail!("unsupported test-app target {value}; use web or macos");
+        }
+        if target.replace(value).is_some() {
+            bail!("--target may be specified once");
+        }
+    }
+    Ok((files, target))
+}
+
+pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool> {
+    let (files, target) = test_app_args(args)?;
     let app = root.join(APP).canonicalize()?;
     let mut selected = Vec::new();
     for file in files {
@@ -154,19 +180,43 @@ pub fn test_app(root: &Path, files: impl Iterator<Item = String>) -> Result<bool
         selected.push(shown);
     }
     if selected.is_empty() {
-        bail!("usage: cargo xtask test-app <file>...");
+        bail!("usage: cargo xtask test-app <file>... [--target web|macos]");
     }
+    let archiver =
+        if target.as_deref() == Some("web") && env::var_os("AR_wasm32_unknown_unknown").is_none() {
+            let output = Command::new("rustc")
+                .args(["--print", "target-libdir"])
+                .output()?;
+            let libdir = String::from_utf8(output.stdout)?;
+            let dir = Path::new(libdir.trim())
+                .parent()
+                .context("rustc did not report its target library directory")?;
+            let path = dir.join("bin/llvm-ar");
+            if !path.is_file() {
+                bail!("llvm-ar is missing: rustup component add llvm-tools");
+            }
+            Some(path)
+        } else {
+            None
+        };
     let mut passed = true;
     for file in selected {
         let home = tempfile::Builder::new().prefix("s1.").tempdir_in("/tmp")?;
-        passed &= step(
-            &format!("nsh test {file}"),
-            Command::new("nsh")
-                .args(["test", &file])
-                .env("S1_HOME", home.path())
-                .env_remove("S1_SOCKET")
-                .current_dir(root),
-        )?;
+        let mut command = Command::new("nsh");
+        command
+            .args(["test", &file])
+            .env("S1_HOME", home.path())
+            .env_remove("S1_SOCKET")
+            .current_dir(root);
+        if let Some(archiver) = &archiver {
+            command.env("AR_wasm32_unknown_unknown", archiver);
+        }
+        let mut label = format!("nsh test {file}");
+        if let Some(target) = &target {
+            command.args(["--target", target]);
+            label.push_str(&format!(" --target {target}"));
+        }
+        passed &= step(&label, &mut command)?;
     }
     Ok(passed)
 }
@@ -208,6 +258,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn accepts_supported_test_targets_with_files() {
+        for (args, target) in [
+            (
+                vec!["One.test.tsx", "Two.test.tsx", "--target", "web"],
+                "web",
+            ),
+            (
+                vec!["--target=macos", "One.test.tsx", "Two.test.tsx"],
+                "macos",
+            ),
+        ] {
+            let (files, actual) = test_app_args(args.into_iter().map(str::to_owned)).unwrap();
+            assert_eq!(files, ["One.test.tsx", "Two.test.tsx"]);
+            assert_eq!(actual.as_deref(), Some(target));
+        }
+    }
+
+    #[test]
     fn validates_the_whole_selection_before_launching_nsh() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -234,6 +302,23 @@ mod tests {
             (vec!["../Outside.test.tsx"], "inside app/"),
             (vec![live_tests::LIVE_TESTS[0]], "scripts/shots.sh"),
             (vec!["app/Risk.test.tsx"], "literal scene"),
+            (
+                vec!["Safe.test.tsx", "--target", "android"],
+                "unsupported test-app target android",
+            ),
+            (vec!["Safe.test.tsx", "--target"], "requires web or macos"),
+            (
+                vec!["Safe.test.tsx", "--target", "web", "--target=macos"],
+                "may be specified once",
+            ),
+            (
+                vec!["Safe.test.tsx", "--browser", "Chrome"],
+                "unsupported test-app option --browser",
+            ),
+            (
+                vec!["--target", "web", "Safe.test.tsx", "Risk.test.tsx"],
+                "literal scene",
+            ),
         ] {
             let err = test_app(root, files.into_iter().map(str::to_owned)).unwrap_err();
             assert!(err.to_string().contains(hint), "{err}");

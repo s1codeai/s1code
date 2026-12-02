@@ -4,7 +4,7 @@ use s1_protocol::attachment::{
 };
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{DelegatedFrom, ItemBody};
-use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::model::{ThreadStatus, ThreadSummary};
 use serde::{Deserialize, Serialize};
 
 use super::Context;
@@ -91,11 +91,11 @@ pub struct Prepared {
 
 pub fn prepare_upload(cx: &Context<'_>, args: PrepareArgs) -> ToolResult<Prepared> {
     let caller = cx.live_caller()?;
-    let prepared =
-        cx.engine
-            .mcp()
-            .attachments
-            .prepare(caller.thread_id.as_str(), args.upload.0, now_ms());
+    let prepared = cx
+        .engine
+        .mcp()
+        .attachments
+        .prepare(caller.thread_id.as_str(), args.upload.0);
     let upload_url = cx
         .engine
         .mcp()
@@ -223,9 +223,19 @@ pub fn claim_pending(
     attachments::claim(&cx.engine.mcp().attachments.dir(), thread, attachments).map_err(claim_error)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AttachmentDelivery {
+    #[default]
+    Auto,
+    Queue,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendArgs {
+    #[serde(default)]
+    mode: AttachmentDelivery,
     thread_id: Option<ThreadId>,
     #[serde(default)]
     message: MessageText,
@@ -345,7 +355,11 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
         resolved[index] = attachment.clone();
     }
     let steerable = active_run(cx.engine, &target)?
-        .filter(|_| caps.steer && target.status == ThreadStatus::Running)
+        .filter(|_| {
+            args.mode == AttachmentDelivery::Auto
+                && caps.steer
+                && target.status == ThreadStatus::Running
+        })
         .map(|run| run.turn_id);
     let accepted = cx.engine.send_message(
         &target.thread_id,
@@ -355,6 +369,7 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
                 parent_thread_id: caller.thread_id.clone(),
                 agent_id: caller.agent_id.clone(),
             }),
+            own_turn: args.mode == AttachmentDelivery::Queue,
             attachments: resolved,
             ..NewMessage::text(args.message.0)
         },

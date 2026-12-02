@@ -1,6 +1,8 @@
-import { View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, item, source, startScene, type ThreadView } from "../../store/client";
+import { currentItemIds, currentThread, item, sceneNames, source, startScene, type ThreadView } from "../../store/client";
+import { CommandPalette } from "../../ui/CommandPalette";
+import { Txt } from "../../ui/Txt";
 import { Tip } from "../../ui/Tip";
 import { DiffCounts } from "./FileList";
 import { fileChanges } from "./rows";
@@ -22,36 +24,49 @@ function titleText(): string {
 }
 
 function MoreMenu() {
+  const open = signal(false);
+  const query = signal("");
   return (
-    <Menu
-      testID="more-menu"
-      label={t("top.more")}
-      align="end"
-      trigger={<MenuIconTrigger icon="more" testID="more-menu" />}
-    >
-      <If when={source() === "scene"}>
-        <MenuItem testID="menu-replay" icon="replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
-        <MenuItem
-          testID="menu-replay-manual"
-          icon="replay"
-          label={t("scene.replayManual")}
-          description={t("scene.replayManualHint")}
-          onSelect={() => startScene("manual")}
-        />
-        <MenuItem testID="menu-final" icon="arrow-down" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
-        <MenuSeparator />
-      </If>
-      <If when={currentThread()}>
-        {(thread) => (
-          <If when={isNarrow()} else={<ThreadRemoveItems thread={thread()} />}>
-            <ThreadMenu thread={thread()} renameIn="title" />
-          </If>
-        )}
-      </If>
-      <If when={source() === "scene"}>
-        <MenuNote text={t("scene.note")} />
-      </If>
-    </Menu>
+    <>
+      <Menu
+        testID="more-menu"
+        label={t("top.more")}
+        align="end"
+        trigger={<MenuIconTrigger icon="more" testID="more-menu" />}
+      >
+        <If when={source() === "scene"}>
+          <MenuItem testID="menu-scenes" icon="search" label={t("scene.choose")} onSelect={() => { query.set(""); open.set(true); }} />
+          <MenuItem testID="menu-replay" icon="replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
+          <MenuItem
+            testID="menu-replay-manual"
+            icon="replay"
+            label={t("scene.replayManual")}
+            description={t("scene.replayManualHint")}
+            onSelect={() => startScene("manual")}
+          />
+          <MenuItem testID="menu-final" icon="arrow-down" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
+          <MenuSeparator />
+        </If>
+        <If when={currentThread()}>
+          {(thread) => (
+            <If when={isNarrow()} else={<ThreadRemoveItems thread={thread()} />}>
+              <ThreadMenu thread={thread()} renameIn="title" />
+            </If>
+          )}
+        </If>
+        <If when={source() === "scene"}>
+          <MenuNote text={t("scene.note")} />
+        </If>
+      </Menu>
+      <CommandPalette
+        open={open()} items={sceneNames().map((id) => ({ id, label: id }))}
+        query={query()} placeholder={t("scene.search")} accessibilityLabel={t("scene.choose")}
+        empty={<Txt tone="3">{t("search.empty")}</Txt>}
+        renderItem={(entry) => <View class="h-8 justify-center"><Txt>{entry.label}</Txt></View>}
+        onOpenChange={(value) => open.set(value)} onQueryChange={(value) => query.set(value)}
+        onSelect={(id) => { open.set(false); void startScene("final", id); }}
+      />
+    </>
   );
 }
 

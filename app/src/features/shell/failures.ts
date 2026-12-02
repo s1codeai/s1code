@@ -7,6 +7,8 @@ const unknownThread = () => t("failure.unknownThread");
 const agentStartFailed = () => t("failure.agentStartFailed");
 
 const texts: Record<FailureCode, () => string> = {
+  sceneDecisionMismatch: () => t("failure.sceneDecisionMismatch"),
+  sceneEarlierDecision: () => t("failure.sceneEarlierDecision"),
   sceneReadOnly: () => t("failure.sceneReadOnly"),
   sceneRecordsApproval: () => t("failure.sceneRecordsApproval"),
   permissionNotPending,

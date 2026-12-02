@@ -5,6 +5,9 @@ mod failure;
 mod listeners;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
+#[cfg(target_arch = "wasm32")]
+#[path = "web.rs"]
+mod live;
 mod publish;
 mod scene;
 mod session;

@@ -1,9 +1,11 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { localEnvironment, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
+import { tn } from "../../i18n/format";
+import { currentThread, localEnvironment, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
 import { Glyph } from "../../ui/Glyph";
 import { Icon } from "../../ui/Icon";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { Txt } from "../../ui/Txt";
 import { copyText, reveal } from "../shell/feedback";
 import { environmentName, shortPath } from "../shell/names";
 import { ContextRing } from "./ContextRing";
@@ -92,6 +94,16 @@ export function EnvBar(props: { root?: string; project?: string }) {
     <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[9px]">
       <EnvMenu root={props.root} project={props.project} testID="env-menu" />
       <View class="flex-1" />
+      <If when={currentThread()?.gitStatus}>
+        {(git) => (
+          <Txt tone="3" size="small" lines={1} shrink testID="git-status">
+            {t("envbar.gitStatus", {
+              branch: git().branch || t("envbar.detached"),
+              status: git().dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git().dirtyFiles),
+            })}
+          </Txt>
+        )}
+      </If>
       <ContextRing />
     </View>
   );

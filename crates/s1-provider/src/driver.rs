@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
-use s1_protocol::model::ModelInfo;
+use s1_protocol::model::{GitStatus, ModelInfo};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
 use serde_json::Value;
@@ -107,6 +107,7 @@ pub enum DriverEvent {
         detail: String,
     },
     BackgroundTasks(Vec<BackgroundTask>),
+    GitStatus(Option<GitStatus>),
     Question {
         request_key: String,
         tool_key: Option<String>,

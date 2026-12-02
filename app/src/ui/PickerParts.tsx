@@ -5,6 +5,7 @@ import { Pressable } from "./Pressable";
 import { Txt } from "./Txt";
 
 export type RailTileProps = {
+  showName?: boolean;
   label: string;
   selected: boolean;
   disabled?: boolean;
@@ -20,13 +21,14 @@ export function RailTile(props: RailTileProps) {
       <Pressable
         testID={props.testID}
         label={props.label}
-        shape="tile"
+        shape={props.showName ? "option" : "tile"}
         selected={props.selected}
         disabled={props.disabled}
         tooltip={props.tooltip}
         onPress={props.onPress}
       >
         {props.children}
+        <If when={props.showName}><Txt size="small" lines={1} grow>{props.label}</Txt></If>
       </Pressable>
       <If when={props.selected}>
         <View class="absolute right-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-fg-1" />

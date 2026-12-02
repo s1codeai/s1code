@@ -155,7 +155,7 @@ Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`*
 
 Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
 
-**仅供 Web 目标开发使用的本机 WebSocket**：浏览器连不了 Unix Socket。参照 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)，让浏览器在同一个本机源下同时访问 NSH 页面与 Daemon 连接。规划中的 Daemon 监听绑定到回环地址，通过 `--dev-ws` 显式开启，并在接受连接前校验一次性 token 与 `Origin`。浏览器与原生客户端共用同一套协议与状态归约器。开发 Daemon 使用隔离的数据目录，并可与已安装的 provider 并列注册 Fake Agent。发布构建不含该开发监听。
+**仅供 Web 目标开发使用的本机 WebSocket**：`./scripts/web.sh --daemon` 通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。脚本使用独立数据目录、Git 沙盒与 Fake Agent。
 
 ### 6.2 身份与配对
 

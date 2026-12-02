@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createProxy } from "./lib/web-proxy.mjs";
+
+test("developer WebSocket rejects invalid access and resumes a missed turn", { timeout: 15_000 }, async (t) => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
+  const home = await mkdtemp("/tmp/s1wstest.");
+  const workspace = join(home, "workspace");
+  await mkdir(workspace);
+  const secret = randomBytes(32).toString("hex");
+  const upstream = {};
+  const { proxy, setDaemonOnline } = createProxy(secret, upstream);
+  const sockets = new Set();
+  proxy.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const port = proxy.address().port;
+  const origin = `http://127.0.0.1:${port}`;
+  const proc = spawn(daemon, ["--home", home, "serve", "--dev-ws"], {
+    env: { ...process.env, S1_DEV_WS_SECRET: secret, S1_DEV_WS_ORIGIN: origin, S1_FAKE_AGENT: "1" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const closed = once(proc, "close");
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+    proc.kill("SIGTERM");
+    await closed;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const lines = createInterface({ input: proc.stdout });
+  for await (const line of lines) {
+    const match = /^S1_DEV_WS_PORT=(\d+)$/.exec(line);
+    if (match) {
+      upstream.daemon = Number(match[1]);
+      break;
+    }
+  }
+  assert.ok(upstream.daemon, "fake daemon reported its loopback port");
+
+  const ticketPath = "/s1-dev/ticket";
+  const socketPath = "/s1-dev/socket";
+  const foreignOrigin = "http://foreign.invalid";
+  const rejected = await fetch(origin + ticketPath, {
+    headers: { Origin: foreignOrigin, "X-S1-Dev": "1" },
+  });
+  assert.equal(rejected.status, 403);
+  assert.equal(rejected.headers.has("access-control-allow-origin"), false);
+  assert.equal((await fetch(origin + ticketPath)).status, 403);
+  assert.equal(await upgradeStatus(port, socketPath + "?ticket=bad", { Origin: origin }), 403);
+  assert.equal(await upgradeStatus(upstream.daemon, "/socket", { Origin: origin }), 403);
+  assert.equal(await upgradeStatus(upstream.daemon, "/socket", {
+    Origin: foreignOrigin,
+    "X-S1-Dev-Secret": secret,
+  }), 403);
+
+  async function ticket() {
+    const response = await fetch(origin + ticketPath, { headers: { "X-S1-Dev": "1" } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    return response.text();
+  }
+
+  async function connect(value = null, direct = false) {
+    const url = direct
+      ? `ws://127.0.0.1:${upstream.daemon}/socket`
+      : origin.replace("http:", "ws:") + `${socketPath}?ticket=${value ?? await ticket()}`;
+    const headers = { Origin: origin };
+    if (direct) headers["X-S1-Dev-Secret"] = secret;
+    const socket = new WebSocket(url, { headers });
+    const pending = [];
+    const messages = new EventEmitter();
+    socket.addEventListener("message", (event) => {
+      pending.push(JSON.parse(event.data));
+      messages.emit("received");
+    });
+    await once(socket, "open", { signal: AbortSignal.timeout(5000) });
+    async function next(matches) {
+      for (;;) {
+        const index = pending.findIndex(matches);
+        if (index !== -1) return pending.splice(index, 1)[0];
+        await once(messages, "received", { signal: AbortSignal.timeout(5000) });
+      }
+    }
+    async function call(op, params = {}) {
+      const id = randomUUID();
+      socket.send(JSON.stringify({ id, op, params }));
+      const reply = await next((message) => message.id === id);
+      assert.equal(reply.ok, true, JSON.stringify(reply.error));
+      return reply.result;
+    }
+    await call("hello", {
+      version: { major: 1, minor: 0 },
+      client_name: "web-daemon-test",
+      client_version: "0",
+    });
+    return { socket, call, next };
+  }
+
+  const firstTicket = await ticket();
+  const firstPath = `${socketPath}?ticket=${firstTicket}`;
+  assert.equal(await upgradeStatus(port, firstPath, { Origin: origin, Host: "foreign.invalid" }), 403);
+  assert.equal(await upgradeStatus(port, firstPath, { Origin: foreignOrigin }), 403);
+  const observer = await connect(firstTicket);
+  assert.equal(await upgradeStatus(port, firstPath, { Origin: origin }), 403);
+
+  const project = await observer.call("project.create", { workspace_root: workspace });
+  const thread = await observer.call("thread.create", {
+    project_id: project.project_id,
+    agent_id: "fake",
+    title: "Reconnect test",
+  });
+  const thread_id = thread.thread_id;
+  const snapshot = await observer.call("thread.subscribe", { thread_id });
+  assert.equal(snapshot.mode, "snapshot");
+  const disconnected = once(observer.socket, "close", { signal: AbortSignal.timeout(5000) });
+  setDaemonOnline(false);
+  await disconnected;
+  assert.equal((await fetch(origin + ticketPath, { headers: { "X-S1-Dev": "1" } })).status, 503);
+  assert.equal(await upgradeStatus(port, firstPath, { Origin: origin }), 503);
+
+  const writer = await connect(null, true);
+  await writer.call("thread.subscribe", { thread_id });
+  const sent = await writer.call("message.send", { thread_id, text: "/profile", client_msg_id: "cm_web_test" });
+  const ended = await writer.next((frame) => frame.event?.type === "turn_ended");
+  writer.socket.close();
+
+  setDaemonOnline(true);
+  const resumed = await connect();
+  const env = await resumed.call("env.subscribe");
+  assert.ok(env.threads.some((item) => item.thread_id === thread_id));
+  assert.equal(env.agents.length, 8);
+  assert.ok(env.agents.every((agent) => agent.kind === "fake"));
+  const replay = await resumed.call("thread.subscribe", { thread_id, after_seq: snapshot.snapshot_seq });
+  assert.deepEqual(replay, { mode: "catchup", from_seq: snapshot.snapshot_seq });
+  const item = await resumed.next((frame) => frame.event?.item?.item_id === sent.item_id);
+  assert.equal(item.stream, `thread:${thread_id}`);
+  const end = await resumed.next((frame) => frame.event?.type === "turn_ended");
+  assert.equal(end.seq, ended.seq);
+  resumed.socket.close();
+});
+
+test("startup handles the link signal and stops its subprocess on interrupt", { timeout: 10_000 }, async (t) => {
+  const temp = await mkdtemp("/tmp/s1ws-stop.");
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  await writeFile(join(temp, "cargo"), [
+    "#!/bin/sh",
+    'printf "cargo-started:%s\\n" "$$" >&2',
+    "exec node -e 'const hold = new (require(\"node:worker_threads\").MessageChannel)(); hold.port1.on(\"message\", () => {});'",
+    "",
+  ].join("\n"), { mode: 0o700 });
+  const portProbe = createServer().listen(0, "127.0.0.1");
+  await once(portProbe, "listening");
+  const port = portProbe.address().port;
+  await new Promise((resolve) => portProbe.close(resolve));
+  const origin = `http://127.0.0.1:${port}`;
+  const launcher = fileURLToPath(new URL("./web-daemon.mjs", import.meta.url));
+  const proc = spawn(process.execPath, [launcher, String(port)], {
+    env: { ...process.env, PATH: `${temp}:${process.env.PATH}` },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const closed = once(proc, "close");
+  t.after(async () => {
+    proc.kill("SIGTERM");
+    await closed;
+  });
+  const lines = createInterface({ input: proc.stderr });
+  let child;
+  for await (const line of lines) {
+    const ready = /^cargo-started:(\d+)$/.exec(line);
+    if (ready) {
+      child = Number(ready[1]);
+      break;
+    }
+  }
+  assert.ok(child, "cargo was still running");
+  assert.equal((await fetch(origin)).status, 503);
+  const output = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  proc.kill("SIGUSR1");
+  assert.equal((await output.next()).value, "Daemon connection paused");
+  proc.kill("SIGUSR1");
+  assert.equal((await output.next()).value, "Daemon connection resumed");
+  proc.kill("SIGINT");
+  assert.deepEqual(await closed, [0, null]);
+  assert.throws(() => process.kill(child, 0), { code: "ESRCH" });
+  await assert.rejects(fetch(origin));
+});
+
+test("startup leaves an existing wildcard listener in place", { timeout: 10_000 }, async (t) => {
+  const listener = createServer((socket) => socket.end()).listen(0, "0.0.0.0");
+  await once(listener, "listening");
+  t.after(() => new Promise((resolve) => listener.close(resolve)));
+  const port = listener.address().port;
+  const launcher = fileURLToPath(new URL("./web-daemon.mjs", import.meta.url));
+  const child = spawn(process.execPath, [launcher, String(port)], { stdio: ["ignore", "ignore", "pipe"] });
+  t.after(() => child.kill("SIGTERM"));
+  const closed = once(child, "close");
+  let stderr = "";
+  for await (const chunk of child.stderr) stderr += chunk;
+  assert.deepEqual(await closed, [1, null]);
+  assert.match(stderr, /already in use on loopback/);
+  assert.equal(listener.address().port, port);
+});
+
+function upgradeStatus(port, path, headers) {
+  return new Promise((resolve, reject) => {
+    const client = request({
+      hostname: "127.0.0.1",
+      port,
+      path,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+        "Sec-WebSocket-Version": "13",
+        ...headers,
+      },
+    });
+    client.once("response", (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    client.once("upgrade", (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode);
+    });
+    client.once("error", reject);
+    client.end();
+  });
+}

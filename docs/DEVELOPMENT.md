@@ -13,6 +13,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | Task | First-choice command | Touches daemon? | What it proves |
 | :--- | :--- | :--- | :--- |
 | UI iteration (default) | `./scripts/web.sh [port]` | No | TSX layout, i18n, hot reload on fixed scenes (needs `wasm32-unknown-unknown` + `llvm-tools`) |
+| Web daemon development | `./scripts/web.sh --daemon [port]` | No | Browser connections, live Fake turns, and hot reload against a fresh isolated daemon |
 | Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, `open()` scenes, `items-with-turns`), `dev-commands`, `check-doc-lang`, and `roadmap check` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests (scenes) | `cargo xtask test-app app/App.test.tsx` | No | Real `App.tsx` behavior in `en` and `zh-CN`, missing-key checks (validates literal `scene` first; add `--target web` for Chrome) |
@@ -26,7 +27,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 
 Check details:
 
-- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, and `roadmap check`; each individual subcommand remains callable on its own.
+- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-scenes`; each individual subcommand remains callable on its own.
 - `cargo xtask roadmap` regenerates the milestone section of `docs/ROADMAP.md` and the visual page `docs/roadmap/index.html` from `docs/roadmap/revisions/r<N>.toml` (one full plan per revision) and `docs/roadmap/status.toml` (per-item status). Never hand-edit the generated parts; `roadmap check` fails when they are stale.
   - Mark progress with `cargo xtask roadmap status <item> <todo|doing|done|blocked|dropped> [--pr <url>] [--commit <sha>] [--note <text>]`. `done` requires a PR URL or commit; `blocked` requires a note.
   - Change the plan only through a fork: `cargo xtask roadmap fork "<title>"` copies the newest adopted revision into a draft `r<N+1>.toml`. Edit it and add one `[[changes]]` entry (`added`, `dropped`, `moved`, or `rescoped`, with a `why`) for every milestone, item, or gate whose existence, milestone, track, weeks, dependencies, or gate membership differs from the parent. The owner runs `cargo xtask roadmap adopt`, which seals the revision; editing a sealed revision fails the check.
@@ -115,18 +116,28 @@ Evidence shortcuts by behavior:
 | Settings persistence & hot reload | `cargo test -p s1-daemon --test settings` and `./scripts/shots.sh settings` |
 | Responsive layout & themes (`en` / `zh-CN`) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` (or `--target web`) |
 
-Regenerate the client fixed-scene fixture (after recording, update the project ID in `approval_seed` inside `s1-client-core` to the newly recorded value):
+Regenerate the named fixed scenarios from the Fake Agent and isolated daemon. The recorder uses temporary repositories and normalizes generated IDs, paths, and timestamps. Add an English and Chinese App assertion for each named recording in `app/Scenes.test.tsx`.
 
 ```sh
-cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
+cargo xtask record-scenarios
+cargo test -p s1-daemon --test scenarios
 ```
+
+### 4.1 Daemon Test Fixtures
+
+Use a current-thread Tokio test with `start_paused = true` for monotonic deadlines and backoff. Use `Clock::fixed` with the same paused runtime for UTC deadlines such as upload expiry, attachment cleanup, and snooze comparisons. Advance with `tokio::time::advance` to inspect intermediate states. Persisted event timestamps still use the system clock.
+
+The SQLite migration test opens temporary copies of the version 7 and current databases in `crates/s1-daemon/tests/fixtures/`. It checks the schema, preserves the seeded data, and runs migration twice. Keep version 7 as the upgrade input and update the current fixture when the schema changes.
+
+Run `cargo test -p s1-daemon --test session isolated_daemons_keep_running_across_a_loopback_cut` to start two independent daemons and cut the peer connection while both stores remain available. The harness forwards the existing local protocol through a test-only socket.
+
+Start `scripts/fake-github.py <state-file>` with a writable temporary copy of `scripts/fixtures/fake-github/state.json`. It prints its loopback base URL after binding. Routes match method and path, with an optional GraphQL operation name after `POST /graphql`. Each response can set `status`, provide `body` or read it from `values` with `from`, and update `values` with `set`. Prepend `scripts/fixtures/fake-github/bin` to the test subprocess's `PATH` for fake `gh auth token` and `gh auth status`. Set `S1_FAKE_GH_LOGGED_OUT=1` for the logged-out case.
 
 ## 5. Known Issues
 
 - Agents inherit the user's local `~/.claude` and `~/.codex` configurations by default (settled). Hooks like `rtk` rewrite commands into `rtk grep …` / `rtk read …`, causing Claude to request approval for otherwise auto-allowed read-only commands; the daemon strips the wrapper before deciding, recognizes them as read/search, and auto-allows them transparently. Set `S1_LOG=permission=info` to inspect auto-allows.
 - Native drivers wire `/mcp`, injected orchestration instructions, and user questions (Claude `AskUserQuestion` and Codex `requestUserInput`); see [ORCHESTRATION.md §13.1](./ORCHESTRATION.md#131-尚未对齐-t3-的地方) for remaining alignment gaps with T3. Driver-level exceptions still in effect: Claude's `ExitPlanMode` is denied, and Codex marks an interrupted turn as cancelled if it has not ended after 10 seconds rather than offering a force-stop.
 - Oversized command output keeps only the head and tail; spilling full output to `~/.s1code/artifacts/` is not yet implemented.
-- `--dev-ws` (connecting the Web target to a real daemon) is not yet implemented; the Web target uses fixed scenes only.
 - The daemon runs independently of the app process and keeps running after you quit the app so tasks are unaffected; to restart it, use Settings › Environments › Restart daemon. During development, stop only processes you started and recorded the PID for (see AGENTS.md §2).
 - System notifications may be unavailable in unsigned dev hosts (NSH reports `unavailable`); verify approval notifications in a packaged app.
 - Adding a project uses the native folder picker, which automated tests cannot drive and must be verified manually.
@@ -135,7 +146,7 @@ cargo test -p s1-daemon --test e2e record_client_fixture -- --include-ignored
 
 `app/` is an NSH mixed project: TSX views live in `src/` (`ui` → `features`, with `store` as the only module importing `s1-native`), Rust glue lives in `ext/s1-native`, and state folding, connection sessions, and fixed-scene playback live in `crates/s1-client-core`.
 
-On macOS, the app connects to the local daemon on startup by default: if the socket is unreachable, it launches `s1-daemon serve` (in its own process group, logging to `<data-dir>/logs/daemon.log`), reconnects with backoff on disconnect, and relaunches the daemon if it has exited. Network I/O runs on a dedicated thread's tokio runtime; updates travel over a channel to the engine thread, which coalesces all queued channel updates into a single batch before pushing to TSX. The Web target and scene tests use fixed scenes (see §6.3).
+On macOS, the app connects to the local daemon on startup by default: if the socket is unreachable, it launches `s1-daemon serve` (in its own process group, logging to `<data-dir>/logs/daemon.log`), reconnects with backoff on disconnect, and relaunches the daemon if it has exited. Network I/O runs on a dedicated thread's tokio runtime; updates travel over a channel to the engine thread, which coalesces all queued channel updates into a single batch before pushing to TSX. The Web target defaults to fixed scenes, and its daemon mode connects to a separate development daemon (see §6.2). Scene tests use fixed scenes (see §6.3).
 
 ### 6.1 Environment Requirements
 
@@ -145,6 +156,7 @@ On macOS, the app connects to the local daemon on startup by default: if the soc
 | rustup stable | Host and nshm crate | — |
 | `wasm32-unknown-unknown` | Web target | `rustup target add wasm32-unknown-unknown` |
 | `llvm-tools` | Provides `llvm-ar` needed for Web builds | `rustup component add llvm-tools`; set `AR_wasm32_unknown_unknown` when running |
+| Node.js | Same-origin Web daemon proxy and its protocol test | — |
 | Google Chrome | Headless browser for `--target web` | — |
 | Xcode Command Line Tools | macOS host | Full Xcode not required |
 
@@ -175,13 +187,20 @@ cargo build -p s1-daemon
 | `S1_SOCKET` | App (`s1-native`) only | Overrides the socket path the client connects to (takes precedence over `S1_HOME` in `app/ext/s1-native/src/live.rs`); ignored by manual `s1-daemon` CLI invocations |
 | `S1_DAEMON_BIN` | App (`s1-native`) | Explicit path to `s1-daemon`; if unset, searches beside the app executable, dev `target/debug` and `target/release`, then `PATH` |
 
-Web target, the default loop for daily development. It plays fixed scenes today; driving installed agents and the fake agent from the browser needs the isolated dev daemon link (`--dev-ws` behind a same-origin dev proxy, ARCHITECTURE §6.1), which is still pending. With `S1_FAKE_AGENT=1`, the daemon registers eight selectable fake profiles alongside installed providers. Send `/profile` to inspect the active profile or `/help` for the scenario catalog:
+For fixed scenes and live Fake Agent turns in the browser, use the regular Web host and the same-origin development proxy respectively.
 
 ```sh
 ./scripts/web.sh
+./scripts/web.sh --daemon 8799
 ```
 
-The script points `AR_wasm32_unknown_unknown` at the toolchain's `llvm-ar`, refuses port 8790, and serves on 8798 unless given another port. The first run in a worktree builds the wasm runtime; after that, TSX edits patch the open page in place.
+The script points `AR_wasm32_unknown_unknown` at the toolchain's `llvm-ar`, reserves port 8790 for the user's NSH session, and serves on 8798 unless given another port. The first run in a worktree builds the wasm runtime. After that, TSX edits patch the open page in place.
+
+Daemon mode prints the address to open, such as `http://127.0.0.1:8799/?daemon=1`. It uses a temporary data directory and Git sandbox, enables the eight Fake profiles, and seeds a completed `/profile` thread. Send `/help` for the scenario catalog. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
+
+Run `./scripts/web.sh --daemon 8801 --fixture schema-v7` to inspect the migrated `Migration fixture` project in the browser. The script copies the checked-in version 7 baseline into its temporary data directory before starting the daemon.
+
+Run `cargo build -p s1-daemon --features dev-ws` and `node --test scripts/web-daemon.test.mjs` to check the development WebSocket's origin and ticket checks, cursor catch-up, and shutdown during startup.
 
 - Saving a TSX file hot-reloads immediately; Rust changes trigger a rebuild and restart, resetting UI state. Saving `locales/app.yml` does not trigger a reload—save any TSX file or restart (NSH 0.7.2 limitation).
 - Browser `console.log` output appears only in the browser console, not in the `nsh run` terminal.

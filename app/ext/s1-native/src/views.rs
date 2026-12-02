@@ -127,6 +127,12 @@ pub struct ProjectView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitStatusView {
+    pub branch: Option<String>,
+    pub dirty_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,
@@ -140,6 +146,7 @@ pub struct ThreadView {
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
+    pub git_status: Option<GitStatusView>,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -399,6 +406,10 @@ pub fn thread(
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
+        git_status: t.git_status.as_ref().map(|git| GitStatusView {
+            branch: git.branch.clone(),
+            dirty_files: git.dirty_files,
+        }),
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.map(|at| at as f64),

@@ -4,7 +4,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::{check_deps, comments, dev_commands, doc_lang, i18n, lint_app, roadmap};
+use crate::{check_deps, comments, dev_commands, doc_lang, i18n, lint_app, roadmap, scenarios};
 
 enum Step {
     Cargo(&'static [&'static str]),
@@ -15,6 +15,7 @@ enum Step {
     I18n,
     Deps,
     LintApp,
+    Scenes,
 }
 
 const CARGO_STEPS: [Step; 3] = [
@@ -31,7 +32,7 @@ const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 7] = [
+const STATIC_STEPS: [Step; 8] = [
     Step::DevCommands,
     Step::DocLang,
     Step::Roadmap,
@@ -39,6 +40,7 @@ const STATIC_STEPS: [Step; 7] = [
     Step::I18n,
     Step::Deps,
     Step::LintApp,
+    Step::Scenes,
 ];
 
 impl Step {
@@ -51,6 +53,7 @@ impl Step {
             Step::Comments => "cargo xtask check-comments".to_owned(),
             Step::I18n => "cargo xtask check-i18n".to_owned(),
             Step::Deps => "cargo xtask check-deps".to_owned(),
+            Step::Scenes => "cargo xtask check-scenes".to_owned(),
             Step::LintApp => "cargo xtask lint-app".to_owned(),
         }
     }
@@ -72,6 +75,7 @@ impl Step {
             Step::Comments => comments::run(root),
             Step::I18n => i18n::run(root),
             Step::Deps => check_deps::run(root),
+            Step::Scenes => scenarios::check(root),
             Step::LintApp => lint_app::run(root),
         }
     }

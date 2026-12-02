@@ -1,7 +1,7 @@
 import { Clipboard, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp } from "../../i18n/format";
-import { item } from "../../store/client";
+import { item, timelineNow } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { Tip } from "../../ui/Tip";
 import { showToast } from "../../ui/Toast";
@@ -28,7 +28,7 @@ export function Footer(props: { itemId: string; endedAt: number }) {
       />
       <View class="pl-1">
         <Txt tone="4" tabular>
-          {formatStamp(props.endedAt, prefs().timeFormat)}
+          {formatStamp(props.endedAt, prefs().timeFormat, timelineNow())}
         </Txt>
       </View>
     </View>

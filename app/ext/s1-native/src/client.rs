@@ -5,7 +5,6 @@ use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use crate::action::{self, Action, NewThread, ThreadPatch};
 use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode, SceneMode};
 use crate::failure::{ActionResult, FailureCode};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::live;
 use crate::publish::{
     agent_list, approval_list, environment_list, item_ids, item_view, project_list, settings_view,
@@ -188,29 +187,22 @@ impl Client {
             let first = !s.items.has(&key);
             (first, s.items.add(key.clone(), listener))
         });
-        #[cfg(not(target_arch = "wasm32"))]
         if first {
             live::watch(&key.1);
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = first;
         Stop::new(move || {
             let last = SUBSCRIBERS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.items.remove(&key, id);
                 !s.items.has(&key)
             });
-            #[cfg(not(target_arch = "wasm32"))]
             if last {
                 live::unwatch(&key.1);
             }
-            #[cfg(target_arch = "wasm32")]
-            let _ = last;
         })
     }
 
     pub fn has_older(env_id: String, thread_id: String) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
         if local(&env_id) {
             return live::has_more(&thread_id);
         }
@@ -244,6 +236,29 @@ impl Client {
         let key = (env_id, thread_id);
         let id = SUBSCRIBERS.with(|s| s.borrow_mut().turns.add(key.clone(), listener));
         Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().turns.remove(&key, id)))
+    }
+
+    pub fn web_opened(namespace: String, #[args(frame)] send: Callback<String>) {
+        #[cfg(target_arch = "wasm32")]
+        live::opened(namespace, send);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (namespace, send);
+    }
+
+    pub fn web_received(frame: String) {
+        #[cfg(target_arch = "wasm32")]
+        live::receive(&frame);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = frame;
+    }
+
+    pub fn web_closed() {
+        #[cfg(target_arch = "wasm32")]
+        live::closed();
+    }
+
+    pub fn scene_names() -> Vec<String> {
+        s1_client_core::Replay::names().map(str::to_owned).collect()
     }
 
     pub fn start_scene(name: String, mode: SceneMode, _cx: &mut ModuleCx) -> ActionResult {
@@ -473,7 +488,6 @@ impl Client {
         if !local(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
             return live::load_older(session, thread_id).await;
         }

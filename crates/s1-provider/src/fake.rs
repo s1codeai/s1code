@@ -1,4 +1,11 @@
+mod display;
+mod orchestration;
+mod sandbox;
 mod scenarios;
+
+pub fn scenario_names() -> impl Iterator<Item = &'static str> {
+    scenarios::SCENARIOS.iter().map(|scenario| scenario.name)
+}
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -165,12 +172,15 @@ enum Stop {
 struct Turn<'a> {
     profile: Profile,
     capabilities: &'a Capabilities,
+    prompt: &'a str,
+    attachments: &'a [crate::SavedAttachment],
     n: u32,
     interaction: &'a mut InteractionMode,
     serial: u32,
     active_tool: Option<(String, ItemBody)>,
     context: u64,
     cwd: &'a Path,
+    mcp: Option<&'a crate::driver::McpServerConfig>,
     pace: Duration,
     tx: &'a mpsc::UnboundedSender<DriverEvent>,
     rx: &'a mut mpsc::UnboundedReceiver<DriverCommand>,
@@ -521,11 +531,13 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
         let _ = tx.send(DriverEvent::Ready { native_id });
         let capabilities = profile.capabilities();
         let mut n = 0u32;
+        let mut context = context_tokens(0);
         let mut interaction = config.interaction_mode;
         while let Some(command) = rx.recv().await {
             match command {
-                DriverCommand::Prompt { text, .. } => {
+                DriverCommand::Prompt { text, attachments } => {
                     n += 1;
+                    context = (context + 23_600).min(FAKE_CONTEXT_WINDOW - 4_000);
                     let mut turn = Turn {
                         profile,
                         capabilities: &capabilities,
@@ -533,8 +545,11 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         serial: 0,
                         active_tool: None,
                         interaction: &mut interaction,
-                        context: context_tokens(n),
+                        context,
+                        prompt: &text,
+                        attachments: &attachments,
                         cwd: &cwd,
+                        mcp: config.mcp.as_ref(),
                         pace,
                         tx: &tx,
                         rx: &mut rx,
@@ -544,6 +559,9 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         .map(|(_, rest)| rest.lines().next().unwrap_or_default().trim().to_owned());
                     let outcome = match (scenarios::select(&text), asked) {
                         (Some(scenario), _) => turn.play(scenario).await,
+                        _ if text.starts_with("Delegated task tsk_") => {
+                            turn.message("Received the delegated task update.").await
+                        }
                         (_, Some(question)) => turn.ask(&question).await,
                         _ if *turn.interaction == InteractionMode::Plan => {
                             turn.revised_plan().await
@@ -570,6 +588,7 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         }
                         Err(Stop::Shutdown) => break,
                     };
+                    context = turn.context;
                     let _ = tx.send(DriverEvent::TurnEnded {
                         stop,
                         failure,

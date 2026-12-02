@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use nsh_core::prelude::*;
-use s1_client_core::{FrameChange, Replay};
+use s1_client_core::{FrameChange, Replay, ReplayDecisionError};
 use s1_protocol::ids::RequestId;
 use s1_protocol::permission::Decision;
 
@@ -9,8 +9,6 @@ use crate::codes::SceneMode;
 use crate::failure::{ActionResult, FailureCode};
 use crate::publish::{previous_threads, publish, publish_reset};
 use crate::state::{Scene, Source, generation, replace, with_scene};
-
-const APPROVAL_SCENE: &str = "approval";
 
 fn next_step(expected: u64) -> Option<u64> {
     if generation() != expected {
@@ -49,17 +47,20 @@ fn schedule(expected: u64, base_ms: u64) {
 }
 
 pub fn start(name: &str, mode: SceneMode) -> ActionResult {
-    if name != APPROVAL_SCENE {
-        return ActionResult::failed(FailureCode::UnknownScene);
-    }
-    let Ok(mut replay) = Replay::approval() else {
-        return ActionResult::failed(FailureCode::SceneUnreadable);
+    let mut replay = match Replay::named(name) {
+        Ok(Some(replay)) => replay,
+        Ok(None) => return ActionResult::failed(FailureCode::UnknownScene),
+        Err(_) => return ActionResult::failed(FailureCode::SceneUnreadable),
     };
     if mode == SceneMode::Final {
         replay.play_to_end();
     }
     let previous = previous_threads();
-    let generation = replace(Source::Scene(Box::new(Scene { replay, mode })));
+    let generation = replace(Source::Scene(Box::new(Scene {
+        replay,
+        mode,
+        legacy_approval: name == "approval",
+    })));
     publish_reset(previous);
     if mode != SceneMode::Final {
         schedule(generation, 0);
@@ -69,29 +70,36 @@ pub fn start(name: &str, mode: SceneMode) -> ActionResult {
 
 pub fn resolve(request_id: &str, decision: Decision) -> ActionResult {
     let request = RequestId::from_raw(request_id);
-    let pending = with_scene(|scene| {
-        scene
-            .replay
-            .env()
-            .permissions()
-            .any(|p| p.request_id == request)
+    let (result, legacy_approval) = with_scene(|scene| {
+        (
+            scene.replay.advance_through_resolution(&request, decision),
+            scene.legacy_approval,
+        )
     })
-    .unwrap_or(false);
-    if !pending {
-        return ActionResult::failed(FailureCode::PermissionNotPending);
-    }
-    if decision == Decision::Deny {
-        return ActionResult::failed(FailureCode::SceneRecordsApproval);
-    }
+    .unwrap_or((Err(ReplayDecisionError::NotPending), false));
+    let change = match result {
+        Ok(change) => change,
+        Err(error) => {
+            let failure = match error {
+                ReplayDecisionError::NotPending => FailureCode::PermissionNotPending,
+                ReplayDecisionError::ReadOnly => FailureCode::SceneReadOnly,
+                ReplayDecisionError::EarlierDecision => FailureCode::SceneEarlierDecision,
+                ReplayDecisionError::Mismatch(_)
+                    if legacy_approval && decision == Decision::Deny =>
+                {
+                    FailureCode::SceneRecordsApproval
+                }
+                ReplayDecisionError::Mismatch(_) => FailureCode::SceneDecisionMismatch,
+            };
+            return ActionResult::failed(failure);
+        }
+    };
     let expected = crate::state::STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.generation += 1;
         s.generation
     });
-    let change = with_scene(|scene| scene.replay.advance_through_resolution(&request)).flatten();
-    if let Some(change) = change {
-        publish(&change);
-    }
+    publish(&change);
     let base = with_scene(|scene| scene.replay.position_ms()).unwrap_or(0);
     schedule(expected, base);
     ActionResult::ok()

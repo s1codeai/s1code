@@ -1,6 +1,8 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use base64::Engine as _;
 use s1_protocol::ids::ThreadId;
@@ -149,11 +151,13 @@ mod tests {
         assert_eq!(registry.resolve(&second), None);
     }
 
-    #[test]
-    fn idle_tokens_expire() {
-        let registry = Registry::with_liveness(Duration::ZERO);
+    #[tokio::test(start_paused = true)]
+    async fn idle_tokens_expire() {
+        let liveness = Duration::from_secs(60);
+        let registry = Registry::with_liveness(liveness);
         let (_, raw) = registry.issue(&ThreadId::new(), "codex", false, caps());
-        std::thread::sleep(Duration::from_millis(2));
+        assert!(registry.resolve(&raw).is_some());
+        tokio::time::advance(liveness + Duration::from_millis(1)).await;
         assert_eq!(registry.resolve(&raw), None);
     }
 }

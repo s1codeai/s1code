@@ -40,15 +40,18 @@ export function pickerName(agent: AgentView | undefined, agentId: string | undef
 }
 
 function Rail(props: { prefix: string; focus: string | undefined; locked: boolean; current: string | undefined; onFocus: (id: string) => void }) {
+  const available = () => agents().filter((agent) => agent.enabled);
+  const showNames = () => new Set(available().map((agent) => agent.kind)).size < available().length;
   return (
-    <Scroll class="w-12 shrink-0 border-r border-line-1" contentClass="gap-1 py-2">
-      <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
+    <Scroll class="shrink-0 border-r border-line-1" classList={{ "w-12": !showNames(), "w-[152px]": showNames() }} contentClass="gap-1 py-2">
+      <Each of={available()} key={(agent) => agent.agentId}>
         {(agent) => {
           const pinned = () => props.locked && agent().agentId !== props.current;
           return (
             <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
               label={agent().name}
+              showName={showNames()}
               selected={props.focus === agent().agentId}
               disabled={!agent().available || pinned()}
               tooltip={<Tip label={agent().name} detail={pinned() ? t("agent.switchNote") : undefined} placement="right" />}

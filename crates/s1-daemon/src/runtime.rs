@@ -631,6 +631,20 @@ impl Runtime {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
                 self.shared.mcp.notices.status_changed();
             }
+            DriverEvent::GitStatus(status) => {
+                match self
+                    .store()
+                    .set_git_status(&self.thread_id, status.as_ref())
+                {
+                    Ok(Some(thread)) => {
+                        self.shared
+                            .hub
+                            .publish_env(&EnvEvent::ThreadUpserted { thread });
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),
+                }
+            }
             DriverEvent::Ready { native_id } => {
                 if let Err(err) = self
                     .store()
@@ -927,7 +941,7 @@ impl Runtime {
             updated_at: now_ms(),
         };
         let item_id = item.item_id.clone();
-        if let Some(seq) = self.emit(ThreadEvent::Item { item })
+        if let Some(seq) = self.emit(ThreadEvent::for_item(item))
             && status.is_terminal()
             && let Err(err) = self
                 .store()

@@ -19,6 +19,10 @@ pub enum FixtureError {
         line: usize,
         source: serde_json::Error,
     },
+    #[error("unknown fixture scene: {0}")]
+    UnknownScene(String),
+    #[error("fixture has no matching state for bookmark {0}")]
+    MissingBookmark(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -78,7 +82,18 @@ impl Fixture {
     }
 }
 
-pub const APPROVAL: &str = include_str!("../fixtures/approval.jsonl");
+const SCENES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/fixtures.rs"));
+
+pub fn names() -> impl Iterator<Item = &'static str> {
+    SCENES.iter().map(|(name, _)| *name)
+}
+
+pub fn named(name: &str) -> Option<&'static str> {
+    SCENES
+        .iter()
+        .find_map(|(key, fixture)| (*key == name).then_some(*fixture))
+}
+
 pub const AGENTS: &str = include_str!("../fixtures/agents.json");
 
 #[cfg(test)]
@@ -133,7 +148,8 @@ mod tests {
 
     #[test]
     fn recorded_approval_fixture_folds_to_a_finished_turn() {
-        let fixture = Fixture::parse(APPROVAL).unwrap();
+        let approval = named("approval").unwrap();
+        let fixture = Fixture::parse(approval).unwrap();
         let mut env = EnvState::default();
         let mut thread = ThreadState::default();
         let halfway = fixture
@@ -163,6 +179,6 @@ mod tests {
                 "{kind} missing from {kinds:?}"
             );
         }
-        assert!(!APPROVAL.contains("/var/") && !APPROVAL.contains("/Users/"));
+        assert!(!approval.contains("/var/") && !approval.contains("/Users/"));
     }
 }

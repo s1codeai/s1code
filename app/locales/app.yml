@@ -734,6 +734,22 @@ more.archive:
   en: "Archive"
   zh-CN: "归档"
 
+scene.choose:
+  en: "Choose a recorded scene"
+  zh-CN: "选择录制场景"
+
+scene.search:
+  en: "Search recorded scenes…"
+  zh-CN: "搜索录制场景…"
+
+plan.implementPrompt:
+  en: "Implement the proposed plan"
+  zh-CN: "实施上述计划"
+
+plan.implement:
+  en: "Implement plan"
+  zh-CN: "实施计划"
+
 scene.replay:
   en: "Replay the recorded scene"
   zh-CN: "重放实录场景"
@@ -755,8 +771,8 @@ scene.jumpToEnd:
   zh-CN: "直接跳到结尾"
 
 scene.note:
-  en: "This build replays a recorded session and does not connect to a daemon"
-  zh-CN: "当前版本回放一段实录会话，不连接 Daemon"
+  en: "Playing a recorded session"
+  zh-CN: "正在回放录制的会话"
 
 
 transport.local:
@@ -831,6 +847,14 @@ toast.revealFailed:
 failure.sceneReadOnly:
   en: "This build replays a recorded session, so it cannot send or change anything"
   zh-CN: "当前版本只回放实录会话，不能发送或修改"
+
+failure.sceneDecisionMismatch:
+  en: "Choose the decision made in the recording to continue"
+  zh-CN: "请选择实录中的审批决定以继续"
+
+failure.sceneEarlierDecision:
+  en: "Answer the earlier recorded approval before this one"
+  zh-CN: "请先处理实录中较早的审批"
 
 failure.sceneRecordsApproval:
   en: "The recorded session only has an approval, so Deny cannot be replayed"
@@ -1900,6 +1924,26 @@ envbar.runOn:
 envbar.location:
   en: "%{project} · %{env}"
   zh-CN: "%{project} · %{env}"
+
+envbar.gitStatus:
+  en: "%{branch} · %{status}"
+  zh-CN: "%{branch} · %{status}"
+
+envbar.detached:
+  en: "Detached HEAD"
+  zh-CN: "分离 HEAD"
+
+envbar.gitClean:
+  en: "Clean"
+  zh-CN: "无改动"
+
+envbar.gitDirty.one:
+  en: "%{count} changed file"
+  zh-CN: "%{count} 个文件有改动"
+
+envbar.gitDirty.other:
+  en: "%{count} changed files"
+  zh-CN: "%{count} 个文件有改动"
 
 time.now:
   en: "now"

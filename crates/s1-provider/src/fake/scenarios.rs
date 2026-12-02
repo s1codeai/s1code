@@ -9,8 +9,11 @@ use Step::*;
 
 #[derive(Clone, Copy)]
 enum Step {
+    Display,
     ShowProfile,
     Catalog,
+    Sandbox,
+    Orchestration,
     Parser,
     Markdown,
     Tools,
@@ -34,6 +37,17 @@ pub(super) struct Scenario {
     steps: &'static [Step],
 }
 
+impl Scenario {
+    fn group(&self) -> usize {
+        match self.steps {
+            [Sandbox] => 1,
+            [Orchestration] => 2,
+            [Exit | Reset | Withdraw | Finish(_) | Fail(_, _)] => 3,
+            _ => 0,
+        }
+    }
+}
+
 const fn scenario(name: &'static str, summary: &'static str, steps: &'static [Step]) -> Scenario {
     Scenario {
         name,
@@ -43,8 +57,50 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario(
+        "/tools-rich",
+        "Inspect rich tool results and failed commands",
+        &[Display],
+    ),
+    scenario(
+        "/render",
+        "Inspect fenced HTML and Mermaid as untrusted content",
+        &[Display],
+    ),
+    scenario(
+        "/context",
+        "Grow context or choose compact or reset",
+        &[Display],
+    ),
+    scenario(
+        "/attach",
+        "Echo received attachments and file mentions, or upload a sample with demo",
+        &[Display],
+    ),
     scenario("/profile", "Show active capabilities", &[ShowProfile]),
     scenario("/help", "List fake agent scenarios", &[Catalog]),
+    scenario("/edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario("/commit", "Commit the sandbox edits", &[Sandbox]),
+    scenario(
+        "/push",
+        "Push to the sandbox origin or simulate rejection with rejected",
+        &[Sandbox],
+    ),
+    scenario(
+        "/delegate",
+        "Run two real delegated tasks",
+        &[Orchestration],
+    ),
+    scenario(
+        "/worktree",
+        "Edit two managed sandbox worktrees",
+        &[Orchestration],
+    ),
+    scenario(
+        "/inbox",
+        "Open three pending requests across threads",
+        &[Orchestration],
+    ),
     scenario("/parser", "Repair and test the parser", &[Parser]),
     scenario(
         "/markdown",
@@ -179,6 +235,7 @@ impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
             match *step {
+                Display => self.display(scenario.name).await?,
                 ShowProfile => {
                     let data = serde_json::json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
                     self.message(&data.to_string()).await?;
@@ -193,13 +250,25 @@ impl Turn<'_> {
                     self.message("Questions are unavailable.").await?
                 }
                 Catalog => {
-                    let catalog = SCENARIOS
-                        .iter()
-                        .map(|s| format!("- `{}` — {}", s.name, s.summary))
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let mut catalog = String::new();
+                    for (group, heading) in [
+                        "Presentation",
+                        "Marked Git sandbox required",
+                        "Daemon MCP required",
+                        "Turn lifecycle",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        catalog.push_str(&format!("\n## {heading}\n"));
+                        for scene in SCENARIOS.iter().filter(|s| s.group() == group) {
+                            catalog.push_str(&format!("- `{}` — {}\n", scene.name, scene.summary));
+                        }
+                    }
                     self.message(&catalog).await?;
                 }
+                Sandbox => self.sandbox(scenario.name).await?,
+                Orchestration => self.orchestration(scenario.name).await?,
                 Parser => self.run().await?,
                 Markdown => {
                     let key = self.key("markdown");
@@ -289,7 +358,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    async fn message(&mut self, text: &str) -> Result<(), Stop> {
+    pub(super) async fn message(&mut self, text: &str) -> Result<(), Stop> {
         let key = self.key("message");
         self.text(&key, DeltaChannel::Message, &[text]).await
     }
@@ -330,7 +399,7 @@ impl Turn<'_> {
         }
     }
 
-    async fn tools(&mut self, approval: bool) -> Result<(), Stop> {
+    pub(super) async fn tools(&mut self, approval: bool) -> Result<(), Stop> {
         use ActionCode::*;
         for action in [
             Read, Search, List, Create, Edit, Move, Delete, Execute, Fetch, Call, Delegate,
@@ -441,7 +510,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    async fn command(
+    pub(super) async fn command(
         &mut self,
         cwd: &str,
         command: &str,

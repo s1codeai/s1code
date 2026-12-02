@@ -18,6 +18,7 @@ use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
+use crate::clock::Clock;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
@@ -35,6 +36,7 @@ pub struct DaemonPaths {
 
 pub struct Engine {
     shared: Shared,
+    clock: Clock,
     runtimes: Mutex<HashMap<ThreadId, RuntimeHandle>>,
     name: String,
     started_at: Timestamp,
@@ -44,19 +46,33 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(store: Arc<Store>, launcher: Arc<Launcher>, name: &str) -> Arc<Self> {
+        Self::with_clock(store, launcher, name, Clock::default())
+    }
+
+    pub fn with_clock(
+        store: Arc<Store>,
+        launcher: Arc<Launcher>,
+        name: &str,
+        clock: Clock,
+    ) -> Arc<Self> {
         Arc::new(Self {
             shared: Shared {
                 store,
                 hub: Arc::new(Hub::new()),
                 launcher,
-                mcp: Arc::new(crate::mcp::Mcp::default()),
+                mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
             },
+            clock,
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
         })
+    }
+
+    pub fn clock(&self) -> Clock {
+        self.clock
     }
 
     pub fn set_paths(&self, paths: DaemonPaths) {

@@ -7,8 +7,8 @@ use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
-    Actor, CreationSource, Organization, PendingPermission, ProjectSummary, SettledOverride,
-    ThreadStatus, ThreadSummary, Timestamp,
+    Actor, CreationSource, GitStatus, Organization, PendingPermission, ProjectSummary,
+    SettledOverride, ThreadStatus, ThreadSummary, Timestamp,
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
 use s1_protocol::permission::PermissionMode;
@@ -99,7 +99,10 @@ pub struct RunRow {
     pub output: Option<serde_json::Value>,
 }
 
-fn json_column(index: usize, text: Option<String>) -> rusqlite::Result<Option<serde_json::Value>> {
+fn json_column<T: serde::de::DeserializeOwned>(
+    index: usize,
+    text: Option<String>,
+) -> rusqlite::Result<Option<T>> {
     text.map(|text| {
         serde_json::from_str(&text).map_err(|err| {
             rusqlite::Error::FromSqlConversionFailure(
@@ -236,6 +239,7 @@ impl Store {
             last_seq: 0,
             worktree_path: None,
             branch: None,
+            git_status: None,
             archived: false,
             created_at: at,
             updated_at: at,
@@ -318,6 +322,22 @@ impl Store {
         self.thread(id)
     }
 
+    pub fn set_git_status(
+        &self,
+        id: &ThreadId,
+        status: Option<&GitStatus>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = status.map(serde_json::to_string).transpose()?;
+        let changed = self.lock().execute(
+            "UPDATE threads SET git_status = ?2 WHERE thread_id = ?1 AND git_status IS NOT ?2",
+            params![id.as_str(), value],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        self.thread(id).map(Some)
+    }
+
     pub fn update_thread(
         &self,
         patch: &ThreadUpdateParams,
@@ -337,6 +357,7 @@ impl Store {
                 permission_mode = COALESCE(?3, permission_mode),
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
+                git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
@@ -775,7 +796,9 @@ impl Store {
         branch: Option<&str>,
     ) -> StoreResult<ThreadSummary> {
         self.lock().execute(
-            "UPDATE threads SET worktree_path = ?2, branch = ?3 WHERE thread_id = ?1",
+            "UPDATE threads SET worktree_path = ?2, branch = ?3,
+                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END
+             WHERE thread_id = ?1",
             params![thread.as_str(), worktree_path, branch],
         )?;
         self.thread(thread)
@@ -957,7 +980,7 @@ const THREAD_SELECT: &str =
     permission_mode, interaction_mode, status, last_seq, worktree_path, branch, archived_at,
     created_at, updated_at, effort, created_by, creation_source, pinned_at, pin_order_key,
     settled_override, settled_at, unsettled_at, snoozed_until, snoozed_at, last_snooze_wake_at,
-    last_visited_at FROM threads";
+    last_visited_at, git_status FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -998,6 +1021,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
         branch: r.get(11)?,
+        git_status: json_column(27, r.get(27)?)?,
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,

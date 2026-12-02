@@ -10,6 +10,6 @@ pub mod thread;
 pub use change::{FrameChange, ItemDelta};
 pub use env::{EnvChange, EnvState};
 pub use fixture::{Fixture, FixtureError, FixtureFrame};
-pub use replay::{Replay, approval_seed};
+pub use replay::{Replay, ReplayDecisionError, approval_seed};
 pub use store::ClientStore;
 pub use thread::{ThreadChange, ThreadState, TurnState};
