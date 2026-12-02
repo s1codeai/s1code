@@ -17,7 +17,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | test-app <file>... | dev-commands | check-doc-lang | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
+const USAGE: &str = "usage: cargo xtask <check-comments | check-i18n | check-deps | lint-app | test-app <file>... [--target web|macos] | dev-commands | check-doc-lang | roadmap [write|check|status|fork|adopt] | lint | check-app | ci | mcp-tool-use>";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1);

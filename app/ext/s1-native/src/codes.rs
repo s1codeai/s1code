@@ -210,10 +210,3 @@ pub enum OfflineReason {
     Disconnected,
     Rejected,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum SceneMode {
-    Live,
-    Manual,
-    Final,
-}

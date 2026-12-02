@@ -23,12 +23,8 @@ pub enum FailureCode {
     LiveUnavailable,
     PermissionNotPending,
     RestartFailed,
-    SceneReadOnly,
-    SceneRecordsApproval,
-    SceneUnreadable,
     SessionStartFailed,
     UnknownEnvironment,
-    UnknownScene,
     UnknownThread,
 }
 

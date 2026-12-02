@@ -3,29 +3,19 @@ use nsh_core::prelude::*;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
-use crate::codes::{Decision, FollowUp, PermissionMode, SceneMode};
+use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode};
 use crate::failure::{ActionResult, FailureCode};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::live;
 use crate::publish::{
     agent_list, approval_list, environment_list, item_ids, item_view, project_list, settings_view,
     thread_list, turn_list,
 };
-use crate::scene;
 use crate::session;
-use crate::state::{SUBSCRIBERS, is_scene, local};
+use crate::state::{SUBSCRIBERS, local};
 use crate::views::{
     AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
-    ProjectView, SettingsView, ThreadView, TurnView,
+    ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
 };
-
-fn offline_code() -> ActionResult {
-    if is_scene() {
-        ActionResult::failed(FailureCode::SceneReadOnly)
-    } else {
-        ActionResult::failed(FailureCode::Disconnected)
-    }
-}
 
 async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
     if !local(env_id) {
@@ -35,16 +25,9 @@ async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult 
         Ok(action) => action,
         Err(code) => return ActionResult::failed(code),
     };
-    if is_scene()
-        && action
-            .thread_id()
-            .is_some_and(|id| !scene::known_thread(id))
-    {
-        return ActionResult::failed(FailureCode::UnknownThread);
-    }
     match session::current() {
         Some(session) => action::perform(session, action).await,
-        None => offline_code(),
+        None => ActionResult::failed(FailureCode::Disconnected),
     }
 }
 
@@ -188,29 +171,22 @@ impl Client {
             let first = !s.items.has(&key);
             (first, s.items.add(key.clone(), listener))
         });
-        #[cfg(not(target_arch = "wasm32"))]
         if first {
             live::watch(&key.1);
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = first;
         Stop::new(move || {
             let last = SUBSCRIBERS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.items.remove(&key, id);
                 !s.items.has(&key)
             });
-            #[cfg(not(target_arch = "wasm32"))]
             if last {
                 live::unwatch(&key.1);
             }
-            #[cfg(target_arch = "wasm32")]
-            let _ = last;
         })
     }
 
     pub fn has_older(env_id: String, thread_id: String) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
         if local(&env_id) {
             return live::has_more(&thread_id);
         }
@@ -246,8 +222,23 @@ impl Client {
         Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().turns.remove(&key, id)))
     }
 
-    pub fn start_scene(name: String, mode: SceneMode, _cx: &mut ModuleCx) -> ActionResult {
-        scene::start(&name, mode)
+    pub fn web_opened(namespace: String, #[args(frame)] send: Callback<String>) {
+        #[cfg(target_arch = "wasm32")]
+        live::opened(namespace, send);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (namespace, send);
+    }
+
+    pub fn web_received(frame: String) {
+        #[cfg(target_arch = "wasm32")]
+        live::receive(&frame);
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = frame;
+    }
+
+    pub fn web_closed() {
+        #[cfg(target_arch = "wasm32")]
+        live::closed();
     }
 
     pub fn connect_local(_cx: &mut ModuleCx) -> ActionResult {
@@ -281,7 +272,36 @@ impl Client {
         effort: String,
         title: String,
     ) -> ActionResult {
+        Self::create_thread_with_options(
+            env_id,
+            project_id,
+            agent_id,
+            ThreadOptions {
+                permission_mode,
+                interaction_mode: InteractionMode::Default,
+                model,
+                effort,
+                title,
+            },
+        )
+        .await
+    }
+
+    pub async fn create_thread_with_options(
+        env_id: String,
+        project_id: String,
+        agent_id: String,
+        options: ThreadOptions,
+    ) -> ActionResult {
+        let ThreadOptions {
+            permission_mode,
+            interaction_mode,
+            model,
+            effort,
+            title,
+        } = options;
         let action = Action::CreateThread(NewThread {
+            interaction_mode: interaction_mode.into(),
             project_id,
             agent_id,
             permission_mode: permission_mode.into(),
@@ -298,9 +318,6 @@ impl Client {
         decision: Decision,
     ) -> ActionResult {
         let decision = decision.into();
-        if local(&env_id) && is_scene() {
-            return scene::resolve(&request_id, decision);
-        }
         let action = Action::Resolve {
             request_id,
             decision,
@@ -345,6 +362,18 @@ impl Client {
     ) -> ActionResult {
         let patch = ThreadPatch {
             permission_mode: Some(permission_mode.into()),
+            ..ThreadPatch::default()
+        };
+        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+    }
+
+    pub async fn set_interaction_mode(
+        env_id: String,
+        thread_id: String,
+        mode: InteractionMode,
+    ) -> ActionResult {
+        let patch = ThreadPatch {
+            interaction_mode: Some(mode.into()),
             ..ThreadPatch::default()
         };
         run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
@@ -432,7 +461,6 @@ impl Client {
         if !local(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(session) = live::session() {
             return live::load_older(session, thread_id).await;
         }

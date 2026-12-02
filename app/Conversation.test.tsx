@@ -10,36 +10,36 @@ function top(app: Awaited<ReturnType<typeof open>>, selector: string): number {
 }
 
 test("expanding Worked for in a short thread keeps the line in place and opens the steps below it", async () => {
-  const app = await open("./App.tsx", { ...short, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...short, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   const before = top(app, "id:worked");
   await app.press("id:worked");
-  await app.waitFor("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.waitFor("id:trace-segment >> nth=0");
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
-  expect(top(app, "id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K")).toBeGreaterThan(before);
-  await app.press("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  expect(top(app, "id:trace-segment >> nth=0")).toBeGreaterThan(before);
+  await app.press("id:trace-segment >> nth=0");
   await app.waitFor("text:Thought");
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
   await app.press("id:worked");
-  await app.waitFor("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K", { state: "gone" });
+  await app.waitFor("id:trace-segment >> nth=0", { state: "gone" });
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
 });
 
 test("expanding Worked for while pinned to the bottom keeps the line in place", async () => {
-  const app = await open("./App.tsx", { ...tall, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...tall, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   const before = top(app, "id:worked");
   await app.press("id:worked");
-  await app.waitFor("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.waitFor("id:trace-segment >> nth=0");
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
-  expect(top(app, "id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K")).toBeGreaterThan(before);
+  expect(top(app, "id:trace-segment >> nth=0")).toBeGreaterThan(before);
   await app.press("id:worked");
-  await app.waitFor("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K", { state: "gone" });
+  await app.waitFor("id:trace-segment >> nth=0", { state: "gone" });
   expect(Math.abs(top(app, "id:worked") - before)).toBeLessThan(1);
 });
 
-test("the live replay keeps following new output while pinned to the bottom", async () => {
-  const app = await open("./App.tsx", { ...tall, storage: { scene: "live" } });
+test("a completed live turn is pinned to its final files", async () => {
+  const app = await open("./App.tsx", { ...tall, storage: {} });
   await app.waitFor("id:file-list", { timeout: 15000 });
   await app.wait(300);
   const list = app.layout("id:conversation");
@@ -50,10 +50,10 @@ test("the live replay keeps following new output while pinned to the bottom", as
 });
 
 test("edge fades show only where content is scrolled beyond the edge", async () => {
-  const app = await open("./App.tsx", { ...tall, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...tall, storage: {} });
   await app.waitFor("id:worked", { timeout: 10000 });
   await app.press("id:worked");
-  await app.waitFor("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
+  await app.waitFor("id:trace-segment >> nth=0");
   await app.scroll("id:conversation", 4000);
   await app.waitUntil(() => app.viewStyle("id:fade-bottom")?.opacity === 0);
   expect(app.viewStyle("id:fade-top")?.opacity).toBe(1);

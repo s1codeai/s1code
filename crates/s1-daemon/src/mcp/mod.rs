@@ -27,6 +27,7 @@ use s1_provider::{AgentKind, Instruction, McpServerConfig};
 pub use notices::Notices;
 pub use registry::{Capability, Registry, Scope};
 
+use crate::clock::Clock;
 use crate::engine::Engine;
 
 pub const SERVER_NAME: &str = "s1code";
@@ -51,6 +52,13 @@ pub struct Mount {
 }
 
 impl Mcp {
+    pub(crate) fn with_clock(clock: Clock) -> Self {
+        Self {
+            attachments: crate::attachments::Attachments::with_clock(clock),
+            ..Self::default()
+        }
+    }
+
     pub fn endpoint(&self) -> Option<&str> {
         self.endpoint.get().map(String::as_str)
     }

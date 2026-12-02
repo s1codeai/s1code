@@ -3,8 +3,11 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 port="${1:-8798}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
 
-if [ "$port" = 8790 ]; then
+if [[ "$port" =~ ^0*8790$ ]]; then
   echo "port 8790 belongs to the user's own nsh run session; pick another" >&2
   exit 2
 fi
@@ -21,5 +24,5 @@ if ! rustup target list --installed | grep -qx wasm32-unknown-unknown; then
   exit 1
 fi
 
-cd "$root/app"
-exec nsh run --target web --port "$port"
+cd "$root"
+exec node "$root/scripts/web-daemon.mjs" "$port" "$@"

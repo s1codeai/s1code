@@ -3,6 +3,10 @@ import type { PermissionMode } from "../../store/client";
 
 export const permissionModes: PermissionMode[] = ["approvalRequired", "autoAcceptEdits", "auto", "fullAccess"];
 
+export function supportedMode(modes: PermissionMode[], preferred: PermissionMode): PermissionMode {
+  return permissionModes.filter((mode) => modes.includes(mode) && permissionModes.indexOf(mode) <= permissionModes.indexOf(preferred)).pop() ?? "approvalRequired";
+}
+
 const labels: Record<PermissionMode, () => string> = {
   approvalRequired: () => t("permission.askEveryTime"),
   autoAcceptEdits: () => t("permission.autoEdit"),

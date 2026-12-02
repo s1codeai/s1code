@@ -55,6 +55,10 @@ pub fn catalog() -> Vec<ModelInfo> {
 }
 
 impl s1_provider::Provider for ClaudeProvider {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities::native()
+    }
+
     fn start(
         &self,
         config: SessionConfig,

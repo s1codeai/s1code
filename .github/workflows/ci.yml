@@ -32,7 +32,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-          APP_PATHS: ^(app/|crates/(s1-client-core|s1-protocol|s1-transport|s1-wire)/|xtask/src/(check_app|live_tests|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
+          APP_PATHS: ^(tests/web/|scripts/(web\.sh|web-daemon\.mjs|lib/web-proxy\.mjs)|app/|crates/(s1-client-core|s1-protocol|s1-transport|s1-wire)/|xtask/src/(check_app|live_tests|source)\.rs$|Cargo\.(toml|lock)$|\.cargo/config\.toml$|\.github/workflows/ci\.yml$)
         run: |
           range=""
           if [ "$EVENT" = pull_request ]; then
@@ -60,6 +60,12 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: cargo build --locked -p s1-daemon --features dev-ws
+      - run: node --test scripts/web-daemon.test.mjs
+      - run: python3 -m unittest discover -s scripts -p test_fake_github.py
 
   app:
     name: App
@@ -101,6 +107,16 @@ jobs:
           restore-keys: |
             app-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.cachekey }}-${{ env.NSH_VERSION }}-
       - run: cargo xtask check-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: rustup target add wasm32-unknown-unknown && rustup component add llvm-tools
+      - run: npm ci --prefix tests/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/web
+      - run: npm --prefix tests/web test
+        env:
+          NSH_VERBOSE: "1"
 
   check:
     name: Check

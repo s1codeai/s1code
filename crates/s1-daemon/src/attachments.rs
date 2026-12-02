@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
+
+use tokio::time::Instant;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -12,6 +14,8 @@ use s1_protocol::ids::ThreadId;
 use s1_protocol::model::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::clock::Clock;
 
 pub const PENDING_SEGMENT: &str = "pending";
 pub const UPLOAD_PREFIX: &str = "/api/attachments/upload/";
@@ -282,6 +286,7 @@ struct State {
 
 #[derive(Default)]
 pub struct Attachments {
+    clock: Clock,
     home: Mutex<PathBuf>,
     key: OnceLock<[u8; 32]>,
     state: Mutex<State>,
@@ -318,6 +323,13 @@ fn load_key(home: &Path) -> [u8; 32] {
 }
 
 impl Attachments {
+    pub(crate) fn with_clock(clock: Clock) -> Self {
+        Self {
+            clock,
+            ..Self::default()
+        }
+    }
+
     pub fn with_home(home: impl Into<PathBuf>) -> Self {
         let attachments = Self::default();
         attachments.set_home(home.into());
@@ -345,7 +357,8 @@ impl Attachments {
         HmacSha256::new_from_slice(key).expect("hmac accepts any key length")
     }
 
-    pub fn prepare(&self, owner: &str, upload: Upload, now: Timestamp) -> Prepared {
+    pub fn prepare(&self, owner: &str, upload: Upload) -> Prepared {
+        let now = self.clock.now_ms();
         let dir = self.dir();
         self.sweep(&dir);
         let name = match upload.kind {
@@ -390,7 +403,7 @@ impl Attachments {
         }
     }
 
-    pub fn verify(&self, token: &str, now: Timestamp) -> Option<Claims> {
+    pub fn verify(&self, token: &str) -> Option<Claims> {
         let (payload, signature) = token.split_once('.')?;
         if payload.is_empty() || signature.contains('.') {
             return None;
@@ -400,8 +413,10 @@ impl Attachments {
         mac.verify_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?)
             .ok()?;
         let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-        (claims.version == 1 && claims.kind == "attachment-upload" && claims.expires_at > now)
-            .then_some(claims)
+        (claims.version == 1
+            && claims.kind == "attachment-upload"
+            && claims.expires_at > self.clock.now_ms())
+        .then_some(claims)
     }
 
     pub fn discard(&self, owner: &str, id: &str) -> Result<(), DiscardError> {
@@ -432,7 +447,7 @@ impl Attachments {
             }
             state.swept.insert(dir.to_path_buf(), now);
         }
-        sweep_stale(dir, SystemTime::now());
+        sweep_stale(dir, self.clock.now());
     }
 }
 
@@ -596,22 +611,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pending_ids_follow_t3() {
+    #[tokio::test(start_paused = true)]
+    async fn pending_ids_follow_t3() {
         let home = tempfile::tempdir().unwrap();
-        let attachments = Attachments::with_home(home.path());
-        let image = attachments.prepare(
-            "thr_a",
-            upload(AttachmentKind::Image, "a.png", "image/png"),
-            1_000,
-        );
+        let start = std::time::UNIX_EPOCH + Duration::from_secs(1);
+        let attachments = Attachments::with_clock(Clock::fixed(start));
+        attachments.set_home(home.path().to_owned());
+        let image =
+            attachments.prepare("thr_a", upload(AttachmentKind::Image, "a.png", "image/png"));
         assert!(is_pending(&image.attachment_id));
         assert_eq!(image.attachment_id.len(), "pending-".len() + 36);
         assert_eq!(image.expires_at, 601_000);
         let file = attachments.prepare(
             "thr_a",
             upload(AttachmentKind::File, "Notes.MD", "text/markdown"),
-            1_000,
         );
         assert!(
             file.attachment_id.ends_with("-md"),
@@ -621,37 +634,33 @@ mod tests {
         let odd = attachments.prepare(
             "thr_a",
             upload(AttachmentKind::File, "x.part", "text/plain"),
-            1_000,
         );
         assert!(odd.attachment_id.ends_with("-bin"));
         let svg = attachments.prepare(
             "thr_a",
             upload(AttachmentKind::File, "logo", "image/svg+xml"),
-            1_000,
         );
         assert!(svg.attachment_id.ends_with("-svg"));
     }
 
-    #[test]
-    fn tokens_verify_and_expire() {
+    #[tokio::test(start_paused = true)]
+    async fn tokens_verify_and_expire() {
         let home = tempfile::tempdir().unwrap();
-        let attachments = Attachments::with_home(home.path());
-        let prepared = attachments.prepare(
-            "thr_a",
-            upload(AttachmentKind::Image, "a.png", "image/png"),
-            1_000,
-        );
+        let start = std::time::UNIX_EPOCH + Duration::from_secs(1);
+        let attachments = Attachments::with_clock(Clock::fixed(start));
+        attachments.set_home(home.path().to_owned());
+        let prepared =
+            attachments.prepare("thr_a", upload(AttachmentKind::Image, "a.png", "image/png"));
         let token = prepared.relative_url.strip_prefix(UPLOAD_PREFIX).unwrap();
-        let claims = attachments.verify(token, 2_000).unwrap();
+        let claims = attachments.verify(token).unwrap();
         assert_eq!(claims.attachment_id, prepared.attachment_id);
-        assert!(attachments.verify(token, prepared.expires_at).is_none());
         let (payload, _) = token.split_once('.').unwrap();
-        assert!(
-            attachments
-                .verify(&format!("{payload}.AAAA"), 2_000)
-                .is_none()
-        );
-        assert!(attachments.verify(payload, 2_000).is_none());
+        assert!(attachments.verify(&format!("{payload}.AAAA")).is_none());
+        assert!(attachments.verify(payload).is_none());
+        tokio::time::advance(Duration::from_millis(UPLOAD_TTL_MS as u64 - 1)).await;
+        assert!(attachments.verify(token).is_some());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(attachments.verify(token).is_none());
         assert_eq!(
             std::fs::read(home.path().join("secrets/asset-access-signing-key"))
                 .unwrap()
@@ -664,11 +673,8 @@ mod tests {
     fn only_the_preparer_discards() {
         let home = tempfile::tempdir().unwrap();
         let attachments = Attachments::with_home(home.path());
-        let prepared = attachments.prepare(
-            "thr_a",
-            upload(AttachmentKind::File, "n.txt", "text/plain"),
-            1_000,
-        );
+        let prepared =
+            attachments.prepare("thr_a", upload(AttachmentKind::File, "n.txt", "text/plain"));
         let path = dir(home.path()).join(format!("{}.txt", prepared.attachment_id));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "abc").unwrap();
@@ -747,18 +753,30 @@ mod tests {
         );
     }
 
-    #[test]
-    fn sweeps_only_stale_pending_files() {
+    #[tokio::test(start_paused = true)]
+    async fn sweeps_only_stale_pending_files() {
         let home = tempfile::tempdir().unwrap();
         let dir = dir(home.path());
         std::fs::create_dir_all(&dir).unwrap();
         let pending = format!("pending-{}.png", uuid::Uuid::new_v4());
         let kept = format!("thr_a-{}.png", uuid::Uuid::new_v4());
-        std::fs::write(dir.join(&pending), "x").unwrap();
-        std::fs::write(dir.join(&kept), "x").unwrap();
-        std::fs::write(dir.join("a.png.1234.part"), "x").unwrap();
-        let later = SystemTime::now() + Duration::from_secs(2 * 24 * 60 * 60);
-        assert_eq!(sweep_stale(&dir, later), 2);
+        let start = std::time::UNIX_EPOCH + Duration::from_secs(1_767_225_600);
+        let attachments = Attachments::with_clock(Clock::fixed(start));
+        attachments.set_home(home.path().to_owned());
+        let partial = "a.png.1234.part";
+        for file in [&pending, &kept, partial] {
+            std::fs::File::create(dir.join(file))
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(start))
+                .unwrap();
+        }
+        attachments.sweep(&dir);
+        assert!(dir.join(&pending).exists());
+        assert!(dir.join(partial).exists());
+        tokio::time::advance(PENDING_MAX_AGE + Duration::from_secs(1)).await;
+        attachments.sweep(&dir);
+        assert!(!dir.join(pending).exists());
+        assert!(!dir.join(partial).exists());
         assert!(dir.join(kept).exists());
     }
 }

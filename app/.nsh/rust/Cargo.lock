@@ -4713,6 +4713,7 @@ dependencies = [
 name = "s1-native"
 version = "0.1.0"
 dependencies = [
+ "futures-channel",
  "nsh-core",
  "s1-client-core",
  "s1-protocol",

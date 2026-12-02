@@ -18,6 +18,7 @@ use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
+use crate::clock::Clock;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
@@ -35,6 +36,7 @@ pub struct DaemonPaths {
 
 pub struct Engine {
     shared: Shared,
+    clock: Clock,
     runtimes: Mutex<HashMap<ThreadId, RuntimeHandle>>,
     name: String,
     started_at: Timestamp,
@@ -44,19 +46,33 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(store: Arc<Store>, launcher: Arc<Launcher>, name: &str) -> Arc<Self> {
+        Self::with_clock(store, launcher, name, Clock::default())
+    }
+
+    pub fn with_clock(
+        store: Arc<Store>,
+        launcher: Arc<Launcher>,
+        name: &str,
+        clock: Clock,
+    ) -> Arc<Self> {
         Arc::new(Self {
             shared: Shared {
                 store,
                 hub: Arc::new(Hub::new()),
                 launcher,
-                mcp: Arc::new(crate::mcp::Mcp::default()),
+                mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
             },
+            clock,
             runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
         })
+    }
+
+    pub fn clock(&self) -> Clock {
+        self.clock
     }
 
     pub fn set_paths(&self, paths: DaemonPaths) {
@@ -415,6 +431,21 @@ impl Engine {
                 }
                 let settings = self.settings();
                 let agent = settings.agent_or_default(&params.agent_id);
+                let caps = self
+                    .launcher()
+                    .capabilities(&params.agent_id)
+                    .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+                if params
+                    .permission_mode
+                    .is_some_and(|mode| !caps.permission_modes.contains(&mode))
+                    || (params.interaction_mode == Some(s1_protocol::task::InteractionMode::Plan)
+                        && !caps.plan)
+                {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+                let permission_mode = params
+                    .permission_mode
+                    .unwrap_or_else(|| caps.narrow(settings.permission_mode()));
                 let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
                 let thread = self.store().create_thread(
                     NewThread {
@@ -424,9 +455,7 @@ impl Engine {
                         agent_id: params.agent_id,
                         model_id: blank(params.model_id).or(agent.default_model.clone()),
                         effort: blank(params.effort).or(agent.default_effort.clone()),
-                        permission_mode: params
-                            .permission_mode
-                            .unwrap_or_else(|| settings.permission_mode()),
+                        permission_mode,
                         interaction_mode: params.interaction_mode.unwrap_or_default(),
                         created_by: Default::default(),
                         creation_source: Default::default(),
@@ -479,6 +508,29 @@ impl Engine {
         params: &ThreadUpdateParams,
     ) -> Result<ThreadSummary, RpcError> {
         let before = self.store().thread(&params.thread_id)?;
+        let agent_id = params.agent_id.as_deref().unwrap_or(&before.agent_id);
+        if params.permission_mode.is_some()
+            || params.interaction_mode.is_some()
+            || agent_id != before.agent_id
+        {
+            let caps = self
+                .launcher()
+                .capabilities(agent_id)
+                .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+            let permission = params.permission_mode.unwrap_or(before.permission_mode);
+            let interaction = params.interaction_mode.unwrap_or(before.interaction_mode);
+            if !caps.permission_modes.contains(&permission)
+                || (interaction == s1_protocol::task::InteractionMode::Plan && !caps.plan)
+            {
+                return Err(RpcError::new(ErrorCode::InvalidParams));
+            }
+            if let Some(parent_id) = &before.parent_thread_id {
+                let parent = self.store().thread(parent_id)?;
+                if permission > parent.permission_mode || interaction > parent.interaction_mode {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+            }
+        }
         if params
             .agent_id
             .as_ref()

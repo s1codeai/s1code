@@ -31,3 +31,33 @@ test("prose separates mixed segments and failure stays in its segment", () => {
   });
   expect(rows.map((row) => row.kind)).toEqual(["explored", "text", "explored"]);
 });
+
+test("an open turn with one segment lists its steps without a second disclosure", () => {
+  const items = ["completed", "failed"].map((status, index) => ({
+    itemId: String(index), turnId: "turn", kind: "execCommand", status,
+  } as ItemView));
+  items.push({ itemId: "2", turnId: "turn", kind: "agentMsg" } as ItemView);
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId),
+    item: (id) => items[Number(id)],
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+    isOpen: (key) => key === "turn:turn",
+  });
+  expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text", "footer"]);
+});
+
+test("an interrupted turn keeps its outcome visible exactly once", () => {
+  const items = [
+    { itemId: "call", turnId: "t", kind: "execCommand", status: "cancelled" },
+    { itemId: "outcome", turnId: "t", kind: "system", systemCode: "interrupted", status: "completed" },
+  ] as ItemView[];
+  for (const open of [false, true]) {
+    const rows = buildRows({
+      ids: items.map((item) => item.itemId),
+      item: (id) => items.find((item) => item.itemId === id),
+      turns: [{ turnId: "t", endedAt: 1, startedAt: 0 } as TurnView],
+      isOpen: () => open,
+    });
+    expect(rows.filter((row) => row.kind === "step" && row.itemId === "outcome").length).toBe(1);
+  }
+});

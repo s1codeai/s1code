@@ -332,6 +332,25 @@ pub fn resolve_runtime_mode(
     )
 }
 
+pub(super) fn supported_modes(
+    caps: &s1_protocol::model::Capabilities,
+    runtime: PermissionMode,
+    explicit: bool,
+    interaction: InteractionMode,
+) -> ToolResult<PermissionMode> {
+    if explicit && !caps.permission_modes.contains(&runtime) {
+        return Err(ToolError::invalid(
+            "The selected provider does not support that permission mode.",
+        ));
+    }
+    if interaction == InteractionMode::Plan && !caps.plan {
+        return Err(ToolError::invalid(
+            "The selected provider does not support plan mode.",
+        ));
+    }
+    Ok(caps.narrow(runtime))
+}
+
 pub fn resolve_interaction_mode(
     parent: InteractionMode,
     requested: Option<Inheritable<InteractionMode>>,
@@ -458,6 +477,12 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     let runtime_mode = resolve_runtime_mode(parent.permission_mode, args.runtime_mode)?;
     let interaction_mode =
         resolve_interaction_mode(parent.interaction_mode, args.interaction_mode)?;
+    let runtime_mode = supported_modes(
+        &agent.capabilities,
+        runtime_mode,
+        matches!(args.runtime_mode, Some(Inheritable::Value(_))),
+        interaction_mode,
+    )?;
     let isolation = args.isolation.unwrap_or(Isolation::Shared);
     let mode = args.mode.unwrap_or(DelegationMode::Async);
     let ordinal = cx.store().tasks_for_parent(&parent.thread_id)?.len() + 1;

@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+case "$*" in
+    "auth token"|"auth status")
+        if [ "${S1_FAKE_GH_LOGGED_OUT:-0}" = 1 ]; then
+            printf '%s\n' 'No fake GitHub login' >&2
+            exit 1
+        fi
+        ;;
+    *)
+        printf '%s\n' 'Unsupported fake gh command' >&2
+        exit 2
+        ;;
+esac
+
+case "$2" in
+    token) printf '%s\n' 's1-test-github-token' ;;
+    status) printf '%s\n' 'Logged in to github.com as s1-test' >&2 ;;
+esac

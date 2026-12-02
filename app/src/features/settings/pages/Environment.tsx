@@ -89,9 +89,7 @@ export function EnvironmentPage() {
               <View class="flex-row items-center gap-1.5">
                 <Glyph kind={online() ? "success" : localEnvironment()?.connection === "connecting" ? "spin" : "destructive"} />
                 <Txt size="small" tone="3" lines={1} shrink>
-                  {source() !== "live"
-                    ? t("settings.env.replay")
-                    : info()
+                  {info()
                       ? t("settings.env.onlineLine", {
                           state: online() ? t("settings.env.online") : t("settings.env.offline"),
                           detail: statusLine(info() as DaemonInfoView),

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
-use s1_protocol::model::ModelInfo;
+use s1_protocol::model::{GitStatus, ModelInfo};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
 use serde_json::Value;
@@ -107,6 +107,7 @@ pub enum DriverEvent {
         detail: String,
     },
     BackgroundTasks(Vec<BackgroundTask>),
+    GitStatus(Option<GitStatus>),
     Question {
         request_key: String,
         tool_key: Option<String>,
@@ -129,6 +130,7 @@ pub struct BackgroundTask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum DriverCommand {
     Prompt {
+        wake: bool,
         text: String,
         attachments: Vec<SavedAttachment>,
     },
@@ -157,6 +159,7 @@ pub struct TurnOptions {
 impl DriverCommand {
     pub fn prompt(text: impl Into<String>) -> Self {
         Self::Prompt {
+            wake: false,
             text: text.into(),
             attachments: Vec::new(),
         }
@@ -212,6 +215,7 @@ pub struct LaunchCommand {
 pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
 pub trait Provider: Send + Sync + 'static {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities;
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
     fn efforts(&self) -> Vec<String> {

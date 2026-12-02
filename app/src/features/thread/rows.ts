@@ -144,9 +144,10 @@ export function buildRows(input: RowInput): Row[] {
     for (const user of users) builder.block({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
     const ended = turn?.endedAt != null;
     const last = rest.findLast((item) => item.kind !== "proposedPlan");
+    const outcome = ended && last?.kind === "system" ? last : undefined;
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
-    const process = rest.filter((i) => i.itemId !== final?.itemId && !plans.includes(i));
+    const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));
     if (ended && turn && process.length > 0) {
       const key = turnKey(turn.turnId);
       const open = input.isOpen(key);
@@ -159,7 +160,9 @@ export function buildRows(input: RowInput): Row[] {
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });
-      if (open) processRows(builder, process, input.isOpen);
+      if (open && process.every(inSegment)) {
+        for (const nested of process) builder.step({ kind: "step", key: `nested:${nested.itemId}`, itemId: nested.itemId, nested: true });
+      } else if (open) processRows(builder, process, input.isOpen);
     } else {
       processRows(builder, process, input.isOpen);
       const running = turn !== undefined && !ended;
@@ -171,6 +174,7 @@ export function buildRows(input: RowInput): Row[] {
       builder.block({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId });
       builder.block({ kind: "footer", key: `footer:${group.turnId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 }, true);
     }
+    if (outcome) builder.step({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
     const files = fileChanges(rest);
     if (ended && files.length > 0) builder.block({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files });
   }

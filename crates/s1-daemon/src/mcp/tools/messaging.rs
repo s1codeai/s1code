@@ -177,6 +177,17 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         SendMode::Steer | SendMode::Restart if carries_request => SendMode::Queue,
         mode => mode,
     };
+    let supports_steer = cx
+        .engine
+        .launcher()
+        .capabilities(&target.agent_id)
+        .is_some_and(|caps| caps.steer);
+    if mode == SendMode::Steer && !supports_steer {
+        return Err(ToolError::new(
+            FailureCode::ThreadNotSendable,
+            "The selected provider cannot steer a running turn.",
+        ));
+    }
     let active = active_run(cx.engine, &target)?;
     let steerable = active
         .as_ref()
@@ -206,7 +217,9 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     let dispatch = match (mode, steerable) {
         (SendMode::Steer, Some(run)) => Dispatch::Steer(run),
         (SendMode::Restart, Some(_)) => Dispatch::Restart,
-        (SendMode::Auto, Some(run)) if !carries_request && !sender_queued => Dispatch::Steer(run),
+        (SendMode::Auto, Some(run)) if supports_steer && !carries_request && !sender_queued => {
+            Dispatch::Steer(run)
+        }
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
     };

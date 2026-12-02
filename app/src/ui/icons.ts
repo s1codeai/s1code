@@ -28,7 +28,6 @@ import more from "../../assets/icons/more.svg";
 import panel from "../../assets/icons/panel.svg";
 import sidebar from "../../assets/icons/sidebar.svg";
 import plus from "../../assets/icons/plus.svg";
-import replay from "../../assets/icons/replay.svg";
 import search from "../../assets/icons/search.svg";
 import sliders from "../../assets/icons/sliders.svg";
 import stop from "../../assets/icons/stop.svg";
@@ -92,7 +91,6 @@ export const icons = {
   panel,
   sidebar,
   plus,
-  replay,
   search,
   sliders,
   stop,

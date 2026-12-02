@@ -40,7 +40,25 @@ pub struct ModelView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CapabilityView {
+    pub permission_modes: Vec<PermissionMode>,
+    pub plan: bool,
+    pub steer: bool,
+    pub attachments: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct ThreadOptions {
+    pub permission_mode: PermissionMode,
+    pub interaction_mode: crate::codes::InteractionMode,
+    pub model: String,
+    pub effort: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AgentView {
+    pub capabilities: CapabilityView,
     pub agent_id: String,
     pub name: String,
     pub available: bool,
@@ -109,6 +127,12 @@ pub struct ProjectView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitStatusView {
+    pub branch: Option<String>,
+    pub dirty_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,
@@ -122,6 +146,7 @@ pub struct ThreadView {
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
+    pub git_status: Option<GitStatusView>,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -219,6 +244,7 @@ pub struct ItemView {
     pub matches: Option<u32>,
     pub files: Option<u32>,
     pub preview: String,
+    pub tool: String,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -284,6 +310,18 @@ fn model(m: &ModelInfo) -> ModelView {
 
 pub fn agent(a: &AgentInfo) -> AgentView {
     AgentView {
+        capabilities: CapabilityView {
+            permission_modes: a
+                .capabilities
+                .permission_modes
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            plan: a.capabilities.plan,
+            steer: a.capabilities.steer,
+            attachments: !a.capabilities.attachments.is_empty(),
+        },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,
@@ -369,6 +407,10 @@ pub fn thread(
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
+        git_status: t.git_status.as_ref().map(|git| GitStatusView {
+            branch: git.branch.clone(),
+            dirty_files: git.dirty_files,
+        }),
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.map(|at| at as f64),
@@ -425,6 +467,7 @@ pub fn item(i: &Item) -> ItemView {
         matches: None,
         files: None,
         preview: String::new(),
+        tool: String::new(),
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -601,26 +644,41 @@ pub fn item(i: &Item) -> ItemView {
             ..
         } => {
             if let Some(result) = result {
-                view.preview = if let Some(text) = result.as_str() {
-                    text.to_owned()
-                } else {
-                    result
-                        .get("content")
-                        .unwrap_or(result)
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|block| block.get("text")?.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
+                view.preview = generic_preview(result);
             }
+            view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
         ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
     }
     view
+}
+
+fn generic_preview(result: &serde_json::Value) -> String {
+    let pretty =
+        |value: &serde_json::Value| serde_json::to_string_pretty(value).unwrap_or_default();
+    if let Some(text) = result.as_str() {
+        return text.to_owned();
+    }
+    if let Some(blocks) = result.get("content").unwrap_or(result).as_array() {
+        let text = blocks
+            .iter()
+            .filter_map(|block| block.get("text")?.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        return [Some(text), result.get("structuredContent").map(pretty)]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+    }
+    match result.get("text").and_then(serde_json::Value::as_str) {
+        Some(text) => text.to_owned(),
+        None if result.is_null() => String::new(),
+        None => pretty(result),
+    }
 }
 
 #[cfg(test)]
@@ -653,5 +711,47 @@ mod trace_tests {
             let last = item(state.items().next().unwrap());
             assert!(last.preview.contains(expected) || last.output_head.contains(expected));
         }
+    }
+
+    fn generic(result: serde_json::Value) -> ItemView {
+        let item: Item = serde_json::from_value(serde_json::json!({
+            "item_id": "itm_01M8RK9Z13DTFD912W65JE08KG",
+            "turn_id": "trn_01M8RK9QGGYRRZPM245V44WFTP",
+            "status": "completed",
+            "kind": "generic",
+            "action": "call",
+            "tool": "lookup",
+            "target": "docs",
+            "result": result,
+            "created_at": 0,
+            "updated_at": 0
+        }))
+        .unwrap();
+        super::item(&item)
+    }
+
+    #[test]
+    fn generic_results_keep_their_tool_and_readable_payload() {
+        let fetched = generic(serde_json::json!({"status": 200, "text": "Parser reference"}));
+        assert_eq!(fetched.preview, "Parser reference");
+        assert_eq!(fetched.tool, "lookup");
+        assert_eq!(fetched.target, "docs");
+        let combined = generic(serde_json::json!({
+            "content": [{"type": "text", "text": "Two matches"}],
+            "structuredContent": {"results": [{"path": "src/parser.rs"}]}
+        }));
+        assert!(
+            combined.preview.contains("Two matches") && combined.preview.contains("src/parser.rs")
+        );
+        let structured = generic(serde_json::json!({
+            "content": [{"type": "image", "mimeType": "image/png", "data": "AAAA"}],
+            "structuredContent": {"results": [{"path": "src/parser.rs"}]}
+        }));
+        assert!(structured.preview.contains("src/parser.rs"));
+        assert!(!structured.preview.contains("AAAA"));
+        let image = generic(serde_json::json!({"content": [{"type": "image", "data": "AAAA"}]}));
+        assert_eq!(image.preview, "");
+        let object = generic(serde_json::json!({"rows": 3}));
+        assert!(object.preview.contains("\"rows\": 3"));
     }
 }

@@ -18,7 +18,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 Daemon 也连着它（此前未设 `scene` 的测试曾归档用户真实对话）。原生窗口用 `./scripts/native.sh <port>`，真实截图用 `./scripts/shots.sh <name>`；手动起 Daemon 用短临时 `S1_HOME`（macOS socket 路径上限约 104 字节），不要共用固定 `S1_SOCKET`。
 2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 等（会误杀其他会话或用户进程）。只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`）。
 3. **绝不占 `8790` 端口**：NSH 开发会话按端口加锁，用户常在 `8790` 运行 `nsh run`。Web 预览用 `./scripts/web.sh [port]`，原生用 `./scripts/native.sh <port>`。
-4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx` 含连真实数据的测试。无头场景测试一律用 `cargo xtask test-app <file>...`；新测试的 `open()` 须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一），确需连真实 Daemon 的登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS` 并只走 `./scripts/shots.sh`。
+4. **绝不跑不带参数的 `nsh test`**：应用测试用 `cargo xtask test-app <file>...`；打开应用的测试登记在 `LIVE_TESTS`，由运行器转交 `scripts/shots.sh`，连接临时的 Fake Daemon。
 
 ## 3. 改全每个面
 
@@ -28,13 +28,13 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 - **语言**：`en` 与 `zh-CN` 同步更新；界面布局先看英文（英文通常更长）。
 - **分层**：协议改动按 `s1-protocol` → `s1-daemon` → `s1-client-core` → `app/ext/s1-native` → `app/` 核对。
 - **入口**：左栏、`⌘K` 搜索、设置页、右键菜单；修一处不等于修全。
-- **客户端**：macOS 原生窗口与 Web 两条渲染路径，布局、焦点与快捷键按需核对（Web 只有固定场景）。
+- **客户端**：macOS 原生窗口与 Web 两条渲染路径，布局、焦点与快捷键按需核对。
 - **反向状态与断线重连**：有进必有出且可见（如归档/取消归档）；Daemon 断线重连后补齐、审批、线程状态正确。
 - **文档**：检查本次改动是否让现有文档不再准确。
 
 ## 4. 工程约定
 
-- **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、`open()` 场景校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
+- **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、应用测试隔离校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
 - **状态与协议边界**：业务状态全在 Rust（`s1-client-core`），TSX 只管界面状态；复杂度留在适配层，编排保持纯逻辑，视图保持简单；Rust core 与 Daemon 只发类型化代码与参数，不发句子。
 - **Shell 分类与用户配置**：判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容 `rtk` 改写）；Agent 默认继承本机 `~/.claude`、`~/.codex` 配置（含 hooks），不靠禁用用户配置来「修」问题。
 - **Agent 接入**：走官方接口并严格遵守 ACP（共用 ACP 层不按厂商分支），诚实声明能力、只暴露原生权限档位（保留只读自动放行）、后台探测保持被动、行为靠真实录制回放验证；细则见 `docs/ARCHITECTURE.md` §9–10。
@@ -44,7 +44,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
 - **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`）。
-- **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh` 当前支持固定场景与 TSX 热更新；真实 Agent 与 Fake Agent（`S1_FAKE_AGENT=1`，发 `/help` 看场景目录）都应通过隔离的开发 Daemon 在浏览器里验证，Web 直连（`--dev-ws`）尚未实现。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
+- **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh [port]` 启动隔离的开发 Daemon 与 Git 沙盒，只注册 Fake Agent。在模型框选择场景后发送任意消息。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`（检查 `nsh build` 警告，两项豁免见 `docs/DEVELOPMENT.md` §2）；只在复现 CI 失败或开发者要求时本地跑。
 - **测试原则**：在最低层测会坏的行为，优先扩展已有用例；修逻辑、状态、协议 bug 先写失败复现再修；纯视觉问题用前后截图验证；不用真实 `sleep`/轮询/retry，改等具体事件或信号。
@@ -57,7 +57,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 | 断线重连与传输 | `crates/s1-client-core/src/net/session.rs`、`crates/s1-daemon/tests/session.rs` | `docs/ARCHITECTURE.md` §6–7 |
 | Agent 驱动、探测与权限 | `crates/s1-daemon/src/launcher.rs` + provider 探测与 fixture | `docs/ARCHITECTURE.md` §9–10 |
 | 多 Agent 编排与 `/mcp` | `crates/s1-daemon/src/mcp/{catalog.rs,tools/}`、`tests/mcp.rs` | `docs/ARCHITECTURE.md` §8、`docs/ORCHESTRATION.md` |
-| 界面与固定场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/web.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
+| 界面与开发场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/web.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
 | 设置与热更新 | `crates/s1-protocol/src/settings.rs`、`app/src/features/settings/` | `docs/SETTINGS.md` |
 | 构建、测试矩阵与 CI | `xtask/src/main.rs`、`scripts/` | `docs/DEVELOPMENT.md` |
 

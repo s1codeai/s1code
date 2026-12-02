@@ -24,6 +24,9 @@ use tokio::sync::mpsc;
 
 mod common;
 
+#[path = "common/loopback.rs"]
+mod loopback;
+
 struct Daemon {
     runtime: Option<Runtime>,
 }
@@ -229,6 +232,14 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
                 .is_some_and(|t| t.item(&queued.item_id).is_some())
         })
         .await;
+    let history = client.store.thread(&id).unwrap();
+    let interrupted = &history.item(&first.item_id).unwrap().turn_id;
+    assert!(
+        history
+            .turns()
+            .iter()
+            .any(|turn| &turn.turn_id == interrupted && turn.ended_at.is_some())
+    );
     assert!(
         client.links.iter().any(|l| matches!(l, Link::Offline(_))),
         "{:?}",
@@ -279,4 +290,130 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
         ]
     );
     drop(daemon);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn isolated_daemons_keep_running_across_a_loopback_cut() {
+    let local_home = tempfile::Builder::new()
+        .prefix("s1a")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let peer_home = tempfile::Builder::new()
+        .prefix("s1b")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let local_socket = local_home.path().join("d.sock");
+    let peer_socket = peer_home.path().join("d.sock");
+    let loopback_socket = local_home.path().join("link.sock");
+    let _local_daemon = Daemon::start(&local_home.path().join("s1.db"), &local_socket);
+    let _peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
+    let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
+    let mut local = Client::connect(&local_socket);
+    let mut remote = Client::connect(&loopback_socket);
+    let mut peer = Client::connect(&peer_socket);
+    local
+        .until("local online", |c| c.link == Link::Online)
+        .await;
+    remote
+        .until("remote online", |c| c.link == Link::Online)
+        .await;
+    peer.until("peer online", |c| c.link == Link::Online).await;
+
+    let params = ProjectCreateParams {
+        workspace_root: workspace.path().display().to_string(),
+        name: Some("Peer project".to_owned()),
+        default_agent_id: None,
+    };
+    let peer_project = peer.handle.request::<ProjectCreate>(&params).await.unwrap();
+    let thread = peer
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: peer_project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("Peer approval".into()),
+            permission_mode: Some(PermissionMode::ApprovalRequired),
+            model_id: Some("approvals".into()),
+            effort: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap();
+    let id = thread.thread_id;
+    remote.handle.watch(id.clone(), None);
+    remote
+        .until("initial peer thread", |c| c.store.thread(&id).is_some())
+        .await;
+
+    link.set_online(false).await;
+    remote
+        .until("remote offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+
+    let local_project = local
+        .handle
+        .request::<ProjectCreate>(&params)
+        .await
+        .unwrap();
+    assert_ne!(peer_project.project_id, local_project.project_id);
+    local
+        .until("local project", |c| {
+            c.store
+                .env()
+                .projects()
+                .any(|project| project.project_id == local_project.project_id)
+        })
+        .await;
+    assert_eq!(local.store.env().projects().count(), 1);
+
+    let accepted = peer.send(&id, "Check the proposed tool actions").await;
+    peer.until("peer approval", |c| {
+        c.store.env().permissions().count() == 1
+    })
+    .await;
+    let request_id = peer
+        .store
+        .env()
+        .permissions()
+        .next()
+        .unwrap()
+        .request_id
+        .clone();
+
+    link.set_online(true).await;
+    remote
+        .until("remote catch-up", |c| {
+            c.link == Link::Online
+                && c.store
+                    .env()
+                    .projects()
+                    .any(|project| project.project_id == peer_project.project_id)
+        })
+        .await;
+    remote
+        .until("peer turn and approval", |c| {
+            c.store
+                .env()
+                .permissions()
+                .any(|p| p.request_id == request_id)
+                && c.store.thread(&id).is_some_and(|thread| {
+                    thread
+                        .pending_permissions()
+                        .iter()
+                        .any(|p| p.request_id == request_id)
+                        && thread.item(&accepted.item_id).is_some()
+                })
+        })
+        .await;
+    assert_eq!(remote.store.env().permissions().count(), 1);
+    assert_eq!(
+        remote
+            .store
+            .thread(&id)
+            .unwrap()
+            .pending_permissions()
+            .len(),
+        1
+    );
+    assert_eq!(remote.store.env().projects().count(), 1);
 }

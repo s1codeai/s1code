@@ -13,7 +13,7 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 }
 
 test("the composer takes typed text", async () => {
-  const app = await open("../App.tsx", { width: 1000, height: 700, storage: { scene: "final" } });
+  const app = await open("../App.tsx", { width: 1000, height: 700, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "01-empty"))) return;
   await app.type("id:composer-input", "Compare with @fix please");

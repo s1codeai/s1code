@@ -2,12 +2,14 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
-use s1_daemon::engine::Engine;
+use s1_daemon::clock::Clock;
+use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::mcp::Capability;
 use s1_daemon::store::{NewThread, Store};
-use s1_protocol::ids::TaskId;
+use s1_protocol::event::TurnTrigger;
+use s1_protocol::ids::{TaskId, TurnId};
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
@@ -24,8 +26,17 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with_clock(Clock::default()).await
+}
+
+async fn harness_with_clock(clock: Clock) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    let engine = Engine::with_clock(
+        store.clone(),
+        common::fake_launcher(Duration::ZERO),
+        "test",
+        clock,
+    );
     let endpoint = engine.start_mcp().await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let project = store
@@ -356,7 +367,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         &h,
         &token,
         "delegate_task",
-        json!({ "task": "Pick storage\nask:Which database?" }),
+        json!({ "task": "Pick storage", "target": {"model": "inbox-question"} }),
     )
     .await;
     let task_id = started["taskId"].as_str().unwrap().to_owned();
@@ -415,7 +426,10 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
     )
     .await;
-    assert_eq!(question["questions"][0]["question"], "Which database?");
+    assert_eq!(
+        question["questions"][0]["question"],
+        "Which sandbox change should we review?"
+    );
     assert_eq!(question["questions"][0]["header"], "Question");
 
     let answered = call(
@@ -426,7 +440,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
             "action": "respond",
             "threadId": child_id,
             "requestId": request_id,
-            "answers": { "Which database?": "SQLite" }
+            "answers": { "Which sandbox change should we review?": "SQLite" }
         }),
     )
     .await;
@@ -463,7 +477,13 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         });
     assert_eq!(
         answers,
-        Some([("Which database?".to_owned(), vec!["SQLite".to_owned()])].into())
+        Some(
+            [(
+                "Which sandbox change should we review?".to_owned(),
+                vec!["SQLite".to_owned()]
+            )]
+            .into()
+        )
     );
 }
 
@@ -497,6 +517,73 @@ async fn upload(url: &str, length: Option<usize>, body: &[u8]) -> (u16, String) 
         .map(|(_, b)| b.to_owned())
         .unwrap_or_default();
     (status, body)
+}
+
+#[tokio::test(start_paused = true)]
+async fn upload_and_snooze_deadlines_follow_the_virtual_utc_clock() {
+    let start = UNIX_EPOCH + Duration::from_secs(1_767_225_600);
+    let clock = Clock::fixed(start);
+    let h = harness_with_clock(clock).await;
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().to_path_buf(),
+        ..Default::default()
+    });
+    h.engine
+        .store()
+        .start_turn(
+            &h.thread.thread_id,
+            &TurnId::new(),
+            TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+    let token = token(&h);
+    let sibling = sibling(&h);
+    let id = &sibling.thread_id;
+    let until = "2026-01-01T00:10:00Z";
+    let snooze = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": id, "action": "snooze", "snoozedUntil": until }),
+    )
+    .await;
+    assert!(snooze["sequence"].is_u64(), "{snooze}");
+
+    let prepared = call(
+        &h,
+        &token,
+        "s1_attachment_prepare_upload",
+        json!({ "upload": { "type": "file", "name": "notes.md", "mimeType": "text/markdown", "sizeBytes": 5 } }),
+    )
+    .await;
+    assert_eq!(prepared["expiresAt"], clock.now_ms() + 600_000);
+    let url = prepared["uploadUrl"].as_str().unwrap();
+
+    tokio::time::advance(Duration::from_millis(599_999)).await;
+    let listed = call(&h, &token, "s1_thread_list", json!({ "snoozed": true })).await;
+    assert_eq!(listed["threads"][0]["threadId"], id.as_str());
+    assert_eq!(listed["threads"][0]["snoozed"], true);
+    assert_eq!(upload(url, Some(5), b"hello").await.0, 204);
+
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert_eq!(upload(url, Some(5), b"hello").await.0, 404);
+    let listed = call(&h, &token, "s1_thread_list", json!({ "snoozed": true })).await;
+    assert_eq!(listed["threads"], json!([]));
+    let read = call(&h, &token, "s1_thread_read", json!({ "threadId": id })).await;
+    assert_eq!(read["thread"]["snoozed"], false);
+
+    let settle = call(
+        &h,
+        &token,
+        "s1_thread_organize",
+        json!({ "threadId": id, "action": "settle" }),
+    )
+    .await;
+    assert!(settle["sequence"].is_u64(), "{settle}");
+    let organized = h.engine.store().thread(id).unwrap().organization;
+    assert!(organized.settled());
+    assert_eq!(organized.settled_at, Some(clock.now_ms()));
 }
 
 #[tokio::test]

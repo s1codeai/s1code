@@ -1,9 +1,8 @@
 import { createMotion, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, tn } from "../../i18n/format";
-import { approvals, source, currentItemIds, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, currentItemIds, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
-import { TraceActivity } from "../../ui/TraceActivity";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
@@ -145,7 +144,10 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
         const key = () => automatic() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
         const open = () => automatic() !== isExpanded(currentThreadId(), key());
         return (
-          <View class="w-full" classList={{ "pl-3": props.nested }}>
+          <View class="relative w-full" classList={{ "pl-3.5": props.nested }}>
+            <If when={props.nested}>
+              <View class="absolute -top-0.5 bottom-0 left-0.5 w-px bg-line-1" />
+            </If>
             <StepLine
               testID={`step-${props.itemId}`}
               nested={props.nested}
@@ -187,17 +189,24 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   effect(() => {
     const first = values()[0];
     if (!label().live || !first) return;
-    const offset = source() === "scene" ? Date.now() - Math.max(...values().map((value) => value.updatedAt)) : 0;
-    const tick = () => seconds.set(Math.max(0, Math.floor((Date.now() - offset - first.createdAt) / 1000)));
+    const tick = () => seconds.set(Math.max(0, Math.floor((Date.now() - first.createdAt) / 1000)));
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   });
   const text = () => {
     const current = label();
-    return current.live && !current.trailer && seconds() > 0
-      ? { ...current, trailer: t("time.seconds", { s: seconds() }) }
-      : current;
+    const elapsed = current.live && !current.trailer && seconds() > 0 ? t("time.seconds", { s: seconds() }) : undefined;
+    if (props.open) {
+      return {
+        verb: tn("explore.steps", props.itemIds.length),
+        trailer: current.trailerTone === "destructive" ? current.trailer : elapsed,
+        trailerTone: current.trailerTone === "destructive" ? current.trailerTone : undefined,
+        live: false,
+        expandable: true,
+      };
+    }
+    return elapsed ? { ...current, trailer: elapsed } : current;
   };
   return (
     <View class="w-full">
@@ -208,7 +217,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
         }}
       </If>
       <StepLine
-        testID={`explored-${props.itemIds[0]}`}
+        testID="trace-segment"
         text={text()}
         open={props.open}
         onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
@@ -219,7 +228,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
 
 export function WorkedStep(props: { rowKey: string; durationMs: number; failures: number; arriving: boolean; open: boolean }) {
   const motion = createMotion({ enter: props.arriving
-    ? { duration: 220, keyframes: { opacity: [0, 1], translateX: [16, 0] } }
+    ? { duration: 220, keyframes: { opacity: [0, 1] } }
     : undefined });
   return (
     <View style={motion.style}>
@@ -239,11 +248,7 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; failures
 
 export function ThinkingStep() {
   return (
-    <View class="min-h-[22px] flex-row items-center gap-2">
-      <TraceActivity live>
-        <Txt size="step" tone="3" testID="thinking">{t("step.thinking")}</Txt>
-      </TraceActivity>
-    </View>
+    <StepLine testID="thinking" text={{ verb: t("step.thinking"), live: true, expandable: false }} />
   );
 }
 

@@ -15,6 +15,7 @@ use crate::session::{self, Session};
 use crate::views::{self, DaemonInfoView};
 
 pub struct NewThread {
+    pub interaction_mode: s1_protocol::task::InteractionMode,
     pub project_id: String,
     pub agent_id: String,
     pub permission_mode: PermissionMode,
@@ -25,6 +26,7 @@ pub struct NewThread {
 
 #[derive(Default)]
 pub struct ThreadPatch {
+    pub interaction_mode: Option<s1_protocol::task::InteractionMode>,
     pub permission_mode: Option<PermissionMode>,
     pub title: Option<String>,
     pub archived: Option<bool>,
@@ -72,26 +74,6 @@ pub enum Action {
         request_id: String,
         decision: Decision,
     },
-}
-
-impl Action {
-    pub fn thread_id(&self) -> Option<&str> {
-        match self {
-            Self::Answer { thread_id, .. }
-            | Self::UpdateThread { thread_id, .. }
-            | Self::DeleteThread { thread_id }
-            | Self::SendMessage { thread_id, .. }
-            | Self::CancelRun { thread_id } => Some(thread_id),
-            Self::UpdateSettings(_)
-            | Self::RefreshAgents
-            | Self::RestartDaemon
-            | Self::CreateProject { .. }
-            | Self::UpdateProject { .. }
-            | Self::RemoveProject { .. }
-            | Self::CreateThread(_)
-            | Self::Resolve { .. } => None,
-        }
-    }
 }
 
 pub fn failed(error: RpcError) -> ActionResult {
@@ -149,7 +131,7 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 effort: patch.effort,
                 agent_id: None,
                 archived: patch.archived,
-                interaction_mode: None,
+                interaction_mode: patch.interaction_mode,
                 pinned: patch.pinned,
             };
             done(session.request::<ThreadUpdate>(&params).await)
@@ -212,7 +194,7 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         permission_mode: Some(new.permission_mode),
         model_id: optional(new.model),
         effort: optional(new.effort),
-        interaction_mode: None,
+        interaction_mode: Some(new.interaction_mode),
     };
     match session.request::<ThreadCreate>(&params).await {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),

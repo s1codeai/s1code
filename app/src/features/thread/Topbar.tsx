@@ -1,12 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, item, source, startScene, type ThreadView } from "../../store/client";
+import { currentItemIds, currentThread, item, source, type ThreadView } from "../../store/client";
 import { Tip } from "../../ui/Tip";
 import { DiffCounts } from "./FileList";
 import { fileChanges } from "./rows";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { TitleBar, TitleLabel } from "../../ui/TitleBar";
 import { MainBarLead } from "../shell/Chrome";
@@ -23,33 +23,13 @@ function titleText(): string {
 
 function MoreMenu() {
   return (
-    <Menu
-      testID="more-menu"
-      label={t("top.more")}
-      align="end"
-      trigger={<MenuIconTrigger icon="more" testID="more-menu" />}
-    >
-      <If when={source() === "scene"}>
-        <MenuItem testID="menu-replay" icon="replay" label={t("scene.replay")} description={t("scene.replayHint")} onSelect={() => startScene("live")} />
-        <MenuItem
-          testID="menu-replay-manual"
-          icon="replay"
-          label={t("scene.replayManual")}
-          description={t("scene.replayManualHint")}
-          onSelect={() => startScene("manual")}
-        />
-        <MenuItem testID="menu-final" icon="arrow-down" label={t("scene.jumpToEnd")} onSelect={() => startScene("final")} />
-        <MenuSeparator />
-      </If>
+    <Menu testID="more-menu" label={t("top.more")} align="end" trigger={<MenuIconTrigger icon="more" testID="more-menu" />}>
       <If when={currentThread()}>
         {(thread) => (
           <If when={isNarrow()} else={<ThreadRemoveItems thread={thread()} />}>
             <ThreadMenu thread={thread()} renameIn="title" />
           </If>
         )}
-      </If>
-      <If when={source() === "scene"}>
-        <MenuNote text={t("scene.note")} />
       </If>
     </Menu>
   );

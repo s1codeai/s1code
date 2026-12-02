@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ItemId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
-use s1_protocol::model::{Actor, CreationSource, ThreadStatus, ThreadSummary, now_ms};
+use s1_protocol::model::{Actor, CreationSource, ThreadStatus, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{BackgroundKind, CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
@@ -194,7 +194,7 @@ pub struct PendingBackgroundTask {
     awaited: Option<bool>,
 }
 
-fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
+fn list_item(thread: &ThreadSummary, facts: &ThreadFacts, now: Timestamp) -> ListItem {
     let child = thread.parent_thread_id.is_some();
     let organization = &thread.organization;
     ListItem {
@@ -213,7 +213,7 @@ fn list_item(thread: &ThreadSummary, facts: &ThreadFacts) -> ListItem {
         linked_pull_request: None,
         settled: organization.settled(),
         settled_at: organization.settled_at.map(IsoTime),
-        snoozed: organization.snoozed(now_ms()),
+        snoozed: organization.snoozed(now),
         snoozed_until: organization.snoozed_until.map(IsoTime),
         pinned: organization.pinned_at.is_some(),
         pending_background_tasks: facts.pending_background(),
@@ -233,7 +233,7 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
         None => Some(cx.caller()?.project_id),
     };
     let title = args.title_contains.as_deref().map(str::to_lowercase);
-    let now = now_ms();
+    let now = cx.engine.clock().now_ms();
     let mut threads: Vec<ThreadSummary> = cx
         .store()
         .threads()?
@@ -263,7 +263,13 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
         .iter()
         .skip(args.cursor)
         .take(limit)
-        .map(|thread| Ok(list_item(thread, &ThreadFacts::load(cx.engine, thread)?)))
+        .map(|thread| {
+            Ok(list_item(
+                thread,
+                &ThreadFacts::load(cx.engine, thread)?,
+                now,
+            ))
+        })
         .collect::<ToolResult<Vec<_>>>()?;
     let end = args.cursor + page.len();
     Ok(ThreadList {
@@ -504,8 +510,13 @@ fn timeline_item(
     }
 }
 
-fn detail(thread: &ThreadSummary, facts: &ThreadFacts, pending_requests: usize) -> Detail {
-    let base = list_item(thread, facts);
+fn detail(
+    thread: &ThreadSummary,
+    facts: &ThreadFacts,
+    pending_requests: usize,
+    now: Timestamp,
+) -> Detail {
+    let base = list_item(thread, facts, now);
     Detail {
         thread_id: base.thread_id,
         project_id: base.project_id,
@@ -596,7 +607,12 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         .take(run_limit)
         .map(|(index, run)| run_entry(&thread, &facts.model, index + 1, run))
         .collect();
-    let mut thread_detail = detail(&thread, &facts, pending_requests);
+    let mut thread_detail = detail(
+        &thread,
+        &facts,
+        pending_requests,
+        cx.engine.clock().now_ms(),
+    );
     thread_detail.title_regeneration = cx.engine.mcp().titles.current(&thread.thread_id);
     let mut result = ThreadRead {
         thread: thread_detail,

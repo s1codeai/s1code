@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -522,26 +523,35 @@ pub enum Outcome {
 
 pub fn spawn(engine: Arc<Engine>, thread: ThreadId, request_id: String, kind: Kind) {
     tokio::spawn(async move {
-        let attempts = if matches!(kind, Kind::Initial(_)) {
-            3
-        } else {
-            1
-        };
-        let mut outcome = Outcome::Failed("Title generation failed.".into());
-        for attempt in 0..attempts {
-            if attempt > 0 {
-                tokio::time::sleep(Duration::from_secs(2u64 << (attempt - 1))).await;
+        let (engine, thread, request_id, kind) = (&engine, &thread, &request_id, &kind);
+        let outcome = generate_with_retry(matches!(kind, Kind::Initial(_)), || async {
+            if !engine.mcp().titles.is_current(thread, request_id) {
+                return None;
             }
-            if !engine.mcp().titles.is_current(&thread, &request_id) {
-                return;
-            }
-            outcome = generate(&engine, &thread, &kind).await;
+            Some(generate(engine, thread, kind).await)
+        })
+        .await;
+        if let Some(outcome) = outcome {
+            complete(engine, thread, request_id, outcome).await;
+        }
+    });
+}
+
+async fn generate_with_retry<F: Future<Output = Option<Outcome>>>(
+    initial: bool,
+    mut generate: impl FnMut() -> F,
+) -> Option<Outcome> {
+    let mut outcome = generate().await?;
+    if initial {
+        for delay in [Duration::from_secs(2), Duration::from_secs(4)] {
             if !matches!(outcome, Outcome::Failed(_)) {
                 break;
             }
+            tokio::time::sleep(delay).await;
+            outcome = generate().await?;
         }
-        complete(&engine, &thread, &request_id, outcome).await;
-    });
+    }
+    Some(outcome)
 }
 
 async fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome: Outcome) {
@@ -732,6 +742,26 @@ mod tests {
         assert!(text.contains("The previous title was \"Old\"."));
         assert!(text.contains("Never include the project name (\"repo\")"));
         assert!(text.ends_with("Thread contents:\nUSER:\nhi"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn initial_title_retries_on_the_virtual_clock() {
+        let started = tokio::time::Instant::now();
+        let mut attempts = Vec::new();
+        let outcome = generate_with_retry(true, || {
+            attempts.push(started.elapsed());
+            std::future::ready(Some(Outcome::Failed("retry".into())))
+        })
+        .await;
+        assert_eq!(outcome, Some(Outcome::Failed("retry".into())));
+        assert_eq!(
+            attempts,
+            [
+                Duration::ZERO,
+                Duration::from_secs(2),
+                Duration::from_secs(6)
+            ]
+        );
     }
 
     #[test]

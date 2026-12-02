@@ -1,4 +1,4 @@
-import { effect, signal, untracked, View } from "nsh";
+import { computed, effect, signal, untracked, View } from "nsh";
 import { RichEditor } from "../../ui/RichEditor";
 import { t } from "nsh/i18n";
 import {
@@ -15,6 +15,7 @@ import {
   threads,
   updateModel,
   updatePermission,
+  setPlanMode,
 } from "../../store/client";
 import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
@@ -98,6 +99,9 @@ function ThreadPicker() {
       effort={thread()?.effort ?? ""}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
+      plan={thread()?.interactionMode === "plan"}
+      planLocked={parent()?.interactionMode === "plan"}
+      onPlan={(plan) => reportAsync(setPlanMode(plan))}
       agentLocked
       onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {
@@ -108,6 +112,7 @@ function ThreadPicker() {
 }
 
 export function Composer() {
+  const agent = () => agents().find((a) => a.agentId === currentThread()?.agentId);
   const sending = signal(false);
   const busy = () => currentThread()?.busy ?? false;
   const draft = () => draftOf(currentThreadId());
@@ -122,14 +127,14 @@ export function Composer() {
   });
   effect(() => editor.load(draft()));
   effect(() => editor.setSendKey(prefs().sendKey));
-  const suggestions = (): Suggestion[] => {
+  const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
     if (!active) return [];
     return [
       ...modelSuggestions(agents(), active.query),
       ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
     ];
-  };
+  });
   const listOpen = () => (editor.mention()?.open ?? false) && suggestions().length > 0;
   const choose = (entry: Suggestion) => {
     editor.choose(entry);
@@ -176,14 +181,14 @@ export function Composer() {
     }
   };
   const placeholder = () =>
-    busy() ? (settings().followUp === "steer" ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
+    busy() ? (settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
   return (
     <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
       <If when={listOpen()} else={<Dock />}>
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
       <Frame kind="composer">
-        <PlusButton testID="plus-menu" />
+        <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
         <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} />
         <ThreadPicker />
         <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />

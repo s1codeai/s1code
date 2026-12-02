@@ -40,10 +40,10 @@ function items(): CommandItem[] {
     label: t("sidebar.newChatIn", { name: project.name }),
     keywords: [project.name, project.workspaceRoot],
     group: t("search.workspaces"),
-    disabled: !live,
+    disabled: source() === "pending",
   }));
   const actions = [
-    { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: !live },
+    { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
   ];

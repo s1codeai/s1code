@@ -13,7 +13,7 @@ description: Fix a logic, state, protocol, permission, reconnect, or UI bug in s
   - Provider wire behavior: fake CLI / app-server fixtures in `crates/s1-claude/tests/` or `crates/s1-codex/tests/`.
   - Daemon / MCP / reconnect / settings: `crates/s1-daemon/tests/{session,mcp,settings,e2e}.rs`.
   - Client state folding: `crates/s1-client-core`.
-  - Headless UI behavior: `app/*.test.tsx` via `cargo xtask test-app <file>` (literal `storage: { scene: "final" }`).
+  - Headless UI behavior: `app/*.test.tsx` via `cargo xtask test-app <file>` with the isolated Fake daemon.
 - For purely visual bugs (spacing, alignment, color, truncation), skip writing a UI test and capture a before screenshot instead (see `verify-s1code`).
 - Never synchronize tests with real `sleep`, polling loops, or retries; await a concrete event, watch channel, or signal.
 

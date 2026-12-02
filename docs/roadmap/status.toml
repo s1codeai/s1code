@@ -1,5 +1,83 @@
+[items."M11.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "9466e61043e1be1f0548c440a0f72482694d3862"
+date = "2026-12-02"
+
+[items."M11.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.11"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M11.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
+[items."M2.H0"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+date = "2026-12-02"
+
 [items."M2.H1"]
-status = "doing"
+status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/12"
-note = "PR #12 待合并；合并后标 done"
+note = "已合入 main，提交 42b4f8d 的 CI 已通过。"
+date = "2026-12-02"
+
+[items."M2.T10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
 date = "2026-12-02"

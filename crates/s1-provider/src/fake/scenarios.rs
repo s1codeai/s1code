@@ -9,7 +9,11 @@ use Step::*;
 
 #[derive(Clone, Copy)]
 enum Step {
+    Display,
+    ShowProfile,
     Catalog,
+    Sandbox,
+    Orchestration,
     Parser,
     Markdown,
     Tools,
@@ -33,6 +37,17 @@ pub(super) struct Scenario {
     steps: &'static [Step],
 }
 
+impl Scenario {
+    fn group(&self) -> usize {
+        match self.steps {
+            [Sandbox] => 1,
+            [Orchestration] => 2,
+            [Exit | Reset | Withdraw | Finish(_) | Fail(_, _)] => 3,
+            _ => 0,
+        }
+    }
+}
+
 const fn scenario(name: &'static str, summary: &'static str, steps: &'static [Step]) -> Scenario {
     Scenario {
         name,
@@ -42,58 +57,89 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
-    scenario("/help", "List fake agent scenarios", &[Catalog]),
-    scenario("/parser", "Repair and test the parser", &[Parser]),
     scenario(
-        "/markdown",
+        "tools-rich",
+        "Inspect rich tool results and failed commands",
+        &[Display],
+    ),
+    scenario(
+        "render",
+        "Inspect fenced HTML and Mermaid as untrusted content",
+        &[Display],
+    ),
+    scenario("context", "Grow the context token count", &[Display]),
+    scenario(
+        "attach",
+        "Echo received attachments and file mentions",
+        &[Display],
+    ),
+    scenario("profile", "Show active capabilities", &[ShowProfile]),
+    scenario("help", "List fake agent scenarios", &[Catalog]),
+    scenario("edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario("commit", "Commit the sandbox edits", &[Sandbox]),
+    scenario("push", "Push to the sandbox origin", &[Sandbox]),
+    scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
+    scenario(
+        "worktree",
+        "Edit two managed sandbox worktrees",
+        &[Orchestration],
+    ),
+    scenario(
+        "inbox",
+        "Open three pending requests across threads",
+        &[Orchestration],
+    ),
+    scenario("parser", "Repair and test the parser", &[Parser]),
+    scenario(
+        "markdown",
         "Stream rich Markdown, diagrams and HTML",
         &[Markdown],
     ),
     scenario(
-        "/tools",
+        "tools",
         "Inspect file operations, fetch, MCP and delegation",
         &[Tools],
     ),
     scenario(
-        "/steer",
+        "steer",
         "Wait for a follow-up prompt or an interrupt",
         &[Steer],
     ),
-    scenario("/approvals", "Respond to each tool action", &[Approvals]),
+    scenario("approvals", "Respond to each tool action", &[Approvals]),
     scenario(
-        "/question",
+        "question",
         "Answer a question or send a steer while waiting",
         &[Ask],
     ),
     scenario(
-        "/plan",
+        "plan",
         "Revise a plan and propose its implementation",
         &[Plan],
     ),
     scenario(
-        "/workflow",
+        "workflow",
         "Follow an issue through worktree, PR review, CI and conflict resolution",
         &[Workflow],
     ),
     scenario(
-        "/stream",
+        "stream",
         "Watch a long command stream and truncate its output",
         &[Stream],
     ),
     scenario(
-        "/stress",
+        "stress",
         "Scroll through 120 steps near the context limit",
         &[Stress],
     ),
     scenario(
-        "/withdraw",
+        "withdraw",
         "Watch pending approval and question withdrawals",
         &[Withdraw],
     ),
-    scenario("/reset", "Display a failed resume context reset", &[Reset]),
-    scenario("/exit", "Simulate a driver exiting mid-turn", &[Exit]),
+    scenario("reset", "Display a failed resume context reset", &[Reset]),
+    scenario("exit", "Simulate a driver exiting mid-turn", &[Exit]),
     scenario(
-        "/error",
+        "error",
         "Fail after partial output",
         &[Fail(
             SystemCode::AgentError,
@@ -101,12 +147,12 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         )],
     ),
     scenario(
-        "/auth",
+        "auth",
         "Require authentication",
         &[Fail(SystemCode::AgentAuthRequired, "Sign in to continue")],
     ),
     scenario(
-        "/rate-limit",
+        "rate-limit",
         "Report a provider rate limit",
         &[Fail(
             SystemCode::AgentError,
@@ -114,30 +160,47 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         )],
     ),
     scenario(
-        "/max-tokens",
+        "max-tokens",
         "Reach the token limit",
         &[Finish(StopReason::MaxTokens)],
     ),
     scenario(
-        "/max-requests",
+        "max-requests",
         "Reach the request limit",
         &[Finish(StopReason::MaxTurnRequests)],
     ),
     scenario(
-        "/refusal",
+        "refusal",
         "End with a refusal",
         &[Finish(StopReason::Refusal)],
     ),
     scenario(
-        "/tour",
+        "tour",
         "Walk through formatting, tools, planning, questions and a pull request",
         &[Markdown, Tools, Plan, Ask, Workflow],
     ),
 ];
 
-pub(super) fn select(prompt: &str) -> Option<&'static Scenario> {
-    let trigger = prompt.split_whitespace().next()?;
-    SCENARIOS.iter().find(|scenario| scenario.name == trigger)
+pub(super) const VARIANTS: &[(&str, &str, &str)] = &[
+    ("context-compact", "context", "compact"),
+    ("context-reset", "context", "reset"),
+    ("attach-demo", "attach", "demo"),
+    ("push-rejected", "push", "rejected"),
+    ("edit-alpha", "edit", "alpha"),
+    ("edit-beta", "edit", "beta"),
+    ("inbox-question", "inbox", "question"),
+    ("inbox-approval", "inbox", "approval"),
+];
+
+pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<&'static str>)> {
+    let (name, variant) = VARIANTS
+        .iter()
+        .find(|(id, _, _)| *id == model)
+        .map_or((model, None), |(_, base, arg)| (*base, Some(*arg)));
+    SCENARIOS
+        .iter()
+        .find(|scene| scene.name == name)
+        .map(|scene| (scene, variant))
 }
 
 const MARKDOWN: &str = r#"# Parser review
@@ -177,14 +240,46 @@ impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
             match *step {
+                Display => self.display(scenario.name).await?,
+                ShowProfile => {
+                    let data = serde_json::json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
+                    self.message(&data.to_string()).await?;
+                }
+                Steer if !self.capabilities.steer => {
+                    self.message("Steering is unavailable.").await?
+                }
+                Plan if !self.capabilities.plan => {
+                    self.message("Plan mode is unavailable.").await?
+                }
+                Ask if !self.capabilities.questions => {
+                    self.message("Questions are unavailable.").await?
+                }
                 Catalog => {
-                    let catalog = SCENARIOS
-                        .iter()
-                        .map(|s| format!("- `{}` — {}", s.name, s.summary))
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let mut catalog = String::new();
+                    for (group, heading) in [
+                        "Presentation",
+                        "Marked Git sandbox required",
+                        "Daemon MCP required",
+                        "Turn lifecycle",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        catalog.push_str(&format!("\n## {heading}\n"));
+                        for scene in SCENARIOS.iter().filter(|s| s.group() == group) {
+                            catalog.push_str(&format!("- `{}` — {}", scene.name, scene.summary));
+                            for (id, _, _) in
+                                VARIANTS.iter().filter(|(_, base, _)| *base == scene.name)
+                            {
+                                catalog.push_str(&format!(" · `{id}`"));
+                            }
+                            catalog.push('\n');
+                        }
+                    }
                     self.message(&catalog).await?;
                 }
+                Sandbox => self.sandbox(scenario.name).await?,
+                Orchestration => self.orchestration(scenario.name).await?,
                 Parser => self.run().await?,
                 Markdown => {
                     let key = self.key("markdown");
@@ -274,7 +369,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    async fn message(&mut self, text: &str) -> Result<(), Stop> {
+    pub(super) async fn message(&mut self, text: &str) -> Result<(), Stop> {
         let key = self.key("message");
         self.text(&key, DeltaChannel::Message, &[text]).await
     }
@@ -315,7 +410,7 @@ impl Turn<'_> {
         }
     }
 
-    async fn tools(&mut self, approval: bool) -> Result<(), Stop> {
+    pub(super) async fn tools(&mut self, approval: bool) -> Result<(), Stop> {
         use ActionCode::*;
         for action in [
             Read, Search, List, Create, Edit, Move, Delete, Execute, Fetch, Call, Delegate,
@@ -426,7 +521,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    async fn command(
+    pub(super) async fn command(
         &mut self,
         cwd: &str,
         command: &str,
@@ -629,6 +724,9 @@ impl Turn<'_> {
         self.pause().await?;
         self.emit(DriverEvent::ApprovalWithdrawn { request_key });
         self.tool(&key, ItemStatus::Cancelled, body, true);
+        if !self.capabilities.questions {
+            return Ok(());
+        }
         let request_key = self.key("question");
         self.emit(DriverEvent::Question {
             request_key: request_key.clone(),

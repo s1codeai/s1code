@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod awake;
+pub mod clock;
 pub mod db;
 pub mod engine;
 pub mod hub;

@@ -2,6 +2,7 @@ import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, agents, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
+import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
@@ -19,6 +20,9 @@ export type ModelPickerProps = {
   model: string;
   effort: string;
   permission: PermissionMode;
+  plan?: boolean;
+  onPlan?: (plan: boolean) => void;
+  planLocked?: boolean;
   permissionCeiling?: PermissionMode;
   agentLocked: boolean;
   testID: string;
@@ -36,15 +40,18 @@ export function pickerName(agent: AgentView | undefined, agentId: string | undef
 }
 
 function Rail(props: { prefix: string; focus: string | undefined; locked: boolean; current: string | undefined; onFocus: (id: string) => void }) {
+  const available = () => agents().filter((agent) => agent.enabled);
+  const showNames = () => new Set(available().map((agent) => agent.kind)).size < available().length;
   return (
-    <View class="w-12 shrink-0 gap-1 border-r border-line-1 py-2">
-      <Each of={agents().filter((agent) => agent.enabled)} key={(agent) => agent.agentId}>
+    <Scroll class="shrink-0 border-r border-line-1" classList={{ "w-12": !showNames(), "w-[152px]": showNames() }} contentClass="gap-1 py-2">
+      <Each of={available()} key={(agent) => agent.agentId}>
         {(agent) => {
           const pinned = () => props.locked && agent().agentId !== props.current;
           return (
             <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
               label={agent().name}
+              showName={showNames()}
               selected={props.focus === agent().agentId}
               disabled={!agent().available || pinned()}
               tooltip={<Tip label={agent().name} detail={pinned() ? t("agent.switchNote") : undefined} placement="right" />}
@@ -55,7 +62,7 @@ function Rail(props: { prefix: string; focus: string | undefined; locked: boolea
           );
         }}
       </Each>
-    </View>
+    </Scroll>
   );
 }
 
@@ -127,12 +134,12 @@ function SpeedToggle(props: { agent: AgentView; model: ModelView | undefined }) 
   );
 }
 
-function PermissionMenu(props: { mode: PermissionMode; ceiling?: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
+function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; ceiling?: PermissionMode; onChoose: (mode: PermissionMode) => void }) {
   const limit = () => (props.ceiling ? permissionModes.indexOf(props.ceiling) : permissionModes.length - 1);
   const blocked = (mode: PermissionMode) => permissionModes.indexOf(mode) > limit();
   return (
     <Menu label={t("composer.permission")} align="end" placement="top" width="wide" trigger={<MenuTrigger variant="control" icon="shield" label={permissionLabel(props.mode)} testID="permission-menu" />}>
-      <Each of={permissionModes}>
+      <Each of={props.modes}>
         {(option) => (
           <MenuItem
             testID={`permission-${option()}`}
@@ -175,6 +182,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   const pick = (next: string) => {
     if (!sameAgent()) props.onAgent?.(focus() ?? "");
     props.onModel(next, clampEffort(agent(), next, effort()));
+    if (agent()?.kind === "fake") props.close();
   };
   const chooseEffort = (next: string) => {
     if (next && !sameAgent()) props.onAgent?.(focus() ?? "");
@@ -206,7 +214,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
               testID="picker-search"
               variant="underline"
               value={query()}
-              placeholder={t("picker.search")}
+              placeholder={agent()?.kind === "fake" ? t("picker.scenarios") : t("picker.search")}
               autoFocus
               onChange={(value) => query.set(value)}
               onSubmit={() => {
@@ -241,19 +249,22 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
             <If when={list().length === 0 && query().length > 0}>
               <PickerNote text={t("picker.noMatch")} />
             </If>
-            <If when={isNarrow()}>
+            <If when={isNarrow() && agent()?.kind !== "fake"}>
               <View class="-mx-1.5 pt-2">{effortList()}</View>
             </If>
           </Scroll>
         </View>
-        <If when={!isNarrow()}>
+        <If when={!isNarrow() && agent()?.kind !== "fake"}>
           <View class="w-[212px] shrink-0 border-l border-line-1 pt-2">{effortList()}</View>
         </If>
       </View>
       <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
         <If when={agent()}>{(current) => <SpeedToggle agent={current()} model={chosenModel()} />}</If>
         <View class="flex-1" />
-        <PermissionMenu mode={props.permission} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
+        <If when={agent()?.capabilities.plan && props.onPlan}>
+          <Button testID="picker-plan" label={t("composer.planMode")} selected={props.plan} disabled={props.planLocked} onPress={() => props.onPlan?.(!props.plan)} />
+        </If>
+        <PermissionMenu modes={agent()?.capabilities.permissionModes ?? []} mode={props.permission} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
       </View>
     </View>
   );

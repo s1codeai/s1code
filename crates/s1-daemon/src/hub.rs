@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::ThreadId;
@@ -11,6 +11,7 @@ const ENV_CAPACITY: usize = 1024;
 const THREAD_CAPACITY: usize = 4096;
 
 pub struct Hub {
+    recording: OnceLock<broadcast::Sender<EventFrame>>,
     env: broadcast::Sender<EventFrame>,
     env_seq: AtomicU64,
     env_lock: Mutex<()>,
@@ -27,6 +28,7 @@ impl Hub {
     pub fn new() -> Self {
         let (env, _) = broadcast::channel(ENV_CAPACITY);
         Self {
+            recording: OnceLock::new(),
             env,
             env_seq: AtomicU64::new(0),
             env_lock: Mutex::new(()),
@@ -41,7 +43,7 @@ impl Hub {
     pub fn publish_env(&self, event: &EnvEvent) -> u64 {
         let _guard = self.env_lock.lock().unwrap_or_else(|e| e.into_inner());
         let seq = self.env_seq.fetch_add(1, Ordering::SeqCst) + 1;
-        let _ = self.env.send(EventFrame::env(seq, event));
+        self.publish(&self.env, EventFrame::env(seq, event));
         seq
     }
 
@@ -51,11 +53,24 @@ impl Hub {
 
     pub fn publish_thread(&self, thread: &ThreadId, seq: u64, event: &ThreadEvent) {
         let sender = self.thread_sender(thread);
-        let _ = sender.send(EventFrame::thread(thread.clone(), seq, event));
+        self.publish(&sender, EventFrame::thread(thread.clone(), seq, event));
     }
 
     pub fn subscribe_thread(&self, thread: &ThreadId) -> broadcast::Receiver<EventFrame> {
         self.thread_sender(thread).subscribe()
+    }
+
+    pub fn subscribe_recording(&self) -> broadcast::Receiver<EventFrame> {
+        self.recording
+            .get_or_init(|| broadcast::channel(THREAD_CAPACITY).0)
+            .subscribe()
+    }
+
+    fn publish(&self, sender: &broadcast::Sender<EventFrame>, frame: EventFrame) {
+        if let Some(recording) = self.recording.get() {
+            let _ = recording.send(frame.clone());
+        }
+        let _ = sender.send(frame);
     }
 
     fn thread_sender(&self, thread: &ThreadId) -> broadcast::Sender<EventFrame> {

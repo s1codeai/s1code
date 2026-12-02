@@ -416,7 +416,7 @@ T3 是 TypeScript + Effect，s1code 是 Rust。照搬的是 T3 的契约与行�
 
 下列各项已补齐，行为照 T3：
 
-- **附件**：`s1_attachment_prepare_upload` 签发 HMAC 令牌，`POST /api/attachments/upload/<token>` 落盘到 `<home>/attachments`；`s1_attachment_discard` 只许签发者丢弃；`s1_thread_send_attachments` 与 `s1_thread_launch` 把待传附件复制进目标线程的编号。消息正文末尾列出保存路径；Claude 收到图片与 PDF 文档块（会话 28 MiB / 100 页预算），Codex 收到 data URL 图片。
+- **附件**：`s1_attachment_prepare_upload` 签发 HMAC 令牌，`POST /api/attachments/upload/<token>` 落盘到 `<home>/attachments`；`s1_attachment_discard` 只许签发者丢弃；`s1_thread_send_attachments` 与 `s1_thread_launch` 把待传附件复制进目标线程的编号。`s1_thread_send_attachments` 的 `mode: "queue"` 让附件在独立轮次投递，适用于 Agent 给自身安排后续任务。消息正文末尾列出保存路径；Claude 收到图片与 PDF 文档块（会话 28 MiB / 100 页预算），Codex 收到 data URL 图片。
 - **标题生成**：`regenerate_title` 与 launch 的 `generateTitle` 在后台调用代理 CLI（`claude -p --json-schema`、`codex exec --output-schema`），提示词、上下文截取、标题清洗与失败信息照 T3；改名或归档撤销进行中的生成。
 - **向用户提问**：Claude 的 `AskUserQuestion` 与 Codex 的 `item/tool/requestUserInput` 成为提问条目，界面在输入框上方作答，父线程被唤醒后可用 `s1_pending_request` 代答。
 - **后台命令**：跟踪 Claude 的后台命令与 Monitor，`s1_background_wait` 与线程状态照 T3。

@@ -62,10 +62,18 @@ impl Driver {
 }
 
 struct ManualProvider {
+    steer: bool,
     drivers: Mutex<mpsc::UnboundedSender<Driver>>,
 }
 
 impl Provider for ManualProvider {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities {
+            steer: self.steer,
+            ..s1_protocol::model::Capabilities::native()
+        }
+    }
+
     fn start(&self, _config: SessionConfig) -> Start {
         let (commands, command_rx) = mpsc::unbounded_channel();
         let (event_tx, events) = mpsc::unbounded_channel();
@@ -89,7 +97,7 @@ struct Harness {
     _dir: tempfile::TempDir,
 }
 
-async fn harness() -> Harness {
+async fn harness(steer: bool) -> Harness {
     let (driver_tx, drivers) = mpsc::unbounded_channel();
     let launcher = Arc::new(
         Launcher::new(
@@ -99,6 +107,7 @@ async fn harness() -> Harness {
         .with_provider(
             AgentKind::Fake,
             Arc::new(ManualProvider {
+                steer,
                 drivers: Mutex::new(driver_tx),
             }),
         ),
@@ -235,6 +244,7 @@ impl Harness {
 
 fn prompt(text: &str) -> DriverCommand {
     DriverCommand::Prompt {
+        wake: false,
         text: text.into(),
         attachments: Vec::new(),
     }
@@ -242,7 +252,7 @@ fn prompt(text: &str) -> DriverCommand {
 
 #[tokio::test]
 async fn message_typed_after_stop_waits_for_the_next_turn() {
-    let mut h = harness().await;
+    let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
     assert_eq!(driver.next().await, prompt("first"));
@@ -265,7 +275,7 @@ async fn message_typed_after_stop_waits_for_the_next_turn() {
 
 #[tokio::test]
 async fn rejected_steer_is_sent_as_the_next_prompt() {
-    let mut h = harness().await;
+    let mut h = harness(true).await;
     h.send("first").await;
     let mut driver = h.driver().await;
     assert_eq!(driver.next().await, prompt("first"));
@@ -285,10 +295,26 @@ async fn rejected_steer_is_sent_as_the_next_prompt() {
     assert_eq!(
         driver.next().await,
         DriverCommand::Prompt {
+            wake: false,
             text: "steer me".into(),
             attachments: vec![attachment]
         }
     );
     let next = h.turn_started().await;
     assert_ne!(next, first);
+}
+
+#[tokio::test]
+async fn unsupported_steering_preserves_follow_up_as_a_separate_turn() {
+    let mut h = harness(false).await;
+    h.send("first").await;
+    let mut driver = h.driver().await;
+    assert_eq!(driver.next().await, prompt("first"));
+    let first = h.turn_started().await;
+    h.send("second").await;
+    h.fence(PermissionMode::AutoAcceptEdits).await;
+    assert!(driver.until_set_mode().await.is_empty());
+    driver.end_turn(StopReason::EndTurn);
+    assert_eq!(driver.next().await, prompt("second"));
+    assert_ne!(h.user_msg_turn("second").await, first);
 }

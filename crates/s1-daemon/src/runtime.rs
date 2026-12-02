@@ -157,6 +157,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
 }
 
 struct Conn {
+    steer: bool,
     commands: mpsc::UnboundedSender<DriverCommand>,
     events: mpsc::UnboundedReceiver<DriverEvent>,
 }
@@ -347,6 +348,7 @@ impl Runtime {
             trigger: TurnTrigger::User,
             at,
         });
+        let wake = matches!(&next, Next::Queued(entry) if entry.client_msg_id.as_ref().is_some_and(|id| id.as_str().starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)));
         let (mut text, attachments) = match next {
             Next::Queued(entry) => {
                 match self.store().deliver_queued(&entry, &turn_id, at) {
@@ -383,7 +385,11 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
-        if !self.driver(DriverCommand::Prompt { text, attachments }) {
+        if !self.driver(DriverCommand::Prompt {
+            text,
+            attachments,
+            wake,
+        }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -462,6 +468,11 @@ impl Runtime {
             )
         })?;
         self.conn = Some(Conn {
+            steer: self
+                .shared
+                .launcher
+                .capabilities(&thread.agent_id)
+                .is_some_and(|c| c.steer),
             commands: handle.commands,
             events: handle.events,
         });
@@ -531,7 +542,7 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.is_none()
+        if self.conn.as_ref().is_none_or(|conn| !conn.steer)
             || self.interrupting
             || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
         {
@@ -556,7 +567,7 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.is_none() {
+        if self.conn.as_ref().is_none_or(|conn| !conn.steer) {
             return;
         }
         match self.store().queued_run(&self.thread_id, queued) {
@@ -608,7 +619,11 @@ impl Runtime {
         self.shared.mcp.notices.status_changed();
         self.end_stream();
         let attachments = self.saved_attachments(&entry);
-        self.driver(DriverCommand::Prompt { text, attachments })
+        self.driver(DriverCommand::Prompt {
+            text,
+            attachments,
+            wake: false,
+        })
     }
 
     fn on_driver_event(&mut self, event: DriverEvent) {
@@ -624,6 +639,20 @@ impl Runtime {
             DriverEvent::BackgroundTasks(tasks) => {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
                 self.shared.mcp.notices.status_changed();
+            }
+            DriverEvent::GitStatus(status) => {
+                match self
+                    .store()
+                    .set_git_status(&self.thread_id, status.as_ref())
+                {
+                    Ok(Some(thread)) => {
+                        self.shared
+                            .hub
+                            .publish_env(&EnvEvent::ThreadUpserted { thread });
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),
+                }
             }
             DriverEvent::Ready { native_id } => {
                 if let Err(err) = self
@@ -921,7 +950,7 @@ impl Runtime {
             updated_at: now_ms(),
         };
         let item_id = item.item_id.clone();
-        if let Some(seq) = self.emit(ThreadEvent::Item { item })
+        if let Some(seq) = self.emit(ThreadEvent::for_item(item))
             && status.is_terminal()
             && let Err(err) = self
                 .store()

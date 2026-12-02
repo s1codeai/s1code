@@ -542,6 +542,10 @@ async fn release(server: Arc<AppServer>, threads: Vec<String>) {
 }
 
 impl s1_provider::Provider for CodexProvider {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities::native()
+    }
+
     fn start(
         &self,
         config: SessionConfig,

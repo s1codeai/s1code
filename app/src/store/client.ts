@@ -1,4 +1,5 @@
-import { batch, signal, Storage, type Signal } from "nsh";
+import { connectWeb } from "./web";
+import { batch, signal, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
@@ -16,7 +17,6 @@ import {
   type ItemView,
   type PermissionMode,
   type ProjectView,
-  type SceneMode,
   type SettingsView,
   type ThreadView,
   type TurnView,
@@ -56,12 +56,9 @@ export type {
   TurnView,
 } from "s1-native";
 
-export type Source = "pending" | "scene" | "live";
+export type Source = "pending" | "live";
 
 const LOCAL = "local";
-const SCENE = "approval";
-const sceneKey = "scene";
-
 type Selection = { envId: string; threadId: string };
 type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
 
@@ -190,7 +187,8 @@ export function startNewThread(projectId?: string) {
 
 function selectDefault() {
   if (selection() || composingNew()) return;
-  const first = threadsSignal().find((thread) => !thread.parentThreadId && !thread.archived);
+  const roots = threadsSignal().filter((thread) => !thread.parentThreadId && !thread.archived);
+  const first = roots[0];
   if (first) openThread(first.threadId, first.envId);
 }
 
@@ -333,24 +331,11 @@ export function approvalsFor(threadId: string | null): ApprovalView[] {
   return approvalsSignal().filter((approval) => approval.threadId === threadId || children.has(approval.threadId));
 }
 
-export function startScene(mode: SceneMode): Promise<ActionResult> {
-  sourceSignal.set("scene");
-  return Client.startScene(SCENE, mode);
-}
-
-function sceneMode(saved: string | null): SceneMode | null {
-  return saved === "live" || saved === "manual" || saved === "final" ? saved : null;
-}
-
 export async function boot() {
-  const saved = sceneMode(await Storage.getItem(sceneKey).catch(() => null));
-  if (saved === null && Client.canConnect()) {
-    sourceSignal.set("live");
-    await Client.connectLocal();
-    selectDefault();
-    return;
-  }
-  await startScene(saved ?? "live");
+  sourceSignal.set("live");
+  if (Client.canConnect()) await Client.connectLocal();
+  else connectWeb();
+  selectDefault();
 }
 
 function failed(code: FailureCode): ActionResult {
@@ -377,6 +362,22 @@ export async function cancelRun(): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
   return Client.cancelRun(selected.envId, selected.threadId);
+}
+
+export async function implementPlan(text: string): Promise<ActionResult> {
+  const thread = currentThread();
+  if (!thread) return failed("unknownThread");
+  if (thread.interactionMode === "plan") {
+    const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
+    if (!result.ok) return result;
+  }
+  return Client.sendMessage(thread.envId, thread.threadId, text);
+}
+
+export async function setPlanMode(plan: boolean): Promise<ActionResult> {
+  const selected = selection();
+  if (!selected) return failed("unknownThread");
+  return Client.setInteractionMode(selected.envId, selected.threadId, plan ? "plan" : "default");
 }
 
 export async function updatePermission(mode: PermissionMode): Promise<ActionResult> {
@@ -407,12 +408,12 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
-export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string };
+export type ThreadChoice = { plan: boolean; projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string };
 
 export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
   const { projectId, agentId, mode, model, effort } = choice;
-  const created = await Client.createThread(LOCAL, projectId, agentId, mode, model, effort, titleFrom(text));
+  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: choice.plan ? "plan" : "default", model, effort, title: titleFrom(text) });
   if (!created.ok || !created.id) return created;
   preferredProjectSignal.set(projectId);
   openThread(created.id, LOCAL);

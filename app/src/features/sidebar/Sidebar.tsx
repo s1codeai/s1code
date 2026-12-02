@@ -49,7 +49,7 @@ export function Sidebar() {
         icon="compose"
         label={t("nav.newChat")}
         selected={currentThreadId() === null}
-        disabled={source() !== "live"}
+        disabled={source() === "pending"}
         hint={<Kbd keys="mod+n" />}
         onPress={() => newChat()}
       />

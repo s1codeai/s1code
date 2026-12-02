@@ -19,6 +19,7 @@ type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
 pub struct Launcher {
     registry: AgentRegistry,
     env: Env,
+    instances: HashMap<String, Arc<dyn Provider>>,
     providers: HashMap<AgentKind, Arc<dyn Provider>>,
     statuses: Statuses,
     settings: Arc<SettingsStore>,
@@ -79,6 +80,7 @@ impl Launcher {
         Self {
             registry,
             env,
+            instances: HashMap::new(),
             providers: HashMap::new(),
             statuses: Arc::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
@@ -88,6 +90,23 @@ impl Launcher {
     pub fn with_provider(mut self, kind: AgentKind, provider: Arc<dyn Provider>) -> Self {
         self.providers.insert(kind, provider);
         self
+    }
+
+    pub fn with_instance(mut self, spec: AgentSpec, provider: Arc<dyn Provider>) -> Self {
+        self.instances.insert(spec.id.clone(), provider);
+        self.registry.upsert(spec);
+        self
+    }
+
+    fn provider(&self, spec: &AgentSpec) -> Option<&Arc<dyn Provider>> {
+        self.instances
+            .get(&spec.id)
+            .or_else(|| self.providers.get(&spec.kind))
+    }
+
+    pub fn capabilities(&self, id: &str) -> Option<s1_protocol::model::Capabilities> {
+        self.provider(self.registry.get(id)?)
+            .map(|p| p.capabilities())
     }
 
     pub fn with_settings(mut self, settings: Arc<SettingsStore>) -> Self {
@@ -136,7 +155,7 @@ impl Launcher {
 
     pub fn start(&self, agent_id: &str, mut config: SessionConfig) -> Option<Start> {
         let spec = self.registry.get(agent_id)?;
-        let provider = self.providers.get(&spec.kind)?;
+        let provider = self.provider(spec)?;
         let settings = self.settings.get().agent_or_default(agent_id);
         let effective = self.effective(spec, &settings);
         config.env = effective.env;
@@ -150,7 +169,7 @@ impl Launcher {
 
     pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, LaunchCommand)> {
         let spec = self.registry.get(agent_id)?;
-        let provider = self.providers.get(&spec.kind)?.clone();
+        let provider = self.provider(spec)?.clone();
         let settings = self.settings.get().agent_or_default(agent_id);
         Some((provider, self.effective(spec, &settings)))
     }
@@ -188,14 +207,12 @@ impl Launcher {
                     }
                     Some((s, _)) => (true, s.version.clone(), AgentStatus::Ready),
                 };
-                let provider_efforts = self
-                    .providers
-                    .get(&spec.kind)
-                    .map(|p| p.efforts())
-                    .unwrap_or_default();
+                let provider = self.provider(spec);
+                let provider_efforts = provider.map(|p| p.efforts()).unwrap_or_default();
                 let catalog = entry.map(|(s, _)| s.models.as_slice()).unwrap_or_default();
                 let efforts = union_efforts(provider_efforts, catalog);
                 AgentInfo {
+                    capabilities: provider.map(|p| p.capabilities()).unwrap_or_default(),
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
                     available,
@@ -228,7 +245,7 @@ impl Launcher {
                 if !agent.enabled {
                     return None;
                 }
-                let provider = self.providers.get(&spec.kind)?;
+                let provider = self.provider(spec)?;
                 Some((
                     spec.id.clone(),
                     provider.probe(self.effective(spec, &agent)),
@@ -266,7 +283,12 @@ impl Launcher {
     }
 
     pub fn shutdown(&self) -> BoxFuture<()> {
-        let providers: Vec<Arc<dyn Provider>> = self.providers.values().cloned().collect();
+        let providers: Vec<Arc<dyn Provider>> = self
+            .providers
+            .values()
+            .chain(self.instances.values())
+            .cloned()
+            .collect();
         Box::pin(async move {
             for provider in providers {
                 provider.shutdown().await;
@@ -284,7 +306,28 @@ mod tests {
 
     struct StaticProvider(ProviderStatus, Calls);
 
+    #[test]
+    fn fake_profiles_match_the_registered_drivers() {
+        use s1_provider::fake::{FakeProvider, Profile};
+        for profile in Profile::ALL {
+            let declaration = FakeProvider::default().with_profile(profile).capabilities();
+            match profile {
+                Profile::Claude => {
+                    assert_eq!(declaration, s1_claude::ClaudeProvider::new().capabilities())
+                }
+                Profile::Codex => {
+                    assert_eq!(declaration, s1_codex::CodexProvider::new().capabilities())
+                }
+                _ => {}
+            }
+        }
+    }
+
     impl Provider for StaticProvider {
+        fn capabilities(&self) -> s1_protocol::model::Capabilities {
+            s1_protocol::model::Capabilities::native()
+        }
+
         fn start(&self, _config: SessionConfig) -> Start {
             Box::pin(async { Err(StartError::Failed("static".into())) })
         }

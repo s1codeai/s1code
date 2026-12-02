@@ -6,7 +6,6 @@ use http::{Method, Request, Response, StatusCode, header};
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::Incoming;
-use s1_protocol::model::now_ms;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
@@ -90,7 +89,7 @@ fn accept(engine: &Engine, token: &str, parts: &http::request::Parts) -> Result<
     let claims = engine
         .mcp()
         .attachments
-        .verify(token, now_ms())
+        .verify(token)
         .ok_or(Rejection::NotFound)?;
     if let Some(length) = parts.headers.get(header::CONTENT_LENGTH) {
         let matches = length

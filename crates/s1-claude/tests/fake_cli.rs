@@ -491,6 +491,7 @@ async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
         .expect("start");
     next(&mut handle).await;
     handle.send(DriverCommand::Prompt {
+        wake: false,
         text: "wait".into(),
         attachments: Vec::new(),
     });
@@ -501,6 +502,7 @@ async fn prompt_during_an_interrupt_is_rejected_not_dropped() {
     .await;
     handle.send(DriverCommand::Interrupt);
     handle.send(DriverCommand::Prompt {
+        wake: false,
         text: "late".into(),
         attachments: Vec::new(),
     });

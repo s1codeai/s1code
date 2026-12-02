@@ -561,6 +561,27 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         Some(selection) => validate_selection(&cx.engine.agents(), selection)?,
         None => inherited_selection(cx, &caller),
     };
+    let caps = cx
+        .engine
+        .launcher()
+        .capabilities(&selection.instance_id)
+        .ok_or_else(|| ToolError::invalid("Unknown provider instance."))?;
+    let runtime_mode = super::tasks::supported_modes(
+        &caps,
+        runtime_mode,
+        args.runtime_mode.is_some(),
+        interaction_mode,
+    )?;
+    if args
+        .attachments
+        .as_slice()
+        .iter()
+        .any(|item| !caps.attachments.contains(&item.kind))
+    {
+        return Err(ToolError::invalid(
+            "The selected provider does not support this attachment type.",
+        ));
+    }
     let prepared = match &strategy {
         Some(WorkspaceStrategy::Worktree {
             base_ref,
@@ -829,6 +850,12 @@ pub async fn create_threads(
         let runtime_mode = resolve_runtime_mode(parent.permission_mode, request.runtime_mode)?;
         let interaction_mode =
             resolve_interaction_mode(parent.interaction_mode, request.interaction_mode)?;
+        let runtime_mode = super::tasks::supported_modes(
+            &agent.capabilities,
+            runtime_mode,
+            matches!(request.runtime_mode, Some(Inheritable::Value(_))),
+            interaction_mode,
+        )?;
         let title = batch_title(&parent, request, index);
         let thread = cx
             .store()

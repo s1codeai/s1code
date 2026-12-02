@@ -1,0 +1,756 @@
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_daemon::engine::{DaemonPaths, Engine};
+use s1_daemon::store::{NewMessage, NewThread, Store};
+use s1_protocol::event::{EnvEvent, ThreadEvent, Usage};
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::item::{
+    ActionCode, ContextResetReason, DelegationStatus, Item, ItemBody, ItemStatus,
+};
+use s1_protocol::model::{GitStatus, now_ms};
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
+use tokio::sync::broadcast;
+
+struct Harness {
+    engine: Arc<Engine>,
+    thread: ThreadId,
+    temp: tempfile::TempDir,
+}
+
+impl Harness {
+    async fn new(temp: tempfile::TempDir, workspace: &Path) -> Self {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let engine = Engine::new(
+            store.clone(),
+            common::fake_launcher(Duration::ZERO),
+            "fake-live",
+        );
+        engine.set_paths(DaemonPaths {
+            home: temp.path().join("daemon"),
+            ..Default::default()
+        });
+        engine.refresh_agents().await;
+        engine.start_mcp().await.unwrap();
+        let project = store
+            .create_project(workspace.to_str().unwrap(), "Fake sandbox", None, now_ms())
+            .unwrap();
+        let thread = store
+            .create_thread(
+                NewThread {
+                    project_id: project.project_id,
+                    parent_thread_id: None,
+                    title: "Parent".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: PermissionMode::ApprovalRequired,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                now_ms(),
+            )
+            .unwrap()
+            .thread_id;
+        Self {
+            engine,
+            thread,
+            temp,
+        }
+    }
+
+    async fn select(&self, model: &str) {
+        self.engine
+            .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+                thread_id: self.thread.clone(),
+                model_id: Some(model.to_owned()),
+                title: None,
+                permission_mode: None,
+                effort: None,
+                agent_id: None,
+                archived: None,
+                interaction_mode: None,
+                pinned: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    fn send(&self, prompt: &str) {
+        self.engine
+            .send_message(&self.thread, &ClientMsgId::new(), NewMessage::text(prompt))
+            .unwrap();
+    }
+
+    async fn run(&self, model: &str) -> Vec<Item> {
+        self.run_events(model).await.0
+    }
+
+    async fn run_events(&self, model: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
+        let mut events = self.engine.hub().subscribe_thread(&self.thread);
+        self.select(model).await;
+        self.send("Please run the selected scenario.");
+        let mut observed = Vec::new();
+        let (turn, usage) = loop {
+            if let Some((_, event)) = next(&mut events).await.thread_event() {
+                if let ThreadEvent::TurnEnded { turn_id, usage, .. } = event {
+                    break (turn_id, usage);
+                }
+                observed.push(event);
+            }
+        };
+        let items = self
+            .engine
+            .store()
+            .timeline(&self.thread)
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.turn_id == turn)
+            .collect();
+        (items, usage, observed)
+    }
+
+    async fn until<T>(&self, mut read: impl FnMut() -> Option<T>) -> T {
+        let mut notifications = self.engine.notices().subscribe();
+        loop {
+            if let Some(result) = read() {
+                return result;
+            }
+            tokio::time::timeout(Duration::from_secs(10), notifications.changed())
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    }
+}
+
+async fn next(
+    events: &mut broadcast::Receiver<s1_protocol::rpc::EventFrame>,
+) -> s1_protocol::rpc::EventFrame {
+    tokio::time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn sandbox() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let output = Command::new("../../scripts/sandbox-repo.sh")
+        .arg(temp.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let path = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    (temp, path)
+}
+
+fn git(path: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn exit_code(items: &[Item]) -> Option<i32> {
+    items.iter().find_map(|item| match item.body {
+        ItemBody::ExecCommand { exit_code, .. } => exit_code,
+        _ => None,
+    })
+}
+
+fn assert_git_status(h: &Harness, dirty_files: u32) {
+    let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
+    assert_eq!(
+        snapshot
+            .threads
+            .iter()
+            .find(|thread| thread.thread_id == h.thread)
+            .unwrap()
+            .git_status,
+        Some(GitStatus {
+            branch: Some("main".into()),
+            dirty_files
+        })
+    );
+}
+
+#[tokio::test]
+async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_untouched() {
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    let head = |path: &Path| git(path, &["rev-parse", "HEAD"]);
+    let original = head(&origin);
+    let mut env = h.engine.hub().subscribe_env();
+    for expected in [b"Edited in turn 1\n", b"Edited in turn 2\n"] {
+        assert_eq!(exit_code(&h.run("edit").await), Some(0));
+        assert_git_status(&h, 7);
+        let fixture = repo.join("fixture");
+        assert_eq!(std::fs::read(fixture.join("modify.txt")).unwrap(), expected);
+        assert_eq!(
+            std::fs::read(fixture.join("added.txt")).unwrap(),
+            b"New file\n"
+        );
+        assert_eq!(
+            std::fs::read(fixture.join("after.txt")).unwrap(),
+            b"Rename this\n"
+        );
+        assert_eq!(
+            std::fs::read(fixture.join("binary.bin")).unwrap(),
+            [0, 128, 255]
+        );
+        assert_eq!(
+            std::fs::read(fixture.join("large.txt")).unwrap(),
+            vec![b'x'; 256 * 1024]
+        );
+        assert!(!fixture.join("delete.txt").exists() && !fixture.join("before.txt").exists());
+    }
+    assert!(!git(&repo, &["status", "--porcelain"]).is_empty());
+    assert_eq!(exit_code(&h.run("commit").await), Some(0));
+    assert_git_status(&h, 0);
+    let local = head(&repo);
+    assert_ne!(local, original);
+    assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+    assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
+    assert_git_status(&h, 0);
+    assert_eq!(head(&origin), original);
+    assert_eq!(exit_code(&h.run("push").await), Some(0));
+    assert_git_status(&h, 0);
+    assert_eq!(head(&origin), local);
+    assert_eq!(git(&origin, &["rev-parse", "alternate"]), original);
+    let mut counts = Vec::new();
+    while let Ok(event) = env.try_recv() {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = event.env_event()
+            && thread.thread_id == h.thread
+            && let Some(status) = thread.git_status
+        {
+            counts.push(status.dirty_files);
+        }
+    }
+    counts.dedup();
+    assert_eq!(counts, [7, 0]);
+
+    git(&repo, &["mv", "fixture/added.txt", "fixture/? renamed.txt"]);
+    assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
+    assert_git_status(&h, 1);
+    git(&repo, &["mv", "fixture/? renamed.txt", "fixture/added.txt"]);
+
+    std::fs::remove_file(repo.join(".s1-fake-sandbox")).unwrap();
+    let status = git(&repo, &["status", "--porcelain"]);
+    for prompt in ["edit", "commit", "push"] {
+        let items = h.run(prompt).await;
+        assert!(items.iter().any(|item| matches!(&item.body,
+            ItemBody::AgentMsg { text } if text.contains("scripts/sandbox-repo.sh")
+        )));
+        assert_eq!(head(&repo), local);
+        assert_eq!(head(&origin), local);
+        assert_eq!(git(&repo, &["status", "--porcelain"]), status);
+        assert!(
+            h.engine
+                .store()
+                .thread(&h.thread)
+                .unwrap()
+                .git_status
+                .is_none()
+        );
+    }
+    assert_eq!(
+        std::fs::read(repo.join("fixture/modify.txt")).unwrap(),
+        b"Edited in turn 2\n"
+    );
+}
+
+fn requests(
+    store: &Store,
+) -> Vec<(
+    ThreadId,
+    s1_protocol::ids::RequestId,
+    BTreeMap<String, Vec<String>>,
+)> {
+    store
+        .threads()
+        .unwrap()
+        .into_iter()
+        .flat_map(|thread| {
+            store
+                .timeline(&thread.thread_id)
+                .unwrap()
+                .into_iter()
+                .filter_map(move |item| match item.body {
+                    ItemBody::Question {
+                        request_id,
+                        questions,
+                        ..
+                    } if item.status == ItemStatus::Pending => Some((
+                        thread.thread_id.clone(),
+                        request_id,
+                        questions
+                            .into_iter()
+                            .map(|q| {
+                                let answer = q
+                                    .options
+                                    .first()
+                                    .map_or("Review".to_owned(), |o| o.label.clone());
+                                (q.id, vec![answer])
+                            })
+                            .collect(),
+                    )),
+                    _ => None,
+                })
+        })
+        .collect()
+}
+
+async fn complete_requests(h: &Harness, threads: usize) {
+    let store = h.engine.store();
+    h.until(|| (store.threads().unwrap().len() == threads).then_some(()))
+        .await;
+    h.until(|| {
+        store
+            .threads()
+            .unwrap()
+            .into_iter()
+            .all(|thread| !store.runs(&thread.thread_id).unwrap().is_empty())
+            .then_some(())
+    })
+    .await;
+    let mut changed = h.engine.notices().subscribe();
+    loop {
+        for (thread, request_id, answers) in requests(store) {
+            h.engine
+                .answer_question(&thread, request_id, answers)
+                .await
+                .unwrap();
+        }
+        for permission in store.pending_permissions().unwrap() {
+            h.engine
+                .resolve_permission(permission.request_id, Decision::AllowOnce, None)
+                .await
+                .unwrap();
+        }
+        if store
+            .threads()
+            .unwrap()
+            .into_iter()
+            .all(|thread| !thread.status.is_busy())
+        {
+            break;
+        }
+        tokio::time::timeout(Duration::from_secs(10), changed.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    complete_requests(&h, 3).await;
+    let store = h.engine.store();
+    let tasks = h
+        .until(|| {
+            let tasks = store.tasks_for_parent(&h.thread).unwrap();
+            (tasks.len() == 2
+                && tasks.iter().all(|task| {
+                    task.status == DelegationStatus::Completed
+                        && (task.mode == DelegationMode::Wait
+                            || task.completion_delivery == Some(CompletionDelivery::Delivered))
+                }))
+            .then_some(tasks)
+        })
+        .await;
+    for task in tasks {
+        let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
+        assert_eq!(child.parent_thread_id, Some(h.thread.clone()));
+    }
+    let parent_items = h
+        .until(|| {
+            let items = store.timeline(&h.thread).unwrap();
+            items
+                .iter()
+                .any(|item| {
+                    matches!(&item.body, ItemBody::UserMsg { text, .. }
+            if text.starts_with("Delegated task ") && text.contains("[completed]"))
+                })
+                .then_some(items)
+        })
+        .await;
+    assert_eq!(
+        parent_items
+            .iter()
+            .filter(|item| matches!(&item.body, ItemBody::UserMsg { text, .. }
+        if text.starts_with("Delegated task ") && text.contains("[completed]")))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("worktree").await;
+    h.send("Please run the selected scenario.");
+    let store = h.engine.store();
+    let tasks = h
+        .until(|| {
+            let tasks = store.tasks_for_parent(&h.thread).unwrap();
+            (tasks.len() == 2
+                && tasks
+                    .iter()
+                    .all(|task| task.status == DelegationStatus::Completed))
+            .then_some(tasks)
+        })
+        .await;
+    let mut paths = BTreeSet::new();
+    let mut contents = BTreeSet::new();
+    for task in tasks {
+        let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
+        let path = PathBuf::from(child.worktree_path.unwrap());
+        assert!(path.starts_with(h.temp.path().join("daemon/worktrees")));
+        contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
+        paths.insert(path);
+    }
+    assert_eq!(paths.len(), 2);
+    assert_eq!(
+        contents,
+        [
+            "Edited in worktree A\n".into(),
+            "Edited in worktree B\n".into()
+        ]
+        .into()
+    );
+    assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn fake_inbox_holds_two_approvals_and_one_question_in_three_threads() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let mut env = h.engine.hub().subscribe_env();
+    h.select("inbox").await;
+    h.send("Please run the selected scenario.");
+    let mut pending = BTreeSet::new();
+    while pending.len() < 2 {
+        if let Some(EnvEvent::PermissionPending { permission }) = next(&mut env).await.env_event() {
+            pending.insert(permission.thread_id);
+        }
+    }
+    let store = h.engine.store();
+    let questions = h
+        .until(|| {
+            let questions = requests(store);
+            (questions.len() == 1).then_some(questions)
+        })
+        .await;
+    let question_thread = &questions[0].0;
+    let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
+    assert_eq!(snapshot.permissions.len(), 2);
+    assert_eq!(snapshot.threads.len(), 3);
+    assert!(!pending.contains(question_thread));
+    assert!(pending.contains(&h.thread));
+    assert_eq!(
+        pending
+            .iter()
+            .filter(
+                |thread| store.thread(thread).unwrap().parent_thread_id.as_ref() == Some(&h.thread)
+            )
+            .count(),
+        1
+    );
+    complete_requests(&h, 3).await;
+}
+
+#[tokio::test]
+async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let update = |mode| s1_protocol::ops::ThreadUpdateParams {
+        thread_id: h.thread.clone(),
+        title: None,
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        agent_id: None,
+        archived: None,
+        interaction_mode: Some(mode),
+        pinned: None,
+    };
+    h.engine
+        .update_thread(&update(InteractionMode::Plan))
+        .await
+        .unwrap();
+    let planning = h.run("plan").await;
+    assert_eq!(
+        planning
+            .iter()
+            .filter(|item| matches!(item.body, ItemBody::ProposedPlan { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        h.engine.store().thread(&h.thread).unwrap().interaction_mode,
+        InteractionMode::Plan
+    );
+
+    let mut env = h.engine.hub().subscribe_env();
+    h.engine
+        .update_thread(&update(InteractionMode::Default))
+        .await
+        .unwrap();
+    h.send("Implement the proposed plan.");
+    loop {
+        if let Some(EnvEvent::PermissionPending { permission }) = next(&mut env).await.env_event() {
+            assert_eq!(permission.thread_id, h.thread);
+            h.engine
+                .resolve_permission(permission.request_id, Decision::AllowOnce, None)
+                .await
+                .unwrap();
+            break;
+        }
+    }
+    let store = h.engine.store();
+    h.until(|| {
+        (store.runs(&h.thread).unwrap().len() == 2
+            && store.runs(&h.thread).unwrap()[1].ended_at.is_some())
+        .then_some(())
+    })
+    .await;
+    let timeline = store.timeline(&h.thread).unwrap();
+    assert_eq!(
+        timeline
+            .iter()
+            .filter(|item| matches!(item.body, ItemBody::ProposedPlan { .. }))
+            .count(),
+        1
+    );
+    assert!(
+        timeline
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::EditDiff { .. })
+                && item.status == ItemStatus::Completed)
+    );
+    assert_eq!(
+        store.thread(&h.thread).unwrap().interaction_mode,
+        InteractionMode::Default
+    );
+}
+
+#[tokio::test]
+async fn fake_context_usage_grows_compacts_and_resets_across_turns() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let (_, first, _) = h.run_events("context").await;
+    let (_, second, _) = h.run_events("context").await;
+    let (_, compact, _) = h.run_events("context-compact").await;
+    let (_, reset, events) = h.run_events("context-reset").await;
+    let (_, after_reset, _) = h.run_events("context").await;
+
+    for usage in [&first, &second, &compact, &reset, &after_reset] {
+        assert_eq!(usage.context_window, Some(200_000));
+    }
+    assert!(first.context_tokens.unwrap() < second.context_tokens.unwrap());
+    assert!(compact.context_tokens.unwrap() < first.context_tokens.unwrap());
+    assert_eq!(reset.context_tokens, Some(1_200));
+    assert!(after_reset.context_tokens.unwrap() > reset.context_tokens.unwrap());
+    assert!(after_reset.context_tokens.unwrap() < first.context_tokens.unwrap());
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ThreadEvent::ContextReset {
+            item: Item {
+                body: ItemBody::ContextReset {
+                    reason: ContextResetReason::UserRequested
+                },
+                ..
+            }
+        }
+    )));
+}
+
+#[tokio::test]
+async fn fake_tools_rich_emits_structured_results_and_truncated_ansi_failure() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let items = h.run("tools-rich").await;
+    let action_items: std::collections::HashSet<_> =
+        items.iter().filter_map(|item| item.body.action()).collect();
+    for action in [
+        ActionCode::Read,
+        ActionCode::Search,
+        ActionCode::List,
+        ActionCode::Create,
+        ActionCode::Edit,
+        ActionCode::Move,
+        ActionCode::Delete,
+        ActionCode::Execute,
+        ActionCode::Fetch,
+        ActionCode::Call,
+        ActionCode::Delegate,
+    ] {
+        assert!(action_items.contains(&action), "{action:?}");
+    }
+    assert!(
+        items
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::Plan { ref entries } if entries.len() == 2))
+    );
+    let payload = |tool_name: &str| {
+        items
+            .iter()
+            .rev()
+            .find_map(|item| match &item.body {
+                ItemBody::Generic {
+                    tool,
+                    result: Some(result),
+                    ..
+                } if tool == tool_name => Some(result),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(payload("web_fetch")["status"], 200);
+    assert_eq!(
+        payload("mcp__images__preview")["content"][0]["mimeType"],
+        "image/png"
+    );
+    assert_eq!(
+        payload("mcp__docs__lookup")["structuredContent"]["results"][0]["line"],
+        4
+    );
+    let failed = items
+        .iter()
+        .find_map(|item| match &item.body {
+            ItemBody::ExecCommand {
+                exit_code: Some(1),
+                output,
+                ..
+            } if item.status == ItemStatus::Failed => Some(output),
+            _ => None,
+        })
+        .unwrap();
+    assert!(failed.head.starts_with("\x1b[32mPASS\x1b[0m"));
+    assert!(failed.is_truncated());
+    assert!(failed.tail.ends_with("Last assertion failed"));
+}
+
+#[tokio::test]
+async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let items = h.run("render").await;
+    let text = items
+        .iter()
+        .find_map(|item| match &item.body {
+            ItemBody::AgentMsg { text } => Some(text),
+            _ => None,
+        })
+        .unwrap();
+    assert!(text.contains("```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```"));
+    assert!(text.contains("```html\n<article><h1>Parser report</h1></article>\n```"));
+    assert!(
+        text.contains("<script>void 0</script><img src=\"https://example.invalid/preview.png\">")
+    );
+    assert_eq!(
+        text.split_once("```text\n")
+            .unwrap()
+            .1
+            .lines()
+            .filter(|line| *line == "large block")
+            .count(),
+        768
+    );
+}
+
+#[tokio::test]
+async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_mention() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let mut frames = h.engine.hub().subscribe_thread(&h.thread);
+    h.select("attach-demo").await;
+    h.send("Please run the selected scenario.");
+
+    let mut initial_turn = None;
+    let mut attached = None;
+    let mut echo = None;
+    let mut ended = 0;
+    while ended < 2 {
+        let event = next(&mut frames).await.thread_event().unwrap().1;
+        match event {
+            ThreadEvent::TurnStarted { turn_id, .. } if initial_turn.is_none() => {
+                initial_turn = Some(turn_id);
+            }
+            ThreadEvent::UserMsg {
+                item:
+                    Item {
+                        turn_id,
+                        body:
+                            ItemBody::UserMsg {
+                                text, attachments, ..
+                            },
+                        ..
+                    },
+            } if text == "Review @src/parser.rs" => {
+                assert_ne!(
+                    Some(turn_id),
+                    initial_turn,
+                    "self-sent demo attachment must start its own turn"
+                );
+                assert!(attached.is_none());
+                assert_eq!(attachments.len(), 1);
+                attached = attachments.into_iter().next();
+            }
+            ThreadEvent::AgentMsg {
+                item:
+                    Item {
+                        body: ItemBody::AgentMsg { text },
+                        ..
+                    },
+            } if text.contains("notes.md") => echo = Some(text),
+            ThreadEvent::TurnEnded { .. } => ended += 1,
+            _ => {}
+        }
+    }
+    let attachment = attached.unwrap();
+    assert_eq!(attachment.name, "notes.md");
+    assert_eq!(attachment.mime_type, "text/markdown");
+    let bytes = std::fs::read(
+        h.temp
+            .path()
+            .join(format!("daemon/attachments/{}.md", attachment.id)),
+    )
+    .unwrap();
+    assert_eq!(bytes, b"# Sandbox notes\nReview the parser.\n");
+    let echo = echo.unwrap();
+    assert!(echo.contains(&format!("notes.md (text/markdown, {} bytes)", bytes.len())));
+    assert!(echo.contains("@src/parser.rs"));
+    let items = h.run("attach").await;
+    assert!(
+        items
+            .iter()
+            .any(|item| matches!(&item.body, ItemBody::AgentMsg { text }
+        if text.contains("No attachments or file mentions.")))
+    );
+    assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 3);
+}

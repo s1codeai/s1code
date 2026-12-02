@@ -134,7 +134,7 @@ thread.newContext:
 
 thread.newContextResumeFailed:
   en: "New context, the previous session could not be resumed"
-  zh-CN: "新上下文，之前的会话无法恢复"
+  zh-CN: "新上下文，无法恢复之前的会话"
 
 thread.delegatedBy:
   en: "Delegated by %{agent}"
@@ -142,27 +142,34 @@ thread.delegatedBy:
 
 step.worked:
   en: "Worked for"
-  zh-CN: "工作了"
+  zh-CN: "用时"
 
 step.thought:
   en: "Thought"
-  zh-CN: "思考"
+  zh-CN: "已思考"
+
+step.thoughtBriefly:
+  en: "Thought%{sep}briefly"
+  zh-CN: "已思考%{sep}"
 
 step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
 
+composer.planMode:
+  en: Plan mode
+  zh-CN: 计划模式
 step.plan:
   en: "Plan"
   zh-CN: "计划"
 
 step.planItems.one:
   en: "%{count} item, %{done} done"
-  zh-CN: "%{count} 项，已完成 %{done} 项"
+  zh-CN: "已完成 %{done} / %{count} 项"
 
 step.planItems.other:
   en: "%{count} items, %{done} done"
-  zh-CN: "%{count} 项，已完成 %{done} 项"
+  zh-CN: "已完成 %{done} / %{count} 项"
 
 
 step.read:
@@ -183,11 +190,11 @@ step.searching:
 
 step.listed:
   en: "Listed"
-  zh-CN: "列出"
+  zh-CN: "查看"
 
 step.listing:
   en: "Listing"
-  zh-CN: "正在列出"
+  zh-CN: "正在查看"
 
 step.edited:
   en: "Edited"
@@ -217,6 +224,10 @@ step.moved:
   en: "Moved"
   zh-CN: "移动"
 
+step.moveTarget:
+  en: "%{from} → %{to}"
+  zh-CN: "%{from} → %{to}"
+
 step.moving:
   en: "Moving"
   zh-CN: "正在移动"
@@ -231,11 +242,11 @@ step.running:
 
 step.stopped:
   en: "Stopped"
-  zh-CN: "已中断"
+  zh-CN: "已停止"
 
 step.delegationResult:
   en: "Delegated results arrived"
-  zh-CN: "子任务结果已送达"
+  zh-CN: "收到子任务结果"
 
 step.asking:
   en: "Asking"
@@ -263,7 +274,7 @@ question.submit:
 
 question.dismissed:
   en: "Dismissed"
-  zh-CN: "已撤回"
+  zh-CN: "已取消"
 
 attachment.image:
   en: "Image"
@@ -307,7 +318,7 @@ step.awaitingApproval:
 
 step.waitApproval:
   en: "Waiting for your approval to run %{command}"
-  zh-CN: "等待你的审批后运行 %{command}"
+  zh-CN: "等待批准运行 %{command}"
 
 step.label:
   en: "%{verb} %{object}"
@@ -331,15 +342,15 @@ step.matches.other:
 
 step.matchesInOneFile.one:
   en: "%{count} match in 1 file"
-  zh-CN: "%{count} 处，1 个文件"
+  zh-CN: "1 个文件 %{count} 处匹配"
 
 step.matchesInOneFile.other:
   en: "%{count} matches in 1 file"
-  zh-CN: "%{count} 处，1 个文件"
+  zh-CN: "1 个文件 %{count} 处匹配"
 
 step.matchesInFiles:
   en: "%{count} matches in %{files} files"
-  zh-CN: "%{count} 处，%{files} 个文件"
+  zh-CN: "%{files} 个文件 %{count} 处匹配"
 
 step.exitCode:
   en: "exit %{code}"
@@ -351,99 +362,99 @@ step.failed:
 
 explore.commands.one:
   en: "Ran %{count} command"
-  zh-CN: "执行了 %{count} 条命令"
+  zh-CN: "运行 %{count} 条命令"
 
 explore.commands.other:
   en: "Ran %{count} commands"
-  zh-CN: "执行了 %{count} 条命令"
+  zh-CN: "运行 %{count} 条命令"
 
 explore.reads.one:
   en: "Read %{count} file"
-  zh-CN: "读取了 %{count} 个文件"
+  zh-CN: "读取 %{count} 个文件"
 
 explore.reads.other:
   en: "Read %{count} files"
-  zh-CN: "读取了 %{count} 个文件"
+  zh-CN: "读取 %{count} 个文件"
 
 explore.searches.one:
   en: "Searched %{count} time"
-  zh-CN: "搜索了 %{count} 次"
+  zh-CN: "搜索 %{count} 次"
 
 explore.searches.other:
   en: "Searched %{count} times"
-  zh-CN: "搜索了 %{count} 次"
+  zh-CN: "搜索 %{count} 次"
 
 explore.pages.one:
   en: "Fetched %{count} page"
-  zh-CN: "获取了 %{count} 个网页"
+  zh-CN: "获取 %{count} 个网页"
 
 explore.pages.other:
   en: "Fetched %{count} pages"
-  zh-CN: "获取了 %{count} 个网页"
+  zh-CN: "获取 %{count} 个网页"
 
 explore.lists.one:
   en: "Listed %{count} directory"
-  zh-CN: "列出了 %{count} 个目录"
+  zh-CN: "查看 %{count} 个目录"
 
 explore.lists.other:
   en: "Listed %{count} directories"
-  zh-CN: "列出了 %{count} 个目录"
+  zh-CN: "查看 %{count} 个目录"
 
 explore.edits.one:
   en: "Edited %{count} file"
-  zh-CN: "编辑了 %{count} 个文件"
+  zh-CN: "编辑 %{count} 个文件"
 
 explore.edits.other:
   en: "Edited %{count} files"
-  zh-CN: "编辑了 %{count} 个文件"
+  zh-CN: "编辑 %{count} 个文件"
 
 explore.creates.one:
   en: "Created %{count} file"
-  zh-CN: "创建了 %{count} 个文件"
+  zh-CN: "新建 %{count} 个文件"
 
 explore.creates.other:
   en: "Created %{count} files"
-  zh-CN: "创建了 %{count} 个文件"
+  zh-CN: "新建 %{count} 个文件"
 
 explore.deletes.one:
   en: "Deleted %{count} file"
-  zh-CN: "删除了 %{count} 个文件"
+  zh-CN: "删除 %{count} 个文件"
 
 explore.deletes.other:
   en: "Deleted %{count} files"
-  zh-CN: "删除了 %{count} 个文件"
+  zh-CN: "删除 %{count} 个文件"
 
 explore.moves.one:
   en: "Moved %{count} file"
-  zh-CN: "移动了 %{count} 个文件"
+  zh-CN: "移动 %{count} 个文件"
 
 explore.moves.other:
   en: "Moved %{count} files"
-  zh-CN: "移动了 %{count} 个文件"
+  zh-CN: "移动 %{count} 个文件"
 
 explore.agents.one:
   en: "Ran %{count} subagent"
-  zh-CN: "运行了 %{count} 个子 Agent"
+  zh-CN: "委派 %{count} 个子任务"
 
 explore.agents.other:
   en: "Ran %{count} subagents"
-  zh-CN: "运行了 %{count} 个子 Agent"
+  zh-CN: "委派 %{count} 个子任务"
 
 explore.messages.one:
   en: "Received %{count} message"
-  zh-CN: "收到了 %{count} 条消息"
+  zh-CN: "收到 %{count} 条消息"
 
 explore.messages.other:
   en: "Received %{count} messages"
-  zh-CN: "收到了 %{count} 条消息"
+  zh-CN: "收到 %{count} 条消息"
 
 explore.questions.one:
   en: "Asked %{count} question"
-  zh-CN: "提出了 %{count} 个问题"
+  zh-CN: "提问 %{count} 次"
 
 explore.questions.other:
   en: "Asked %{count} questions"
-  zh-CN: "提出了 %{count} 个问题"
+  zh-CN: "提问 %{count} 次"
 
 explore.calls.one:
   en: "Made %{count} tool call"
@@ -455,19 +466,19 @@ explore.calls.other:
 
 explore.plans.one:
   en: "Updated %{count} plan"
-  zh-CN: "更新了 %{count} 个计划"
+  zh-CN: "更新计划 %{count} 次"
 
 explore.plans.other:
   en: "Updated %{count} plans"
-  zh-CN: "更新了 %{count} 个计划"
+  zh-CN: "更新计划 %{count} 次"
 
 explore.thoughts.one:
   en: "%{count} thought"
-  zh-CN: "思考了 %{count} 次"
+  zh-CN: "思考 %{count} 次"
 
 explore.thoughts.other:
   en: "%{count} thoughts"
-  zh-CN: "思考了 %{count} 次"
+  zh-CN: "思考 %{count} 次"
 
 explore.events.one:
   en: "%{count} system event"
@@ -484,6 +495,22 @@ explore.failed.one:
 explore.failed.other:
   en: "%{count} failed"
   zh-CN: "%{count} 项失败"
+
+explore.steps.one:
+  en: "%{count} step"
+  zh-CN: "%{count} 个步骤"
+
+explore.steps.other:
+  en: "%{count} steps"
+  zh-CN: "%{count} 个步骤"
+
+explore.more.one:
+  en: "%{count} more"
+  zh-CN: "另有 %{count} 项"
+
+explore.more.other:
+  en: "%{count} more"
+  zh-CN: "另有 %{count} 项"
 
 list.separator:
   en: ", "
@@ -519,11 +546,11 @@ delegation.failed:
 
 delegation.stopped:
   en: "stopped"
-  zh-CN: "已中断"
+  zh-CN: "已停止"
 
 system.interrupted:
   en: "Interrupted, the agent stopped before finishing"
-  zh-CN: "已中断，Agent 没有完成就停止了"
+  zh-CN: "已中断，Agent 尚未完成"
 
 system.agentExited:
   en: "The agent exited"
@@ -531,11 +558,11 @@ system.agentExited:
 
 system.agentError:
   en: "The agent reported an error"
-  zh-CN: "Agent 报告了错误"
+  zh-CN: "Agent 发生错误"
 
 system.authRequired:
   en: "The agent needs you to sign in"
-  zh-CN: "Agent 需要你先登录"
+  zh-CN: "Agent 需要先登录"
 
 system.unknown:
   en: "Status update"
@@ -547,7 +574,7 @@ detail.prompt:
 
 detail.omitted:
   en: "%{bytes} bytes omitted"
-  zh-CN: "省略了 %{bytes} 字节"
+  zh-CN: "已省略 %{bytes} 字节"
 
 detail.location:
   en: "%{path}:%{line}"
@@ -587,11 +614,11 @@ approval.generic:
 
 approval.subject.execute:
   en: "A command"
-  zh-CN: "一条命令"
+  zh-CN: "待运行命令"
 
 approval.subject.delete:
   en: "Files to delete"
-  zh-CN: "要删除的文件"
+  zh-CN: "待删除文件"
 
 approval.subject.edit:
   en: "File changes"
@@ -599,11 +626,11 @@ approval.subject.edit:
 
 approval.subject.fetch:
   en: "A web page"
-  zh-CN: "一个网页"
+  zh-CN: "网页请求"
 
 approval.subject.generic:
   en: "A tool call"
-  zh-CN: "一次工具调用"
+  zh-CN: "工具调用"
 
 approval.cwdPrompt:
   en: "%{cwd} $"
@@ -731,29 +758,13 @@ more.archive:
   en: "Archive"
   zh-CN: "归档"
 
-scene.replay:
-  en: "Replay the recorded scene"
-  zh-CN: "重放实录场景"
+plan.implementPrompt:
+  en: "Implement the proposed plan"
+  zh-CN: "实施上述计划"
 
-scene.replayHint:
-  en: "Plays the turn again on its recorded timeline"
-  zh-CN: "按录制时的时间轴重新播放这一轮"
-
-scene.replayManual:
-  en: "Replay and wait at the approval"
-  zh-CN: "重放并停在审批处"
-
-scene.replayManualHint:
-  en: "Continues after you allow the command"
-  zh-CN: "你允许命令后才继续"
-
-scene.jumpToEnd:
-  en: "Jump to the end"
-  zh-CN: "直接跳到结尾"
-
-scene.note:
-  en: "This build replays a recorded session and does not connect to a daemon"
-  zh-CN: "当前版本回放一段实录会话，不连接 Daemon"
+plan.implement:
+  en: "Implement plan"
+  zh-CN: "实施计划"
 
 
 transport.local:
@@ -824,14 +835,6 @@ toast.copyFailed:
 toast.revealFailed:
   en: "Couldn't show this location"
   zh-CN: "无法显示这个位置"
-
-failure.sceneReadOnly:
-  en: "This build replays a recorded session, so it cannot send or change anything"
-  zh-CN: "当前版本只回放实录会话，不能发送或修改"
-
-failure.sceneRecordsApproval:
-  en: "The recorded session only has an approval, so Deny cannot be replayed"
-  zh-CN: "实录会话里只有允许这一种结果，无法回放拒绝"
 
 failure.permissionNotPending:
   en: "This approval was already answered"
@@ -1204,10 +1207,6 @@ settings.env.online:
 settings.env.onlineLine:
   en: "%{state} · %{detail}"
   zh-CN: "%{state} · %{detail}"
-
-settings.env.replay:
-  en: "Replaying a recorded session"
-  zh-CN: "正在回放录制的会话"
 
 settings.env.restart:
   en: "Restart daemon"
@@ -1838,10 +1837,6 @@ sidebar.markAllRead:
   en: "Mark All as Read"
   zh-CN: "全部标为已读"
 
-step.briefly:
-  en: "briefly"
-  zh-CN: "片刻"
-
 context.percentUsed:
   en: "%{used}% context used"
   zh-CN: "已用 %{used}% 上下文"
@@ -1853,6 +1848,10 @@ context.tokensUsed:
 context.ofTokens:
   en: "%{used} / %{max} tokens"
   zh-CN: "%{used} / %{max} tokens"
+
+picker.scenarios:
+  en: "Search test scenarios…"
+  zh-CN: "搜索测试场景…"
 
 picker.search:
   en: "Search models…"
@@ -1897,6 +1896,26 @@ envbar.runOn:
 envbar.location:
   en: "%{project} · %{env}"
   zh-CN: "%{project} · %{env}"
+
+envbar.gitStatus:
+  en: "%{branch} · %{status}"
+  zh-CN: "%{branch} · %{status}"
+
+envbar.detached:
+  en: "Detached HEAD"
+  zh-CN: "分离 HEAD"
+
+envbar.gitClean:
+  en: "Clean"
+  zh-CN: "无改动"
+
+envbar.gitDirty.one:
+  en: "%{count} changed file"
+  zh-CN: "%{count} 个文件有改动"
+
+envbar.gitDirty.other:
+  en: "%{count} changed files"
+  zh-CN: "%{count} 个文件有改动"
 
 time.now:
   en: "now"

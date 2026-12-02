@@ -40,7 +40,7 @@ struct Provider {
     models: Vec<Model>,
     #[serde(skip_serializing_if = "Option::is_none")]
     omitted_models: Option<usize>,
-    runtime_modes: &'static [PermissionMode],
+    runtime_modes: Vec<PermissionMode>,
     can_run_child_task: bool,
     can_run_cross_provider_child_task: bool,
     constraints: Vec<String>,
@@ -75,13 +75,6 @@ struct Features {
     scheduled_tasks: bool,
     max_batch_threads: usize,
 }
-
-const RUNTIME_MODES: &[PermissionMode] = &[
-    PermissionMode::ApprovalRequired,
-    PermissionMode::AutoAcceptEdits,
-    PermissionMode::Auto,
-    PermissionMode::FullAccess,
-];
 
 pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
     ensure_local(args.environment_id.as_deref())?;
@@ -174,7 +167,7 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
             .map(|model| model_entry(model, kind))
             .collect(),
         omitted_models: (omitted > 0).then_some(omitted),
-        runtime_modes: RUNTIME_MODES,
+        runtime_modes: agent.capabilities.permission_modes.clone(),
         can_run_child_task: ready,
         can_run_cross_provider_child_task: ready,
         constraints: if ready {

@@ -7,8 +7,6 @@ const unknownThread = () => t("failure.unknownThread");
 const agentStartFailed = () => t("failure.agentStartFailed");
 
 const texts: Record<FailureCode, () => string> = {
-  sceneReadOnly: () => t("failure.sceneReadOnly"),
-  sceneRecordsApproval: () => t("failure.sceneRecordsApproval"),
   permissionNotPending,
   alreadyResolved: permissionNotPending,
   permissionExpired: permissionNotPending,
@@ -30,10 +28,8 @@ const texts: Record<FailureCode, () => string> = {
   internal: generic,
   homeUnknown: generic,
   liveUnavailable: generic,
-  sceneUnreadable: generic,
   sessionStartFailed: generic,
   unknownEnvironment: generic,
-  unknownScene: generic,
 };
 
 export function failureText(code: FailureCode | null | undefined): string {
