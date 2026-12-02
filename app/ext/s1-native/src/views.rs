@@ -234,6 +234,29 @@ pub struct ImageView {
     pub src: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FileEntryView {
+    pub path: String,
+    pub size_bytes: f64,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FileListView {
+    pub root: String,
+    pub files: Vec<FileEntryView>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct FileTextView {
+    pub path: String,
+    pub text: String,
+    pub size_bytes: f64,
+    pub binary: bool,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,

@@ -1,7 +1,7 @@
 import { signal, Storage } from "nsh";
 import { currentThreadId, type ThreadView } from "../../store/client";
 
-export type WorkbenchSurface = "changes" | "subagents" | "tools" | "context" | "child";
+export type WorkbenchSurface = "changes" | "files" | "subagents" | "tools" | "context" | "child";
 export type WorkbenchTab = WorkbenchSurface;
 export type WorkbenchLayout = "conversation" | "split" | "workbench";
 export type SettingsPage =

@@ -12,6 +12,8 @@ import {
   type Decision,
   type EnvironmentView,
   type FailureCode,
+  type FileListView,
+  type FileTextView,
   type FollowUp,
   type ItemUpdate,
   type ItemView,
@@ -39,6 +41,8 @@ export type {
   EnvironmentKind,
   EnvironmentView,
   FailureCode,
+  FileListView,
+  FileTextView,
   FollowUp,
   HunkView,
   ItemKind,
@@ -329,6 +333,14 @@ export function approvalsFor(threadId: string | null): ApprovalView[] {
       .map((thread) => thread.threadId),
   );
   return approvalsSignal().filter((approval) => approval.threadId === threadId || children.has(approval.threadId));
+}
+
+export async function workspaceFiles(threadId: string): Promise<FileListView | null> {
+  return Client.workspaceFiles(LOCAL, threadId).then((view) => view ?? null);
+}
+
+export async function workspaceFileRead(threadId: string, path: string): Promise<FileTextView | null> {
+  return Client.workspaceFileRead(LOCAL, threadId, path).then((view) => view ?? null);
 }
 
 export async function boot() {

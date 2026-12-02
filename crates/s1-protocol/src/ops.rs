@@ -202,6 +202,45 @@ pub struct QuestionAnswerParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFilesParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileParams {
+    pub thread_id: ThreadId,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFile {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileList {
+    pub root: String,
+    pub files: Vec<WorkspaceFile>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileContent {
+    pub path: String,
+    pub text: String,
+    pub size_bytes: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionResolveParams {
     pub request_id: RequestId,
     pub decision: Decision,
@@ -277,6 +316,18 @@ op!(
     ProjectSummary
 );
 op!(ProjectRemove, "project.remove", ProjectRef, Empty);
+op!(
+    WorkspaceFiles,
+    "workspace.files",
+    WorkspaceFilesParams,
+    WorkspaceFileList
+);
+op!(
+    WorkspaceFileRead,
+    "workspace.file.read",
+    WorkspaceFileParams,
+    WorkspaceFileContent
+);
 
 #[cfg(test)]
 mod tests {

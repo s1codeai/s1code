@@ -467,4 +467,22 @@ impl Client {
         let _ = thread_id;
         ActionResult::ok()
     }
+
+    pub async fn workspace_files(env_id: String, thread_id: String) -> Option<crate::views::FileListView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::workspace::list(thread_id).await
+    }
+
+    pub async fn workspace_file_read(
+        env_id: String,
+        thread_id: String,
+        path: String,
+    ) -> Option<crate::views::FileTextView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::workspace::read(thread_id, path).await
+    }
 }

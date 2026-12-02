@@ -309,6 +309,20 @@ test("the subagents tab lists a running child and pins it read-only", async () =
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("the files tab lists real workspace files and opens one read-only", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:chip-changes", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:tab-files");
+  await app.press("id:tab-files");
+  await app.waitFor("id:files-panel");
+  await app.waitUntil(() => app.shows("id:file-tree-src/parser.rs"), { timeout: 8000 });
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:file-text", { timeout: 8000 });
+  expect(app.texts().some((line) => line.includes("parse_line"))).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

@@ -9,7 +9,7 @@ use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
     HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
     ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate,
-    ThreadDelete, ThreadUpdate, ThreadUpdateParams,
+    ThreadDelete, ThreadUpdate, ThreadUpdateParams, WorkspaceFileRead, WorkspaceFiles,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -317,6 +317,15 @@ impl Engine {
         self.shared.launcher.registry().get(agent_id).is_some()
     }
 
+    fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
+        let thread = self.store().thread(thread_id)?;
+        let project = self.store().project(&thread.project_id)?;
+        match thread.worktree_path {
+            Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
+            _ => Ok(PathBuf::from(project.workspace_root)),
+        }
+    }
+
     pub async fn handle(self: &Arc<Self>, request: &Request) -> Result<Value, RpcError> {
         match request.op.as_str() {
             Hello::NAME => to_value(self.hello(request.params::<Hello>()?)),
@@ -395,6 +404,16 @@ impl Engine {
                     project_id: params.project_id,
                 });
                 to_value(Ok(Empty {}))
+            }
+            WorkspaceFiles::NAME => {
+                let params = request.params::<WorkspaceFiles>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::list(&root))
+            }
+            WorkspaceFileRead::NAME => {
+                let params = request.params::<WorkspaceFileRead>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::read(&root, &params.path))
             }
             ProjectCreate::NAME => {
                 let params = request.params::<ProjectCreate>()?;

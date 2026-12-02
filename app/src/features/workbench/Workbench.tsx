@@ -1,4 +1,4 @@
-import { Scroll, View } from "nsh";
+import { effect, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentItemIds, item, type ItemView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
@@ -10,6 +10,7 @@ import { FileRow } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ToolView } from "../thread/ToolView";
 import { ContextPanel } from "./ContextPanel";
+import { FilesPanel, refreshFiles } from "./FilesPanel";
 import { PinnedChild, SubagentsPanel } from "./SubagentsPanel";
 
 function Changes() {
@@ -40,14 +41,6 @@ function Changes() {
   );
 }
 
-function Subagents() {
-  return <SubagentsPanel />;
-}
-
-function Pinned() {
-  return <PinnedChild />;
-}
-
 function ToolDetails() {
   const value = () => {
     const id = selectedTool();
@@ -71,52 +64,88 @@ function ToolDetails() {
   );
 }
 
+function SurfaceBody() {
+  return (
+    <View class="w-full">
+      <If when={workbenchTab() === "subagents"}>
+        <SubagentsPanel />
+      </If>
+      <If when={workbenchTab() === "files"}>
+        <FilesPanel />
+      </If>
+      <If when={workbenchTab() === "context"}>
+        <ContextPanel />
+      </If>
+      <If when={workbenchTab() === "tools"}>
+        <ToolDetails />
+      </If>
+      <If when={workbenchTab() === "child"}>
+        <PinnedChild />
+      </If>
+      <If when={workbenchTab() === "changes"}>
+        <Changes />
+      </If>
+    </View>
+  );
+}
+
 export function Workbench() {
+  effect(() => {
+    if (workbenchTab() === "files") refreshFiles();
+  });
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
       <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-line-1 px-2">
-        <Tabs label={t("workbench.sections")}>
-          <Tab
-            testID="tab-changes"
-            icon="diff"
-            label={t("chip.changes")}
-            selected={workbenchTab() === "changes"}
-            onPress={() => openWorkbench("changes")}
-          />
-          <Tab
-            testID="tab-subagents"
-            icon="fork"
-            label={t("chip.subagents")}
-            selected={workbenchTab() === "subagents"}
-            onPress={() => openWorkbench("subagents")}
-          />
-          <Tab
-            testID="tab-context"
-            icon="sliders"
-            label={t("chip.context")}
-            selected={workbenchTab() === "context"}
-            onPress={() => openWorkbench("context")}
-          />
-          <If when={pinnedChild()}>
+        <View class="min-w-0 flex-1 overflow-hidden">
+          <Tabs label={t("workbench.sections")}>
             <Tab
-              testID="tab-child"
+              testID="tab-changes"
+              icon="diff"
+              label={t("chip.changes")}
+              selected={workbenchTab() === "changes"}
+              onPress={() => openWorkbench("changes")}
+            />
+            <Tab
+              testID="tab-files"
+              icon="folder"
+              label={t("chip.files")}
+              selected={workbenchTab() === "files"}
+              onPress={() => openWorkbench("files")}
+            />
+            <Tab
+              testID="tab-context"
+              icon="sliders"
+              label={t("chip.context")}
+              selected={workbenchTab() === "context"}
+              onPress={() => openWorkbench("context")}
+            />
+            <Tab
+              testID="tab-subagents"
               icon="fork"
-              label={t("chip.child")}
-              selected={workbenchTab() === "child"}
-              onPress={() => openWorkbench("child")}
+              label={t("chip.subagents")}
+              selected={workbenchTab() === "subagents"}
+              onPress={() => openWorkbench("subagents")}
             />
-          </If>
-          <If when={selectedTool() !== null}>
-            <Tab
-              testID="tab-tools"
-              icon="terminal"
-              label={t("chip.tool")}
-              selected={workbenchTab() === "tools"}
-              onPress={() => openWorkbench("tools")}
-            />
-          </If>
-        </Tabs>
-        <View class="flex-1" />
+            <If when={pinnedChild()}>
+              <Tab
+                testID="tab-child"
+                icon="fork"
+                label={t("chip.child")}
+                selected={workbenchTab() === "child"}
+                onPress={() => openWorkbench("child")}
+              />
+            </If>
+            <If when={selectedTool() !== null}>
+              <Tab
+                testID="tab-tools"
+                icon="terminal"
+                label={t("chip.tool")}
+                selected={workbenchTab() === "tools"}
+                onPress={() => openWorkbench("tools")}
+              />
+            </If>
+          </Tabs>
+        </View>
         <IconButton
           icon={workbenchIsMaximized() ? "sidebar" : "panel"}
           label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
@@ -126,18 +155,7 @@ export function Workbench() {
         <IconButton icon="close" label={t("common.close")} onPress={closeWorkbench} testID="close-workbench" />
       </View>
       <Scroll class="flex-1" testID="workbench-body">
-        <View class="w-full">
-          <If
-            when={workbenchTab() === "subagents"}
-            else={
-              <If when={workbenchTab() === "tools"} else={<If when={workbenchTab() === "context"} else={<If when={workbenchTab() === "child"} else={<Changes />}><Pinned /></If>}><ContextPanel /></If>}>
-                <ToolDetails />
-              </If>
-            }
-          >
-            <Subagents />
-          </If>
-        </View>
+        <SurfaceBody />
       </Scroll>
     </View>
   );

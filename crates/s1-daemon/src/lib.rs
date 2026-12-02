@@ -3,6 +3,7 @@ pub mod awake;
 pub mod clock;
 pub mod db;
 pub mod engine;
+pub mod files;
 pub mod hub;
 pub mod launcher;
 pub mod mcp;

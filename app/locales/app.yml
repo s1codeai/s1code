@@ -728,6 +728,30 @@ chip.child:
   en: "Subagent"
   zh-CN: "子任务"
 
+chip.files:
+  en: "Files"
+  zh-CN: "文件"
+
+files.empty:
+  en: "No files in this workspace yet"
+  zh-CN: "这个工作区还没有文件"
+
+files.binary:
+  en: "Binary"
+  zh-CN: "二进制"
+
+files.binaryBody:
+  en: "This file is binary and is not shown."
+  zh-CN: "这是二进制文件，不在界面里显示。"
+
+files.bytes:
+  en: "%{size} bytes"
+  zh-CN: "%{size} 字节"
+
+files.truncated:
+  en: "Truncated at the read limit"
+  zh-CN: "已达读取上限，内容被截断"
+
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
