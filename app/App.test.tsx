@@ -219,11 +219,18 @@ test("closing the window keeps the app running until it is reopened", async () =
 for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitFor("id:worked");
+    await app.waitFor("id:file-list");
+    if (locale === "en") await app.setViewport(360, 720);
+    const files = app.layout("id:file-list");
+    if (locale === "en") await app.press("id:open-drawer");
     await app.press("id:nav-new");
     await app.type("id:new-input", "Check the parser again");
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 12000 });
+    const panel = app.layout("id:approval-dock");
+    if (!panel || !files) throw new Error("Review panel missing");
+    expect(panel.x).toBe(files.x);
+    expect(panel.width).toBe(files.width);
     const deny = locale === "zh-CN";
     expect(app.texts()).toContain(deny ? "拒绝" : "Allow once");
     await app.press(deny ? "id:approval-deny" : "id:approval-once");

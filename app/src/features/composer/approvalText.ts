@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import type { ActionCode, ApprovalView } from "../../store/client";
+import type { IconName } from "../../ui/icons";
 import { relativePath } from "../thread/paths";
 
 type ActionGroup = "execute" | "delete" | "edit" | "fetch" | "generic";
@@ -18,12 +19,20 @@ const groups: Record<ActionCode, ActionGroup> = {
   call: "generic",
 };
 
-function groupOf(action: ActionCode): ActionGroup {
-  return groups[action];
+const actionIcons: Record<ActionGroup, IconName> = {
+  execute: "terminal",
+  delete: "trash",
+  edit: "diff",
+  fetch: "cloud",
+  generic: "cube",
+};
+
+export function approvalIcon(action: ActionCode): IconName {
+  return actionIcons[groups[action]];
 }
 
 export function approvalRequest(approval: ApprovalView, agent: string): string {
-  switch (groupOf(approval.action)) {
+  switch (groups[approval.action]) {
     case "execute":
       return t("approval.run", { agent });
     case "delete":
@@ -38,7 +47,7 @@ export function approvalRequest(approval: ApprovalView, agent: string): string {
 }
 
 function fallbackSubject(action: ActionCode): string {
-  switch (groupOf(action)) {
+  switch (groups[action]) {
     case "execute":
       return t("approval.subject.execute");
     case "delete":

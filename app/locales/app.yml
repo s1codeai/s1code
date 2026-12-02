@@ -644,9 +644,9 @@ approval.subject.generic:
   en: "A tool call"
   zh-CN: "工具调用"
 
-approval.cwdPrompt:
-  en: "%{cwd} $"
-  zh-CN: "%{cwd} $"
+approval.directory:
+  en: "In %{cwd}"
+  zh-CN: "目录：%{cwd}"
 
 approval.deny:
   en: "Deny"
@@ -655,6 +655,10 @@ approval.deny:
 approval.allowSession:
   en: "Allow %{scope} for session"
   zh-CN: "本会话允许 %{scope}"
+
+approval.sessionScope:
+  en: "Session scope: %{scope}"
+  zh-CN: "本会话授权范围：%{scope}"
 
 approval.allowSessionShort:
   en: "Allow for session"
@@ -993,8 +997,8 @@ archive.confirmTitle:
   zh-CN: "归档这个对话？"
 
 archive.confirmBody:
-  en: "“%{title}” moves to Archived in Settings. You can restore it there."
-  zh-CN: "「%{title}」会移到设置里的已归档，可以在那里恢复。"
+  en: "You can restore this chat from Archived in Settings."
+  zh-CN: "归档后可从设置的「已归档」中恢复。"
 
 common.cancel:
   en: "Cancel"
@@ -1121,8 +1125,8 @@ settings.archived.delete:
   zh-CN: "删除"
 
 settings.archived.deleteBody:
-  en: "“%{title}” and its history will be removed. This can't be undone."
-  zh-CN: "「%{title}」及其记录会被删除，无法恢复。"
+  en: "This chat and its history will be permanently deleted."
+  zh-CN: "对话及其历史记录将永久删除。"
 
 settings.archived.deleteTitle:
   en: "Delete this chat?"
@@ -1629,8 +1633,8 @@ settings.workspace.removeBody.other:
   zh-CN: "其中的 %{count} 个对话会被删除，磁盘上的文件夹保持不变。"
 
 settings.workspace.removeTitle:
-  en: "Remove “%{name}”?"
-  zh-CN: "移除「%{name}」？"
+  en: "Remove this workspace?"
+  zh-CN: "移除这个工作区？"
 
 settings.workspace.rename:
   en: "Rename"

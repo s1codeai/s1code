@@ -7,6 +7,7 @@ export type SheetProps = {
   label: string;
   testID?: string;
   children?: JSX.Element;
+  onOpen?: () => void;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -20,6 +21,7 @@ export function Sheet(props: SheetProps) {
       closeOnSwipe={side() === "bottom"}
       grabber={side() === "bottom"}
       grabberClass="mx-auto mt-2 mb-1 h-1 w-[34px] rounded-full bg-line-2"
+      onOpen={props.onOpen}
       onOpenChange={(event: { open: boolean }) => props.onOpenChange(event.open)}
       backdropClass="bg-scrim"
       popupStyle={side() === "left" ? {

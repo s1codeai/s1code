@@ -44,7 +44,8 @@ export function finishThreadRename(thread: ThreadView, value: string | null) {
 export async function deleteWithConfirm(thread: ThreadView) {
   const ok = await confirmIf(prefs().confirmDelete, {
     title: t("settings.archived.deleteTitle"),
-    body: t("settings.archived.deleteBody", { title: thread.title || t("thread.untitled") }),
+    target: { icon: "chat", name: thread.title || t("thread.untitled") },
+    body: t("settings.archived.deleteBody"),
     action: t("settings.archived.delete"),
     destructive: true,
   });
@@ -59,7 +60,8 @@ export function finishWorkspaceRename(project: ProjectView, value: string | null
 
 export async function removeWorkspace(project: ProjectView) {
   const ok = await askConfirm({
-    title: t("settings.workspace.removeTitle", { name: project.name }),
+    title: t("settings.workspace.removeTitle"),
+    target: { icon: "folder", name: project.name },
     body: tn("settings.workspace.removeBody", allThreadsOf(project).length),
     action: t("settings.workspace.remove"),
     destructive: true,
