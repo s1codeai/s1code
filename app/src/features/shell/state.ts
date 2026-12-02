@@ -1,7 +1,7 @@
 import { signal, Storage } from "nsh";
 import { currentThreadId } from "../../store/client";
 
-export type WorkbenchSurface = "changes" | "subagents";
+export type WorkbenchSurface = "changes" | "subagents" | "tools";
 export type WorkbenchTab = WorkbenchSurface;
 export type WorkbenchLayout = "conversation" | "split" | "workbench";
 export type SettingsPage =
@@ -23,6 +23,7 @@ const DEFAULT_WORKBENCH_WIDTH = 420;
 const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
+const workbenchTool = signal<string | null>(null);
 const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
 const workbenchMaximized = signal(false);
 const workbenchMemory = signal<Map<string, WorkbenchTab>>(new Map());
@@ -45,6 +46,7 @@ export const setDrawerOpen = (open: boolean) => drawer.set(open);
 
 export const workbenchTab = () => workbench();
 export const selectedFile = () => workbenchFile();
+export const selectedTool = () => workbenchTool();
 export const workbenchWidthValue = () => workbenchWidth();
 export const workbenchIsMaximized = () => workbenchMaximized();
 export const workbenchLayout = (): WorkbenchLayout => {
@@ -58,6 +60,18 @@ export function openWorkbench(tab: WorkbenchTab, file?: string) {
   if (file !== undefined) workbenchFile.set(file);
   rememberWorkbench(tab);
 }
+
+export function openToolInWorkbench(itemId: string) {
+  workbenchTool.set(itemId);
+  workbench.set("tools");
+  workbenchMaximized.set(false);
+  rememberWorkbench("tools");
+}
+
+export const closeToolInWorkbench = () => {
+  workbenchTool.set(null);
+  if (workbenchTab() === "tools") workbench.set("changes");
+};
 
 export const closeWorkbench = () => {
   workbench.set(null);

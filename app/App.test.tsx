@@ -253,6 +253,17 @@ test("the layout presets cycle from the shortcut and the command palette", async
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("a tool step opens its typed view", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:worked", { timeout: 10000 });
+  await app.press("id:worked");
+  await app.press("id:trace-segment >> nth=1");
+  await app.press("text:cargo test");
+  await app.waitFor("id:tool-terminal", { timeout: 5000 });
+  expect(app.shows("id:tool-terminal")).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

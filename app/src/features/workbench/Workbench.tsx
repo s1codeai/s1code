@@ -4,10 +4,11 @@ import { currentItemIds, item, type ItemView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { Tab, Tabs } from "../../ui/Tabs";
 import { Txt } from "../../ui/Txt";
-import { closeWorkbench, openWorkbench, selectedFile, toggleWorkbenchMaximized, workbenchIsMaximized, workbenchTab } from "../shell/state";
+import { closeWorkbench, openWorkbench, selectedFile, selectedTool, toggleWorkbenchMaximized, workbenchIsMaximized, workbenchTab } from "../shell/state";
 import { DiffBlock } from "../thread/DiffBlock";
 import { FileRow } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
+import { ToolView } from "../thread/ToolView";
 
 function Changes() {
   const values = () => currentItemIds().map((id) => item(id)).filter((value): value is ItemView => value !== undefined);
@@ -45,6 +46,29 @@ function Subagents() {
   );
 }
 
+function ToolDetails() {
+  const value = () => {
+    const id = selectedTool();
+    return id ? item(id) : undefined;
+  };
+  return (
+    <If
+      when={value()}
+      else={
+        <View class="items-center p-6">
+          <Txt tone="3">{t("workbench.noTool")}</Txt>
+        </View>
+      }
+    >
+      {(current) => (
+        <View class="p-2">
+          <ToolView item={current()} />
+        </View>
+      )}
+    </If>
+  );
+}
+
 export function Workbench() {
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
@@ -64,6 +88,15 @@ export function Workbench() {
             selected={workbenchTab() === "subagents"}
             onPress={() => openWorkbench("subagents")}
           />
+          <If when={selectedTool() !== null}>
+            <Tab
+              testID="tab-tools"
+              icon="terminal"
+              label={t("chip.tool")}
+              selected={workbenchTab() === "tools"}
+              onPress={() => openWorkbench("tools")}
+            />
+          </If>
         </Tabs>
         <View class="flex-1" />
         <IconButton
@@ -76,7 +109,7 @@ export function Workbench() {
       </View>
       <Scroll class="flex-1" testID="workbench-body">
         <View class="w-full">
-          <If when={workbenchTab() === "subagents"} else={<Changes />}>
+          <If when={workbenchTab() === "subagents"} else={<If when={workbenchTab() === "tools"} else={<Changes />}><ToolDetails /></If>}>
             <Subagents />
           </If>
         </View>

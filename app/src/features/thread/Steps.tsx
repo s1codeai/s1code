@@ -1,17 +1,16 @@
 import { createMotion, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, tn } from "../../i18n/format";
-import { approvals, currentItemIds, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, currentItemIds, currentThreadId, currentTurns, item, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
 import { describeItem, exploredSummary } from "./describe";
-import { CodeText, CommandOutput, DetailBox, Note } from "./DetailBox";
-import { DiffBlock } from "./DiffBlock";
-import { relativePath } from "./paths";
+import { Note } from "./DetailBox";
 import { itemKey } from "./rows";
 import { StepLine } from "./StepLine";
+import { ToolView } from "./ToolView";
 
 function approvalFor(value: ItemView) {
   return approvals().find((approval) => approval.itemId === value.itemId);
@@ -40,32 +39,7 @@ function PlanList(props: { value: ItemView }) {
   );
 }
 
-function SearchMatches(props: { value: ItemView; root?: string }) {
-  return (
-    <DetailBox>
-      <If
-        when={props.value.locations.length > 0}
-        else={<CodeText text={props.value.preview} />}
-      >
-        <Each of={props.value.locations} key="index">
-          {(location) => (
-            <CodeText
-              tone="2"
-              text={
-                location().line != null
-                  ? t("detail.location", { path: relativePath(location().path, props.root), line: location().line })
-                  : relativePath(location().path, props.root)
-              }
-            />
-          )}
-        </Each>
-      </If>
-    </DetailBox>
-  );
-}
-
 function Detail(props: { value: ItemView }) {
-  const root = () => projectOf(currentThread())?.workspaceRoot;
   return (
     <>
       <If when={props.value.kind === "thought"}>
@@ -78,33 +52,8 @@ function Detail(props: { value: ItemView }) {
       <If when={props.value.kind === "plan"}>
         <PlanList value={props.value} />
       </If>
-      <If when={(props.value.kind === "readSearch" && props.value.action === "read") || props.value.kind === "generic"}>
-        <DetailBox>
-          <CodeText text={props.value.preview.replace(/\n$/, "")} />
-        </DetailBox>
-      </If>
-      <If when={props.value.kind === "readSearch" && props.value.action !== "read"}>
-        <SearchMatches value={props.value} root={root()} />
-      </If>
-      <If when={props.value.kind === "editDiff"}>
-        <DetailBox flush>
-          <View class="px-3 pt-2">
-            <Txt size="small" tone="2" lines={1}>
-              {relativePath(props.value.newPath ?? props.value.path, root())}
-            </Txt>
-          </View>
-          <DiffBlock hunks={props.value.hunks} />
-        </DetailBox>
-      </If>
-      <If when={props.value.kind === "execCommand"}>
-        <DetailBox follow={props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
-          <CommandOutput
-            command={props.value.command}
-            head={props.value.outputHead}
-            tail={props.value.outputTail}
-            omitted={props.value.omittedBytes}
-          />
-        </DetailBox>
+      <If when={props.value.kind === "readSearch" || props.value.kind === "generic" || props.value.kind === "editDiff" || props.value.kind === "execCommand" || props.value.kind === "delegation"}>
+        <ToolView item={props.value} />
       </If>
       <If when={props.value.kind === "userMsg"}>
         <Note>
@@ -117,13 +66,6 @@ function Detail(props: { value: ItemView }) {
         <Note>
           <Txt size="small" tone="3">
             {answerSummary(props.value)}
-          </Txt>
-        </Note>
-      </If>
-      <If when={props.value.kind === "delegation"}>
-        <Note>
-          <Txt size="small" tone="3">
-            {props.value.conclusion ?? props.value.target}
           </Txt>
         </Note>
       </If>

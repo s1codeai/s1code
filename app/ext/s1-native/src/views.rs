@@ -228,6 +228,12 @@ pub struct AttachmentView {
     pub size_bytes: f64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ImageView {
+    pub mime_type: String,
+    pub src: String,
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
@@ -245,6 +251,7 @@ pub struct ItemView {
     pub files: Option<u32>,
     pub preview: String,
     pub tool: String,
+    pub images: Vec<ImageView>,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -468,6 +475,7 @@ pub fn item(i: &Item) -> ItemView {
         files: None,
         preview: String::new(),
         tool: String::new(),
+        images: Vec::new(),
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -645,6 +653,7 @@ pub fn item(i: &Item) -> ItemView {
         } => {
             if let Some(result) = result {
                 view.preview = generic_preview(result);
+                view.images = result_image(result);
             }
             view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
@@ -653,6 +662,34 @@ pub fn item(i: &Item) -> ItemView {
         ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
     }
     view
+}
+
+fn result_image(result: &serde_json::Value) -> Vec<ImageView> {
+    result
+        .get("content")
+        .unwrap_or(result)
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|block| {
+                    let block_type = block.get("type")?.as_str()?;
+                    if block_type != "image" {
+                        return None;
+                    }
+                    let mime_type = block
+                        .get("mimeType")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("image/png");
+                    let data = block.get("data")?.as_str()?;
+                    Some(ImageView {
+                        mime_type: mime_type.to_owned(),
+                        src: format!("data:{mime_type};base64,{data}"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn generic_preview(result: &serde_json::Value) -> String {

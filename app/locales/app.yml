@@ -580,6 +580,22 @@ detail.location:
   en: "%{path}:%{line}"
   zh-CN: "%{path}:%{line}"
 
+detail.openInWorkbench:
+  en: "Open in workbench"
+  zh-CN: "在工作台打开"
+
+detail.image:
+  en: "Image result"
+  zh-CN: "图片结果"
+
+detail.fetchStatus:
+  en: "HTTP %{status} · %{type}"
+  zh-CN: "HTTP %{status} · %{type}"
+
+detail.exitCode:
+  en: "exit %{code}"
+  zh-CN: "退出码 %{code}"
+
 diff.added:
   en: "+%{count}"
   zh-CN: "+%{count}"
@@ -663,6 +679,10 @@ chip.changes:
 chip.subagents:
   en: "Subagents"
   zh-CN: "子任务"
+
+chip.tool:
+  en: "Tool output"
+  zh-CN: "工具详情"
 
 composer.mentionModels:
   en: "Models"
@@ -847,6 +867,10 @@ workbench.noChanges:
 workbench.noSubagents:
   en: "No subagents in this chat"
   zh-CN: "这个对话没有子任务"
+
+workbench.noTool:
+  en: "Open a step to see its full output here"
+  zh-CN: "展开某一步后可在这里查看完整输出"
 
 common.close:
   en: "Close"
