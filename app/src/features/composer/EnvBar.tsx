@@ -40,7 +40,11 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
     <MenuTrigger
       variant="inline"
       testID={props.testID}
-      leading={<View class="w-6 shrink-0 items-center"><EnvIndicator envId={props.envId} /></View>}
+      leading={
+        <View class="w-6 shrink-0 items-center" classList={{ "mr-2": !!props.project }}>
+          <EnvIndicator envId={props.envId} />
+        </View>
+      }
       label={props.project}
       trailing={
         <If when={props.branch}>

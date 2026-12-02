@@ -24,6 +24,7 @@ export type MenuProps = {
   align?: "start" | "end";
   placement?: "top" | "bottom";
   width?: "default" | "wide" | "narrow";
+  hitSlop?: number;
   testID?: string;
   children: JSX.Element;
 };
@@ -56,7 +57,7 @@ export function Menu(props: MenuProps) {
         </BaseMenu>
       }
     >
-      <BaseButton testID={props.testID} accessibilityLabel={props.label} onPress={() => open.set(true)} class="rounded-full">
+      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => open.set(true)} class="rounded-full">
         {props.trigger}
       </BaseButton>
       <Sheet open={open()} label={props.label} onOpenChange={(next) => open.set(next)}>
@@ -150,7 +151,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
         "h-[26px] shrink-0 gap-1.5 rounded-full px-2 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "pill",
         "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "picker",
         "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "control",
-        "-mx-1.5 h-6 min-w-0 shrink gap-1.5 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "inline",
+        "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "inline",
       }}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>

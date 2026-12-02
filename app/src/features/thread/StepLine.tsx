@@ -10,6 +10,7 @@ import type { StepText } from "./describe";
 export type StepLineProps = {
   text: StepText;
   open?: boolean;
+  revealObject?: boolean;
   icon?: IconName;
   testID?: string;
   onToggle?: () => void;
@@ -28,14 +29,14 @@ function Line(props: StepLineProps) {
   return (
     <View
       testID={props.onToggle ? undefined : props.testID}
-      class="min-h-6 max-w-full flex-row items-center gap-2"
-      classList={{ "min-h-11": isNarrow() && !!props.onToggle }}
+      class="max-w-full flex-row items-start gap-2"
+      classList={{ "py-[11px]": isNarrow() && !!props.onToggle, "py-px": !isNarrow() || !props.onToggle }}
       style={settle.style}
     >
       <If when={props.icon}>
-        {(icon) => <View class="w-6 shrink-0 items-center"><Icon name={icon()} size={16} tone="3" /></View>}
+        {(icon) => <View class="h-[22px] w-6 shrink-0 items-center justify-center"><Icon name={icon()} size={16} tone="3" /></View>}
       </If>
-      <View class="min-w-0 shrink flex-row items-center gap-1.5">
+      <View class="min-w-0 shrink flex-row items-start gap-1.5">
         <Txt
           size="step"
           tone={live() ? "1" : props.text.waiting ? "warning" : "3"}
@@ -54,7 +55,7 @@ function Line(props: StepLineProps) {
         </If>
         <If when={props.text.object}>
           {(object) => (
-            <Txt size="step" tone="2" lines={1} shrink>
+            <Txt size="step" tone="2" lines={open() && props.revealObject ? undefined : 1} shrink>
               {object()}
             </Txt>
           )}
@@ -82,7 +83,7 @@ function Line(props: StepLineProps) {
         </If>
         <If when={props.onToggle}>
           <View
-            class="shrink-0"
+            class="mt-[5px] shrink-0"
             classList={{ "rotate-90": open(), "transition-transform duration-100 ease-out": !reduceMotion() }}
           >
             <Icon name="chevron-right" size={12} tone="4" />

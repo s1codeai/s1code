@@ -35,7 +35,7 @@ export function Button(props: ButtonProps) {
       class="group h-7 shrink-0 flex-row items-center justify-center gap-1.5 rounded-full transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
         "bg-ink px-3.5 hover:opacity-90 active:opacity-75": variant() === "solid",
-        "bg-destructive px-3.5 hover:opacity-90 active:opacity-75": variant() === "danger",
+        "bg-destructive-fill/90 px-3.5 hover:bg-destructive-fill/95 active:bg-destructive-fill": variant() === "danger",
         "px-2.5 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3": variant() === "ghost",
         "border border-line-2 bg-raised px-3 hover:bg-surface-1 active:bg-surface-2 selected:bg-surface-2": variant() === "outline",
       }}

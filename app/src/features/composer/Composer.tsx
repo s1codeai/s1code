@@ -50,15 +50,18 @@ function Dock() {
 
 export function PlusButton(props: { testID: string }) {
   return (
-    <Menu
-      testID={props.testID}
-      label={t("composer.add")}
-      placement="top"
-      trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" testID={props.testID} />}
-    >
-      <MenuItem label={t("composer.addFiles")} disabled />
-      <MenuItem label={t("composer.referenceFile")} disabled />
-    </Menu>
+    <View class="size-6 shrink-0">
+      <Menu
+        testID={props.testID}
+        label={t("composer.add")}
+        placement="top"
+        hitSlop={10}
+        trigger={<MenuIconTrigger icon="plus" size={24} iconSize={14} variant="round" testID={props.testID} />}
+      >
+        <MenuItem label={t("composer.addFiles")} disabled />
+        <MenuItem label={t("composer.referenceFile")} disabled />
+      </Menu>
+    </View>
   );
 }
 
@@ -198,7 +201,7 @@ export function Composer() {
       <View class="w-full gap-1">
         <Frame kind="composer">
           <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
-          <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} />
+          <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} hasAttachmentButton={agent()?.capabilities.attachments === true} />
           <View class="min-w-0 max-w-[30%] shrink-0">
             <ThreadPicker />
           </View>

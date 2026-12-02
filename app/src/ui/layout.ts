@@ -16,10 +16,12 @@ export const isWide = () => widthClass() === "wide";
 export const columnWidth = 760;
 export const composerInset = 8 + 1;
 
-export function readingGutter(paneWidth: number): number {
-  if (paneWidth < 360) return 16;
-  if (paneWidth < 640) return 24;
-  return 32;
+export const composerControlCenter = composerInset + 24 / 2;
+
+export function composerGutter(paneWidth: number): number {
+  if (paneWidth < 360) return 8;
+  if (paneWidth < 640) return 12;
+  return 16;
 }
 
 export function composerTextMaxHeight(): number {

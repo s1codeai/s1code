@@ -4,7 +4,7 @@ import type { HunkView } from "../../store/client";
 import { DiffLine } from "../../ui/DiffLine";
 import { Txt } from "../../ui/Txt";
 
-type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; text: string };
+type DiffRow = { kind: "hunk" | "add" | "del" | "same"; number: string; marker: string; text: string };
 
 function diffRows(hunks: HunkView[]): DiffRow[] {
   const rows: DiffRow[] = [];
@@ -12,6 +12,7 @@ function diffRows(hunks: HunkView[]): DiffRow[] {
     rows.push({
       kind: "hunk",
       number: "",
+      marker: "",
       text: t("diff.hunk", { oldStart: hunk.oldStart, oldLines: hunk.oldLines, newStart: hunk.newStart, newLines: hunk.newLines }),
     });
     let oldLine = hunk.oldStart;
@@ -20,13 +21,13 @@ function diffRows(hunks: HunkView[]): DiffRow[] {
       const mark = line.charAt(0);
       const text = line.slice(1);
       if (mark === "+") {
-        rows.push({ kind: "add", number: String(newLine), text });
+        rows.push({ kind: "add", number: String(newLine), marker: mark, text });
         newLine += 1;
       } else if (mark === "-") {
-        rows.push({ kind: "del", number: String(oldLine), text });
+        rows.push({ kind: "del", number: String(oldLine), marker: mark, text });
         oldLine += 1;
       } else {
-        rows.push({ kind: "same", number: String(newLine), text });
+        rows.push({ kind: "same", number: String(newLine), marker: "", text });
         oldLine += 1;
         newLine += 1;
       }
@@ -37,19 +38,24 @@ function diffRows(hunks: HunkView[]): DiffRow[] {
 
 export function DiffBlock(props: { hunks: HunkView[]; testID?: string }) {
   return (
-    <View testID={props.testID} class="w-full py-[5px]">
+    <View testID={props.testID} class="w-full">
       <Each of={diffRows(props.hunks)} key="index">
         {(row) => (
-          <DiffLine change={row().kind}>
-            <View class="w-[38px] shrink-0 items-end pr-2">
-              <Txt size="code" tone="4" tabular>
-                {row().number}
-              </Txt>
-            </View>
-            <Txt size="code" tone={row().kind === "hunk" ? "4" : "2"} lines={1} grow>
-              {row().text}
-            </Txt>
-          </DiffLine>
+          <If when={row().kind === "hunk"}
+            else={
+              <DiffLine change={row().kind}>
+                <View class="min-w-8 shrink-0 items-end pr-1">
+                  <Txt size="code" tone="3" tabular>{row().number}</Txt>
+                </View>
+                <View class="w-4 shrink-0 items-center">
+                  <Txt size="code" tone="3">{row().marker}</Txt>
+                </View>
+                <Txt size="code" tone="2" grow>{row().text}</Txt>
+              </DiffLine>
+            }
+          >
+            <View class="py-1"><Txt size="code" tone="3">{row().text}</Txt></View>
+          </If>
         )}
       </Each>
     </View>

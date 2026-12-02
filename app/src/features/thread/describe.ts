@@ -115,11 +115,12 @@ function toolName(tool: string): string {
   return mcp ? `${mcp[1]}/${mcp[2]}` : tool;
 }
 
-function editObject(item: ItemView): string {
+function editObject(item: ItemView, expanded: boolean): string {
+  const path = expanded ? workspacePath : baseName;
   if (item.action === "move" && item.newPath && item.newPath !== item.path) {
-    return t("step.moveTarget", { from: baseName(item.path), to: baseName(item.newPath) });
+    return t("step.moveTarget", { from: path(item.path), to: path(item.newPath) });
   }
-  return baseName(item.newPath ?? item.path);
+  return path(item.newPath ?? item.path);
 }
 
 export function planSummary(item: ItemView): string {
@@ -127,7 +128,7 @@ export function planSummary(item: ItemView): string {
   return tn("step.planItems", item.entries.length, { done });
 }
 
-export function describeItem(item: ItemView, approval: ApprovalView | undefined): StepText {
+export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false): StepText {
   const live = item.status === "running" || (item.status === "pending" && !approval);
   if (approval && item.kind !== "execCommand") {
     return {
@@ -157,7 +158,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       const read = item.action === "read";
       return {
         verb: actionVerb(item.action, live),
-        object: read ? baseName(item.target) : workspacePath(item.target),
+        object: read && !expanded ? baseName(item.target) : workspacePath(item.target),
         trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
@@ -167,7 +168,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "editDiff":
       return {
         verb: actionVerb(item.action, live),
-        object: editObject(item),
+        object: editObject(item, expanded),
         trailer: outcome,
         trailerTone: outcomeTone,
         added: item.status === "completed" && item.action !== "move" ? item.added : undefined,
@@ -230,7 +231,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       };
     }
     case "userMsg":
-      return { verb: t("step.delegationResult"), object: firstLine(item.text), live: false, expandable: item.text.length > 0 };
+      return { verb: t("step.delegationResult"), object: expanded ? item.text : firstLine(item.text), live: false, expandable: item.text.length > 0 };
     case "delegation": {
       const child = childStatus(item);
       const live = child === "running" || child === "starting";

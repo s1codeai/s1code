@@ -26,7 +26,7 @@ export type RowInput = {
   item: (id: string) => ItemView | undefined;
   turns: TurnView[];
   previousActive?: string;
-  isOpen: (key: string) => boolean;
+  isToggled: (key: string) => boolean;
 };
 
 const isStep: Record<ItemKind, boolean> = {
@@ -139,21 +139,25 @@ function addDelegation(builder: Builder, value: ItemView) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
 }
 
-function processRows(builder: Builder, items: ItemView[], isOpen: (key: string) => boolean, compact: boolean) {
+function processRows(builder: Builder, items: ItemView[], isToggled: (key: string) => boolean, mode: "live" | "history" | "delegations") {
   let index = 0;
   while (index < items.length) {
     const current = items[index];
     if (!current) break;
     const delegate = isDelegation(current);
+    if (!delegate && mode === "delegations") {
+      index++;
+      continue;
+    }
     const grouped = delegate
       ? isDelegation(items[index + 1])
-      : compact && compactTool(current) && compactTool(items[index + 1]);
+      : mode === "live" && compactTool(current) && compactTool(items[index + 1]);
     if (grouped) {
       let end = index + 1;
       while (delegate ? isDelegation(items[end + 1]) : compactTool(items[end + 1])) end++;
       const run = items.slice(index, end + 1);
       const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
-      const open = isOpen(key);
+      const open = delegate ? !isToggled(key) : isToggled(key);
       builder.add({ kind: delegate ? "delegates" : "explored", key, itemIds: run.map((item) => item.itemId), open });
       if (open) {
         for (const entry of run) {
@@ -189,10 +193,10 @@ export function buildRows(input: RowInput): Row[] {
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));
-    const foldable = process.length > 1 || (process.length === 1 && !isDelegation(process[0]));
+    const foldable = process.some((entry) => !isDelegation(entry));
     if (ended && turn && foldable) {
       const key = turnKey(turn.turnId);
-      const open = input.isOpen(key);
+      const open = input.isToggled(key);
       builder.add({
         kind: "worked",
         key,
@@ -202,12 +206,9 @@ export function buildRows(input: RowInput): Row[] {
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });
-      if (open) processRows(builder, process, input.isOpen, false);
-      else for (const entry of process) {
-        if (isDelegation(entry)) addDelegation(builder, entry);
-      }
+      processRows(builder, process, input.isToggled, open ? "history" : "delegations");
     } else {
-      processRows(builder, process, input.isOpen, true);
+      processRows(builder, process, input.isToggled, "live");
       const running = turn !== undefined && !ended;
       const busy = rest.some((i) => i.kind !== "plan" && isLive(i));
       if (running && !busy) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });

@@ -39,7 +39,7 @@ export function Sidebar() {
     if (current) markSeen(current);
   });
   return (
-    <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-3 pb-3">
+    <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
       <SidebarHeader />
       <View class="gap-1 pt-2">
         <ListItem

@@ -6,7 +6,11 @@ impl Turn<'_> {
     pub(super) async fn display(&mut self, name: &str) -> Result<(), Stop> {
         match name {
             "tools-rich" => {
-                self.tools(false).await?;
+                self.tools(false, concat!(
+                    "Reviewed all three cases.\n\n",
+                    "Plain and empty values passed. Whitespace around the separator remained in the parsed key.\n\n",
+                    "Trim both sides before storing the pair, then rerun the parser tests."
+                )).await?;
                 let cwd = self.cwd.display().to_string();
                 let output = format!(
                     "\x1b[32mPASS\x1b[0m\n{}\nLast assertion failed",

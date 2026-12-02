@@ -1,4 +1,4 @@
-import { computed, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
 import { agents, approvals, currentEnvId, currentThread, currentThreadId, item, openThread, type ItemView, type ThreadView } from "../../store/client";
@@ -9,8 +9,6 @@ import { prefs } from "../settings/prefs";
 import { agentName } from "../shell/names";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
-import { Note } from "./DetailBox";
-import { itemKey } from "./rows";
 
 function providerId(value?: ItemView, child?: ThreadView): string {
   return child?.agentId || value?.agentId || (value?.kind === "generic" ? currentThread()?.agentId : "") || "";
@@ -42,59 +40,77 @@ function visibleStatus(value?: ItemView, child?: ThreadView) {
   return childStatus(value, child);
 }
 
-export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; onNavigate?: () => void }) {
+function resultPreview(result: string): string {
+  let preview = "";
+  let count = 0;
+  for (const character of result) {
+    if (character === "\n" || character === "\r") break;
+    if (count === 96) return preview.trimEnd() + "…";
+    preview += character;
+    count++;
+  }
+  return preview;
+}
+
+export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowKey?: string; onNavigate?: () => void }) {
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
   const threadId = () => child()?.threadId;
   const agentId = () => providerId(props.value, child());
   const title = () => props.value?.target || child()?.title || agentName(agentId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
-  const secondary = () => result().split(/\r?\n/, 1)[0] || agentName(agentId());
+  const preview = computed(() => resultPreview(result()));
+  const secondary = () => preview() || (agentName(agentId()) !== title() ? agentName(agentId()) : "");
+  const truncated = () => preview() !== result();
   const status = () => visibleStatus(props.value, child());
   const label = () => delegationStatus(status());
-  const key = () => itemKey(props.value?.itemId ?? "");
-  const expanded = () => !threadId() && isExpanded(currentThreadId(), key());
-  const interactive = () => !!threadId() || !!result();
+  const localOpen = signal(false);
+  const expanded = () => !threadId() && truncated() && (props.rowKey ? isExpanded(currentThreadId(), props.rowKey) : localOpen());
+  const interactive = () => !!threadId() || truncated();
   const navigate = () => {
     const id = threadId();
-    if (!id) return toggleExpanded(currentThreadId(), key());
+    if (!id) {
+      if (props.rowKey) toggleExpanded(currentThreadId(), props.rowKey);
+      else localOpen.update((open) => !open);
+      return;
+    }
     openThread(id, child()?.envId ?? currentEnvId() ?? undefined);
     props.onNavigate?.();
   };
   const timestamp = () => child()?.delegationResult?.completedAt ?? props.value?.updatedAt ?? child()?.updatedAt;
   return (
-    <View class="w-full">
-      <View
-        testID={`subagent-${props.value?.itemId ?? threadId()}`}
-        class="min-h-11 w-full flex-row items-center gap-2 rounded-md py-1"
-        classList={{ "cursor-pointer hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus": interactive() }}
-        role={interactive() ? "button" : undefined}
-        focusable={interactive()}
-        accessibilityLabel={joinParts([title(), label().text])}
-        accessibilityState={interactive() && !threadId() ? { expanded: expanded() } : undefined}
-        onPress={interactive() ? navigate : undefined}
-      >
-        <Avatar agentId={agentId()} status={status()} />
-        <View class="min-w-0 flex-1">
-          <Txt size="ui" weight="semibold" lines={1}>{title()}</Txt>
-          <If when={secondary()}>
-            {(summary) => <Txt size="small" tone="3" lines={1}>{summary()}</Txt>}
-          </If>
-        </View>
-        <View class="shrink-0 items-end">
-          <Txt size="small" tone={status() === "waiting" ? "warning" : label().tone === "destructive" ? "destructive" : "3"}>{label().text}</Txt>
-          <If when={timestamp()}>
-            {(stamp) => <Txt size="small" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
-          </If>
-        </View>
-        <View class="w-3 shrink-0 items-center">
-          <If when={interactive()}>
-            <Icon name={expanded() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
-          </If>
-        </View>
+    <View
+      testID={`subagent-${props.value?.itemId ?? threadId()}`}
+      class="min-h-11 w-full flex-row items-start gap-2 rounded-md py-1"
+      classList={{ "cursor-pointer hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus": interactive() }}
+      role={threadId() ? "link" : interactive() ? "button" : undefined}
+      focusable={interactive()}
+      accessibilityLabel={joinParts([title(), label().text])}
+      accessibilityDescription={expanded() ? result() : secondary()}
+      accessibilityState={interactive() && !threadId() ? { expanded: expanded() } : undefined}
+      onPress={interactive() ? navigate : undefined}
+    >
+      <View class="h-9 justify-center"><Avatar agentId={agentId()} status={status()} /></View>
+      <View class="min-h-9 min-w-0 flex-1 justify-center">
+        <Txt size="ui" weight="semibold" lines={1}>{title()}</Txt>
+        <If when={secondary()}>
+          {(summary) => (
+            <Txt testID="subagent-result" size="small" tone={expanded() ? "2" : "3"} lines={interactive() && !expanded() ? 1 : undefined}>
+              {expanded() ? result() : summary()}
+            </Txt>
+          )}
+        </If>
       </View>
-      <If when={expanded() && result()}>
-        {(full) => <Note><Txt size="small" tone="2">{full()}</Txt></Note>}
-      </If>
+      <View class="min-h-9 shrink-0 items-end justify-center">
+        <Txt size="small" tone={status() === "waiting" ? "warning" : label().tone === "destructive" ? "destructive" : "3"}>{label().text}</Txt>
+        <If when={timestamp()}>
+          {(stamp) => <Txt size="small" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
+        </If>
+      </View>
+      <View class="h-9 w-3 shrink-0 items-center justify-center">
+        <If when={interactive()}>
+          <Icon name={threadId() ? "arrow-right" : expanded() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+        </If>
+      </View>
     </View>
   );
 }
@@ -116,23 +132,29 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       testID="subagent-group"
       role="button"
       focusable
-      accessibilityLabel={joinParts([title(), progress()])}
+      accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
       class="min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
       onPress={() => toggleExpanded(currentThreadId(), props.rowKey)}
     >
-      <View class="relative size-6 shrink-0">
-        <Each of={values().slice(0, 2)} key={(value) => value.itemId}>
-          {(value, index) => (
-            <View class="absolute" classList={{ "left-0 top-0": index() === 0, "bottom-0 right-0": index() !== 0 }}>
-              <Avatar agentId={providerId(value(), childFor(value()))} compact />
-            </View>
-          )}
-        </Each>
+      <View class="relative size-6 shrink-0 items-center justify-center">
+        <If when={props.open} else={
+          <Each of={values().slice(0, 2)} key={(value) => value.itemId}>
+            {(value, index) => (
+              <View class="absolute" classList={{ "left-0 top-0": index() === 0, "bottom-0 right-0": index() !== 0 }}>
+                <Avatar agentId={providerId(value(), childFor(value()))} compact />
+              </View>
+            )}
+          </Each>
+        }>
+          <Icon name="fork" size={16} tone="3" />
+        </If>
       </View>
-      <View class="min-w-0 flex-1">
+      <View class="min-w-0 flex-1 flex-row items-center gap-2">
         <Txt size="ui" weight="medium" lines={1}>{title()}</Txt>
-        <Txt size="small" tone="3" lines={1}>{progress()}</Txt>
+        <If when={!props.open}>
+          <Txt size="small" tone="3" lines={1} shrink>{progress()}</Txt>
+        </If>
       </View>
       <Icon name={props.open ? "chevron-down" : "chevron-right"} size={12} tone="4" />
     </View>

@@ -8,7 +8,7 @@ import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
 import { describeItem, exploredSummary } from "./describe";
-import { CodeText, CommandOutput, DetailBox, Note } from "./DetailBox";
+import { CodeText, CommandOutput, ToolDetail } from "./ToolDetail";
 import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
 import { itemKey } from "./rows";
@@ -34,108 +34,63 @@ function approvalFor(value: ItemView) {
 
 function PlanList(props: { value: ItemView }) {
   return (
-    <Note>
-      <View class="gap-1">
-        <Each of={props.value.entries} key="index">
-          {(entry) => (
-            <View class="flex-row items-center gap-2">
-              <Icon
-                name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "dashed-circle"}
-                size={14}
-                tone={entry().status === "pending" ? "4" : "2"}
-              />
-              <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
-                {entry().content}
-              </Txt>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Note>
+    <View class="gap-1">
+      <Each of={props.value.entries} key="index">
+        {(entry) => (
+          <View class="flex-row items-center gap-2">
+            <Icon
+              name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "dashed-circle"}
+              size={14}
+              tone={entry().status === "pending" ? "4" : "2"}
+            />
+            <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
+              {entry().content}
+            </Txt>
+          </View>
+        )}
+      </Each>
+    </View>
   );
 }
 
-function SearchMatches(props: { value: ItemView; root?: string }) {
+function ReadResult(props: { value: ItemView }) {
+  const root = () => projectOf(currentThread())?.workspaceRoot;
+  const showLocations = () => props.value.locations.length > 0 && (props.value.action !== "read" || !props.value.preview);
   return (
-    <DetailBox>
-      <If
-        when={props.value.locations.length > 0}
-        else={<CodeText text={props.value.preview} />}
-      >
-        <Each of={props.value.locations} key="index">
-          {(location) => (
-            <CodeText
-              tone="2"
-              text={
-                location().line != null
-                  ? t("detail.location", { path: relativePath(location().path, props.root), line: location().line })
-                  : relativePath(location().path, props.root)
-              }
-            />
-          )}
-        </Each>
-      </If>
-    </DetailBox>
+    <If when={showLocations()} else={<CodeText text={props.value.preview.replace(/\n$/, "")} />}>
+      <Each of={props.value.locations} key="index">
+        {(location) => {
+          const path = () => relativePath(location().path, root());
+          return <CodeText text={location().line == null ? path() : t("detail.location", { path: path(), line: location().line })} />;
+        }}
+      </Each>
+    </If>
   );
 }
 
 function Detail(props: { value: ItemView }) {
-  const root = () => projectOf(currentThread())?.workspaceRoot;
+  const kind = () => props.value.kind;
+  const hasOutput = () => !!(props.value.outputHead || props.value.outputTail || props.value.omittedBytes);
+  const awaitingOutput = () => kind() === "execCommand" && !hasOutput() &&
+    (props.value.status === "pending" || props.value.status === "running");
   return (
-    <>
-      <If when={props.value.kind === "thought"}>
-        <Note>
-          <Txt size="step" tone="3">
-            {props.value.text}
-          </Txt>
-        </Note>
-      </If>
-      <If when={props.value.kind === "plan"}>
-        <PlanList value={props.value} />
-      </If>
-      <If when={(props.value.kind === "readSearch" && props.value.action === "read") || props.value.kind === "generic"}>
-        <DetailBox>
-          <CodeText text={props.value.preview.replace(/\n$/, "")} />
-        </DetailBox>
-      </If>
-      <If when={props.value.kind === "readSearch" && props.value.action !== "read"}>
-        <SearchMatches value={props.value} root={root()} />
-      </If>
-      <If when={props.value.kind === "editDiff"}>
-        <DetailBox flush>
-          <View class="pl-5 pr-3 pt-2">
-            <Txt size="small" tone="2" lines={1}>
-              {relativePath(props.value.newPath ?? props.value.path, root())}
-            </Txt>
-          </View>
-          <DiffBlock hunks={props.value.hunks} />
-        </DetailBox>
-      </If>
-      <If when={props.value.kind === "execCommand"}>
-        <DetailBox follow={props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
-          <CommandOutput
-            command={props.value.command}
-            head={props.value.outputHead}
-            tail={props.value.outputTail}
-            omitted={props.value.omittedBytes}
-          />
-        </DetailBox>
-      </If>
-      <If when={props.value.kind === "userMsg"}>
-        <Note>
-          <Txt size="small" tone="3">
-            {props.value.text}
-          </Txt>
-        </Note>
-      </If>
-      <If when={props.value.kind === "question"}>
-        <Note>
-          <Txt size="small" tone="3">
-            {answerSummary(props.value)}
-          </Txt>
-        </Note>
-      </If>
-    </>
+    <If when={kind() !== "userMsg" && !awaitingOutput()}>
+      <ToolDetail follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
+        <If when={kind() === "thought"}>
+          <Txt size="step" tone="3">{props.value.text}</Txt>
+        </If>
+        <If when={kind() === "plan"}><PlanList value={props.value} /></If>
+        <If when={kind() === "readSearch"}><ReadResult value={props.value} /></If>
+        <If when={kind() === "generic"}><CodeText text={props.value.preview.replace(/\n$/, "")} /></If>
+        <If when={kind() === "editDiff"}><DiffBlock hunks={props.value.hunks} /></If>
+        <If when={kind() === "execCommand"}>
+          <If when={hasOutput()} else={<Txt size="small" tone="3">{t("detail.noOutput")}</Txt>}>
+            <CommandOutput head={props.value.outputHead} tail={props.value.outputTail} omitted={props.value.omittedBytes} />
+          </If>
+        </If>
+        <If when={kind() === "question"}><Txt size="small" tone="3">{answerSummary(props.value)}</Txt></If>
+      </ToolDetail>
+    </If>
   );
 }
 
@@ -145,12 +100,12 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
     <If when={value()}>
       {(current) => {
         const approval = () => approvalFor(current());
-        const text = () => describeItem(current(), approval());
         const automatic = () => current().kind === "execCommand"
           ? current().status === "running"
           : current().kind === "plan" && currentTurns().some((turn) => turn.turnId === current().turnId && turn.endedAt == null);
         const key = () => automatic() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
         const open = () => automatic() !== isExpanded(currentThreadId(), key());
+        const text = () => describeItem(current(), approval(), open());
         return (
           <View class="relative w-full">
             <If when={props.nested}>
@@ -160,6 +115,7 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
               testID={`step-${props.itemId}`}
               icon={stepIcon(current())}
               text={text()}
+              revealObject
               open={open() && text().expandable}
               onToggle={text().expandable ? () => toggleExpanded(currentThreadId(), key()) : undefined}
             />
@@ -179,7 +135,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
     <StepLine
       testID="trace-segment"
       icon="menu"
-      text={exploredSummary(values())}
+      text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : exploredSummary(values())}
       open={props.open}
       onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
     />

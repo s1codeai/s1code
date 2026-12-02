@@ -496,6 +496,10 @@ explore.failed.other:
   en: "%{count} failed"
   zh-CN: "%{count} 项失败"
 
+explore.tools:
+  en: "Tool activity"
+  zh-CN: "工具活动"
+
 explore.more.one:
   en: "%{count} more"
   zh-CN: "另有 %{count} 项"
@@ -576,9 +580,9 @@ system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
 
-detail.prompt:
-  en: "$"
-  zh-CN: "$"
+detail.noOutput:
+  en: "No output"
+  zh-CN: "无输出"
 
 detail.omitted:
   en: "%{bytes} bytes omitted"

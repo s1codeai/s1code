@@ -27,7 +27,7 @@ export function IconButton(props: IconButtonProps) {
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={props.tooltip}
-      hitSlop={isNarrow() ? 8 : 0}
+      hitSlop={isNarrow() ? (44 - size()) / 2 : 0}
       onPress={props.onPress}
       class="group shrink-0 items-center justify-center transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{

@@ -65,10 +65,12 @@ test("a tool call names the tool and its server", () => {
 });
 
 test("a move names both files without a zero diff", () => {
-  const label = describeItem({
+  const change = {
     kind: "editDiff", action: "move", status: "completed", path: "/p/src/old.rs", newPath: "/p/src/new.rs",
     added: 0, removed: 0, hunks: [],
-  } as unknown as ItemView, undefined);
+  } as unknown as ItemView;
+  const label = describeItem(change, undefined);
+  expect(describeItem(change, undefined, true).object).toBe(t("step.moveTarget", { from: "/p/src/old.rs", to: "/p/src/new.rs" }));
   expect(label.object).toBe(t("step.moveTarget", { from: "old.rs", to: "new.rs" }));
   expect(label.added).toBeUndefined();
   expect(label.removed).toBeUndefined();

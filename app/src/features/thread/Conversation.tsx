@@ -33,7 +33,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "worked":
       return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} failures={as<"worked">().failures} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "delegation":
-      return <SubagentRow value={item(as<"delegation">().itemId)} />;
+      return <SubagentRow value={item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
     case "delegates":
       return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
@@ -79,7 +79,7 @@ export function Conversation(props: { gutter: number }) {
       item: itemForRowLayout,
       turns,
       previousActive,
-      isOpen: (key) => isExpanded(currentThreadId(), key),
+      isToggled: (key) => isExpanded(currentThreadId(), key),
     });
   });
   const anchors = computed(() => anchorsOf(rows()));
