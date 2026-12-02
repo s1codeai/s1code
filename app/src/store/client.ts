@@ -58,7 +58,7 @@ export type {
 
 export type Source = "pending" | "live";
 
-const LOCAL = "local";
+export const LOCAL = "local";
 type Selection = { envId: string; threadId: string };
 type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
 

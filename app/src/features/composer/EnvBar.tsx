@@ -1,13 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { currentThread, localEnvironment, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
-import { Glyph } from "../../ui/Glyph";
-import { Icon } from "../../ui/Icon";
+import { currentThread, environmentOf, LOCAL, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
+import { EnvIndicator } from "../shell/EnvIndicator";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { copyText, reveal } from "../shell/feedback";
-import { environmentName, shortPath } from "../shell/names";
+import { shortPath } from "../shell/names";
 import { ContextRing } from "./ContextRing";
 
 const transportNames: Record<Transport, () => string> = {
@@ -33,46 +32,32 @@ export function connectionDetail(env: EnvironmentView | undefined): string {
   return env ? connectionDetails[env.connection](env) : t("transport.local");
 }
 
-const connectionGlyphs: Record<Connection, "success" | "warning" | "spin"> = {
-  online: "success",
-  offline: "warning",
-  connecting: "spin",
-};
-
-function connectionGlyph(env: EnvironmentView | undefined): "success" | "warning" | "spin" {
-  return env ? connectionGlyphs[env.connection] : "spin";
-}
-
-function EnvTrigger(props: { project?: string; testID: string }) {
-  const env = () => localEnvironment();
-  const online = () => env()?.connection === "online";
+function EnvTrigger(props: { envId: string; project?: string; testID: string }) {
+  const env = () => environmentOf(props.envId);
   return (
     <MenuTrigger
       variant="inline"
       testID={props.testID}
-      leading={
-        <If when={online()} else={<Glyph kind={connectionGlyph(env())} testID="connection-glyph" />}>
-          <Icon name="laptop" size={14} tone="2" />
-        </If>
-      }
-      label={props.project ? t("envbar.location", { env: environmentName(env()), project: props.project }) : environmentName(env())}
-      detail={online() ? undefined : connectionDetail(env())}
+      leading={<EnvIndicator envId={props.envId} />}
+      label={props.project}
+      detail={env()?.connection === "online" ? undefined : connectionDetail(env())}
       detailTone="warning"
       detailTestID="connection-detail"
     />
   );
 }
 
-export function EnvMenu(props: { root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
-  const env = () => localEnvironment();
+export function EnvMenu(props: { envId?: string; root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
+  const id = () => props.envId ?? LOCAL;
+  const env = () => environmentOf(id());
   return (
-    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger project={props.project} testID={props.testID} />}>
+    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger envId={id()} project={props.project} testID={props.testID} />}>
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
         checkable
         checked
-        leading={<Icon name="laptop" size={14} tone="2" />}
-        label={environmentName(env())}
+        leading={<EnvIndicator envId={id()} />}
+        label={id() === LOCAL ? t("env.local") : id()}
         description={connectionDetail(env())}
       />
       <If when={props.root}>
@@ -92,7 +77,7 @@ export function EnvMenu(props: { root?: string; project?: string; testID: string
 export function EnvBar(props: { root?: string; project?: string }) {
   return (
     <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[9px]">
-      <EnvMenu root={props.root} project={props.project} testID="env-menu" />
+      <EnvMenu envId={currentThread()?.envId} root={props.root} project={props.project} testID="env-menu" />
       <View class="flex-1" />
       <If when={currentThread()?.gitStatus}>
         {(git) => (

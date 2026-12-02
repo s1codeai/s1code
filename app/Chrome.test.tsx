@@ -86,19 +86,20 @@ test("the narrow more menu keeps every thread action", async () => {
   }
 });
 
-test("the environment indicator names the thread's environment and opens its settings", async () => {
+test("the title shows a static environment icon and the footer opens its details", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
-  expect(app.texts()).toContain("This Mac");
-  await app.press("id:thread-env");
-  await app.waitFor("id:settings-page-environment");
+  expect(app.texts()).not.toContain("This Mac");
+  expect(app.accessibility("id:thread-env")?.role).toBe("image");
+  await app.press("id:env-menu");
+  await app.waitFor("text:This Mac");
 });
 
 test("the window chrome is translated", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN" } });
   await app.waitFor("text:fix parser", { timeout: 10000 });
-  expect(app.texts()).toContain("本机");
+  expect(app.texts()).not.toContain("本机");
   await app.rightClick("id:thread-title");
   await app.waitFor("id:thread-menu-rename");
   expect(missingKeys(app.texts())).toEqual([]);

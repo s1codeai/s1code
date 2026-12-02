@@ -1901,10 +1901,6 @@ envbar.runOn:
   en: "Run on"
   zh-CN: "运行在"
 
-envbar.location:
-  en: "%{project} · %{env}"
-  zh-CN: "%{project} · %{env}"
-
 envbar.gitStatus:
   en: "%{branch} · %{status}"
   zh-CN: "%{branch} · %{status}"

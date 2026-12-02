@@ -127,7 +127,7 @@ export function HoverCard(props: HoverCardProps) {
 }
 
 export type MenuTriggerProps = {
-  label: string;
+  label?: string;
   variant?: "pill" | "picker" | "control" | "inline";
   icon?: IconName;
   leading?: JSX.Element;
@@ -153,17 +153,19 @@ export function MenuTrigger(props: MenuTriggerProps) {
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
       {props.leading}
-      <If
-        when={clipped()}
-        else={
-          <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
+      <If when={props.label}>
+        <If
+          when={clipped()}
+          else={
+            <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
+              {props.label}
+            </Txt>
+          }
+        >
+          <Txt tone="2" lines={1} shrink>
             {props.label}
           </Txt>
-        }
-      >
-        <Txt tone="2" lines={1} shrink>
-          {props.label}
-        </Txt>
+        </If>
       </If>
       <If when={props.detail}>
         {(detail) => (

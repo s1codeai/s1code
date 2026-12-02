@@ -13,7 +13,7 @@ import { MainTitleBar } from "../shell/Chrome";
 import { isRenaming, openWorkbench, startRename, toggleWorkbench, workbenchTab } from "../shell/state";
 import { finishThreadRename, threadKey } from "../sidebar/actions";
 import { ThreadMenu, ThreadRemoveItems } from "../sidebar/ThreadMenu";
-import { EnvIndicator } from "./EnvIndicator";
+import { EnvIndicator } from "../shell/EnvIndicator";
 
 function titleText(): string {
   const thread = currentThread();
@@ -84,7 +84,7 @@ export function Topbar() {
         {(thread) => (
           <>
             <ThreadTitle thread={thread()} />
-            <EnvIndicator envId={thread().envId} />
+            <EnvIndicator testID="thread-env" envId={thread().envId} />
           </>
         )}
       </If>
