@@ -74,3 +74,36 @@ test("model mentions in the composer show the logo and display name", async () =
   await app.waitFor("id:mention-chip-model:claude/opus");
   expect(app.texts()).toContain("Claude Opus 5.5");
 });
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`new chats follow the selected fake profile in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { scene: "final", locale } });
+    await app.waitFor("id:agent-menu", { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.type("id:new-input", "preview");
+    expect(app.enabled("id:new-send")).toBe(false);
+    await app.press("id:new-agent-menu");
+    for (const id of ["fake", "fake-claude", "fake-codex", "fake-acp", "fake-agy", "fake-dsh", "fake-pi", "fake-opencode"]) {
+      expect(app.enabled(`id:new-agent-${id}`)).toBe(true);
+    }
+    await app.press("id:new-agent-fake-acp");
+    expect(app.shows("id:picker-plan")).toBe(false);
+    expect(app.shows("id:new-plus-menu")).toBe(false);
+    await app.press("id:permission-menu");
+    expect(app.shows("id:permission-approvalRequired")).toBe(true);
+    expect(app.shows("id:permission-auto")).toBe(false);
+    await app.press("id:permission-approvalRequired");
+    await app.press("id:new-agent-fake-pi");
+    expect(app.shows("id:picker-plan")).toBe(true);
+    expect(app.texts()).toContain(locale === "en" ? "Plan mode" : "计划模式");
+    expect(app.shows("id:new-plus-menu")).toBe(true);
+    await app.press("id:permission-menu");
+    expect(app.shows("id:permission-auto")).toBe(false);
+    expect(app.shows("id:permission-fullAccess")).toBe(true);
+    await app.press("id:permission-fullAccess");
+    await app.press("id:new-agent-fake-opencode");
+    await app.press("id:new-agent-fake");
+    await app.press("id:permission-menu");
+    expect(app.shows("id:permission-auto")).toBe(true);
+  });
+}

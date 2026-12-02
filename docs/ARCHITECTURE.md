@@ -323,7 +323,7 @@ command = "/opt/homebrew/bin/claude"
 CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会多注册一个 `fake` Agent（`FakeProvider`，按提示词选择脚本回放，默认执行解析器修复轮次），用于测试、联调与演示，不消耗额度。
+Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会注册八个 Fake 画像（`fake`、`fake-claude`、`fake-codex`、`fake-acp`、`fake-agy`、`fake-dsh`、`fake-pi`、`fake-opencode`），通过 `/profile` 查看当前能力声明。它们共用假驱动（`FakeProvider`，按提示词选择脚本回放，默认执行解析器修复轮次），用于测试、联调与演示，不消耗额度。
 
 ### 9.2 归一化
 

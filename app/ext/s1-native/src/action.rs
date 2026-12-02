@@ -15,6 +15,7 @@ use crate::session::{self, Session};
 use crate::views::{self, DaemonInfoView};
 
 pub struct NewThread {
+    pub interaction_mode: s1_protocol::task::InteractionMode,
     pub project_id: String,
     pub agent_id: String,
     pub permission_mode: PermissionMode,
@@ -25,6 +26,7 @@ pub struct NewThread {
 
 #[derive(Default)]
 pub struct ThreadPatch {
+    pub interaction_mode: Option<s1_protocol::task::InteractionMode>,
     pub permission_mode: Option<PermissionMode>,
     pub title: Option<String>,
     pub archived: Option<bool>,
@@ -149,7 +151,7 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 effort: patch.effort,
                 agent_id: None,
                 archived: patch.archived,
-                interaction_mode: None,
+                interaction_mode: patch.interaction_mode,
                 pinned: patch.pinned,
             };
             done(session.request::<ThreadUpdate>(&params).await)
@@ -212,7 +214,7 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         permission_mode: Some(new.permission_mode),
         model_id: optional(new.model),
         effort: optional(new.effort),
-        interaction_mode: None,
+        interaction_mode: Some(new.interaction_mode),
     };
     match session.request::<ThreadCreate>(&params).await {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),

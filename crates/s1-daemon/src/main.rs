@@ -103,17 +103,9 @@ fn child_env() -> s1_provider::Env {
 }
 
 fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
-    let mut registry = AgentRegistry::load(&home.join("agents.toml"))?;
-    if std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
-        registry.upsert(AgentSpec::new(
-            "fake",
-            "Fake Agent",
-            AgentKind::Fake,
-            "fake",
-        ));
-    }
+    let registry = AgentRegistry::load(&home.join("agents.toml"))?;
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
-    Ok(Launcher::new(registry, env)
+    let mut launcher = Launcher::new(registry, env)
         .with_settings(settings)
         .with_provider(
             AgentKind::Claude,
@@ -123,7 +115,20 @@ fn launcher(home: &Path, env: s1_provider::Env) -> anyhow::Result<Launcher> {
         .with_provider(
             AgentKind::Fake,
             Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
-        ))
+        );
+    if std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
+        for profile in s1_provider::fake::Profile::ALL {
+            let id = profile.id();
+            let provider =
+                FakeProvider::new(std::time::Duration::from_millis(120)).with_profile(profile);
+            let name = if id == "fake" { "Fake Agent" } else { id };
+            launcher = launcher.with_instance(
+                AgentSpec::new(id, name, AgentKind::Fake, "fake"),
+                Arc::new(provider),
+            );
+        }
+    }
+    Ok(launcher)
 }
 
 #[tokio::main]

@@ -7,7 +7,8 @@ use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{
     ActionCode, CommandOutput, ItemBody, ItemStatus, Location, PlanEntry, PlanEntryStatus, Question,
 };
-use s1_protocol::permission::Decision;
+use s1_protocol::model::Capabilities;
+use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
 use tokio::sync::mpsc;
 
@@ -29,19 +30,90 @@ fn context_tokens(turn: u32) -> u64 {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+pub enum Profile {
+    #[default]
+    Full,
+    Claude,
+    Codex,
+    Acp,
+    Agy,
+    Dsh,
+    Pi,
+    Opencode,
+}
+
+impl Profile {
+    pub const ALL: [Self; 8] = [
+        Self::Full,
+        Self::Claude,
+        Self::Codex,
+        Self::Acp,
+        Self::Agy,
+        Self::Dsh,
+        Self::Pi,
+        Self::Opencode,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Full => "fake",
+            Self::Claude => "fake-claude",
+            Self::Codex => "fake-codex",
+            Self::Acp => "fake-acp",
+            Self::Agy => "fake-agy",
+            Self::Dsh => "fake-dsh",
+            Self::Pi => "fake-pi",
+            Self::Opencode => "fake-opencode",
+        }
+    }
+
+    fn capabilities(self) -> Capabilities {
+        let mut caps = Capabilities::native();
+        match self {
+            Self::Full | Self::Claude | Self::Codex => {}
+            Self::Acp | Self::Agy | Self::Dsh => {
+                caps.plan = false;
+                caps.steer = false;
+                caps.questions = false;
+                caps.permission_modes = vec![PermissionMode::ApprovalRequired];
+                caps.attachments.clear();
+                caps.reports_usage = false;
+            }
+            Self::Pi | Self::Opencode => caps
+                .permission_modes
+                .retain(|mode| *mode != PermissionMode::Auto),
+        }
+        caps
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
 pub struct FakeProvider {
+    profile: Profile,
     pace: Duration,
 }
 
 impl FakeProvider {
+    pub fn with_profile(mut self, profile: Profile) -> Self {
+        self.profile = profile;
+        self
+    }
+
     pub fn new(pace: Duration) -> Self {
-        Self { pace }
+        Self {
+            pace,
+            ..Self::default()
+        }
     }
 }
 
 impl Provider for FakeProvider {
+    fn capabilities(&self) -> Capabilities {
+        self.profile.capabilities()
+    }
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
         let pace = self.pace;
+        let profile = self.profile;
         Box::pin(async move {
             if config
                 .env
@@ -50,7 +122,7 @@ impl Provider for FakeProvider {
             {
                 return Err(StartError::Failed("Simulated startup failure".into()));
             }
-            Ok(spawn_session(config, pace))
+            Ok(spawn_session(config, pace, profile))
         })
     }
 
@@ -91,6 +163,8 @@ enum Stop {
 }
 
 struct Turn<'a> {
+    profile: Profile,
+    capabilities: &'a Capabilities,
     n: u32,
     interaction: &'a mut InteractionMode,
     serial: u32,
@@ -268,6 +342,9 @@ impl Turn<'_> {
     }
 
     async fn questions(&mut self, questions: Vec<Question>) -> Result<(), Stop> {
+        if !self.capabilities.questions {
+            return Ok(());
+        }
         let request_key = self.key("question");
         self.emit(DriverEvent::Question {
             request_key: request_key.clone(),
@@ -432,7 +509,7 @@ impl Turn<'_> {
     }
 }
 
-fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
+fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> DriverHandle {
     let (commands, mut rx) = mpsc::unbounded_channel();
     let (tx, events) = mpsc::unbounded_channel();
     let cwd: PathBuf = config.cwd.clone();
@@ -442,6 +519,7 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
         .unwrap_or_else(|| format!("fake-{}", config.thread_key));
     tokio::spawn(async move {
         let _ = tx.send(DriverEvent::Ready { native_id });
+        let capabilities = profile.capabilities();
         let mut n = 0u32;
         let mut interaction = config.interaction_mode;
         while let Some(command) = rx.recv().await {
@@ -449,6 +527,8 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
                 DriverCommand::Prompt { text, .. } => {
                     n += 1;
                     let mut turn = Turn {
+                        profile,
+                        capabilities: &capabilities,
                         n,
                         serial: 0,
                         active_tool: None,
@@ -493,11 +573,15 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
                     let _ = tx.send(DriverEvent::TurnEnded {
                         stop,
                         failure,
-                        usage: Usage {
-                            input_tokens: Some(1200),
-                            output_tokens: Some(180),
-                            context_tokens: Some(turn.context),
-                            context_window: Some(FAKE_CONTEXT_WINDOW),
+                        usage: if !capabilities.reports_usage {
+                            Usage::default()
+                        } else {
+                            Usage {
+                                input_tokens: Some(1200),
+                                output_tokens: Some(180),
+                                context_tokens: Some(turn.context),
+                                context_window: Some(FAKE_CONTEXT_WINDOW),
+                            }
                         },
                     });
                 }
@@ -514,6 +598,37 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
 mod tests {
     use super::*;
     use crate::shell_env::Env;
+
+    #[tokio::test]
+    async fn profiles_report_their_active_declaration() {
+        for profile in Profile::ALL {
+            let provider = FakeProvider::default().with_profile(profile);
+            let mut handle = provider.start(config()).await.unwrap();
+            handle.send(DriverCommand::prompt("/profile"));
+            let mut reported = None;
+            while let Some(event) = handle.events.recv().await {
+                match event {
+                    DriverEvent::TextDone {
+                        text: Some(text), ..
+                    } => reported = Some(serde_json::from_str::<serde_json::Value>(&text).unwrap()),
+                    DriverEvent::TurnEnded { usage, .. } => {
+                        assert_eq!(
+                            usage.input_tokens.is_some(),
+                            provider.capabilities().reports_usage
+                        );
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                reported,
+                Some(
+                    serde_json::json!({ "profile": profile.id(), "capabilities": provider.capabilities() })
+                )
+            );
+        }
+    }
 
     fn config() -> SessionConfig {
         SessionConfig {

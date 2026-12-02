@@ -101,7 +101,7 @@ test("hovering a row reveals its actions and a right click opens its menu", asyn
   expect(app.shows("label:New chat in sandbox")).toBe(false);
   await app.hover("text:sandbox");
   await app.waitFor("label:New chat in sandbox");
-  expect(app.enabled("label:New chat in sandbox")).toBe(false);
+  expect(app.enabled("label:New chat in sandbox")).toBe(true);
   await app.rightClick("id:sidebar >> text:fix parser");
   await app.waitFor("id:thread-menu-archive");
   expect(app.enabled("id:thread-menu-archive")).toBe(false);

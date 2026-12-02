@@ -212,6 +212,7 @@ pub struct LaunchCommand {
 pub type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
 pub trait Provider: Send + Sync + 'static {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities;
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
     fn efforts(&self) -> Vec<String> {

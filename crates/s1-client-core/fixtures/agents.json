@@ -179,5 +179,153 @@
     "status": "ready",
     "enabled": true,
     "kind": "fake"
+  },
+  {
+    "agent_id": "fake-claude",
+    "name": "fake-claude",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required",
+        "auto-accept-edits",
+        "auto",
+        "full-access"
+      ],
+      "plan": true,
+      "steer": true,
+      "questions": true,
+      "attachments": [
+        "file",
+        "image"
+      ],
+      "reports_usage": true
+    }
+  },
+  {
+    "agent_id": "fake-codex",
+    "name": "fake-codex",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required",
+        "auto-accept-edits",
+        "auto",
+        "full-access"
+      ],
+      "plan": true,
+      "steer": true,
+      "questions": true,
+      "attachments": [
+        "file",
+        "image"
+      ],
+      "reports_usage": true
+    }
+  },
+  {
+    "agent_id": "fake-acp",
+    "name": "fake-acp",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required"
+      ],
+      "plan": false,
+      "steer": false,
+      "questions": false,
+      "attachments": [],
+      "reports_usage": false
+    }
+  },
+  {
+    "agent_id": "fake-agy",
+    "name": "fake-agy",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required"
+      ],
+      "plan": false,
+      "steer": false,
+      "questions": false,
+      "attachments": [],
+      "reports_usage": false
+    }
+  },
+  {
+    "agent_id": "fake-dsh",
+    "name": "fake-dsh",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required"
+      ],
+      "plan": false,
+      "steer": false,
+      "questions": false,
+      "attachments": [],
+      "reports_usage": false
+    }
+  },
+  {
+    "agent_id": "fake-pi",
+    "name": "fake-pi",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required",
+        "auto-accept-edits",
+        "full-access"
+      ],
+      "plan": true,
+      "steer": true,
+      "questions": true,
+      "attachments": [
+        "file",
+        "image"
+      ],
+      "reports_usage": true
+    }
+  },
+  {
+    "agent_id": "fake-opencode",
+    "name": "fake-opencode",
+    "available": true,
+    "status": "ready",
+    "enabled": true,
+    "kind": "fake",
+    "capabilities": {
+      "permission_modes": [
+        "approval-required",
+        "auto-accept-edits",
+        "full-access"
+      ],
+      "plan": true,
+      "steer": true,
+      "questions": true,
+      "attachments": [
+        "file",
+        "image"
+      ],
+      "reports_usage": true
+    }
   }
 ]

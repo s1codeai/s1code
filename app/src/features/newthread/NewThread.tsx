@@ -8,6 +8,7 @@ import {
   setPreferredProject,
   settings,
   startThread,
+  source,
   type AgentView,
   type PermissionMode,
   type ProjectView,
@@ -21,6 +22,7 @@ import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { PlusButton, SendButton } from "../composer/Composer";
 import { EnvMenu } from "../composer/EnvBar";
+import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
@@ -33,8 +35,10 @@ const agentChoice = signal<string | null>(null);
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
 
+const planChoice = signal(false);
+
 function chosenMode(): PermissionMode {
-  return modeChoice() ?? settings().defaultPermission;
+  return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
 }
 
 function chosenModel(agent: AgentView | undefined): { model: string; effort: string } {
@@ -79,7 +83,7 @@ function ProjectMenu() {
         )}
       </Each>
       <MenuSeparator />
-      <MenuItem testID="new-add-project" label={t("new.addProject")} onSelect={pickProject} />
+      <MenuItem testID="new-add-project" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
     </Menu>
   );
 }
@@ -91,7 +95,7 @@ function Empty() {
         {t("new.emptyTitle")}
       </Txt>
       <Txt tone="3">{t("new.emptyHint")}</Txt>
-      <Button variant="solid" icon="plus" label={t("new.addProject")} onPress={pickProject} testID="new-empty-add" />
+      <Button variant="solid" icon="plus" disabled={source() !== "live"} label={t("new.addProject")} onPress={pickProject} testID="new-empty-add" />
     </View>
   );
 }
@@ -99,7 +103,7 @@ function Empty() {
 function Compose() {
   const composing = signal(false);
   const sending = signal(false);
-  const ready = () => draft().trim().length > 0 && chosenProject() !== undefined && chosenAgent() !== undefined && !sending();
+  const ready = () => source() === "live" && draft().trim().length > 0 && chosenProject() !== undefined && chosenAgent() !== undefined && !sending();
   const submit = async () => {
     if (composing() || !ready()) return;
     const project = chosenProject();
@@ -108,7 +112,7 @@ function Compose() {
     sending.set(true);
     try {
       const { model, effort } = chosenModel(agent);
-      const result = await startThread({ projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
+      const result = await startThread({ plan: agent.capabilities.plan && planChoice(), projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
       if (result.ok) draft.set("");
       else report(result);
     } catch {
@@ -141,13 +145,15 @@ function Compose() {
           onComposingChange={(active) => composing.set(active)}
         />
         <View class="flex-row items-center gap-1 pt-2">
-          <PlusButton testID="new-plus-menu" />
+          <If when={chosenAgent()?.capabilities.attachments}><PlusButton testID="new-plus-menu" /></If>
           <View class="flex-1" />
           <ModelPicker
             testID="new-agent-menu"
             agentId={chosenAgent()?.agentId}
             model={chosenModel(chosenAgent()).model}
             effort={chosenModel(chosenAgent()).effort}
+            plan={planChoice()}
+            onPlan={(plan) => planChoice.set(plan)}
             permission={chosenMode()}
             agentLocked={false}
             onAgent={(id) => agentChoice.set(id)}

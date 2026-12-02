@@ -194,7 +194,21 @@ mod tests {
         let replay = approval();
         let agents = replay.env().agents();
         let ids: Vec<&str> = agents.iter().map(|a| a.agent_id.as_str()).collect();
-        assert_eq!(ids, ["claude", "codex", "fake"]);
+        assert_eq!(
+            ids,
+            [
+                "claude",
+                "codex",
+                "fake",
+                "fake-claude",
+                "fake-codex",
+                "fake-acp",
+                "fake-agy",
+                "fake-dsh",
+                "fake-pi",
+                "fake-opencode"
+            ]
+        );
         assert_eq!(agents[0].models[0].name, "Claude Opus 5.5");
         assert!(agents[1].models.iter().any(|m| m.is_default));
     }

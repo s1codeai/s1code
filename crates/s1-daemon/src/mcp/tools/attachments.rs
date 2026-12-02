@@ -316,6 +316,19 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
     if let Some(problem) = limit_error(&resolved) {
         return Err(ToolError::new(FailureCode::OrchestrationError, problem));
     }
+    let caps = cx
+        .engine
+        .launcher()
+        .capabilities(&target.agent_id)
+        .ok_or_else(|| ToolError::invalid("Unknown provider instance."))?;
+    if resolved
+        .iter()
+        .any(|item| !caps.attachments.contains(&item.kind))
+    {
+        return Err(ToolError::invalid(
+            "The selected provider does not support this attachment type.",
+        ));
+    }
     let mut seen = std::collections::HashSet::new();
     if !resolved
         .iter()
@@ -332,7 +345,7 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
         resolved[index] = attachment.clone();
     }
     let steerable = active_run(cx.engine, &target)?
-        .filter(|_| target.status == ThreadStatus::Running)
+        .filter(|_| caps.steer && target.status == ThreadStatus::Running)
         .map(|run| run.turn_id);
     let accepted = cx.engine.send_message(
         &target.thread_id,
@@ -371,6 +384,7 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
             }
             (run, Status::Running)
         }
+        None if accepted.queued => (queued.unwrap_or_default(), Status::Queued),
         None => (queued.unwrap_or_default(), Status::Starting),
     };
     Ok(Sent {

@@ -175,7 +175,7 @@ cargo build -p s1-daemon
 | `S1_SOCKET` | App (`s1-native`) only | Overrides the socket path the client connects to (takes precedence over `S1_HOME` in `app/ext/s1-native/src/live.rs`); ignored by manual `s1-daemon` CLI invocations |
 | `S1_DAEMON_BIN` | App (`s1-native`) | Explicit path to `s1-daemon`; if unset, searches beside the app executable, dev `target/debug` and `target/release`, then `PATH` |
 
-Web target, the default loop for daily development. It plays fixed scenes today; driving installed agents and the fake agent from the browser needs the isolated dev daemon link (`--dev-ws` behind a same-origin dev proxy, ARCHITECTURE §6.1), which is still pending. The daemon already registers Fake Agent alongside installed providers when started with `S1_FAKE_AGENT=1`:
+Web target, the default loop for daily development. It plays fixed scenes today; driving installed agents and the fake agent from the browser needs the isolated dev daemon link (`--dev-ws` behind a same-origin dev proxy, ARCHITECTURE §6.1), which is still pending. With `S1_FAKE_AGENT=1`, the daemon registers eight selectable fake profiles alongside installed providers. Send `/profile` to inspect the active profile or `/help` for the scenario catalog:
 
 ```sh
 ./scripts/web.sh

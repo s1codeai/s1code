@@ -212,6 +212,16 @@ fn write_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
             written(cx, &thread.thread_id)
         }
         QueueAction::PromoteToSteer => {
+            if !cx
+                .engine
+                .launcher()
+                .capabilities(&thread.agent_id)
+                .is_some_and(|caps| caps.steer)
+            {
+                return Err(refused(
+                    "The selected provider cannot steer a running turn.",
+                ));
+            }
             let target_run = required(args.target_run_id, "targetRunId")?;
             let active = cx
                 .store()

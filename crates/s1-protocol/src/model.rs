@@ -219,8 +219,44 @@ impl AgentStatus {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    pub permission_modes: Vec<PermissionMode>,
+    pub plan: bool,
+    pub steer: bool,
+    pub questions: bool,
+    pub attachments: Vec<crate::attachment::AttachmentKind>,
+    pub reports_usage: bool,
+}
+
+impl Capabilities {
+    pub fn native() -> Self {
+        use crate::attachment::AttachmentKind::{File, Image};
+        use PermissionMode::*;
+        Self {
+            permission_modes: vec![ApprovalRequired, AutoAcceptEdits, Auto, FullAccess],
+            plan: true,
+            steer: true,
+            questions: true,
+            attachments: vec![File, Image],
+            reports_usage: true,
+        }
+    }
+
+    pub fn narrow(&self, mode: PermissionMode) -> PermissionMode {
+        self.permission_modes
+            .iter()
+            .copied()
+            .filter(|m| *m <= mode)
+            .max()
+            .unwrap_or(PermissionMode::ApprovalRequired)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentInfo {
+    #[serde(default = "Capabilities::native")]
+    pub capabilities: Capabilities,
     pub agent_id: String,
     pub name: String,
     pub available: bool,

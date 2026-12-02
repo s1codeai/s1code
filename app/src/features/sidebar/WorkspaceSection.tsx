@@ -38,7 +38,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
   const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
   return (
     <>
-      <MenuItem icon="compose" label={t("nav.newChat")} disabled={!live()} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
+      <MenuItem icon="compose" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
       <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
       <MenuItem icon="pencil" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
@@ -134,7 +134,7 @@ function Workspace(props: { project: ProjectView }) {
             iconSize={14}
             label={t("sidebar.newChatIn", { name: props.project.name })}
             tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut="mod+n" placement="top" />}
-            disabled={source() !== "live"}
+            disabled={source() === "pending"}
             onPress={() => newChat(id())}
             testID={`workspace-new-${id()}`}
           />

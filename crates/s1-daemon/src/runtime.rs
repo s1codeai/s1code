@@ -157,6 +157,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
 }
 
 struct Conn {
+    steer: bool,
     commands: mpsc::UnboundedSender<DriverCommand>,
     events: mpsc::UnboundedReceiver<DriverEvent>,
 }
@@ -462,6 +463,11 @@ impl Runtime {
             )
         })?;
         self.conn = Some(Conn {
+            steer: self
+                .shared
+                .launcher
+                .capabilities(&thread.agent_id)
+                .is_some_and(|c| c.steer),
             commands: handle.commands,
             events: handle.events,
         });
@@ -531,7 +537,7 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.is_none()
+        if self.conn.as_ref().is_none_or(|conn| !conn.steer)
             || self.interrupting
             || self.shared.launcher.settings().get().follow_up() != FollowUp::Steer
         {
@@ -556,7 +562,7 @@ impl Runtime {
         let Some(turn_id) = self.turn.clone() else {
             return;
         };
-        if self.conn.is_none() {
+        if self.conn.as_ref().is_none_or(|conn| !conn.steer) {
             return;
         }
         match self.store().queued_run(&self.thread_id, queued) {

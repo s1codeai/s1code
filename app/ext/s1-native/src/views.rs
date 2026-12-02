@@ -40,7 +40,25 @@ pub struct ModelView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CapabilityView {
+    pub permission_modes: Vec<PermissionMode>,
+    pub plan: bool,
+    pub steer: bool,
+    pub attachments: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct ThreadOptions {
+    pub permission_mode: PermissionMode,
+    pub interaction_mode: crate::codes::InteractionMode,
+    pub model: String,
+    pub effort: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AgentView {
+    pub capabilities: CapabilityView,
     pub agent_id: String,
     pub name: String,
     pub available: bool,
@@ -284,6 +302,18 @@ fn model(m: &ModelInfo) -> ModelView {
 
 pub fn agent(a: &AgentInfo) -> AgentView {
     AgentView {
+        capabilities: CapabilityView {
+            permission_modes: a
+                .capabilities
+                .permission_modes
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            plan: a.capabilities.plan,
+            steer: a.capabilities.steer,
+            attachments: !a.capabilities.attachments.is_empty(),
+        },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
         available: a.available,

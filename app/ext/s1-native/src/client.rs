@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
-use crate::codes::{Decision, FollowUp, PermissionMode, SceneMode};
+use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode, SceneMode};
 use crate::failure::{ActionResult, FailureCode};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::live;
@@ -16,7 +16,7 @@ use crate::session;
 use crate::state::{SUBSCRIBERS, is_scene, local};
 use crate::views::{
     AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
-    ProjectView, SettingsView, ThreadView, TurnView,
+    ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
 };
 
 fn offline_code() -> ActionResult {
@@ -281,7 +281,36 @@ impl Client {
         effort: String,
         title: String,
     ) -> ActionResult {
+        Self::create_thread_with_options(
+            env_id,
+            project_id,
+            agent_id,
+            ThreadOptions {
+                permission_mode,
+                interaction_mode: InteractionMode::Default,
+                model,
+                effort,
+                title,
+            },
+        )
+        .await
+    }
+
+    pub async fn create_thread_with_options(
+        env_id: String,
+        project_id: String,
+        agent_id: String,
+        options: ThreadOptions,
+    ) -> ActionResult {
+        let ThreadOptions {
+            permission_mode,
+            interaction_mode,
+            model,
+            effort,
+            title,
+        } = options;
         let action = Action::CreateThread(NewThread {
+            interaction_mode: interaction_mode.into(),
             project_id,
             agent_id,
             permission_mode: permission_mode.into(),
@@ -345,6 +374,18 @@ impl Client {
     ) -> ActionResult {
         let patch = ThreadPatch {
             permission_mode: Some(permission_mode.into()),
+            ..ThreadPatch::default()
+        };
+        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+    }
+
+    pub async fn set_interaction_mode(
+        env_id: String,
+        thread_id: String,
+        mode: InteractionMode,
+    ) -> ActionResult {
+        let patch = ThreadPatch {
+            interaction_mode: Some(mode.into()),
             ..ThreadPatch::default()
         };
         run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await

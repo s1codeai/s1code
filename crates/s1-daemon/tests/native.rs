@@ -34,6 +34,10 @@ struct ScriptedProvider {
 }
 
 impl Provider for ScriptedProvider {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities::native()
+    }
+
     fn start(&self, config: SessionConfig) -> Start {
         self.configs.lock().unwrap().push(config);
         let log = self.log.clone();

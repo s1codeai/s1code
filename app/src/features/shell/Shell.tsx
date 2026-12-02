@@ -39,7 +39,7 @@ export function Shell() {
     "mod+b": toggleSidebar,
     "mod+k": toggleSearch,
     "mod+n": () => {
-      if (source() !== "live") return;
+      if (source() === "pending") return;
       setDrawerOpen(false);
       setSettingsOpen(false);
       startNewThread();

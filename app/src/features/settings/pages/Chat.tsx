@@ -4,13 +4,15 @@ import { agents, saveChatDefaults, settings } from "../../../store/client";
 import { Segmented } from "../../../ui/Segmented";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
-import { permissionHint, permissionLabel, permissionModes } from "../../composer/Composer";
+import { permissionHint, permissionLabel } from "../../composer/Composer";
+import { supportedMode } from "../../composer/permission";
 import { persist } from "../../shell/feedback";
 import { prefs, setPref, type SendKey } from "../prefs";
 
 export function ChatPage() {
   const enabled = () => agents().filter((agent) => agent.enabled);
   const defaultAgent = () => settings().defaultAgentId || enabled()[0]?.agentId || "";
+  const modes = () => enabled().find((agent) => agent.agentId === defaultAgent())?.capabilities.permissionModes ?? [];
   return (
     <View testID="settings-page-chat">
       <SettingsHeader title={t("settings.page.chat")} />
@@ -28,8 +30,8 @@ export function ChatPage() {
           <Select
             testID="setting-default-permission"
             label={t("settings.defaultPermission")}
-            value={settings().defaultPermission}
-            options={permissionModes.map((mode) => ({
+            value={supportedMode(modes(), settings().defaultPermission)}
+            options={modes().map((mode) => ({
               value: mode,
               label: permissionLabel(mode),
               description: permissionHint(mode),

@@ -152,6 +152,9 @@ step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
 
+composer.planMode:
+  en: Plan mode
+  zh-CN: 计划模式
 step.plan:
   en: "Plan"
   zh-CN: "计划"

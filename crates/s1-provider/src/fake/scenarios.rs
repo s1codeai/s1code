@@ -9,6 +9,7 @@ use Step::*;
 
 #[derive(Clone, Copy)]
 enum Step {
+    ShowProfile,
     Catalog,
     Parser,
     Markdown,
@@ -42,6 +43,7 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario("/profile", "Show active capabilities", &[ShowProfile]),
     scenario("/help", "List fake agent scenarios", &[Catalog]),
     scenario("/parser", "Repair and test the parser", &[Parser]),
     scenario(
@@ -177,6 +179,19 @@ impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
             match *step {
+                ShowProfile => {
+                    let data = serde_json::json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
+                    self.message(&data.to_string()).await?;
+                }
+                Steer if !self.capabilities.steer => {
+                    self.message("Steering is unavailable.").await?
+                }
+                Plan if !self.capabilities.plan => {
+                    self.message("Plan mode is unavailable.").await?
+                }
+                Ask if !self.capabilities.questions => {
+                    self.message("Questions are unavailable.").await?
+                }
                 Catalog => {
                     let catalog = SCENARIOS
                         .iter()
@@ -629,6 +644,9 @@ impl Turn<'_> {
         self.pause().await?;
         self.emit(DriverEvent::ApprovalWithdrawn { request_key });
         self.tool(&key, ItemStatus::Cancelled, body, true);
+        if !self.capabilities.questions {
+            return Ok(());
+        }
         let request_key = self.key("question");
         self.emit(DriverEvent::Question {
             request_key: request_key.clone(),

@@ -415,6 +415,21 @@ impl Engine {
                 }
                 let settings = self.settings();
                 let agent = settings.agent_or_default(&params.agent_id);
+                let caps = self
+                    .launcher()
+                    .capabilities(&params.agent_id)
+                    .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+                if params
+                    .permission_mode
+                    .is_some_and(|mode| !caps.permission_modes.contains(&mode))
+                    || (params.interaction_mode == Some(s1_protocol::task::InteractionMode::Plan)
+                        && !caps.plan)
+                {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+                let permission_mode = params
+                    .permission_mode
+                    .unwrap_or_else(|| caps.narrow(settings.permission_mode()));
                 let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
                 let thread = self.store().create_thread(
                     NewThread {
@@ -424,9 +439,7 @@ impl Engine {
                         agent_id: params.agent_id,
                         model_id: blank(params.model_id).or(agent.default_model.clone()),
                         effort: blank(params.effort).or(agent.default_effort.clone()),
-                        permission_mode: params
-                            .permission_mode
-                            .unwrap_or_else(|| settings.permission_mode()),
+                        permission_mode,
                         interaction_mode: params.interaction_mode.unwrap_or_default(),
                         created_by: Default::default(),
                         creation_source: Default::default(),
@@ -479,6 +492,29 @@ impl Engine {
         params: &ThreadUpdateParams,
     ) -> Result<ThreadSummary, RpcError> {
         let before = self.store().thread(&params.thread_id)?;
+        let agent_id = params.agent_id.as_deref().unwrap_or(&before.agent_id);
+        if params.permission_mode.is_some()
+            || params.interaction_mode.is_some()
+            || agent_id != before.agent_id
+        {
+            let caps = self
+                .launcher()
+                .capabilities(agent_id)
+                .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
+            let permission = params.permission_mode.unwrap_or(before.permission_mode);
+            let interaction = params.interaction_mode.unwrap_or(before.interaction_mode);
+            if !caps.permission_modes.contains(&permission)
+                || (interaction == s1_protocol::task::InteractionMode::Plan && !caps.plan)
+            {
+                return Err(RpcError::new(ErrorCode::InvalidParams));
+            }
+            if let Some(parent_id) = &before.parent_thread_id {
+                let parent = self.store().thread(parent_id)?;
+                if permission > parent.permission_mode || interaction > parent.interaction_mode {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+            }
+        }
         if params
             .agent_id
             .as_ref()
