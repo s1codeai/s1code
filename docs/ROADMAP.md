@@ -236,17 +236,17 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M11.1` | **能力声明与 Fake 能力画像**：`Provider` trait 与 `AgentInfo` 加入 `Capabilities`；Fake 能力画像与 `/profile`（与 M8 第 1 项为同一个 PR 序列）<br>完成标准：八个画像可在 Agent 栏选择；关闭能力的画像隐藏 plan 开关、插话占位与对应权限档<br>提交 `9466e61043e1be1f0548c440a0f72482694d3862` | M | s1-provider、P、D、C、N、A |
-| ✅ 已完成 | `M11.2` | **命名固定场景注册表与录制器**：命名固定场景注册表与录制器，取代单个 `approval` 场景；Web 目标更多菜单可切换<br>完成标准：现有 21 个场景均可在测试与 Web 目标里按名打开<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | D 测试、C、N、A |
-| ✅ 已完成 | `M11.3` | **Fixture 漂移测试**：Fixture 漂移测试：每份 fixture 可解析、可折叠、以落定轮次收尾；重录后在归一化 id 与时间后与入库一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | C、D 测试 |
-| ✅ 已完成 | `M11.4` | **场景覆盖护栏**：场景覆盖护栏：`cargo xtask lint` 检查每个场景都有 fixture 且至少被一个测试引用，`/help` 目录与注册表一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | xtask |
-| ✅ 已完成 | `M11.5` | **沙盒仓库与标记门控写入**：沙盒仓库辅助与标记门控写入；`/edit`、`/commit`、`/push`<br>完成标准：沙盒内真实改动并推到裸远端；非沙盒零写入<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、D 测试、scripts |
-| ✅ 已完成 | `M11.6` | **Fake 走真实 `/mcp`**：Fake 走真实 `/mcp`：`/delegate`、`/worktree`、`/inbox`<br>完成标准：Daemon 测试看到 2 个子线程、1 次唤醒、3 条跨线程待处理<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、D 测试 |
-| ✅ 已完成 | `M11.7` | **纯展示类场景**：纯展示类场景：`/tools-rich`、`/render`、`/context`、`/attach`、`/plan` 扩展<br>完成标准：各有 fixture 与一条双语断言<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、fixtures |
-| ✅ 已完成 | `M11.8` | **可注入时钟**：可注入时钟贯穿 Daemon 的定时与退避路径<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | D |
-| ✅ 已完成 | `M11.9` | **数据库迁移 fixture**：数据库迁移 fixture：入库一份当前 schema 的数据库，测试必须能迁移到最新<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | D 测试 |
-| ✅ 已完成 | `M11.10` | **假 GitHub 服务与假 `gh`**：假 GitHub 服务与假 `gh`（第二波，M7 开工前）<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | D 测试 |
-| ✅ 已完成 | `M11.11` | **双 Daemon 测试架**：双 Daemon 测试架（第二波，M3a 开工前）<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | 测试、scripts |
+| ✅ 已完成 | `M11.1` | **能力声明与 Fake 能力画像**：`Provider` trait 与 `AgentInfo` 加入 `Capabilities`；Fake 能力画像与 `/profile`（与 M8 第 1 项为同一个 PR 序列）<br>完成标准：八个画像可在 Agent 栏选择；关闭能力的画像隐藏 plan 开关、插话占位与对应权限档<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `9466e61043e1be1f0548c440a0f72482694d3862` | M | s1-provider、P、D、C、N、A |
+| ✅ 已完成 | `M11.2` | **命名固定场景注册表与录制器**：命名固定场景注册表与录制器，取代单个 `approval` 场景；Web 目标更多菜单可切换<br>完成标准：现有 21 个场景均可在测试与 Web 目标里按名打开<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | D 测试、C、N、A |
+| ✅ 已完成 | `M11.3` | **Fixture 漂移测试**：Fixture 漂移测试：每份 fixture 可解析、可折叠、以落定轮次收尾；重录后在归一化 id 与时间后与入库一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | C、D 测试 |
+| ✅ 已完成 | `M11.4` | **场景覆盖护栏**：场景覆盖护栏：`cargo xtask lint` 检查每个场景都有 fixture 且至少被一个测试引用，`/help` 目录与注册表一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | xtask |
+| ✅ 已完成 | `M11.5` | **沙盒仓库与标记门控写入**：沙盒仓库辅助与标记门控写入；`/edit`、`/commit`、`/push`<br>完成标准：沙盒内真实改动并推到裸远端；非沙盒零写入<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、D 测试、scripts |
+| ✅ 已完成 | `M11.6` | **Fake 走真实 `/mcp`**：Fake 走真实 `/mcp`：`/delegate`、`/worktree`、`/inbox`<br>完成标准：Daemon 测试看到 2 个子线程、1 次唤醒、3 条跨线程待处理<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、D 测试 |
+| ✅ 已完成 | `M11.7` | **纯展示类场景**：纯展示类场景：`/tools-rich`、`/render`、`/context`、`/attach`、`/plan` 扩展<br>完成标准：各有 fixture 与一条双语断言<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-provider、fixtures |
+| ✅ 已完成 | `M11.8` | **可注入时钟**：可注入时钟贯穿 Daemon 的定时与退避路径<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | D |
+| ✅ 已完成 | `M11.9` | **数据库迁移 fixture**：数据库迁移 fixture：入库一份当前 schema 的数据库，测试必须能迁移到最新<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | D 测试 |
+| ✅ 已完成 | `M11.10` | **假 GitHub 服务与假 `gh`**：假 GitHub 服务与假 `gh`（第二波，M7 开工前）<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | D 测试 |
+| ✅ 已完成 | `M11.11` | **双 Daemon 测试架**：双 Daemon 测试架（第二波，M3a 开工前）<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | 测试、scripts |
 
 **驱动方式。**
 
@@ -301,9 +301,9 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ✅ 已完成 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>[PR](https://github.com/s1codeai/s1code/pull/12)<br>备注：已合入 main，提交 42b4f8d 的 CI 已通过。 | S | repo |
-| ✅ 已完成 | `M2.H0` | **Web 开发 Daemon 链路**：**Web 开发 Daemon 链路。** 参照 T3 `apps/web/vite.config.ts` 的同源开发代理：浏览器向 NSH 页面同源地址建立 WebSocket，代理到绑定回环地址的 Daemon `--dev-ws` 监听，校验一次性 token 与 `Origin`（ARCHITECTURE §6.1，仅 debug 构建）。先做 spike 决定 socket 放在 TSX 侧把帧交给 `s1-native` 还是由 NSH 暴露，前提是不引入 `wasm-bindgen`；`scripts/web.sh --daemon` 启动全新 `S1_HOME` 且带 `S1_FAKE_AGENT=1` 的 Daemon（先 spike）<br>完成标准：浏览器里对着 Fake 端到端跑通 `/tour` 与第一波全部场景<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-transport、D、N、scripts |
+| ✅ 已完成 | `M2.H0` | **Web 开发 Daemon 链路**：**Web 开发 Daemon 链路。** 参照 T3 `apps/web/vite.config.ts` 的同源开发代理：浏览器向 NSH 页面同源地址建立 WebSocket，代理到绑定回环地址的 Daemon `--dev-ws` 监听，校验一次性 token 与 `Origin`（ARCHITECTURE §6.1，仅 debug 构建）。先做 spike 决定 socket 放在 TSX 侧把帧交给 `s1-native` 还是由 NSH 暴露，前提是不引入 `wasm-bindgen`；`scripts/web.sh --daemon` 启动全新 `S1_HOME` 且带 `S1_FAKE_AGENT=1` 的 Daemon（先 spike）<br>完成标准：浏览器里对着 Fake 端到端跑通 `/tour` 与第一波全部场景<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | M | s1-transport、D、N、scripts |
 | ⬜ 未开始 | `M2.T9` | **Web 开发链路 spike**：Spike：NSH Web 同源开发代理与不引入 `wasm-bindgen` 的浏览器 WebSocket（并行）<br>完成标准：书面给出可行与否及所用 API；不合并代码 | S | N |
-| ✅ 已完成 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | s1-transport、D |
+| ✅ 已完成 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | s1-transport、D |
 | ⬜ 未开始 | `M2.1` | **子任务标签页与打开子线程**：子任务标签页：列出子线程及状态、Agent、模型与用时；点击打开。委派行增加同样的打开操作<br>完成标准：`delegate-running` 场景列出子线程；点击跳转；双语通过 | S | A |
 | ⬜ 未开始 | `M2.2` | **子线程提问上浮与全后代聚合**：环境流推送待回答提问，让子线程提问带子线程名停靠在父线程输入框上方；审批与提问聚合覆盖全部后代线程<br>完成标准：Daemon 测试与 App 测试均在父线程回答子线程提问 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M2.3` | **plan 模式开关**：在输入框、`⌘K` 与新对话页增加 plan 模式开关<br>完成标准：`/plan` 后点 Implement 以默认模式开启下一轮 | S | N、A |
