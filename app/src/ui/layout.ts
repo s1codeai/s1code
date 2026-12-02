@@ -15,10 +15,11 @@ export const isWide = () => widthClass() === "wide";
 
 export const columnWidth = 760;
 export const composerInset = 8 + 1;
+export const composerOverhang = 13;
 
 export function readingGutter(paneWidth: number): number {
-  if (paneWidth < 480) return 16;
-  if (paneWidth < 640) return 24;
+  if (paneWidth < 360) return 21;
+  if (paneWidth < 640) return 25;
   return 32;
 }
 

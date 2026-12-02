@@ -97,8 +97,16 @@ export function Conversation(props: { gutter: number }) {
       if (!settling) reading = position;
     });
   };
+  let lastThread = untracked(currentThreadId);
   let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
+    const thread = currentThreadId();
+    if (thread !== lastThread) {
+      lastThread = thread;
+      above.set(false);
+      below.set(false);
+      away.set(false);
+    }
     const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
     if (bubble !== lastBubble) {
       lastBubble = bubble;
@@ -145,7 +153,11 @@ export function Conversation(props: { gutter: number }) {
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
           const indexes = viewableItems.map((token) => token.index);
-          visible.set({ first: Math.min(...indexes), last: Math.max(...indexes) });
+          const first = Math.min(...indexes);
+          const last = Math.max(...indexes);
+          visible.set({ first, last });
+          if (first > 0) above.set(true);
+          if (last < rows().length - 1) below.set(true);
           track();
         }}
         onScroll={(event) => {
@@ -170,7 +182,7 @@ export function Conversation(props: { gutter: number }) {
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>
       <If when={away()}>
-        <View class="absolute inset-x-0 bottom-2 items-center" style={{ pointerEvents: "box-none" }}>
+        <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
           <FloatingIconButton
             icon="arrow-down"
             iconSize={16}

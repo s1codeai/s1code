@@ -29,14 +29,27 @@ for (const width of [1180, 420]) {
     const envIcon = await horizontalBounds(env.locator("img").first());
     const send = await horizontalBounds(page.getByTestId("send"));
     const ring = await horizontalBounds(page.getByTestId("context-ring").locator("canvas"));
-    expect(composer.left).toBe(files.left);
-    expect(composer.right).toBe(files.right);
-    expect(composer.left).toBe(prose.left);
-    expect(composer.right).toBe(user.right);
+    expect(composer.left).toBe(files.left - 13);
+    expect(composer.right).toBe(files.right + 13);
+    expect(composer.left).toBe(prose.left - 13);
+    expect(composer.right).toBe(user.right + 13);
     expect(envIcon.center).toBe(plus.center);
     expect(ring.center).toBe(send.center);
     expect(task.left).toBe(prose.left + 32);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
     expect((await horizontalBounds(env.getByText("repo", { exact: true }))).left).toBe(envIcon.right + 4);
+    await page.setViewportSize({ width, height: 480 });
+    await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(80);
+    await transcript.evaluate((el) => {
+      el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
+    });
+    const topFade = page.getByTestId("fade-top");
+    const bottomFade = page.getByTestId("fade-bottom");
+    await expect(topFade).toHaveCSS("opacity", "1");
+    await expect(bottomFade).toHaveCSS("opacity", "1");
+    const topBox = await topFade.boundingBox();
+    const bottomBox = await bottomFade.boundingBox();
+    expect(topBox?.height).toBe(48);
+    expect(bottomBox?.height).toBe(48);
   });
 }

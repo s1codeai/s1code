@@ -1,6 +1,6 @@
 import { effect, keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { columnWidth, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
+import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
@@ -30,7 +30,7 @@ function Main() {
         <Conversation gutter={gutter()} />
         <View
           class="w-full shrink-0 self-center pb-3"
-          style={{ maxWidth: columnWidth, paddingHorizontal: gutter() }}
+          style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
         >
           <Composer />
         </View>

@@ -232,8 +232,8 @@ for (const locale of ["en", "zh-CN"]) {
     if (!panel || !files || !composer) throw new Error("Review panel missing");
     expect(panel.x).toBe(files.x);
     expect(panel.width).toBe(files.width);
-    expect(composer.x).toBe(files.x);
-    expect(composer.width).toBe(files.width);
+    expect(composer.x).toBe(files.x - 13);
+    expect(composer.width).toBe(files.width + 26);
     const deny = locale === "zh-CN";
     expect(app.texts()).toContain(deny ? "拒绝" : "Allow once");
     await app.press(deny ? "id:approval-deny" : "id:approval-once");
