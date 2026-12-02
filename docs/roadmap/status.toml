@@ -1,5 +1,5 @@
 [items."M2.H1"]
-status = "doing"
+status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/12"
-note = "PR #12 待合并；合并后标 done"
+note = "已合入 main，提交 42b4f8d 的 CI 已通过。"
 date = "2026-12-02"

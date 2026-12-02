@@ -127,14 +127,14 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r2「第二轮评审」**（已采纳，2026-12-02）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 0/89，进行中 1。
+**窗口内总进度**：🔄 进行中 · 已完成 1/89。
 
 ### 执行顺序
 
 | 里程碑 | 轨道 | 周次 | 依赖 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
 | [M11：Fake Agent 验证底座](#m11fake-agent-验证底座) | 关键路径 | 第 1–2 周（12-01 → 12-14） | — | ⬜ 未开始 · 已完成 0/11 |
-| [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | 🔄 进行中 · 已完成 0/12，进行中 1 |
+| [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | 🔄 进行中 · 已完成 1/12 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | ⬜ 未开始 · 已完成 0/9 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ⬜ 未开始 · 已完成 0/10 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 关键路径 | 第 7–10 周（01-12 → 02-08） | M6 | ⬜ 未开始 · 已完成 0/8 |
@@ -153,7 +153,7 @@
 
 | 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
-| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更与回退在右侧工作台可用 | M2、M5、M12 | 🔄 进行中 · 已完成 0/29，进行中 1 |
+| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更与回退在右侧工作台可用 | M2、M5、M12 | 🔄 进行中 · 已完成 1/29 |
 | G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ⬜ 未开始 · 已完成 0/10 |
 | G3 PR 闭环 | 第 10 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/8 |
 | G4 两台机器直连 | 第 12 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）；本窗口最先允许顺延的一道 | M3a | ⬜ 未开始 · 已完成 0/6 |
@@ -164,7 +164,6 @@
 
 | 状态 | 条目 | 任务 | 完成标准 |
 | :--- | :--- | :--- | :--- |
-| 🔄 进行中 | `M2.H1` | 集成分支落 `main` | `main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过 |
 | ⬜ 未开始 | `M11.1` | 能力声明与 Fake 能力画像 | 八个画像可在 Agent 栏选择；关闭能力的画像隐藏 plan 开关、插话占位与对应权限档 |
 | ⬜ 未开始 | `M11.2` | 命名固定场景注册表与录制器 | 现有 21 个场景均可在测试与 Web 目标里按名打开 |
 | ⬜ 未开始 | `M11.3` | Fixture 漂移测试 | 改场景不重录、或新增场景无 fixture 无测试，均失败 |
@@ -174,6 +173,7 @@
 | ⬜ 未开始 | `M11.7` | 纯展示类场景 | 各有 fixture 与一条双语断言 |
 | ⬜ 未开始 | `M11.8` | 可注入时钟 | 升 schema 不写迁移会失败；退避测试不用真实等待 |
 | ⬜ 未开始 | `M11.9` | 数据库迁移 fixture | 升 schema 不写迁移会失败；退避测试不用真实等待 |
+| ⬜ 未开始 | `M2.T9` | Web 开发链路 spike | 书面给出可行与否及所用 API；不合并代码 |
 
 ### 依赖图
 
@@ -290,7 +290,7 @@ flowchart LR
 
 ### M2：收口：编排客户端闭环与 Web 开发链路
 
-**轨道**：关键路径 · **周次**：第 1–3 周（12-01 → 12-21） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 0/12，进行中 1
+**轨道**：关键路径 · **周次**：第 1–3 周（12-01 → 12-21） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 1/12
 
 **目标。** Daemon 已完成的编排能力全部在客户端可见、可控，并且日常开发可以在浏览器里对着开发 Daemon 进行。
 
@@ -298,7 +298,7 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| 🔄 进行中 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>[PR](https://github.com/s1codeai/s1code/pull/12)<br>备注：PR #12 待合并；合并后标 done | S | repo |
+| ✅ 已完成 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>[PR](https://github.com/s1codeai/s1code/pull/12)<br>备注：已合入 main，提交 42b4f8d 的 CI 已通过。 | S | repo |
 | ⬜ 未开始 | `M2.H0` | **Web 开发 Daemon 链路**：**Web 开发 Daemon 链路。** 参照 T3 `apps/web/vite.config.ts` 的同源开发代理：浏览器向 NSH 页面同源地址建立 WebSocket，代理到绑定回环地址的 Daemon `--dev-ws` 监听，校验一次性 token 与 `Origin`（ARCHITECTURE §6.1，仅 debug 构建）。先做 spike 决定 socket 放在 TSX 侧把帧交给 `s1-native` 还是由 NSH 暴露，前提是不引入 `wasm-bindgen`；`scripts/web.sh --daemon` 启动全新 `S1_HOME` 且带 `S1_FAKE_AGENT=1` 的 Daemon（先 spike）<br>完成标准：浏览器里对着 Fake 端到端跑通 `/tour` 与第一波全部场景 | M | s1-transport、D、N、scripts |
 | ⬜ 未开始 | `M2.T9` | **Web 开发链路 spike**：Spike：NSH Web 同源开发代理与不引入 `wasm-bindgen` 的浏览器 WebSocket（并行）<br>完成标准：书面给出可行与否及所用 API；不合并代码 | S | N |
 | ⬜ 未开始 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常 | S | s1-transport、D |
