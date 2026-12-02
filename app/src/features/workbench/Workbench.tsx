@@ -9,6 +9,7 @@ import { DiffBlock } from "../thread/DiffBlock";
 import { FileRow } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ToolView } from "../thread/ToolView";
+import { ContextPanel } from "./ContextPanel";
 
 function Changes() {
   const values = () => currentItemIds().map((id) => item(id)).filter((value): value is ItemView => value !== undefined);
@@ -88,6 +89,13 @@ export function Workbench() {
             selected={workbenchTab() === "subagents"}
             onPress={() => openWorkbench("subagents")}
           />
+          <Tab
+            testID="tab-context"
+            icon="sliders"
+            label={t("chip.context")}
+            selected={workbenchTab() === "context"}
+            onPress={() => openWorkbench("context")}
+          />
           <If when={selectedTool() !== null}>
             <Tab
               testID="tab-tools"
@@ -109,7 +117,14 @@ export function Workbench() {
       </View>
       <Scroll class="flex-1" testID="workbench-body">
         <View class="w-full">
-          <If when={workbenchTab() === "subagents"} else={<If when={workbenchTab() === "tools"} else={<Changes />}><ToolDetails /></If>}>
+          <If
+            when={workbenchTab() === "subagents"}
+            else={
+              <If when={workbenchTab() === "tools"} else={<If when={workbenchTab() === "context"} else={<Changes />}><ContextPanel /></If>}>
+                <ToolDetails />
+              </If>
+            }
+          >
             <Subagents />
           </If>
         </View>

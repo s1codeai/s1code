@@ -1,7 +1,9 @@
-import { Canvas, locale, token, View } from "nsh";
+import { Canvas, locale, token } from "nsh";
 import { t } from "nsh/i18n";
 import { currentTurns } from "../../store/client";
+import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
+import { openWorkbench } from "../shell/state";
 
 export type ContextUsage = { used: number; max: number | null };
 
@@ -66,14 +68,15 @@ export function ContextRing() {
           return max === null ? undefined : t("context.ofTokens", { used: compact(usage().used), max: compact(max) });
         };
         return (
-          <View
+          <Pressable
             testID="context-ring"
-            accessibilityLabel={label()}
-            class="-mr-[3px] size-5 items-center justify-center rounded-full"
+            shape="tile"
+            label={label()}
             tooltip={<Tip label={label()} detail={detail()} placement="top" />}
+            onPress={() => openWorkbench("context")}
           >
             <Ring usage={usage()} />
-          </View>
+          </Pressable>
         );
       }}
     </If>

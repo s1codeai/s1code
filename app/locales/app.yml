@@ -684,6 +684,10 @@ chip.tool:
   en: "Tool output"
   zh-CN: "工具详情"
 
+chip.context:
+  en: "Context"
+  zh-CN: "上下文"
+
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
@@ -1900,6 +1904,46 @@ context.tokensUsed:
 context.ofTokens:
   en: "%{used} / %{max} tokens"
   zh-CN: "%{used} / %{max} tokens"
+
+context.window:
+  en: "Context window"
+  zh-CN: "上下文窗口"
+
+context.empty:
+  en: "No usage reported yet"
+  zh-CN: "尚未上报上下文用量"
+
+context.turns:
+  en: "Turns"
+  zh-CN: "轮次"
+
+context.turnStarted:
+  en: "Latest turn started"
+  zh-CN: "最近一轮开始于"
+
+context.agent:
+  en: "Agent"
+  zh-CN: "Agent"
+
+context.mode:
+  en: "Mode"
+  zh-CN: "模式"
+
+context.planMode:
+  en: "Plan"
+  zh-CN: "计划"
+
+context.defaultMode:
+  en: "Default"
+  zh-CN: "默认"
+
+context.detail:
+  en: "What counts"
+  zh-CN: "计入上下文的内容"
+
+context.detailBody:
+  en: "Conversation history, mounted instruction prompts and tool definitions. Compacting or starting a new context lowers it."
+  zh-CN: "对话历史、已注入的指令与工具定义。压缩或开启新上下文会降低占用。"
 
 picker.scenarios:
   en: "Search test scenarios…"

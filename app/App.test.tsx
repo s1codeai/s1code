@@ -264,6 +264,16 @@ test("a tool step opens its typed view", async () => {
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("the context ring opens a context panel with the same readout", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:context-ring", { timeout: 10000 });
+  await app.press("id:context-ring");
+  await app.waitFor("id:context-panel");
+  expect(app.shows("id:context-readout")).toBe(true);
+  expect(app.texts()).toContain("Context window");
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");
