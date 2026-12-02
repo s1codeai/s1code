@@ -27,7 +27,9 @@ export function SidebarHeader() {
       <TitleBar>
         <View testID="window-controls" class="min-w-0 flex-1 flex-row items-center gap-0.5">
           <View class="min-w-0 flex-1 flex-row items-center">
-            <LogoMark testID="window-logo" />
+            <If when={isNarrow() || !sidebarCollapsed()}>
+              <LogoMark testID="window-logo" />
+            </If>
           </View>
           <SidebarToggle testID="toggle-sidebar" />
           <IconButton

@@ -17,10 +17,12 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   await app.press("id:toggle-sidebar");
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.shows("id:main >> id:window-controls")).toBe(true);
+  expect(app.count("id:window-logo")).toBe(0);
   expect(app.layout("id:toggle-sidebar")?.x).toBe(toggleX);
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "1");
   await app.keyboard.press("mod+b");
   await app.waitFor("id:sidebar");
+  expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
   expect(app.shows("id:main >> id:window-controls")).toBe(false);
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
@@ -29,7 +31,7 @@ test("a collapsed sidebar stays collapsed after a relaunch", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "sidebar.collapsed": "1" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.waitFor("id:sidebar", { state: "gone" });
-  expect(app.shows("id:main >> id:window-logo")).toBe(true);
+  expect(app.count("id:window-logo")).toBe(0);
 });
 
 test("the narrow layout opens and closes the drawer with the sidebar toggle", async () => {
