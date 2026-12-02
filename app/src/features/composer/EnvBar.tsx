@@ -1,9 +1,10 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { currentThread, environmentOf, LOCAL, type Connection, type EnvironmentView, type OfflineReason, type Transport } from "../../store/client";
+import { currentThread, environmentOf, LOCAL, type Connection, type EnvironmentView, type OfflineReason, type ThreadView, type Transport } from "../../store/client";
 import { EnvIndicator } from "../shell/EnvIndicator";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 import { copyText, reveal } from "../shell/feedback";
 import { shortPath } from "../shell/names";
@@ -32,7 +33,7 @@ export function connectionDetail(env: EnvironmentView | undefined): string {
   return env ? connectionDetails[env.connection](env) : t("transport.local");
 }
 
-function EnvTrigger(props: { envId: string; project?: string; testID: string }) {
+function EnvTrigger(props: { envId: string; branch?: string; project?: string; testID: string }) {
   const env = () => environmentOf(props.envId);
   return (
     <MenuTrigger
@@ -40,6 +41,16 @@ function EnvTrigger(props: { envId: string; project?: string; testID: string }) 
       testID={props.testID}
       leading={<EnvIndicator envId={props.envId} />}
       label={props.project}
+      trailing={
+        <If when={props.branch}>
+          {(branch) => (
+            <View class="min-w-0 shrink flex-row items-center gap-1">
+              <Icon name="fork" size={12} tone="3" />
+              <Txt testID="git-status" size="small" tone="3" lines={1} shrink>{branch()}</Txt>
+            </View>
+          )}
+        </If>
+      }
       detail={env()?.connection === "online" ? undefined : connectionDetail(env())}
       detailTone="warning"
       detailTestID="connection-detail"
@@ -47,11 +58,12 @@ function EnvTrigger(props: { envId: string; project?: string; testID: string }) 
   );
 }
 
-export function EnvMenu(props: { envId?: string; root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
+export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
   const id = () => props.envId ?? LOCAL;
+  const branch = () => props.git ? props.git.branch || t("envbar.detached") : undefined;
   const env = () => environmentOf(id());
   return (
-    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger envId={id()} project={props.project} testID={props.testID} />}>
+    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger branch={branch()} envId={id()} project={props.project} testID={props.testID} />}>
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
         checkable
@@ -60,6 +72,14 @@ export function EnvMenu(props: { envId?: string; root?: string; project?: string
         label={id() === LOCAL ? t("env.local") : id()}
         description={connectionDetail(env())}
       />
+      <If when={props.git}>
+        {(git) => (
+          <MenuNote text={t("envbar.gitStatus", {
+            branch: branch() ?? "",
+            status: git().dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git().dirtyFiles),
+          })} />
+        )}
+      </If>
       <If when={props.root}>
         {(root) => (
           <>
@@ -76,19 +96,9 @@ export function EnvMenu(props: { envId?: string; root?: string; project?: string
 
 export function EnvBar(props: { root?: string; project?: string }) {
   return (
-    <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[9px]">
-      <EnvMenu envId={currentThread()?.envId} root={props.root} project={props.project} testID="env-menu" />
+    <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[14px]">
+      <EnvMenu envId={currentThread()?.envId} git={currentThread()?.gitStatus} root={props.root} project={props.project} testID="env-menu" />
       <View class="flex-1" />
-      <If when={currentThread()?.gitStatus}>
-        {(git) => (
-          <Txt tone="3" size="small" lines={1} shrink testID="git-status">
-            {t("envbar.gitStatus", {
-              branch: git().branch || t("envbar.detached"),
-              status: git().dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git().dirtyFiles),
-            })}
-          </Txt>
-        )}
-      </If>
       <ContextRing />
     </View>
   );

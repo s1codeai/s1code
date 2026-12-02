@@ -131,6 +131,7 @@ export type MenuTriggerProps = {
   variant?: "pill" | "picker" | "control" | "inline";
   icon?: IconName;
   leading?: JSX.Element;
+  trailing?: JSX.Element;
   detail?: string;
   detailTone?: "3" | "warning";
   detailTestID?: string;
@@ -167,6 +168,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
           </Txt>
         </If>
       </If>
+      {props.trailing}
       <If when={props.detail}>
         {(detail) => (
           <Txt size={props.detailTone === "warning" ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={props.detailTone === "warning" ? 1 : undefined} testID={props.detailTestID}>
