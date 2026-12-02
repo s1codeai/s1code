@@ -17,6 +17,7 @@ import { currentThreadId, source, startNewThread } from "../../store/client";
 import { ConfirmHost } from "./confirm";
 import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
+  cycleWorkbenchLayout,
   drawerOpen,
   openSettings,
   restoreWorkbenchForThread,
@@ -63,6 +64,7 @@ export function Shell() {
       setDrawerOpen(false);
       openSettings();
     },
+    "mod+shift+b": cycleWorkbenchLayout,
   });
   return (
     <View class="flex-1 flex-row bg-background">

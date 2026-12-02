@@ -231,6 +231,28 @@ test("the workbench tab strip switches surfaces and remembers the thread's choic
   await app.waitFor("text:No subagents in this chat");
 });
 
+test("the layout presets cycle from the shortcut and the command palette", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench");
+  expect(app.shows("id:main")).toBe(true);
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:main", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.waitFor("id:main");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.type("id:search-command", "workbench only");
+  await app.waitFor("id:search-dialog >> text:Workbench only");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:search-dialog", { state: "gone" });
+  await app.waitFor("id:main", { state: "gone" });
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

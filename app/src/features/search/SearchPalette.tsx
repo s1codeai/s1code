@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { openThread, currentThreadId, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -9,7 +9,7 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { agentName } from "../shell/names";
-import { searchOpen, setSearchOpen, setSettingsOpen } from "../shell/state";
+import { searchOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout } from "../shell/state";
 
 const query = signal("");
 
@@ -46,6 +46,29 @@ function items(): CommandItem[] {
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    ...(currentThreadId() === null
+      ? []
+      : [
+          {
+            id: "action:layout-conversation",
+            label: t("layout.conversation"),
+            group: t("search.layout"),
+            disabled: workbenchLayout() === "conversation",
+          },
+          {
+            id: "action:layout-split",
+            label: t("layout.split"),
+            group: t("search.layout"),
+            shortcut: "mod+shift+b",
+            disabled: workbenchLayout() === "split",
+          },
+          {
+            id: "action:layout-workbench",
+            label: t("layout.workbench"),
+            group: t("search.layout"),
+            disabled: workbenchLayout() === "workbench",
+          },
+        ]),
   ];
   return [...chats, ...workspaces, ...actions];
 }
@@ -53,6 +76,7 @@ function items(): CommandItem[] {
 function iconOf(id: string): IconName {
   if (id.startsWith("thread:")) return "compose";
   if (id.startsWith("workspace:")) return "folder";
+  if (id.startsWith("action:layout-")) return "panel";
   if (id === "action:new") return "plus";
   if (id === "action:open") return "folder-plus";
   return "sliders";
@@ -66,6 +90,9 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:layout-conversation") setWorkbenchLayout("conversation");
+  else if (id === "action:layout-split") setWorkbenchLayout("split");
+  else if (id === "action:layout-workbench") setWorkbenchLayout("workbench");
 }
 
 function Row(props: { entry: CommandEntry }) {

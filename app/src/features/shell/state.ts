@@ -89,6 +89,28 @@ export function toggleWorkbenchMaximized() {
   workbenchMaximized.update((current) => !current);
 }
 
+export function setWorkbenchLayout(layout: WorkbenchLayout) {
+  if (layout === "conversation") {
+    closeWorkbench();
+    return;
+  }
+  if (workbench() === null) openWorkbench(threadWorkbench());
+  workbenchMaximized.set(layout === "workbench");
+}
+
+export function cycleWorkbenchLayout() {
+  switch (workbenchLayout()) {
+    case "conversation":
+      setWorkbenchLayout("split");
+      return;
+    case "split":
+      setWorkbenchLayout("workbench");
+      return;
+    default:
+      setWorkbenchLayout("conversation");
+  }
+}
+
 function rememberWorkbench(tab: WorkbenchTab) {
   const threadId = currentThreadId();
   if (!threadId) return;

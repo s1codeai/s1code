@@ -824,6 +824,22 @@ workbench.resize:
   en: "Resize workbench"
   zh-CN: "调整工作台宽度"
 
+search.layout:
+  en: "Layout"
+  zh-CN: "布局"
+
+layout.conversation:
+  en: "Conversation only"
+  zh-CN: "仅对话"
+
+layout.split:
+  en: "Conversation and workbench"
+  zh-CN: "对话加工作台"
+
+layout.workbench:
+  en: "Workbench only"
+  zh-CN: "工作台最大化"
+
 workbench.noChanges:
   en: "No file changes in this chat"
   zh-CN: "这个对话没有改动文件"
