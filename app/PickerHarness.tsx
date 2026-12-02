@@ -36,7 +36,6 @@ mount(() => (
           effort={effort()}
           permission={permission()}
           permissionCeiling="autoAcceptEdits"
-          agentLocked={false}
           onAgent={(id) => {
             agent.set(id);
             model.set("");

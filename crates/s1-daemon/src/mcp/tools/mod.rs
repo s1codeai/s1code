@@ -281,6 +281,8 @@ fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum DriverKind {
+    #[serde(rename = "agy")]
+    Agy,
     #[serde(rename = "claudeAgent")]
     ClaudeAgent,
     #[serde(rename = "codex")]
@@ -295,19 +297,21 @@ impl DriverKind {
             Self::ClaudeAgent => "claudeAgent",
             Self::Codex => "codex",
             Self::Fake => "fake",
+            Self::Agy => "agy",
         }
     }
 
     pub fn effort_option(self) -> &'static str {
         match self {
             Self::Codex => "reasoningEffort",
-            Self::ClaudeAgent | Self::Fake => "effort",
+            Self::ClaudeAgent | Self::Fake | Self::Agy => "effort",
         }
     }
 }
 
 pub fn driver_kind(agent: &AgentInfo) -> DriverKind {
     match agent.kind {
+        s1_protocol::AgentKind::Agy => DriverKind::Agy,
         s1_protocol::AgentKind::Claude => DriverKind::ClaudeAgent,
         s1_protocol::AgentKind::Codex => DriverKind::Codex,
         s1_protocol::AgentKind::Fake => DriverKind::Fake,

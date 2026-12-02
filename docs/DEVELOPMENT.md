@@ -18,7 +18,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests | `cargo xtask test-app app/App.test.tsx` | Yes (isolated) | Real `App.tsx` behavior in `en` and `zh-CN` |
 | Visual sweep (live Fake) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` |
-| Native macOS dev window (macOS-specific changes only) | `./scripts/native.sh <port>` | Yes (isolated) | Native window, focus, shortcuts, IME, and real local daemon (fresh `S1_HOME`, clears `S1_SOCKET`, rejects `8790`; build `s1-daemon` first) |
+| Native macOS dev window (macOS-specific changes only) | `./scripts/native.sh <port>` | Yes (isolated) | Native window, focus, shortcuts, IME, and real local daemon (fresh `S1_HOME`, private `S1_SOCKET`, rejects `8790`) |
 | Live client-daemon E2E | `./scripts/live-e2e.sh` | Yes (isolated) | Real daemon + fake agent across connect, approval, and daemon crash/restart recovery |
 | Live UI screenshots | `./scripts/shots.sh settings` or `polish` | Yes (isolated) | `LIVE_TESTS` visual regression captures in `app/shots/` |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | No (direct CLI) | Locally logged-in `claude` (or `s1-codex --test live_codex`) sanity check; uses quota, excluded from CI |
@@ -86,7 +86,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 - `agents` prints id, status, version, and name on each line; see `crates/s1-daemon/src/launcher.rs` for status values.
 - The default data directory is `~/.s1code/`, so point `S1_HOME` (equivalent to `--home`) at a short temporary directory first (see AGENTS.md §2). Inside it, the database is `s1code.db` and the socket is `run/daemon.sock`. The daemon CLI does not read `S1_SOCKET`; pass `--socket` explicitly to both `serve` and `chat` if you need a custom socket path (see §6.2 for how the app bridge reads `S1_SOCKET`).
 - Control log levels with `S1_LOG`, for example `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`.
-- Setting `S1_FAKE_AGENT=1` runs only the eight Fake profiles. Select a scenario such as `tour` or `approvals` in the model picker or with `chat --model`. Messages are ordinary user input. Set `S1_FAKE_START_FAILURE=1` when launching the daemon to exercise provider startup failure. The fake reports increasing context usage at the end of each turn, useful for verifying the composer's context ring.
+- Setting `S1_FAKE_AGENT=1` runs one full-capability Fake agent. Select a scenario such as `sidebar-development` or `approvals` in the model picker or with `chat --model`. Messages are ordinary user input. Set `S1_FAKE_START_FAILURE=1` when launching the daemon to exercise provider startup failure. The fake reports increasing context usage at the end of each turn, useful for verifying the composer's context ring.
 - `chat` is a debug helper: it creates or reuses a project, creates a thread, sends one message, prints items line by line as `action code + target`, and exits when the turn ends. Approvals prompt in the terminal by default; `--approve once|session|deny` answers automatically.
 - On startup, the daemon reads `PATH` from the login shell to discover installed agent CLIs and checks their versions and login states (see ARCHITECTURE §9.1). Log in via each CLI directly (`/login` in `claude`, `codex login`).
 - If an executable is not on the login shell's `PATH`, configure its path under Settings › Agents (saved to `~/.s1code/settings.json`) or specify an absolute path in `~/.s1code/agents.toml`; see ARCHITECTURE §9.1 and [SETTINGS.md](./SETTINGS.md).
@@ -116,7 +116,7 @@ Evidence shortcuts by behavior:
 | Settings persistence & hot reload | `cargo test -p s1-daemon --test settings` and `./scripts/shots.sh settings` |
 | Responsive layout & themes (`en` / `zh-CN`) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` |
 
-The Fake provider advertises its scenarios as models. Pick one in the composer and send ordinary text. For CLI tests, pass `--model tools-rich` to the `chat` command. Protocol recordings for real providers remain in their driver tests.
+The Fake provider shows four featured scenarios in the picker. Search by name for focused fixtures or select one by ID with the CLI. Pick a scenario in the composer and send ordinary text. For CLI tests, pass `--model tools-rich` to the `chat` command. Protocol recordings for real providers remain in their driver tests.
 
 ### 4.1 Daemon Test Fixtures
 
@@ -174,7 +174,7 @@ cargo build -p s1-daemon
 ./scripts/native.sh 8797
 ```
 
-`scripts/native.sh <port>` rejects missing, invalid, or reserved (`8790`) ports, creates a fresh short `S1_HOME`, and clears any inherited `S1_SOCKET` before launching NSH so the dev window cannot accidentally connect to `~/.s1code/run/daemon.sock`.
+`scripts/native.sh <port>` rejects missing, invalid, or reserved (`8790`) ports, creates a fresh short `S1_HOME`, and starts a daemon on a private socket and seeds the same development replay as Web before launching NSH so the dev window cannot accidentally connect to `~/.s1code/run/daemon.sock`.
 
 | Environment Variable | Read by | Purpose |
 | :--- | :--- | :--- |
@@ -190,7 +190,7 @@ Start the Web app with its isolated Fake daemon.
 
 The script points `AR_wasm32_unknown_unknown` at the toolchain's `llvm-ar`, reserves port 8790 for the user's NSH session, and serves on 8798 unless given another port. The first run in a worktree builds the wasm runtime. After that, TSX edits patch the open page in place.
 
-Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It uses a temporary data directory and Git sandbox, enables the eight Fake profiles, and seeds a completed `tools-rich` thread. Select a scenario in the model picker and send any message. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
+Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It uses a temporary data directory and Git sandbox, enables the Fake agent alongside installed Claude, Codex and Gemini (agy) providers, and seeds a completed `sidebar-development` replay. Select a scenario in the model picker and send any message. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
 
 Run `./scripts/web.sh 8801 --fixture schema-v7` to inspect the migrated `Migration fixture` project in the browser. The script copies the checked-in version 7 baseline into its temporary data directory before starting the daemon.
 

@@ -250,7 +250,10 @@ mod tests {
             PermissionOutcome::as_str,
         );
         round_trip(&every!(FollowUp: Queue, Steer), FollowUp::as_str);
-        round_trip(&every!(AgentKind: Claude, Codex, Fake), AgentKind::as_str);
+        round_trip(
+            &every!(AgentKind: Claude, Codex, Agy, Fake),
+            AgentKind::as_str,
+        );
         round_trip(
             &every!(AgentStatus: Checking, Disabled, NotInstalled, Unauthenticated, Ready),
             AgentStatus::as_str,

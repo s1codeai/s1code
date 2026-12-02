@@ -29,7 +29,7 @@ fn home_var(kind: AgentKind) -> Option<&'static str> {
     match kind {
         AgentKind::Claude => Some("CLAUDE_CONFIG_DIR"),
         AgentKind::Codex => Some("CODEX_HOME"),
-        AgentKind::Fake => None,
+        AgentKind::Agy | AgentKind::Fake => None,
     }
 }
 

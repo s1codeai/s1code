@@ -234,6 +234,12 @@ impl<'session> Turn<'session> {
                 .await;
         }
         match scenario {
+            "sidebar-review" => {
+                self.mcp_call("delegate_task", json!({
+                    "mode":"wait", "role":"test", "title":"Verify sidebar interactions",
+                    "target":{"model":"sidebar-review"}, "task":"Check hover and context menus across both locales and drawer widths."
+                })).await?;
+            }
             "delegate" => {
                 self.mcp_call(
                     "delegate_task",

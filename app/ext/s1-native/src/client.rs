@@ -379,6 +379,26 @@ impl Client {
         run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
     }
 
+    pub async fn switch_agent(
+        env_id: String,
+        thread_id: String,
+        agent_id: String,
+        permission_mode: PermissionMode,
+        mode: InteractionMode,
+        model: String,
+        effort: String,
+    ) -> ActionResult {
+        let patch = ThreadPatch {
+            agent_id: Some(agent_id),
+            permission_mode: Some(permission_mode.into()),
+            interaction_mode: Some(mode.into()),
+            model_id: Some(model),
+            effort: Some(effort),
+            ..ThreadPatch::default()
+        };
+        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+    }
+
     pub async fn update_thread_model(
         env_id: String,
         thread_id: String,

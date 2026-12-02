@@ -18,7 +18,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
   const deciding = signal<string | null>(null);
   const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId);
   const agent = () => agentName(thread()?.agentId ?? "");
-  const scope = () => (props.approval.action === "delete" ? null : (props.approval.scopeLabel ?? null));
+  const scope = () => props.approval.scopeLabel;
   const reachable = () => environmentOf(props.approval.envId)?.connection === "online";
   const locked = () => !reachable() || deciding() === props.approval.requestId;
   const decide = (decision: Decision) => {
@@ -69,15 +69,13 @@ export function ApprovalDock(props: ApprovalDockProps) {
       </View>
       <View class="flex-row flex-wrap items-center justify-end gap-1">
         <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
-        <If when={scope()}>
-          {(label) => (
-            <Button
-              label={isNarrow() ? t("approval.allowSessionShort") : t("approval.allowSession", { scope: label() })}
-              disabled={locked()}
-              onPress={() => decide("allowSession")}
-              testID="approval-session"
-            />
-          )}
+        <If when={props.approval.offersSession}>
+          <Button
+            label={!isNarrow() && scope() ? t("approval.allowSession", { scope: scope() ?? "" }) : t("approval.allowSessionShort")}
+            disabled={locked()}
+            onPress={() => decide("allowSession")}
+            testID="approval-session"
+          />
         </If>
         <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
       </View>

@@ -36,6 +36,7 @@ type KindDetails = { homeVariable: string | null; homePlaceholder: string; argsP
 const kindDetails: Record<AgentKind, KindDetails> = {
   claude: { homeVariable: "CLAUDE_CONFIG_DIR", homePlaceholder: "~/.claude", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
   codex: { homeVariable: "CODEX_HOME", homePlaceholder: "~/.codex", argsPlaceholder: "-c model_verbosity=low", signInCommand: "codex login" },
+  agy: { homeVariable: null, homePlaceholder: "", argsPlaceholder: "", signInCommand: "agy" },
   fake: { homeVariable: null, homePlaceholder: "~/.codex", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
 };
 

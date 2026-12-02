@@ -275,7 +275,7 @@ Thread 流的订阅规则：
 
 ### 9.1 接入方式与注册表
 
-当前直连 Claude Code 与 Codex 两个本机已安装的 CLI，做法照 T3 Code v0.1.13（MIT 许可，`github.com/pingdotgg/t3code`）源码逐行实现（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现，不是推测）。计划接入 agy（Gemini，`agy acp`）与通用 ACP Agent。
+当前直连 Claude Code 与 Codex 两个本机已安装的 CLI，做法照 T3 Code v0.1.13（MIT 许可，`github.com/pingdotgg/t3code`）源码逐行实现（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现，不是推测）。开发环境另接入 Gemini（`agy acp`），通过 ACP 建立、恢复会话并处理审批。
 
 所有驱动的接入规则：
 
@@ -309,7 +309,7 @@ Thread 流的订阅规则：
 
 Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一轮生效。原生会话 id（Claude 的 session id、Codex 的 thread id）存在 `threads.agent_session_id`，重连与崩溃后都用它恢复。
 
-**本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。
+**本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。强制询问的请求（如网络访问）由驱动处理会话授权，不读写该缓存。
 
 设置页写入 `~/.s1code/settings.json`。Launcher 按「`agents.toml` → 设置文件」合并出每个 Agent 的有效命令、参数与环境，探测与正式启动共用同一份。每个 Thread 持久化自己的模型与推理强度。设置项语义与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
 
@@ -325,7 +325,7 @@ command = "/opt/homebrew/bin/claude"
 CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会注册八个 Fake 画像（`fake`、`fake-claude`、`fake-codex`、`fake-acp`、`fake-agy`、`fake-dsh`、`fake-pi`、`fake-opencode`），选择 `profile` 模型查看当前能力声明。它们共用假驱动（`FakeProvider`，模型编号决定场景，未指定模型时执行解析器修复轮次），用于测试、联调与演示，不消耗额度。
+Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 时只注册一个完整能力的 `fake`，设置为 `mixed` 时一并注册真实驱动。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
 
 ### 9.2 归一化
 
@@ -362,7 +362,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 - 三个回答：拒绝、允许一次、本会话允许。
 - **本会话允许的范围**是「工具类别 + 可执行名或命令前缀」，写入该 Thread 的内存白名单，不扩大到同类别的其他命令。删除类操作不提供本会话允许。
-- 回答 Agent 时用 T3 的应答体：Claude 的 `can_use_tool` 回 `allow` / `deny` 控制响应，Codex 回 `accept` / `acceptForSession` / `decline`。Claude 的本会话允许只在 Daemon 的白名单里生效，Codex 的 `acceptForSession` 按 T3 的做法同时交给 Codex。
+- 回答 Agent 时用 T3 的应答体：Claude 的 `can_use_tool` 回 `allow` / `deny` 控制响应，Codex 回 `accept` / `acceptForSession` / `decline`。Claude 的本会话允许把权限更新的目标设为 `session`，Codex 的 `acceptForSession` 按 T3 的做法同时交给 Codex。
 - 需要人工确认的请求落盘到 `pending_permissions`，同时进入 Thread 流与环境流。客户端掉线不影响挂起；重连后立即呈现。
 
 ### 10.4 子 Thread

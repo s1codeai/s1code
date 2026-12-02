@@ -2,6 +2,7 @@ import terminal from "../../assets/icons/terminal.svg";
 import cube from "../../assets/icons/cube.svg";
 import chat from "../../assets/icons/chat.svg";
 import keyboard from "../../assets/icons/keyboard.svg";
+import cloud from "../../assets/icons/cloud.svg";
 import laptop from "../../assets/icons/laptop.svg";
 import info from "../../assets/icons/info.svg";
 import refresh from "../../assets/icons/refresh.svg";
@@ -66,6 +67,7 @@ export const icons = {
   chat,
   keyboard,
   laptop,
+  cloud,
   info,
   refresh,
   trash,

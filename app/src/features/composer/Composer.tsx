@@ -13,6 +13,7 @@ import {
   sendMessage,
   settings,
   threads,
+  switchAgent,
   updateModel,
   updatePermission,
   setPlanMode,
@@ -33,6 +34,7 @@ import { clampEffort, modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
+import { supportedMode } from "./permission";
 import { ModelPicker } from "./ModelPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
@@ -102,7 +104,13 @@ function ThreadPicker() {
       plan={thread()?.interactionMode === "plan"}
       planLocked={parent()?.interactionMode === "plan"}
       onPlan={(plan) => reportAsync(setPlanMode(plan))}
-      agentLocked
+      agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
+      onAgent={(id) => {
+        const current = thread();
+        const next = agents().find((candidate) => candidate.agentId === id);
+        if (current && next) reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode)));
+      }}
+      closeOnAgentChange
       onModel={(model, effort) => reportAsync(updateModel(model, clampEffort(agent(), model, effort)))}
       onPermission={(mode) => {
         if (mode !== thread()?.permissionMode) reportAsync(updatePermission(mode));

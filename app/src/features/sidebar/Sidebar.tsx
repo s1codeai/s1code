@@ -6,8 +6,8 @@ import { ListItem } from "../../ui/ListItem";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { openSearch } from "../search/SearchPalette";
-import { WindowControls } from "../shell/Chrome";
 import { setDrawerOpen, setInboxOpen, setSettingsOpen } from "../shell/state";
+import { SidebarHeader } from "../shell/Chrome";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
@@ -40,9 +40,7 @@ export function Sidebar() {
   });
   return (
     <View testID="sidebar" class="h-full w-full flex-col gap-0.5 bg-sidebar px-2 pb-2">
-      <TitleBar>
-        <WindowControls />
-      </TitleBar>
+      <View class="-mx-2"><SidebarHeader /></View>
       <View class="h-1.5" />
       <ListItem
         testID="nav-new"

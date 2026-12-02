@@ -23,7 +23,7 @@ trap cleanup EXIT
 
 start_daemon() {
   cargo build -q -p s1-daemon --manifest-path "$root/Cargo.toml"
-  export S1_FAKE_AGENT=1
+  export S1_FAKE_AGENT="${1:-1}"
   mkdir -p "$work/home"
   "$daemon" --home "$work/home" --socket "$socket" serve >"$work/daemon.log" 2>&1 &
   daemon_pid=$!

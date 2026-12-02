@@ -33,11 +33,13 @@ pub enum Rule {
     FeatureTextColor,
     FeatureStyleColor,
     ProseOutsideMarkdown,
+    KeycapOutsideKbd,
 }
 
 impl Rule {
     fn id(self) -> &'static str {
         match self {
+            Self::KeycapOutsideKbd => "keycap-outside-kbd",
             Self::RawColor => "color-literal",
             Self::FeatureTextColor => "feature-text-color",
             Self::FeatureStyleColor => "feature-style-color",
@@ -47,6 +49,9 @@ impl Rule {
 
     fn advice(self) -> &'static str {
         match self {
+            Self::KeycapOutsideKbd => {
+                "Render shortcuts with Kbd so punctuation and modifier glyphs share the correct optical center"
+            }
             Self::RawColor => {
                 "Colors exist only as tokens in app/theme.json: add a token there for both light and dark and use it by name inside app/src/ui"
             }
@@ -67,6 +72,7 @@ impl Rule {
 pub struct Scope {
     pub feature: bool,
     pub markdown: bool,
+    pub kbd: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -144,7 +150,9 @@ impl Scanner<'_> {
             let Some(color) = color_of(word) else {
                 continue;
             };
-            if color.name == "prose" && !self.scope.markdown {
+            if color.name == "kbd" && !self.scope.kbd {
+                self.push(at, Rule::KeycapOutsideKbd, word);
+            } else if color.name == "prose" && !self.scope.markdown {
                 self.push(at, Rule::ProseOutsideMarkdown, word);
             } else if self.scope.feature && color.sets_text && self.tokens.contains(color.name) {
                 self.push(at, Rule::FeatureTextColor, word);
@@ -275,6 +283,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         let scope = Scope {
             feature: shown.starts_with("app/src/features/"),
             markdown: shown == MARKDOWN,
+            kbd: shown == "app/src/ui/Kbd.tsx",
         };
         match scan(&source, kind, scope, &tokens) {
             Ok(found) => problems.extend(found.into_iter().map(|finding| {
@@ -304,14 +313,17 @@ mod tests {
     const FEATURE: Scope = Scope {
         feature: true,
         markdown: false,
+        kbd: false,
     };
     const UI: Scope = Scope {
         feature: false,
         markdown: false,
+        kbd: false,
     };
     const MARKDOWN: Scope = Scope {
         feature: false,
         markdown: true,
+        kbd: false,
     };
 
     fn tokens() -> BTreeSet<String> {
@@ -327,6 +339,16 @@ mod tests {
             .into_iter()
             .map(|finding| (finding.rule, finding.text))
             .collect()
+    }
+
+    #[test]
+    fn keycaps_use_the_component_with_optical_alignment() {
+        let source = r#"<View class="bg-kbd" />"#;
+        assert_eq!(
+            rules(source, UI),
+            [(Rule::KeycapOutsideKbd, "bg-kbd".into())]
+        );
+        assert!(rules(source, Scope { kbd: true, ..UI }).is_empty());
     }
 
     #[test]

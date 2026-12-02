@@ -165,6 +165,7 @@ pub struct ApprovalView {
     pub command: Option<String>,
     pub path: Option<String>,
     pub cwd: Option<String>,
+    pub offers_session: bool,
     pub scope_label: Option<String>,
     pub created_at: f64,
 }
@@ -460,6 +461,7 @@ pub fn approval(env_id: &str, p: &PendingPermission) -> ApprovalView {
         command: p.command.clone(),
         path: p.path.clone(),
         cwd: p.cwd.clone(),
+        offers_session: p.scope.is_some(),
         scope_label: p.scope.as_ref().and_then(|s| s.label.clone()),
         created_at: p.created_at as f64,
     }
@@ -762,7 +764,12 @@ mod trace_tests {
             let mut requested = false;
             for (index, event) in events.into_iter().enumerate() {
                 state.apply(index as u64 + 1, event);
-                requested |= !state.pending_permissions().is_empty();
+                if let Some(pending) = state.pending_permissions().first() {
+                    let view = approval("local", pending);
+                    assert!(view.offers_session);
+                    assert!(view.scope_label.is_none());
+                    requested = true;
+                }
             }
             assert!(requested);
             assert!(state.pending_permissions().is_empty());

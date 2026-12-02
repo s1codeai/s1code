@@ -24,12 +24,15 @@ export type ModelPickerProps = {
   onPlan?: (plan: boolean) => void;
   planLocked?: boolean;
   permissionCeiling?: PermissionMode;
-  agentLocked: boolean;
+  agentLockReason?: string;
+  closeOnAgentChange?: boolean;
   testID: string;
   onAgent?: (agentId: string) => void;
   onModel: (model: string, effort: string) => void;
   onPermission: (mode: PermissionMode) => void;
 };
+
+const featuredScenarios = new Set(["sidebar-development", "delegate", "worktree", "approvals"]);
 
 function findAgent(id: string | undefined): AgentView | undefined {
   return agents().find((agent) => agent.agentId === id);
@@ -39,14 +42,14 @@ export function pickerName(agent: AgentView | undefined, agentId: string | undef
   return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
 }
 
-function Rail(props: { prefix: string; focus: string | undefined; locked: boolean; current: string | undefined; onFocus: (id: string) => void }) {
+function Rail(props: { prefix: string; focus: string | undefined; lockReason?: string; switchingContext?: boolean; current: string | undefined; onFocus: (id: string) => void }) {
   const available = () => agents().filter((agent) => agent.enabled);
   const showNames = () => new Set(available().map((agent) => agent.kind)).size < available().length;
   return (
     <Scroll class="shrink-0 border-r border-line-1" classList={{ "w-12": !showNames(), "w-[152px]": showNames() }} contentClass="gap-1 py-2">
       <Each of={available()} key={(agent) => agent.agentId}>
         {(agent) => {
-          const pinned = () => props.locked && agent().agentId !== props.current;
+          const pinned = () => !!props.lockReason && agent().agentId !== props.current;
           return (
             <RailTile
               testID={`${props.prefix}-${agent().agentId}`}
@@ -54,7 +57,7 @@ function Rail(props: { prefix: string; focus: string | undefined; locked: boolea
               showName={showNames()}
               selected={props.focus === agent().agentId}
               disabled={!agent().available || pinned()}
-              tooltip={<Tip label={agent().name} detail={pinned() ? t("agent.switchNote") : undefined} placement="right" />}
+              tooltip={<Tip label={agent().name} detail={agent().agentId !== props.current && props.switchingContext ? props.lockReason ?? t("agent.switchNote") : undefined} placement="right" />}
               onPress={() => props.onFocus(agent().agentId)}
             >
               <AgentLogo kind={agent().kind} size={18} />
@@ -168,6 +171,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   const list = () => {
     const needle = query().trim().toLowerCase();
     const all = visibleModels(agent());
+    if (!needle && agent()?.kind === "fake") return all.filter((entry) => featuredScenarios.has(entry.modelId));
     return needle ? all.filter((entry) => entry.name.toLowerCase().includes(needle) || entry.modelId.toLowerCase().includes(needle)) : all;
   };
   const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
@@ -177,7 +181,10 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   const focusAgent = (id: string) => {
     focus.set(id);
     query.set("");
-    if (id !== props.agentId) props.onAgent?.(id);
+    if (id !== props.agentId) {
+      if (props.closeOnAgentChange) props.close();
+      props.onAgent?.(id);
+    }
   };
   const pick = (next: string) => {
     if (!sameAgent()) props.onAgent?.(focus() ?? "");
@@ -207,7 +214,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
-        <Rail prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} locked={props.agentLocked} onFocus={focusAgent} />
+        <Rail prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.closeOnAgentChange} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col pt-2">
           <View class="mx-3">
             <SearchField
