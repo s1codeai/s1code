@@ -4,12 +4,13 @@ import { currentItemIds, item, type ItemView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { Tab, Tabs } from "../../ui/Tabs";
 import { Txt } from "../../ui/Txt";
-import { closeWorkbench, openWorkbench, selectedFile, selectedTool, toggleWorkbenchMaximized, workbenchIsMaximized, workbenchTab } from "../shell/state";
+import { closeWorkbench, openWorkbench, pinnedChild, selectedFile, selectedTool, toggleWorkbenchMaximized, workbenchIsMaximized, workbenchTab } from "../shell/state";
 import { DiffBlock } from "../thread/DiffBlock";
 import { FileRow } from "../thread/FileList";
 import { fileChanges } from "../thread/rows";
 import { ToolView } from "../thread/ToolView";
 import { ContextPanel } from "./ContextPanel";
+import { PinnedChild, SubagentsPanel } from "./SubagentsPanel";
 
 function Changes() {
   const values = () => currentItemIds().map((id) => item(id)).filter((value): value is ItemView => value !== undefined);
@@ -40,11 +41,11 @@ function Changes() {
 }
 
 function Subagents() {
-  return (
-    <View class="items-center p-6">
-      <Txt tone="3">{t("workbench.noSubagents")}</Txt>
-    </View>
-  );
+  return <SubagentsPanel />;
+}
+
+function Pinned() {
+  return <PinnedChild />;
 }
 
 function ToolDetails() {
@@ -96,6 +97,15 @@ export function Workbench() {
             selected={workbenchTab() === "context"}
             onPress={() => openWorkbench("context")}
           />
+          <If when={pinnedChild()}>
+            <Tab
+              testID="tab-child"
+              icon="fork"
+              label={t("chip.child")}
+              selected={workbenchTab() === "child"}
+              onPress={() => openWorkbench("child")}
+            />
+          </If>
           <If when={selectedTool() !== null}>
             <Tab
               testID="tab-tools"
@@ -120,7 +130,7 @@ export function Workbench() {
           <If
             when={workbenchTab() === "subagents"}
             else={
-              <If when={workbenchTab() === "tools"} else={<If when={workbenchTab() === "context"} else={<Changes />}><ContextPanel /></If>}>
+              <If when={workbenchTab() === "tools"} else={<If when={workbenchTab() === "context"} else={<If when={workbenchTab() === "child"} else={<Changes />}><Pinned /></If>}><ContextPanel /></If>}>
                 <ToolDetails />
               </If>
             }

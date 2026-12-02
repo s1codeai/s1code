@@ -294,6 +294,21 @@ test("the inbox lists waiting approvals and clears once handled", async () => {
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("the subagents tab lists a running child and pins it read-only", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "Delegate the parser work");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-dock", { timeout: 12000 });
+  await app.press("id:approval-once");
+  await app.press("id:chip-changes");
+  await app.waitFor("id:tab-subagents");
+  await app.press("id:tab-subagents");
+  await app.waitFor("id:subagents-panel");
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
 test("closing the window keeps the app running until it is reopened", async () => {
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:fix parser");

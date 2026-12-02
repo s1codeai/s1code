@@ -1,7 +1,7 @@
 import { signal, Storage } from "nsh";
-import { currentThreadId } from "../../store/client";
+import { currentThreadId, type ThreadView } from "../../store/client";
 
-export type WorkbenchSurface = "changes" | "subagents" | "tools" | "context";
+export type WorkbenchSurface = "changes" | "subagents" | "tools" | "context" | "child";
 export type WorkbenchTab = WorkbenchSurface;
 export type WorkbenchLayout = "conversation" | "split" | "workbench";
 export type SettingsPage =
@@ -24,6 +24,7 @@ const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
 const workbenchTool = signal<string | null>(null);
+const pinned = signal<ThreadView | null>(null);
 const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
 const workbenchMaximized = signal(false);
 const workbenchMemory = signal<Map<string, WorkbenchTab>>(new Map());
@@ -73,6 +74,18 @@ export const closeToolInWorkbench = () => {
   workbenchTool.set(null);
   if (workbenchTab() === "tools") workbench.set("changes");
 };
+
+export const pinnedChild = () => pinned();
+export function pinChild(thread: ThreadView) {
+  pinned.set(thread);
+  workbench.set("child");
+  workbenchMaximized.set(false);
+  rememberWorkbench("child");
+}
+export function unpinChild() {
+  pinned.set(null);
+  if (workbenchTab() === "child") workbench.set("subagents");
+}
 
 export const closeWorkbench = () => {
   workbench.set(null);

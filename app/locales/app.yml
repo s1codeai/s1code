@@ -704,6 +704,30 @@ inbox.openThread:
   en: "Open"
   zh-CN: "跳转"
 
+subagents.open:
+  en: "Open thread"
+  zh-CN: "打开对话"
+
+subagents.pin:
+  en: "Pin to workbench"
+  zh-CN: "钉到工作台"
+
+subagents.unpin:
+  en: "Unpin"
+  zh-CN: "取消钉住"
+
+subagents.readOnly:
+  en: "Read-only"
+  zh-CN: "只读"
+
+subagents.summary:
+  en: "%{agent} · %{status}"
+  zh-CN: "%{agent} · %{status}"
+
+chip.child:
+  en: "Subagent"
+  zh-CN: "子任务"
+
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
