@@ -32,6 +32,8 @@ mount(() => (
     title={t("app.title")}
     titleBar={{ style: "hidden", height: 40 }}
     minSize={{ width: 360, height: 480 }}
+    defaultSize={{ width: 1280, height: 820 }}
+    restoreBounds
     open={windowOpen()}
     onOpenChange={(event) => {
       windowOpen.set(event.open);

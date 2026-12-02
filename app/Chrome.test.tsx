@@ -30,6 +30,31 @@ test("a collapsed sidebar stays collapsed after a relaunch", async () => {
   expect(app.shows("id:main >> id:window-logo")).toBe(true);
 });
 
+test("the window keeps its size across a relaunch", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  const saved = app.storage()["nsh.window:main"];
+  expect(saved).toBeTruthy();
+  const placement = JSON.parse(saved ?? "{}") as { bounds?: { size?: { width: number; height: number } } };
+  const width = placement.bounds?.size?.width ?? 0;
+  const height = placement.bounds?.size?.height ?? 0;
+  expect(width).toBeGreaterThan(0);
+  expect(height).toBeGreaterThan(0);
+  expect(app.window("main").state()?.bounds.size.width).toBe(width);
+});
+
+test("a smaller remembered window opens at the remembered size", async () => {
+  const remembered = JSON.stringify({
+    mode: "normal",
+    bounds: { origin: { x: 120, y: 90 }, size: { width: 900, height: 700 } },
+  });
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "nsh.window:main": remembered } });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  const state = app.window("main").state();
+  expect(state?.bounds.size.width).toBe(900);
+  expect(state?.bounds.size.height).toBe(700);
+});
+
 test("the narrow layout opens and closes the drawer with the sidebar toggle", async () => {
   const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
