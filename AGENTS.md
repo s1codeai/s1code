@@ -1,88 +1,66 @@
 # s1code Agent 指南
 
-本文件用中文。**默认开发语言是英文**。代码、标识符、日志、测试名、默认界面文案、`docs/` 文档（i18n 相关内容除外）、提交信息与 PR 标题和正文使用英文。评审与讨论使用中文。
+本文件用中文。语言规范按读者划分，`cargo xtask check-doc-lang` 强制拦截：
+
+- **中文（给开发者读）**：本文件、`docs/` 下的架构、界面、设置、编排、路线图、评审、`research/`、`spikes/` 文档，`evals/` 与 `app/assets/` 的 README。评审与讨论也用中文。
+- **英文（给 Agent 读或进入代码）**：`docs/DEVELOPMENT.md` 运行手册、`.agents/skills/` 技能、`CLAUDE.md`、PR 模板；代码、标识符、日志、测试名、默认界面文案（`zh-CN` 走 i18n）、提交信息、PR 标题与正文。
+- 中文文档里的代码、路径、命令、标识符与产品名保持原文并放进反引号；新增文档先按上面归类。
 
 ## 1. 项目与原则
 
 s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（`s1-daemon`）与 Native Shell（NSH）TSX 客户端构成，直接驱动本机已安装的 coding agent。
 
-- **简单优先**：MVP 优先，不保留无用复杂度，不为「架构好看」引入机制。先搞清真正约束，再用最小模型让正确行为理所当然。
-- **YAGNI**：抵制范围膨胀，以最小、务实的方式兑现开发者意图。
-- **规则可覆盖**：把本文件视为强默认约定；如果某条规则与眼前任务冲突，大声说出来，等开发者确认后再破例。
+- **简单优先 & YAGNI**：MVP 优先，不为「架构好看」引入机制；先搞清真正约束，用最小、务实模型兑现开发者意图。
+- **规则可覆盖**：本文件是强默认约定；与眼前任务冲突时大声说明，等开发者确认后再破例。
 
 ## 2. 危险操作
 
-1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 `~/Applications/s1code.app` 的 Daemon 也连着 `~/.s1code/run/daemon.sock`。测试、预览、调试一律使用临时 `S1_HOME`（socket 默认就在里面；路径要短，macOS socket 路径上限约 104 字节），不要多个会话共用一个固定的 `S1_SOCKET`。此前一个未设 `scene` 的可视测试就曾误连真实数据并归档了用户的真实对话。
-2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 或按路径、工作树字符串搜索 PID 后杀进程；只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`，见 `scripts/live-e2e.sh`）。
-3. **绝不占 8790 端口**：NSH 开发会话按端口加锁（`~/Library/Caches/nsh/dev-sessions/<port>.lock`），用户常在默认端口 `8790` 运行 `nsh run`。预览请改用其他端口并配合隔离的 `S1_HOME`。
-4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx`，包括连真实数据的可视测试。测试一律显式指定文件（如 `nsh test App.test.tsx`）；连真实 Daemon 的测试（登记在 `LIVE_TESTS`）只通过隔离脚本 `scripts/shots.sh` 运行。新测试的 `open()` 必须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一）；确需连真实 Daemon 的测试要登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS`，`cargo xtask lint-app` 会拦未登记的和无法静态确认的。
+1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 Daemon 也连着它（此前未设 `scene` 的测试曾归档用户真实对话）。原生窗口用 `./scripts/native.sh <port>`，真实截图用 `./scripts/shots.sh <name>`；手动起 Daemon 用短临时 `S1_HOME`（macOS socket 路径上限约 104 字节），不要共用固定 `S1_SOCKET`。
+2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 等（会误杀其他会话或用户进程）。只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`）。
+3. **绝不占 `8790` 端口**：NSH 开发会话按端口加锁，用户常在 `8790` 运行 `nsh run`。Web 预览用 `./scripts/web.sh [port]`，原生用 `./scripts/native.sh <port>`。
+4. **绝不跑不带参数的 `nsh test`**：它会执行全部 `*.test.tsx` 含连真实数据的测试。无头场景测试一律用 `cargo xtask test-app <file>...`；新测试的 `open()` 须在调用处以对象字面量写出 `storage: { scene: "final" }`（`live`、`manual`、`final` 之一），确需连真实 Daemon 的登记到 `xtask/src/live_tests.rs` 的 `LIVE_TESTS` 并只走 `./scripts/shots.sh`。
 
 ## 3. 改全每个面
 
-仓库最常见缺陷是只改通了测试的那一条路径。交付前逐条核对下表，并在回复里说明哪些适用、如何处理：
+最常见缺陷是只改通测试的那一条路径。交付前逐条核对，并在回复中说明哪些适用及验证证据：
 
-- **Agent**：Claude Code、Codex、agy（Gemini）、通用 ACP Agent——每个都要有明确结论，哪怕是「不支持」。
+- **Agent**：Claude Code、Codex、agy（Gemini）、通用 ACP——每个都要有明确结论，哪怕是「不支持」。
 - **语言**：`en` 与 `zh-CN` 同步更新；界面布局先看英文（英文通常更长）。
-- **分层**：线上协议改动从 `s1-protocol` 起步，顺次更新 `s1-daemon`、`s1-client-core`、`app/ext/s1-native`、`app/`。
+- **分层**：协议改动按 `s1-protocol` → `s1-daemon` → `s1-client-core` → `app/ext/s1-native` → `app/` 核对。
 - **入口**：左栏、`⌘K` 搜索、设置页、右键菜单；修一处不等于修全。
-- **客户端**：macOS 原生窗口与 Web 目标两条渲染路径，布局、焦点与快捷键两端都要看（Web 目标只有固定场景）。
-- **反向状态**：有进就要有出且可见（如能归档就能取消归档），禁止单行道。
-- **断线重连**：Daemon 断开重连后，增量补齐、审批与线程状态依然正确。
-- **文档**：检查本次改动是否让现有文档不再准确，见第 7 节。
+- **客户端**：macOS 原生窗口与 Web 两条渲染路径，布局、焦点与快捷键按需核对（Web 只有固定场景）。
+- **反向状态与断线重连**：有进必有出且可见（如归档/取消归档）；Daemon 断线重连后补齐、审批、线程状态正确。
+- **文档**：检查本次改动是否让现有文档不再准确。
 
 ## 4. 工程约定
 
-- **代码零注释**：涵盖 Rust、TSX、脚本、配置、SQL 以及文档中的代码块（文档注释也不写，仅允许 `// @ts-expect-error` 等工具必须读取的指令）；`cargo xtask check-comments` 强制拦截。
-- **文案走 i18n**：用户可见文案一律 `t(key)`，默认语言 `en`，`zh-CN` 同步补齐，不在代码里拼半句话；Rust core 与 Daemon 只发类型化代码与参数，不发句子。
-- **状态与复杂度边界**：业务状态全在 Rust（`s1-client-core`），TSX 只管界面状态；复杂度留在适配层，编排保持纯逻辑，视图保持简单。
-- **自建 UI 层**：组件基于 `nsh/base` 建在 `app/src/ui/`，业务组件（`app/src/features/`）不直接引 `nsh/base`，全仓不引 `nsh-longbridge`（`cargo xtask lint-app` 强制拦截）。
-- **Shell 命令分类**：凡判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容用户的 `rtk` 改写）。
-- **继承用户配置**：Agent 默认继承用户本机 `~/.claude`、`~/.codex` 配置（含 hooks），不要靠禁用用户配置来「修」问题。
-- **不压制警告**：禁止用 `#[allow(...)]` 压制 Rust 警告（clippy `allow_attributes` 会拦）；确实需要豁免时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`，没写理由或已不再触发的豁免同样会被 clippy 拦下。
+- **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、`open()` 场景校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
+- **状态与协议边界**：业务状态全在 Rust（`s1-client-core`），TSX 只管界面状态；复杂度留在适配层，编排保持纯逻辑，视图保持简单；Rust core 与 Daemon 只发类型化代码与参数，不发句子。
+- **Shell 分类与用户配置**：判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容 `rtk` 改写）；Agent 默认继承本机 `~/.claude`、`~/.codex` 配置（含 hooks），不靠禁用用户配置来「修」问题。
+- **Agent 接入**：走官方接口并严格遵守 ACP（共用 ACP 层不按厂商分支），诚实声明能力、只暴露原生权限档位（保留只读自动放行）、后台探测保持被动、行为靠真实录制回放验证；细则见 `docs/ARCHITECTURE.md` §9–10。
 
-## 5. Agent 接入规则
+## 5. 验证
 
-当前直连 Claude Code（stream-json）与 Codex（`codex app-server`），计划接入 agy（Gemini，`agy acp`）与通用 ACP Agent。
+全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
-- **走官方接口，严格遵守 ACP**：通用 ACP Agent 严格遵循 ACP 规范（https://agentclientprotocol.com/）。共用 ACP 适配层不按 Agent 名字写分支、不加厂商私有扩展或绕过补丁；对方不合规或缺失能力时通过能力声明自然降级，并向 Agent 上游提 issue（附最小协议记录与规范章节）。
-- **诚实声明能力**：只声明 Agent 真正支持的能力，不支持的关闭并让编排与界面降级；声明支持却在运行时失败算 s1code 的 bug。
-- **不模拟缺失权限档位**：只暴露 Agent 原生支持的权限模式，不靠自动点「同意」假装拥有某档位。既定的「只读命令自动放行」决策保留，前提是界面不承诺 Agent 做不到的保证。
-- **被动探测**：后台检查安装、登录状态与模型目录时，不开会话、不启动 MCP server、不触发 hooks 或登录流程。
-- **真实录制验证**：驱动行为用从真实 Agent 录制的固定场景回放验证；单元测试覆盖纯逻辑与真实 Agent 无法按需触发的失败路径。
+- **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`）。
+- **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh` 当前支持固定场景与 TSX 热更新；真实 Agent 与 Fake Agent（`S1_FAKE_AGENT=1`，发 `/help` 看场景目录）都应通过隔离的开发 Daemon 在浏览器里验证，Web 直连（`--dev-ws`）尚未实现。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
+- **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
+- **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`（检查 `nsh build` 警告，两项豁免见 `docs/DEVELOPMENT.md` §2）；只在复现 CI 失败或开发者要求时本地跑。
+- **测试原则**：在最低层测会坏的行为，优先扩展已有用例；修逻辑、状态、协议 bug 先写失败复现再修；纯视觉问题用前后截图验证；不用真实 `sleep`/轮询/retry，改等具体事件或信号。
 
-## 6. 验证
+## 6. 从哪开始与文档
 
-全量核验只在 PR 上由 CI 完成；commit 与 push 前不跑全量检查，也不等 CI。本地只跑与改动直接相关的最小检查，CI 失败后再按失败的 job 在本地复现（各命令的范围与依赖见 `docs/DEVELOPMENT.md` §2）：
+| 改什么 | 起点代码 | 先读文档 |
+| :--- | :--- | :--- |
+| 仓库分层与协议 | `crates/s1-protocol/src/ops.rs` + daemon/bridge | `docs/ARCHITECTURE.md` §5、§7、§11 |
+| 断线重连与传输 | `crates/s1-client-core/src/net/session.rs`、`crates/s1-daemon/tests/session.rs` | `docs/ARCHITECTURE.md` §6–7 |
+| Agent 驱动、探测与权限 | `crates/s1-daemon/src/launcher.rs` + provider 探测与 fixture | `docs/ARCHITECTURE.md` §9–10 |
+| 多 Agent 编排与 `/mcp` | `crates/s1-daemon/src/mcp/{catalog.rs,tools/}`、`tests/mcp.rs` | `docs/ARCHITECTURE.md` §8、`docs/ORCHESTRATION.md` |
+| 界面与固定场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/web.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
+| 设置与热更新 | `crates/s1-protocol/src/settings.rs`、`app/src/features/settings/` | `docs/SETTINGS.md` |
+| 构建、测试矩阵与 CI | `xtask/src/main.rs`、`scripts/` | `docs/DEVELOPMENT.md` |
 
-- 界面迭代：`./scripts/web.sh`（Web 目标，固定场景，TSX 保存即热刷）。不为看界面去编译 macOS 原生 app；只有原生窗口、焦点、快捷键或真实 Daemon 连接相关的改动才用 `nsh run --port <非 8790>`。
-- 局部迭代：`cargo test -p <crate>`；前端无头行为 `cd app && nsh test App.test.tsx`；真实桥接 `./scripts/live-e2e.sh`。
-- 按需单项：`cargo xtask check-comments`、`check-i18n`、`check-deps`、`lint-app`（TSX 里不能写 lint 豁免注释，报错就改代码）。
-- CI 等价：`cargo xtask ci`（Rust 全量与各项 lint）、`cargo xtask check-app`（NSH 官方流程，任何 `warn` 都算失败）；只在复现 CI 失败或开发者要求时本地跑。
-
-测试原则：
-
-- 只测会坏的行为（协议转换、编排、权限、持久化、竞态），不重复测类型已保证的事；在能复现的最低层测，优先扩展已有用例。
-- 修逻辑、状态、协议 bug 先写复现失败的测试再修；纯视觉问题用前后截图验证，不为微调补 UI 测试。
-- 不用真实 `sleep` 或轮询等异步完成，改等具体事件或信号；flaky 测试直接修根因，不加 retry。
-
-## 7. 文档
-
-改代码前先读对应章节：
-
-| 改什么 | 先读 |
-| :--- | :--- |
-| 仓库分层与依赖方向 | `docs/ARCHITECTURE.md` §5 |
-| 传输、配对、加密与中继 | `docs/ARCHITECTURE.md` §6 |
-| 同步协议、事件流与数据模型 | `docs/ARCHITECTURE.md` §7、§11 |
-| 多 Agent 编排与 MCP 桥 | `docs/ARCHITECTURE.md` §8 |
-| Agent 驱动、归一化与权限 | `docs/ARCHITECTURE.md` §9、§10 |
-| 客户端桥接、线程模型与 i18n | `docs/ARCHITECTURE.md` §13 |
-| 构建、Daemon 运行、测试分层、锁文件、已知问题 | `docs/DEVELOPMENT.md` |
-| 界面规格、视觉与交互规则、状态 | `docs/FRONTEND.md` |
-| 设置项与配置热更新 | `docs/SETTINGS.md` |
-
-写文档原则：
-
-- 大多数代码改动不需要改文档；能从代码直接看出来的内容（字段清单、常量、控制流、进度表）不写，会漂移的一定会漂移。
-- 文档只记录跨边界决策、理由与代码里看不出的约束；决策变了直接改写原文，不在文末追加变更记录。
-- 不提交实现计划与临时笔记（已有的 `docs/research/`、`docs/spikes/`、`docs/REVIEW.md`、`docs/ROADMAP.md` 是用户留存资料，不要删）。
+- **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记，保留 `docs/research/`、`docs/spikes/`、`docs/REVIEW.md`、`docs/ROADMAP.md`。
+- **路线图**：数据在 `docs/roadmap/`，`docs/ROADMAP.md` 的里程碑一节与 `docs/roadmap/index.html` 由 `cargo xtask roadmap` 生成，不手改。PR 完成某条目时跑 `cargo xtask roadmap status <条目> done --pr <url>`；调整计划先 `cargo xtask roadmap fork "<标题>"`，在新修订里改并写 `[[changes]]`，由开发者 `adopt`。已采纳修订带封印，lint 拦截改动。
+- **流程技能**：按需阅读 `.agents/skills/`（`verify-s1code`、`fix-bug`、`ship-pr`）。

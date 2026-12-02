@@ -1,3 +1,5 @@
+mod scenarios;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -6,6 +8,7 @@ use s1_protocol::item::{
     ActionCode, CommandOutput, ItemBody, ItemStatus, Location, PlanEntry, PlanEntryStatus, Question,
 };
 use s1_protocol::permission::Decision;
+use s1_protocol::task::InteractionMode;
 use tokio::sync::mpsc;
 
 use crate::diff::line_diff;
@@ -39,7 +42,16 @@ impl FakeProvider {
 impl Provider for FakeProvider {
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
         let pace = self.pace;
-        Box::pin(async move { Ok(spawn_session(config, pace)) })
+        Box::pin(async move {
+            if config
+                .env
+                .get("S1_FAKE_START_FAILURE")
+                .is_some_and(|v| v == "1")
+            {
+                return Err(StartError::Failed("Simulated startup failure".into()));
+            }
+            Ok(spawn_session(config, pace))
+        })
     }
 
     fn text_model(&self) -> Option<&'static str> {
@@ -71,12 +83,19 @@ impl Provider for FakeProvider {
 }
 
 enum Stop {
+    End(StopReason),
+    Failure(s1_protocol::item::SystemCode, &'static str),
+    Exit,
     Interrupted,
     Shutdown,
 }
 
 struct Turn<'a> {
     n: u32,
+    interaction: &'a mut InteractionMode,
+    serial: u32,
+    active_tool: Option<(String, ItemBody)>,
+    context: u64,
     cwd: &'a Path,
     pace: Duration,
     tx: &'a mpsc::UnboundedSender<DriverEvent>,
@@ -84,16 +103,39 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
+    async fn command_input(&mut self) -> Option<DriverCommand> {
+        loop {
+            match self.rx.recv().await {
+                Some(DriverCommand::SetInteractionMode(mode)) => *self.interaction = mode,
+                other => return other,
+            }
+        }
+    }
+
+    fn key(&mut self, prefix: &str) -> String {
+        self.serial += 1;
+        format!("{prefix}-{}-{}", self.n, self.serial)
+    }
+
     fn emit(&self, event: DriverEvent) {
         let _ = self.tx.send(event);
     }
 
     async fn pause(&mut self) -> Result<(), Stop> {
-        let deadline = tokio::time::Instant::now() + self.pace;
+        let pace = self.pace;
+        let delay = async move {
+            if pace.is_zero() {
+                tokio::task::yield_now().await;
+            } else {
+                tokio::time::sleep(pace).await;
+            }
+        };
+        tokio::pin!(delay);
         loop {
             tokio::select! {
-                _ = tokio::time::sleep_until(deadline) => return Ok(()),
-                command = self.rx.recv() => match command {
+                biased;
+                _ = &mut delay => return Ok(()),
+                command = self.command_input() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
                     Some(DriverCommand::Prompt { text, attachments }) => {
@@ -123,7 +165,14 @@ impl Turn<'_> {
     }
 
     fn plan(&self, done: usize) {
-        let entries = ["Read the parser", "Fix parse_line", "Run the tests"]
+        self.progress(
+            &["Read the parser", "Fix parse_line", "Run the tests"],
+            done,
+        );
+    }
+
+    fn progress(&self, tasks: &[&str], done: usize) {
+        let entries = tasks
             .iter()
             .enumerate()
             .map(|(i, content)| PlanEntry {
@@ -140,7 +189,8 @@ impl Turn<'_> {
         self.emit(DriverEvent::Plan { entries });
     }
 
-    fn tool(&self, key: &str, status: ItemStatus, body: ItemBody, urgent: bool) {
+    fn tool(&mut self, key: &str, status: ItemStatus, body: ItemBody, urgent: bool) {
+        self.active_tool = (!status.is_terminal()).then(|| (key.to_owned(), body.clone()));
         self.emit(DriverEvent::Tool {
             key: key.to_owned(),
             status,
@@ -168,22 +218,30 @@ impl Turn<'_> {
         }
     }
 
-    async fn approval(&mut self) -> Result<Decision, Stop> {
-        let request_key = format!("approval-{}", self.n);
+    async fn approval(
+        &mut self,
+        key: &str,
+        action: ActionCode,
+        title: &str,
+        path: Option<String>,
+        always_ask: bool,
+    ) -> Result<Decision, Stop> {
+        let request_key = self.key("approval");
         self.emit(DriverEvent::Approval(ApprovalRequest {
             request_key: request_key.clone(),
-            tool_key: Some(format!("exec-{}", self.n)),
-            action: ActionCode::Execute,
-            title: Some("cargo test".into()),
-            command: Some("cargo test".into()),
-            path: None,
+            tool_key: Some(key.into()),
+            action,
+            title: Some(title.into()),
+            command: (action == ActionCode::Execute).then(|| title.into()),
+            path,
             cwd: Some(self.cwd.display().to_string()),
-            offers_session: true,
+            offers_session: s1_protocol::permission::SessionScope::for_request(action, Some(title))
+                .is_some(),
             session_covers_kind: false,
-            always_ask: false,
+            always_ask,
         }));
         loop {
-            match self.rx.recv().await {
+            match self.command_input().await {
                 None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                 Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
                 Some(DriverCommand::Answer {
@@ -199,20 +257,25 @@ impl Turn<'_> {
     }
 
     async fn ask(&mut self, question: &str) -> Result<(), Stop> {
-        let request_key = format!("question-{}", self.n);
+        self.questions(vec![Question {
+            id: question.into(),
+            header: "Question".into(),
+            question: question.into(),
+            options: Vec::new(),
+            multi_select: false,
+        }])
+        .await
+    }
+
+    async fn questions(&mut self, questions: Vec<Question>) -> Result<(), Stop> {
+        let request_key = self.key("question");
         self.emit(DriverEvent::Question {
             request_key: request_key.clone(),
             tool_key: None,
-            questions: vec![Question {
-                id: question.to_owned(),
-                header: "Question".into(),
-                question: question.to_owned(),
-                options: Vec::new(),
-                multi_select: false,
-            }],
+            questions,
         });
         let answer = loop {
-            match self.rx.recv().await {
+            match self.command_input().await {
                 None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                 Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
                 Some(DriverCommand::AnswerQuestion {
@@ -224,6 +287,9 @@ impl Turn<'_> {
                         .flatten()
                         .collect::<Vec<_>>()
                         .join(", ");
+                }
+                Some(DriverCommand::Prompt { text, attachments }) => {
+                    self.emit(DriverEvent::SteerRejected { text, attachments })
                 }
                 Some(_) => {}
             }
@@ -316,7 +382,10 @@ impl Turn<'_> {
             self.exec(CommandOutput::default(), None, None),
             true,
         );
-        match self.approval().await? {
+        match self
+            .approval(&exec_key, ActionCode::Execute, "cargo test", None, false)
+            .await?
+        {
             Decision::Deny => {
                 self.tool(
                     &exec_key,
@@ -374,12 +443,17 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
     tokio::spawn(async move {
         let _ = tx.send(DriverEvent::Ready { native_id });
         let mut n = 0u32;
+        let mut interaction = config.interaction_mode;
         while let Some(command) = rx.recv().await {
             match command {
                 DriverCommand::Prompt { text, .. } => {
                     n += 1;
                     let mut turn = Turn {
                         n,
+                        serial: 0,
+                        active_tool: None,
+                        interaction: &mut interaction,
+                        context: context_tokens(n),
                         cwd: &cwd,
                         pace,
                         tx: &tx,
@@ -388,26 +462,46 @@ fn spawn_session(config: SessionConfig, pace: Duration) -> DriverHandle {
                     let asked = text
                         .split_once("ask:")
                         .map(|(_, rest)| rest.lines().next().unwrap_or_default().trim().to_owned());
-                    let outcome = match asked {
-                        Some(question) => turn.ask(&question).await,
-                        None => turn.run().await,
+                    let outcome = match (scenarios::select(&text), asked) {
+                        (Some(scenario), _) => turn.play(scenario).await,
+                        (_, Some(question)) => turn.ask(&question).await,
+                        _ if *turn.interaction == InteractionMode::Plan => {
+                            turn.revised_plan().await
+                        }
+                        _ => turn.run().await,
                     };
-                    let stop = match outcome {
-                        Ok(()) => StopReason::EndTurn,
-                        Err(Stop::Interrupted) => StopReason::Cancelled,
+                    let (stop, failure) = match outcome {
+                        Ok(()) => (StopReason::EndTurn, None),
+                        Err(Stop::End(stop)) => (stop, None),
+                        Err(Stop::Failure(code, detail)) => {
+                            (StopReason::Failed, Some((code, detail.into())))
+                        }
+                        Err(Stop::Exit) => {
+                            turn.emit(DriverEvent::Exited {
+                                detail: "Simulated process exit".into(),
+                            });
+                            break;
+                        }
+                        Err(Stop::Interrupted) => {
+                            if let Some((key, body)) = turn.active_tool.take() {
+                                turn.tool(&key, ItemStatus::Cancelled, body, true);
+                            }
+                            (StopReason::Cancelled, None)
+                        }
                         Err(Stop::Shutdown) => break,
                     };
                     let _ = tx.send(DriverEvent::TurnEnded {
                         stop,
-                        failure: None,
+                        failure,
                         usage: Usage {
                             input_tokens: Some(1200),
                             output_tokens: Some(180),
-                            context_tokens: Some(context_tokens(n)),
+                            context_tokens: Some(turn.context),
                             context_window: Some(FAKE_CONTEXT_WINDOW),
                         },
                     });
                 }
+                DriverCommand::SetInteractionMode(mode) => interaction = mode,
                 DriverCommand::Shutdown => break,
                 _ => {}
             }
@@ -440,6 +534,181 @@ mod tests {
             instructions: Vec::new(),
             interaction_mode: Default::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn startup_fault_precedes_ready() {
+        let mut config = config();
+        config
+            .env
+            .insert("S1_FAKE_START_FAILURE".into(), "1".into());
+        assert!(matches!(
+            FakeProvider::default().start(config).await,
+            Err(StartError::Failed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
+        use std::collections::{HashMap, HashSet};
+        for scenario in scenarios::SCENARIOS {
+            let mut handle = FakeProvider::default().start(config()).await.unwrap();
+            assert!(matches!(
+                handle.events.recv().await,
+                Some(DriverEvent::Ready { .. })
+            ));
+            handle.send(DriverCommand::prompt(scenario.name));
+            let mut items = HashMap::new();
+            let mut streams = HashMap::<String, String>::new();
+            let mut actions = HashSet::new();
+            let mut awaiting = HashSet::new();
+            let mut rejected = false;
+            loop {
+                let event = tokio::time::timeout(Duration::from_secs(5), handle.events.recv())
+                    .await
+                    .unwrap_or_else(|_| panic!("{} stalled", scenario.name))
+                    .unwrap();
+                match event {
+                    DriverEvent::Tool { key, status, .. } => {
+                        let last: Option<ItemStatus> = items.insert(key, status);
+                        assert!(!last.is_some_and(|s| s.is_terminal()), "{}", scenario.name);
+                    }
+                    DriverEvent::Text { key, delta, .. } => {
+                        streams.entry(key).or_default().push_str(&delta)
+                    }
+                    DriverEvent::TextDone { key, text, .. } => {
+                        if let Some(streamed) = streams.remove(&key) {
+                            assert_eq!(Some(streamed), text);
+                        } else if scenario.name == "/steer" {
+                            handle.send(DriverCommand::prompt("Check the tests"));
+                        }
+                    }
+                    DriverEvent::Question {
+                        request_key,
+                        questions,
+                        ..
+                    } => {
+                        if scenario.name == "/withdraw" {
+                            awaiting.insert(request_key);
+                        } else {
+                            handle.send(DriverCommand::prompt("Save for later"));
+                            handle.send(DriverCommand::AnswerQuestion {
+                                request_key,
+                                answers: questions
+                                    .into_iter()
+                                    .map(|q| (q.id, vec!["Whitespace".into()]))
+                                    .collect(),
+                            });
+                        }
+                    }
+                    DriverEvent::Approval(req) => {
+                        assert_eq!(
+                            items.get(req.tool_key.as_ref().unwrap()),
+                            Some(&ItemStatus::Pending)
+                        );
+                        assert!(actions.insert(req.action));
+                        if scenario.name == "/withdraw" {
+                            awaiting.insert(req.request_key);
+                        } else {
+                            let decision = match req.action {
+                                ActionCode::Delete => Decision::Deny,
+                                ActionCode::Call => Decision::AllowSession,
+                                _ => Decision::AllowOnce,
+                            };
+                            handle.send(DriverCommand::Answer {
+                                request_key: req.request_key,
+                                decision,
+                            });
+                        }
+                    }
+                    DriverEvent::QuestionWithdrawn { request_key }
+                    | DriverEvent::ApprovalWithdrawn { request_key } => {
+                        assert!(awaiting.remove(&request_key))
+                    }
+                    DriverEvent::SteerRejected { text, .. } => {
+                        assert_eq!(text, "Save for later");
+                        rejected = true;
+                    }
+                    DriverEvent::TurnEnded {
+                        stop,
+                        failure,
+                        usage,
+                    } => {
+                        let expected = match scenario.name {
+                            "/error" | "/rate-limit" | "/auth" => StopReason::Failed,
+                            "/max-requests" => StopReason::MaxTurnRequests,
+                            "/max-tokens" => StopReason::MaxTokens,
+                            "/refusal" => StopReason::Refusal,
+                            "/exit" => panic!("exit must terminate the session"),
+                            _ => StopReason::EndTurn,
+                        };
+                        assert_eq!(stop, expected, "{}", scenario.name);
+                        assert_eq!(failure.is_some(), stop == StopReason::Failed);
+                        if scenario.name == "/stress" {
+                            assert!(items.len() >= 120);
+                            assert_eq!(usage.context_tokens, Some(FAKE_CONTEXT_WINDOW - 512));
+                        }
+                        break;
+                    }
+                    DriverEvent::Exited { .. } => {
+                        assert_eq!(scenario.name, "/exit");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(streams.is_empty() && awaiting.is_empty());
+            assert!(items.values().all(|s| s.is_terminal()), "{}", scenario.name);
+            if scenario.name == "/approvals" {
+                assert_eq!(actions.len(), 11);
+                assert!(items.values().any(|s| *s == ItemStatus::Cancelled));
+            }
+            if matches!(scenario.name, "/question" | "/tour") {
+                assert!(rejected);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_known_leading_trigger_selects_a_scenario() {
+        assert_eq!(
+            scenarios::select("  /plan please").map(|s| s.name),
+            Some("/plan")
+        );
+        for prompt in ["", "plain /plan", "/unknown", "/planner"] {
+            assert!(scenarios::select(prompt).is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn changing_interaction_mode_changes_the_next_ordinary_turn() {
+        let mut config = config();
+        config.interaction_mode = InteractionMode::Plan;
+        let mut handle = FakeProvider::default().start(config).await.unwrap();
+        handle.events.recv().await.unwrap();
+        handle.send(DriverCommand::prompt("Fix the parser"));
+        let mut proposed = false;
+        loop {
+            match handle.events.recv().await.unwrap() {
+                DriverEvent::Tool {
+                    body: ItemBody::ProposedPlan { .. },
+                    ..
+                } => proposed = true,
+                DriverEvent::TurnEnded { .. } => break,
+                DriverEvent::Approval(_) => panic!("unexpected approval in plan mode"),
+                _ => {}
+            }
+        }
+        assert!(proposed);
+        handle.send(DriverCommand::SetInteractionMode(InteractionMode::Default));
+        handle.send(DriverCommand::prompt("Fix the parser"));
+        assert!(matches!(
+            handle.events.recv().await,
+            Some(DriverEvent::Text {
+                channel: DeltaChannel::Thought,
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
@@ -479,20 +748,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn interrupt_ends_the_turn_as_cancelled() {
-        let mut handle = FakeProvider::new(Duration::from_millis(50))
-            .start(config())
-            .await
-            .unwrap();
-        handle.events.recv().await;
-        handle.send(DriverCommand::prompt("go"));
-        handle.events.recv().await;
-        handle.send(DriverCommand::Interrupt);
-        loop {
-            if let Some(DriverEvent::TurnEnded { stop, .. }) = handle.events.recv().await {
-                assert_eq!(stop, StopReason::Cancelled);
-                break;
+    async fn interrupt_settles_the_tool_waiting_for_approval() {
+        let mut handle = FakeProvider::default().start(config()).await.unwrap();
+        handle.send(DriverCommand::prompt("/approvals"));
+        let key = loop {
+            if let DriverEvent::Approval(request) = handle.events.recv().await.unwrap() {
+                break request.tool_key.unwrap();
             }
-        }
+        };
+        handle.send(DriverCommand::Interrupt);
+        assert!(
+            matches!(handle.events.recv().await, Some(DriverEvent::Tool { key: cancelled, status: ItemStatus::Cancelled, .. }) if cancelled == key)
+        );
+        assert!(matches!(
+            handle.events.recv().await,
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::Cancelled,
+                ..
+            })
+        ));
     }
 }

@@ -4,17 +4,20 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::{check_deps, comments, i18n, lint_app};
+use crate::{check_deps, comments, dev_commands, doc_lang, i18n, lint_app, roadmap};
 
 enum Step {
     Cargo(&'static [&'static str]),
+    DevCommands,
+    DocLang,
+    Roadmap,
     Comments,
     I18n,
     Deps,
     LintApp,
 }
 
-const STEPS: [Step; 7] = [
+const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["fmt", "--all", "--", "--check"]),
     Step::Cargo(&[
         "clippy",
@@ -26,6 +29,12 @@ const STEPS: [Step; 7] = [
         "warnings",
     ]),
     Step::Cargo(&["test", "--locked", "--workspace"]),
+];
+
+const STATIC_STEPS: [Step; 7] = [
+    Step::DevCommands,
+    Step::DocLang,
+    Step::Roadmap,
     Step::Comments,
     Step::I18n,
     Step::Deps,
@@ -36,6 +45,9 @@ impl Step {
     fn name(&self) -> String {
         match self {
             Step::Cargo(args) => format!("cargo {}", args.join(" ")),
+            Step::DevCommands => "cargo xtask dev-commands".to_owned(),
+            Step::DocLang => "cargo xtask check-doc-lang".to_owned(),
+            Step::Roadmap => "cargo xtask roadmap check".to_owned(),
             Step::Comments => "cargo xtask check-comments".to_owned(),
             Step::I18n => "cargo xtask check-i18n".to_owned(),
             Step::Deps => "cargo xtask check-deps".to_owned(),
@@ -54,6 +66,9 @@ impl Step {
                     .with_context(|| format!("starting `{}`", self.name()))?;
                 Ok(status.success())
             }
+            Step::DevCommands => dev_commands::run(root),
+            Step::DocLang => doc_lang::run(root),
+            Step::Roadmap => roadmap::check_step(root),
             Step::Comments => comments::run(root),
             Step::I18n => i18n::run(root),
             Step::Deps => check_deps::run(root),
@@ -63,14 +78,21 @@ impl Step {
 }
 
 pub fn run(root: &Path) -> Result<bool> {
-    for step in &STEPS {
+    Ok(lint(root)? && run_steps(root, &CARGO_STEPS)?)
+}
+
+pub fn lint(root: &Path) -> Result<bool> {
+    run_steps(root, &STATIC_STEPS)
+}
+
+fn run_steps(root: &Path, steps: &[Step]) -> Result<bool> {
+    for step in steps {
         let name = step.name();
         println!("==> {name}");
         if !step.run(root)? {
-            eprintln!("xtask ci: step `{name}` failed");
+            eprintln!("xtask: step `{name}` failed");
             return Ok(false);
         }
     }
-    println!("xtask ci: all steps passed");
     Ok(true)
 }

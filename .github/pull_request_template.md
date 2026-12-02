@@ -4,4 +4,4 @@ Describe the problem and identify the affected agents, entry points, languages, 
 
 ## Verification
 
-List the checks you ran and their results. For bug fixes, include the conditions that reproduce the issue and evidence that the fix covers it. Note anything you could not verify. [Development guidelines](https://github.com/s1egg/s1code/blob/main/AGENTS.md)
+List the checks you ran and their results. For bug fixes, include the conditions that reproduce the issue and evidence that the fix covers it. Note anything you could not verify. [Development guidelines](https://github.com/s1codeai/s1code/blob/main/AGENTS.md)

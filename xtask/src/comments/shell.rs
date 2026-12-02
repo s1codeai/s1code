@@ -1,5 +1,14 @@
 pub fn scan(source: &str) -> Vec<usize> {
+    analyze(source).hits
+}
+
+pub fn commands(source: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    analyze(source).commands
+}
+
+fn analyze(source: &str) -> Shell<'_> {
     let mut shell = Shell {
+        commands: Vec::new(),
         bytes: source.as_bytes(),
         i: 0,
         hits: Vec::new(),
@@ -9,7 +18,7 @@ pub fn scan(source: &str) -> Vec<usize> {
         shell.i = shell.line_end();
     }
     shell.code(Until::Eof);
-    shell.hits
+    shell
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,6 +37,7 @@ struct Shell<'a> {
     bytes: &'a [u8],
     i: usize,
     hits: Vec<usize>,
+    commands: Vec<(std::ops::Range<usize>, bool)>,
     heredocs: Vec<Heredoc>,
 }
 
@@ -44,14 +54,26 @@ impl Shell<'_> {
     }
 
     fn code(&mut self, until: Until) {
+        let mut start = self.i;
         let mut word_start = true;
         let mut depth = 0usize;
         while let Some(b) = self.peek(0) {
             let mut next_word_start = false;
             match b {
+                b';' | b'|' | b'&' if until == Until::Eof => {
+                    let pipe = b == b'|' && self.peek(1) != Some(b'|');
+                    self.commands.push((start..self.i, pipe));
+                    self.i += if self.peek(1) == Some(b) { 2 } else { 1 };
+                    start = self.i;
+                    next_word_start = true;
+                }
                 b'\n' => {
+                    if until == Until::Eof {
+                        self.commands.push((start..self.i, false));
+                    }
                     self.i += 1;
                     self.heredoc_bodies();
+                    start = self.i;
                     next_word_start = true;
                 }
                 b'<' if self.bytes[self.i..].starts_with(b"<<<") => {
@@ -68,6 +90,9 @@ impl Shell<'_> {
                     next_word_start = true;
                 }
                 b'#' if word_start => {
+                    if until == Until::Eof {
+                        self.commands.push((start..self.i, false));
+                    }
                     self.hits.push(self.i);
                     while let Some(c) = self.peek(0) {
                         if c == b'\n' || (until == Until::Backtick && c == b'`') {
@@ -76,6 +101,7 @@ impl Shell<'_> {
                         self.i += 1;
                     }
                     next_word_start = true;
+                    start = self.i;
                 }
                 b'\\' => self.i += 2,
                 b'\'' => {
@@ -111,6 +137,9 @@ impl Shell<'_> {
                 _ => self.i += 1,
             }
             word_start = next_word_start;
+        }
+        if until == Until::Eof {
+            self.commands.push((start..self.bytes.len(), false));
         }
     }
 

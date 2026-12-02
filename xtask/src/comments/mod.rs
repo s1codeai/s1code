@@ -3,7 +3,7 @@ mod html;
 mod markdown;
 mod rust;
 mod script;
-mod shell;
+pub(crate) mod shell;
 mod sql;
 mod toml;
 mod yaml;
@@ -178,7 +178,13 @@ pub fn check(root: &Path) -> Result<Vec<Finding>> {
 pub fn run(root: &Path) -> Result<bool> {
     let findings = check(root)?;
     for finding in &findings {
-        println!("{finding}");
+        if finding.problem == Problem::Comment {
+            println!(
+                "{finding}: remove the comment; only tool directives like // @ts-expect-error are allowed"
+            );
+        } else {
+            println!("{finding}");
+        }
     }
     if findings.is_empty() {
         println!("check-comments: no comments found");

@@ -89,7 +89,8 @@ fn build(root: &Path) -> Result<bool> {
         .collect();
     for warning in &warnings {
         eprintln!(
-            "check-app: NSH treats every `nsh build` warning as a finding; fix it: {warning}"
+            "check-app: fix this build stderr warning (exceptions: {}): {warning}",
+            EXPECTED_WARNINGS.join(" / ")
         );
     }
     Ok(report(name, output.status.success() && warnings.is_empty()))
@@ -117,12 +118,54 @@ fn tests(root: &Path) -> Result<bool> {
         );
         return Ok(false);
     }
+    test_app(root, headless_tests(root).into_iter())
+}
+
+pub fn test_app(root: &Path, files: impl Iterator<Item = String>) -> Result<bool> {
+    let app = root.join(APP).canonicalize()?;
+    let mut selected = Vec::new();
+    for file in files {
+        let input = Path::new(&file);
+        let path = if input.starts_with(APP) {
+            root.join(input)
+        } else {
+            app.join(input)
+        };
+        let path = path.canonicalize().with_context(|| {
+            format!("missing test file {file}; use cargo xtask test-app <file>")
+        })?;
+        let local = path
+            .strip_prefix(&app)
+            .context("choose a test file inside app/")?;
+        let shown = format!("app/{}", local.display());
+        if !path.is_file() || !(shown.ends_with(".test.tsx") || shown.ends_with(".test.ts")) {
+            bail!("{shown}: choose a .test.ts or .test.tsx file inside app/");
+        }
+        if live_tests::LIVE_TESTS.contains(&shown.as_str()) {
+            bail!(
+                "{shown}: registered live file; use {}",
+                live_tests::shots_command(&shown)
+            );
+        }
+        let problems = live_tests::check_file(root, &root.join(&shown))?;
+        if !problems.is_empty() {
+            bail!("{}", problems.join("\n"));
+        }
+        selected.push(shown);
+    }
+    if selected.is_empty() {
+        bail!("usage: cargo xtask test-app <file>...");
+    }
     let mut passed = true;
-    for file in headless_tests(root) {
-        let name = format!("nsh test {file}");
+    for file in selected {
+        let home = tempfile::Builder::new().prefix("s1.").tempdir_in("/tmp")?;
         passed &= step(
-            &name,
-            Command::new("nsh").args(["test", &file]).current_dir(root),
+            &format!("nsh test {file}"),
+            Command::new("nsh")
+                .args(["test", &file])
+                .env("S1_HOME", home.path())
+                .env_remove("S1_SOCKET")
+                .current_dir(root),
         )?;
     }
     Ok(passed)
@@ -158,4 +201,42 @@ pub fn run(root: &Path) -> Result<bool> {
         println!("check-app: ok");
     }
     Ok(passed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_the_whole_selection_before_launching_nsh() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let app = root.join("app");
+        std::fs::create_dir_all(app.join("visual")).unwrap();
+        for file in [
+            "app/Safe.test.tsx",
+            "Outside.test.tsx",
+            live_tests::LIVE_TESTS[0],
+        ] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        std::fs::write(
+            app.join("Risk.test.tsx"),
+            "import { open as launch } from 'nsh/test'; launch('App');",
+        )
+        .unwrap();
+        for (files, hint) in [
+            (vec![], "usage"),
+            (
+                vec!["Safe.test.tsx", "Missing.test.tsx"],
+                "missing test file",
+            ),
+            (vec!["../Outside.test.tsx"], "inside app/"),
+            (vec![live_tests::LIVE_TESTS[0]], "scripts/shots.sh"),
+            (vec!["app/Risk.test.tsx"], "literal scene"),
+        ] {
+            let err = test_app(root, files.into_iter().map(str::to_owned)).unwrap_err();
+            assert!(err.to_string().contains(hint), "{err}");
+        }
+    }
 }

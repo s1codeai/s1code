@@ -1,0 +1,5 @@
+[items."M2.H1"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/12"
+note = "PR #12 待合并；合并后标 done"
+date = "2026-12-02"
