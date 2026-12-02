@@ -111,7 +111,7 @@ fn fake_driver(log: Log) -> DriverHandle {
                         cwd: None,
                         offers_session: true,
                         session_covers_kind: kind_wide,
-                        always_ask: false,
+                        always_ask: text.contains("network"),
                     }));
                 }
                 DriverCommand::Answer { decision, .. } => {
@@ -362,16 +362,16 @@ async fn native_turn_streams_items_and_routes_the_approval() {
 #[tokio::test]
 async fn kind_wide_session_allow_answers_later_requests_for_session() {
     let mut h = harness().await;
+    h.send("kind network").await;
+    let (_, asked) = h.turn(Some(Decision::AllowSession)).await;
+    assert_eq!(asked, 1);
     h.send("kind one").await;
     let (_, asked) = h.turn(Some(Decision::AllowSession)).await;
     assert_eq!(asked, 1);
     h.send("kind two").await;
     let (_, asked) = h.turn(None).await;
     assert_eq!(asked, 0);
-    assert_eq!(
-        h.answers(),
-        vec![Decision::AllowSession, Decision::AllowSession]
-    );
+    assert_eq!(h.answers(), vec![Decision::AllowSession; 3]);
 }
 
 #[tokio::test]

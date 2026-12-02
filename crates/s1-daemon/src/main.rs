@@ -115,15 +115,29 @@ fn child_env() -> s1_provider::Env {
 }
 
 fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Result<Launcher> {
-    let fake_only = fake_only || std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1");
-    let registry = if fake_only {
+    let mode = std::env::var("S1_FAKE_AGENT").unwrap_or_default();
+    let mixed = mode == "mixed";
+    let fake_only = !mixed && (fake_only || mode == "1");
+    let mut registry = if fake_only {
         AgentRegistry::empty()
     } else {
         AgentRegistry::load(&home.join("agents.toml"))?
     };
+    if mixed {
+        registry.upsert(AgentSpec::new("agy", "Gemini (agy)", AgentKind::Agy, "agy"));
+    }
+    if fake_only || mixed {
+        registry.upsert(AgentSpec::new(
+            "fake",
+            "Fake Agent",
+            AgentKind::Fake,
+            "fake",
+        ));
+    }
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
-    let mut launcher = Launcher::new(registry, env)
+    let launcher = Launcher::new(registry, env)
         .with_settings(settings)
+        .with_provider(AgentKind::Agy, Arc::new(s1_provider::acp::AgyProvider))
         .with_provider(
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),
@@ -133,18 +147,6 @@ fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Resu
             AgentKind::Fake,
             Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
         );
-    if fake_only {
-        for profile in s1_provider::fake::Profile::ALL {
-            let id = profile.id();
-            let provider =
-                FakeProvider::new(std::time::Duration::from_millis(120)).with_profile(profile);
-            let name = if id == "fake" { "Fake Agent" } else { id };
-            launcher = launcher.with_instance(
-                AgentSpec::new(id, name, AgentKind::Fake, "fake"),
-                Arc::new(provider),
-            );
-        }
-    }
     Ok(launcher)
 }
 

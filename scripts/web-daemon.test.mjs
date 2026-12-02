@@ -143,7 +143,7 @@ test("developer WebSocket rejects invalid access and resumes a missed turn", { t
   const resumed = await connect();
   const env = await resumed.call("env.subscribe");
   assert.ok(env.threads.some((item) => item.thread_id === thread_id));
-  assert.equal(env.agents.length, 8);
+  assert.equal(env.agents.length, 1);
   assert.ok(env.agents.every((agent) => agent.kind === "fake"));
   const replay = await resumed.call("thread.subscribe", { thread_id, after_seq: snapshot.snapshot_seq });
   assert.deepEqual(replay, { mode: "catchup", from_seq: snapshot.snapshot_seq });

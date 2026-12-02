@@ -116,7 +116,7 @@ async function launch() {
   }
   const workspace = await captured(join(root, "scripts/sandbox-repo.sh"), [homeRoot]);
   const daemonArgs = ["--home", home, "--socket", socket];
-  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1" };
+  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "mixed" };
   const back = child(daemon, [...daemonArgs, "serve", "--dev-ws"], {
     env: { ...env, S1_DEV_WS_ORIGIN: origin, S1_DEV_WS_SECRET: secret },
     stdio: ["ignore", "pipe", "inherit"],
@@ -130,7 +130,7 @@ async function launch() {
     }
   }
   if (upstream.daemon === undefined) throw new Error("Daemon did not report its development WebSocket port");
-  await command(daemon, [...daemonArgs, "chat", "--agent", "fake", "--model", "tools-rich", "--project", workspace, "Show tool activity"], {
+  await command(join(root, "scripts/seed-development.sh"), [daemon, workspace], {
     env,
     stdio: ["ignore", "ignore", "inherit"],
   });

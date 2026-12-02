@@ -15,8 +15,7 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).toContain("fix parser");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(texts).toContain("sandbox · This Mac");
-  expect(texts).toContain("sandbox");
+  expect(app.shows("id:env-menu >> text:sandbox")).toBe(true);
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
   expect(texts).not.toContain("Allow once");
@@ -56,14 +55,14 @@ test("the sidebar lists workspaces with their chats and folds them", async () =>
     expect(texts).toContain(expected);
   }
   expect(app.count("id:sidebar >> text:fix parser")).toBe(1);
-  await app.press("text:sandbox");
+  await app.press("id:sidebar >> text:sandbox");
   await app.waitUntil(() => app.count("id:sidebar >> text:fix parser") === 0);
-  await app.press("text:sandbox");
+  await app.press("id:sidebar >> text:sandbox");
   await app.waitUntil(() => app.count("id:sidebar >> text:fix parser") === 1);
   await app.press("id:workspaces-toggle");
-  await app.waitFor("text:sandbox", { state: "gone" });
+  await app.waitFor("id:sidebar >> text:sandbox", { state: "gone" });
   await app.press("id:workspaces-toggle");
-  await app.waitFor("text:sandbox");
+  await app.waitFor("id:sidebar >> text:sandbox");
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -71,7 +70,7 @@ test("hovering a row reveals its actions and a right click opens its menu", asyn
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("label:New chat in sandbox")).toBe(false);
-  await app.hover("text:sandbox");
+  await app.hover("id:sidebar >> text:sandbox");
   await app.waitFor("label:New chat in sandbox");
   expect(app.enabled("label:New chat in sandbox")).toBe(true);
   await app.rightClick("id:sidebar >> text:fix parser");
@@ -108,7 +107,7 @@ test("the live conversation is translated", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN" } });
   await app.waitFor("text:用时", { timeout: 10000 });
   const texts = app.texts();
-  for (const expected of ["sandbox · 本机", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
+  for (const expected of ["sandbox", "设置", "1 个文件已更改", "新对话", "搜索", "工作区"]) {
     expect(texts).toContain(expected);
   }
   expect(texts).not.toContain("Worked for");

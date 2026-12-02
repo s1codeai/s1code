@@ -56,7 +56,7 @@ test("wide english, light and dark", async () => {
   await capture(app, "20-wide-light-en-thread-menu");
   await app.keyboard.press("escape");
   await app.wait(300);
-  await app.hover("text:sandbox");
+  await app.hover("id:sidebar >> text:sandbox");
   await app.wait(900);
   await capture(app, "21-wide-light-en-workspace-hover");
   await app.hover("id:composer-input");

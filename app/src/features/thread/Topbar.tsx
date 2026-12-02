@@ -8,12 +8,12 @@ import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { ContextMenu, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
-import { TitleBar, TitleLabel } from "../../ui/TitleBar";
-import { MainBarLead } from "../shell/Chrome";
+import { TitleLabel } from "../../ui/TitleBar";
+import { MainTitleBar } from "../shell/Chrome";
 import { isRenaming, openWorkbench, startRename, toggleWorkbench, workbenchTab } from "../shell/state";
 import { finishThreadRename, threadKey } from "../sidebar/actions";
 import { ThreadMenu, ThreadRemoveItems } from "../sidebar/ThreadMenu";
-import { EnvIndicator } from "./EnvIndicator";
+import { EnvIndicator } from "../shell/EnvIndicator";
 
 function titleText(): string {
   const thread = currentThread();
@@ -79,13 +79,12 @@ function ThreadTitle(props: { thread: ThreadView }) {
 
 export function Topbar() {
   return (
-    <TitleBar>
-      <MainBarLead />
+    <MainTitleBar>
       <If when={currentThread()} else={<TitleLabel testID="thread-title" text={titleText()} />}>
         {(thread) => (
           <>
             <ThreadTitle thread={thread()} />
-            <EnvIndicator envId={thread().envId} />
+            <EnvIndicator testID="thread-env" envId={thread().envId} />
           </>
         )}
       </If>
@@ -99,6 +98,6 @@ export function Topbar() {
         onPress={toggleWorkbench}
         testID="toggle-workbench"
       />
-    </TitleBar>
+    </MainTitleBar>
   );
 }

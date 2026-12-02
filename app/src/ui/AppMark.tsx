@@ -1,4 +1,6 @@
 import { Image, View } from "nsh";
+import { t } from "nsh/i18n";
+import { Txt } from "./Txt";
 import mark from "../../assets/logo/mark.svg";
 
 export function AppMark() {
@@ -10,5 +12,10 @@ export function AppMark() {
 }
 
 export function LogoMark(props: { testID?: string }) {
-  return <Image testID={props.testID} src={mark} class="size-4 shrink-0 tint-fg-1" />;
+  return (
+    <View testID={props.testID} class="shrink-0 flex-row items-center">
+      <Image src={mark} class="size-4 shrink-0 tint-fg-1" />
+      <Txt size="small" weight="semibold">{t("chrome.wordmark")}</Txt>
+    </View>
+  );
 }

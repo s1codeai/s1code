@@ -308,7 +308,10 @@ fn command(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
             .map(display_command),
         path: None,
         cwd: trimmed(str_field(params, "cwd")),
-        offers_session: true,
+        offers_session: params
+            .get("availableDecisions")
+            .and_then(Value::as_array)
+            .is_none_or(|options| options.iter().any(|v| v == "acceptForSession")),
         session_covers_kind: true,
         always_ask: network.is_some() || amendments,
     };
@@ -1002,6 +1005,22 @@ mod tests {
             response(&pending, Decision::Deny),
             json!({ "decision": "decline" })
         );
+    }
+
+    #[test]
+    fn command_without_a_session_decision_offers_once_only() {
+        let items = Items(HashMap::new());
+        let mut params = command_params();
+        params["availableDecisions"] = json!(["accept", "decline"]);
+        let Plan::Ask(ask) = plan(
+            &json!(1),
+            COMMAND,
+            &params,
+            &ctx(Some(PermissionMode::ApprovalRequired), &items),
+        ) else {
+            panic!("expected approval");
+        };
+        assert!(!ask.request.offers_session);
     }
 
     #[test]

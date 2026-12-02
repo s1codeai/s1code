@@ -127,10 +127,11 @@ export function HoverCard(props: HoverCardProps) {
 }
 
 export type MenuTriggerProps = {
-  label: string;
+  label?: string;
   variant?: "pill" | "picker" | "control" | "inline";
   icon?: IconName;
   leading?: JSX.Element;
+  trailing?: JSX.Element;
   detail?: string;
   detailTone?: "3" | "warning";
   detailTestID?: string;
@@ -153,18 +154,21 @@ export function MenuTrigger(props: MenuTriggerProps) {
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
       {props.leading}
-      <If
-        when={clipped()}
-        else={
-          <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
+      <If when={props.label}>
+        <If
+          when={clipped()}
+          else={
+            <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
+              {props.label}
+            </Txt>
+          }
+        >
+          <Txt size={variant() === "inline" ? "small" : "ui"} tone={variant() === "inline" ? "3" : "2"} lines={1} shrink>
             {props.label}
           </Txt>
-        }
-      >
-        <Txt tone="2" lines={1} shrink>
-          {props.label}
-        </Txt>
+        </If>
       </If>
+      {props.trailing}
       <If when={props.detail}>
         {(detail) => (
           <Txt size={props.detailTone === "warning" ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={props.detailTone === "warning" ? 1 : undefined} testID={props.detailTestID}>

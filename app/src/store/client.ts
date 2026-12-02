@@ -58,7 +58,7 @@ export type {
 
 export type Source = "pending" | "live";
 
-const LOCAL = "local";
+export const LOCAL = "local";
 type Selection = { envId: string; threadId: string };
 type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
 
@@ -300,6 +300,12 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   const selected = selection();
   if (result.ok && selected && selected.threadId === thread.threadId) startNewThread();
   return result;
+}
+
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode) {
+  const defaults = agentSettings(agent.agentId);
+  return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode,
+    agent.capabilities.plan ? thread.interactionMode : "default", defaults.defaultModel, defaults.defaultEffort);
 }
 
 export async function updateModel(model: string, effort: string): Promise<ActionResult> {
