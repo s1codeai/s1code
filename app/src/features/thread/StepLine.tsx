@@ -4,12 +4,12 @@ import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
+import { isNarrow } from "../../ui/layout";
 import type { StepText } from "./describe";
 
 export type StepLineProps = {
   text: StepText;
   open?: boolean;
-  nested?: boolean;
   icon?: IconName;
   testID?: string;
   onToggle?: () => void;
@@ -28,8 +28,8 @@ function Line(props: StepLineProps) {
   return (
     <View
       testID={props.onToggle ? undefined : props.testID}
-      class="max-w-full flex-row items-center gap-2"
-      classList={{ "min-h-6": props.nested, "min-h-7": !props.nested }}
+      class="min-h-6 max-w-full flex-row items-center gap-2"
+      classList={{ "min-h-11": isNarrow() && !!props.onToggle }}
       style={settle.style}
     >
       <If when={props.icon}>

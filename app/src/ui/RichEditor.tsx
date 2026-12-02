@@ -1,4 +1,5 @@
 import { RichEditor as BaseRichEditor, type RichEditorSession } from "nsh/base";
+import { composerTextMaxHeight } from "./layout";
 
 export {
   type RichNodeJSON,
@@ -31,7 +32,8 @@ export function RichEditor(props: RichEditorProps) {
       testID={props.testID}
       placeholder={props.placeholder}
       accessibilityLabel={props.placeholder}
-      class="min-w-0 flex-1 min-h-6 max-h-[384px] px-2 text-[15px] leading-6 text-fg-1"
+      class="min-w-0 flex-1 min-h-6 px-2 text-[15px] leading-6 text-fg-1"
+      style={{ maxHeight: composerTextMaxHeight() }}
       classes={{ placeholder: "text-fg-4", caret: "bg-fg-1", selection: "bg-focus/25" }}
     />
   );

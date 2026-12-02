@@ -35,7 +35,7 @@ export function Pressable(props: PressableProps) {
         "size-8 items-center justify-center rounded-lg hover:bg-surface-2 selected:bg-surface-3": props.shape === "tile",
         "h-7 flex-row items-center rounded-(--radius-row) px-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3":
           props.shape === "chip",
-        "h-2.5 w-8 justify-center pl-[14px]": props.shape === "mark",
+        "h-3 w-6 justify-center pl-1": props.shape === "mark",
         "aria-expanded:opacity-100": props.expanded === true,
       }}
     >

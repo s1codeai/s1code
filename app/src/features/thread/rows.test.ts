@@ -113,3 +113,24 @@ test("a native delegated tool alone needs no turn disclosure", () => {
     isOpen: () => false,
   }).map((row) => row.kind)).toEqual(["delegation"]);
 });
+
+test("turns, speakers, related actions and answer controls have distinct spacing", () => {
+  const kinds = ["userMsg", "execCommand", "execCommand", "delegation", "delegation", "agentMsg", "userMsg", "agentMsg"];
+  const items = kinds.map((kind, index) => ({
+    itemId: String(index), turnId: index < 6 ? "one" : "two", kind, status: "completed",
+  } as ItemView));
+  const input = {
+    ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+    turns: ["one", "two"].map((turnId) => ({ turnId, startedAt: 0, endedAt: 100 } as TurnView)),
+  };
+  const gaps = (open: boolean) => buildRows({ ...input, isOpen: () => open }).map((row) => [row.kind, row.gap]);
+  expect(gaps(true)).toEqual([
+    ["bubble", 0], ["worked", 24], ["step", 8], ["step", 4], ["delegates", 8],
+    ["delegation", 0], ["delegation", 0], ["text", 16], ["footer", 4],
+    ["bubble", 32], ["text", 24], ["footer", 4],
+  ]);
+  expect(gaps(false)).toEqual([
+    ["bubble", 0], ["worked", 24], ["delegation", 8], ["delegation", 0], ["text", 16],
+    ["footer", 4], ["bubble", 32], ["text", 24], ["footer", 4],
+  ]);
+});

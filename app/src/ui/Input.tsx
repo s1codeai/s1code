@@ -1,5 +1,6 @@
 import { keymap } from "nsh";
 import { Input as BaseInput } from "nsh/base";
+import { composerTextMaxHeight } from "./layout";
 
 export type InputProps = {
   value: string;
@@ -42,9 +43,10 @@ export function Input(props: InputProps) {
       onBlur={release}
       onCompositionChange={({ composing }) => props.onComposingChange?.(composing)}
       class="text-[15px] leading-6 text-fg-1 placeholder:text-fg-3 caret-fg-1 selection:bg-focus/25 disabled:opacity-40"
+      style={{ maxHeight: composerTextMaxHeight() }}
       classList={{
-        "min-w-0 flex-1 min-h-6 max-h-[384px] py-0 px-2": props.variant !== "box",
-        "w-full min-h-[56px] max-h-[384px] px-1": props.variant === "box",
+        "min-w-0 flex-1 min-h-6 py-0 px-2": props.variant !== "box",
+        "w-full min-h-[56px] px-0": props.variant === "box",
       }}
     />
   );

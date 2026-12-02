@@ -29,7 +29,7 @@ function Changes() {
         </View>
       }
     >
-      <View class="border-b border-line-1 p-1.5">
+      <View class="border-b border-line-1 p-2">
         <Each of={files()} key={(file) => file.path}>
           {(file) => <FileRow file={file()} />}
         </Each>
@@ -49,7 +49,7 @@ function Subagents() {
     <If when={values().length || children().length} else={
       <View class="items-center p-6"><Txt tone="3">{t("workbench.noSubagents")}</Txt></View>
     }>
-      <View class="px-3 py-1.5">
+      <View class="px-4 py-2">
         <Each of={values()} key={(value) => value.itemId}>
           {(value) => <SubagentRow value={value()} onNavigate={closeWorkbench} />}
         </Each>

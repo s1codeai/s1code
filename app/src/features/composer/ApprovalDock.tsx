@@ -33,7 +33,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
   };
   return (
     <Frame kind="dock" testID="approval-dock">
-      <View class="min-w-0 flex-row items-center gap-[7px]">
+      <View class="min-w-0 flex-row items-center gap-2">
         <Glyph kind="warning" />
         <Txt weight="medium" lines={1} shrink testID="approval-request">
           {approvalRequest(props.approval, agent())}
@@ -53,7 +53,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       </View>
       <View class="my-2">
         <Frame kind="code">
-          <View class="flex-row gap-[7px]">
+          <View class="flex-row gap-2">
             <If when={props.approval.command ? props.approval.cwd : undefined}>
               {(cwd) => (
                 <Txt size="code" tone="4">

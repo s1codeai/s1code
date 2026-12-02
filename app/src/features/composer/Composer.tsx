@@ -25,7 +25,6 @@ import { modelSuggestions, threadSuggestions, type Suggestion } from "./mentions
 import { MentionList } from "./MentionPanel";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
-import { composerStyle } from "../../ui/layout";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { report, reportAsync } from "../shell/feedback";
@@ -192,17 +191,21 @@ export function Composer() {
   const placeholder = () =>
     busy() ? (settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
   return (
-    <View testID="composer" class="w-full self-center gap-0.5" style={composerStyle()}>
+    <View testID="composer" class="w-full self-center gap-2">
       <If when={listOpen()} else={<Dock />}>
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
-      <Frame kind="composer">
-        <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
-        <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} />
-        <ThreadPicker />
-        <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
-      </Frame>
-      <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
+      <View class="w-full gap-1">
+        <Frame kind="composer">
+          <If when={agent()?.capabilities.attachments}><PlusButton testID="plus-menu" /></If>
+          <RichEditor editor={editor.session} testID="composer-input" placeholder={placeholder()} />
+          <View class="min-w-0 max-w-[30%] shrink-0">
+            <ThreadPicker />
+          </View>
+          <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
+        </Frame>
+        <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
+      </View>
     </View>
   );
 }

@@ -144,6 +144,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
   return (
     <View
       testID={props.testID}
+      accessibilityLabel={variant() === "picker" ? props.label : undefined}
       class="group flex-row items-center"
       classList={{
         "h-[26px] shrink-0 gap-1.5 rounded-full px-2 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "pill",

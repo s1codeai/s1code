@@ -159,7 +159,6 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
             <StepLine
               testID={`step-${props.itemId}`}
               icon={stepIcon(current())}
-              nested={props.nested}
               text={text()}
               open={open() && text().expandable}
               onToggle={text().expandable ? () => toggleExpanded(currentThreadId(), key()) : undefined}

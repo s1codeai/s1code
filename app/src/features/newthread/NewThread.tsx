@@ -16,7 +16,6 @@ import {
 import { Button } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
 import { Input } from "../../ui/Input";
-import { gutter } from "../../ui/layout";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { PlusButton, SendButton } from "../composer/Composer";
@@ -161,17 +160,17 @@ function Compose() {
   );
 }
 
-export function NewThread() {
+export function NewThread(props: { gutter: number }) {
   return (
-    <View testID="new-thread" class="h-full min-w-0 flex-1 flex-col bg-background">
+    <>
       <MainTitleBar />
-      <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: gutter() }}>
+      <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: props.gutter }}>
         <View class="w-full max-w-[640px]">
           <If when={projects().length > 0} else={<Empty />}>
             <Compose />
           </If>
         </View>
       </View>
-    </View>
+    </>
   );
 }

@@ -83,7 +83,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
 
 function EmptyRow(props: { label: string; indent?: boolean }) {
   return (
-    <View class="h-[30px] justify-center" classList={{ "pl-8 pr-2": props.indent === true, "px-2": props.indent !== true }}>
+    <View class="h-8 justify-center" classList={{ "pl-8 pr-2": props.indent === true, "px-2": props.indent !== true }}>
       <Txt tone="4" lines={1}>
         {props.label}
       </Txt>
@@ -144,7 +144,7 @@ function Workspace(props: { project: ProjectView }) {
     />
   );
   return (
-    <View class="w-full gap-0.5">
+    <View class="w-full gap-1">
       <If when={!isNarrow()} else={row()}>
         <ContextMenu trigger={row()}>
           <WorkspaceMenu project={props.project} />
@@ -184,14 +184,14 @@ function FlatList() {
 
 export function WorkspaceSection() {
   return (
-    <>
+    <View class="gap-1">
       <SectionHeader
         label={t("sidebar.workspaces")}
         open={sectionOpen()}
         testID="workspaces-toggle"
         onToggle={() => sectionOpen.set(!sectionOpen())}
         trailing={
-          <View class="flex-row items-center gap-0.5">
+          <View class="flex-row items-center gap-1">
             <OptionsMenu />
             <If when={source() === "live"}>
               <IconButton
@@ -210,12 +210,14 @@ export function WorkspaceSection() {
       <If when={sectionOpen()}>
         <If when={projects().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} />}>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
-            <Each of={projects()} key={(project) => project.projectId}>
-              {(project) => <Workspace project={project()} />}
-            </Each>
+            <View class="gap-2">
+              <Each of={projects()} key={(project) => project.projectId}>
+                {(project) => <Workspace project={project()} />}
+              </Each>
+            </View>
           </If>
         </If>
       </If>
-    </>
+    </View>
   );
 }

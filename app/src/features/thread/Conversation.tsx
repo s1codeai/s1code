@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { currentItemIds, currentThreadId, currentTurns, item, itemForRowLayout, loadOlder } from "../../store/client";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
-import { columnStyle, isNarrow } from "../../ui/layout";
+import { columnWidth, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { isExpanded, lastToggled } from "../shell/state";
 import { AgentText } from "./AgentText";
@@ -55,25 +55,20 @@ function rowBody(kind: Row["kind"], row: () => Row) {
   }
 }
 
-function RowView(props: { row: () => Row }) {
+function RowView(props: { row: () => Row; gutter: number }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "thinking");
-  const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? "none");
+  const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
     <View
       class="w-full self-center"
-      style={columnStyle()}
-      classList={{
-        "pt-[2px]": gap() === "step",
-        "pt-4": gap() === "block",
-        "pt-2": gap() === "tight",
-      }}
+      style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter, paddingTop: gap() }}
     >
       {() => rowBody(kind(), props.row)}
     </View>
   );
 }
 
-export function Conversation() {
+export function Conversation(props: { gutter: number }) {
   let activeTurnId: string | undefined;
   const rows = computed(() => {
     const previousActive = activeTurnId;
@@ -164,14 +159,14 @@ export function Conversation() {
           below.set(remaining > 1);
           track();
         }}
-        contentClass="pt-2.5 pb-[26px]"
+        contentClass="pt-4 pb-6"
         class="flex-1"
       >
-        {(row) => <RowView row={row} />}
+        {(row) => <RowView row={row} gutter={props.gutter} />}
       </List>
       <EdgeFade edge="top" visible={above()} testID="fade-top" />
       <EdgeFade edge="bottom" visible={below()} testID="fade-bottom" />
-      <If when={!isNarrow()}>
+      <If when={!isNarrow() && props.gutter >= 24}>
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>
       <If when={away()}>

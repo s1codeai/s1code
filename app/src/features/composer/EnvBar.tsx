@@ -5,6 +5,7 @@ import { currentThread, environmentOf, LOCAL, type Connection, type EnvironmentV
 import { EnvIndicator } from "../shell/EnvIndicator";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Icon } from "../../ui/Icon";
+import { composerInset } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { copyText, reveal } from "../shell/feedback";
 import { shortPath } from "../shell/names";
@@ -39,7 +40,7 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
     <MenuTrigger
       variant="inline"
       testID={props.testID}
-      leading={<EnvIndicator envId={props.envId} />}
+      leading={<View class="w-6 shrink-0 items-center"><EnvIndicator envId={props.envId} /></View>}
       label={props.project}
       trailing={
         <If when={props.branch}>
@@ -96,7 +97,7 @@ export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; 
 
 export function EnvBar(props: { root?: string; project?: string }) {
   return (
-    <View testID="status-line" class="h-6 flex-row items-center gap-2 px-[14px]">
+    <View testID="status-line" class="h-6 flex-row items-center gap-2" style={{ paddingHorizontal: composerInset }}>
       <EnvMenu envId={currentThread()?.envId} git={currentThread()?.gitStatus} root={props.root} project={props.project} testID="env-menu" />
       <View class="flex-1" />
       <ContextRing />
