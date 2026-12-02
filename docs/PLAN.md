@@ -1,14 +1,14 @@
 # s1code 执行计划：2026 年 12 月至 2027 年 2 月
 
 > 本文是 2026-12 → 2027-02 的执行计划，建立在 [ROADMAP.md](./ROADMAP.md) 之上并沿用其里程碑编号；`ROADMAP.md` 记录阶段划分与历史验收，本文记录这 12 周的顺序、范围与已拍板的决策。
-> 定稿于 2026-12-02，基于集成分支 `t3/harness-upgrade`（`49282fe`），并已吸收开发者对草案的逐条评审意见。
+> 定稿于 2026-12-02，基于集成分支 `t3/harness-upgrade`（`49282fe`），并已吸收开发者对草案的两轮评审意见。
 > 配套文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[FRONTEND.md](./FRONTEND.md)、[ORCHESTRATION.md](./ORCHESTRATION.md)、[SETTINGS.md](./SETTINGS.md)、[AGENTS.md](../AGENTS.md)。
 
 全文约定如下：
 
 - **工作量**：**S** 为 1 个 PR，不到一天 Agent 工作量加评审；**M** 为 2 到 4 个 PR；**L** 为 5 个及以上 PR，或需要先做一次 spike。
 - **分层**：**P** `s1-protocol`、**D** `s1-daemon`、**C** `s1-client-core`、**N** `app/ext/s1-native`、**A** `app/`。Provider crate 与 `infra/relay` 直接点名。
-- **里程碑编号只是名称，不代表执行顺序。** M2 至 M10 保留草案含义；本次新增 **M11**（Fake Agent 验证底座）、**M12**（右侧工作台与工具视图）、**M13**（用量监控），并把 `ROADMAP.md` 的 M4 拆成 **M4a**（S1 Connect 中继）与 **M4b**（打包）。第 3 节按执行顺序列出。
+- **里程碑编号只是名称，不代表执行顺序。** M2 至 M10 保留草案含义；本次新增 **M11**（Fake Agent 验证底座）、**M12**（右侧工作台与工具视图）、**M13**（用量监控），并把 `ROADMAP.md` 的 M4 拆成 **M4a**（S1 Connect 中继，窗口之后整块交付）与 **M4b**（打包）。第 3 节按执行顺序列出。
 - **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 在 `89ba0007`（2026-12-01）的源码树，不在本仓库内。
 - **日历**：第 1 周始于 2026-12-01，第 12 周止于 2027-02-22。日期仅供参考。吞吐瓶颈在评审与验证，而不在代码量。
 
@@ -22,11 +22,12 @@
 | 工具卡片、跨线程审批收件箱、多套侧栏布局都要做，右侧栏要规划好 | 新增 M12；第一个 PR 先改写 `FRONTEND.md` §1、§3、§5 |
 | 要有受管的 worktree 根目录，并允许自定义存放路径 | 并入 M6：`worktreesDirectory` 设置与旧目录清理，照 T3 |
 | 用量要做，监控所有 Agent 的剩余额度 | 新增 M13，只做额度与限额，不做计费 |
-| 完全复刻 T3 Connect，自建中继于 `s1code.dev` | 新增 M4a，取代 `ROADMAP.md` 里自研密文透传中继的方案 |
+| 完全复刻 T3 Connect，自建中继于 `s1code.dev` | 新增 M4a，取代 `ROADMAP.md` 里自研密文透传中继的方案。第二轮评审：整块放到窗口之后一次交付，窗口内只在 M3a 预留接缝 |
 | 检查点服务要有 | M5 明确即为检查点服务，契约对齐 T3 |
 | Fake Agent 场景要大幅增强且提前 | 新增 M11，排在第 1 周最前 |
 | 首批多 Agent：pi、antigravity、opencode、deepseek harness | M8 逐个给出协议结论与依据 |
-| 九项决策的答复 | 第 6 节改为「已拍板的决策」，并列出新增待定项 |
+| 九项决策的答复 | 第 6 节改为「已拍板的决策」 |
+| 第二轮评审：`dsh`、Clerk、中继数据库、账号归属、Connect 放最后、保留 Noise、原生行内渲染 | 第 6 节第 10 至 16 项；M4a 移入窗口之后并改写数据库方案；M3a 增加预留接缝；M9 原生渲染改为必须尝试支持 |
 
 范围扩大后 12 周放不下全部内容。定时任务（M10）降为有余量才做，关联环境（M3b）、打包（M4b）与一批次要项移入第 3 节末尾的「窗口之后」。
 
@@ -46,7 +47,7 @@
 | 多套侧栏布局与右侧栏 | 右侧工作台升级为可调宽、多标签、可并排或覆盖的面板，承载变更、文件、PR、Issue、上下文、子任务、预览 | M12 |
 | Worktree 根目录 | 受管根目录加用户自定义存放路径 | M6 |
 | 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间；不含计费、定价与商业化功能 | M13 |
-| T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生 | M4a |
+| T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生；整块一次交付 | M4a（窗口之后），接缝预留在 M3a |
 | 检查点服务 | 每轮捕获、按轮 diff、按轮回退，契约对齐 T3 的检查点存储与查询 | M5 |
 | 行内 HTML 与 mermaid 渲染 | 优先在对话内渲染，沙盒化、禁网络、禁桥接 | M9 |
 
@@ -64,7 +65,7 @@
 | 用量里的成本估算、定价表、历史聚合、CLIProxyAPI 汇聚、重置额度兑换 | 属于计费视角，M13 只做「还剩多少」。 |
 | 语音、SnapShots、提示词链接、访客分享、会话导入、MCP Apps | 处于监督闭环之外。 |
 | 绑定代码回退的对话回溯与 provider 回滚 | T3 `apps/server/src/orchestration-v2/CheckpointRollbackService.ts` 把 provider 会话回滚与仓库状态耦合，是其复杂度的主要来源。M5 的检查点服务只做代码侧的捕获、diff 与回退（决策 3）。 |
-| T3 Connect 里的移动推送、Live Activity、移动端遥测、T3 Chat 套餐关联 | s1code 尚无移动端；中继首版只保留环境关联、隧道与连接。 |
+| T3 Connect 里的移动推送、Live Activity、移动端遥测、T3 Chat 套餐关联 | s1code 尚无移动端也没有 T3 Chat，这些在出现对应客户端前没有使用方；其余 Connect 能力随 M4a 一次交付。 |
 | 贡献分诊、担保、发布视频与发布博客技能 | 面向高流量公开仓库的流程。 |
 
 ---
@@ -114,17 +115,16 @@
 | 4 | **M6** Worktree 生命周期、根目录、提交与推送 | 第 5–7 周 | M5 |
 | 5 | **M7** GitHub 闭环：PR、CI、监听与 Issue | 第 7–10 周 | M6 |
 | 6 | **M3a** 远程客户端：WebSocket、配对、Noise | 第 9–10 周 | M2 |
-| 7 | **M4a** S1 Connect 中继（`s1code.dev`） | 第 10–12 周；控制面部署自第 8 周并行先行 | M3a |
 | 界面轨道 | **M12** 右侧工作台、工具视图、审批收件箱 | 第 2–9 周 | M2、各功能里程碑 |
 | 接入轨道 | **M8** Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode | 第 2–10 周 | M11 能力画像 |
 | 接入轨道 | **M13** 用量监控 | 第 6–8 周，随各驱动补齐 | M8 能力声明 |
 | 界面轨道 | **M9** 日常使用顺手度（含行内渲染） | 第 4–12 周（限额） | M12 外壳 |
 | 有余量才做 | **M10** 定时任务 | 第 11–12 周 | M7 唤醒源 |
-| 窗口之后 | **M3b** 关联环境、**M4b** 打包与签名、其余见本节末尾 | 第 12 周之后 | M3a、M4a、M7 |
+| 窗口之后 | **M4a** S1 Connect（整块交付）、**M3b** 关联环境、**M4b** 打包与签名、其余见本节末尾 | 第 12 周之后 | M3a、M7 |
 
 同一时刻最多三条在途轨道：关键路径一条，界面轨道与接入轨道各一条。界面轨道内 M12 先于 M9，接入轨道内 M8 先于 M13；任何一条并行轨道拖慢关卡时先停并行轨道。
 
-用四道自举关卡衡量进展。**关卡 1**（第 5 周末）：开发者在 s1code 里完成 s1code 的单线程开发，变更与回退在右侧工作台可用。**关卡 2**（第 7 周末）：每条线程一个 worktree，在 s1code 里完成提交与推送。**关卡 3**（第 10 周末）：跑通 PR 闭环，T3 只留作对照参考。**关卡 4**（第 12 周末）：开发者自己的两台机器经 `s1code.dev` 互连。关卡 4 是本窗口最先允许顺延的一道。
+用四道自举关卡衡量进展。**关卡 1**（第 5 周末）：开发者在 s1code 里完成 s1code 的单线程开发，变更与回退在右侧工作台可用。**关卡 2**（第 7 周末）：每条线程一个 worktree，在 s1code 里完成提交与推送。**关卡 3**（第 10 周末）：跑通 PR 闭环，T3 只留作对照参考。**关卡 4**（第 12 周末）：开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）。关卡 4 是本窗口最先允许顺延的一道。
 
 ### 适用于每个里程碑的规则
 
@@ -153,7 +153,7 @@
 | 假 GitHub | 本机 HTTP 假服务按脚本应答 GraphQL 与 REST 并维护可变状态文件；`PATH` 上的假 `gh` 只应答 `auth token` 与 `auth status`。API 基址仅在 debug 构建可被覆盖 |
 | 录制 fixture | 每个场景录成 `crates/s1-client-core/fixtures/<场景>.jsonl`，由命名场景注册表加载，供 App 测试与 Web 目标的更多菜单切换 |
 | 虚拟时钟 | 定时任务、额度重置、PR 轮询与退避全部读可注入时钟，测试里不用真实 `sleep` |
-| 故障注入 | 轮次中途强杀 Daemon、`/exit`、双 Daemon 测试架的断链开关、假中继与假 `cloudflared` 的不可达状态 |
+| 故障注入 | 轮次中途强杀 Daemon、`/exit`、双 Daemon 测试架的断链开关 |
 
 **场景目录。** 「波次」一栏：**一**为第 1–2 周随 M11 合入；**二**为依赖新协议类型，作为对应里程碑的第一个 PR 合入。
 
@@ -175,7 +175,6 @@
 | `/pr`、`/ci`、`/review`、`/issue`、`/merge` | 建 PR、检查失败与转绿、评审评论到达、从 Issue 开线程、合并 | 真实 `/mcp` 加假 GitHub | 恰好一次唤醒；`pr-open`、`pr-failed`、`pr-merged` 场景 | 二（M7） |
 | `/schedule` | 经 `/mcp` 创建三种调度；立即运行；错过补跑 | 真实 `/mcp` 加虚拟时钟 | M10 验收 | 二（M10） |
 | `/remote` | 第二个 Daemon 上跑 `/approvals`，轮次中途断链再重连 | 双 Daemon 测试架 | 条目、待审批、子任务完成恰好到达一次；`reconnecting`、`offline` 场景 | 二（M3a） |
-| `/relay` | 经假中继登录、关联环境、取隧道、连接；隧道掉线与恢复；吊销 | 假中继加假 `cloudflared` | M4a 验收 | 二（M4a） |
 
 | # | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- |
@@ -189,7 +188,7 @@
 | 8 | 可注入时钟贯穿 Daemon 的定时与退避路径 | S | D |
 | 9 | 数据库迁移 fixture：入库一份当前 schema 的数据库，测试必须能迁移到最新 | S | D 测试 |
 | 10 | 假 GitHub 服务与假 `gh`（第二波，M7 开工前） | M | D 测试 |
-| 11 | 双 Daemon 测试架、假中继与假 `cloudflared`（第二波，M3a 与 M4a 开工前） | M | 测试、scripts |
+| 11 | 双 Daemon 测试架（第二波，M3a 开工前） | M | 测试、scripts |
 
 **Agent 覆盖。** 仅 Fake。真实 Agent 的行为仍靠各驱动的录制回放验证；画像只保证界面与编排在每种能力组合下不出错。
 
@@ -425,7 +424,7 @@
 
 ### M3a：远程客户端
 
-**目标。** 同一个客户端以与本机相同的保证驱动另一台机器上的 Daemon，并为 M4a 提供身份与加密层。
+**目标。** 同一个客户端以与本机相同的保证驱动另一台机器上的 Daemon，并为 M4a 预留好身份、加密与传输接缝，使 Connect 日后整块接入时不改动已有代码路径。
 
 **用户可见结果。** 在 Linux 机器上跑 `s1-daemon pair`，粘贴链接，其线程即作为第二个环境出现；断网 30 秒后全部事件自动补齐。
 
@@ -438,59 +437,22 @@
 | 4 | 多环境客户端：环境列表、分环境会话、退避重连、配对弹窗、运行位置里的环境选择器 | L | C、N、A |
 | 5 | CI 中的 Linux 静态 `s1-daemon` 构建 | S | CI |
 
+**为 S1 Connect 预留（只留接缝，不写任何中继代码）。** 开发者要求 Connect 放到最后整块做，不先做一部分。以下各点都是 M3a 本身就要定的结构，只是按 T3 Connect 的需要一次定对，日后不返工：
+
+- **路由。** 客户端连接按「路由」抽象：目标地址加传输类型。每个环境保存路由列表并支持故障切换，结构照 T3 的多路由。M3a 只实现直连 WebSocket 一种，Connect 届时新增 `ConnectTransport` 一种路由。
+- **监听。** 远程 WebSocket 监听放在专用的回环 HTTP 源上，只承载会话路由，并留出中继回调路由的位置；`/mcp` 不挂在这个源上。Cloudflare Tunnel 日后只指向它。
+- **配对码签发。** 一次性配对 `code` 的签发是 Daemon 内的一个接口，现在由 `pair` 子命令调用；M4a 的中继签发直接复用，`Noise_IKpsk2` 握手不变。
+- **身份。** 环境 id 与身份密钥一次定好存储布局，并能对任意挑战产出签名应答（T3 环境向中继证明身份所需）。
+- **托管子进程。** 规则 3 的统一子进程出口支持长驻进程的启动、健康检查、退避重启与二进制版本校验，供日后托管 `cloudflared`。
+- **协议与设置。** 环境连接状态枚举一次覆盖 T3 中继相关状态（未关联、隧道恢复中等），未启用时不出现；设置结构为 `connect` 段落留位置，不暴露界面。
+
 **Agent 覆盖。** 取决于远端机器安装了什么，探测在远端运行；客户端侧没有需要移植的 Agent 逻辑。
 
-**验收。** 在回环测试架上：配对、远程跑 Fake `/approvals`、轮次中途断链、重连，断言条目、待审批与子任务完成均恰好到达一次；错误配对码与未知公钥返回相同错误；吊销立即断连；`reconnecting` 与 `offline` 场景。
+**验收。** 预留接缝各有一条单元测试锁定其形状（路由列表的故障切换、配对码接口被两处调用方共用、签名应答可校验、托管子进程的重启与版本校验）。在回环测试架上：配对、远程跑 Fake `/approvals`、轮次中途断链、重连，断言条目、待审批与子任务完成均恰好到达一次；错误配对码与未知公钥返回相同错误；吊销立即断连；`reconnecting` 与 `offline` 场景。
 
 **风险。** 密码学评审必须由开发者亲自把关。M2 H0 的回环链路已经验证了 WebSocket 会话路径，因此本里程碑重点在身份与配对。
 
 **砍掉。** M3b 关联环境、Keychain 存储、移动端客户端、局域网发现。
-
-### M4a：S1 Connect 中继（`s1code.dev`）
-
-**目标。** 在开发者自己的 Cloudflare 账号与域名 `s1code.dev` 上建立与 T3 Connect 同构的中继，使没有 Tailscale 的机器也能互连。它取代 `ROADMAP.md` M4 里自研密文透传 `s1-relay` 的方案。
-
-**用户可见结果。** 在远端跑 `s1-daemon connect login` 并关联；在任意客户端登录同一账号，该环境自动出现在环境列表里，点一下即连接，无需粘贴配对链接。
-
-**T3 Connect 的真实形态**（据 T3 `infra/relay` 与 `docs/internals/06_t3-connect.md`）。
-
-- **中继只是控制面，不在数据路径上。** 连接建立后，HTTP 与 WebSocket 流量从客户端直达环境的隧道主机名。
-- **数据路径是 Cloudflare Tunnel。** 中继用 Cloudflare API 为每个环境创建隧道、写入口规则（只指向环境自己的回环 HTTP 源）、建 DNS 记录并取连接器 token；环境侧由服务端托管一个固定版本的 `cloudflared`（T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts`）。
-- **部署栈。** 一个 Cloudflare Worker（T3 `infra/relay/src/worker.ts`），用 alchemy 声明（`alchemy.run.ts`），状态存 Postgres（PlanetScale，经 Hyperdrive，drizzle 迁移），Queues 用于移动推送，一个 Durable Object 用于 webhook 暂存，Cron 每 5 分钟清理过期状态，Axiom 做追踪。它**没有**使用 D1。
-- **身份与信任。** 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权）。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
-
-**s1code 的实现路径。**
-
-| 层 | 做法 |
-| :--- | :--- |
-| 控制面代码 | 在本仓库新建 `infra/relay`，自 T3 `infra/relay`（MIT）派生并保留署名。保留 `src/auth`（`RelayTokens`、`DpopProofs`、`CloudMintSigner`）、`src/environments`（`EnvironmentLinker`、`EnvironmentLinks`、`EnvironmentCredentials`、`EnvironmentConnector`、`ManagedEndpoint*`、`ManagedTunnelLimits`）、`src/persistence`、`src/http/Api.ts` 的对应路由与 Cron 清理。删除 `agentActivity`、`mobileTelemetry`、`t3chat`、`hooks`、账号邮件与预览环境清扫 |
-| 契约 | 路由与请求应答结构照 T3 `packages/contracts/src/relay.ts` 的环境部分：`/v1/environments`、`/v1/client/environment-links`、连接、状态、隧道恢复、DPoP 换取访问令牌 |
-| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod` |
-| 数据库 | 首版保持 Postgres 加 Hyperdrive，以便原样复用 schema、迁移与带行锁的事务（隧道限额用到）；供应商与是否改 D1 见待定项 |
-| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
-| 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
-| 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
-| 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
-
-| # | 范围项 | 工作量 | 分层 |
-| :--- | :--- | :--- | :--- |
-| H1 | 假中继、假 `cloudflared` 与 `/relay` 场景（M11 第 11 项） | M | 测试、scripts |
-| 1 | 派生并裁剪 `infra/relay`，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具） | L | `infra/relay` |
-| 2 | 部署到 `relay.s1code.dev`：alchemy 栈、Clerk、数据库、密钥与 CI 工作流 | M，需开发者操作账号 | `infra/relay`、CI |
-| 3 | Daemon `connect` 模块 | L | D |
-| 4 | `ConnectTransport` 与经中继签发配对码的握手路径 | M | `s1-transport`、D、C |
-| 5 | 客户端登录与环境列表界面 | L | C、N、A |
-| 6 | 改写 `ARCHITECTURE.md` §6.1、§6.3、§6.4 与 `ROADMAP.md` 的 M4 | S | docs |
-
-第 1、2 项是独立的 TypeScript 工程，不依赖 Daemon，自第 8 周起作为并行工作先行。
-
-**Agent 覆盖。** 与 provider 无关。
-
-**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。关卡 4 另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
-
-**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，任何一项卡住都会顺延关卡 4。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。面向公众开放注册还需要限额、滥用处置与账号删除流程，首版只给开发者自己的账号使用。
-
-**砍掉。** 移动推送与 Live Activity、移动端遥测、webhook 转发与离线暂存、T3 Chat 关联、账号删除邮件、预览环境 stage、公开注册、经隧道暴露 `/mcp`。
 
 ### M9：日常使用顺手度（界面轨道，限单通道）
 
@@ -498,7 +460,7 @@
 
 | # | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- |
-| 1 | **行内渲染（决策 4）。** 围栏 `mermaid` 与 `html` 块默认在对话内、紧贴所属回答渲染，照 T3 的「visual replies」呈现方式。渲染容器是沙盒：不带同源权限、不能访问桥接、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；高度有上限，超出时提供「在工作台打开」。Web 目标用沙盒化 `iframe`；原生先做一天 spike 确认 NSH 能否嵌入受限 WebView，不能则原生回退到工作台预览或「在浏览器中打开」。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述 | M，先 spike | A，可能含 N |
+| 1 | **行内渲染（决策 4）。** 围栏 `mermaid` 与 `html` 块默认在对话内、紧贴所属回答渲染，照 T3 的「visual replies」呈现方式。渲染容器是沙盒：不带同源权限、不能访问桥接、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；高度有上限，超出时提供「在工作台打开」。Web 目标用沙盒化 `iframe`；原生端同样要支持（第二轮评审）：先做 spike 找出在 NSH 下嵌入受限 WebView 的可行做法，目标是落地方案而不是判断做不做；只有确认不可行时才回退到工作台预览或「在浏览器中打开」，并向开发者报告原因。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述 | M，先 spike | A，可能含 N |
 | 2 | 用户附件：粘贴、拖拽与选择；带预览的 chip；按能力门控 | M | P、D、C、N、A |
 | 3 | 输入框文件提及，由 Daemon 在已跟踪文件上做搜索 | M | P、D、C、N、A |
 | 4 | 线程内 `⌘F` 查找，覆盖已加载与更早历史条目 | M | P、D、C、N、A |
@@ -525,15 +487,67 @@
 
 **Agent 覆盖。** 与 provider 无关。**验收。** 虚拟时钟测试覆盖每种调度、重启补跑与运行中删除；Fake `/schedule` 经 `/mcp` 创建任务。**风险。** 无人值守运行消耗额度：处处显示下次运行时间，并与 M13 的额度提示联动。**砍掉。** Webhook 触发、项目级自动化、工作流。到第 10 周末关卡 3 未过则整体移入窗口之后。
 
+### M4a：S1 Connect 中继（`s1code.dev`，窗口之后整块交付）
+
+**目标。** 在开发者自己的 Cloudflare 账号与域名 `s1code.dev` 上建立与 T3 Connect 同构的中继，使没有 Tailscale 的机器也能互连。它取代 `ROADMAP.md` M4 里自研密文透传 `s1-relay` 的方案。
+
+**节奏（第二轮评审）。** 不是当前最高优先级，放到最后整块一次做完：不提前部署控制面，不分期交付。开工时控制面、Daemon、传输、客户端与验证在同一里程碑内完成；窗口内只在 M3a 预留接缝。
+
+**用户可见结果。** 在远端跑 `s1-daemon connect login` 并关联；在任意客户端登录同一账号，该环境自动出现在环境列表里，点一下即连接，无需粘贴配对链接。
+
+**T3 Connect 的真实形态**（据 T3 `infra/relay` 与 `docs/internals/06_t3-connect.md`）。
+
+- **中继只是控制面，不在数据路径上。** 连接建立后，HTTP 与 WebSocket 流量从客户端直达环境的隧道主机名。
+- **数据路径是 Cloudflare Tunnel。** 中继用 Cloudflare API 为每个环境创建隧道、写入口规则（只指向环境自己的回环 HTTP 源）、建 DNS 记录并取连接器 token；环境侧由服务端托管一个固定版本的 `cloudflared`（T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts`）。
+- **部署栈。** 一个 Cloudflare Worker（T3 `infra/relay/src/worker.ts`），用 alchemy 声明（`alchemy.run.ts`），状态存 Postgres（PlanetScale，经 Hyperdrive，drizzle 迁移），Queues 用于移动推送，一个 Durable Object 用于 webhook 暂存，Cron 每 5 分钟清理过期状态，Axiom 做追踪。它**没有**使用 D1。
+- **身份与信任。** 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权）。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
+
+**s1code 的实现路径。**
+
+| 层 | 做法 |
+| :--- | :--- |
+| 控制面代码 | 在本仓库新建 `infra/relay`，自 T3 `infra/relay`（MIT）派生并保留署名，按 1 比 1 移植：`src/auth`（`RelayTokens`、`DpopProofs`、`CloudMintSigner`）、`src/environments`（`EnvironmentLinker`、`EnvironmentLinks`、`EnvironmentCredentials`、`EnvironmentConnector`、`ManagedEndpoint*`、`ManagedTunnelLimits`）、`src/accounts`（账号删除与邮件）、`src/persistence`、`src/http/Api.ts` 的对应路由、Cron 清理与预览 stage 清扫。只有没有使用方的模块不移植：`agentActivity` 与 `mobileTelemetry`（无移动端）、`t3chat`（不适用）；`hooks` 的 webhook 转发随 Webhook 触发一起做 |
+| 契约 | 路由与请求应答结构照 T3 `packages/contracts/src/relay.ts` 的环境部分：`/v1/environments`、`/v1/client/environment-links`、连接、状态、隧道恢复、DPoP 换取访问令牌 |
+| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod` |
+| 数据库 | **Postgres 经 Hyperdrive（已定，决策 12）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite。PlanetScale 只是供应商，换供应商只改 alchemy 栈里的数据库资源，业务代码不动。Cloudflare 本身不提供托管 Postgres，Hyperdrive 只是连接池与查询缓存，需要接一个外部 Postgres；Hyperdrive 已对 Workers 免费计划开放（有每日限额）。首选 Neon 免费档（Hyperdrive 官方支持，闲时缩到零，个人中继的数据量远小于免费额度）；备选自托管 Postgres；Supabase 免费项目闲置会被暂停，不适合常驻。不改 D1，因为要重写方言与并发控制 |
+| 账号与数据拆分 | 与 T3 一致：用户、邮箱、会话与登录全部在 Clerk；中继数据库只存以 Clerk `user_id` 为键的中继表（环境关联、环境凭证、DPoP 证明、受管端点分配、隧道限额、账号删除记录、上游 API 暂停），不存任何账号资料 |
+| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
+| 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
+| 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
+| 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
+
+| # | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- |
+| H1 | 假中继、假 `cloudflared` 与 Fake `/relay` 场景（登录、关联、取隧道、连接、隧道掉线与恢复、吊销），作为本里程碑第一个 PR | M | `s1-provider`、测试、scripts |
+| 1 | 派生并裁剪 `infra/relay`，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具） | L | `infra/relay` |
+| 2 | 部署到 `relay.s1code.dev`：alchemy 栈、Clerk、Neon 与 Hyperdrive、密钥与 CI 工作流 | M，账号由开发者操作 | `infra/relay`、CI |
+| 3 | Daemon `connect` 模块 | L | D |
+| 4 | `ConnectTransport` 与经中继签发配对码的握手路径 | M | `s1-transport`、D、C |
+| 5 | 客户端登录与环境列表界面 | L | C、N、A |
+| 6 | 改写 `ARCHITECTURE.md` §6.1、§6.3、§6.4 与 `ROADMAP.md` 的 M4 | S | docs |
+
+开工后按表中顺序在同一里程碑内完成，不提前单独部署控制面。
+
+**Agent 覆盖。** 与 provider 无关。
+
+**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
+
+**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，开工前须由开发者备齐 Cloudflare（Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Clerk（含设备授权）与 Neon 账号，并存入 GitHub Actions 密钥。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。
+
+**不在本里程碑。** 移动推送、Live Activity 与移动端遥测（等移动端）、T3 Chat 关联（不适用）、webhook 转发与离线暂存（随 Webhook 触发）、经隧道暴露 `/mcp`（随 M3b）。
+
+**开工时再定。** 隧道主机名所在的域：`s1code.dev` 一级子域，或为隧道单独准备一个域名（二级通配证书需在 Cloudflare 控制台核实）。
+
 ### 窗口之后
 
 以下内容已确认要做或保留可能，但不在 2027-02-22 之前承诺：
 
 | 内容 | 前置 |
 | :--- | :--- |
+| **M4a** S1 Connect 整块交付（见上节） | M3a 预留接缝 |
 | **M3b** 关联环境：peer OAuth、4 个环境工具、跨机移交、`@机器`、经 S1 Connect 暴露 `/mcp` | M3a、M4a |
 | **M4b** 打包：签名的 macOS 应用、更新通道、Keychain 存储私钥 | 关卡 3 |
-| S1 Connect 面向公众：注册限额、滥用处置、账号删除、移动推送、webhook 转发 | M4a |
+| Connect 的移动推送与 Live Activity | M4a、移动端客户端 |
 | Provider 追平与超过 T3：ACP 注册表浏览与安装、Cursor、Kiro、Grok Build、Muse、多实例与多账号、OpenCode 1.x | M8 |
 | M10 定时任务（若窗口内未做）与 Webhook 触发 | M7 |
 | 对话回溯与 provider 回滚 | M5 |
@@ -595,14 +609,13 @@ flowchart TD
     M9["M9 顺手度 · 行内渲染"]
     M10["M10 定时任务（有余量）"]
     M3a["M3a 远程客户端 · Noise"]
-    RINF["中继控制面<br/>infra/relay 部署到 relay.s1code.dev"]
-    M4a["M4a S1 Connect"]
+    M4a["M4a S1 Connect（窗口之后，整块）"]
     M3b["M3b 关联环境"]
     M4b["M4b 打包"]
     G1(["关卡 1：单线程自举"])
     G2(["关卡 2：worktree 与推送"])
     G3(["关卡 3：PR 闭环"])
-    G4(["关卡 4：经 s1code.dev 互连"])
+    G4(["关卡 4：两台机器直连"])
 
     M11 ==> M2
     M11 ==> M5
@@ -621,15 +634,14 @@ flowchart TD
     M12 --> M9
     M7 --> M10
     M2 --> M3a
-    M3a ==> M4a
-    RINF --> M4a
-    M4a --> G4
-    M4a --> M3b
+    M3a --> G4
+    G4 -.-> M4a
+    M4a -.-> M3b
     M7 -.-> M3b
     G3 -.-> M4b
 ```
 
-粗箭头为关键路径。M8、M13、M9、M10 延期均不影响前三道关卡；M12 只有外壳与变更面板在关卡 1 的路径上。
+粗箭头为关键路径，虚线为窗口之后。M8、M13、M9、M10 延期均不影响前三道关卡；M12 只有外壳与变更面板在关卡 1 的路径上。
 
 ### T3 功能到里程碑的映射
 
@@ -709,9 +721,9 @@ flowchart TD
 | 语音、SnapShots、提示词链接、访客分享 | 不做 |
 | 诊断信息、重启 Daemon | 已完成 |
 | 客户端到宿主配对、Tailscale | M3a |
-| T3 Connect：账号登录、环境关联、受管隧道、一键连接 | M4a，部署于 `s1code.dev` |
-| T3 Connect：移动推送、webhook 转发、T3 Chat 关联 | 窗口之后或不做 |
-| 新设备须批准（`requireConnectDeviceApproval`） | M4a |
+| T3 Connect：账号登录、环境关联、受管隧道、一键连接 | M4a，窗口之后整块交付，部署于 `s1code.dev`；接缝在 M3a |
+| T3 Connect：移动推送、webhook 转发、T3 Chat 关联 | 移动推送等移动端；webhook 随 Webhook 触发；T3 Chat 不适用 |
+| 新设备须批准（`requireConnectDeviceApproval`） | M4a（窗口之后） |
 | SSH 托管主机 | 不做 |
 | 宿主到宿主关联环境 | M3b |
 | 更新通道、签名发布 | M4b |
@@ -731,25 +743,30 @@ flowchart TD
 
 | # | 议题 | 结果 | 落点 |
 | :--- | :--- | :--- | :--- |
-| 1 | 源码托管排在远程之前 | **同意。** 先跑 M5、M6、M7，再做 M3a 与 M4a | 第 3 节顺序表 |
+| 1 | 源码托管排在远程之前 | **同意。** 先跑 M5、M6、M7，再做 M3a；M4a 放在窗口之后 | 第 3 节顺序表 |
 | 2 | 如何与 GitHub 通信 | **与 T3 一致**：自有 GraphQL 与 REST 客户端，凭证按需取自 `gh auth token`。**附加硬约束：不保存用户 token**，只在内存里短时持有，不落盘、不进日志与事件；不提供「在设置里保存 token」 | M7 |
 | 3 | 检查点与回退语义 | **按草案建议。** 隐藏 ref 存于单一命名空间，删线程时清理；只做代码回退且回退可撤销；不做 provider 回滚。M5 即检查点服务 | M5 |
-| 4 | 预览渲染 | **允许渲染，且优先在对话界面内渲染。** 沙盒化、禁网络、禁桥接；原生做不到时回退到工作台预览。`ARCHITECTURE.md` §3 的「没有 WebView」相应加上这条例外 | M9 第 1 项 |
+| 4 | 预览渲染 | **允许渲染，且优先在对话界面内渲染。** 沙盒化、禁网络、禁桥接；原生端也要支持（第二轮确认），确认不可行才回退到工作台预览。`ARCHITECTURE.md` §3 的「没有 WebView」相应加上这条例外 | M9 第 1 项 |
 | 5 | ACP 范围 | **按 Agent 逐个决定，由执行方定。** 有稳定结构化原生协议的走原生（pi、opencode，以及既有的 Claude Code、Codex），否则走 ACP（agy、DeepSeek Harness、自定义命令） | M8 |
 | 6 | Worktree 默认值与清理 | **与 T3 保持一致。** 新线程沿用上次的运行位置；委派子线程默认 `shared`；自动清理默认关闭；活动会话与共享 worktree 永不移除；默认保护有未提交改动的 worktree；孤儿目录只列出不自动删 | M6 |
 | 7 | 工具目录版本钉定 | **同意。** M7 开头用单个 PR 把整份快照刷新到 T3 v0.1.13 | M7 H2 |
-| 8 | 采纳自举关卡 | **同意。** 以迁移 fixture 测试为前置，每过一道关卡前手动备份数据目录；本次增加关卡 4 | 第 3 节 |
+| 8 | 采纳自举关卡 | **同意。** 以迁移 fixture 测试为前置，每过一道关卡前手动备份数据目录；本次增加关卡 4（M3a 直连） | 第 3 节 |
 | 9 | 以 Web 作为日常主力 | **同意。** 回环开发 WebSocket 提前到第 1 周 | M2 H0 |
 
-评审中新增并已定的方向：Provider 做全（M8）、右侧工作台与工具视图及审批收件箱（M12）、受管 worktree 根目录可自定义（M6）、用量监控（M13）、在 `s1code.dev` 复刻 T3 Connect（M4a）、Fake Agent 大扩展前置（M11）。
+评审中新增并已定的方向：Provider 做全（M8）、右侧工作台与工具视图及审批收件箱（M12）、受管 worktree 根目录可自定义（M6）、用量监控（M13）、在 `s1code.dev` 复刻 T3 Connect（M4a，窗口之后整块交付）、Fake Agent 大扩展前置（M11）。
+
+### 第二轮评审已定
+
+| # | 议题 | 结果 | 落点 |
+| :--- | :--- | :--- | :--- |
+| 10 | DeepSeek Harness 的身份 | **确认**为 `deepseek-ai/deepseek-harness`（命令 `dsh`），接受开发者预览期随上游返工 | M8 |
+| 11 | 中继的身份供应商 | **Clerk**，照搬 T3 | M4a |
+| 12 | 中继的数据库 | **Postgres 经 Hyperdrive**，不用 PlanetScale：Cloudflare 不提供托管 Postgres，首选 Neon 免费档，备选自托管；中继代码只依赖标准 Postgres，换供应商只改栈配置。账号资料留在 Clerk，中继库只存中继表，与 T3 的拆分一致 | M4a |
+| 13 | Cloudflare、CI 与 Clerk 账号 | **开发者自己操作** | M4a 第 2 项 |
+| 14 | S1 Connect 的节奏 | **放到最后，整块一次交付**，不先做一部分；窗口内只在 M3a 把接缝一次定对 | M3a、M4a |
+| 15 | 隧道之上保留 Noise | **同意**，与 T3 的有意差异，维持端到端加密承诺 | M4a |
+| 16 | 原生端行内渲染 | **要支持**；M9 的 spike 目标是找到做法，确认不可行才回退 | M9 第 1 项 |
 
 ### 仍待开发者拍板
 
-1. **DeepSeek Harness 的身份确认。** 本文按 `deepseek-ai/deepseek-harness`（命令 `dsh`）规划。若开发者指的是别的工具，请指出；另请确认可以接受它尚处开发者预览、接入后可能随上游变更返工。
-2. **中继的身份供应商。** T3 用 Clerk，无头登录依赖其设备授权（需向 Clerk 申请开通）。*建议*：照搬 Clerk 以保持控制面代码最小改动；需要开发者开通账号并提供密钥。
-3. **中继的数据库。** T3 用 PlanetScale Postgres 经 Hyperdrive，并非 D1。*建议*：首版保持 Postgres（PlanetScale 或其他托管 Postgres，由开发者按成本选），因为隧道限额依赖带行锁的事务；改用 D1 需要重写 schema 方言与这部分并发控制，等跑稳后再评估。
-4. **隧道主机名所在的域。** T3 把 API 域与隧道域分成两个可配置的区。隧道主机名若直接放在 `s1code.dev` 一级子域下，会与官网及将来的托管 Web 共享注册域；若放在 `tunnels.s1code.dev` 之下，二级通配证书一般需要额外的证书配置（待在 Cloudflare 控制台核实）。*建议*：为隧道单独准备一个域名，首版可先用 `s1code.dev` 一级子域。
-5. **Cloudflare 与 CI 的账号归属。** 部署需要带 Workers、DNS、Tunnel、Hyperdrive 权限的 API token 存入 GitHub Actions 密钥，并确认账号的隧道数量配额。需要开发者操作。
-6. **S1 Connect 首版裁剪。** 本文去掉了移动推送、webhook 转发、T3 Chat 关联与公开注册。若「1 比 1」包含其中某项，请指出，对应工作量会把关卡 4 推到窗口之后。
-7. **隧道之上保留 Noise。** 这是与 T3 的一处有意差异：T3 只依赖到 Cloudflare 边缘的 TLS。*建议*：保留，以维持 `ARCHITECTURE.md` §3 的端到端加密承诺；代价是 M4a 必须排在 M3a 之后。
-8. **原生端的行内渲染。** 取决于 NSH 是否提供可受限的 WebView，M9 的 spike 会给出结论；若不可行，原生端只能回退到工作台预览或外部浏览器，Web 目标不受影响。
+1. **隧道主机名所在的域。** `s1code.dev` 一级子域，或为隧道单独准备一个域名。M4a 开工时再定，不影响窗口内工作。
