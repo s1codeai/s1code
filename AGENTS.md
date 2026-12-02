@@ -61,5 +61,5 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 | 设置与热更新 | `crates/s1-protocol/src/settings.rs`、`app/src/features/settings/` | `docs/SETTINGS.md` |
 | 构建、测试矩阵与 CI | `xtask/src/main.rs`、`scripts/` | `docs/DEVELOPMENT.md` |
 
-- **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记，保留 `docs/research/`、`docs/spikes/`、`docs/REVIEW.md`、`docs/ROADMAP.md`。
+- **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记，保留 `docs/research/`、`docs/spikes/`、`docs/REVIEW.md`、`docs/ROADMAP.md` 与当前窗口的执行计划 `docs/PLAN.md`（窗口结束后并回 `ROADMAP.md`）。
 - **流程技能**：按需阅读 `.agents/skills/`（`verify-s1code`、`fix-bug`、`ship-pr`）。

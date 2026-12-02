@@ -1,5 +1,6 @@
 # s1code 实施路线图
 
+> **近期执行计划**：2026-12 至 2027-02 的顺序、范围与已拍板决策见 [PLAN.md](./PLAN.md)。
 > **历史快照说明**：下方 M0/M1 验收记录反映其 2026-11-30 节点状态，M2 勾选框滞后于已实现的 Daemon 与编排工作；当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
 > **状态**：定稿 v2（2026-11-30），与 [ARCHITECTURE.md](./ARCHITECTURE.md) 配套。
 > 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
