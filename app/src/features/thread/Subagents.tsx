@@ -16,11 +16,11 @@ function providerId(value?: ItemView, child?: ThreadView): string {
   return child?.agentId || value?.agentId || (value?.kind === "generic" ? currentThread()?.agentId : "") || "";
 }
 
-function Avatar(props: { agentId: string; status?: SubagentStatus }) {
+function Avatar(props: { agentId: string; status?: SubagentStatus; compact?: boolean }) {
   const kind = () => agents().find((entry) => entry.agentId === props.agentId)?.kind ?? props.agentId;
   return (
-    <View class="relative size-7 shrink-0 items-center justify-center rounded-full border border-line-1 bg-background">
-      <AgentLogo kind={kind()} size={16} />
+    <View class="relative shrink-0 items-center justify-center rounded-full border border-line-1 bg-background" classList={{ "size-6": !props.compact, "size-4": props.compact }}>
+      <AgentLogo kind={kind()} size={props.compact ? 12 : 16} />
       <If when={props.status}>
         <View
           class="absolute -bottom-px -right-px size-2 rounded-full border border-background"
@@ -65,7 +65,7 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; onNa
     <View class="w-full">
       <View
         testID={`subagent-${props.value?.itemId ?? threadId()}`}
-        class="min-h-11 w-full flex-row items-center gap-2 rounded-md px-1.5 py-1"
+        class="min-h-11 w-full flex-row items-center gap-2 rounded-md py-1"
         classList={{ "cursor-pointer hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus": interactive() }}
         role={interactive() ? "button" : undefined}
         focusable={interactive()}
@@ -83,12 +83,14 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; onNa
         <View class="shrink-0 items-end">
           <Txt size="small" tone={status() === "waiting" ? "warning" : label().tone === "destructive" ? "destructive" : "3"}>{label().text}</Txt>
           <If when={timestamp()}>
-            {(stamp) => <Txt size="kbd" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
+            {(stamp) => <Txt size="small" tone="4" tabular>{formatStamp(stamp(), prefs().timeFormat)}</Txt>}
           </If>
         </View>
-        <If when={interactive()}>
-          <Icon name={expanded() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
-        </If>
+        <View class="w-3 shrink-0 items-center">
+          <If when={interactive()}>
+            <Icon name={expanded() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+          </If>
+        </View>
       </View>
       <If when={expanded() && result()}>
         {(full) => <Note><Txt size="small" tone="2">{full()}</Txt></Note>}
@@ -116,12 +118,16 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       focusable
       accessibilityLabel={joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
-      class="min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md px-1.5 py-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
+      class="min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
       onPress={() => toggleExpanded(currentThreadId(), props.rowKey)}
     >
-      <View class="flex-row items-center pr-1.5">
-        <Each of={values().slice(0, 3)} key={(value) => value.itemId}>
-          {(value) => <View class="-mr-1.5"><Avatar agentId={providerId(value(), childFor(value()))} /></View>}
+      <View class="relative size-6 shrink-0">
+        <Each of={values().slice(0, 2)} key={(value) => value.itemId}>
+          {(value, index) => (
+            <View class="absolute" classList={{ "left-0 top-0": index() === 0, "bottom-0 right-0": index() !== 0 }}>
+              <Avatar agentId={providerId(value(), childFor(value()))} compact />
+            </View>
+          )}
         </Each>
       </View>
       <View class="min-w-0 flex-1">

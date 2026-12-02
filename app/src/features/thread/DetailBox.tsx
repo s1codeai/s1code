@@ -10,9 +10,9 @@ export function DetailBox(props: { children: JSX.Element; follow?: string; flush
     requestAnimationFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
   });
   return (
-    <View class="w-full pt-[3px] pb-[7px]">
+    <View class="w-full pl-[11px] pt-[3px] pb-[7px]">
       <Frame kind="detail" testID={props.testID}>
-        <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]" contentClass={props.flush ? "py-0" : "px-[11px] py-2"}>
+        <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]" contentClass={props.flush ? "py-0" : "pl-5 pr-3 py-2"}>
           {props.children}
         </Scroll>
       </Frame>
@@ -56,8 +56,8 @@ export function CommandOutput(props: { command: string; head: string; tail: stri
 
 export function Note(props: { children: JSX.Element }) {
   return (
-    <View class="w-full pt-[3px] pb-[7px]">
-      <View class="border-l-2 border-line-2 pl-3">{props.children}</View>
+    <View class="w-full pl-[11px] pt-[3px] pb-[7px]">
+      <View class="border-l-2 border-line-2 pl-[19px]">{props.children}</View>
     </View>
   );
 }

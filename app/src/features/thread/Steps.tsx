@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import { formatDuration, tn } from "../../i18n/format";
 import { approvals, currentThreadId, currentTurns, item, projectOf, currentThread, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
+import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
@@ -12,6 +13,20 @@ import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
 import { itemKey } from "./rows";
 import { StepLine } from "./StepLine";
+
+function stepIcon(value: ItemView): IconName {
+  switch (value.kind) {
+    case "execCommand": return "terminal";
+    case "editDiff": return "diff";
+    case "readSearch": return value.action === "search" ? "search" : "folder-open";
+    case "plan": return "menu";
+    case "thought":
+    case "question":
+    case "userMsg": return "chat";
+    case "system": return "alert-circle";
+    default: return value.action === "fetch" ? "cloud" : "cube";
+  }
+}
 
 function approvalFor(value: ItemView) {
   return approvals().find((approval) => approval.itemId === value.itemId);
@@ -88,7 +103,7 @@ function Detail(props: { value: ItemView }) {
       </If>
       <If when={props.value.kind === "editDiff"}>
         <DetailBox flush>
-          <View class="px-3 pt-2">
+          <View class="pl-5 pr-3 pt-2">
             <Txt size="small" tone="2" lines={1}>
               {relativePath(props.value.newPath ?? props.value.path, root())}
             </Txt>
@@ -137,12 +152,13 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
         const key = () => automatic() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
         const open = () => automatic() !== isExpanded(currentThreadId(), key());
         return (
-          <View class="relative w-full" classList={{ "pl-3.5": props.nested }}>
+          <View class="relative w-full">
             <If when={props.nested}>
-              <View class="absolute -top-0.5 bottom-0 left-0.5 w-px bg-line-1" />
+              <View class="absolute -top-0.5 bottom-0 left-0 w-px bg-line-1" />
             </If>
             <StepLine
               testID={`step-${props.itemId}`}
+              icon={stepIcon(current())}
               nested={props.nested}
               text={text()}
               open={open() && text().expandable}
@@ -163,6 +179,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   return (
     <StepLine
       testID="trace-segment"
+      icon="menu"
       text={exploredSummary(values())}
       open={props.open}
       onToggle={() => toggleExpanded(currentThreadId(), props.rowKey)}
