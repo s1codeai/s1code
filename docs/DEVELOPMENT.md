@@ -13,7 +13,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | Task | First-choice command | Touches daemon? | What it proves |
 | :--- | :--- | :--- | :--- |
 | UI iteration (default) | `./scripts/web.sh [port]` | No | TSX layout, i18n, hot reload on fixed scenes (needs `wasm32-unknown-unknown` + `llvm-tools`) |
-| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, `open()` scenes, `items-with-turns`), `dev-commands`, and `check-doc-lang` (needs `oxlint` or `npx`) |
+| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, `open()` scenes, `items-with-turns`), `dev-commands`, `check-doc-lang`, and `roadmap check` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests (scenes) | `cargo xtask test-app app/App.test.tsx` | No | Real `App.tsx` behavior in `en` and `zh-CN`, missing-key checks (validates literal `scene` first; add `--target web` for Chrome) |
 | Visual sweep (fixed scenes) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` (or `--target web`) |
@@ -26,7 +26,10 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 
 Check details:
 
-- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, and `check-doc-lang`; each individual subcommand remains callable on its own.
+- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, and `roadmap check`; each individual subcommand remains callable on its own.
+- `cargo xtask roadmap` regenerates the milestone section of `docs/ROADMAP.md` and the visual page `docs/roadmap/index.html` from `docs/roadmap/revisions/r<N>.toml` (one full plan per revision) and `docs/roadmap/status.toml` (per-item status). Never hand-edit the generated parts; `roadmap check` fails when they are stale.
+  - Mark progress with `cargo xtask roadmap status <item> <todo|doing|done|blocked|dropped> [--pr <url>] [--commit <sha>] [--note <text>]`. `done` requires a PR URL or commit; `blocked` requires a note.
+  - Change the plan only through a fork: `cargo xtask roadmap fork "<title>"` copies the newest adopted revision into a draft `r<N+1>.toml`. Edit it and add one `[[changes]]` entry (`added`, `dropped`, `moved`, or `rescoped`, with a `why`) for every milestone, item, or gate whose existence, milestone, track, weeks, dependencies, or gate membership differs from the parent. The owner runs `cargo xtask roadmap adopt`, which seals the revision; editing a sealed revision fails the check.
 - `cargo xtask check-doc-lang` enforces the language split in AGENTS.md: owner-facing Markdown (AGENTS.md, `docs/` except this runbook, `evals/` and `app/assets/` READMEs) must not contain English-only prose blocks of eight or more words outside code and quotes, and agent-facing Markdown (this runbook, `.agents/skills/`, `CLAUDE.md`, the PR template) must not contain Chinese outside code.
 - `cargo xtask lint-app` runs oxlint (`app/.oxlintrc.json`) on `app/` (excluding `.nsh/`, `ext/`, `shots/`), verifies `open()` calls use literal `scene` values (`xtask/src/live_tests.rs`), enforces color-role rules (`xtask/src/colors.rs`, policy in [FRONTEND.md §7](./FRONTEND.md#7-设计令牌)), and checks `items-with-turns` (`xtask/src/item_pages.rs`, ensuring every `s1-protocol` page carrying `Vec<Item>` also carries `Vec<TurnSummary>`). Each diagnostic names the exact rule and fix.
 - `cargo xtask dev-commands` rejects obvious unsafe dev commands in `scripts/` and `.github/workflows/`: bare `nsh test`, `nsh run` on `8790` or without `--port`, `pkill -f` / `pgrep`-to-`kill`, literal `~/.s1code`, and fixed `S1_SOCKET`.

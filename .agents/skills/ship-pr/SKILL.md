@@ -11,6 +11,7 @@ Never open a PR unless the user explicitly asked for one.
 
 - One problem per PR; split unrelated fixes unless asked to keep them together.
 - Verify the diff contains no implementation plans, scratch notes, screenshots (`app/shots/`), or stray edits to `docs/research/`, `docs/spikes/`, `docs/REVIEW.md`, or `docs/ROADMAP.md`.
+- If the PR implements a roadmap item, mark it in the same PR: `cargo xtask roadmap status <item> doing --note <branch>` while open, then `done --pr <url>` once the URL exists. Never edit a sealed revision; plan changes go through `cargo xtask roadmap fork`.
 - Check every changed surface against `AGENTS.md` §3 and confirm no existing doc became inaccurate.
 
 ## 2. Narrow pre-push check

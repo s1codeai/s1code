@@ -1,19 +1,884 @@
-# s1code 实施路线图
+# s1code 路线图
 
-> **近期执行计划**：2026-12 至 2027-02 的顺序、范围与已拍板决策见 [PLAN.md](./PLAN.md)。
-> **历史快照说明**：下方 M0/M1 验收记录反映其 2026-11-30 节点状态，M2 勾选框滞后于已实现的 Daemon 与编排工作；当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
-> **状态**：定稿 v2（2026-11-30），与 [ARCHITECTURE.md](./ARCHITECTURE.md) 配套。
-> 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
->
-> **进度（2026-11-30）**：三个 Spike 完成，`mixed` 方案继续；M0 前后端完成并通过验收；M1 链路已打通，客户端接入本机 Daemon，验收项除需人工确认的几处外都已自动化验证（见 M1 验收）。下一步是 M2。开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+> 本文是 s1code 唯一的路线图。叙述部分由人维护；里程碑、范围项与状态、关卡、关键路径依赖图与修订记录由 `cargo xtask roadmap` 根据 [`docs/roadmap/`](./roadmap/) 的数据写进中间的生成区块。
+> 当前采纳第 2 版（第二轮评审，2026-12-02），覆盖 2026-12-01 至 2027-02-22 的 12 周窗口，基于集成分支 `t3/harness-upgrade`（`49282fe`）。
+> 配套文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[FRONTEND.md](./FRONTEND.md)、[ORCHESTRATION.md](./ORCHESTRATION.md)、[SETTINGS.md](./SETTINGS.md)、[AGENTS.md](../AGENTS.md)。
+
+## 怎么读与怎么改
+
+- **看。** 用浏览器打开 `docs/roadmap/index.html`，可视化展示里程碑、进度、关卡与依赖图。本文的生成区块是同一份数据的文字版。
+- **数据在哪。** 全部在 [`docs/roadmap/`](./roadmap/)：`revisions/r<N>.toml` 每版一份完整计划（里程碑、范围项、关卡、接下来的任务与相对上一版的 `[[changes]]`）；[`status.toml`](./roadmap/status.toml) 记录每个范围项的状态，没有条目的项视为 `todo`。生成区块不要手改，改数据后重新运行 `cargo xtask roadmap`。
+- **改状态。** `cargo xtask roadmap status <id> <status> --pr <url>`。状态取值为 `todo`、`doing`、`done`、`blocked`、`dropped`；`done` 必须附 PR 链接或提交，`blocked` 必须附说明。
+- **调整计划。** 计划只分叉、不原地修改。先运行 `cargo xtask roadmap fork "<标题>"` 生成新一版修订文件，在其中修改，并在 `[[changes]]` 里逐项记录新增、移除、移动与调整范围的对象及原因；开发者确认后运行 `cargo xtask roadmap adopt` 采纳。已采纳的修订会被封存，不能再改。
+- **护栏。** `cargo xtask lint` 强制以上全部规则。
+
+## 约定
+
+全文约定如下，生成区块与 `docs/roadmap/` 的数据同样适用：
+
+- **工作量**：**S** 为 1 个 PR，不到一天 Agent 工作量加评审；**M** 为 2 到 4 个 PR；**L** 为 5 个及以上 PR，或需要先做一次 spike。
+- **分层**：**P** `s1-protocol`、**D** `s1-daemon`、**C** `s1-client-core`、**N** `app/ext/s1-native`、**A** `app/`。Provider crate 与 `infra/relay` 直接点名。
+- **里程碑编号只是名称，不代表执行顺序。** M2 至 M10 保留草案含义；本次新增 **M11**（Fake Agent 验证底座）、**M12**（右侧工作台与工具视图）、**M13**（用量监控），并把旧路线图的 M4 拆成 **M4a**（S1 Connect 中继，窗口之后整块交付）与 **M4b**（打包）。执行顺序见下方生成区块。
+- **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 在 `89ba0007`（2026-12-01）的源码树，不在本仓库内。
+- **日历**：第 1 周始于 2026-12-01，第 12 周止于 2027-02-22。日期仅供参考。吞吐瓶颈在评审与验证，而不在代码量。
+
+## 评审意见与处理
+
+| 评审意见 | 定稿处理 |
+| :--- | :--- |
+| Provider 要做全，且比 T3 兼容更多 | M8 重写：窗口内内置 Claude Code、Codex、agy、DeepSeek Harness、pi、opencode 六个 Agent，外加任意 ACP 命令；注册表浏览与其余专用驱动放窗口之后 |
+| 工具卡片、跨线程审批收件箱、多套侧栏布局都要做，右侧栏要规划好 | 新增 M12；第一个 PR 先改写 `FRONTEND.md` §1、§3、§5 |
+| 要有受管的 worktree 根目录，并允许自定义存放路径 | 并入 M6：`worktreesDirectory` 设置与旧目录清理，照 T3 |
+| 用量要做，监控所有 Agent 的剩余额度 | 新增 M13，只做额度与限额，不做计费 |
+| 完全复刻 T3 Connect，自建中继于 `s1code.dev` | 新增 M4a，取代旧路线图里自研密文透传中继的方案。第二轮评审：整块放到窗口之后一次交付，窗口内只在 M3a 预留接缝 |
+| 检查点服务要有 | M5 明确即为检查点服务，契约对齐 T3 |
+| Fake Agent 场景要大幅增强且提前 | 新增 M11，排在第 1 周最前 |
+| 首批多 Agent：pi、antigravity、opencode、deepseek harness | M8 逐个给出协议结论与依据 |
+| 九项决策的答复 | 决策部分改为「已拍板的决策」 |
+| 第二轮评审：`dsh`、Clerk、中继数据库、账号归属、Connect 放最后、保留 Noise、原生行内渲染 | 「已拍板的决策」第 10 至 16 项；M4a 移入窗口之后并改写数据库方案；M3a 增加预留接缝；M9 原生渲染改为必须尝试支持 |
+
+范围扩大后 12 周放不下全部内容。定时任务（M10）降为有余量才做，关联环境（M3b）、打包（M4b）与一批次要项移入「窗口之后」。
+
+## 产品主张与范围
+
+**主张。** s1code 是文字优先的工作台：一名开发者无需离开窗口，就能在本机与远程监督多个 coding agent，跑完从提示词到合并 PR 的全过程。Daemon 拥有全部业务逻辑与副作用，客户端只做呈现。T3 Code 是契约与行为的参照；s1code 照搬其契约与行为，但以惯用 Rust 实现。本计划的退出标准是 **自举（self-hosting）**：用 s1code 开发 s1code。目前开发者仍在 T3 里开发 s1code，因此两者之间的每一处差距每天都能直接感受到。
+
+**本次评审后纳入范围的 T3 领域。**
+
+| T3 领域 | 纳入方式 | 里程碑 |
+| :--- | :--- | :--- |
+| Provider 大全 | 能力声明层之上接入六个内置 Agent 与任意 ACP 命令；每个 Agent 按其真实支持选择原生协议或 ACP（决策 5） | M8 |
+| 按工具划分的富视图 | 步骤行默认仍是一行灰字；展开后按工具类型给出专属视图，体积大的在右侧工作台打开；不加彩色外框 | M12 |
+| 跨线程审批收件箱 | 左栏新增「需要你（Needs you）」入口，汇总全部线程与环境的待审批与待回答提问；线程内停靠区保留 | M12 |
+| 多套侧栏布局与右侧栏 | 右侧工作台升级为可调宽、多标签、可并排或覆盖的面板，承载变更、文件、PR、Issue、上下文、子任务、预览 | M12 |
+| Worktree 根目录 | 受管根目录加用户自定义存放路径 | M6 |
+| 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间；不含计费、定价与商业化功能 | M13 |
+| T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生；整块一次交付 | M4a（窗口之后），接缝预留在 M3a |
+| 检查点服务 | 每轮捕获、按轮 diff、按轮回退，契约对齐 T3 的检查点存储与查询 | M5 |
+| 行内 HTML 与 mermaid 渲染 | 优先在对话内渲染，沙盒化、禁网络、禁桥接 | M9 |
+
+**仍不从 T3 照搬的部分**（开发者确认「暂时不用」）。
+
+| T3 领域 | 不照搬的原因 |
+| :--- | :--- |
+| 持久化工作流引擎（T3 `apps/server/src/workflows`，Labs） | 等于引入第二套带持久化步骤和回放的编排运行时。委派加定时任务已覆盖需求。`s1_workflow_stop` 保留 T3 的「不在运行」应答。 |
+| 浏览器预览、录制、自动化、设备面板 | 面积庞大，需要内嵌浏览器与模拟器管线。Agent 自己已有浏览器工具。 |
+| 八个代码托管平台与两个 issue 跟踪器 | s1code 只支持 GitHub。 |
+| 文件编辑器 | s1code 不是 IDE。右侧栏提供只读文件浏览与查看，加「在编辑器中打开」。 |
+| 多仓库项目、`t3.json` 任务目录、setup 脚本 | 一个工作区就是一个根目录（`crates/s1-protocol/src/model.rs:46`）。评审未发现需要它们的强理由；worktree 根目录单独纳入。 |
+| 交互式 PTY 终端 | 留在开发者的 Phase 2。 |
+| 托管企业策略、遥测、自定义主题与 CSS | 面向团队与商业化的功能。用量监控已从这一行拆出并纳入。 |
+| 用量里的成本估算、定价表、历史聚合、CLIProxyAPI 汇聚、重置额度兑换 | 属于计费视角，M13 只做「还剩多少」。 |
+| 语音、SnapShots、提示词链接、访客分享、会话导入、MCP Apps | 处于监督闭环之外。 |
+| 绑定代码回退的对话回溯与 provider 回滚 | T3 `apps/server/src/orchestration-v2/CheckpointRollbackService.ts` 把 provider 会话回滚与仓库状态耦合，是其复杂度的主要来源。M5 的检查点服务只做代码侧的捕获、diff 与回退（决策 3）。 |
+| T3 Connect 里的移动推送、Live Activity、移动端遥测、T3 Chat 套餐关联 | s1code 尚无移动端也没有 T3 Chat，这些在出现对应客户端前没有使用方；其余 Connect 能力随 M4a 一次交付。 |
+| 贡献分诊、担保、发布视频与发布博客技能 | 面向高流量公开仓库的流程。 |
+
+## 基线：当前端到端已可用的部分
+
+| 领域 | 当前可用 | 依据 |
+| :--- | :--- | :--- |
+| 本机闭环 | macOS 客户端拉起并托管本机 Daemon，流式输出轮次，三种方式处理审批，回答提问，排队与插话，断线重连补齐，强杀 Daemon 后恢复 | `crates/s1-daemon/tests/{session,steer,e2e}.rs`、`scripts/live-e2e.sh`、`app/src/features/composer/{ApprovalDock,QuestionDock}.tsx` |
+| Provider | Claude Code（stream-json）与 Codex（app-server），支持被动探测、四档权限、模型、推理强度、快速模式与速度档 | `crates/s1-claude/src/{session,probe,launch}.rs`、`crates/s1-codex/src/{session,probe,wire}.rs` |
+| 编排后端 | 29 个工具经本机回环 `/mcp` 派发，`async` 与 `wait` 委派、唤醒批次、worktree 准备、上下文转移、队列、搜索、附件上传、标题生成、评测执行器 | `crates/s1-daemon/src/mcp/{tools/mod.rs,wake.rs,worktree.rs,registry.rs}`、`crates/s1-daemon/tests/mcp.rs` |
+| Worktree 路径 | 受管路径已照 T3 的「根目录 / 仓库名 / 分支名加哈希」生成，但根目录不可配置 | `crates/s1-daemon/src/mcp/worktree.rs:199` |
+| 客户端 | 左栏、`⌘K` 命令面板、9 个设置页、线程与模型提及、委派行、嵌套子线程、计划卡片、上下文环、系统通知、`en` 与 `zh-CN` | `app/src/features/{sidebar,search,settings/pages,thread,shell/notify.ts}` |
+| Fake Agent | 21 个提示词场景：`/help`、`/tour`、`/parser`、`/markdown`、`/tools`、`/approvals`、`/question`、`/withdraw`、`/steer`、`/plan`、`/workflow`、`/stream`、`/stress`、`/reset`、`/exit`、`/error`、`/auth`、`/rate-limit`、`/max-tokens`、`/max-requests`、`/refusal` | `crates/s1-provider/src/fake.rs`、`crates/s1-provider/src/fake/scenarios.rs` |
+| 测试与护栏 | `cargo xtask ci`、`check-app`、`check-doc-lang`、危险命令拦截、单个固定场景、Python 假 CLI、Linux CI、上下文预算棘轮 | `xtask/src`、`crates/s1-client-core/fixtures/approval.jsonl`、`.github/workflows` |
+
+**本计划要补齐的缺口**（均逐条核对自代码）：
+
+| 缺口 | 依据 |
+| :--- | :--- |
+| 工作台只有变更与子任务两个标签，子任务标签还是空态，宽度与布局固定 | `app/src/features/workbench/Workbench.tsx:40-70` |
+| 委派行展开后只有结论说明，无法打开子线程 | `app/src/features/thread/Steps.tsx:124-130` |
+| 子线程提问传不到父线程停靠区；环境流只推送待审批 | `app/src/features/composer/Composer.tsx:41`、`crates/s1-protocol/src/event.rs:175-202` |
+| 审批聚合只到直接子线程，也没有跨线程的汇总入口 | `app/src/store/client.ts:326-334`、`docs/FRONTEND.md` §5 第 6 条 |
+| 用户无法进入 plan 模式，桥接始终发送 `interaction_mode: None` | `app/ext/s1-native/src/action.rs:152,215` |
+| 捕获的计划缺少「执行（Implement）」操作 | `app/src/features/thread/PlanCard.tsx` |
+| 用户无法主动开启新上下文，已有线程上 Agent 栏被锁定 | `docs/FRONTEND.md` §4.3、`app/src/features/composer/Composer.tsx:101` |
+| 变更标签页只展示 provider 上报的 diff 块，从不读取真实检出目录 | `app/src/features/workbench/Workbench.tsx:12-20` |
+| `thread.create` 不能请求 worktree；`worktree_path` 与 `branch` 未被桥接与前端读取 | `crates/s1-protocol/src/ops.rs:117-130`、`crates/s1-protocol/src/model.rs:139-141` |
+| 没有任何检查点、提交、推送、PR、CI 或 Issue 实现 | 仅 `crates/s1-daemon/src/mcp/worktree.rs` 调用了 `git` |
+| 用户附件与文件引用是禁用菜单项 | `app/src/features/composer/Composer.tsx:57-58` |
+| `Provider` trait 没有能力声明；只有 Claude 与 Codex 两个驱动，没有 ACP 驱动 | `crates/s1-provider/src/driver.rs:214-234`，`crates/` 下无 ACP crate |
+| 协议里的 `Usage` 只有每轮 token 与上下文占用，没有额度窗口 | `crates/s1-protocol/src/event.rs:53` |
+| 只有本机 Unix Socket 一种传输；Web 目标连不上 Daemon | `crates/s1-transport/src/local.rs`、`AGENTS.md` §5 |
+| 只有一个按名字写死的固定场景 | `app/ext/s1-native/src/scene.rs:13` |
+| Fake Agent 不写文件、不调 MCP 工具、不声明能力差异 | `crates/s1-provider/src/fake.rs` 无文件系统调用；未使用 `SessionConfig.mcp` |
+
+## 适用于每个里程碑的规则
+
+同一时刻最多三条在途轨道：关键路径一条，界面轨道与接入轨道各一条。界面轨道内 M12 先于 M9，接入轨道内 M8 先于 M13；任何一条并行轨道拖慢关卡时先停并行轨道。
+
+用四道自举关卡衡量进展，各关卡的周次与标准见生成区块。关卡 4 是本窗口最先允许顺延的一道。M8、M13、M9、M10 延期均不影响前三道关卡；M12 只有外壳与变更面板在关卡 1 的路径上。接下来两周的 PR 级任务按顺序列在生成区块里：一 PR 一问题，Fake 扩展排在最前。
+
+1. **验证基础先行。** M11 把大部分 Fake 场景、沙盒与命名固定场景提前到第 1–2 周；依赖新协议类型的场景作为对应里程碑的第一个 PR 合入。无法用 Fake Agent 展示的功能不具备开工条件。
+2. **副作用归 Daemon。** Git、`gh`、GitHub 请求、定时器、文件读取、`cloudflared` 托管全跑在 `s1-daemon`，经 `s1-protocol` 给客户端；客户端从不启外部命令。
+3. **统一出口关口。** 所有 `git`、`gh`、`cloudflared` 子进程经过同一个 Daemon 模块，统一设置 `GIT_TERMINAL_PROMPT=0`、超时与类型化错误；所有对外 HTTP 经过同一个出站模块，统一超时、重定向策略与脱敏。护栏禁止在其他地方直接起这些命令或建 HTTP 客户端。
+4. **服务真落地再挂工具。** 即 ORCHESTRATION §2 第 3 条。每个新挂载的工具在同一个 PR 里带入对应 T3 指令文本并更新预算基线。
+5. **以 `AGENTS.md` §3 的核对矩阵作为完成定义。** M8 落地后矩阵里的 Agent 列扩为 Claude Code、Codex、agy、DeepSeek Harness、pi、opencode、通用 ACP；下文每个里程碑统一写明各 Agent 结论。
+6. **日常开发走 Web 加隔离的开发 Daemon。** 不在日常循环里构建 macOS 应用；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。客户端 wasm 依赖图里禁止出现 `wasm-bindgen`。
+7. **照搬 T3 契约，写惯用 Rust。** 类型化 `serde`、`thiserror`，不做逐行转写。
+
+<!-- roadmap:begin -->
+
+## 里程碑与进度
+
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r2「第二轮评审」**（已采纳，2026-12-02）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+
+**窗口内总进度**：🔄 进行中 · 已完成 0/89，进行中 1。
+
+### 执行顺序
+
+| 里程碑 | 轨道 | 周次 | 依赖 | 进度 |
+| :--- | :--- | :--- | :--- | :--- |
+| [M11：Fake Agent 验证底座](#m11fake-agent-验证底座) | 关键路径 | 第 1–2 周（12-01 → 12-14） | — | ⬜ 未开始 · 已完成 0/11 |
+| [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | 🔄 进行中 · 已完成 0/12，进行中 1 |
+| [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | ⬜ 未开始 · 已完成 0/9 |
+| [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ⬜ 未开始 · 已完成 0/10 |
+| [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 关键路径 | 第 7–10 周（01-12 → 02-08） | M6 | ⬜ 未开始 · 已完成 0/8 |
+| [M3a：远程客户端：WebSocket、配对、Noise](#m3a远程客户端websocket配对noise) | 关键路径 | 第 9–10 周（01-26 → 02-08） | M2 | ⬜ 未开始 · 已完成 0/6 |
+| [M12：右侧工作台、工具视图、审批收件箱](#m12右侧工作台工具视图审批收件箱) | 界面轨道 | 第 2–9 周（12-08 → 02-01） | M2、M11 | ⬜ 未开始 · 已完成 0/8 |
+| [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 2–10 周（12-08 → 02-08） | M11 | ⬜ 未开始 · 已完成 0/11 |
+| [M13：用量监控](#m13用量监控) | 接入轨道 | 第 6–8 周（01-05 → 01-25） | M8 | ⬜ 未开始 · 已完成 0/5 |
+| [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 4–12 周（12-22 → 02-22） | M12 | ⬜ 未开始 · 已完成 0/6 |
+| [M10：定时任务](#m10定时任务) | 关键路径 | 第 11–12 周（02-09 → 02-22） | M7 | ⬜ 未开始 · 已完成 0/3 |
+| [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 窗口之后 | 窗口之后 | M3a | ⬜ 未开始 · 已完成 0/7 |
+| [M3b：关联环境](#m3b关联环境) | 窗口之后 | 窗口之后 | M3a、M4a、M7 | ⬜ 未开始 · 已完成 0/5 |
+| [M4b：打包与签名](#m4b打包与签名) | 窗口之后 | 窗口之后 | M7 | ⬜ 未开始 · 已完成 0/3 |
+| [LATER：窗口之后的其他事项](#later窗口之后的其他事项) | 窗口之后 | 窗口之后 | — | ⬜ 未开始 · 已完成 0/7 |
+
+### 自举关卡
+
+| 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |
+| :--- | :--- | :--- | :--- | :--- |
+| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更与回退在右侧工作台可用 | M2、M5、M12 | 🔄 进行中 · 已完成 0/29，进行中 1 |
+| G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ⬜ 未开始 · 已完成 0/10 |
+| G3 PR 闭环 | 第 10 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/8 |
+| G4 两台机器直连 | 第 12 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）；本窗口最先允许顺延的一道 | M3a | ⬜ 未开始 · 已完成 0/6 |
+
+### 接下来要做
+
+按 `next` 顺序列出前 10 个未完成的 PR 级任务。
+
+| 状态 | 条目 | 任务 | 完成标准 |
+| :--- | :--- | :--- | :--- |
+| 🔄 进行中 | `M2.H1` | 集成分支落 `main` | `main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过 |
+| ⬜ 未开始 | `M11.1` | 能力声明与 Fake 能力画像 | 八个画像可在 Agent 栏选择；关闭能力的画像隐藏 plan 开关、插话占位与对应权限档 |
+| ⬜ 未开始 | `M11.2` | 命名固定场景注册表与录制器 | 现有 21 个场景均可在测试与 Web 目标里按名打开 |
+| ⬜ 未开始 | `M11.3` | Fixture 漂移测试 | 改场景不重录、或新增场景无 fixture 无测试，均失败 |
+| ⬜ 未开始 | `M11.4` | 场景覆盖护栏 | 改场景不重录、或新增场景无 fixture 无测试，均失败 |
+| ⬜ 未开始 | `M11.5` | 沙盒仓库与标记门控写入 | 沙盒内真实改动并推到裸远端；非沙盒零写入 |
+| ⬜ 未开始 | `M11.6` | Fake 走真实 `/mcp` | Daemon 测试看到 2 个子线程、1 次唤醒、3 条跨线程待处理 |
+| ⬜ 未开始 | `M11.7` | 纯展示类场景 | 各有 fixture 与一条双语断言 |
+| ⬜ 未开始 | `M11.8` | 可注入时钟 | 升 schema 不写迁移会失败；退避测试不用真实等待 |
+| ⬜ 未开始 | `M11.9` | 数据库迁移 fixture | 升 schema 不写迁移会失败；退避测试不用真实等待 |
+
+### 依赖图
+
+粗箭头为关键路径上的依赖，虚线指向关卡。
+
+```mermaid
+flowchart LR
+    M11["M11：Fake Agent 验证底座"]
+    M2["M2：收口：编排客户端闭环与 Web 开发链路"]
+    M5["M5：检查点服务：变更、检查点与回退"]
+    M6["M6：Worktree 生命周期、根目录、提交与推送"]
+    M7["M7：GitHub 闭环：PR、CI、监听与 Issue"]
+    M3a["M3a：远程客户端：WebSocket、配对、Noise"]
+    M12["M12：右侧工作台、工具视图、审批收件箱"]
+    M8["M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode"]
+    M13["M13：用量监控"]
+    M9["M9：日常使用顺手度（含行内渲染）"]
+    M10["M10：定时任务"]
+    M4a["M4a：S1 Connect 中继（`s1code.dev`）（窗口之后）"]
+    M3b["M3b：关联环境（窗口之后）"]
+    M4b["M4b：打包与签名（窗口之后）"]
+    LATER["LATER：窗口之后的其他事项（窗口之后）"]
+    G1(["G1 第 5 周：单线程自举"])
+    G2(["G2 第 7 周：worktree 与推送"])
+    G3(["G3 第 10 周：PR 闭环"])
+    G4(["G4 第 12 周：两台机器直连"])
+    M11 ==> M2
+    M11 ==> M5
+    M5 ==> M6
+    M6 ==> M7
+    M2 ==> M3a
+    M2 --> M12
+    M11 --> M12
+    M11 --> M8
+    M8 --> M13
+    M12 --> M9
+    M7 ==> M10
+    M3a --> M4a
+    M3a --> M3b
+    M4a --> M3b
+    M7 --> M3b
+    M7 --> M4b
+    M2 -.-> G1
+    M5 -.-> G1
+    M12 -.-> G1
+    M6 -.-> G2
+    M7 -.-> G3
+    M3a -.-> G4
+```
+
+### M11：Fake Agent 验证底座
+
+**轨道**：关键路径 · **周次**：第 1–2 周（12-01 → 12-14） · **依赖**：无 · **进度**：⬜ 未开始 · 已完成 0/11
+
+**目标。** 本计划引入的每一类开发场景都能离线、确定性、不花额度地驱动与断言，并且 Fake 能扮演不同 Agent 的形态与能力缺口。
+
+**用户可见结果。** 开发者在浏览器里对着隔离的开发 Daemon 发一条斜杠命令，就能看到任意功能的真实界面状态；`/help` 按分组列出全部场景与它们需要的前置条件。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M11.1` | **能力声明与 Fake 能力画像**：`Provider` trait 与 `AgentInfo` 加入 `Capabilities`；Fake 能力画像与 `/profile`（与 M8 第 1 项为同一个 PR 序列）<br>完成标准：八个画像可在 Agent 栏选择；关闭能力的画像隐藏 plan 开关、插话占位与对应权限档 | M | s1-provider、P、D、C、N、A |
+| ⬜ 未开始 | `M11.2` | **命名固定场景注册表与录制器**：命名固定场景注册表与录制器，取代单个 `approval` 场景；Web 目标更多菜单可切换<br>完成标准：现有 21 个场景均可在测试与 Web 目标里按名打开 | M | D 测试、C、N、A |
+| ⬜ 未开始 | `M11.3` | **Fixture 漂移测试**：Fixture 漂移测试：每份 fixture 可解析、可折叠、以落定轮次收尾；重录后在归一化 id 与时间后与入库一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败 | S | C、D 测试 |
+| ⬜ 未开始 | `M11.4` | **场景覆盖护栏**：场景覆盖护栏：`cargo xtask lint` 检查每个场景都有 fixture 且至少被一个测试引用，`/help` 目录与注册表一致<br>完成标准：改场景不重录、或新增场景无 fixture 无测试，均失败 | S | xtask |
+| ⬜ 未开始 | `M11.5` | **沙盒仓库与标记门控写入**：沙盒仓库辅助与标记门控写入；`/edit`、`/commit`、`/push`<br>完成标准：沙盒内真实改动并推到裸远端；非沙盒零写入 | M | s1-provider、D 测试、scripts |
+| ⬜ 未开始 | `M11.6` | **Fake 走真实 `/mcp`**：Fake 走真实 `/mcp`：`/delegate`、`/worktree`、`/inbox`<br>完成标准：Daemon 测试看到 2 个子线程、1 次唤醒、3 条跨线程待处理 | M | s1-provider、D 测试 |
+| ⬜ 未开始 | `M11.7` | **纯展示类场景**：纯展示类场景：`/tools-rich`、`/render`、`/context`、`/attach`、`/plan` 扩展<br>完成标准：各有 fixture 与一条双语断言 | M | s1-provider、fixtures |
+| ⬜ 未开始 | `M11.8` | **可注入时钟**：可注入时钟贯穿 Daemon 的定时与退避路径<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待 | S | D |
+| ⬜ 未开始 | `M11.9` | **数据库迁移 fixture**：数据库迁移 fixture：入库一份当前 schema 的数据库，测试必须能迁移到最新<br>完成标准：升 schema 不写迁移会失败；退避测试不用真实等待 | S | D 测试 |
+| ⬜ 未开始 | `M11.10` | **假 GitHub 服务与假 `gh`**：假 GitHub 服务与假 `gh`（第二波，M7 开工前） | M | D 测试 |
+| ⬜ 未开始 | `M11.11` | **双 Daemon 测试架**：双 Daemon 测试架（第二波，M3a 开工前） | M | 测试、scripts |
+
+**驱动方式。**
+
+| 机制 | 说明 |
+| :--- | :--- |
+| 提示词命令 | 沿用现有 `/名称 [参数]` 约定；参数选择分支，例如 `/usage exhausted`、`/ci fail`。未知命令仍回退到默认场景 |
+| 能力画像 | `S1_FAKE_AGENT=1` 时注册一组 Fake Agent：`fake`（全能力）、`fake-claude`、`fake-codex`、`fake-acp`、`fake-agy`、`fake-dsh`、`fake-pi`、`fake-opencode`。每个画像是一份 `Capabilities` 声明加事件形态差异（例如 `fake-pi` 没有 `auto` 档，`fake-acp` 没有插话与提问，`fake-dsh` 不上报额度）。画像数据与真实驱动的声明同源，真实驱动改声明时画像测试同步失败 |
+| 沙盒仓库 | 测试辅助与 `scripts/sandbox-repo.sh` 创建带裸远端、两条分支与标记文件 `.s1-fake-sandbox` 的临时 git 仓库；仅当工作区存在标记文件时 Fake 才真实写文件或执行 `git` |
+| 真实 `/mcp` | Fake 持会话凭证调用 Daemon 的真实 `/mcp`，与真实 Agent 走同一条工具派发路径 |
+| 假 GitHub | 本机 HTTP 假服务按脚本应答 GraphQL 与 REST 并维护可变状态文件；`PATH` 上的假 `gh` 只应答 `auth token` 与 `auth status`。API 基址仅在 debug 构建可被覆盖 |
+| 录制 fixture | 每个场景录成 `crates/s1-client-core/fixtures/<场景>.jsonl`，由命名场景注册表加载，供 App 测试与 Web 目标的更多菜单切换 |
+| 虚拟时钟 | 定时任务、额度重置、PR 轮询与退避全部读可注入时钟，测试里不用真实 `sleep` |
+| 故障注入 | 轮次中途强杀 Daemon、`/exit`、双 Daemon 测试架的断链开关 |
+
+**场景目录。** 「波次」一栏：**一**为第 1–2 周随 M11 合入；**二**为依赖新协议类型，作为对应里程碑的第一个 PR 合入。
+
+| 场景 | 覆盖 | 驱动 | 验证 | 波次 |
+| :--- | :--- | :--- | :--- | :--- |
+| `/profile` | 打印当前能力画像；各画像下控件的出现与隐藏 | 能力画像 | App 测试断言 plan 开关、插话占位、权限菜单、附件按钮按画像出现 | 一 |
+| `/delegate` | 委派两个子线程，各跑 `/approvals` 与 `/question`，父线程唤醒一次 | 真实 `/mcp` | Daemon 测试加 `delegate-running`、`delegate-done` 场景 | 一 |
+| `/edit` | 新增、修改、删除、重命名、二进制与超大文件；可多轮叠加 | 沙盒仓库 | 沙盒内按字节断言；非沙盒工作区断言零写入 | 一 |
+| `/tools-rich` | 每种工具类型的完整负载：长命令输出、ANSI、搜索结果、网页抓取、待办、图片、结构化 MCP 结果、失败 | 提示词命令 | `tools-rich` 场景供 M12 工具视图逐一截图比对 | 一 |
+| `/inbox` | 三条线程同时挂起审批与提问，其中一条在子线程 | 真实 `/mcp` 加多线程 | Daemon 测试断言环境流；`inbox` 场景供 M12 使用 | 一 |
+| `/worktree` | 经 `/mcp` 启动 worktree 子线程并各自写文件 | 真实 `/mcp` 加沙盒 | 两个 worktree 互不影响；路径落在受管根目录下 | 一 |
+| `/commit`、`/push` | Fake 在沙盒内提交并推送；`/push rejected` 模拟被拒 | 沙盒仓库加裸远端 | 裸远端包含提交；状态行的分支与脏计数随之变化 | 一 |
+| `/plan` 扩展 | 计划捕获后接受 Implement 续跑 | 提示词命令 | `interaction_mode` 翻转断言 | 一 |
+| `/render` | 围栏 `html` 与 `mermaid` 块、超大块、含脚本与外链的恶意块 | 提示词命令 | `render` 场景；M9 断言外链与桥接被拦 | 一 |
+| `/context` | 上下文占用逐轮增长、压缩、新上下文分隔 | 提示词命令 | 上下文环与 M12 上下文面板读数一致 | 一 |
+| `/attach` | 回显收到的附件与文件提及 | 提示词命令 | 往返同时出现在 Fake 回显与用户气泡 | 一 |
+| `/checkpoint` | 连续三轮 `/edit` 后回退中间一轮，再恢复；轮次中途崩溃 | 沙盒加故障注入 | M5 验收全部用它 | 二（M5） |
+| `/usage` | 上报会话、每周、每月窗口；`low`、`exhausted`、`unsupported`、`probe-failed` 分支；重置时间到点 | 能力画像加虚拟时钟 | `usage-*` 场景；M13 断言各画像的呈现 | 二（M13） |
+| `/pr`、`/ci`、`/review`、`/issue`、`/merge` | 建 PR、检查失败与转绿、评审评论到达、从 Issue 开线程、合并 | 真实 `/mcp` 加假 GitHub | 恰好一次唤醒；`pr-open`、`pr-failed`、`pr-merged` 场景 | 二（M7） |
+| `/schedule` | 经 `/mcp` 创建三种调度；立即运行；错过补跑 | 真实 `/mcp` 加虚拟时钟 | M10 验收 | 二（M10） |
+| `/remote` | 第二个 Daemon 上跑 `/approvals`，轮次中途断链再重连 | 双 Daemon 测试架 | 条目、待审批、子任务完成恰好到达一次；`reconnecting`、`offline` 场景 | 二（M3a） |
+
+**Agent 覆盖。** 仅 Fake。真实 Agent 的行为仍靠各驱动的录制回放验证；画像只保证界面与编排在每种能力组合下不出错。
+
+**验收。** 第 2 周末，第一波每个场景都能在 `scripts/web.sh --daemon` 的浏览器里手动跑通，并各有一份 fixture 与一条双语 App 断言；删掉任一 fixture 或在不重录的情况下改场景会让 `cargo xtask lint` 或漂移测试失败。
+
+**风险。** 场景数量翻倍后 fixture 维护成本上升：漂移测试给出重录命令，录制必须一条命令完成。画像与真实驱动脱节：声明同源并有一致性测试。Fake 误写真实仓库：标记文件门控，且测试断言非沙盒零写入。
+
+**砍掉。** 模拟各 Agent 的原始线格式（那是驱动回放测试的职责）、随机化与模糊测试、可视化场景编辑器。
+
+### M2：收口：编排客户端闭环与 Web 开发链路
+
+**轨道**：关键路径 · **周次**：第 1–3 周（12-01 → 12-21） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 0/12，进行中 1
+
+**目标。** Daemon 已完成的编排能力全部在客户端可见、可控，并且日常开发可以在浏览器里对着开发 Daemon 进行。
+
+**用户可见结果。** 同时委派两个子任务，在父线程处理子任务的审批或提问，在子任务标签页观察它们，只被唤醒一次，先出计划再实现，不离开当前线程即可开启新上下文。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| 🔄 进行中 | `M2.H1` | **集成分支落 `main`**：集成分支 `t3/harness-upgrade` 落 `main`（已含 lint 护栏、Fake 场景、文档与技能、中文化）<br>完成标准：`main` 上 `cargo xtask lint` 与 `cargo xtask test-app app/App.test.tsx` 通过<br>备注：集成分支 `t3/harness-upgrade` 已含 lint 护栏、Fake 场景、文档与技能、语言策略，尚未合入 `main` | S | repo |
+| ⬜ 未开始 | `M2.H0` | **Web 开发 Daemon 链路**：**Web 开发 Daemon 链路。** 参照 T3 `apps/web/vite.config.ts` 的同源开发代理：浏览器向 NSH 页面同源地址建立 WebSocket，代理到绑定回环地址的 Daemon `--dev-ws` 监听，校验一次性 token 与 `Origin`（ARCHITECTURE §6.1，仅 debug 构建）。先做 spike 决定 socket 放在 TSX 侧把帧交给 `s1-native` 还是由 NSH 暴露，前提是不引入 `wasm-bindgen`；`scripts/web.sh --daemon` 启动全新 `S1_HOME` 且带 `S1_FAKE_AGENT=1` 的 Daemon（先 spike）<br>完成标准：浏览器里对着 Fake 端到端跑通 `/tour` 与第一波全部场景 | M | s1-transport、D、N、scripts |
+| ⬜ 未开始 | `M2.T9` | **Web 开发链路 spike**：Spike：NSH Web 同源开发代理与不引入 `wasm-bindgen` 的浏览器 WebSocket（并行）<br>完成标准：书面给出可行与否及所用 API；不合并代码 | S | N |
+| ⬜ 未开始 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常 | S | s1-transport、D |
+| ⬜ 未开始 | `M2.1` | **子任务标签页与打开子线程**：子任务标签页：列出子线程及状态、Agent、模型与用时；点击打开。委派行增加同样的打开操作<br>完成标准：`delegate-running` 场景列出子线程；点击跳转；双语通过 | S | A |
+| ⬜ 未开始 | `M2.2` | **子线程提问上浮与全后代聚合**：环境流推送待回答提问，让子线程提问带子线程名停靠在父线程输入框上方；审批与提问聚合覆盖全部后代线程<br>完成标准：Daemon 测试与 App 测试均在父线程回答子线程提问 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M2.3` | **plan 模式开关**：在输入框、`⌘K` 与新对话页增加 plan 模式开关<br>完成标准：`/plan` 后点 Implement 以默认模式开启下一轮 | S | N、A |
+| ⬜ 未开始 | `M2.4` | **计划卡片的 Implement 操作**：计划卡片的 Implement 操作，照搬 T3 `ProposedPlanCard` 行为<br>完成标准：`/plan` 后点 Implement 以默认模式开启下一轮 | S | N、A |
+| ⬜ 未开始 | `M2.5` | **用户主动开启新上下文**：用户主动发起新上下文（对应 T3 `/clear`）<br>完成标准：出现分隔线；Fake 上报新会话；子线程保持锁定 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M2.6` | **根线程切换 Agent**：根线程切换 Agent 并触发新上下文；子线程保持锁定<br>完成标准：出现分隔线；Fake 上报新会话；子线程保持锁定 | S | N、A |
+| ⬜ 未开始 | `M2.7` | **停止级联与归档拦截失败码**：停止级联与归档拦截暴露为类型化失败码，配齐中英文文案<br>完成标准：类型化失败在双语下正确呈现 | S | D、N、A |
+| ⬜ 未开始 | `M2.8` | **M2 文档核实收口**：文档核实收口：勾选或改写 `docs/ROADMAP.md` 的 M2 项，标注 `docs/ARCHITECTURE.md` 中仅设计的部分<br>完成标准：ROADMAP 与 ARCHITECTURE 标注与代码一致 | S | docs |
+
+**Agent 覆盖。** Claude 与 Codex：全部项。Fake：全部项，也是主要验收路径。其余 Agent 在 M8 接入时按能力声明自动获得或隐藏。
+
+**Fake Agent 验收。** `/delegate` 看到两个子线程，经父线程环境流处理一个子审批与一个子提问，父线程恰好收到一次唤醒；`delegate-running` 与 `delegate-done` 场景在双语下渲染子任务标签页；`/plan` 后点 Implement 以默认模式开启下一轮；新上下文拉起新的 Fake 会话且分隔线出现；子线程等待审批时强杀 Daemon，重启后审批过期、任务恢复、父线程恰好被唤醒一次。
+
+**风险。** 提问事件涉及协议线格式变更，协议版本与 fixture 须同步推进。H0 的 spike 若结论为否，保留 `--dev-ws` 给测试用并立即升级给开发者决策，不退回日常构建 macOS 应用。
+
+**砍掉。** 「全部取消」按钮、原生子 Agent 树的额外展示、snooze 与 settle 界面。
+
+### M5：检查点服务：变更、检查点与回退
+
+**轨道**：关键路径 · **周次**：第 3–5 周（12-15 → 01-04） · **依赖**：M11 · **进度**：⬜ 未开始 · 已完成 0/9
+
+**目标。** M5 就是 s1code 的检查点服务：每轮捕获、按轮 diff、按轮回退，变更面板如实反映检出目录。
+
+**用户可见结果。** 打开变更面板，在「本轮」「未提交」「分支」之间切换；阅读完整文件 diff 或文件正文；对不满意的一轮点「Revert this turn」，点错了可点「Restore」。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M5.H1` | **Fake `/checkpoint` 场景**：Fake `/checkpoint` 场景与对应 fixture | S | s1-provider、D 测试 |
+| ⬜ 未开始 | `M5.1` | **抽出 Daemon `git` 模块与出口关口**：把 `mcp/worktree.rs` 里的 git 底层调用抽成 Daemon 的 `git` 模块并立起统一出口关口与护栏，不改行为<br>完成标准：模块外无 `git` 调用；lint 强制 | S | D、xtask |
+| ⬜ 未开始 | `M5.2` | **`git.status` 与 `git.diff` 操作**：`git.status` 与 `git.diff` 操作，支持 `uncommitted` 与 `branch` 两种范围，带体积上限<br>完成标准：沙盒测试覆盖两种范围与体积上限 | M | P、D、C、N |
+| ⬜ 未开始 | `M5.3` | **检查点存储**：检查点存储：轮次开始与结束时用临时索引捕获并写入隐藏 ref，不碰用户的暂存区、stash 与 hooks；非 git 工作区报告该能力关闭 | L | P、D |
+| ⬜ 未开始 | `M5.4` | **按轮与全线程 diff 查询**：按轮 diff 查询与全线程 diff 查询；轮次末尾文件列表优先使用它，无检查点时回退到 provider 上报的改动块 | M | D、C、N、A |
+| ⬜ 未开始 | `M5.5` | **按轮回退与 Restore**：回退某轮改动，仅限该轮动过的文件；文件此后又被修改则返回类型化冲突；同一检出目录有另一运行中线程时禁止回退；记录为时间线条目，支持 Restore | M | P、D、C、N、A |
+| ⬜ 未开始 | `M5.6` | **变更面板**：变更面板：范围切换、带增删统计的文件列表、完整文件 `DiffView`、键盘切文件 | M | A |
+| ⬜ 未开始 | `M5.7` | **只读文件查看器**：只读文件查看器，从文件链接与文件列表打开 | S | P、D、C、N、A |
+| ⬜ 未开始 | `M5.8` | **检查点保留策略**：检查点保留策略：删除线程时清理对应 ref | S | D |
+
+**契约对齐。** 存储操作对照 T3 `apps/server/src/checkpointing/CheckpointStore.ts`（`captureCheckpoint`、`hasCheckpointRef`、`restoreCheckpoint`、`diffCheckpoints`、`deleteCheckpointRefs`），查询对照 T3 `packages/contracts/src/checkpointDiff.ts` 的按轮 diff 与全线程 diff，捕获时机对照 T3 `apps/server/src/orchestration-v2/CheckpointCaptureService.ts`。不移植 `CheckpointRollbackService.ts` 的 provider 会话回滚。
+
+**Agent 覆盖。** 与 provider 无关，由 Daemon 直接读取仓库。诚实边界是工作区根目录之外的改动不会被捕获，变更面板空态中写明这一点。
+
+**Fake Agent 验收。** 沙盒里 `/edit` 的改动在三种范围下均能由 `git.diff` 返回；`/checkpoint` 回退中间一轮后按字节恢复，Restore 重新应用，两者之间手动改文件返回冲突码；同一检出目录上再起运行中线程时回退返回类型化失败；非 git 工作区隐藏回退；轮次中途强杀 Daemon，重启后该轮仍补上结束检查点且 diff 正确。
+
+**风险。** 大仓库建树开销：用真实索引做临时索引种子，使开销只与改动文件数成正比。子模块与 LFS 指针跳过并标注。隐藏 ref 统一放进单一命名空间并写进文档。
+
+**砍掉。** 对话回溯与 provider 回滚、hunk 级回退、行内评审评论、提交历史浏览、文件编辑。
+
+### M6：Worktree 生命周期、根目录、提交与推送
+
+**轨道**：关键路径 · **周次**：第 5–7 周（12-29 → 01-18） · **依赖**：M5 · **进度**：⬜ 未开始 · 已完成 0/10
+
+**目标。** 每条线程从创建到清理完整拥有自己的检出目录；worktree 集中放在一个受管根目录下，位置由用户决定；代码无需开终端就能离开本机。
+
+**用户可见结果。** 在设置里看到 worktree 存放位置并改到自己的路径；从选定基准分支在新 worktree 里开线程；在输入框下方看到分支与未提交计数；用生成的提交信息提交并推送；在 worktree 与本机检出之间移交；完成后清理。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M6.H1` | **沙盒双 worktree 与自定义根目录断言**：沙盒增加双 worktree 与自定义根目录断言 | S | s1-provider、D 测试 |
+| ⬜ 未开始 | `M6.1` | **工作区策略抽进 engine**：把工作区策略从 `mcp/tools/launch.rs` 抽进 engine，使 `thread.create` 与 MCP launch 共用一条路径 | M | D |
+| ⬜ 未开始 | `M6.2` | **`worktreesDirectory` 设置与路径校验**：`worktreesDirectory` 与 `previousWorktreesDirectories` 设置、受管路径校验、设置 › 工作区里的存放位置项 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M6.3` | **新对话页运行位置选择器**：新对话页运行位置选择器：本机检出或新建 worktree，配基准 ref 选择器；默认值与记忆规则照 T3（决策 6） | M | P、D、C、N、A |
+| ⬜ 未开始 | `M6.4` | **分支、领先落后与脏状态显示**：桥接 `worktree_path` 与 `branch`；状态行与线程详情显示分支、领先落后数与脏文件数；每轮结束与窗口聚焦时刷新 | M | C、N、A |
+| ⬜ 未开始 | `M6.5` | **本机检出与 worktree 移交**：线程菜单与 `⌘K` 接入本机检出与 worktree 之间的移交 | M | P、D、N、A |
+| ⬜ 未开始 | `M6.6` | **Worktree 清理列表**：清理：设置里的 Worktrees 列表，显示所属线程、分支、脏状态、未推送状态与所在根目录；对脏或未推送的默认拒绝移除；孤儿只列出不自动删除；自动清理默认关闭，照 T3 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M6.7` | **提交弹层与 `git.commit`**：变更面板提交弹层：按文件勾选、提交信息输入与生成、`git.commit` | M | P、D、C、N、A |
+| ⬜ 未开始 | `M6.8` | **带 upstream 的推送**：带 upstream 设置的推送，覆盖无远端、被拒绝、鉴权失败等类型化错误 | S | P、D、N、A |
+| ⬜ 未开始 | `M6.9` | **临时分支命名**：首次提交时照 T3 的 `temporary_branch` 规则为临时分支命名 | S | D |
+
+**根目录规则。** 照 T3 `apps/server/src/worktreesDirectory.ts` 与 `apps/server/src/config.ts:166`：默认根目录是数据目录下的 `worktrees/`（s1code 为 `~/.s1code/worktrees`），其下按 `仓库名/分支名加哈希` 存放（已由 `crates/s1-daemon/src/mcp/worktree.rs:199` 实现）。新增设置 `worktreesDirectory`：必须是本机绝对路径或以 `~/` 开头，拒绝文件系统根；改路径只影响新建的 worktree，旧路径记入 `previousWorktreesDirectories`，清理与孤儿检测同时覆盖新旧目录；只有落在受管目录内且形如「根 / 仓库 / 分支」的路径才允许被 s1code 重建或删除。
+
+**Agent 覆盖。** 与 provider 无关。提交信息生成使用各 provider 的文本模型，能力声明里没有文本生成时隐藏生成按钮。
+
+**Fake Agent 验收。** 在沙盒创建 worktree 线程，`/edit` 后提交并推送，裸远端包含该提交；把根目录改到自定义路径后新 worktree 落在新路径，旧 worktree 仍可用且仍出现在清理列表；两个 worktree 线程改同一文件互不影响；移交往返后未提交改动完整保留；移除拒绝脏 worktree；受管目录之外的路径拒绝删除；准备 worktree 期间强杀 Daemon，重启后要么可用要么标记失败。
+
+**风险。** 磁盘占用：本仓库每个 worktree 都会构建自己的 `target`。绝不在未过脏与未推送检查时替用户删除。自定义根目录可能是符号链接或指向另一卷：校验前先解析真实路径。pre-push hook 输出须原样呈报且绝不绕过。
+
+**砍掉。** setup 脚本与任何 `t3.json` 等价物、多仓库、子模块与稀疏检出选项、APFS 快速检出、合并与变基界面、stash、hunk 暂存、clone、init、publish、分支栈。
+
+### M7：GitHub 闭环：PR、CI、监听与 Issue
+
+**轨道**：关键路径 · **周次**：第 7–10 周（01-12 → 02-08） · **依赖**：M6 · **进度**：⬜ 未开始 · 已完成 0/8
+
+**目标。** 线程能把改动一路带到 PR 合并，并在 CI 失败或新评论到达时自动响应。
+
+**用户可见结果。** 顶栏 PR 标签显示编号、状态与检查结果；一键生成标题与正文创建 PR；检查失败或新评审评论唤醒线程；在 PR 面板合并；从 Issue 新建线程。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M7.H1` | **假 GitHub 与 `/pr` 系列场景**：假 GitHub 服务、假 `gh` 与 `/pr` 系列场景（M11 第 10 项） | M | D 测试 |
+| ⬜ 未开始 | `M7.H2` | **工具目录刷新到 T3 v0.1.13**：用单个 PR 将 `docs/orchestration-tools.json` 刷新到 T3 v0.1.13，贴预算标签并跑定向评测（决策 7） | M | D、evals |
+| ⬜ 未开始 | `M7.1` | **Forge 模块与内存凭证**：Forge 模块：内存凭证、GraphQL 与 REST 客户端、限速与二级限流退避、被动状态探测；设置 › 源码托管页展示 `gh` 安装与登录状态 | L | P、D、C、N、A |
+| ⬜ 未开始 | `M7.2` | **PR 与线程关联**：PR 与线程关联：按线程分支自动识别、PR 标签、关联与取消关联。挂载 `link_pull_request`、`unlink_pull_request`、`list_thread_pull_requests`、`pull_request_read` 及其批量版本 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M7.3` | **创建 PR 与推送保护**：在变更面板用生成文案创建 PR；挂载 `pull_request_create` 与 `pull_request_update`；低于完全放行档位时照 T3 弹推送保护确认 | M | P、D、N、A |
+| ⬜ 未开始 | `M7.4` | **PR 唤醒源轮询器**：唤醒源：Daemon 侧带退避的轮询器，监控已关联且处于监听中的打开 PR，按变更合并一条通知写入 `thread_queue`。挂载 `watch_pull_request`、`unwatch_pull_request`、`ci_logs`、`ci_rerun` | L | D、P |
+| ⬜ 未开始 | `M7.5` | **PR 面板与合并**：PR 面板：检查列表、只读评审评论、按仓库默认方式合并。挂载 `pull_request_merge`、`pull_request_respond`、`pull_request_review` | M | P、D、C、N、A |
+| ⬜ 未开始 | `M7.6` | **Issue 关联与从 Issue 新建对话**：Issue：关联、读取、创建，以及 `⌘K` 里的「从 Issue 新建对话」。挂载 Issue 工具 | M | P、D、C、N、A |
+
+**与 GitHub 的通信方式（决策 2）。** 照 T3 `packages/source-control-github`：Daemon 用自己的 GraphQL 与 REST 客户端直连 GitHub API，凭证按需向 `gh auth token --hostname <host>` 索取（T3 `GitHubCredentials.ts`）。s1code 的硬约束是**不落盘**：token 只保存在 Daemon 内存里，带 5 分钟过期（同 T3 的 `TOKEN_TTL`），鉴权失败即作废重取；不写入设置、数据库、日志与事件；取 token 的子进程清空 `GH_DEBUG`。只读地尊重环境变量 `GH_TOKEN` 与 `GITHUB_TOKEN`。T3 的「在设置里保存 token」这条路径不移植。API 主机名只接受裸主机名，不跟随重定向。
+
+**Agent 覆盖。** 凡声明了 HTTP MCP 能力的 Agent 经同一 `/mcp` 自动获得工具并带入 T3 的 PR 关联指令；pi 经其扩展桥接获得（见 M8）；不支持 MCP 的画像只有界面入口，没有 Agent 侧工具。
+
+**Fake Agent 验收。** 假 GitHub 在线时 `/pr` 为沙盒分支建 PR，顶栏出现标签；`/ci fail` 把检查翻为失败，线程恰好被唤醒一次并点名失败任务，`ci_logs` 返回脚本日志；两条变更同时到达合并为一次唤醒，Daemon 停机期间的变更在重启后恰好投递一次；`gh` 缺失或未登录时不挂载工具、设置页明确提示且不启动登录流程；测试在一次完整流程后扫描数据目录、日志与事件流，断言其中不出现 token；`pr-open`、`pr-failed`、`pr-merged` 双语场景。
+
+**风险。** 自建 GraphQL 客户端比调 `gh --json` 工作量大一档，换来的是与 T3 一致的批量读取与限流控制。轮询开销：只监听未归档线程上的打开 PR。新增约 28 个工具定义会推高上下文预算：分片挂载并实测。
+
+**砍掉。** GitHub 以外的所有平台、GitHub App 登录、在设置里保存 token、Linear 与 Jira、仓库级 PR 浏览器、行内评审撰写、评审导览、PR 栈、自动合并。
+
+### M3a：远程客户端：WebSocket、配对、Noise
+
+**轨道**：关键路径 · **周次**：第 9–10 周（01-26 → 02-08） · **依赖**：M2 · **进度**：⬜ 未开始 · 已完成 0/6
+
+**目标。** 同一个客户端以与本机相同的保证驱动另一台机器上的 Daemon，并为 M4a 预留好身份、加密与传输接缝，使 Connect 日后整块接入时不改动已有代码路径。
+
+**用户可见结果。** 在 Linux 机器上跑 `s1-daemon pair`，粘贴链接，其线程即作为第二个环境出现；断网 30 秒后全部事件自动补齐。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M3a.H1` | **双 Daemon 测试架与 `/remote` 场景**：双 Daemon 回环测试架与 `/remote` 场景（M11 第 11 项） | M | 测试、scripts |
+| ⬜ 未开始 | `M3a.1` | **受配对保护的远程 WebSocket 监听**：将 M2 的回环 `--dev-ws` 传输提升为受配对保护的远程 WebSocket 监听 | M | s1-transport、D |
+| ⬜ 未开始 | `M3a.2` | **身份密钥、配对与 Noise**：身份密钥、`s1://pair` 链接、带限速的 `Noise_IKpsk2` 配对、`Noise_IK` 重连、`trusted_devices` | L | s1-transport、D、C |
+| ⬜ 未开始 | `M3a.3` | **`pair` 与设备管理子命令**：`pair`、`devices list`、`devices revoke` 子命令 | S | D |
+| ⬜ 未开始 | `M3a.4` | **多环境客户端**：多环境客户端：环境列表、分环境会话、退避重连、配对弹窗、运行位置里的环境选择器 | L | C、N、A |
+| ⬜ 未开始 | `M3a.5` | **Linux 静态 `s1-daemon` 构建**：CI 中的 Linux 静态 `s1-daemon` 构建 | S | CI |
+
+**为 S1 Connect 预留（只留接缝，不写任何中继代码）。** 开发者要求 Connect 放到最后整块做，不先做一部分。以下各点都是 M3a 本身就要定的结构，只是按 T3 Connect 的需要一次定对，日后不返工：
+
+- **路由。** 客户端连接按「路由」抽象：目标地址加传输类型。每个环境保存路由列表并支持故障切换，结构照 T3 的多路由。M3a 只实现直连 WebSocket 一种，Connect 届时新增 `ConnectTransport` 一种路由。
+- **监听。** 远程 WebSocket 监听放在专用的回环 HTTP 源上，只承载会话路由，并留出中继回调路由的位置；`/mcp` 不挂在这个源上。Cloudflare Tunnel 日后只指向它。
+- **配对码签发。** 一次性配对 `code` 的签发是 Daemon 内的一个接口，现在由 `pair` 子命令调用；M4a 的中继签发直接复用，`Noise_IKpsk2` 握手不变。
+- **身份。** 环境 id 与身份密钥一次定好存储布局，并能对任意挑战产出签名应答（T3 环境向中继证明身份所需）。
+- **托管子进程。** 规则 3 的统一子进程出口支持长驻进程的启动、健康检查、退避重启与二进制版本校验，供日后托管 `cloudflared`。
+- **协议与设置。** 环境连接状态枚举一次覆盖 T3 中继相关状态（未关联、隧道恢复中等），未启用时不出现；设置结构为 `connect` 段落留位置，不暴露界面。
+
+**Agent 覆盖。** 取决于远端机器安装了什么，探测在远端运行；客户端侧没有需要移植的 Agent 逻辑。
+
+**验收。** 预留接缝各有一条单元测试锁定其形状（路由列表的故障切换、配对码接口被两处调用方共用、签名应答可校验、托管子进程的重启与版本校验）。在回环测试架上：配对、远程跑 Fake `/approvals`、轮次中途断链、重连，断言条目、待审批与子任务完成均恰好到达一次；错误配对码与未知公钥返回相同错误；吊销立即断连；`reconnecting` 与 `offline` 场景。
+
+**风险。** 密码学评审必须由开发者亲自把关。M2 H0 的回环链路已经验证了 WebSocket 会话路径，因此本里程碑重点在身份与配对。
+
+**砍掉。** M3b 关联环境、Keychain 存储、移动端客户端、局域网发现。
+
+### M12：右侧工作台、工具视图、审批收件箱
+
+**轨道**：界面轨道 · **周次**：第 2–9 周（12-08 → 02-01） · **依赖**：M2、M11 · **进度**：⬜ 未开始 · 已完成 0/8
+
+**目标。** 右侧栏成为所有「细节与工具」的固定归宿，布局可调；工具调用有与其类型相称的视图；任何线程里需要开发者的事都能在一处看到并处理。整体仍保持文字优先与单一墨色。
+
+**用户可见结果。** 拖动调整右侧栏宽度，在变更、文件、PR、上下文、子任务之间切标签，也可以把某个文件或子线程钉成独立标签；展开一步命令看到带 ANSI 的终端块，展开一次搜索看到结果列表；左栏「需要你」显示数字，点开直接批准另一条线程里的请求。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M12.1` | **先改右侧栏与工具视图规格**：**先改规格。** 改写 `docs/FRONTEND.md` §1 第 4–6 条、§2、§3、§4.1、§5 第 6 条与 §13：右侧栏面板清单、布局规则、工具视图的三层展开、收件箱；同步 `docs/prototype/`<br>完成标准：开发者评审通过；原型同步 | S | docs |
+| ⬜ 未开始 | `M12.2` | **工作台外壳**：工作台外壳：标签条、可拖拽宽度并按窗口记忆、并排与覆盖两种布局随断点切换、最大化、键盘切换；面板以类型化 surface 注册<br>完成标准：现有两个标签迁入新外壳；宽度重开后保持 | M | A |
+| ⬜ 未开始 | `M12.3` | **布局预设**：布局预设：仅对话、对话加工作台、工作台最大化；`⌘K` 与快捷键切换，按线程记住上次打开的面板 | S | A |
+| ⬜ 未开始 | `M12.4` | **按工具类型的视图**：工具视图：终端块（ANSI、头尾截断、退出码）、diff、搜索结果、网页抓取、待办清单、图片、结构化 MCP 结果、子任务结论；每种只在展开后出现，无彩色外框，体积大时提供「在工作台打开」 | L | C、N、A |
+| ⬜ 未开始 | `M12.5` | **文件面板只读树**：文件面板的只读树与查看器联动 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M12.6` | **上下文面板**：上下文面板 | M | C、N、A |
+| ⬜ 未开始 | `M12.7` | **审批收件箱**：审批收件箱：左栏「需要你」入口与计数、`⌘K` 入口、按环境与线程分组的待审批与待回答提问、原地执行三种审批操作与回答、跳转所属线程；断线环境的条目禁用 | M | C、N、A |
+| ⬜ 未开始 | `M12.8` | **子线程钉为并排标签**：子线程钉为工作台里的只读并排标签 | M | N、A |
+
+**右侧栏规划。** 面板类型对照 T3 `apps/web/src/components/RightPanelTabs.tsx` 的 `RightPanelSurface`，去掉终端、预览浏览器与设备。
+
+| 面板 | 内容 | 数据来源 | 落地里程碑 |
+| :--- | :--- | :--- | :--- |
+| 变更（Changes） | 本轮、未提交、分支三种范围的文件列表与 diff；提交、推送、建 PR 入口 | M5 `git.diff`、检查点 | M5、M6 |
+| 文件（Files） | 已跟踪文件的只读树与查看器，带体积上限与二进制检测；「在编辑器中打开」 | Daemon 文件读取 | M5（查看器）、M12（树） |
+| PR | 编号、状态、检查列表、只读评审评论、合并；关联 Issue | M7 Forge 模块 | M7 |
+| 上下文（Context） | 窗口占用与构成、本会话附件与提及、已加载指令与工具预算、压缩与新上下文操作 | 轮次 `Usage`、编排预算 | M12 |
+| 子任务（Subagents） | 子线程列表与状态；可把子线程钉为并排的只读标签 | 既有线程摘要 | M2、M12 |
+| 用量（Usage） | 当前线程所用 Agent 的额度窗口摘要，链接到设置里的完整页 | M13 | M13 |
+| 预览（Preview） | 行内渲染放不下或原生不支持时的回退位置 | M9 | M9 |
+| 工具详情 | 从步骤行打开的完整输出：长日志、完整 diff、结构化结果 | 既有条目 | M12 |
+
+**Agent 覆盖。** 与 provider 无关：工具视图按归一化的动作代码选择，未知类型回退到通用的键值视图。各 Agent 的条目归一化缺口在 M8 对应驱动里补，不在视图层按 Agent 分支。
+
+**Fake Agent 验收。** `tools-rich` 场景对每种工具视图做双语断言与截图；`inbox` 场景里在线程 A 批准线程 B 的请求，B 继续运行且计数归零；`/profile` 各画像下收件箱只出现该画像会产生的条目类型；工作台宽度与上次面板在重开后保持；窄屏下全部面板改为覆盖。
+
+**风险。** 这是对「容器极少」原则的一次明确放宽，容易滑向卡片堆叠：规格里写死默认层只有一行灰字，富视图只存在于第三层。收件箱与线程内停靠区是两个入口，同一请求必须只有一份状态，回答后两处同时消失。原生与 Web 在拖拽与焦点上差异最大，第 2 项须做原生核对。
+
+**砍掉。** 工作台内自由分屏与拖拽停靠、面板弹出为独立窗口、文件编辑、行内评审评论撰写、终端面板、按工具类型自定义配色。第 8 项在轨道吃紧时最先砍。
+
+### M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode
+
+**轨道**：接入轨道 · **周次**：第 2–10 周（12-08 → 02-08） · **依赖**：M11 · **进度**：⬜ 未开始 · 已完成 0/11
+
+**目标。** 首批再接入四个 Agent，使内置 Agent 达到六个并向任意 ACP 命令开放；界面只提供每个 Agent 真正支持的能力。
+
+**用户可见结果。** agy、DeepSeek Harness、pi、opencode 带着各自真实的模式与模型出现在 Agent 栏；可以添加自定义 ACP 命令；某个 Agent 不支持的控件直接不出现，而非点坏。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M8.H1` | **ACP 回放接缝**：ACP 回放接缝：把录制的轨迹与 Spike B 报文灌进真实驱动回放，覆盖权限、取消与会话加载<br>完成标准：Spike B 的录制在骨架上回放通过握手与纯文本轮次 | M | 新 s1-acp 测试 |
+| ⬜ 未开始 | `M8.1` | **`Capabilities` 与按能力门控**：`Capabilities`：权限档位、plan、插话、恢复、新上下文、附件类型、提问、MCP 接入方式、后台等待、文本生成、额度上报；客户端全部入口按能力门控（与 M11 第 1 项同序列） | M | s1-provider、P、D、C、N、A |
+| ⬜ 未开始 | `M8.2` | **`s1-acp` 驱动**：按 ACP 规范实现 `s1-acp` 驱动：initialize、新建与加载会话、prompt、update、权限请求、set mode、配置项、cancel、HTTP `mcpServers`；协商 v2 失败回落 v1 | L | 新 crate、D |
+| ⬜ 未开始 | `M8.3` | **内置注册 agy**：内置注册 agy：`agy acp`、被动探测、模式到权限档位的映射 | M | s1-acp、D |
+| ⬜ 未开始 | `M8.4` | **内置注册 DeepSeek Harness**：内置注册 DeepSeek Harness：`dsh --profile acp`、临时会话目录的被动探测；先用真实安装录制（先 spike） | M | s1-acp、D |
+| ⬜ 未开始 | `M8.T23` | **`dsh` 与 `agy` 的 ACP 录制 spike**：Spike：用真实安装的 `dsh` 与 `agy` 各录一次 ACP 发现报文（并行）<br>完成标准：确认命令行形态、模式列表与会话落盘行为；不合并驱动代码 | S | spikes |
+| ⬜ 未开始 | `M8.5` | **`s1-pi` 原生驱动**：`s1-pi` 原生驱动：JSONL RPC、会话恢复、模型与思考强度发现、经 pi 扩展桥接 `/mcp` 与审批、三档权限 | L | 新 crate、D |
+| ⬜ 未开始 | `M8.6` | **`s1-opencode` 原生驱动**：`s1-opencode` 原生驱动：托管本机服务与随机密码、SSE 事件归一化、会话恢复、权限应答、模型目录 | L | 新 crate、D |
+| ⬜ 未开始 | `M8.7` | **自定义 ACP Agent**：自定义 Agent：`agents.toml` 支持 `kind = "acp"`，设置 › Agents 增加添加表单 | M | D、P、N、A |
+| ⬜ 未开始 | `M8.8` | **编排指令包装**：为缺少系统提示词字段的 Agent 按 ORCHESTRATION §7.4 包装编排指令 | S | D |
+| ⬜ 未开始 | `M8.9` | **驱动表与 Agent 矩阵文档**：文档：`ARCHITECTURE.md` §9.1 的驱动表与 `AGENTS.md` §3 的 Agent 矩阵扩为七列 | S | docs |
+
+**逐个 Agent 的协议结论（决策 5）。** 原则：Agent 有稳定的结构化原生协议就走原生，否则走 ACP。
+
+| Agent | 结论 | 进程与协议 | 依据 | 已知能力缺口 |
+| :--- | :--- | :--- | :--- | :--- |
+| Antigravity（`agy`） | ACP | `agy acp`，按线程一个进程 | T3 `apps/server/src/provider/Drivers/AntigravityDriver.ts` 与 `apps/server/src/provider/acp/AntigravityAcpSupport.ts`；T3 `docs/user/providers-antigravity.md` 称其为 Google 官方 ACP agent，没有其他公开的结构化协议 | 计划只以工具调用上报而非 ACP `plan` 更新；拒绝 `yolo` 与 `auto_edit` 模式；1.5.1 之前模型列表受限 |
+| DeepSeek Harness（`dsh`） | ACP | `dsh --profile acp`（或 `dsh acp`） | T3 `docs/user/providers-acp.md:10` 与 `packages/provider-acp-registry/src/server/probe.ts:486-515`；官方 README（`github.com/deepseek-ai/deepseek-harness`）只记载了 `dsh web`，未公开其他机器接口 | `session/new` 在首条提示词之前就落盘且不提供 `session/delete`，被动探测必须像 T3 那样用 `--patch` 把会话目录指向临时目录；处于开发者预览，会有破坏性变更 |
+| pi | 原生 | `pi --mode rpc`，严格 JSONL，经 `--session` 恢复 | T3 `packages/provider-pi/src/server/{rpc.ts,mcpInjection.ts:275}`；官方 RPC 文档 `pi.dev/docs/latest/rpc` | 没有内置 MCP：T3 注入一个 pi 扩展来桥接 MCP 并承担审批关口（`mcpExtensionSource.ts`）；没有 `auto` 档；权限约束的是 pi 工具调用而非系统沙箱 |
+| opencode | 原生 | `opencode serve --hostname=127.0.0.1 --port=<端口>`，HTTP 加 SSE，按 Daemon 共享一个服务 | T3 `packages/provider-opencode/src/server/OpenCodeRuntime.ts:632` 与 `v2/OpenCode2Service.ts`；官方服务端文档 `opencode.ai/docs/server` | 没有 `auto` 档；「按工作区允许」会跨会话生效；只支持 OpenCode 2.x |
+
+**DeepSeek Harness 的身份。** 经检索确认为 DeepSeek 官方开源的 agent harness：仓库 `deepseek-ai/deepseek-harness`，npm 包 `@deepseek-ai/dsh`，命令 `dsh`，MIT 许可，2026 年 8 月发布，标注为开发者预览。T3 没有为它写专用驱动，而是作为「本机 ACP 命令」经通用 ACP 路径接入。其 ACP 命令行形态取自 T3 源码与文档，接入前须用真实安装的 `dsh` 录制一次核实。
+
+**关于「比 T3 做得更好、兼容更多」。** T3 目前有十个内置驱动加 ACP 注册表。12 周内在数量上超过它不现实。窗口内的目标是：六个内置 Agent 加开放的 ACP 命令入口，并在三件事上做得比 T3 严格——能力声明诚实到每个控件、探测完全被动、每个 Agent 都有 Fake 画像与真实录制回放。数量上的追平（ACP 注册表浏览、Cursor、Kiro、Grok Build、Muse）放在窗口之后，届时只需新增注册数据或驱动 crate，不动上层。
+
+**厂商差异放在哪里。** 通用 ACP 层不按厂商名分支（`ARCHITECTURE.md` §9.1 的既有红线不变）。每个内置 ACP Agent 只有一份声明式注册数据：命令、参数、环境、模式映射、能力覆盖。T3 为 agy 写的大量专用解析（子任务、计划清单）不移植；对应能力在声明里关闭，并附最小报文向上游提 issue。
+
+**Agent 覆盖。** Claude 与 Codex 保持原生驱动不变。四个新 Agent 各自在能力声明里写明结论；任何一项「不支持」都必须在 Fake 对应画像下有一条界面断言。
+
+**验收。** 回放测试覆盖纯文本轮次、带审批的编辑、被拒绝的删除、流式中断、审批等待中断与会话加载；pi 与 opencode 各用假进程脚本覆盖同一组用例；每个 Agent 对已登录的真实安装手动跑一次并录制为 fixture；被动探测测试断言探测期间不产生会话文件、不启动用户 MCP、不触发登录。
+
+**风险。** 两个原生驱动在 T3 里各约五千行适配代码，是本轨道最大的不确定性：顺序固定为 ACP 与 agy、DeepSeek Harness、pi、opencode，时间不够时 opencode 整体顺延到窗口之后，期间用户可经自定义 ACP 命令使用它（官方文档列有 `opencode acp`，接入前实测）。pi 的 MCP 桥接需要随 Daemon 分发一份 TypeScript 扩展文件，属于 pi 的官方扩展接口，但要跟随 pi 版本维护。DeepSeek Harness 处于预览期，录制可能很快过期。
+
+**砍掉。** ACP 注册表浏览与自动安装、Cursor、Kiro、Grok Build、Muse 的专用驱动、产品内安装与登录、provider 多实例与多账号、OpenCode 1.x、连接外部 opencode 服务、ACP 客户端侧终端与文件系统方法。
+
+### M13：用量监控
+
+**轨道**：接入轨道 · **周次**：第 6–8 周（01-05 → 01-25） · **依赖**：M8 · **进度**：⬜ 未开始 · 已完成 0/5
+
+**目标。** 开发者随时知道每个已接入 Agent 还剩多少额度、何时重置。这是监控，不是计费。
+
+**用户可见结果。** 设置 › 用量页列出每个 Agent 的会话、每周、每月窗口的已用比例与重置时间；线程详情与工作台里有当前 Agent 的紧凑摘要；额度将尽时在输入框旁出现琥珀色提示；不上报额度的 Agent 明确显示「该 Agent 不上报额度」。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M13.H1` | **Fake `/usage` 场景**：Fake `/usage` 场景与各画像的额度形态 | S | s1-provider、fixtures |
+| ⬜ 未开始 | `M13.1` | **`UsageLimits` 协议与存储**：协议与存储：`UsageLimits` 快照、环境流推送、按 Agent 缓存最近一次快照与获取时间 | M | P、D、C |
+| ⬜ 未开始 | `M13.2` | **Claude 与 Codex 额度来源**：Claude 与 Codex 的来源接入；复用既有被动探测，不为取额度单独开会话 | M | s1-claude、s1-codex、D |
+| ⬜ 未开始 | `M13.3` | **用量页、摘要与额度提示**：设置 › 用量页、线程详情与工作台摘要、`⌘K` 的「查看用量」、阈值提示与系统通知 | M | N、A |
+| ⬜ 未开始 | `M13.4` | **其余 Agent 的额度来源**：其余 Agent 随各自驱动落地时补来源或声明不支持 | S | 各驱动 |
+
+**契约对齐。** 照 T3 `packages/contracts/src/providerUsageLimits.ts`：每个 Agent 一份快照，含若干窗口（`kind` 为 `session`、`weekly`、`monthly`、`other`，带已用百分比、窗口时长、重置时间），或带原因的不可用状态（`unsupported`、`probeFailed`）；轮次中途的增量更新对应其 `ProviderUsageLimitsUpdate`。T3 的 `ProviderUsageLimitsIngestion.ts` 在该提交已是空层，实际来源在各驱动内，对照如下。
+
+| Agent | 数据来源 | 对照的 T3 源码 |
+| :--- | :--- | :--- |
+| Claude Code | 控制请求 `get_usage` 的额度窗口，加流里的限额事件 | `apps/server/src/provider/claudeUsageLimits.ts` |
+| Codex | app-server 的限额快照与更新通知 | `apps/server/src/provider/codexUsageLimits.ts` |
+| opencode | OpenCode 2 服务端上报的 Go 额度与控制台预算 | `packages/provider-opencode/src/server/usageLimits.ts` |
+| agy | 运行时上报的额度 | `apps/server/src/provider/Drivers/AntigravityUsage.ts` |
+| pi | 纯 API key 账号一般不上报订阅额度：声明为不支持 | `packages/provider-pi/src/server/usage.ts` 只有 token 历史 |
+| DeepSeek Harness | 未发现额度接口：声明为不支持，待实测 | 无 |
+
+**Agent 覆盖。** 如上表；每个 Agent 都必须有结论。
+
+**Fake Agent 验收。** `/usage` 各分支在双语下渲染；`/usage exhausted` 之后发起轮次得到 `/rate-limit` 失败并与用量页读数一致；虚拟时钟越过重置时间后窗口归零；`fake-dsh` 与 `fake-pi` 显示不支持而不是空白或 0%；Daemon 重启后先展示缓存快照并标注获取时间。
+
+**风险。** 各家额度接口都不是稳定公开契约，随 CLI 版本变化：解析失败一律降级为 `probeFailed` 并保留上次快照，绝不显示猜测值。读取额度可能需要读 Agent 的登录态：遵守被动探测红线，凡需要额外授权的来源先不接。
+
+**砍掉。** token 与成本历史、定价表与模型映射、跨环境账号去重与汇聚、CLIProxyAPI 与 HTTP 额度源、重置额度兑换、移动端小组件。
+
+### M9：日常使用顺手度（含行内渲染）
+
+**轨道**：界面轨道 · **周次**：第 4–12 周（12-22 → 02-22） · **依赖**：M12 · **进度**：⬜ 未开始 · 已完成 0/6
+
+**目标。** 消掉会把开发者推回 T3 的日常小摩擦，并交付行内渲染。
+
+**用户可见结果。** 附件、文件提及、线程内查找与统一快捷键都顺手可用；围栏 `mermaid` 与 `html` 块直接在对话里、紧贴所属回答渲染。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M9.1` | **行内渲染**：**行内渲染（决策 4）。** 围栏 `mermaid` 与 `html` 块默认在对话内、紧贴所属回答渲染，照 T3 的「visual replies」呈现方式。渲染容器是沙盒：不带同源权限、不能访问桥接、内容安全策略禁止一切网络请求，mermaid 运行库内联而不走 CDN；高度有上限，超出时提供「在工作台打开」。Web 目标用沙盒化 `iframe`；原生端同样要支持（第二轮评审）：先做 spike 找出在 NSH 下嵌入受限 WebView 的可行做法，目标是落地方案而不是判断做不做；只有确认不可行时才回退到工作台预览或「在浏览器中打开」，并向开发者报告原因。同步改写 `ARCHITECTURE.md` §3 第 1 条关于不用 WebView 的表述（先 spike）（分层：A，可能含 N） | M | A、N |
+| ⬜ 未开始 | `M9.2` | **用户附件**：用户附件：粘贴、拖拽与选择；带预览的 chip；按能力门控 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M9.3` | **输入框文件提及**：输入框文件提及，由 Daemon 在已跟踪文件上做搜索 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M9.4` | **线程内查找**：线程内 `⌘F` 查找，覆盖已加载与更早历史条目 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M9.5` | **统一快捷键注册表**：统一快捷键注册表，同时驱动按键绑定、悬停提示、快捷键页与 `⌘K` 操作 | S | A |
+| ⬜ 未开始 | `M9.6` | **设置搜索与 `⌘K` 入口**：新增页面与面板的设置搜索与 `⌘K` 入口 | S | A |
+
+**Agent 覆盖。** 附件按各 Agent 声明的类型走，未声明的不显示附件控件；其余各项与 provider 无关。行内渲染只看消息内容，不依赖 Agent 侧工具。
+
+**验收。** Fake `/render` 场景：正常块在对话内渲染，含外链图片与脚本取数的恶意块发不出任何请求（测试用本机探针端口断言零命中），沙盒内访问不到桥接对象；附件往返同时出现在 Fake 回显与用户气泡；查找在 `/stress` 场景跨历史分页跳转；快捷键注册表测试断言每个绑定在双语下都有文案。
+
+**风险。** 这条线不管控就会无限膨胀：同一时刻最多 1 个在途 PR，凡是会拖慢关卡的项一律砍掉。行内渲染是对「没有 WebView」原则的破例，范围严格限定为渲染块。
+
+**砍掉。** T3 的 `html_render` 工具与无头 Chromium 预检、MCP Apps、渲染块访问公网 CDN、可编辑快捷键、提示词暂存、自定义主题。
+
+### M10：定时任务
+
+**轨道**：关键路径 · **周次**：第 11–12 周（02-09 → 02-22） · **依赖**：M7 · **进度**：⬜ 未开始 · 已完成 0/3
+
+**目标。** 无需开着客户端，提示词也能在稍后或按周期自动运行。
+
+**用户可见结果。** 在设置 › 自动化里看到每个定时任务的下次运行时间与上次结果；客户端关着时，提示词也会到点或按周期自动运行。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M10.1` | **定时存储与调度器**：复用 M7 唤醒源的定时存储与调度器：支持 `once`、`interval`、`fixed_time`；沿用 T3 最短间隔；Daemon 停机期间错过的触发在启动时至多补跑一次 | M | P、D |
+| ⬜ 未开始 | `M10.2` | **挂载定时任务工具**：挂载 `schedule_task`、`list_scheduled_tasks`、`delete_scheduled_task`、`run_scheduled_task_now` 及 T3 对应指令文本 | S | D |
+| ⬜ 未开始 | `M10.3` | **自动化列表与线程菜单入口**：设置 › 自动化列表与线程菜单入口：下次运行时间、上次结果、立即运行、删除 | M | C、N、A |
+
+**Agent 覆盖。** 与 provider 无关。**验收。** 虚拟时钟测试覆盖每种调度、重启补跑与运行中删除；Fake `/schedule` 经 `/mcp` 创建任务。**风险。** 无人值守运行消耗额度：处处显示下次运行时间，并与 M13 的额度提示联动。**砍掉。** Webhook 触发、项目级自动化、工作流。到第 10 周末关卡 3 未过则整体移入窗口之后。
+
+### M4a：S1 Connect 中继（`s1code.dev`）
+
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M3a · **进度**：⬜ 未开始 · 已完成 0/7
+
+**目标。** 在开发者自己的 Cloudflare 账号与域名 `s1code.dev` 上建立与 T3 Connect 同构的中继，使没有 Tailscale 的机器也能互连。它取代 `ROADMAP.md` M4 里自研密文透传 `s1-relay` 的方案。
+
+**用户可见结果。** 在远端跑 `s1-daemon connect login` 并关联；在任意客户端登录同一账号，该环境自动出现在环境列表里，点一下即连接，无需粘贴配对链接。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M4a.H1` | **假中继、假 `cloudflared` 与 `/relay`**：假中继、假 `cloudflared` 与 Fake `/relay` 场景（登录、关联、取隧道、连接、隧道掉线与恢复、吊销），作为本里程碑第一个 PR | M | s1-provider、测试、scripts |
+| ⬜ 未开始 | `M4a.1` | **派生并裁剪 `infra/relay`**：派生并裁剪 `infra/relay`，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具） | L | infra/relay |
+| ⬜ 未开始 | `M4a.2` | **部署到 `relay.s1code.dev`**：部署到 `relay.s1code.dev`：alchemy 栈、Clerk、Neon 与 Hyperdrive、密钥与 CI 工作流（账号由开发者操作） | M | infra/relay、CI |
+| ⬜ 未开始 | `M4a.3` | **Daemon `connect` 模块**：Daemon `connect` 模块 | L | D |
+| ⬜ 未开始 | `M4a.4` | **`ConnectTransport` 与中继签发配对码**：`ConnectTransport` 与经中继签发配对码的握手路径 | M | s1-transport、D、C |
+| ⬜ 未开始 | `M4a.5` | **客户端登录与环境列表**：客户端登录与环境列表界面 | L | C、N、A |
+| ⬜ 未开始 | `M4a.6` | **改写架构与路线图里的中继章节**：改写 `ARCHITECTURE.md` §6.1、§6.3、§6.4 与 `ROADMAP.md` 的 M4 | S | docs |
+
+**节奏（第二轮评审）。** 不是当前最高优先级，放到最后整块一次做完：不提前部署控制面，不分期交付。开工时控制面、Daemon、传输、客户端与验证在同一里程碑内完成；窗口内只在 M3a 预留接缝。
+
+**T3 Connect 的真实形态**（据 T3 `infra/relay` 与 `docs/internals/06_t3-connect.md`）。
+
+- **中继只是控制面，不在数据路径上。** 连接建立后，HTTP 与 WebSocket 流量从客户端直达环境的隧道主机名。
+- **数据路径是 Cloudflare Tunnel。** 中继用 Cloudflare API 为每个环境创建隧道、写入口规则（只指向环境自己的回环 HTTP 源）、建 DNS 记录并取连接器 token；环境侧由服务端托管一个固定版本的 `cloudflared`（T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts`）。
+- **部署栈。** 一个 Cloudflare Worker（T3 `infra/relay/src/worker.ts`），用 alchemy 声明（`alchemy.run.ts`），状态存 Postgres（PlanetScale，经 Hyperdrive，drizzle 迁移），Queues 用于移动推送，一个 Durable Object 用于 webhook 暂存，Cron 每 5 分钟清理过期状态，Axiom 做追踪。它**没有**使用 D1。
+- **身份与信任。** 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权）。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
+
+**s1code 的实现路径。**
+
+| 层 | 做法 |
+| :--- | :--- |
+| 控制面代码 | 在本仓库新建 `infra/relay`，自 T3 `infra/relay`（MIT）派生并保留署名，按 1 比 1 移植：`src/auth`（`RelayTokens`、`DpopProofs`、`CloudMintSigner`）、`src/environments`（`EnvironmentLinker`、`EnvironmentLinks`、`EnvironmentCredentials`、`EnvironmentConnector`、`ManagedEndpoint*`、`ManagedTunnelLimits`）、`src/accounts`（账号删除与邮件）、`src/persistence`、`src/http/Api.ts` 的对应路由、Cron 清理与预览 stage 清扫。只有没有使用方的模块不移植：`agentActivity` 与 `mobileTelemetry`（无移动端）、`t3chat`（不适用）；`hooks` 的 webhook 转发随 Webhook 触发一起做 |
+| 契约 | 路由与请求应答结构照 T3 `packages/contracts/src/relay.ts` 的环境部分：`/v1/environments`、`/v1/client/environment-links`、连接、状态、隧道恢复、DPoP 换取访问令牌 |
+| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod` |
+| 数据库 | **Postgres 经 Hyperdrive（已定，决策 12）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite。PlanetScale 只是供应商，换供应商只改 alchemy 栈里的数据库资源，业务代码不动。Cloudflare 本身不提供托管 Postgres，Hyperdrive 只是连接池与查询缓存，需要接一个外部 Postgres；Hyperdrive 已对 Workers 免费计划开放（有每日限额）。首选 Neon 免费档（Hyperdrive 官方支持，闲时缩到零，个人中继的数据量远小于免费额度）；备选自托管 Postgres；Supabase 免费项目闲置会被暂停，不适合常驻。不改 D1，因为要重写方言与并发控制 |
+| 账号与数据拆分 | 与 T3 一致：用户、邮箱、会话与登录全部在 Clerk；中继数据库只存以 Clerk `user_id` 为键的中继表（环境关联、环境凭证、DPoP 证明、受管端点分配、隧道限额、账号删除记录、上游 API 暂停），不存任何账号资料 |
+| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
+| 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
+| 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
+| 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
+
+开工后按表中顺序在同一里程碑内完成，不提前单独部署控制面。
+
+**Agent 覆盖。** 与 provider 无关。
+
+**验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
+
+**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，开工前须由开发者备齐 Cloudflare（Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Clerk（含设备授权）与 Neon 账号，并存入 GitHub Actions 密钥。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。
+
+**不在本里程碑。** 移动推送、Live Activity 与移动端遥测（等移动端）、T3 Chat 关联（不适用）、webhook 转发与离线暂存（随 Webhook 触发）、经隧道暴露 `/mcp`（随 M3b）。
+
+**开工时再定。** 隧道主机名所在的域：`s1code.dev` 一级子域，或为隧道单独准备一个域名（二级通配证书需在 Cloudflare 控制台核实）。
+
+### M3b：关联环境
+
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M3a、M4a、M7 · **进度**：⬜ 未开始 · 已完成 0/5
+
+**目标。** 宿主之间互相关联：一台机器上的线程能把任务派到另一台机器，并在机器之间移交线程。
+
+**用户可见结果。** 在线程里用 `@机器` 把子任务派到另一台机器并在本地看到它运行；线程可以整条移交到另一台机器继续。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M3b.1` | **peer OAuth 关联**：peer OAuth：照 T3 peer link，以 OAuth 配对登录对方 Daemon 的 `/mcp` | M |  |
+| ⬜ 未开始 | `M3b.2` | **4 个环境工具**：挂载 4 个环境工具 | M |  |
+| ⬜ 未开始 | `M3b.3` | **跨机移交**：线程在机器之间移交与导入 | M |  |
+| ⬜ 未开始 | `M3b.4` | **`@机器` 提及**：输入框里的 `@机器` 提及，把子任务派到另一台机器 | S |  |
+| ⬜ 未开始 | `M3b.5` | **经 S1 Connect 暴露 `/mcp`**：经 S1 Connect 隧道暴露 `/mcp` | M |  |
+
+**来源。** 执行计划「窗口之后」表：关联环境：peer OAuth、4 个环境工具、跨机移交、`@机器`、经 S1 Connect 暴露 `/mcp`。前置：M3a、M4a。
+
+**砍掉（M3a）。** M3a 明确不含关联环境；经隧道暴露 `/mcp` 也不在 M4a 内，随本里程碑交付。
+
+### M4b：打包与签名
+
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：M7 · **进度**：⬜ 未开始 · 已完成 0/3
+
+**目标。** s1code 以签名的 macOS 应用发布，并能经更新通道升级。
+
+**用户可见结果。** 从更新通道安装签名的 macOS 应用并自动升级；身份私钥保存在 Keychain 里。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `M4b.1` | **签名的 macOS 应用**：签名的 macOS 应用 | M |  |
+| ⬜ 未开始 | `M4b.2` | **更新通道**：更新通道与签名发布 | M |  |
+| ⬜ 未开始 | `M4b.3` | **Keychain 存储私钥**：Keychain 存储私钥 | S |  |
+
+**来源。** 执行计划「窗口之后」表：打包：签名的 macOS 应用、更新通道、Keychain 存储私钥。前置：关卡 3。
+
+### LATER：窗口之后的其他事项
+
+**轨道**：窗口之后 · **周次**：窗口之后 · **依赖**：无 · **进度**：⬜ 未开始 · 已完成 0/7
+
+**目标。** 记录已确认要做或保留可能、但不在 2027-02-22 之前承诺的其他事项。
+
+**用户可见结果。** 窗口之后的候选事项集中列出，每项写明前置，窗口内不为它们分配周次。
+
+| 状态 | 条目 | 范围项 | 工作量 | 分层 |
+| :--- | :--- | :--- | :--- | :--- |
+| ⬜ 未开始 | `LATER.1` | **Connect 移动推送与 Live Activity**：Connect 的移动推送与 Live Activity。前置：M4a、移动端客户端 | M |  |
+| ⬜ 未开始 | `LATER.2` | **Provider 追平与超过 T3**：Provider 追平与超过 T3：ACP 注册表浏览与安装、Cursor、Kiro、Grok Build、Muse、多实例与多账号、OpenCode 1.x。前置：M8 | L |  |
+| ⬜ 未开始 | `LATER.3` | **Webhook 触发与顺延的定时任务**：M10 定时任务（若窗口内未做）与 Webhook 触发。前置：M7 | M |  |
+| ⬜ 未开始 | `LATER.4` | **对话回溯与 provider 回滚**：对话回溯与 provider 回滚。前置：M5 | L |  |
+| ⬜ 未开始 | `LATER.5` | **用量历史与成本视图**：用量历史与成本视图（若日后需要）。前置：M13 | M |  |
+| ⬜ 未开始 | `LATER.6` | **工作台分屏、行内评审与其余界面**：工作台自由分屏、行内评审评论、snooze 与 settle 界面、可编辑快捷键。前置：M12 | L |  |
+| ⬜ 未开始 | `LATER.7` | **交互式终端、移动端与其他桌面**：交互式终端、移动端客户端、Windows 与 Linux 桌面。前置：开发者 Phase 2 与 Phase 3 | L |  |
+
+以下内容已确认要做或保留可能，但不在 2027-02-22 之前承诺。M4a、M3b、M4b 另列为独立里程碑。
+
+### 修订记录
+
+每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
+
+#### r2「第二轮评审」（2026-12-02，已采纳，自 r1 分叉）
+
+S1 Connect（M4a）整块移到窗口之后，M3a 只预留接缝，关卡 4 改为经 M3a 配对直连
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 移动 | `M4a` | 开发者要求 Connect 放到最后整块交付，不提前部署控制面，从关键路径第 10–12 周移到窗口之后 |
+| 调整范围 | `G4` | M4a 移出窗口后，关卡 4 改为两台机器经 M3a 的配对直连（局域网或 Tailscale），不再经 `s1code.dev` |
+| 调整范围 | `M3a` | 目标改为一次定对 S1 Connect 所需的路由、监听、配对码、身份、托管子进程与协议接缝，验收增加接缝形状的单元测试 |
+| 调整范围 | `M11` | 场景目录去掉 `/relay`，故障注入去掉假中继与假 `cloudflared`，随 M4a 移出窗口 |
+| 调整范围 | `M11.11` | 假中继与假 `cloudflared` 随 M4a 移出窗口，本项只剩双 Daemon 测试架 |
+| 调整范围 | `M4a.H1` | Fake `/relay` 场景从 M11 第二波移入 M4a，作为其第一个 PR |
+| 调整范围 | `M4a.2` | 数据库定为 Neon 加 Hyperdrive（决策 12），账号由开发者操作（决策 13） |
+| 调整范围 | `M9.1` | 原生端行内渲染改为必须尝试支持，spike 目标是找到做法（决策 16） |
+| 调整范围 | `LATER.1` | 注册限额、滥用处置与账号删除并入 M4a 一次移植，webhook 转发随 Webhook 触发，本项只剩移动推送与 Live Activity |
+
+#### r1「首个定稿」（2026-12-02，已采纳，基线）
+
+2026-12 至 2027-02 执行计划的首个定稿版，吸收开发者对草案的第一轮评审意见
+<!-- roadmap:end -->
+
+## T3 功能到里程碑的映射
+
+| T3 功能 | s1code |
+| :--- | :--- |
+| 打开本机文件夹作为项目 | 已完成 |
+| Clone、init、publish | 本窗口不做 |
+| 分支选择与通用 checkout | M6 仅做 worktree 基准分支；通用 checkout 不做 |
+| Worktree 隔离、生命周期、移交 | M6 |
+| Worktree 根目录与自定义存放位置（`worktreesDirectory`） | M6 |
+| Worktree 自动清理规则 | M6 做手动清理与安全检查；自动规则默认关闭，细分触发条件在窗口之后 |
+| Worktree setup 脚本、多仓库、`t3.json` | 不做 |
+| 检查点服务：捕获、按轮 diff、代码回退 | M5 |
+| 对话回溯与 provider 回滚 | 窗口之后（决策 3） |
+| 提交与推送 | M6 |
+| 分支栈 | 不做 |
+| PR 创建、读取、评审、合并 | M7，绑定线程 |
+| GitHub 凭证取自 `gh` 并只存内存 | M7（决策 2） |
+| 在设置里保存 GitHub token、GitHub App 登录 | 不做 |
+| 仓库级 PR 浏览器、PR 评审导览 | 不做 |
+| PR 监听、CI 日志与重跑 | M7 |
+| GitHub Issues | M7 |
+| GitLab、Bitbucket、Azure DevOps、Forgejo、Linear、Jira | 不做 |
+| 按轮次、worktree、分支查看 Diff | M5 |
+| 行内评审评论 | 窗口之后 |
+| 右侧面板与多种面板类型（`RightPanelSurface`） | M12 |
+| 右侧面板可调宽、标签与布局记忆 | M12 |
+| 文件查看器与只读文件树 | M5 与 M12 |
+| 文件编辑器 | 不做 |
+| 按工具类型的富视图 | M12，三层展开的最后一层 |
+| 跨线程的待处理汇总 | M12 审批收件箱 |
+| 上下文占用详情 | M12 上下文面板 |
+| 左栏、置顶、归档、恢复、`⌘K` 命令面板 | 已完成 |
+| Snooze 与 settle 界面 | 窗口之后；Daemon 状态已存在 |
+| 线程内查找 | M9 |
+| 侧边子线程分栏 | M12 第 8 项，最先可砍 |
+| 新上下文与切换 Agent | M2 |
+| 跨机器移交与导入 | M3b |
+| 输入框排队、插话、线程与模型提及 | 已完成 |
+| 文件提及、用户附件 | M9 |
+| PR 提及、暂存、目标模式、技能菜单 | 本窗口不做 |
+| 从其他 CLI 导入会话 | 不做 |
+| 定时任务 | M10，有余量才做 |
+| Webhook 触发 | 窗口之后 |
+| 持久化工作流 | 不做 |
+| 委派与子审批 | Daemon 已完成；客户端闭环在 M2 |
+| Claude Code 与 Codex 原生驱动 | 已完成 |
+| Provider 能力声明与按能力门控 | M8 第 1 项，第 1 周 |
+| 通用 ACP 与本机 ACP 命令 | M8 |
+| Antigravity | M8，经 ACP |
+| DeepSeek Harness | M8，经 ACP（T3 也是经本机 ACP 命令） |
+| Pi | M8，原生 RPC |
+| OpenCode | M8，原生服务端；仅 2.x |
+| Cursor、Kiro、Grok Build、Muse 专用驱动 | 窗口之后 |
+| ACP 注册表浏览与安装 | 窗口之后 |
+| Provider 多实例、产品内登录与安装 | 窗口之后 |
+| 模型选择、推理强度、服务层级 | 已完成；新 Agent 的选项在 M8 |
+| 权限档位与审批 | 已完成；M8 按能力门控 |
+| 推送保护确认 | M7 |
+| Plan 模式 | M2 |
+| 标题生成 | 已完成 |
+| 提交与 PR 文案生成 | M6 与 M7 |
+| 订阅额度与限额视图（Usage 的 Limits） | M13 |
+| 用量的成本、token 历史、定价、汇聚源、重置额度 | 不做 |
+| 终端 | 开发者 Phase 2，不在本窗口 |
+| 浏览器预览、录制、自动化 | 不做 |
+| 行内 HTML 渲染（visual replies） | M9，对话内沙盒渲染围栏块 |
+| `html_render` 工具与无头 Chromium 预检 | 不做 |
+| MCP Apps、设备面板 | 不做 |
+| 文档文本侧车 | 窗口之后 |
+| 快捷键与命令面板操作 | M9 注册表 |
+| 设置与本地化 | 已完成；每里程碑新增对应页 |
+| 自定义主题、托管策略、遥测 | 不做 |
+| 桌面通知 | 已完成；额度提示在 M13 |
+| 移动端推送与小组件 | 开发者 Phase 2 |
+| 密钥请求、`send_to_user` | 随 M3b |
+| 语音、SnapShots、提示词链接、访客分享 | 不做 |
+| 诊断信息、重启 Daemon | 已完成 |
+| 客户端到宿主配对、Tailscale | M3a |
+| T3 Connect：账号登录、环境关联、受管隧道、一键连接 | M4a，窗口之后整块交付，部署于 `s1code.dev`；接缝在 M3a |
+| T3 Connect：移动推送、webhook 转发、T3 Chat 关联 | 移动推送等移动端；webhook 随 Webhook 触发；T3 Chat 不适用 |
+| 新设备须批准（`requireConnectDeviceApproval`） | M4a（窗口之后） |
+| SSH 托管主机 | 不做 |
+| 宿主到宿主关联环境 | M3b |
+| 更新通道、签名发布 | M4b |
+| Windows 与 Linux 桌面、托管 Web、移动客户端 | 开发者 Phase 2 与 Phase 3 |
+| MCP：编排、线程、worktree、附件工具 | 已完成 |
+| MCP：PR 与 Issue 工具 | M7 |
+| MCP：定时工具 | M10 |
+| MCP：环境工具 | M3b |
+| MCP：项目增删改、预览、设备、主题、反馈工具 | 不做 |
+| 确定性回放 provider 与场景 | M11 大幅扩展，之后每个里程碑补第二波 |
+| 验证技能 | 已有；随 M11 更新 |
+| 面向模型的评测 | 保留，改注入文本时按需运行 |
+
+## 已拍板的决策
+
+| # | 议题 | 结果 | 落点 |
+| :--- | :--- | :--- | :--- |
+| 1 | 源码托管排在远程之前 | **同意。** 先跑 M5、M6、M7，再做 M3a；M4a 放在窗口之后 | 执行顺序（生成区块） |
+| 2 | 如何与 GitHub 通信 | **与 T3 一致**：自有 GraphQL 与 REST 客户端，凭证按需取自 `gh auth token`。**附加硬约束：不保存用户 token**，只在内存里短时持有，不落盘、不进日志与事件；不提供「在设置里保存 token」 | M7 |
+| 3 | 检查点与回退语义 | **按草案建议。** 隐藏 ref 存于单一命名空间，删线程时清理；只做代码回退且回退可撤销；不做 provider 回滚。M5 即检查点服务 | M5 |
+| 4 | 预览渲染 | **允许渲染，且优先在对话界面内渲染。** 沙盒化、禁网络、禁桥接；原生端也要支持（第二轮确认），确认不可行才回退到工作台预览。`ARCHITECTURE.md` §3 的「没有 WebView」相应加上这条例外 | M9 第 1 项 |
+| 5 | ACP 范围 | **按 Agent 逐个决定，由执行方定。** 有稳定结构化原生协议的走原生（pi、opencode，以及既有的 Claude Code、Codex），否则走 ACP（agy、DeepSeek Harness、自定义命令） | M8 |
+| 6 | Worktree 默认值与清理 | **与 T3 保持一致。** 新线程沿用上次的运行位置；委派子线程默认 `shared`；自动清理默认关闭；活动会话与共享 worktree 永不移除；默认保护有未提交改动的 worktree；孤儿目录只列出不自动删 | M6 |
+| 7 | 工具目录版本钉定 | **同意。** M7 开头用单个 PR 把整份快照刷新到 T3 v0.1.13 | M7 H2 |
+| 8 | 采纳自举关卡 | **同意。** 以迁移 fixture 测试为前置，每过一道关卡前手动备份数据目录；本次增加关卡 4（M3a 直连） | 关卡（生成区块） |
+| 9 | 以 Web 作为日常主力 | **同意。** 回环开发 WebSocket 提前到第 1 周 | M2 H0 |
+
+评审中新增并已定的方向：Provider 做全（M8）、右侧工作台与工具视图及审批收件箱（M12）、受管 worktree 根目录可自定义（M6）、用量监控（M13）、在 `s1code.dev` 复刻 T3 Connect（M4a，窗口之后整块交付）、Fake Agent 大扩展前置（M11）。
+
+### 第二轮评审已定
+
+| # | 议题 | 结果 | 落点 |
+| :--- | :--- | :--- | :--- |
+| 10 | DeepSeek Harness 的身份 | **确认**为 `deepseek-ai/deepseek-harness`（命令 `dsh`），接受开发者预览期随上游返工 | M8 |
+| 11 | 中继的身份供应商 | **Clerk**，照搬 T3 | M4a |
+| 12 | 中继的数据库 | **Postgres 经 Hyperdrive**，不用 PlanetScale：Cloudflare 不提供托管 Postgres，首选 Neon 免费档，备选自托管；中继代码只依赖标准 Postgres，换供应商只改栈配置。账号资料留在 Clerk，中继库只存中继表，与 T3 的拆分一致 | M4a |
+| 13 | Cloudflare、CI 与 Clerk 账号 | **开发者自己操作** | M4a 第 2 项 |
+| 14 | S1 Connect 的节奏 | **放到最后，整块一次交付**，不先做一部分；窗口内只在 M3a 把接缝一次定对 | M3a、M4a |
+| 15 | 隧道之上保留 Noise | **同意**，与 T3 的有意差异，维持端到端加密承诺 | M4a |
+| 16 | 原生端行内渲染 | **要支持**；M9 的 spike 目标是找到做法，确认不可行才回退 | M9 第 1 项 |
+
+## 仍待开发者拍板
+
+1. **隧道主机名所在的域。** `s1code.dev` 一级子域，或为隧道单独准备一个域名。M4a 开工时再定，不影响窗口内工作。
 
 ---
 
-## 前置 Spike
+## 附录：已完成阶段与远期
+
+旧路线图的 M2、M3、M4 章节已由上方计划取代（M2 收口、M3 拆为 M3a 与 M3b、M4 拆为 M4a 与 M4b），不再保留。以下为前置 Spike、M0、M1 的历史记录与远期阶段；M0、M1 验收记录反映 2026-11-30 节点状态，当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准，开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+
+> 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
+>
+> **进度（2026-11-30）**：三个 Spike 完成，`mixed` 方案继续；M0 前后端完成并通过验收；M1 链路已打通，客户端接入本机 Daemon，验收项除需人工确认的几处外都已自动化验证（见 M1 验收）。
+
+### 前置 Spike
 
 先用最小 Demo 确认三个外部依赖的真实边界，再动手搭骨架。
 
-### Spike A：NSH `mixed` 验证（2–3 天）　✅ [报告](./spikes/spike-a.md)（第 5、6 项与手感待人工确认，步骤见报告 §6）
+#### Spike A：NSH `mixed` 验证（2–3 天）　✅ [报告](./spikes/spike-a.md)（第 5、6 项与手感待人工确认，步骤见报告 §6）
 
 建一个 `nsh init --template mixed` 工程，做一屏：流式 Markdown、一个 Diff、多行输入框、500 条变高列表。逐项记录结果。
 
@@ -34,22 +899,20 @@
 
 **不通过的处理**：1、3、4、6 任一项无法达标且没有绕法，改用 NSH 的纯 Rust 模板重测同一屏；仍不行则评估 GPUI。因为业务状态全在 `s1-client-core`，更换的只是视图层。
 
-### Spike B：ACP 兼容矩阵（1–2 天）　✅ [报告](./spikes/spike-b.md)
+#### Spike B：ACP 兼容矩阵（1–2 天）　✅ [报告](./spikes/spike-b.md)
 
 对本机可装的 2–3 个 ACP CLI，实测 `initialize`、`session/new`（带 stdio `mcpServers`）、`session/prompt`、`session/update`、`session/request_permission`、`session/set_mode`、`session/load`。
 
 - 产出一：每个 Agent 一行的兼容矩阵（哪些操作会询问、命令是否走客户端终端、支持哪些方法）。
 - 产出二：原始报文存为测试 Fixture，供 `s1-fake-agent` 回放。
 
-### Spike C：`rmcp` stdio 连通（半天）　✅ [报告](./spikes/spike-c.md)
+#### Spike C：`rmcp` stdio 连通（半天）　✅ [报告](./spikes/spike-c.md)
 
 用 `rmcp` 写一个 50 行的 stdio 工具服务，通过 `session/new` 的 `mcpServers` 注入，确认 Agent 能识别并调用；确认 token 可以经环境变量传入。
 
----
+### Phase 1：MVP
 
-## Phase 1：MVP
-
-### M0：骨架、协议内核、无头单 Agent
+#### M0：骨架、协议内核、无头单 Agent
 
 **后端**
 
@@ -75,7 +938,7 @@
 - ✅ 浏览器里用固定场景看到与原型一致的对话页，英文与中文都完整，没有未翻译的键（ego-browser 实测，`nsh test` 无头与 Web 各 15 个用例通过）。
 - ✅（2026-11-30 快照；`nsh test` 现已通过 `cargo xtask check-app` 在条件触发的 `App` CI 任务中运行）CI 的无注释检查与文案键检查通过。`nsh test` 暂未进 CI（CI 机器上没有 NSH）。
 
-### M1：客户端接入本机 Daemon，权限与审批
+#### M1：客户端接入本机 Daemon，权限与审批
 
 - [x] `s1-native`：拉起并托管本机 Daemon，`LocalTransport`，按批合并（替代定时的 16 ms 合并）。
 - [x] 环境流与 Thread 流：快照加尾随、断线重连补齐、历史向上分页、消息幂等（每次发送带新的 `client_msg_id`）、持久化队列。
@@ -92,49 +955,7 @@
 - ✅ 关闭再打开客户端，对话从快照恢复，不重放全部历史。
 - ✅ 关窗不退出，`reopen` 后窗口回来（`App.test.tsx`）。系统通知需在打包后的应用里人工确认。
 
-### M2：多 Agent、编排、写入隔离
-
-- [ ] `agents.toml` 与 `PATH` 探测；Agent 与模型选择，模型列表取自 Agent 声明。（已提前完成：Claude Code 与 Codex 照 T3 Code 的方案直连已安装的 CLI，登录 shell 环境探测，安装与登录状态检查；模型与推理强度选择、Agent 配置的设置页已于 2026-12-01 完成，见 SETTINGS.md。）
-- [ ] 编排（照搬 T3，见 ORCHESTRATION.md §13）：本机 HTTP `/mcp` 与每会话凭证、29 个工具（多环境 4 个随 M3）、唤醒批次与交付、四档权限与 plan 模式、Claude 与 Codex 注入、预算测试、移植 T3 的编排评测。
-- [ ] Worktree：照 T3 的 `isolation: "worktree"` 与 `workspaceStrategy`，从父 checkout 的提交创建。
-- [ ] 新上下文；更换 Agent 等同新上下文。
-- [ ] 界面：委派行、子 Thread、工作台的变更与子任务标签。
-
-**验收**
-
-- 开启编排的 Thread 里，让 Agent A 同时委派两个子任务（一个只读审计、一个可写）；子任务的审批可在父 Thread 的输入框上方处理；两个都结束后父 Thread 被唤醒一次并汇总。
-- 两个可写子任务用 `isolation: "worktree"` 并行执行且互不影响；在 Claude 线程里输入 `@` 选择 Codex 模型并要求审查，父 Agent 用 `delegate_task` 派给该模型。
-- 新上下文后 Agent 不再记得之前的内容，界面仍在同一个 Thread。
-
-### M3：远程连接（一）配对、Noise、Tailscale
-
-- [ ] X25519 身份密钥；`s1://pair` 链接编解码；配对握手（`code` 作为预共享密钥）与失败限速。
-- [ ] `s1-daemon pair`、`devices list`、`devices revoke`。
-- [ ] 关联环境（照 T3 peer link）：OAuth 配对登录对方 `/mcp`、密钥库、`S1-Mode-Limit`、转发、远程子任务、移交与 `thread_import`、`@机器`、4 个环境工具。
-- [ ] Noise_IK 包装层；`TailscaleTransport`；指数退避重连。
-- [ ] 断线期间的消息、条目更新、子任务结束、待审批全部能补齐。
-- [ ] 界面：配对弹窗、多环境左栏、连接状态与重连提示。
-
-**验收**
-
-- 远端 Linux 上执行 `pair`，把链接粘贴进 macOS 客户端即接入；吊销设备后立即断开。
-- 远端跑耗时编排任务时，客户端退出或断网 30 秒再恢复，自动补齐全部事件与待审批。
-
-### M4：远程连接（二）中继、打包
-
-- [ ] `s1-relay`：注册握手、按 `daemon_id` 建隧、密文透传、帧上限、有界队列、可选准入密钥。
-- [ ] `RelayTransport`；同时配置 Tailscale 与中继时优先直连，不通自动切换，界面显示当前路径。
-- [ ] macOS 与 iOS 的私钥改存 Keychain。
-- [ ] 集成测试：断网重连、中继篡改密文被拒、设备吊销、子进程回收。
-- [ ] 打包：macOS 应用；Linux 静态 `s1-daemon` 与 `s1-relay`。
-
-**验收**
-
-- 中继部署在公网小 VPS 上；处于不同内网、没有 Tailscale 的远端与本机通过中继稳定连接；抓包只见密文；重启中继后双方自动恢复且不丢状态。
-
----
-
-## Phase 2：多端与深度工作流
+### Phase 2：多端与深度工作流
 
 1. **iOS / Android**：复用同一套 TSX 与 `s1-native`（移动端不托管本机 Daemon，只走 Tailscale 与中继）；扫码配对；触控目标不小于 44pt。
 2. **完整 Worktree 工作流**：合并、冲突提示、清理的界面。
@@ -142,7 +963,7 @@
 4. **更多传输**：直连 HTTPS（证书指纹校验）与局域网发现。
 5. **工作台扩展**：文件浏览、完整 Diff 审阅、提交与推送。
 
-## Phase 3：生态与自动化
+### Phase 3：生态与自动化
 
 - TUI 目标，以及 Linux / Windows 桌面打包。
 - PR / Issue 关联，CI 失败与评审评论唤醒对应 Thread。

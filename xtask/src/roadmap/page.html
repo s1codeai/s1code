@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>s1code 路线图</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --raised: #f7f7f6;
+  --ink: 25, 25, 25;
+  --text: rgb(var(--ink));
+  --muted: rgba(var(--ink), 0.62);
+  --faint: rgba(var(--ink), 0.42);
+  --line: rgba(var(--ink), 0.1);
+  --track: rgba(var(--ink), 0.07);
+  --done: #0a8f1f;
+  --done-fill: #0aac23;
+  --doing: #257de0;
+  --blocked: #dc3c3d;
+  --focus: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919;
+    --raised: #212121;
+    --ink: 239, 239, 239;
+    --done: #2fc447;
+    --done-fill: #0aac23;
+    --doing: #338ced;
+    --blocked: #eb6263;
+    --focus: #338ced;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--text);
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; }
+h1 { font-size: 26px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 17px; font-weight: 620; margin: 48px 0 14px; }
+h3 { font-size: 15px; font-weight: 620; margin: 0; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+code { font: 12.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--track); padding: 1px 5px; border-radius: 4px; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.sub { margin-top: 6px; color: var(--muted); }
+.summary { margin-top: 10px; max-width: 760px; }
+.revs { display: flex; gap: 6px; flex-wrap: wrap; }
+.rev {
+  border: 1px solid var(--line); background: none; color: var(--muted);
+  border-radius: 999px; padding: 4px 12px; font: inherit; cursor: pointer;
+}
+.rev[aria-pressed="true"] { color: var(--text); border-color: rgba(var(--ink), 0.5); font-weight: 600; }
+.rev:focus-visible, .chip:focus-visible, .bar:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.banner { margin-top: 18px; padding: 10px 14px; border-radius: 8px; background: var(--raised); color: var(--muted); }
+.kpis { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; margin-top: 28px; }
+.kpi { background: var(--raised); border-radius: 10px; padding: 16px 18px; }
+.kpi .label { color: var(--muted); font-size: 12.5px; }
+.kpi .value { font-size: 30px; font-weight: 650; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.meter { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; display: flex; gap: 2px; margin-top: 12px; }
+.meter span { display: block; height: 100%; }
+.meter .m-done { background: var(--done-fill); }
+.meter .m-doing { background: var(--doing); }
+.meter .m-blocked { background: var(--blocked); }
+.counts { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: 12.5px; }
+.st { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.st i { font-style: normal; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 10px; line-height: 1; }
+.st.todo i { border: 1.5px solid var(--faint); }
+.st.doing i { background: var(--doing); color: #fff; }
+.st.done i { background: var(--done-fill); color: #fff; }
+.st.blocked i { background: var(--blocked); color: #fff; }
+.st.dropped i { border: 1.5px dashed var(--faint); color: var(--faint); }
+.st.done { color: var(--done); }
+.st.doing { color: var(--doing); }
+.st.blocked { color: var(--blocked); }
+.st.todo, .st.dropped { color: var(--faint); }
+.next { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.next li { display: grid; grid-template-columns: 96px 88px 1fr; gap: 14px; padding: 11px 2px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.next .what { font-weight: 560; }
+.next .crit { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.next .ms { color: var(--faint); font-size: 12.5px; }
+.timeline { position: relative; overflow-x: auto; border-top: 1px solid var(--line); }
+.grid { display: grid; min-width: 860px; position: relative; padding: 0 18px 22px 0; }
+.wk { font-size: 11.5px; color: var(--faint); padding: 8px 0 6px; text-align: center; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; line-height: 1.35; }
+.wk b { display: block; color: var(--muted); font-weight: 600; font-size: 12px; }
+.corner { padding: 8px 0; }
+.group { grid-column: 1 / -1; padding: 14px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; border-top: 1px solid var(--line); }
+.lane { padding: 5px 10px 5px 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; }
+.bar {
+  position: relative; height: 30px; margin: 5px 2px; border-radius: 6px; background: var(--track);
+  overflow: hidden; cursor: pointer; border: none; padding: 0; text-align: left; font: inherit; color: var(--text);
+}
+.bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--done-fill); opacity: 0.32; }
+.bar.doing { box-shadow: inset 3px 0 0 var(--doing); }
+.bar.blocked { box-shadow: inset 3px 0 0 var(--blocked); }
+.bar.done .fill { opacity: 0.45; }
+.bar .txt { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 0 10px; line-height: 30px; font-size: 12.5px; white-space: nowrap; }
+.bar .txt span:first-child { overflow: hidden; text-overflow: ellipsis; font-weight: 560; }
+.bar .txt span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar.changed { outline: 2px dashed rgba(var(--ink), 0.55); outline-offset: -2px; }
+.gate { pointer-events: none; border-right: 1.5px dashed rgba(var(--ink), 0.28); position: relative; }
+.gate-tag { position: absolute; right: -1px; top: 2px; transform: translateX(50%); font-size: 11px; background: var(--surface); color: var(--muted); padding: 0 4px; border-radius: 4px; white-space: nowrap; font-weight: 600; }
+.today { pointer-events: none; position: relative; }
+.today::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--at); border-left: 2px solid var(--doing); }
+.today-tag { position: absolute; left: var(--at); bottom: -20px; transform: translateX(-50%); font-size: 11px; background: var(--doing); color: #fff; padding: 0 5px; border-radius: 4px; white-space: nowrap; }
+.later { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; }
+.later button { border: 1px dashed rgba(var(--ink), 0.3); border-radius: 6px; padding: 4px 10px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+.sw { display: inline-block; width: 18px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.forks { position: relative; margin: 0; padding: 0; list-style: none; }
+.fork { position: relative; padding: 0 0 22px 34px; }
+.fork::before { content: ""; position: absolute; left: 9px; top: 20px; bottom: 0; border-left: 2px solid var(--line); }
+.fork:last-child::before { display: none; }
+.node { position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(var(--ink), 0.5); background: var(--surface); display: grid; place-items: center; font-size: 10px; }
+.fork.current .node { background: var(--text); border-color: var(--text); color: var(--surface); }
+.fork.draft .node { border-style: dashed; }
+.fork h3 button { all: unset; cursor: pointer; }
+.fork h3 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.badge { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-weight: 500; }
+.changes { margin: 8px 0 0; padding: 0; list-style: none; }
+.changes li { display: grid; grid-template-columns: 84px 92px 1fr; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+.kind { color: var(--muted); white-space: nowrap; }
+.tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.chip { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip[aria-pressed="true"] { color: var(--text); border-color: rgba(var(--ink), 0.5); font-weight: 600; }
+input[type="search"] { margin-left: auto; min-width: 220px; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 8px; padding: 6px 10px; font: inherit; }
+.card { border-top: 1px solid var(--line); padding: 22px 0 10px; scroll-margin-top: 16px; }
+.card.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { from { background: rgba(37, 125, 224, 0.12); } to { background: transparent; } }
+.card .meta { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.card .goal { margin-top: 10px; max-width: 860px; }
+.card .goal b { font-weight: 600; }
+.items { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.items td { border-top: 1px solid var(--line); padding: 9px 8px 9px 0; vertical-align: top; }
+.items tr:first-child td { border-top: none; }
+.items .c-st { width: 92px; }
+.items .c-id { width: 74px; color: var(--muted); }
+.items .c-ef { width: 34px; color: var(--muted); text-align: center; }
+.items .t { font-weight: 560; }
+.items .d { color: var(--muted); margin-top: 2px; }
+.items .x { margin-top: 4px; font-size: 12.5px; }
+.items tr.dropped .t { text-decoration: line-through; color: var(--faint); }
+.items tr.hidden { display: none; }
+details.notes { margin: 8px 0 6px; }
+details.notes summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+details.notes .body { padding: 8px 0 4px; max-width: 900px; font-size: 13px; }
+details.notes table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; }
+details.notes th, details.notes td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; text-align: left; vertical-align: top; }
+details.notes th { color: var(--muted); font-weight: 600; }
+details.notes ul { padding-left: 20px; margin: 4px 0 10px; }
+.empty { color: var(--faint); padding: 8px 0; }
+@media (max-width: 760px) {
+  main { padding: 24px 16px 64px; }
+  .kpis { grid-template-columns: 1fr; }
+  .next li { grid-template-columns: 1fr; gap: 2px; }
+  .changes li { grid-template-columns: 1fr; gap: 2px; }
+}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const DATA = __ROADMAP_DATA__;
+const STATUS = {
+  todo: { icon: "", label: "未开始" },
+  doing: { icon: "▶", label: "进行中" },
+  done: { icon: "✓", label: "已完成" },
+  blocked: { icon: "!", label: "受阻" },
+  dropped: { icon: "×", label: "已砍" }
+};
+const KIND_ICON = { added: "＋", dropped: "－", moved: "→", rescoped: "✎" };
+const latest = DATA.revisions[DATA.revisions.length - 1];
+const view = { rev: latest.revision, filter: "all", query: "" };
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+const statusOf = (id) => (DATA.status[id] && DATA.status[id].status) || "todo";
+const badge = (st) => `<span class="st ${st}"><i>${STATUS[st].icon}</i>${STATUS[st].label}</span>`;
+const dayMs = 86400000;
+const parseDay = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const fmt = (d) => `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+function progress(items) {
+  const p = { total: 0, done: 0, doing: 0, blocked: 0, todo: 0 };
+  for (const it of items) {
+    const st = statusOf(it.id);
+    if (st === "dropped") continue;
+    p.total += 1;
+    p[st] += 1;
+  }
+  p.status = p.total && p.done === p.total ? "done" : p.blocked ? "blocked" : p.doing || p.done ? "doing" : "todo";
+  return p;
+}
+
+function meter(p) {
+  if (!p.total) return `<div class="meter"></div>`;
+  const seg = (n, cls) => n ? `<span class="${cls}" style="width:${(n / p.total) * 100}%"></span>` : "";
+  return `<div class="meter" role="img" aria-label="已完成 ${p.done}，进行中 ${p.doing}，受阻 ${p.blocked}，共 ${p.total}">${seg(p.done, "m-done")}${seg(p.doing, "m-doing")}${seg(p.blocked, "m-blocked")}</div>`;
+}
+
+function weekNow(rev) {
+  const start = parseDay(rev.windowStart);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return (today - start) / dayMs / 7;
+}
+
+function header(rev) {
+  const origin = rev.parent ? `自 r${rev.parent} 分叉` : "基线";
+  const state = rev.state === "adopted" ? "已采纳 · 已封印" : "草案 · 待采纳";
+  const revs = DATA.revisions.map((r) => `<button class="rev" data-rev="${r.revision}" aria-pressed="${r.revision === rev.revision}">r${r.revision}${r.state === "draft" ? " 草案" : ""}</button>`).join("");
+  const banner = rev.revision !== latest.revision
+    ? `<div class="banner">正在查看历史修订 r${rev.revision}。进度按当前状态文件显示；虚线框标出这一版相对上一版调整过的里程碑。<button class="rev" data-rev="${latest.revision}">回到最新 r${latest.revision}</button></div>`
+    : "";
+  return `<div class="head"><div><h1>s1code 路线图</h1><div class="sub">r${rev.revision}「${esc(rev.title)}」 · ${esc(rev.date)} · ${state} · ${origin}</div><div class="summary muted">${rev.summary}</div></div><div class="revs" aria-label="修订">${revs}</div></div>${banner}`;
+}
+
+function kpis(rev) {
+  const items = rev.milestones.filter((m) => m.track !== "later").flatMap((m) => m.items);
+  const p = progress(items);
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  const w = weekNow(rev);
+  const wk = w < 0 ? "未开始" : w >= rev.windowWeeks ? "已结束" : `第 ${Math.floor(w) + 1} 周`;
+  const wkSub = w < 0 ? `${Math.ceil(-w * 7)} 天后开始` : w >= rev.windowWeeks ? "窗口已过" : `共 ${rev.windowWeeks} 周`;
+  const gate = rev.gates.find((g) => g.week > w);
+  const gateHtml = gate
+    ? `<div class="value">${esc(gate.id)}<small>${esc(gate.name)}</small></div><div class="counts"><span>第 ${gate.week} 周末</span><span>还剩 ${Math.max(0, Math.ceil((gate.week - w) * 7))} 天</span><span>${progress(rev.milestones.filter((m) => gate.milestones.includes(m.id)).flatMap((m) => m.items)).done} 项已完成</span></div>`
+    : `<div class="value">—<small>全部关卡已过</small></div>`;
+  return `<section class="kpis">
+    <div class="kpi"><div class="label">窗口内总进度</div><div class="value">${pct}%<small>${p.done} / ${p.total} 项</small></div>${meter(p)}<div class="counts">${badge("done")} ${p.done}${" "}${badge("doing")} ${p.doing}${" "}${badge("blocked")} ${p.blocked}${" "}${badge("todo")} ${p.todo}</div></div>
+    <div class="kpi"><div class="label">当前</div><div class="value">${wk}<small>${wkSub}</small></div><div class="counts"><span>窗口 ${esc(rev.windowStart)} 起</span></div></div>
+    <div class="kpi"><div class="label">下一道关卡</div>${gateHtml}</div>
+  </section>`;
+}
+
+function nextUp(rev) {
+  const lookup = new Map();
+  for (const m of rev.milestones) for (const it of m.items) lookup.set(it.id, { m, it });
+  const doing = [...lookup.values()].filter(({ it }) => ["doing", "blocked"].includes(statusOf(it.id)));
+  const queued = rev.next.map((id) => lookup.get(id)).filter((x) => x && statusOf(x.it.id) === "todo");
+  const rows = [...doing, ...queued.slice(0, Math.max(0, 8 - doing.length))];
+  if (!rows.length) return `<h2>现在做什么</h2><div class="empty">队列已清空。</div>`;
+  return `<h2>现在做什么</h2><ol class="next">${rows.map(({ m, it }) => {
+    const e = DATA.status[it.id] || {};
+    return `<li><span>${badge(statusOf(it.id))}</span><code>${esc(it.id)}</code><div><div class="what">${esc(it.title)} <span class="ms">· ${esc(m.id)} ${esc(m.name)}</span></div>${it.done ? `<div class="crit">完成标准：${it.done}</div>` : ""}${e.note ? `<div class="crit">备注：${esc(e.note)}</div>` : ""}</div></li>`;
+  }).join("")}</ol>`;
+}
+
+function timeline(rev) {
+  const W = rev.windowWeeks;
+  const start = parseDay(rev.windowStart);
+  const changed = new Set(rev.changes.map((c) => c.target));
+  let html = `<div class="grid" style="grid-template-columns: 170px repeat(${W}, minmax(56px, 1fr))">`;
+  html += `<div class="corner"></div>`;
+  for (let w = 1; w <= W; w++) {
+    const d = new Date(start.getTime() + (w - 1) * 7 * dayMs);
+    html += `<div class="wk"><b>W${w}</b>${fmt(d)}</div>`;
+  }
+  let row = 2;
+  for (const track of rev.tracks.filter((t) => t.id !== "later")) {
+    const ms = rev.milestones.filter((m) => m.track === track.id);
+    if (!ms.length) continue;
+    html += `<div class="group" style="grid-row:${row}">${esc(track.name)}</div>`;
+    row += 1;
+    for (const m of ms) {
+      const p = progress(m.items);
+      const [a, b] = m.weeks;
+      const pct = p.total ? (p.done / p.total) * 100 : 0;
+      html += `<div class="lane" style="grid-row:${row};grid-column:1" title="${esc(m.name)}">${esc(m.id)}</div>`;
+      html += `<button class="bar ${p.status}${changed.has(m.id) ? " changed" : ""}" data-goto="${esc(m.id)}" style="grid-row:${row};grid-column:${a + 1} / ${b + 2}" title="${esc(m.id)} ${esc(m.name)}：${STATUS[p.status].label}，${p.done}/${p.total}"><span class="fill" style="width:${pct}%"></span><span class="txt"><span>${esc(m.id)} ${esc(m.name)}</span><span>${p.done}/${p.total}</span></span></button>`;
+      row += 1;
+    }
+  }
+  for (const g of rev.gates) {
+    html += `<div class="gate" style="grid-row:2 / ${row};grid-column:${g.week + 1}"><span class="gate-tag" title="${esc(g.name)}">${esc(g.id)}</span></div>`;
+  }
+  const w = weekNow(rev);
+  if (w >= 0 && w < W) {
+    const col = Math.floor(w);
+    html += `<div class="today" style="grid-row:2 / ${row};grid-column:${col + 2};--at:${((w - col) * 100).toFixed(1)}%"><span class="today-tag">今天</span></div>`;
+  }
+  html += `</div>`;
+  const later = rev.milestones.filter((m) => m.track === "later");
+  const laterHtml = later.length
+    ? `<div class="group" style="border-top:1px solid var(--line)">${esc((rev.tracks.find((t) => t.id === "later") || {}).name || "窗口之后")}</div><div class="later">${later.map((m) => `<button data-goto="${esc(m.id)}"${changed.has(m.id) ? ' style="border-style:solid"' : ""}>${esc(m.id)} ${esc(m.name)}</button>`).join("")}</div>`
+    : "";
+  const gates = rev.gates.map((g) => `<span><b>${esc(g.id)}</b> 第 ${g.week} 周末 · ${esc(g.name)}</span>`).join("");
+  return `<h2>时间线</h2><div class="timeline">${html}${laterHtml}</div>
+    <div class="legend"><span><span class="sw" style="background:var(--track)"></span>计划周期</span><span><span class="sw" style="background:var(--done-fill);opacity:.5"></span>已完成占比</span><span><span class="sw" style="box-shadow:inset 3px 0 0 var(--doing);background:var(--track)"></span>进行中</span><span><span class="sw" style="box-shadow:inset 3px 0 0 var(--blocked);background:var(--track)"></span>受阻</span><span><span class="sw" style="border-right:1.5px dashed var(--faint)"></span>关卡</span>${rev.changes.length ? `<span><span class="sw" style="outline:2px dashed var(--faint);outline-offset:-2px"></span>本版调整</span>` : ""}</div>
+    <div class="legend">${gates}</div>`;
+}
+
+function forks(rev) {
+  const list = [...DATA.revisions].reverse().map((r) => {
+    const cls = [r.revision === rev.revision ? "current" : "", r.state === "draft" ? "draft" : ""].join(" ");
+    const state = r.state === "adopted" ? "已采纳 · 封印" : "草案";
+    const origin = r.parent ? `自 r${r.parent} 分叉` : "基线";
+    const changes = r.changes.length
+      ? `<ul class="changes">${r.changes.map((c) => `<li><span class="kind">${KIND_ICON[c.kind]} ${esc(c.label)}</span><code>${esc(c.target)}</code><span>${c.why}</span></li>`).join("")}</ul>`
+      : "";
+    return `<li class="fork ${cls}"><span class="node">${r.state === "adopted" ? "" : "…"}</span><div class="row"><h3><button data-rev="${r.revision}">r${r.revision}「${esc(r.title)}」</button></h3><span class="badge">${state}</span><span class="faint">${esc(r.date)} · ${origin} · ${r.changes.length} 处调整</span></div><div class="muted" style="margin-top:4px">${r.summary}</div>${changes}</li>`;
+  }).join("");
+  return `<h2>修订分叉</h2><p class="muted">每次调整计划都从上一版分叉出新修订，写明每处调整的原因；开发者采纳后加封印，之后不可修改。点击修订可切换查看。</p><ol class="forks">${list}</ol>`;
+}
+
+function cards(rev) {
+  const filters = [["all", "全部"], ["open", "未完成"], ["doing", "进行中"], ["blocked", "受阻"], ["done", "已完成"]];
+  const tools = `<div class="tools">${filters.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${view.filter === k}">${l}</button>`).join("")}<input type="search" placeholder="搜索条目、编号或分层" value="${esc(view.query)}" aria-label="搜索条目"></div>`;
+  const body = rev.milestones.map((m) => {
+    const p = progress(m.items);
+    const when = m.weeks ? `第 ${m.weeks[0]}–${m.weeks[1]} 周` : "窗口之后";
+    const track = (rev.tracks.find((t) => t.id === m.track) || {}).name || m.track;
+    const deps = m.depends.length ? m.depends.join("、") : "无";
+    const rows = m.items.map((it) => {
+      const st = statusOf(it.id);
+      const e = DATA.status[it.id] || {};
+      const extra = [
+        it.done ? `完成标准：${it.done}` : "",
+        e.pr ? `<a href="${esc(e.pr)}" target="_blank" rel="noopener">PR</a>` : "",
+        e.commit ? `提交 <code>${esc(e.commit)}</code>` : "",
+        e.note ? `备注：${esc(e.note)}` : "",
+        e.date && st !== "todo" ? `<span class="faint">更新于 ${esc(e.date)}</span>` : ""
+      ].filter(Boolean).join(" · ");
+      const hay = `${it.id} ${it.title} ${it.detail} ${it.layers.join(" ")}`.toLowerCase();
+      return `<tr class="${st}" data-st="${st}" data-hay="${esc(hay)}"><td class="c-st">${badge(st)}</td><td class="c-id"><code>${esc(it.id)}</code></td><td><div class="t">${esc(it.title)}</div><div class="d">${it.detail}</div>${extra ? `<div class="x muted">${extra}</div>` : ""}</td><td class="c-ef" title="工作量">${esc(it.effort)}</td><td class="muted" style="width:150px">${esc(it.layers.join(" · "))}</td></tr>`;
+    }).join("");
+    const notes = m.notes ? `<details class="notes"><summary>验收、风险与砍掉</summary><div class="body">${m.notes}</div></details>` : "";
+    return `<section class="card" id="m-${esc(m.id)}"><div class="head"><div><h3>${esc(m.id)} · ${esc(m.name)}</h3><div class="meta">${esc(track)} · ${when} · 依赖 ${esc(deps)}</div></div><div style="min-width:220px">${badge(p.status)} <span class="muted">${p.done} / ${p.total}</span>${meter(p)}</div></div><div class="goal"><p><b>目标</b> ${m.goal}</p><p><b>用户可见结果</b> ${m.result}</p></div>${m.items.length ? `<table class="items"><tbody>${rows}</tbody></table>` : ""}${notes}</section>`;
+  }).join("");
+  return `<h2>里程碑与条目</h2>${tools}<div id="cards">${body}</div>`;
+}
+
+function applyFilter() {
+  const q = view.query.trim().toLowerCase();
+  for (const tr of document.querySelectorAll(".items tr")) {
+    const st = tr.dataset.st;
+    const okSt = view.filter === "all" || (view.filter === "open" ? !["done", "dropped"].includes(st) : st === view.filter);
+    const okQ = !q || tr.dataset.hay.includes(q);
+    tr.classList.toggle("hidden", !(okSt && okQ));
+  }
+  for (const card of document.querySelectorAll(".card")) {
+    const rows = card.querySelectorAll(".items tr");
+    const any = [...rows].some((tr) => !tr.classList.contains("hidden"));
+    card.style.display = rows.length && !any && (view.filter !== "all" || q) ? "none" : "";
+  }
+}
+
+function render() {
+  const rev = DATA.revisions.find((r) => r.revision === view.rev) || latest;
+  document.getElementById("app").innerHTML = header(rev) + kpis(rev) + nextUp(rev) + timeline(rev) + forks(rev) + cards(rev);
+  applyFilter();
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-rev], [data-goto], [data-filter]");
+  if (!target) return;
+  if (target.dataset.rev) {
+    view.rev = Number(target.dataset.rev);
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else if (target.dataset.goto) {
+    const card = document.getElementById(`m-${target.dataset.goto}`);
+    if (card) {
+      card.style.display = "";
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      card.classList.remove("flash");
+      void card.offsetWidth;
+      card.classList.add("flash");
+    }
+  } else if (target.dataset.filter) {
+    view.filter = target.dataset.filter;
+    for (const chip of document.querySelectorAll("[data-filter]")) chip.setAttribute("aria-pressed", String(chip.dataset.filter === view.filter));
+    applyFilter();
+  }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.matches("input[type=search]")) {
+    view.query = event.target.value;
+    applyFilter();
+  }
+});
+
+render();
+</script>
+</body>
+</html>

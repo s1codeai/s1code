@@ -1,0 +1,4 @@
+[items."M2.H1"]
+status = "doing"
+note = "集成分支 `t3/harness-upgrade` 已含 lint 护栏、Fake 场景、文档与技能、语言策略，尚未合入 `main`"
+date = "2026-12-02"
