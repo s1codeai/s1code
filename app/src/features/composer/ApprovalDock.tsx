@@ -54,7 +54,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       <View class="my-2">
         <Frame kind="code">
           <View class="flex-row gap-[7px]">
-            <If when={props.approval.cwd}>
+            <If when={props.approval.command ? props.approval.cwd : undefined}>
               {(cwd) => (
                 <Txt size="code" tone="4">
                   {t("approval.cwdPrompt", { cwd: cwd() })}

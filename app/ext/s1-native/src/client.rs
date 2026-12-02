@@ -3,28 +3,19 @@ use nsh_core::prelude::*;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
-use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode, SceneMode};
+use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode};
 use crate::failure::{ActionResult, FailureCode};
 use crate::live;
 use crate::publish::{
     agent_list, approval_list, environment_list, item_ids, item_view, project_list, settings_view,
     thread_list, turn_list,
 };
-use crate::scene;
 use crate::session;
-use crate::state::{SUBSCRIBERS, is_scene, local};
+use crate::state::{SUBSCRIBERS, local};
 use crate::views::{
     AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
     ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
 };
-
-fn offline_code() -> ActionResult {
-    if is_scene() {
-        ActionResult::failed(FailureCode::SceneReadOnly)
-    } else {
-        ActionResult::failed(FailureCode::Disconnected)
-    }
-}
 
 async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
     if !local(env_id) {
@@ -34,16 +25,9 @@ async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult 
         Ok(action) => action,
         Err(code) => return ActionResult::failed(code),
     };
-    if is_scene()
-        && action
-            .thread_id()
-            .is_some_and(|id| !scene::known_thread(id))
-    {
-        return ActionResult::failed(FailureCode::UnknownThread);
-    }
     match session::current() {
         Some(session) => action::perform(session, action).await,
-        None => offline_code(),
+        None => ActionResult::failed(FailureCode::Disconnected),
     }
 }
 
@@ -257,14 +241,6 @@ impl Client {
         live::closed();
     }
 
-    pub fn scene_names() -> Vec<String> {
-        s1_client_core::Replay::names().map(str::to_owned).collect()
-    }
-
-    pub fn start_scene(name: String, mode: SceneMode, _cx: &mut ModuleCx) -> ActionResult {
-        scene::start(&name, mode)
-    }
-
     pub fn connect_local(_cx: &mut ModuleCx) -> ActionResult {
         #[cfg(not(target_arch = "wasm32"))]
         return live::start();
@@ -342,9 +318,6 @@ impl Client {
         decision: Decision,
     ) -> ActionResult {
         let decision = decision.into();
-        if local(&env_id) && is_scene() {
-            return scene::resolve(&request_id, decision);
-        }
         let action = Action::Resolve {
             request_id,
             decision,

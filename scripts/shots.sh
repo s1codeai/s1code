@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+target=()
 case "${1:-}" in
-  settings | polish) name="$1" ;;
-  *)
-    echo "usage: $0 settings|polish" >&2
-    exit 2
-    ;;
+  settings|polish|picker|composer|conversation|walk) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  app/*.test.tsx) file="$1" ;;
+  *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
-
+case "${2:-}" in
+  "") ;;
+  macos) target=(--target macos) ;;
+  web) echo "Use the browser suite in tests/web against scripts/web.sh" >&2; exit 2 ;;
+  *) exit 2 ;;
+esac
 source "$(dirname "$0")/lib/daemon.sh"
-
 start_daemon
-seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
-seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
-
+case "$file" in
+  app/visual/settings.test.tsx|app/visual/polish.test.tsx)
+    seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
+    seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
+  *) seed sandbox "fix parser" ;;
+esac
 mkdir -p "$root/app/shots"
-cd "$root/app"
-S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "visual/$name.test.tsx" --target macos
+cd "$root"
+S1_HOME="$work/home" S1_SOCKET="$socket" nsh test "$file" "${target[@]+"${target[@]}"}"

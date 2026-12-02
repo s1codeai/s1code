@@ -1,4 +1,4 @@
-import { Text, token, type JSX } from "nsh";
+import { reduceMotion, Text, token, type JSX } from "nsh";
 import { isCompact } from "./layout";
 import type { Tone } from "./Icon";
 
@@ -19,13 +19,19 @@ export type TxtProps = {
   testID?: string;
 };
 
+const breath = { animationName: "pulse", animationDuration: 2400, animationTimingFunction: "ease-in-out", animationFrameRate: 24 } as const;
+
 export function Txt(props: TxtProps) {
   const size = () => props.size ?? "ui";
   const tone = () => props.tone ?? "1";
   return (
     <Text
       testID={props.testID}
-      style={props.fade ? { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` } : undefined}
+      style={
+        props.fade
+          ? { maskImage: `linear-gradient(to right, ${token("ink")} 82%, transparent)` }
+          : props.pulse === true && !reduceMotion() ? breath : undefined
+      }
       classList={{
         "text-[13px] leading-[18px]": size() === "ui",
         "text-[12px] leading-[18px]": size() === "small",
@@ -56,7 +62,6 @@ export function Txt(props: TxtProps) {
         "flex-1 min-w-0": props.grow === true,
         "shrink min-w-0": props.shrink === true,
         "shrink-0": props.grow !== true && props.shrink !== true,
-        "animate-pulse": props.pulse === true,
         "tabular-nums": props.tabular === true,
       }}
     >

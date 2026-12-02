@@ -9,7 +9,7 @@ const sizes = [
 ];
 
 const locales = ["en", "zh-CN"];
-const segment = "id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K";
+const segment = "id:trace-segment >> nth=0";
 
 for (const size of sizes) {
   for (const theme of ["light", "dark"]) {
@@ -18,7 +18,7 @@ for (const size of sizes) {
         const app = await open("../App.tsx", {
           width: size.width,
           height: size.height,
-          storage: { scene: "final", theme, locale: lang },
+          storage: { theme, locale: lang },
         });
         await app.waitFor("id:worked", { timeout: 10000 });
         await app.wait(300);

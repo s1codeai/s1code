@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { timelineNow, currentThreadId, environmentOf, openThread, projectOf, source, type ThreadView } from "../../store/client";
+import { currentThreadId, environmentOf, openThread, projectOf, source, type ThreadView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -116,7 +116,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
       actions={isNarrow() ? <NarrowActions thread={props.thread} /> : live() ? <HoverActions thread={props.thread} /> : undefined}
       trailing={
         <Txt size="small" tone="4" tabular>
-          {formatAge(props.thread.updatedAt, timelineNow(), true)}
+          {formatAge(props.thread.updatedAt, Date.now(), true)}
         </Txt>
       }
       onPress={() => {

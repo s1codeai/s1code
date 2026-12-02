@@ -9,11 +9,11 @@ import { restoreTheme } from "./src/ui/appearance";
 import { MessageText } from "./src/ui/MessageText";
 
 const sample =
-  "Hand the parser fix to model:claude/fable then compare with model:codex/gpt-6.2-astra and see [fix parser](s1-context://v1/thread/thr_01M8NRCKEAZ7TJ9G0XFS87NAN3). Unknown: model:claude/claude-nope";
+  "Hand the parser fix to model:fake/profile then compare with model:fake/tools-rich and see [fix parser](s1-context://v1/thread/thr_01M8NRCKEAZ7TJ9G0XFS87NAN3). Unknown: model:fake/unknown-example";
 
-const agent = signal("claude");
-const model = signal("fable");
-const effort = signal("high");
+const agent = signal("fake");
+const model = signal("profile");
+const effort = signal("");
 const permission = signal<PermissionMode>("approvalRequired");
 
 restoreLocale();

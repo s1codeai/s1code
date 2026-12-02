@@ -182,6 +182,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   const pick = (next: string) => {
     if (!sameAgent()) props.onAgent?.(focus() ?? "");
     props.onModel(next, clampEffort(agent(), next, effort()));
+    if (agent()?.kind === "fake") props.close();
   };
   const chooseEffort = (next: string) => {
     if (next && !sameAgent()) props.onAgent?.(focus() ?? "");
@@ -213,7 +214,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
               testID="picker-search"
               variant="underline"
               value={query()}
-              placeholder={t("picker.search")}
+              placeholder={agent()?.kind === "fake" ? t("picker.scenarios") : t("picker.search")}
               autoFocus
               onChange={(value) => query.set(value)}
               onSubmit={() => {
@@ -248,12 +249,12 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
             <If when={list().length === 0 && query().length > 0}>
               <PickerNote text={t("picker.noMatch")} />
             </If>
-            <If when={isNarrow()}>
+            <If when={isNarrow() && agent()?.kind !== "fake"}>
               <View class="-mx-1.5 pt-2">{effortList()}</View>
             </If>
           </Scroll>
         </View>
-        <If when={!isNarrow()}>
+        <If when={!isNarrow() && agent()?.kind !== "fake"}>
           <View class="w-[212px] shrink-0 border-l border-line-1 pt-2">{effortList()}</View>
         </If>
       </View>

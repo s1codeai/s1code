@@ -1,8 +1,17 @@
 import { expect, test } from "nsh/test";
-import { t } from "nsh/i18n";
+import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-provider/tests/fixtures/agy-edit.json";
-import type { ItemView } from "../../store/client";
+import type { ApprovalView, ItemView } from "../../store/client";
 import { describeItem, exploredSummary } from "./describe";
+
+function withLocale<T>(locale: string, run: () => T): T {
+  setLocale(locale);
+  try {
+    return run();
+  } finally {
+    setLocale("en");
+  }
+}
 
 function read(action: ItemView["action"], target: string, status: ItemView["status"]): ItemView {
   return { kind: "readSearch", action, target, status, preview: "", locations: [] } as unknown as ItemView;
@@ -43,4 +52,90 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
   expect(labels.map((label) => label.live)).toEqual([true, true, true, false]);
   expect(labels[1]?.object).toBe("alpha.txt");
   expect(labels.at(-1)?.verb).toBe(t("explore.edits.one", { count: 1 }));
+});
+
+test("a tool call names the tool and its server", () => {
+  const call = (tool: string, target: string) => describeItem({
+    kind: "generic", action: "call", status: "completed", tool, target, preview: "",
+  } as unknown as ItemView, undefined);
+  const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
+  expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);
+  expect(pick(call("mcp__docs__lookup", "parser"))).toEqual(["docs/lookup", "parser"]);
+  expect(pick(call("context_compaction", "context_compaction"))).toEqual(["context_compaction", undefined]);
+});
+
+test("a move names both files without a zero diff", () => {
+  const label = describeItem({
+    kind: "editDiff", action: "move", status: "completed", path: "/p/src/old.rs", newPath: "/p/src/new.rs",
+    added: 0, removed: 0, hunks: [],
+  } as unknown as ItemView, undefined);
+  expect(label.object).toBe(t("step.moveTarget", { from: "old.rs", to: "new.rs" }));
+  expect(label.added).toBeUndefined();
+  expect(label.removed).toBeUndefined();
+});
+
+test("a long settled summary names the first kinds and counts the rest", () => {
+  const items = [
+    read("read", "a", "completed"), read("search", "b", "completed"), read("list", "c", "completed"),
+    read("search", "d", "completed"), { kind: "execCommand", status: "completed" } as ItemView,
+    { kind: "execCommand", status: "completed" } as ItemView,
+  ];
+  const label = exploredSummary(items, undefined, true);
+  expect(label.verb.endsWith(t("explore.more.other", { count: 2 }))).toBe(true);
+  expect(label.verb.includes(t("explore.searches.other", { count: 2 }))).toBe(true);
+});
+
+test("thought formatting preserves English briefly and stays concise in zh-CN", () => {
+  const brief = { kind: "thought", status: "completed", text: "notes", durationMs: 300 } as ItemView;
+  const timed = { kind: "thought", status: "completed", text: "notes", durationMs: 3200 } as ItemView;
+  withLocale("en", () => {
+    expect(describeItem(brief, undefined)).toMatchObject({ verb: "Thought", object: "briefly" });
+    expect(describeItem(timed, undefined)).toMatchObject({ verb: "Thought", object: "3.2s" });
+  });
+  withLocale("zh-CN", () => {
+    expect(describeItem(brief, undefined)).toMatchObject({ verb: "已思考", object: undefined });
+    expect(describeItem(timed, undefined)).toMatchObject({ verb: "已思考", object: "3.2 秒" });
+  });
+});
+
+test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
+  withLocale("zh-CN", () => {
+    expect(describeItem({
+      kind: "readSearch", action: "search", target: "parse_line", status: "completed",
+      matches: 3, files: 2, preview: "", locations: [],
+    } as unknown as ItemView, undefined)).toMatchObject({
+      verb: "搜索", object: "parse_line", trailer: "2 个文件 3 处匹配",
+    });
+    expect(describeItem(read("list", "src", "running"), undefined)).toMatchObject({
+      verb: "正在查看", object: "src", live: true,
+    });
+    expect(describeItem({
+      kind: "execCommand", command: "cargo test", status: "pending",
+    } as ItemView, { itemId: "cmd", action: "execute" } as ApprovalView)).toMatchObject({
+      verb: "等待批准运行", object: "cargo test", waiting: true,
+    });
+    expect(describeItem({
+      kind: "execCommand", command: "cargo test", status: "cancelled",
+    } as ItemView, undefined)).toMatchObject({ verb: "已停止", object: "cargo test" });
+    expect(describeItem({
+      kind: "delegation", agentId: "fake", target: "Review parser", taskStatus: "cancelled",
+    } as ItemView, undefined)).toMatchObject({ verb: "委派", object: "Review parser", trailer: "已停止" });
+    expect(describeItem({
+      kind: "delegation", agentId: "fake", target: "Review parser", taskStatus: "interrupted",
+    } as ItemView, undefined)).toMatchObject({ verb: "委派", object: "Review parser", trailer: "已中断" });
+    expect(describeItem({
+      kind: "userMsg", text: "Reviewed all cases.", wake: true,
+    } as ItemView, undefined)).toMatchObject({ verb: "收到子任务结果", object: "Reviewed all cases." });
+    expect(describeItem({
+      kind: "question", status: "cancelled", questions: [{ id: "q", header: "Scope", question: "Which tests?", options: [], multiSelect: false }], answers: [],
+    } as unknown as ItemView, undefined)).toMatchObject({ verb: "提问", object: "Which tests?", trailer: "已取消" });
+    const summary = exploredSummary([
+      read("read", "a", "completed"),
+      read("list", "src", "completed"),
+      { kind: "execCommand", status: "failed" } as ItemView,
+      { kind: "delegation", agentId: "fake", target: "Review", taskStatus: "completed" } as ItemView,
+    ], undefined, true);
+    expect(summary.verb).toBe("读取 1 个文件，查看 1 个目录，运行 1 条命令，另有 1 项");
+    expect(summary.trailer).toBe("1 项失败");
+  });
 });

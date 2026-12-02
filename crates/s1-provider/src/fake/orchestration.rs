@@ -113,7 +113,7 @@ async fn send_demo_attachment(server: &McpServerConfig) -> Result<Value, String>
         call(
             server,
             "s1_thread_send_attachments",
-            json!({ "mode": "queue", "message": "/attach @src/parser.rs", "attachments": [metadata] }),
+            json!({ "mode": "queue", "message": "Review @src/parser.rs", "attachments": [metadata] }),
         )
         .await
     }
@@ -176,7 +176,7 @@ impl<'session> Turn<'session> {
                 command = self.command_input() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
-                    Some(DriverCommand::Prompt { text, attachments }) => {
+                    Some(DriverCommand::Prompt { text, attachments, .. }) => {
                         self.emit(DriverEvent::SteerRejected { text, attachments });
                     }
                     Some(_) => {}
@@ -219,8 +219,8 @@ impl<'session> Turn<'session> {
     }
 
     pub(super) async fn orchestration(&mut self, scenario: &str) -> Result<(), Stop> {
-        if scenario == "/inbox" {
-            match self.prompt.split_whitespace().nth(1) {
+        if scenario == "inbox" {
+            match self.variant {
                 Some("question") => {
                     return self.ask("Which sandbox change should we review?").await;
                 }
@@ -234,24 +234,24 @@ impl<'session> Turn<'session> {
                 .await;
         }
         match scenario {
-            "/delegate" => {
+            "delegate" => {
                 self.mcp_call(
                     "delegate_task",
                     json!({
-                        "task": "/approvals", "title": "Sandbox approvals"
+                        "target": {"model":"approvals"}, "task": "Review pending approvals", "title": "Sandbox approvals"
                     }),
                 )
                 .await?;
                 self.mcp_call(
                     "delegate_task",
                     json!({
-                        "task": if self.capabilities.questions { "/question" } else { "/markdown" },
+                        "target": {"model": if self.capabilities.questions { "question" } else { "markdown" }}, "task": "Review parser cases",
                         "title": "Sandbox questions", "mode": "wait"
                     }),
                 )
                 .await?;
             }
-            "/worktree" => {
+            "worktree" => {
                 if super::sandbox::sandbox_repo(self.cwd).await.is_none() {
                     return self.message("Open a repository created by scripts/sandbox-repo.sh to run this scenario.").await;
                 }
@@ -260,7 +260,7 @@ impl<'session> Turn<'session> {
                     ("Sandbox worktree B", "beta"),
                 ] {
                     self.mcp_call("delegate_task", json!({
-                        "task": format!("/edit {variant}"), "title": title, "isolation": "worktree"
+                        "target": {"model": format!("edit-{variant}")}, "task": format!("Edit sandbox {variant}"), "title": title, "isolation": "worktree"
                     })).await?;
                 }
             }
@@ -271,14 +271,14 @@ impl<'session> Turn<'session> {
                 self.mcp_call(
                     "s1_thread_launch",
                     json!({
-                        "title": "Inbox question", "message": "/inbox question"
+                        "title": "Inbox question", "message": "Review the sandbox change", "modelSelection": {"instanceId":self.profile.id(),"model":"inbox-question"}
                     }),
                 )
                 .await?;
                 self.mcp_call(
                     "delegate_task",
                     json!({
-                        "title": "Inbox child approval", "task": "/inbox approval"
+                        "title": "Inbox child approval", "task": "Inspect the sandbox", "target":{"model":"inbox-approval"}
                     }),
                 )
                 .await?;

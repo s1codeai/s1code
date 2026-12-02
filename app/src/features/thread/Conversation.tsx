@@ -20,7 +20,7 @@ type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 const pinSlack = 32;
 
 function rowBody(kind: Row["kind"], row: () => Row) {
-  let last = row();
+  let last = untracked(row);
   const as = <K extends Row["kind"]>() => {
     const value = row();
     if (value && value.kind === kind) last = value;
@@ -97,8 +97,14 @@ export function Conversation() {
       if (!settling) reading = position;
     });
   };
+  let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
-    rows();
+    const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
+    if (bubble !== lastBubble) {
+      lastBubble = bubble;
+      pinned = true;
+      follow.set(true);
+    }
     void Promise.resolve().then(() => {
       if (pinned) list?.scrollToEnd({ animated: false });
       track();

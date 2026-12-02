@@ -4,6 +4,8 @@
 > 当前采纳第 2 版（第二轮评审，2026-12-02），覆盖 2026-12-01 至 2027-02-22 的 12 周窗口，基于集成分支 `t3/harness-upgrade`（`49282fe`）。
 > 配套文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[FRONTEND.md](./FRONTEND.md)、[ORCHESTRATION.md](./ORCHESTRATION.md)、[SETTINGS.md](./SETTINGS.md)、[AGENTS.md](../AGENTS.md)。
 
+已交付的 `M11` 后续改为在模型框选择 Fake 场景。第 2 版中的录制与回放描述记录了当时的验收方式。当前开发和测试命令见 [开发手册 §6](./DEVELOPMENT.md)。
+
 ## 怎么读与怎么改
 
 - **看。** 用浏览器打开 `docs/roadmap/index.html`，可视化展示里程碑、进度、关卡与依赖图。本文的生成区块是同一份数据的文字版。

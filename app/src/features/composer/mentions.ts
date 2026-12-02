@@ -34,10 +34,11 @@ export function modelSuggestions(agents: MentionAgent[], query: string): Suggest
   if (wanted.join("").length < 2) return [];
   const out: Suggestion[] = [];
   for (const agent of agents) {
-    if (!agent.enabled || agent.kind === "fake") continue;
+    if (!agent.enabled) continue;
+    const agentWords = words(`${agent.name} ${agent.kind} ${agent.agentId}`);
     for (const model of agent.models) {
       if (model.hidden) continue;
-      const haystack = [model.name, model.modelId, agent.kind, agent.name, agent.agentId].flatMap(words);
+      const haystack = words(model.name === model.modelId ? model.name : `${model.name} ${model.modelId}`).concat(agentWords);
       const matches = wanted.every((term) => haystack.some((word) => word.startsWith(term)));
       if (!matches) continue;
       out.push({

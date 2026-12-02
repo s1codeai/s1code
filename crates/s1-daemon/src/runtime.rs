@@ -348,6 +348,7 @@ impl Runtime {
             trigger: TurnTrigger::User,
             at,
         });
+        let wake = matches!(&next, Next::Queued(entry) if entry.client_msg_id.as_ref().is_some_and(|id| id.as_str().starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)));
         let (mut text, attachments) = match next {
             Next::Queued(entry) => {
                 match self.store().deliver_queued(&entry, &turn_id, at) {
@@ -384,7 +385,11 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
-        if !self.driver(DriverCommand::Prompt { text, attachments }) {
+        if !self.driver(DriverCommand::Prompt {
+            text,
+            attachments,
+            wake,
+        }) {
             self.conn = None;
             self.end_turn(
                 StopReason::Failed,
@@ -614,7 +619,11 @@ impl Runtime {
         self.shared.mcp.notices.status_changed();
         self.end_stream();
         let attachments = self.saved_attachments(&entry);
-        self.driver(DriverCommand::Prompt { text, attachments })
+        self.driver(DriverCommand::Prompt {
+            text,
+            attachments,
+            wake: false,
+        })
     }
 
     fn on_driver_event(&mut self, event: DriverEvent) {

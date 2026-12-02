@@ -883,7 +883,8 @@ impl Store {
         };
         for thread in &threads {
             self.set_status(thread, ThreadStatus::Interrupted, at)?;
-            let turn = self.open_turn(thread)?.unwrap_or_default();
+            let open_turn = self.open_turn(thread)?;
+            let turn = open_turn.clone().unwrap_or_default();
             for mut item in self.unfinished_items(thread, &turn)? {
                 item.status = ItemStatus::Cancelled;
                 item.updated_at = at;
@@ -896,8 +897,18 @@ impl Store {
                 at,
             );
             self.append(thread, &ThreadEvent::System { item }, at)?;
-            if self.open_turn(thread)?.is_some() {
-                self.end_turn(&turn, StopReason::Failed, Usage::default(), at)?;
+            if let Some(turn_id) = open_turn {
+                self.end_turn(&turn_id, StopReason::Failed, Usage::default(), at)?;
+                self.append(
+                    thread,
+                    &ThreadEvent::TurnEnded {
+                        turn_id,
+                        stop_reason: StopReason::Failed,
+                        at,
+                        usage: Usage::default(),
+                    },
+                    at,
+                )?;
             }
         }
         report.interrupted_threads = threads;
@@ -1546,7 +1557,10 @@ mod tests {
             .into_iter()
             .map(|t| t.1)
             .collect();
-        assert_eq!(types, vec!["item", "item", "system", "permission"]);
+        assert_eq!(
+            types,
+            vec!["item", "item", "system", "turn_ended", "permission"]
+        );
         assert!(store.turns_for(id, &[]).unwrap().is_empty());
     }
 }

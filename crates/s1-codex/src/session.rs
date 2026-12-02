@@ -388,7 +388,9 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) {
         match command {
-            DriverCommand::Prompt { text, attachments } => self.on_prompt(text, &attachments),
+            DriverCommand::Prompt {
+                text, attachments, ..
+            } => self.on_prompt(text, &attachments),
             DriverCommand::Interrupt => self.on_interrupt(),
             DriverCommand::SetMode(mode) => self.policy.mode = mode,
             DriverCommand::SetInteractionMode(mode) => self.policy.interaction = mode,

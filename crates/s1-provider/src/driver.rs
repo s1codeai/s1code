@@ -130,6 +130,7 @@ pub struct BackgroundTask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum DriverCommand {
     Prompt {
+        wake: bool,
         text: String,
         attachments: Vec<SavedAttachment>,
     },
@@ -158,6 +159,7 @@ pub struct TurnOptions {
 impl DriverCommand {
     pub fn prompt(text: impl Into<String>) -> Self {
         Self::Prompt {
+            wake: false,
             text: text.into(),
             attachments: Vec::new(),
         }

@@ -652,7 +652,9 @@ impl Session {
 
     fn on_command(&mut self, command: DriverCommand) -> Flow {
         match command {
-            DriverCommand::Prompt { text, attachments } => self.on_prompt(&text, &attachments),
+            DriverCommand::Prompt {
+                text, attachments, ..
+            } => self.on_prompt(&text, &attachments),
             DriverCommand::Interrupt => {
                 self.on_interrupt();
                 Flow::Continue

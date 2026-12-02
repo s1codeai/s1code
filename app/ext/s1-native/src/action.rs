@@ -76,26 +76,6 @@ pub enum Action {
     },
 }
 
-impl Action {
-    pub fn thread_id(&self) -> Option<&str> {
-        match self {
-            Self::Answer { thread_id, .. }
-            | Self::UpdateThread { thread_id, .. }
-            | Self::DeleteThread { thread_id }
-            | Self::SendMessage { thread_id, .. }
-            | Self::CancelRun { thread_id } => Some(thread_id),
-            Self::UpdateSettings(_)
-            | Self::RefreshAgents
-            | Self::RestartDaemon
-            | Self::CreateProject { .. }
-            | Self::UpdateProject { .. }
-            | Self::RemoveProject { .. }
-            | Self::CreateThread(_)
-            | Self::Resolve { .. } => None,
-        }
-    }
-}
-
 pub fn failed(error: RpcError) -> ActionResult {
     ActionResult::failed(error.code)
 }

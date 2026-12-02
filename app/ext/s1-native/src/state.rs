@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 
-use s1_client_core::{ClientStore, Replay};
+use s1_client_core::ClientStore;
 
-use crate::codes::{Connection, OfflineReason, SceneMode};
+use crate::codes::{Connection, OfflineReason};
 use crate::failure::FailureCode;
 use crate::listeners::{Keyed, Listeners};
 use crate::views::{
@@ -12,15 +12,8 @@ use crate::views::{
 
 pub const LOCAL: &str = "local";
 
-pub struct Scene {
-    pub replay: Replay,
-    pub mode: SceneMode,
-    pub legacy_approval: bool,
-}
-
 pub enum Source {
     Idle,
-    Scene(Box<Scene>),
     Live(Box<crate::live::Live>),
 }
 
@@ -61,24 +54,8 @@ pub fn local(env_id: &str) -> bool {
 pub fn with_store<T>(f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
     STATE.with(|s| match &s.borrow().source {
         Source::Idle => None,
-        Source::Scene(scene) => Some(f(scene.replay.store())),
         Source::Live(live) => Some(f(&live.store)),
     })
-}
-
-pub fn with_scene<T>(f: impl FnOnce(&mut Scene) -> T) -> Option<T> {
-    STATE.with(|s| match &mut s.borrow_mut().source {
-        Source::Scene(scene) => Some(f(scene)),
-        _ => None,
-    })
-}
-
-pub fn is_scene() -> bool {
-    STATE.with(|s| matches!(s.borrow().source, Source::Scene(_)))
-}
-
-pub fn generation() -> u64 {
-    STATE.with(|s| s.borrow().generation)
 }
 
 pub fn replace(source: Source) -> u64 {
@@ -135,7 +112,6 @@ impl From<&s1_client_core::net::Link> for Link {
 pub fn link() -> Link {
     STATE.with(|s| match &s.borrow().source {
         Source::Idle => Link::plain(Connection::Connecting),
-        Source::Scene(_) => Link::plain(Connection::Online),
         #[cfg(not(target_arch = "wasm32"))]
         Source::Live(live) => Link::from(&live.link),
         #[cfg(target_arch = "wasm32")]

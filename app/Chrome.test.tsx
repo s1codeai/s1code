@@ -7,7 +7,7 @@ function missingKeys(texts: string[]): string[] {
 }
 
 test("the window controls collapse the sidebar into the top bar and remember it", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.count("id:window-controls")).toBe(1);
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
@@ -24,14 +24,14 @@ test("the window controls collapse the sidebar into the top bar and remember it"
 });
 
 test("a collapsed sidebar stays collapsed after a relaunch", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "final", "sidebar.collapsed": "1" } });
+  const app = await open("./App.tsx", { ...wide, storage: { "sidebar.collapsed": "1" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.shows("id:main >> id:window-logo")).toBe(true);
 });
 
 test("the narrow layout opens and closes the drawer with the sidebar toggle", async () => {
-  const app = await open("./App.tsx", { width: 420, height: 820, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:open-drawer");
   await app.waitFor("id:sidebar");
@@ -40,7 +40,7 @@ test("the narrow layout opens and closes the drawer with the sidebar toggle", as
 });
 
 test("settings shows the logo without history controls", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-nav");
@@ -54,14 +54,14 @@ test("settings shows the logo without history controls", async () => {
 });
 
 test("the title opens the thread menu on right click and the more menu keeps only removal", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.rightClick("id:thread-title");
   await app.waitFor("id:thread-menu-rename");
   for (const id of ["thread-menu-pin", "thread-menu-unread", "thread-menu-copy", "thread-menu-archive", "thread-menu-delete"]) {
     expect(app.shows(`id:${id}`)).toBe(true);
   }
-  expect(app.enabled("id:thread-menu-rename")).toBe(false);
+  expect(app.enabled("id:thread-menu-rename")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:thread-menu-rename", { state: "gone" });
   await app.press("id:more-menu");
@@ -73,7 +73,7 @@ test("the title opens the thread menu on right click and the more menu keeps onl
 });
 
 test("the narrow more menu keeps every thread action", async () => {
-  const app = await open("./App.tsx", { width: 420, height: 820, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { width: 420, height: 820, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:more-menu");
   await app.waitFor("id:thread-menu-rename");
@@ -83,7 +83,7 @@ test("the narrow more menu keeps every thread action", async () => {
 });
 
 test("the environment indicator names the thread's environment and opens its settings", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { scene: "final" } });
+  const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
   expect(app.texts()).toContain("This Mac");
@@ -92,7 +92,7 @@ test("the environment indicator names the thread's environment and opens its set
 });
 
 test("the window chrome is translated", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN", scene: "final" } });
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN" } });
   await app.waitFor("text:fix parser", { timeout: 10000 });
   expect(app.texts()).toContain("本机");
   await app.rightClick("id:thread-title");

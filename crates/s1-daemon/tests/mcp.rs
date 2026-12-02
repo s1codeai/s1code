@@ -367,7 +367,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         &h,
         &token,
         "delegate_task",
-        json!({ "task": "Pick storage\nask:Which database?" }),
+        json!({ "task": "Pick storage", "target": {"model": "inbox-question"} }),
     )
     .await;
     let task_id = started["taskId"].as_str().unwrap().to_owned();
@@ -426,7 +426,10 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         json!({ "action": "read", "threadId": child_id, "requestId": request_id }),
     )
     .await;
-    assert_eq!(question["questions"][0]["question"], "Which database?");
+    assert_eq!(
+        question["questions"][0]["question"],
+        "Which sandbox change should we review?"
+    );
     assert_eq!(question["questions"][0]["header"], "Question");
 
     let answered = call(
@@ -437,7 +440,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
             "action": "respond",
             "threadId": child_id,
             "requestId": request_id,
-            "answers": { "Which database?": "SQLite" }
+            "answers": { "Which sandbox change should we review?": "SQLite" }
         }),
     )
     .await;
@@ -474,7 +477,13 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         });
     assert_eq!(
         answers,
-        Some([("Which database?".to_owned(), vec!["SQLite".to_owned()])].into())
+        Some(
+            [(
+                "Which sandbox change should we review?".to_owned(),
+                vec!["SQLite".to_owned()]
+            )]
+            .into()
+        )
     );
 }
 

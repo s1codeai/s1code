@@ -192,11 +192,11 @@ impl Turn<'_> {
         };
         let cwd = self.cwd.display().to_string();
         let (label, outcome) = match scenario {
-            "/edit" => (
+            "edit" => (
                 "Edit sandbox files",
-                edit(self.cwd, self.n, self.prompt.split_whitespace().nth(1)).await,
+                edit(self.cwd, self.n, self.variant).await,
             ),
-            "/commit" => (
+            "commit" => (
                 "git commit",
                 async {
                     git(self.cwd, &["add", "-A", "--", "fixture"]).await?;
@@ -216,7 +216,7 @@ impl Turn<'_> {
                 }
                 .await,
             ),
-            "/push" if self.prompt.split_whitespace().nth(1) == Some("rejected") => (
+            "push" if self.variant == Some("rejected") => (
                 "git push",
                 Err(io::Error::other(
                     "Updates were rejected (non-fast-forward).",

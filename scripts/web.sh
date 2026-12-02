@@ -2,15 +2,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-mode=fixture
-if [ "${1:-}" = "--daemon" ]; then
-  mode=daemon
-  shift
-fi
 port="${1:-8798}"
-if [ "$mode" = daemon ] && [ "$port" = "--fixture" ]; then
-  port=8798
-elif [ "$#" -gt 0 ]; then
+if [[ $# -gt 0 ]]; then
   shift
 fi
 
@@ -31,10 +24,5 @@ if ! rustup target list --installed | grep -qx wasm32-unknown-unknown; then
   exit 1
 fi
 
-if [ "$mode" = daemon ]; then
-  cd "$root"
-  exec node "$root/scripts/web-daemon.mjs" "$port" "$@"
-fi
-
-cd "$root/app"
-exec nsh run --target web --port "$port"
+cd "$root"
+exec node "$root/scripts/web-daemon.mjs" "$port" "$@"

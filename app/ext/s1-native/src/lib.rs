@@ -9,7 +9,6 @@ mod live;
 #[path = "web.rs"]
 mod live;
 mod publish;
-mod scene;
 mod session;
 mod state;
 mod views;
@@ -20,7 +19,7 @@ pub use client::Client;
 pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, Decision, DelegationStatus,
     EnvironmentKind, FollowUp, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind,
-    OfflineReason, PermissionMode, PlanEntryStatus, SceneMode, SystemCode, ThreadStatus, Transport,
+    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, ThreadStatus, Transport,
 };
 pub use failure::{ActionResult, FailureCode};
 pub use views::{

@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, appVersion, source } from "../../../store/client";
+import { agents, appVersion } from "../../../store/client";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingCard, SettingGroup, SettingHeroRow, SettingRow, SettingsHeader } from "../../../ui/Setting";
@@ -57,11 +57,6 @@ export function AboutPage() {
               </SettingRow>
             </>
           )}
-        </If>
-        <If when={source() !== "live"}>
-          <SettingRow dense title={t("settings.about.daemon")}>
-            <Value text={t("settings.env.replay")} />
-          </SettingRow>
         </If>
         <Each of={agents()} key={(agent) => agent.agentId}>
           {(agent) => (

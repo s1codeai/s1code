@@ -4,7 +4,10 @@ mod sandbox;
 mod scenarios;
 
 pub fn scenario_names() -> impl Iterator<Item = &'static str> {
-    scenarios::SCENARIOS.iter().map(|scenario| scenario.name)
+    scenarios::SCENARIOS
+        .iter()
+        .map(|scenario| scenario.name)
+        .chain(scenarios::VARIANTS.iter().map(|(id, _, _)| *id))
 }
 
 use std::path::{Path, PathBuf};
@@ -155,7 +158,12 @@ impl Provider for FakeProvider {
                 installed: true,
                 version: None,
                 authenticated: Some(true),
-                models: Vec::new(),
+                models: scenario_names()
+                    .map(|id| s1_protocol::model::ModelInfo {
+                        is_default: id == "parser",
+                        ..s1_protocol::model::ModelInfo::new(id, id)
+                    })
+                    .collect(),
             }
         })
     }
@@ -173,6 +181,8 @@ struct Turn<'a> {
     profile: Profile,
     capabilities: &'a Capabilities,
     prompt: &'a str,
+    variant: Option<&'static str>,
+    next_model: &'a mut Option<String>,
     attachments: &'a [crate::SavedAttachment],
     n: u32,
     interaction: &'a mut InteractionMode,
@@ -191,6 +201,7 @@ impl Turn<'_> {
         loop {
             match self.rx.recv().await {
                 Some(DriverCommand::SetInteractionMode(mode)) => *self.interaction = mode,
+                Some(DriverCommand::Configure(options)) => *self.next_model = options.model,
                 other => return other,
             }
         }
@@ -222,7 +233,7 @@ impl Turn<'_> {
                 command = self.command_input() => match command {
                     None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
                     Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
-                    Some(DriverCommand::Prompt { text, attachments }) => {
+                    Some(DriverCommand::Prompt { text, attachments, .. }) => {
                         self.emit(DriverEvent::SteerRejected { text, attachments });
                     }
                     Some(_) => {}
@@ -332,7 +343,9 @@ impl Turn<'_> {
                     request_key: key,
                     decision,
                 }) if key == request_key => return Ok(decision),
-                Some(DriverCommand::Prompt { text, attachments }) => {
+                Some(DriverCommand::Prompt {
+                    text, attachments, ..
+                }) => {
                     self.emit(DriverEvent::SteerRejected { text, attachments });
                 }
                 Some(_) => {}
@@ -375,9 +388,9 @@ impl Turn<'_> {
                         .collect::<Vec<_>>()
                         .join(", ");
                 }
-                Some(DriverCommand::Prompt { text, attachments }) => {
-                    self.emit(DriverEvent::SteerRejected { text, attachments })
-                }
+                Some(DriverCommand::Prompt {
+                    text, attachments, ..
+                }) => self.emit(DriverEvent::SteerRejected { text, attachments }),
                 Some(_) => {}
             }
         };
@@ -530,15 +543,24 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
     tokio::spawn(async move {
         let _ = tx.send(DriverEvent::Ready { native_id });
         let capabilities = profile.capabilities();
+        let mut model = config.model;
+        let mut proposed = false;
         let mut n = 0u32;
         let mut context = context_tokens(0);
         let mut interaction = config.interaction_mode;
         while let Some(command) = rx.recv().await {
             match command {
-                DriverCommand::Prompt { text, attachments } => {
+                DriverCommand::Prompt {
+                    text,
+                    attachments,
+                    wake,
+                } => {
                     n += 1;
                     context = (context + 23_600).min(FAKE_CONTEXT_WINDOW - 4_000);
+                    let selected = model.as_deref().and_then(scenarios::select);
                     let mut turn = Turn {
+                        next_model: &mut model,
+                        variant: selected.and_then(|(_, variant)| variant),
                         profile,
                         capabilities: &capabilities,
                         n,
@@ -554,19 +576,24 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         tx: &tx,
                         rx: &mut rx,
                     };
-                    let asked = text
-                        .split_once("ask:")
-                        .map(|(_, rest)| rest.lines().next().unwrap_or_default().trim().to_owned());
-                    let outcome = match (scenarios::select(&text), asked) {
-                        (Some(scenario), _) => turn.play(scenario).await,
-                        _ if text.starts_with("Delegated task tsk_") => {
-                            turn.message("Received the delegated task update.").await
+                    let outcome = match selected {
+                        _ if wake => turn.message("Received the delegated task update.").await,
+                        Some((scene, _))
+                            if scene.name == "plan"
+                                && proposed
+                                && *turn.interaction == InteractionMode::Default =>
+                        {
+                            proposed = false;
+                            turn.run().await
                         }
-                        (_, Some(question)) => turn.ask(&question).await,
-                        _ if *turn.interaction == InteractionMode::Plan => {
+                        Some((scene, _)) => {
+                            proposed = scene.name == "plan";
+                            turn.play(scene).await
+                        }
+                        None if *turn.interaction == InteractionMode::Plan => {
                             turn.revised_plan().await
                         }
-                        _ => turn.run().await,
+                        None => turn.run().await,
                     };
                     let (stop, failure) = match outcome {
                         Ok(()) => (StopReason::EndTurn, None),
@@ -604,6 +631,12 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         },
                     });
                 }
+                DriverCommand::Configure(options) => {
+                    if model != options.model {
+                        proposed = false;
+                    }
+                    model = options.model;
+                }
                 DriverCommand::SetInteractionMode(mode) => interaction = mode,
                 DriverCommand::Shutdown => break,
                 _ => {}
@@ -619,11 +652,32 @@ mod tests {
     use crate::shell_env::Env;
 
     #[tokio::test]
+    async fn selected_model_drives_an_arbitrary_message() {
+        let provider = FakeProvider::default();
+        let models = provider.probe(LaunchCommand::default()).await.models;
+        assert!(models.iter().any(|model| model.model_id == "profile"));
+        let mut cfg = config();
+        cfg.model = Some("profile".into());
+        let mut session = provider.start(cfg).await.unwrap();
+        session.send(DriverCommand::prompt("/exit is ordinary user text"));
+        while let Some(event) = session.events.recv().await {
+            if let DriverEvent::TextDone {
+                text: Some(text), ..
+            } = event
+            {
+                assert!(text.contains("capabilities"));
+                return;
+            }
+        }
+        panic!("profile response missing");
+    }
+
+    #[tokio::test]
     async fn profiles_report_their_active_declaration() {
         for profile in Profile::ALL {
             let provider = FakeProvider::default().with_profile(profile);
-            let mut handle = provider.start(config()).await.unwrap();
-            handle.send(DriverCommand::prompt("/profile"));
+            let mut handle = provider.start(for_model("profile")).await.unwrap();
+            handle.send(DriverCommand::prompt("Run this example"));
             let mut reported = None;
             while let Some(event) = handle.events.recv().await {
                 match event {
@@ -646,6 +700,13 @@ mod tests {
                     serde_json::json!({ "profile": profile.id(), "capabilities": provider.capabilities() })
                 )
             );
+        }
+    }
+
+    fn for_model(id: &str) -> SessionConfig {
+        SessionConfig {
+            model: Some(id.into()),
+            ..config()
         }
     }
 
@@ -685,13 +746,17 @@ mod tests {
     #[tokio::test]
     async fn catalog_scripts_settle_each_item_and_end_as_advertised() {
         use std::collections::{HashMap, HashSet};
-        for scenario in scenarios::SCENARIOS {
-            let mut handle = FakeProvider::default().start(config()).await.unwrap();
+        for model in scenario_names() {
+            let (scenario, _) = scenarios::select(model).unwrap();
+            let mut handle = FakeProvider::default()
+                .start(for_model(model))
+                .await
+                .unwrap();
             assert!(matches!(
                 handle.events.recv().await,
                 Some(DriverEvent::Ready { .. })
             ));
-            handle.send(DriverCommand::prompt(scenario.name));
+            handle.send(DriverCommand::prompt("Test this model"));
             let mut items = HashMap::new();
             let mut streams = HashMap::<String, String>::new();
             let mut actions = HashSet::new();
@@ -713,7 +778,7 @@ mod tests {
                     DriverEvent::TextDone { key, text, .. } => {
                         if let Some(streamed) = streams.remove(&key) {
                             assert_eq!(Some(streamed), text);
-                        } else if scenario.name == "/steer" {
+                        } else if scenario.name == "steer" {
                             handle.send(DriverCommand::prompt("Check the tests"));
                         }
                     }
@@ -722,7 +787,7 @@ mod tests {
                         questions,
                         ..
                     } => {
-                        if scenario.name == "/withdraw" {
+                        if scenario.name == "withdraw" {
                             awaiting.insert(request_key);
                         } else {
                             handle.send(DriverCommand::prompt("Save for later"));
@@ -741,7 +806,7 @@ mod tests {
                             Some(&ItemStatus::Pending)
                         );
                         assert!(actions.insert(req.action));
-                        if scenario.name == "/withdraw" {
+                        if scenario.name == "withdraw" {
                             awaiting.insert(req.request_key);
                         } else {
                             let decision = match req.action {
@@ -769,23 +834,23 @@ mod tests {
                         usage,
                     } => {
                         let expected = match scenario.name {
-                            "/error" | "/rate-limit" | "/auth" => StopReason::Failed,
-                            "/max-requests" => StopReason::MaxTurnRequests,
-                            "/max-tokens" => StopReason::MaxTokens,
-                            "/refusal" => StopReason::Refusal,
-                            "/exit" => panic!("exit must terminate the session"),
+                            "error" | "rate-limit" | "auth" => StopReason::Failed,
+                            "max-requests" => StopReason::MaxTurnRequests,
+                            "max-tokens" => StopReason::MaxTokens,
+                            "refusal" => StopReason::Refusal,
+                            "exit" => panic!("exit must terminate the session"),
                             _ => StopReason::EndTurn,
                         };
                         assert_eq!(stop, expected, "{}", scenario.name);
                         assert_eq!(failure.is_some(), stop == StopReason::Failed);
-                        if scenario.name == "/stress" {
+                        if scenario.name == "stress" {
                             assert!(items.len() >= 120);
                             assert_eq!(usage.context_tokens, Some(FAKE_CONTEXT_WINDOW - 512));
                         }
                         break;
                     }
                     DriverEvent::Exited { .. } => {
-                        assert_eq!(scenario.name, "/exit");
+                        assert_eq!(scenario.name, "exit");
                         break;
                     }
                     _ => {}
@@ -793,24 +858,13 @@ mod tests {
             }
             assert!(streams.is_empty() && awaiting.is_empty());
             assert!(items.values().all(|s| s.is_terminal()), "{}", scenario.name);
-            if scenario.name == "/approvals" {
+            if scenario.name == "approvals" {
                 assert_eq!(actions.len(), 11);
                 assert!(items.values().any(|s| *s == ItemStatus::Cancelled));
             }
-            if matches!(scenario.name, "/question" | "/tour") {
+            if matches!(scenario.name, "question" | "tour") {
                 assert!(rejected);
             }
-        }
-    }
-
-    #[test]
-    fn only_a_known_leading_trigger_selects_a_scenario() {
-        assert_eq!(
-            scenarios::select("  /plan please").map(|s| s.name),
-            Some("/plan")
-        );
-        for prompt in ["", "plain /plan", "/unknown", "/planner"] {
-            assert!(scenarios::select(prompt).is_none());
         }
     }
 
@@ -883,8 +937,11 @@ mod tests {
 
     #[tokio::test]
     async fn interrupt_settles_the_tool_waiting_for_approval() {
-        let mut handle = FakeProvider::default().start(config()).await.unwrap();
-        handle.send(DriverCommand::prompt("/approvals"));
+        let mut handle = FakeProvider::default()
+            .start(for_model("approvals"))
+            .await
+            .unwrap();
+        handle.send(DriverCommand::prompt("approvals"));
         let key = loop {
             if let DriverEvent::Approval(request) = handle.events.recv().await.unwrap() {
                 break request.tool_key.unwrap();

@@ -1,5 +1,5 @@
 import { connectWeb } from "./web";
-import { batch, signal, Storage, type Signal } from "nsh";
+import { batch, signal, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
@@ -17,7 +17,6 @@ import {
   type ItemView,
   type PermissionMode,
   type ProjectView,
-  type SceneMode,
   type SettingsView,
   type ThreadView,
   type TurnView,
@@ -57,13 +56,9 @@ export type {
   TurnView,
 } from "s1-native";
 
-export type Source = "pending" | "scene" | "live";
+export type Source = "pending" | "live";
 
 const LOCAL = "local";
-const sceneName = signal("approval");
-export const sceneNames = () => Client.sceneNames();
-const sceneKey = "scene";
-
 type Selection = { envId: string; threadId: string };
 type ItemEntry = { value: Signal<ItemView | undefined>; stop: () => void };
 
@@ -193,7 +188,7 @@ export function startNewThread(projectId?: string) {
 function selectDefault() {
   if (selection() || composingNew()) return;
   const roots = threadsSignal().filter((thread) => !thread.parentThreadId && !thread.archived);
-  const first = source() === "scene" ? roots.sort((a, b) => a.createdAt - b.createdAt)[0] : roots[0];
+  const first = roots[0];
   if (first) openThread(first.threadId, first.envId);
 }
 
@@ -313,11 +308,6 @@ export async function updateModel(model: string, effort: string): Promise<Action
   return Client.updateThreadModel(selected.envId, selected.threadId, model, effort);
 }
 
-export function timelineNow(): number {
-  const recorded = source() === "scene" && sceneName() !== "approval";
-  return recorded ? Math.max(0, ...threadsSignal().map((thread) => thread.updatedAt)) : Date.now();
-}
-
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
   if (!thread) return undefined;
   return projectsSignal().find((project) => project.projectId === thread.projectId && project.envId === thread.envId);
@@ -341,38 +331,11 @@ export function approvalsFor(threadId: string | null): ApprovalView[] {
   return approvalsSignal().filter((approval) => approval.threadId === threadId || children.has(approval.threadId));
 }
 
-export async function startScene(mode: SceneMode, name = sceneName()): Promise<ActionResult> {
-  if (!sceneNames().includes(name)) return failed("unknownScene");
-  releaseThread();
-  selection.set(null);
-  itemIdsSignal.set([]);
-  turnsSignal.set([]);
-  composingNew.set(false);
-  sourceSignal.set("scene");
-  sceneName.set(name);
-  const result = await Client.startScene(name, mode);
-  selectDefault();
-  return result;
-}
-
-function sceneMode(saved: string | null): SceneMode | null {
-  return saved === "live" || saved === "manual" || saved === "final" ? saved : null;
-}
-
 export async function boot() {
-  const saved = sceneMode(await Storage.getItem(sceneKey).catch(() => null));
-  if (saved === null && !Client.canConnect() && connectWeb()) {
-    sourceSignal.set("live");
-    return;
-  }
-  if (saved === null && Client.canConnect()) {
-    sourceSignal.set("live");
-    await Client.connectLocal();
-    selectDefault();
-    return;
-  }
-  const name = await Storage.getItem("sceneName").catch(() => null);
-  await startScene(saved ?? "live", name && sceneNames().includes(name) ? name : "approval");
+  sourceSignal.set("live");
+  if (Client.canConnect()) await Client.connectLocal();
+  else connectWeb();
+  selectDefault();
 }
 
 function failed(code: FailureCode): ActionResult {

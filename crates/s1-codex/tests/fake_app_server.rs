@@ -435,6 +435,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
         .unwrap();
     ready(&mut handle).await;
     handle.send(DriverCommand::Prompt {
+        wake: false,
         text: "hang".into(),
         attachments: Vec::new(),
     });
@@ -449,6 +450,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
     })
     .await;
     handle.send(DriverCommand::Prompt {
+        wake: false,
         text: "unsupported".into(),
         attachments: Vec::new(),
     });
@@ -459,6 +461,7 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
     .await;
     handle.send(DriverCommand::Interrupt);
     handle.send(DriverCommand::Prompt {
+        wake: false,
         text: "late".into(),
         attachments: Vec::new(),
     });

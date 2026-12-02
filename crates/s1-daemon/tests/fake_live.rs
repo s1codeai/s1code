@@ -66,19 +66,37 @@ impl Harness {
         }
     }
 
+    async fn select(&self, model: &str) {
+        self.engine
+            .update_thread(&s1_protocol::ops::ThreadUpdateParams {
+                thread_id: self.thread.clone(),
+                model_id: Some(model.to_owned()),
+                title: None,
+                permission_mode: None,
+                effort: None,
+                agent_id: None,
+                archived: None,
+                interaction_mode: None,
+                pinned: None,
+            })
+            .await
+            .unwrap();
+    }
+
     fn send(&self, prompt: &str) {
         self.engine
             .send_message(&self.thread, &ClientMsgId::new(), NewMessage::text(prompt))
             .unwrap();
     }
 
-    async fn run(&self, prompt: &str) -> Vec<Item> {
-        self.run_events(prompt).await.0
+    async fn run(&self, model: &str) -> Vec<Item> {
+        self.run_events(model).await.0
     }
 
-    async fn run_events(&self, prompt: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
+    async fn run_events(&self, model: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
         let mut events = self.engine.hub().subscribe_thread(&self.thread);
-        self.send(prompt);
+        self.select(model).await;
+        self.send("Please run the selected scenario.");
         let mut observed = Vec::new();
         let (turn, usage) = loop {
             if let Some((_, event)) = next(&mut events).await.thread_event() {
@@ -183,7 +201,7 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
     let original = head(&origin);
     let mut env = h.engine.hub().subscribe_env();
     for expected in [b"Edited in turn 1\n", b"Edited in turn 2\n"] {
-        assert_eq!(exit_code(&h.run("/edit").await), Some(0));
+        assert_eq!(exit_code(&h.run("edit").await), Some(0));
         assert_git_status(&h, 7);
         let fixture = repo.join("fixture");
         assert_eq!(std::fs::read(fixture.join("modify.txt")).unwrap(), expected);
@@ -206,15 +224,15 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
         assert!(!fixture.join("delete.txt").exists() && !fixture.join("before.txt").exists());
     }
     assert!(!git(&repo, &["status", "--porcelain"]).is_empty());
-    assert_eq!(exit_code(&h.run("/commit").await), Some(0));
+    assert_eq!(exit_code(&h.run("commit").await), Some(0));
     assert_git_status(&h, 0);
     let local = head(&repo);
     assert_ne!(local, original);
     assert_eq!(git(&repo, &["status", "--porcelain"]), "");
-    assert_eq!(exit_code(&h.run("/push rejected").await), Some(1));
+    assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
     assert_git_status(&h, 0);
     assert_eq!(head(&origin), original);
-    assert_eq!(exit_code(&h.run("/push").await), Some(0));
+    assert_eq!(exit_code(&h.run("push").await), Some(0));
     assert_git_status(&h, 0);
     assert_eq!(head(&origin), local);
     assert_eq!(git(&origin, &["rev-parse", "alternate"]), original);
@@ -231,13 +249,13 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
     assert_eq!(counts, [7, 0]);
 
     git(&repo, &["mv", "fixture/added.txt", "fixture/? renamed.txt"]);
-    assert_eq!(exit_code(&h.run("/push rejected").await), Some(1));
+    assert_eq!(exit_code(&h.run("push-rejected").await), Some(1));
     assert_git_status(&h, 1);
     git(&repo, &["mv", "fixture/? renamed.txt", "fixture/added.txt"]);
 
     std::fs::remove_file(repo.join(".s1-fake-sandbox")).unwrap();
     let status = git(&repo, &["status", "--porcelain"]);
-    for prompt in ["/edit", "/commit", "/push"] {
+    for prompt in ["edit", "commit", "push"] {
         let items = h.run(prompt).await;
         assert!(items.iter().any(|item| matches!(&item.body,
             ItemBody::AgentMsg { text } if text.contains("scripts/sandbox-repo.sh")
@@ -347,7 +365,8 @@ async fn complete_requests(h: &Harness, threads: usize) {
 async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
-    h.send("/delegate");
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
     complete_requests(&h, 3).await;
     let store = h.engine.store();
     let tasks = h
@@ -392,7 +411,8 @@ async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
 async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
-    h.send("/worktree");
+    h.select("worktree").await;
+    h.send("Please run the selected scenario.");
     let store = h.engine.store();
     let tasks = h
         .until(|| {
@@ -430,7 +450,8 @@ async fn fake_inbox_holds_two_approvals_and_one_question_in_three_threads() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let mut env = h.engine.hub().subscribe_env();
-    h.send("/inbox");
+    h.select("inbox").await;
+    h.send("Please run the selected scenario.");
     let mut pending = BTreeSet::new();
     while pending.len() < 2 {
         if let Some(EnvEvent::PermissionPending { permission }) = next(&mut env).await.env_event() {
@@ -481,7 +502,7 @@ async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
         .update_thread(&update(InteractionMode::Plan))
         .await
         .unwrap();
-    let planning = h.run("/plan").await;
+    let planning = h.run("plan").await;
     assert_eq!(
         planning
             .iter()
@@ -541,11 +562,11 @@ async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
 async fn fake_context_usage_grows_compacts_and_resets_across_turns() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
-    let (_, first, _) = h.run_events("/context").await;
-    let (_, second, _) = h.run_events("/context").await;
-    let (_, compact, _) = h.run_events("/context compact").await;
-    let (_, reset, events) = h.run_events("/context reset").await;
-    let (_, after_reset, _) = h.run_events("/context").await;
+    let (_, first, _) = h.run_events("context").await;
+    let (_, second, _) = h.run_events("context").await;
+    let (_, compact, _) = h.run_events("context-compact").await;
+    let (_, reset, events) = h.run_events("context-reset").await;
+    let (_, after_reset, _) = h.run_events("context").await;
 
     for usage in [&first, &second, &compact, &reset, &after_reset] {
         assert_eq!(usage.context_window, Some(200_000));
@@ -572,7 +593,7 @@ async fn fake_context_usage_grows_compacts_and_resets_across_turns() {
 async fn fake_tools_rich_emits_structured_results_and_truncated_ansi_failure() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
-    let items = h.run("/tools-rich").await;
+    let items = h.run("tools-rich").await;
     let action_items: std::collections::HashSet<_> =
         items.iter().filter_map(|item| item.body.action()).collect();
     for action in [
@@ -638,7 +659,7 @@ async fn fake_tools_rich_emits_structured_results_and_truncated_ansi_failure() {
 async fn fake_render_preserves_fences_including_large_and_untrusted_markdown() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
-    let items = h.run("/render").await;
+    let items = h.run("render").await;
     let text = items
         .iter()
         .find_map(|item| match &item.body {
@@ -667,7 +688,8 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let mut frames = h.engine.hub().subscribe_thread(&h.thread);
-    h.send("/attach demo");
+    h.select("attach-demo").await;
+    h.send("Please run the selected scenario.");
 
     let mut initial_turn = None;
     let mut attached = None;
@@ -689,7 +711,7 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
                             },
                         ..
                     },
-            } if text == "/attach @src/parser.rs" => {
+            } if text == "Review @src/parser.rs" => {
                 assert_ne!(
                     Some(turn_id),
                     initial_turn,
@@ -723,7 +745,7 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
     let echo = echo.unwrap();
     assert!(echo.contains(&format!("notes.md (text/markdown, {} bytes)", bytes.len())));
     assert!(echo.contains("@src/parser.rs"));
-    let items = h.run("/attach").await;
+    let items = h.run("attach").await;
     assert!(
         items
             .iter()

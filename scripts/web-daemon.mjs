@@ -130,7 +130,7 @@ async function launch() {
     }
   }
   if (upstream.daemon === undefined) throw new Error("Daemon did not report its development WebSocket port");
-  await command(daemon, [...daemonArgs, "chat", "--agent", "fake", "--project", workspace, "/profile"], {
+  await command(daemon, [...daemonArgs, "chat", "--agent", "fake", "--model", "tools-rich", "--project", workspace, "Show tool activity"], {
     env,
     stdio: ["ignore", "ignore", "inherit"],
   });
@@ -141,7 +141,7 @@ async function launch() {
     cwd: join(root, "app"),
     env,
   });
-  console.log(`S1 web development proxy ${origin}/?daemon=1 (PID ${process.pid}, data ${home})`);
+  console.log(`S1 web development proxy ${origin}/ (PID ${process.pid}, data ${home})`);
   return Promise.race([back.closed, web.closed]);
 }
 

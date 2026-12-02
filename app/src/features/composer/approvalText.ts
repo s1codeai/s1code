@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import type { ActionCode, ApprovalView } from "../../store/client";
+import { relativePath } from "../thread/paths";
 
 type ActionGroup = "execute" | "delete" | "edit" | "fetch" | "generic";
 
@@ -52,5 +53,7 @@ function fallbackSubject(action: ActionCode): string {
 }
 
 export function approvalSubject(approval: ApprovalView): string {
-  return approval.command ?? approval.path ?? approval.title ?? fallbackSubject(approval.action);
+  if (approval.command) return approval.command;
+  if (approval.path) return relativePath(approval.path, approval.cwd ?? undefined);
+  return approval.title ?? fallbackSubject(approval.action);
 }

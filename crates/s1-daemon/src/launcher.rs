@@ -307,17 +307,10 @@ mod tests {
     struct StaticProvider(ProviderStatus, Calls);
 
     #[test]
-    fn replay_profiles_match_the_registered_drivers() {
+    fn fake_profiles_match_the_registered_drivers() {
         use s1_provider::fake::{FakeProvider, Profile};
-        let replay = s1_client_core::Replay::approval().unwrap();
-        let catalog = replay.env().agents();
         for profile in Profile::ALL {
             let declaration = FakeProvider::default().with_profile(profile).capabilities();
-            let recorded = catalog
-                .iter()
-                .find(|agent| agent.agent_id == profile.id())
-                .unwrap();
-            assert_eq!(declaration, recorded.capabilities, "{}", profile.id());
             match profile {
                 Profile::Claude => {
                     assert_eq!(declaration, s1_claude::ClaudeProvider::new().capabilities())

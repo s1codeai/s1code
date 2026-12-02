@@ -58,100 +58,88 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 
 pub(super) const SCENARIOS: &[Scenario] = &[
     scenario(
-        "/tools-rich",
+        "tools-rich",
         "Inspect rich tool results and failed commands",
         &[Display],
     ),
     scenario(
-        "/render",
+        "render",
         "Inspect fenced HTML and Mermaid as untrusted content",
         &[Display],
     ),
+    scenario("context", "Grow the context token count", &[Display]),
     scenario(
-        "/context",
-        "Grow context or choose compact or reset",
+        "attach",
+        "Echo received attachments and file mentions",
         &[Display],
     ),
+    scenario("profile", "Show active capabilities", &[ShowProfile]),
+    scenario("help", "List fake agent scenarios", &[Catalog]),
+    scenario("edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario("commit", "Commit the sandbox edits", &[Sandbox]),
+    scenario("push", "Push to the sandbox origin", &[Sandbox]),
+    scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
     scenario(
-        "/attach",
-        "Echo received attachments and file mentions, or upload a sample with demo",
-        &[Display],
-    ),
-    scenario("/profile", "Show active capabilities", &[ShowProfile]),
-    scenario("/help", "List fake agent scenarios", &[Catalog]),
-    scenario("/edit", "Edit files in the marked Git sandbox", &[Sandbox]),
-    scenario("/commit", "Commit the sandbox edits", &[Sandbox]),
-    scenario(
-        "/push",
-        "Push to the sandbox origin or simulate rejection with rejected",
-        &[Sandbox],
-    ),
-    scenario(
-        "/delegate",
-        "Run two real delegated tasks",
-        &[Orchestration],
-    ),
-    scenario(
-        "/worktree",
+        "worktree",
         "Edit two managed sandbox worktrees",
         &[Orchestration],
     ),
     scenario(
-        "/inbox",
+        "inbox",
         "Open three pending requests across threads",
         &[Orchestration],
     ),
-    scenario("/parser", "Repair and test the parser", &[Parser]),
+    scenario("parser", "Repair and test the parser", &[Parser]),
     scenario(
-        "/markdown",
+        "markdown",
         "Stream rich Markdown, diagrams and HTML",
         &[Markdown],
     ),
     scenario(
-        "/tools",
+        "tools",
         "Inspect file operations, fetch, MCP and delegation",
         &[Tools],
     ),
     scenario(
-        "/steer",
+        "steer",
         "Wait for a follow-up prompt or an interrupt",
         &[Steer],
     ),
-    scenario("/approvals", "Respond to each tool action", &[Approvals]),
+    scenario("approvals", "Respond to each tool action", &[Approvals]),
     scenario(
-        "/question",
+        "question",
         "Answer a question or send a steer while waiting",
         &[Ask],
     ),
     scenario(
-        "/plan",
+        "plan",
         "Revise a plan and propose its implementation",
         &[Plan],
     ),
     scenario(
-        "/workflow",
+        "workflow",
         "Follow an issue through worktree, PR review, CI and conflict resolution",
         &[Workflow],
     ),
     scenario(
-        "/stream",
+        "stream",
         "Watch a long command stream and truncate its output",
         &[Stream],
     ),
     scenario(
-        "/stress",
+        "stress",
         "Scroll through 120 steps near the context limit",
         &[Stress],
     ),
     scenario(
-        "/withdraw",
+        "withdraw",
         "Watch pending approval and question withdrawals",
         &[Withdraw],
     ),
-    scenario("/reset", "Display a failed resume context reset", &[Reset]),
-    scenario("/exit", "Simulate a driver exiting mid-turn", &[Exit]),
+    scenario("reset", "Display a failed resume context reset", &[Reset]),
+    scenario("exit", "Simulate a driver exiting mid-turn", &[Exit]),
     scenario(
-        "/error",
+        "error",
         "Fail after partial output",
         &[Fail(
             SystemCode::AgentError,
@@ -159,12 +147,12 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         )],
     ),
     scenario(
-        "/auth",
+        "auth",
         "Require authentication",
         &[Fail(SystemCode::AgentAuthRequired, "Sign in to continue")],
     ),
     scenario(
-        "/rate-limit",
+        "rate-limit",
         "Report a provider rate limit",
         &[Fail(
             SystemCode::AgentError,
@@ -172,30 +160,47 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         )],
     ),
     scenario(
-        "/max-tokens",
+        "max-tokens",
         "Reach the token limit",
         &[Finish(StopReason::MaxTokens)],
     ),
     scenario(
-        "/max-requests",
+        "max-requests",
         "Reach the request limit",
         &[Finish(StopReason::MaxTurnRequests)],
     ),
     scenario(
-        "/refusal",
+        "refusal",
         "End with a refusal",
         &[Finish(StopReason::Refusal)],
     ),
     scenario(
-        "/tour",
+        "tour",
         "Walk through formatting, tools, planning, questions and a pull request",
         &[Markdown, Tools, Plan, Ask, Workflow],
     ),
 ];
 
-pub(super) fn select(prompt: &str) -> Option<&'static Scenario> {
-    let trigger = prompt.split_whitespace().next()?;
-    SCENARIOS.iter().find(|scenario| scenario.name == trigger)
+pub(super) const VARIANTS: &[(&str, &str, &str)] = &[
+    ("context-compact", "context", "compact"),
+    ("context-reset", "context", "reset"),
+    ("attach-demo", "attach", "demo"),
+    ("push-rejected", "push", "rejected"),
+    ("edit-alpha", "edit", "alpha"),
+    ("edit-beta", "edit", "beta"),
+    ("inbox-question", "inbox", "question"),
+    ("inbox-approval", "inbox", "approval"),
+];
+
+pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<&'static str>)> {
+    let (name, variant) = VARIANTS
+        .iter()
+        .find(|(id, _, _)| *id == model)
+        .map_or((model, None), |(_, base, arg)| (*base, Some(*arg)));
+    SCENARIOS
+        .iter()
+        .find(|scene| scene.name == name)
+        .map(|scene| (scene, variant))
 }
 
 const MARKDOWN: &str = r#"# Parser review
@@ -262,7 +267,13 @@ impl Turn<'_> {
                     {
                         catalog.push_str(&format!("\n## {heading}\n"));
                         for scene in SCENARIOS.iter().filter(|s| s.group() == group) {
-                            catalog.push_str(&format!("- `{}` — {}\n", scene.name, scene.summary));
+                            catalog.push_str(&format!("- `{}` — {}", scene.name, scene.summary));
+                            for (id, _, _) in
+                                VARIANTS.iter().filter(|(_, base, _)| *base == scene.name)
+                            {
+                                catalog.push_str(&format!(" · `{id}`"));
+                            }
+                            catalog.push('\n');
                         }
                     }
                     self.message(&catalog).await?;

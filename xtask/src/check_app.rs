@@ -103,7 +103,6 @@ fn headless_tests(root: &Path) -> Vec<String> {
         .iter()
         .map(|path| relative(root, path))
         .filter(|shown| shown.ends_with(".test.tsx") || shown.ends_with(".test.ts"))
-        .filter(|shown| !live_tests::LIVE_TESTS.contains(&shown.as_str()))
         .collect()
 }
 
@@ -114,7 +113,7 @@ fn tests(root: &Path) -> Result<bool> {
             eprintln!("{problem}");
         }
         eprintln!(
-            "check-app: refusing to run `nsh test` until every test file passes the scene check"
+            "check-app: refusing to run `nsh test` until every test file has an isolated runner"
         );
         return Ok(false);
     }
@@ -167,11 +166,8 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         if !path.is_file() || !(shown.ends_with(".test.tsx") || shown.ends_with(".test.ts")) {
             bail!("{shown}: choose a .test.ts or .test.tsx file inside app/");
         }
-        if live_tests::LIVE_TESTS.contains(&shown.as_str()) {
-            bail!(
-                "{shown}: registered live file; use {}",
-                live_tests::shots_command(&shown)
-            );
+        if target.as_deref() == Some("web") && live_tests::LIVE_TESTS.contains(&shown.as_str()) {
+            bail!("live Chromium tests run with npm --prefix tests/web test");
         }
         let problems = live_tests::check_file(root, &root.join(&shown))?;
         if !problems.is_empty() {
@@ -201,6 +197,15 @@ pub fn test_app(root: &Path, args: impl Iterator<Item = String>) -> Result<bool>
         };
     let mut passed = true;
     for file in selected {
+        if live_tests::LIVE_TESTS.contains(&file.as_str()) {
+            let mut runner = Command::new(root.join("scripts/shots.sh"));
+            runner.arg(&file).current_dir(root);
+            if let Some(target) = &target {
+                runner.arg(target);
+            }
+            passed &= step(&format!("isolated {file}"), &mut runner)?;
+            continue;
+        }
         let home = tempfile::Builder::new().prefix("s1.").tempdir_in("/tmp")?;
         let mut command = Command::new("nsh");
         command
@@ -300,8 +305,7 @@ mod tests {
                 "missing test file",
             ),
             (vec!["../Outside.test.tsx"], "inside app/"),
-            (vec![live_tests::LIVE_TESTS[0]], "scripts/shots.sh"),
-            (vec!["app/Risk.test.tsx"], "literal scene"),
+            (vec!["app/Risk.test.tsx"], "register the live app test"),
             (
                 vec!["Safe.test.tsx", "--target", "android"],
                 "unsupported test-app target android",
@@ -317,7 +321,7 @@ mod tests {
             ),
             (
                 vec!["--target", "web", "Safe.test.tsx", "Risk.test.tsx"],
-                "literal scene",
+                "register the live app test",
             ),
         ] {
             let err = test_app(root, files.into_iter().map(str::to_owned)).unwrap_err();

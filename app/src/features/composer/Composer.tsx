@@ -1,4 +1,4 @@
-import { effect, signal, untracked, View } from "nsh";
+import { computed, effect, signal, untracked, View } from "nsh";
 import { RichEditor } from "../../ui/RichEditor";
 import { t } from "nsh/i18n";
 import {
@@ -127,14 +127,14 @@ export function Composer() {
   });
   effect(() => editor.load(draft()));
   effect(() => editor.setSendKey(prefs().sendKey));
-  const suggestions = (): Suggestion[] => {
+  const suggestions = computed((): Suggestion[] => {
     const active = editor.mention();
     if (!active) return [];
     return [
       ...modelSuggestions(agents(), active.query),
       ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
     ];
-  };
+  });
   const listOpen = () => (editor.mention()?.open ?? false) && suggestions().length > 0;
   const choose = (entry: Suggestion) => {
     editor.choose(entry);

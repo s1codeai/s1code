@@ -121,7 +121,7 @@ test("developer WebSocket rejects invalid access and resumes a missed turn", { t
   const project = await observer.call("project.create", { workspace_root: workspace });
   const thread = await observer.call("thread.create", {
     project_id: project.project_id,
-    agent_id: "fake",
+    agent_id: "fake", model_id: "profile",
     title: "Reconnect test",
   });
   const thread_id = thread.thread_id;
@@ -135,7 +135,7 @@ test("developer WebSocket rejects invalid access and resumes a missed turn", { t
 
   const writer = await connect(null, true);
   await writer.call("thread.subscribe", { thread_id });
-  const sent = await writer.call("message.send", { thread_id, text: "/profile", client_msg_id: "cm_web_test" });
+  const sent = await writer.call("message.send", { thread_id, text: "Show capabilities", client_msg_id: "cm_web_test" });
   const ended = await writer.next((frame) => frame.event?.type === "turn_ended");
   writer.socket.close();
 

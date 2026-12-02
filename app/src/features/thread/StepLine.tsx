@@ -1,9 +1,7 @@
-import { colorScheme, createMotion, effect, reduceMotion, signal, View } from "nsh";
+import { computed, createMotion, effect, reduceMotion, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
-import { Pressable } from "../../ui/Pressable";
-import { TraceActivity } from "../../ui/TraceActivity";
 import { Txt } from "../../ui/Txt";
 import type { StepText } from "./describe";
 
@@ -15,10 +13,30 @@ export type StepLineProps = {
   onToggle?: () => void;
 };
 
-function Label(props: { text: StepText }) {
+function Line(props: StepLineProps) {
+  const open = () => props.open === true;
+  const live = computed(() => props.text.live);
+  const settle = createMotion();
+  let wasLive = false;
+  effect(() => {
+    const settled = wasLive && !live();
+    wasLive = live();
+    if (settled && !reduceMotion()) void settle.play({ duration: 200, keyframes: { opacity: [0.4, 1] } });
+  });
   return (
-    <View class="min-w-0 shrink flex-row items-center gap-1.5">
-      <Txt size="step" tone={props.text.live && colorScheme() === "dark" ? "2" : "3"} lines={1} shrink>
+    <View
+      testID={props.onToggle ? undefined : props.testID}
+      class="max-w-full flex-row items-center gap-1.5"
+      classList={{ "min-h-6": props.nested, "min-h-7": !props.nested }}
+      style={settle.style}
+    >
+      <Txt
+        size="step"
+        tone={live() ? "1" : props.text.waiting ? "warning" : "3"}
+        pulse={live()}
+        lines={1}
+        shrink={!props.text.object}
+      >
         {props.text.verb}
       </Txt>
       <If when={props.text.who}>
@@ -35,55 +53,13 @@ function Label(props: { text: StepText }) {
           </Txt>
         )}
       </If>
-    </View>
-  );
-}
-
-function ChangingLabel(props: { text: StepText }) {
-  const incoming = createMotion();
-  const outgoing = createMotion();
-  const previous = signal<StepText | undefined>(undefined);
-  let last: StepText | undefined;
-  effect(() => {
-    const next = props.text;
-    const old = last;
-    last = next;
-    if (!old?.live || reduceMotion() ||
-        (old.verb === next.verb && old.object === next.object && old.who === next.who)) return;
-    previous.set(old);
-    const duration = next.live ? 120 : 220;
-    void incoming.play({ duration, keyframes: { opacity: [0, 1], translateX: [next.live ? 0 : 16, 0] } });
-    void outgoing.play({ duration: 120, keyframes: { opacity: [1, 0] } });
-    const timer = setTimeout(() => previous.set(undefined), 120);
-    return () => {
-      clearTimeout(timer);
-      previous.set(undefined);
-      incoming.reset();
-      outgoing.reset();
-    };
-  });
-  return (
-    <View class="relative min-w-0 shrink">
-      <View style={incoming.style}><Label text={props.text} /></View>
-      <If when={previous()}>
-        {(old) => <View class="absolute inset-0" style={outgoing.style}><Label text={old()} /></View>}
-      </If>
-    </View>
-  );
-}
-
-function Line(props: StepLineProps) {
-  const open = () => props.open === true;
-  return (
-    <View class="max-w-full flex-row items-center gap-1.5" classList={{ "min-h-9": props.nested, "min-h-7": !props.nested }}>
-      <TraceActivity live={props.text.live} waiting={props.text.waiting}>
-        <ChangingLabel text={props.text} />
-      </TraceActivity>
-      <If when={props.text.added != null}>
+      <If when={(props.text.added ?? 0) > 0 || (props.text.removed ?? 0) > 0}>
         <View class="shrink-0 flex-row gap-[5px]">
-          <Txt size="step" tone="success" tabular>
-            {t("diff.added", { count: props.text.added ?? 0 })}
-          </Txt>
+          <If when={(props.text.added ?? 0) > 0}>
+            <Txt size="step" tone="success" tabular>
+              {t("diff.added", { count: props.text.added ?? 0 })}
+            </Txt>
+          </If>
           <If when={(props.text.removed ?? 0) > 0}>
             <Txt size="step" tone="destructive" tabular>
               {t("diff.removed", { count: props.text.removed ?? 0 })}
@@ -113,20 +89,24 @@ function Line(props: StepLineProps) {
 export function StepLine(props: StepLineProps) {
   const label = () => {
     const text = props.text;
-    const action = text.object ? t("step.label", { verb: text.verb, object: text.object }) : text.verb;
+    const object = [text.who, text.object].filter(Boolean).join(" ");
+    const action = object ? t("step.label", { verb: text.verb, object }) : text.verb;
     return text.trailer ? joinParts([action, text.trailer]) : action;
   };
   return (
     <If when={props.onToggle} else={<Line {...props} />}>
       {(toggle) => (
-        <Pressable
+        <View
+          role="button"
+          focusable
+          class="group self-start max-w-full cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-focus"
           testID={props.testID}
-          label={label()}
-          expanded={props.open}
+          accessibilityLabel={label()}
+          accessibilityState={{ expanded: props.open === true }}
           onPress={() => toggle()()}
         >
           <Line {...props} />
-        </Pressable>
+        </View>
       )}
     </If>
   );

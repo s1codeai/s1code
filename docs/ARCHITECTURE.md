@@ -14,7 +14,7 @@
 | 组件库 | `nsh/base`（只有行为、没有外观）之上自建样式层 `app/src/ui/` | NSH 官方本来就要求每个应用自建 `ui` 层；外观完全自控 |
 | 界面风格 | 文字优先的极简风格 | 见 FRONTEND.md §1 |
 | 国际化 | 从第一行界面代码起走 i18n；默认语言 `en`，随附 `zh-CN` | 文案与代码分离，英文同时是最终回退语言 |
-| 开发内环 | NSH Web 目标 + 固定场景数据；macOS 原生每日回归 | Web 目标迭代最快，但与原生差异最大，不能只看 Web |
+| 开发内环 | NSH Web 目标连接隔离的 Fake Daemon；原生专属改动在 macOS 验证 | Web 目标迭代最快，但与原生差异最大，不能只看 Web |
 | 远程认证 | 客户端与远程 Daemon 之间统一 Noise_IK | 一条握手路径，不再为 Tailscale 单独做签名挑战 |
 | 编排 | 完全照搬 T3 Code 的实现模式：33 个工具、本机 HTTP `/mcp`、唤醒与权限规则、peer link | T3 已经用真实使用与 eval 验证过；见 [ORCHESTRATION.md](./ORCHESTRATION.md) |
 | 并行写入 | 照 T3：子任务默认在父 checkout 里运行，需要隔离时用 `isolation: "worktree"` | 串行会把并行调研也拖成串行 |
@@ -55,7 +55,7 @@ flowchart LR
     subgraph Client["客户端（NSH mixed）"]
         V["TSX 视图<br/>features → ui → nsh/base"]
         N["s1-native（nshm）<br/>访问器 + 动作"]
-        C["s1-client-core<br/>连接 · 同步 · 状态折叠 · 固定场景"]
+        C["s1-client-core<br/>连接 · 同步 · 状态折叠"]
         V <--> N
         N --- C
     end
@@ -100,7 +100,7 @@ flowchart LR
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
 | `crates/s1-relay` | 零知识中继 |
-| `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态、固定场景数据源。不依赖 NSH，可用 `cargo test` 独立测试 |
+| `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
 | `app/src/features` | 业务界面，只组合 `ui` 与 `store` |
@@ -155,7 +155,7 @@ Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`*
 
 Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
 
-**仅供 Web 目标开发使用的本机 WebSocket**：`./scripts/web.sh --daemon` 通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。脚本使用独立数据目录、Git 沙盒与 Fake Agent。
+**仅供 Web 目标开发使用的本机 WebSocket**：`./scripts/web.sh` 通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。脚本使用独立数据目录、Git 沙盒与 Fake Agent。
 
 ### 6.2 身份与配对
 
@@ -323,7 +323,7 @@ command = "/opt/homebrew/bin/claude"
 CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会注册八个 Fake 画像（`fake`、`fake-claude`、`fake-codex`、`fake-acp`、`fake-agy`、`fake-dsh`、`fake-pi`、`fake-opencode`），通过 `/profile` 查看当前能力声明。它们共用假驱动（`FakeProvider`，按提示词选择脚本回放，默认执行解析器修复轮次），用于测试、联调与演示，不消耗额度。
+Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 启动的 Daemon 会注册八个 Fake 画像（`fake`、`fake-claude`、`fake-codex`、`fake-acp`、`fake-agy`、`fake-dsh`、`fake-pi`、`fake-opencode`），选择 `profile` 模型查看当前能力声明。它们共用假驱动（`FakeProvider`，模型编号决定场景，未指定模型时执行解析器修复轮次），用于测试、联调与演示，不消耗额度。
 
 ### 9.2 归一化
 
@@ -424,7 +424,7 @@ features  →  store  →  s1-native（nshm）  →  s1-client-core
 
 - **环境与列表状态**：启动时取一次快照，之后由 Rust 在变更时推送（环境、工作区、Thread 摘要、Agent、待审批、设置等），每个订阅返回 `Stop` 句柄并随 owner 自动释放。
 - **Thread 条目按需订阅**：条目分两级订阅。一级只推某 Thread 的条目 id 列表（增删时变化）；二级推单个条目的 `ItemUpdate`（`full` 或 `append`），一批更新里某条目只有文字追加时只传追加的片段，其他变化（新建、状态或字段变化、结束、重连补齐）才推整条，避免高频全量穿过桥接。某 Thread 的首个条目列表监听触发向 Daemon 订阅，最后一个停止时退订；再次订阅带上已知 `seq` 补齐缺失事件。
-- **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句；固定场景下除审批外返回只读回放错误码。`code` 的类型是 `s1-native` 的 `FailureCode`（`PropEnum`，TSX 里是字符串联合）：协议的 `ErrorCode` 经穷举的 `From` 映射进来，界面用 `Record<FailureCode, …>` 为每个码选文案，新增码时 Rust 编译与 `nsh check` 都会要求补齐两端。视图字段与动作参数里的状态、类别、动作与权限档位也用同样的 `PropEnum`（多数由 `codes.rs` 从协议枚举生成，双向穷举映射），TSX 不经手协议字符串，未知值在桥接边界就被拒绝。线程状态由 `s1-client-core` 统一给出：已知轮次全部结束而环境流的状态更新未到时，按最后一轮的结束原因给出落定状态，界面不自行推断。`revealPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
+- **动作**：改变状态的动作在 TSX 侧都是 Promise，以 `{ ok, code, id }` 报告结果，失败只给错误码，不返回自然语言错误句。`code` 的类型是 `s1-native` 的 `FailureCode`（`PropEnum`，TSX 里是字符串联合）：协议的 `ErrorCode` 经穷举的 `From` 映射进来，界面用 `Record<FailureCode, …>` 为每个码选文案，新增码时 Rust 编译与 `nsh check` 都会要求补齐两端。视图字段与动作参数里的状态、类别、动作与权限档位也用同样的 `PropEnum`（多数由 `codes.rs` 从协议枚举生成，双向穷举映射），TSX 不经手协议字符串，未知值在桥接边界就被拒绝。线程状态由 `s1-client-core` 统一给出：已知轮次全部结束而环境流的状态更新未到时，按最后一轮的结束原因给出落定状态，界面不自行推断。`revealPath` 这类本机系统操作同步返回是否成功，`pickFolder`、`daemonInfo` 这类查询返回值或空。
 
 TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store/` 把快照与推送镜像成 TSX signal，对 `features` 只导出读取函数与动作；日后升级到带 Rust Accessor 的 NSH 版本时只改 `src/store`。
 
@@ -436,14 +436,14 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 - 连接会话跑在独立线程的单线程 tokio 运行时上（`enable_all`），不依赖 NSH 自带运行时的驱动配置；它把响应与事件按到达顺序处理，订阅的快照一定先于该 Thread 的后续事件交给引擎线程。
 - 会调用 `spawn` 的同步模块函数必须带 `&mut ModuleCx` 参数（TSX 侧因此返回 Promise）；不带的话运行时 panic `no reactive runtime`，编译器同样拦不住。
 
-### 13.4 固定场景
+### 13.4 开发场景
 
-`s1-client-core` 内置一个不联网的数据源，回放 Daemon 用假驱动录制的事件序列。场景由 `Storage` 的 `scene` 键选择而不是启动参数，因为测试运行器读不到环境变量；选定后应用直接进入对应状态。界面开发、截图比对、演示都用它，前端不依赖后端进度。取值与用法见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.3。
+开发环境启动独立的 `s1-daemon` 和 Git 沙盒。Fake 通过正常的模型探测接口列出场景；新对话与已有对话都使用同一模型选择器。消息、工具事件、审批和历史数据走正常的协议与状态归约路径。
 
 ### 13.5 开发内环
 
 - Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），所以每个功能完成前必须在 macOS 原生目标上过一遍。命令与环境见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6。
-- 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 目标默认只接固定场景；需要连真实 Daemon 时走 §6.1 的开发用 WebSocket。
+- 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 开发环境连接隔离 Daemon，走 §6.1 的开发用 WebSocket。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid` 在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，客户端侧以 `default-features = false` 引用。
 
 ### 13.6 自建组件层

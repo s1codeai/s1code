@@ -5,7 +5,7 @@ use serde_json::json;
 impl Turn<'_> {
     pub(super) async fn display(&mut self, name: &str) -> Result<(), Stop> {
         match name {
-            "/tools-rich" => {
+            "tools-rich" => {
                 self.tools(false).await?;
                 let cwd = self.cwd.display().to_string();
                 let output = format!(
@@ -48,15 +48,15 @@ impl Turn<'_> {
                 self.message("Tool inspection complete. One command failed.")
                     .await
             }
-            "/render" => {
+            "render" => {
                 let example = format!(
                     "## Render samples\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
                     "large block\n".repeat(768)
                 );
                 self.message(&example).await
             }
-            "/context" => {
-                match self.prompt.split_whitespace().nth(1) {
+            "context" => {
+                match self.variant {
                     Some("compact") => self.context /= 4,
                     Some("reset") => {
                         self.context = 1_200;
@@ -78,7 +78,7 @@ impl Turn<'_> {
                 ))
                 .await
             }
-            _ if self.prompt.split_whitespace().nth(1) == Some("demo") => {
+            _ if self.variant == Some("demo") && self.attachments.is_empty() => {
                 self.attachment_demo().await
             }
             _ => {

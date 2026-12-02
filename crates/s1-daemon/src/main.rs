@@ -52,6 +52,8 @@ enum Cmd {
         #[arg(long)]
         agent: String,
         #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
         project: Option<PathBuf>,
         #[arg(long, value_enum, default_value_t = Mode::ApprovalRequired)]
         mode: Mode,
@@ -113,6 +115,7 @@ fn child_env() -> s1_provider::Env {
 }
 
 fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Result<Launcher> {
+    let fake_only = fake_only || std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1");
     let registry = if fake_only {
         AgentRegistry::empty()
     } else {
@@ -130,7 +133,7 @@ fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Resu
             AgentKind::Fake,
             Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
         );
-    if fake_only || std::env::var("S1_FAKE_AGENT").is_ok_and(|v| v == "1") {
+    if fake_only {
         for profile in s1_provider::fake::Profile::ALL {
             let id = profile.id();
             let provider =
@@ -193,6 +196,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Cmd::Chat {
             agent,
+            model,
             project,
             mode,
             approve,
@@ -201,6 +205,7 @@ async fn main() -> anyhow::Result<()> {
             chat(
                 &socket,
                 &agent,
+                model,
                 project,
                 mode.into(),
                 approve.map(Into::into),
@@ -267,6 +272,7 @@ async fn serve(
 async fn chat(
     socket: &Path,
     agent: &str,
+    model: Option<String>,
     project: Option<PathBuf>,
     mode: PermissionMode,
     approve: Option<Decision>,
@@ -323,7 +329,7 @@ async fn chat(
             agent_id: agent.to_owned(),
             title: Some(title),
             permission_mode: Some(mode),
-            model_id: None,
+            model_id: model,
             effort: None,
             interaction_mode: None,
         })

@@ -244,6 +244,7 @@ impl Harness {
 
 fn prompt(text: &str) -> DriverCommand {
     DriverCommand::Prompt {
+        wake: false,
         text: text.into(),
         attachments: Vec::new(),
     }
@@ -294,6 +295,7 @@ async fn rejected_steer_is_sent_as_the_next_prompt() {
     assert_eq!(
         driver.next().await,
         DriverCommand::Prompt {
+            wake: false,
             text: "steer me".into(),
             attachments: vec![attachment]
         }

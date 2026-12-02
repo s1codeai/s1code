@@ -14,6 +14,15 @@ async function settle(opening: ReturnType<typeof open>) {
   return app;
 }
 
+async function ask(app: Awaited<ReturnType<typeof open>>) {
+  await app.waitFor("id:composer-input");
+  if (!app.shows("id:approval-once")) {
+    await app.type("id:composer-input", "Verify the parser");
+    await app.submit("id:composer-input");
+  }
+  await app.waitFor("id:approval-once", { timeout: 10000 });
+}
+
 async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Promise<boolean> {
   try {
     await app.screenshot(`${shots}-${name}.png`);
@@ -26,13 +35,12 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
 
 async function expandAll(app: Awaited<ReturnType<typeof open>>) {
   await app.press("id:worked");
-  await app.press("id:explored-itm_01M8NRCKGS8R16BSWT7K74Y04K");
-  await app.press("id:explored-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
-  await app.press("id:step-itm_01M8NRCM19SQ9PB9HEHEFVCYHF");
+  await app.press("id:trace-segment >> nth=0");
+  await app.press("id:trace-segment >> nth=1");
 }
 
 test("wide english, light and dark", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: { scene: "final" } }));
+  const app = await settle(open("../App.tsx", { ...wide, storage: {} }));
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "01-wide-light-en-final"))) return;
   await app.press("id:nav-search");
@@ -54,8 +62,8 @@ test("wide english, light and dark", async () => {
   await app.hover("id:composer-input");
   await app.wait(200);
   await expandAll(app);
-  await app.press("id:step-itm_01M8NRCM56PSATGAFTK4M4CP98");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("parser::trims_keys")));
+  await app.press("text:cargo test");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("trims_key_and_value")));
   await capture(app, "02-wide-light-en-expanded");
   await app.setColorScheme("dark");
   await app.wait(400);
@@ -66,25 +74,27 @@ test("wide english, light and dark", async () => {
 }, 120000);
 
 test("wide approval in both languages", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: { scene: "manual" } }));
-  await app.waitFor("id:approval-once", { timeout: 8000 });
+  const app = await settle(open("../App.tsx", { ...wide, storage: {} }));
+  await ask(app);
   if (!(await capture(app, "05-wide-light-en-approval"))) return;
   await app.press("id:agent-menu");
   await app.wait(300);
   await app.press("id:permission-menu");
   await app.wait(300);
   await capture(app, "06-wide-light-en-menu");
-  const zh = await settle(open("../App.tsx", { ...wide, storage: { scene: "manual", locale: "zh-CN" } }));
-  await zh.waitFor("id:approval-once", { timeout: 8000 });
+  const zh = await settle(open("../App.tsx", { ...wide, storage: { locale: "zh-CN" } }));
+  await ask(zh);
   await capture(zh, "07-wide-light-zh-approval");
   await zh.setColorScheme("dark");
   await zh.wait(400);
   await capture(zh, "08-wide-dark-zh-approval");
+  await zh.press("id:approval-once");
+  await zh.waitFor("id:approval-dock", { state: "gone" });
 }, 120000);
 
 test("wide chinese expanded and settings", async () => {
-  const app = await settle(open("../App.tsx", { ...wide, storage: { scene: "final", locale: "zh-CN" } }));
-  await app.waitFor("text:工作了", { timeout: 10000 });
+  const app = await settle(open("../App.tsx", { ...wide, storage: { locale: "zh-CN" } }));
+  await app.waitFor("text:用时", { timeout: 10000 });
   if (!(await capture(app, "09-wide-light-zh-final"))) return;
   await expandAll(app);
   await capture(app, "10-wide-light-zh-expanded");
@@ -99,20 +109,20 @@ test("wide chinese expanded and settings", async () => {
 }, 120000);
 
 test("compact and narrow", async () => {
-  const app = await settle(open("../App.tsx", { ...compact, storage: { scene: "final" } }));
+  const app = await settle(open("../App.tsx", { ...compact, storage: {} }));
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "12-compact-light-en"))) return;
   await app.press("id:chip-changes");
   await app.wait(300);
   await capture(app, "13-compact-light-en-workbench");
-  const phone = await settle(open("../App.tsx", { ...narrow, storage: { scene: "final" } }));
+  const phone = await settle(open("../App.tsx", { ...narrow, storage: {} }));
   await phone.waitFor("text:Worked for", { timeout: 10000 });
   await capture(phone, "14-narrow-light-en");
   await phone.press("id:open-drawer");
   await phone.wait(500);
   await capture(phone, "15-narrow-light-en-drawer");
-  const phoneZh = await settle(open("../App.tsx", { ...narrow, storage: { scene: "manual", locale: "zh-CN" } }));
-  await phoneZh.waitFor("id:approval-once", { timeout: 8000 });
+  const phoneZh = await settle(open("../App.tsx", { ...narrow, storage: { locale: "zh-CN" } }));
+  await ask(phoneZh);
   await phoneZh.setColorScheme("dark");
   await phoneZh.wait(400);
   await capture(phoneZh, "16-narrow-dark-zh-approval");

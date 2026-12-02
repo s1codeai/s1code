@@ -5,7 +5,7 @@ export function connectWeb(): boolean {
   const address = UrlScheme.url();
   if (!address) return false;
   const page = new URL(address);
-  if (page.protocol !== "http:" || page.hostname !== "127.0.0.1" || page.searchParams.get("daemon") !== "1") return false;
+  if (page.protocol !== "http:" || page.hostname !== "127.0.0.1") return false;
   let delay = 150;
   async function connect() {
     try {

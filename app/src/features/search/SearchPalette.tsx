@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { timelineNow, openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -79,7 +79,7 @@ function Row(props: { entry: CommandEntry }) {
       <If when={thread()}>
         {(found) => (
           <Txt size="small" tone="4" tabular>
-            {formatAge(found().updatedAt, timelineNow())}
+            {formatAge(found().updatedAt, Date.now())}
           </Txt>
         )}
       </If>

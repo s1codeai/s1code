@@ -1,9 +1,10 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { threads } from "../../store/client";
+import { currentThread, projectOf, threads } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode } from "../../store/client";
+import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
-import { baseName } from "./paths";
+import { baseName, relativePath } from "./paths";
 
 export type TrailerTone = "4" | "warning" | "destructive";
 
@@ -101,6 +102,22 @@ function searchTrailer(item: ItemView): string | undefined {
   return tn("step.matches", item.matches);
 }
 
+function workspacePath(path: string): string {
+  return relativePath(path, projectOf(currentThread())?.workspaceRoot);
+}
+
+function toolName(tool: string): string {
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
+  return mcp ? `${mcp[1]}/${mcp[2]}` : tool;
+}
+
+function editObject(item: ItemView): string {
+  if (item.action === "move" && item.newPath && item.newPath !== item.path) {
+    return t("step.moveTarget", { from: baseName(item.path), to: baseName(item.newPath) });
+  }
+  return baseName(item.newPath ?? item.path);
+}
+
 export function planSummary(item: ItemView): string {
   const done = item.entries.filter((entry) => entry.status === "completed").length;
   return tn("step.planItems", item.entries.length, { done });
@@ -111,7 +128,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
   if (approval && item.kind !== "execCommand") {
     return {
       verb: t("step.awaitingApproval"),
-      object: approval.path ?? approval.title ?? item.target,
+      object: approval.path ? workspacePath(approval.path) : approval.title ?? workspacePath(item.target),
       waiting: true,
       live: false,
       expandable: false,
@@ -120,13 +137,14 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
   const outcome = item.status === "failed" ? t("step.failed") : item.status === "cancelled" ? t("step.stopped") : undefined;
   const outcomeTone = item.status === "failed" ? "destructive" : "4";
   switch (item.kind) {
-    case "thought":
-      return {
-        verb: live ? t("step.thinking") : t("step.thought"),
-        object: live ? undefined : item.durationMs != null && item.durationMs >= 1000 ? formatDuration(item.durationMs) : t("step.briefly"),
-        live,
-        expandable: item.text.length > 0,
-      };
+    case "thought": {
+      if (live) return { verb: t("step.thinking"), live: true, expandable: item.text.length > 0 };
+      if (item.durationMs != null && item.durationMs >= 1000) {
+        return { verb: t("step.thought"), object: formatDuration(item.durationMs), live: false, expandable: item.text.length > 0 };
+      }
+      const brief = splitAtSlot(t("step.thoughtBriefly", { sep: slot }));
+      return { verb: brief.before, object: brief.after || undefined, live: false, expandable: item.text.length > 0 };
+    }
     case "plan":
       return { verb: t("step.plan"), object: planSummary(item), live: false, expandable: item.entries.length > 0 };
     case "system":
@@ -135,7 +153,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       const read = item.action === "read";
       return {
         verb: actionVerb(item.action, live),
-        object: read ? baseName(item.target) : item.target,
+        object: read ? baseName(item.target) : workspacePath(item.target),
         trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
@@ -145,11 +163,11 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "editDiff":
       return {
         verb: actionVerb(item.action, live),
-        object: baseName(item.newPath ?? item.path),
+        object: editObject(item),
         trailer: outcome,
         trailerTone: outcomeTone,
-        added: item.status === "completed" ? item.added : undefined,
-        removed: item.action === "create" ? undefined : item.removed,
+        added: item.status === "completed" && item.action !== "move" ? item.added : undefined,
+        removed: item.action === "create" || item.action === "move" ? undefined : item.removed,
         live,
         expandable: item.hunks.length > 0,
       };
@@ -183,15 +201,19 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
         expandable: true,
       };
     }
-    case "generic":
+    case "generic": {
+      const call = (item.action ?? "call") === "call" && item.tool.length > 0;
+      const target = item.target && item.target !== item.tool ? workspacePath(item.target) : undefined;
       return {
         verb: actionVerb(item.action, live),
-        object: item.target,
+        who: call ? toolName(item.tool) : undefined,
+        object: call ? target : workspacePath(item.target),
         trailer: outcome,
         trailerTone: outcomeTone,
         live,
         expandable: item.preview.length > 0,
       };
+    }
     case "question": {
       const dismissed = item.status === "cancelled" || item.status === "failed";
       return {
@@ -211,7 +233,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       const status = delegationStatus(child);
       return {
         verb: actionVerb("delegate", live),
-        who: item.agentId,
+        who: agentName(item.agentId),
         object: item.target,
         trailer: status.text,
         trailerTone: status.tone,
@@ -261,6 +283,8 @@ function countLabel(item: ItemView): CountLabel {
   }
 }
 
+const summaryParts = 3;
+
 export function exploredSummary(items: ItemView[], approval?: ApprovalView, ended = false): StepText {
   const waiting = approval && items.find((item) => item.itemId === approval.itemId);
   const active = waiting ?? (!ended && items.findLast((item) =>
@@ -278,6 +302,10 @@ export function exploredSummary(items: ItemView[], approval?: ApprovalView, ende
     const key = countLabel(item);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const parts = Array.from(counts, ([label, count]) => label(count));
+  const entries = Array.from(counts);
+  const shown = entries.slice(0, summaryParts);
+  const hidden = entries.slice(summaryParts).reduce((sum, [, count]) => sum + count, 0);
+  const parts = shown.map(([label, count]) => label(count));
+  if (hidden > 0) parts.push(tn("explore.more", hidden));
   return { verb: joinParts(parts), trailer: failure, trailerTone: failure ? "destructive" : undefined, live: false, expandable: true };
 }

@@ -232,6 +232,14 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
                 .is_some_and(|t| t.item(&queued.item_id).is_some())
         })
         .await;
+    let history = client.store.thread(&id).unwrap();
+    let interrupted = &history.item(&first.item_id).unwrap().turn_id;
+    assert!(
+        history
+            .turns()
+            .iter()
+            .any(|turn| &turn.turn_id == interrupted && turn.ended_at.is_some())
+    );
     assert!(
         client.links.iter().any(|l| matches!(l, Link::Offline(_))),
         "{:?}",
@@ -325,7 +333,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             agent_id: "fake".into(),
             title: Some("Peer approval".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
-            model_id: None,
+            model_id: Some("approvals".into()),
             effort: None,
             interaction_mode: None,
         })
@@ -358,7 +366,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await;
     assert_eq!(local.store.env().projects().count(), 1);
 
-    let accepted = peer.send(&id, "/approvals").await;
+    let accepted = peer.send(&id, "Check the proposed tool actions").await;
     peer.until("peer approval", |c| {
         c.store.env().permissions().count() == 1
     })
