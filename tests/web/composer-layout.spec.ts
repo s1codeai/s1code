@@ -24,11 +24,12 @@ for (const width of [1180, 420]) {
     const user = await horizontalBounds(transcript.getByTestId(/^bubble-itm_/).first());
     const env = page.getByTestId("env-menu");
     expect((await horizontalBounds(page.getByTestId("plus-menu").first().locator("img").first())).center).toBe(prose.left);
-    expect((await horizontalBounds(env.locator("img").first())).center).toBe(prose.left);
+    const envIcon = await horizontalBounds(env.locator("img").first());
+    expect(envIcon.center).toBe(prose.left);
     expect(task.left).toBe(prose.left + 32);
     expect(placeholder.left).toBe(prose.left + 24);
     expect((await horizontalBounds(typed)).left).toBe(placeholder.left);
-    expect((await horizontalBounds(env.getByText("repo", { exact: true }))).left).toBe(placeholder.left);
+    expect((await horizontalBounds(env.getByText("repo", { exact: true }))).left).toBe(envIcon.right + 4);
     expect((await horizontalBounds(page.getByTestId("send"))).center).toBe(user.right);
     expect((await horizontalBounds(page.getByTestId("context-ring").locator("canvas"))).center).toBe(user.right);
   });

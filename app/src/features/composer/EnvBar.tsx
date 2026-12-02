@@ -41,7 +41,7 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
       variant="inline"
       testID={props.testID}
       leading={
-        <View class="w-6 shrink-0 items-center" classList={{ "mr-2": !!props.project }}>
+        <View class="shrink-0 pl-[5px]">
           <EnvIndicator envId={props.envId} />
         </View>
       }
