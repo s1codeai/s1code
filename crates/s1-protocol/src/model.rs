@@ -42,15 +42,32 @@ impl ThreadStatus {
     }
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum ProjectKind {
+        #[default]
+        Workspace => "workspace",
+        Scratch => "scratch",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project_id: ProjectId,
     pub name: String,
     pub workspace_root: String,
+    #[serde(default)]
+    pub kind: ProjectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl ProjectSummary {
+    pub fn is_scratch(&self) -> bool {
+        self.kind == ProjectKind::Scratch
+    }
 }
 
 string_enum! {

@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -291,6 +291,14 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 10)?;
         tx.commit()?;
     }
+    if version < 11 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'workspace';",
+        )?;
+        tx.pragma_update(None, "user_version", 11)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -389,6 +397,13 @@ mod tests {
                 .thread(&s1_protocol::ids::ThreadId::from_raw("fixture-thread"))
                 .unwrap();
             assert_eq!(thread.title, "Git snapshot");
+            assert_eq!(
+                store
+                    .project(&s1_protocol::ids::ProjectId::from_raw("fixture-project"))
+                    .unwrap()
+                    .kind,
+                s1_protocol::model::ProjectKind::Workspace
+            );
             assert_eq!(
                 thread.git_status,
                 (version >= 8).then(|| {
