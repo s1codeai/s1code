@@ -1,117 +1,145 @@
-import terminal from "../../assets/icons/terminal.svg";
-import cube from "../../assets/icons/cube.svg";
-import chat from "../../assets/icons/chat.svg";
-import keyboard from "../../assets/icons/keyboard.svg";
-import cloud from "../../assets/icons/cloud.svg";
-import laptop from "../../assets/icons/laptop.svg";
-import info from "../../assets/icons/info.svg";
-import refresh from "../../assets/icons/refresh.svg";
-import reply from "../../assets/icons/reply.svg";
-import trash from "../../assets/icons/trash.svg";
-import external from "../../assets/icons/external.svg";
+import agent from "../../assets/icons/agent.svg";
+import alertCircle from "../../assets/icons/alert-circle.svg";
 import archive from "../../assets/icons/archive.svg";
+import arrowDown from "../../assets/icons/arrow-down.svg";
+import arrowLeft from "../../assets/icons/arrow-left.svg";
 import arrowRight from "../../assets/icons/arrow-right.svg";
 import arrowUp from "../../assets/icons/arrow-up.svg";
-import back from "../../assets/icons/back.svg";
+import bell from "../../assets/icons/bell.svg";
+import branch from "../../assets/icons/branch.svg";
+import chat from "../../assets/icons/chat.svg";
 import check from "../../assets/icons/check.svg";
+import checkCircle from "../../assets/icons/check-circle.svg";
 import chevronDown from "../../assets/icons/chevron-down.svg";
-import chevronRight from "../../assets/icons/chevron-right.svg";
 import chevronLeft from "../../assets/icons/chevron-left.svg";
+import chevronRight from "../../assets/icons/chevron-right.svg";
 import close from "../../assets/icons/close.svg";
-import compose from "../../assets/icons/compose.svg";
+import cloud from "../../assets/icons/cloud.svg";
+import code from "../../assets/icons/code.svg";
+import collapseAll from "../../assets/icons/collapse-all.svg";
 import copy from "../../assets/icons/copy.svg";
+import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
+import external from "../../assets/icons/external.svg";
+import file from "../../assets/icons/file.svg";
+import fileTree from "../../assets/icons/file-tree.svg";
+import filter from "../../assets/icons/filter.svg";
 import folder from "../../assets/icons/folder.svg";
 import folderOpen from "../../assets/icons/folder-open.svg";
-import folderPlus from "../../assets/icons/folder-plus.svg";
-import fork from "../../assets/icons/fork.svg";
-import menu from "../../assets/icons/menu.svg";
-import more from "../../assets/icons/more.svg";
-import panel from "../../assets/icons/panel.svg";
-import sidebar from "../../assets/icons/sidebar.svg";
-import plus from "../../assets/icons/plus.svg";
-import search from "../../assets/icons/search.svg";
-import sliders from "../../assets/icons/sliders.svg";
-import stop from "../../assets/icons/stop.svg";
-
-import pin from "../../assets/icons/pin.svg";
-import pinOff from "../../assets/icons/pin-off.svg";
-import filter from "../../assets/icons/filter.svg";
-import pencil from "../../assets/icons/pencil.svg";
-import alertCircle from "../../assets/icons/alert-circle.svg";
-import xCircle from "../../assets/icons/x-circle.svg";
-import checkCircle from "../../assets/icons/check-circle.svg";
-import bell from "../../assets/icons/bell.svg";
+import info from "../../assets/icons/info.svg";
+import keyboard from "../../assets/icons/keyboard.svg";
+import laptop from "../../assets/icons/laptop.svg";
 import loader from "../../assets/icons/loader.svg";
-import dashedCircle from "../../assets/icons/dashed-circle.svg";
-import unarchive from "../../assets/icons/unarchive.svg";
-import arrowDown from "../../assets/icons/arrow-down.svg";
-import shield from "../../assets/icons/shield.svg";
-import zap from "../../assets/icons/zap.svg";
-import file from "../../assets/icons/file.svg";
 import maximize from "../../assets/icons/maximize.svg";
-import details from "../../assets/icons/details.svg";
-import branch from "../../assets/icons/branch.svg";
-import pullRequest from "../../assets/icons/pull-request.svg";
-import code from "../../assets/icons/code.svg";
 import minimize from "../../assets/icons/minimize.svg";
+import model from "../../assets/icons/model.svg";
+import more from "../../assets/icons/more.svg";
+import newChat from "../../assets/icons/new-chat.svg";
+import pending from "../../assets/icons/pending.svg";
+import pin from "../../assets/icons/pin.svg";
+import plan from "../../assets/icons/plan.svg";
+import plus from "../../assets/icons/plus.svg";
+import preferences from "../../assets/icons/preferences.svg";
+import pullRequest from "../../assets/icons/pull-request.svg";
+import refresh from "../../assets/icons/refresh.svg";
+import rename from "../../assets/icons/rename.svg";
+import reply from "../../assets/icons/reply.svg";
+import search from "../../assets/icons/search.svg";
+import settings from "../../assets/icons/settings.svg";
+import shield from "../../assets/icons/shield.svg";
+import sidebar from "../../assets/icons/sidebar.svg";
+import stop from "../../assets/icons/stop.svg";
+import subagents from "../../assets/icons/subagents.svg";
+import terminal from "../../assets/icons/terminal.svg";
+import tool from "../../assets/icons/tool.svg";
+import trash from "../../assets/icons/trash.svg";
+import unarchive from "../../assets/icons/unarchive.svg";
+import unpin from "../../assets/icons/unpin.svg";
+import workbench from "../../assets/icons/workbench.svg";
+import workspace from "../../assets/icons/workspace.svg";
+import workspaceAdd from "../../assets/icons/workspace-add.svg";
+import workspaceOpen from "../../assets/icons/workspace-open.svg";
+import zap from "../../assets/icons/zap.svg";
+import microArrowRight from "../../assets/icons/micro/arrow-right.svg";
+import microCheck from "../../assets/icons/micro/check.svg";
+import microChevronDown from "../../assets/icons/micro/chevron-down.svg";
+import microChevronLeft from "../../assets/icons/micro/chevron-left.svg";
+import microChevronRight from "../../assets/icons/micro/chevron-right.svg";
+import microClose from "../../assets/icons/micro/close.svg";
+
 export const icons = {
-  file,
-  details,
-  branch,
-  "pull-request": pullRequest,
-  code,
-  maximize,
-  minimize,
-  pin,
-  "pin-off": pinOff,
-  filter,
-  pencil,
+  agent,
   "alert-circle": alertCircle,
-  "x-circle": xCircle,
-  "check-circle": checkCircle,
-  bell,
-  loader,
-  "dashed-circle": dashedCircle,
-  unarchive,
-  "arrow-down": arrowDown,
-  shield,
-  zap,
-  terminal,
-  cube,
-  chat,
-  keyboard,
-  laptop,
-  cloud,
-  info,
-  refresh,
-  reply,
-  trash,
-  external,
   archive,
+  "arrow-down": arrowDown,
+  "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,
-  back,
+  bell,
+  branch,
+  chat,
   check,
+  "check-circle": checkCircle,
   "chevron-down": chevronDown,
-  "chevron-right": chevronRight,
   "chevron-left": chevronLeft,
+  "chevron-right": chevronRight,
   close,
-  compose,
+  cloud,
+  code,
+  "collapse-all": collapseAll,
   copy,
+  details,
   diff,
+  external,
+  file,
+  "file-tree": fileTree,
+  filter,
   folder,
   "folder-open": folderOpen,
-  "folder-plus": folderPlus,
-  fork,
-  menu,
+  info,
+  keyboard,
+  laptop,
+  loader,
+  maximize,
+  minimize,
+  model,
   more,
-  panel,
-  sidebar,
+  "new-chat": newChat,
+  pending,
+  pin,
+  plan,
   plus,
+  preferences,
+  "pull-request": pullRequest,
+  refresh,
+  rename,
+  reply,
   search,
-  sliders,
+  settings,
+  shield,
+  sidebar,
   stop,
+  subagents,
+  terminal,
+  tool,
+  trash,
+  unarchive,
+  unpin,
+  workbench,
+  workspace,
+  "workspace-add": workspaceAdd,
+  "workspace-open": workspaceOpen,
+  zap,
+};
+
+export const microIcons = {
+  "arrow-right": microArrowRight,
+  check: microCheck,
+  "chevron-down": microChevronDown,
+  "chevron-left": microChevronLeft,
+  "chevron-right": microChevronRight,
+  close: microClose,
 };
 
 export type IconName = keyof typeof icons;
+export type MicroIconName = keyof typeof microIcons;

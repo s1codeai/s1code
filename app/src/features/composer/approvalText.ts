@@ -24,7 +24,7 @@ const actionIcons: Record<ActionGroup, IconName> = {
   delete: "trash",
   edit: "diff",
   fetch: "cloud",
-  generic: "cube",
+  generic: "tool",
 };
 
 export function approvalIcon(action: ActionCode): IconName {

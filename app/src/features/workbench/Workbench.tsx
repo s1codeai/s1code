@@ -54,7 +54,7 @@ function paneIcon(pane: WorkbenchPane): IconName {
   if (pane.kind === "files") return "folder";
   if (pane.kind === "file") return "file";
   if (pane.kind === "terminal") return "terminal";
-  return isSideChat(threadOf(pane)) ? "chat" : "cube";
+  return isSideChat(threadOf(pane)) ? "chat" : "agent";
 }
 
 export function paneLabel(pane: WorkbenchPane): string {
@@ -195,7 +195,7 @@ function Strip() {
           testID="maximize-workbench"
         />
         <IconButton
-          icon="panel"
+          icon="workbench"
           selected
           label={t("workbench.hide")}
           tooltip={<Tip label={t("workbench.hide")} shortcut="mod+alt+b" placement="bottom" />}

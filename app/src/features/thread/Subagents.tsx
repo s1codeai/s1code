@@ -150,7 +150,7 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
             )}
           </Each>
         }>
-          <Icon name="fork" size={16} tone="3" />
+          <Icon name="subagents" size={16} tone="3" />
         </If>
       </View>
       <View class="min-w-0 flex-1 flex-row items-center gap-2">

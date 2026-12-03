@@ -33,6 +33,10 @@ export type AgentLogoProps = {
 
 export function AgentLogo(props: AgentLogoProps) {
   const size = () => props.size ?? 16;
+  const iconSize = (): 14 | 16 | 18 => {
+    const value = size();
+    return value === 12 ? 14 : value;
+  };
   const mark = () => marks[props.kind];
   const style = () => (props.pulse === true && !reduceMotion() ? breath : undefined);
   return (
@@ -40,7 +44,7 @@ export function AgentLogo(props: AgentLogoProps) {
       when={mark()}
       else={
         <View style={style()}>
-          <Icon name="cube" size={size()} tone={props.mono ?? "3"} testID={props.testID} />
+          <Icon name="agent" size={iconSize()} tone={props.mono ?? "3"} testID={props.testID} />
         </View>
       }
     >

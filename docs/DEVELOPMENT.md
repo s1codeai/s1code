@@ -14,7 +14,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | :--- | :--- | :--- | :--- |
 | Web UI development | `./scripts/web.sh [port]` | Yes (isolated) | Hot reload and ordinary prompts against Fake scenario models |
 | Browser regression | `npm --prefix tests/web test` | Yes (isolated) | Real Chromium, WebSocket, model switching and Tool Trace interactions |
-| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, isolated app tests, `items-with-turns`), `dev-commands`, `check-doc-lang`, and `roadmap check` (needs `oxlint` or `npx`) |
+| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, isolated app tests, `items-with-turns`), `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests | `cargo xtask test-app app/App.test.tsx` | Yes (isolated) | Real `App.tsx` behavior in `en` and `zh-CN` |
 | Visual sweep (live Fake) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` |
@@ -28,7 +28,8 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 
 Check details:
 
-- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, and `roadmap check`; each individual subcommand remains callable on its own.
+- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons`; each individual subcommand remains callable on its own.
+- `cargo xtask icons` regenerates `app/src/ui/icons.ts` and the specimen page `docs/icons/index.html` from the registry `app/assets/icons/icons.toml` and the SVG masters (16 grid in `app/assets/icons/`, 12 grid in `micro/`). `cargo xtask icons sheet [name|file.svg]...` rasterizes a contact sheet into `target/icons/sheet-<n>.png` and prints the paths, for looking at icons without a browser. `cargo xtask check-icons` enforces the file format, the 1 px safe margin (measured on a resvg rasterization), solid and dot rules, registry and file sync, unique meanings, no duplicate drawings, a call site in `app/src` for every icon, and fresh generated files. Rules are in [ICONS.md](./ICONS.md); the process is `.agents/skills/design-icon`.
 - `cargo xtask roadmap` regenerates the milestone section of `docs/ROADMAP.md` and the visual page `docs/roadmap/index.html` from `docs/roadmap/revisions/r<N>.toml` (one full plan per revision) and `docs/roadmap/status.toml` (per-item status). Never hand-edit the generated parts; `roadmap check` fails when they are stale.
   - Mark progress with `cargo xtask roadmap status <item> <todo|doing|done|blocked|dropped> [--pr <url>] [--commit <sha>] [--note <text>]`. `done` requires a PR URL or commit; `blocked` requires a note.
   - Change the plan only through a fork: `cargo xtask roadmap fork "<title>"` copies the newest adopted revision into a draft `r<N+1>.toml`. Edit it and add one `[[changes]]` entry (`added`, `dropped`, `moved`, or `rescoped`, with a `why`) for every milestone, item, or gate whose existence, milestone, track, weeks, dependencies, or gate membership differs from the parent. The owner runs `cargo xtask roadmap adopt`, which seals the revision; editing a sealed revision fails the check.

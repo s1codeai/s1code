@@ -51,7 +51,7 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
         <If when={props.branch}>
           {(branch) => (
             <View class="min-w-0 max-w-[45%] shrink-0 flex-row items-center gap-1.5 pl-1">
-              <Icon name="fork" size={14} tone="3" />
+              <Icon name="branch" size={14} tone="3" />
               <Txt testID="git-status" size="small" tone="3" lines={1} shrink>{branch()}</Txt>
             </View>
           )}
