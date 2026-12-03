@@ -1,0 +1,476 @@
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_client_core::net::DaemonClient;
+use s1_daemon::engine::Engine;
+use s1_daemon::server::handle_connection;
+use s1_daemon::store::Store;
+use s1_protocol::ErrorCode;
+use s1_protocol::ops::{
+    EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet,
+    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadRef,
+    WorkspaceEntriesList, WorkspaceSearchQuery,
+};
+use s1_protocol::workbench::{
+    DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
+    GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchParams,
+};
+use s1_protocol::{ProjectSummary, ThreadId};
+use s1_transport::Connection;
+
+mod common;
+
+struct Harness {
+    client: DaemonClient,
+    project: ProjectSummary,
+    thread: ThreadId,
+    _dir: tempfile::TempDir,
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn write(dir: &Path, path: &str, text: &str) {
+    let full = dir.join(path);
+    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+    std::fs::write(full, text).unwrap();
+}
+
+fn repo(dir: &Path) {
+    git(dir, &["init", "-q", "-b", "main"]);
+    write(dir, ".gitignore", "target/\n*.log\n");
+    write(dir, "src/a.txt", "one\ntwo\n");
+    write(dir, "src/b.txt", "keep\n");
+    write(dir, "README.md", "# demo\n");
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "init"]);
+    git(dir, &["checkout", "-q", "-b", "feat"]);
+    write(dir, "src/a.txt", "one\ntwo\nthree\n");
+    git(dir, &["commit", "-q", "-am", "feat change"]);
+    write(dir, "src/b.txt", "keep\nmore\n");
+    write(dir, "notes/c.txt", "c1\nc2\n");
+    write(dir, "target/out.o", "obj");
+    write(dir, "debug.log", "noise");
+}
+
+async fn setup(init: impl FnOnce(&Path)) -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("workbench").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    init(dir.path());
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: dir.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let thread = client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("workbench".into()),
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap();
+    Harness {
+        client,
+        project,
+        thread: thread.thread_id,
+        _dir: dir,
+    }
+}
+
+impl Harness {
+    fn thread_ref(&self) -> ThreadRef {
+        ThreadRef {
+            thread_id: self.thread.clone(),
+        }
+    }
+
+    async fn diff(&self, scope: DiffScope, edit: impl FnOnce(&mut GitDiffParams)) -> GitDiff {
+        let mut params = GitDiffParams {
+            thread_id: self.thread.clone(),
+            scope,
+            base: None,
+            commit: None,
+            ignore_whitespace: false,
+            path: None,
+        };
+        edit(&mut params);
+        self.client.request::<GitDiffGet>(&params).await.unwrap()
+    }
+
+    async fn entries(&self, dir: &str) -> WorkspaceEntries {
+        self.client
+            .request::<WorkspaceEntriesList>(&WorkspaceEntriesParams {
+                thread_id: self.thread.clone(),
+                dir: dir.into(),
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn search(&self, query: &str) -> Vec<String> {
+        self.client
+            .request::<WorkspaceSearchQuery>(&WorkspaceSearchParams {
+                thread_id: self.thread.clone(),
+                query: query.into(),
+                limit: 20,
+            })
+            .await
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|hit| hit.path)
+            .collect()
+    }
+}
+
+fn paths(diff: &GitDiff) -> Vec<&str> {
+    diff.files.iter().map(|f| f.path.as_str()).collect()
+}
+
+#[tokio::test]
+async fn summary_reports_branch_base_and_both_stats() {
+    let h = setup(repo).await;
+    let summary = h
+        .client
+        .request::<GitSummaryGet>(&h.thread_ref())
+        .await
+        .unwrap();
+    assert!(summary.repo);
+    assert_eq!(summary.branch.as_deref(), Some("feat"));
+    assert_eq!(summary.base_ref.as_deref(), Some("main"));
+    assert_eq!(summary.upstream, None);
+    assert_eq!(summary.uncommitted.files, 2);
+    assert_eq!(summary.uncommitted.additions, 3);
+    assert_eq!(summary.against_base.files, 3);
+    assert_eq!(summary.against_base.additions, 4);
+    assert_eq!(summary.against_base.deletions, 0);
+}
+
+#[tokio::test]
+async fn diff_scopes_cover_base_uncommitted_and_commit() {
+    let h = setup(repo).await;
+    let base = h.diff(DiffScope::Base, |_| {}).await;
+    assert_eq!(base.base_ref.as_deref(), Some("main"));
+    assert_eq!(paths(&base), vec!["src/a.txt", "src/b.txt", "notes/c.txt"]);
+    let untracked = base.files.iter().find(|f| f.path == "notes/c.txt").unwrap();
+    assert_eq!(untracked.status, GitFileStatus::Untracked);
+    assert_eq!(untracked.additions, 2);
+    assert!(
+        base.patch
+            .contains("+++ b/notes/c.txt\n@@ -0,0 +1,2 @@\n+c1\n+c2\n")
+    );
+    assert!(base.patch.contains("+three"));
+    assert!(!base.patch.contains("debug.log"));
+
+    let uncommitted = h.diff(DiffScope::Uncommitted, |_| {}).await;
+    assert_eq!(paths(&uncommitted), vec!["src/b.txt", "notes/c.txt"]);
+    assert!(!uncommitted.patch.contains("+three"));
+
+    let commit = h
+        .diff(DiffScope::Commit, |p| p.commit = Some("HEAD".into()))
+        .await;
+    assert_eq!(paths(&commit), vec!["src/a.txt"]);
+    assert_eq!(commit.files[0].status, GitFileStatus::Modified);
+    assert_eq!(commit.files[0].additions, 1);
+
+    let root = h
+        .diff(DiffScope::Commit, |p| p.commit = Some("main".into()))
+        .await;
+    assert!(paths(&root).contains(&"README.md"));
+    assert!(root.files.iter().all(|f| f.status == GitFileStatus::Added));
+
+    let explicit = h
+        .diff(DiffScope::Base, |p| p.base = Some("feat".into()))
+        .await;
+    assert_eq!(paths(&explicit), vec!["src/b.txt", "notes/c.txt"]);
+}
+
+#[tokio::test]
+async fn diff_handles_whitespace_renames_and_deletes() {
+    let h = setup(|dir| {
+        repo(dir);
+        write(dir, "README.md", "#   demo\n");
+        git(dir, &["mv", "src/a.txt", "src/renamed.txt"]);
+        std::fs::remove_file(dir.join("src/b.txt")).unwrap();
+    })
+    .await;
+    let diff = h.diff(DiffScope::Uncommitted, |_| {}).await;
+    let renamed = diff
+        .files
+        .iter()
+        .find(|f| f.path == "src/renamed.txt")
+        .unwrap();
+    assert_eq!(renamed.status, GitFileStatus::Renamed);
+    assert_eq!(renamed.old_path.as_deref(), Some("src/a.txt"));
+    let deleted = diff.files.iter().find(|f| f.path == "src/b.txt").unwrap();
+    assert_eq!(deleted.status, GitFileStatus::Deleted);
+    assert!(diff.patch.contains("+#   demo"));
+
+    let quiet = h
+        .diff(DiffScope::Uncommitted, |p| p.ignore_whitespace = true)
+        .await;
+    assert!(!quiet.patch.contains("+#   demo"));
+}
+
+#[tokio::test]
+async fn too_large_files_are_left_out_unless_asked_for_by_path() {
+    let h = setup(|dir| {
+        repo(dir);
+        let big: String = (0..1_500).map(|n| format!("line {n}\n")).collect();
+        write(dir, "big.txt", &big);
+        git(dir, &["add", "big.txt"]);
+        write(dir, "huge_untracked.txt", &big);
+    })
+    .await;
+    let diff = h.diff(DiffScope::Uncommitted, |_| {}).await;
+    for path in ["big.txt", "huge_untracked.txt"] {
+        let file = diff.files.iter().find(|f| f.path == path).unwrap();
+        assert!(file.too_large, "{path}");
+        assert_eq!(file.additions, 1_500);
+        assert!(!diff.patch.contains(&format!("b/{path}")), "{path}");
+    }
+    assert!(diff.patch.contains("+more"));
+
+    let only = h
+        .diff(DiffScope::Uncommitted, |p| p.path = Some("big.txt".into()))
+        .await;
+    assert_eq!(paths(&only), vec!["big.txt"]);
+    assert!(only.files[0].too_large);
+    assert!(only.patch.contains("+line 1499"));
+    assert!(!only.patch.contains("+more"));
+}
+
+#[tokio::test]
+async fn refs_and_commits_follow_the_base() {
+    let h = setup(repo).await;
+    let refs = h
+        .client
+        .request::<GitRefsList>(&h.thread_ref())
+        .await
+        .unwrap();
+    assert_eq!(refs.default_base.as_deref(), Some("main"));
+    let names: Vec<&str> = refs.branches.iter().map(|r| r.name.as_str()).collect();
+    assert!(names.contains(&"main") && names.contains(&"feat"));
+    assert!(refs.branches.iter().all(|r| !r.remote));
+
+    let commits = h
+        .client
+        .request::<GitCommitsList>(&GitCommitsParams {
+            thread_id: h.thread.clone(),
+            base: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(commits[0].subject, "feat change");
+    assert_eq!(commits[0].author, "Tester");
+    assert!(commits[0].sha.starts_with(&commits[0].short));
+    assert!(commits[0].time_ms > 1_000_000_000_000);
+}
+
+#[tokio::test]
+async fn non_repository_workspaces_degrade_to_typed_results() {
+    let h = setup(|dir| {
+        write(dir, "src/lib.rs", "pub fn ok() {}\n");
+        write(dir, "node_modules/pkg/index.js", "x");
+    })
+    .await;
+    let summary = h
+        .client
+        .request::<GitSummaryGet>(&h.thread_ref())
+        .await
+        .unwrap();
+    assert!(!summary.repo);
+    let err = h
+        .client
+        .request::<GitDiffGet>(&GitDiffParams {
+            thread_id: h.thread.clone(),
+            scope: DiffScope::Uncommitted,
+            base: None,
+            commit: None,
+            ignore_whitespace: false,
+            path: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotARepository);
+
+    let entries = h.entries("").await;
+    let names: Vec<&str> = entries.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, vec!["node_modules", "src"]);
+    assert!(
+        entries
+            .entries
+            .iter()
+            .all(|e| e.git.is_none() && !e.ignored && !e.changed_inside)
+    );
+    assert_eq!(h.search("lib").await, vec!["src/lib.rs"]);
+    assert!(h.search("index").await.is_empty());
+}
+
+#[tokio::test]
+async fn entries_list_one_directory_with_git_and_ignore_marks() {
+    let h = setup(|dir| {
+        repo(dir);
+        write(dir, "Zeta.md", "z");
+        write(dir, "alpha.md", "a");
+    })
+    .await;
+    let root = h.entries("").await;
+    assert_eq!(root.root, h.project.workspace_root);
+    assert_eq!(root.dir, "");
+    let names: Vec<&str> = root.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "notes",
+            "src",
+            "target",
+            ".gitignore",
+            "alpha.md",
+            "debug.log",
+            "README.md",
+            "Zeta.md"
+        ]
+    );
+    let by = |name: &str| root.entries.iter().find(|e| e.name == name).unwrap();
+    assert!(by("target").ignored);
+    assert!(by("debug.log").ignored);
+    assert!(!by("src").ignored);
+    assert!(by("src").changed_inside);
+    assert_eq!(by("src").kind, EntryKind::Dir);
+    assert_eq!(by("notes").git, Some(GitFileStatus::Untracked));
+    assert!(by("notes").changed_inside);
+    assert_eq!(by("alpha.md").git, Some(GitFileStatus::Untracked));
+    assert_eq!(by("README.md").git, None);
+    assert_eq!(by("README.md").size_bytes, Some(7));
+
+    let src = h.entries("src").await;
+    let b = src.entries.iter().find(|e| e.name == "b.txt").unwrap();
+    assert_eq!(b.path, "src/b.txt");
+    assert_eq!(b.git, Some(GitFileStatus::Modified));
+    let notes = h.entries("notes/").await;
+    assert_eq!(notes.dir, "notes");
+    assert_eq!(notes.entries[0].git, Some(GitFileStatus::Untracked));
+    let target = h.entries("target").await;
+    assert!(target.entries.iter().all(|e| e.ignored));
+
+    for bad in ["../", "/etc", "src/../../x"] {
+        let err = h
+            .client
+            .request::<WorkspaceEntriesList>(&WorkspaceEntriesParams {
+                thread_id: h.thread.clone(),
+                dir: bad.into(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidParams, "dir={bad}");
+    }
+}
+
+#[tokio::test]
+async fn search_ranks_basename_hits_and_skips_ignored_files() {
+    let h = setup(|dir| {
+        repo(dir);
+        write(dir, "src/main.rs", "");
+        write(dir, "crates/app/src/main.rs", "");
+        write(dir, "src/my_app_in.rs", "");
+        write(dir, "target/main.rs", "");
+    })
+    .await;
+    let hits = h.search("main").await;
+    assert_eq!(hits[0], "src/main.rs");
+    assert_eq!(hits[1], "crates/app/src/main.rs");
+    assert!(hits.contains(&"src/my_app_in.rs".to_owned()));
+    assert!(!hits.iter().any(|p| p.starts_with("target")));
+    assert_eq!(
+        h.search("notes").await.first().map(String::as_str),
+        Some("notes")
+    );
+    assert!(h.search("   ").await.is_empty());
+}
+
+#[tokio::test]
+async fn editors_always_offer_system_targets_and_refuse_escapes() {
+    let h = setup(repo).await;
+    let editors = h.client.request::<EditorList>(&Empty {}).await.unwrap();
+    if cfg!(target_os = "macos") {
+        let kinds: Vec<EditorKind> = editors.iter().map(|e| e.kind).collect();
+        assert!(kinds.contains(&EditorKind::Finder));
+        assert!(kinds.contains(&EditorKind::Terminal));
+        assert!(editors.iter().all(|e| e.id == e.kind.as_str()));
+    }
+    for bad in ["../outside.txt", "/etc/passwd"] {
+        let err = h
+            .client
+            .request::<EditorOpen>(&EditorOpenParams {
+                thread_id: h.thread.clone(),
+                editor: EditorKind::Finder,
+                path: Some(bad.into()),
+                line: None,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidParams, "path={bad}");
+    }
+    let err = h
+        .diff_err(|p| {
+            p.scope = DiffScope::Commit;
+            p.commit = Some("--output=/tmp/x".into());
+        })
+        .await;
+    assert_eq!(err.code, ErrorCode::InvalidParams);
+}
+
+impl Harness {
+    async fn diff_err(&self, edit: impl FnOnce(&mut GitDiffParams)) -> s1_protocol::RpcError {
+        let mut params = GitDiffParams {
+            thread_id: self.thread.clone(),
+            scope: DiffScope::Uncommitted,
+            base: None,
+            commit: None,
+            ignore_whitespace: false,
+            path: None,
+        };
+        edit(&mut params);
+        self.client
+            .request::<GitDiffGet>(&params)
+            .await
+            .unwrap_err()
+    }
+}

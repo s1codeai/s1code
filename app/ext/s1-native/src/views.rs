@@ -6,9 +6,9 @@ use s1_protocol::ops::DaemonInfo;
 use s1_protocol::settings::{AgentSettings, Settings};
 
 use crate::codes::{
-    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, DelegationStatus,
-    EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason, PermissionMode,
-    PlanEntryStatus, SystemCode, ThreadStatus, Transport,
+    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, CreationSource,
+    DelegationStatus, EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind,
+    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, ThreadStatus, Transport,
 };
 use crate::failure::FailureCode;
 
@@ -158,6 +158,7 @@ pub struct ThreadView {
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
+    pub creation_source: CreationSource,
     pub created_at: f64,
     pub updated_at: f64,
 }
@@ -241,21 +242,6 @@ pub struct AttachmentView {
 pub struct ImageView {
     pub mime_type: String,
     pub src: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct FileEntryView {
-    pub path: String,
-    pub size_bytes: f64,
-    pub binary: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct FileListView {
-    pub root: String,
-    pub files: Vec<FileEntryView>,
-    pub truncated: bool,
-    pub error: Option<FailureCode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -463,6 +449,7 @@ pub fn thread(
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.map(|at| at as f64),
+        creation_source: t.creation_source.into(),
         created_at: t.created_at as f64,
         updated_at: t.updated_at as f64,
     }
@@ -838,4 +825,127 @@ mod trace_tests {
         let object = generic(serde_json::json!({"rows": 3}));
         assert!(object.preview.contains("\"rows\": 3"));
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct DiffStatView {
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitSummaryView {
+    pub repo: bool,
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub base_ref: Option<String>,
+    pub against_base: DiffStatView,
+    pub uncommitted: DiffStatView,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitDiffOptions {
+    pub scope: crate::codes::DiffScope,
+    pub base: Option<String>,
+    pub commit: Option<String>,
+    pub ignore_whitespace: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct GitDiffFileView {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: crate::codes::GitFileStatus,
+    pub additions: u32,
+    pub deletions: u32,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitDiffView {
+    pub base_ref: Option<String>,
+    pub files: Vec<GitDiffFileView>,
+    pub patch: String,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitRefView {
+    pub name: String,
+    pub remote: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitRefsView {
+    pub default_base: Option<String>,
+    pub branches: Vec<GitRefView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitCommitView {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    pub time_ms: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct GitCommitsView {
+    pub commits: Vec<GitCommitView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorkspaceEntryView {
+    pub name: String,
+    pub path: String,
+    pub kind: crate::codes::EntryKind,
+    pub ignored: bool,
+    pub git: Option<crate::codes::GitFileStatus>,
+    pub changed_inside: bool,
+    pub size_bytes: Option<f64>,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceEntriesView {
+    pub root: String,
+    pub dir: String,
+    pub entries: Vec<WorkspaceEntryView>,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SearchHitView {
+    pub path: String,
+    pub kind: crate::codes::EntryKind,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceSearchView {
+    pub entries: Vec<SearchHitView>,
+    pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct EditorView {
+    pub id: String,
+    pub kind: crate::codes::EditorKind,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct EditorsView {
+    pub editors: Vec<EditorView>,
+    pub error: Option<FailureCode>,
 }

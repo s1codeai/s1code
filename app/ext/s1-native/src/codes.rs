@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::{item, model, permission, settings, task};
+use s1_protocol::{item, model, permission, settings, task, workbench};
 
 macro_rules! mirror {
     ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
@@ -138,6 +138,53 @@ mirror!(
         AgentExited,
         AgentError,
         AgentAuthRequired,
+        SideChatContext,
+    }
+);
+
+mirror!(
+    CreationSource = model::CreationSource {
+        Web,
+        Mobile,
+        Mcp,
+        Provider,
+        Server,
+        SideChat,
+    }
+);
+
+mirror!(
+    DiffScope = workbench::DiffScope {
+        Base,
+        Uncommitted,
+        Commit
+    }
+);
+
+mirror!(
+    GitFileStatus = workbench::GitFileStatus {
+        Added,
+        Modified,
+        Deleted,
+        Renamed,
+        Untracked,
+        Conflicted,
+    }
+);
+
+mirror!(EntryKind = workbench::EntryKind { File, Dir });
+
+mirror!(
+    EditorKind = workbench::EditorKind {
+        Cursor,
+        Vscode,
+        Zed,
+        Windsurf,
+        Xcode,
+        Sublime,
+        Intellij,
+        Finder,
+        Terminal,
     }
 );
 

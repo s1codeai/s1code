@@ -4,11 +4,12 @@ use s1_protocol::ops::{
     AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
     ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
-    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadRef, ThreadUpdate,
-    ThreadUpdateParams,
+    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork, ThreadRef,
+    ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::settings::SettingsUpdateParams;
+use s1_protocol::workbench::ThreadForkParams;
 
 use crate::failure::{ActionResult, FailureCode};
 use crate::session::{self, Session};
@@ -58,6 +59,10 @@ pub enum Action {
     },
     DeleteThread {
         thread_id: String,
+    },
+    ForkThread {
+        parent_thread_id: String,
+        title: Option<String>,
     },
     SendMessage {
         thread_id: String,
@@ -142,6 +147,10 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 .request::<ThreadDelete>(&thread_ref(thread_id))
                 .await,
         ),
+        Action::ForkThread {
+            parent_thread_id,
+            title,
+        } => fork_thread(session, parent_thread_id, title).await,
         Action::SendMessage { thread_id, text } => send_message(session, thread_id, text).await,
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
@@ -198,6 +207,21 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         interaction_mode: Some(new.interaction_mode),
     };
     match session.request::<ThreadCreate>(&params).await {
+        Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
+        Err(error) => failed(error),
+    }
+}
+
+async fn fork_thread(
+    session: Session,
+    parent_thread_id: String,
+    title: Option<String>,
+) -> ActionResult {
+    let params = ThreadForkParams {
+        parent_thread_id: ThreadId::from_raw(parent_thread_id),
+        title: title.and_then(optional),
+    };
+    match session.request::<ThreadFork>(&params).await {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
         Err(error) => failed(error),
     }

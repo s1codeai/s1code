@@ -306,6 +306,7 @@ pub enum SystemCode {
     AgentExited,
     AgentError,
     AgentAuthRequired,
+    SideChatContext,
 }
 
 #[cfg(test)]

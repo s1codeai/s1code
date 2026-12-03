@@ -378,7 +378,12 @@ impl Runtime {
             return;
         }
         match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
-            Ok(Some(context)) => text = format!("{context}\n\n{text}"),
+            Ok(Some(context)) => {
+                text = format!("{}\n\n{text}", context.text);
+                if context.side_chat {
+                    self.system_item(&turn_id, SystemCode::SideChatContext, Map::new());
+                }
+            }
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }

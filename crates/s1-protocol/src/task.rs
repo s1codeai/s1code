@@ -73,6 +73,7 @@ string_enum! {
         MergeBack => "merge_back",
         SubagentSpawn => "subagent_spawn",
         SubagentResult => "subagent_result",
+        SideChat => "side_chat",
     }
 }
 

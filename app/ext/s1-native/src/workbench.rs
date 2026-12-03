@@ -1,0 +1,240 @@
+use s1_protocol::Op;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{
+    EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet,
+    ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+};
+use s1_protocol::workbench::{
+    DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
+    WorkspaceSearchParams,
+};
+
+use crate::codes::EditorKind;
+use crate::failure::{ActionResult, FailureCode};
+use crate::session;
+use crate::views::{
+    DiffStatView, EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView,
+    GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, SearchHitView,
+    WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
+};
+
+pub trait Fallible: Default {
+    fn set_error(&mut self, code: FailureCode);
+}
+
+macro_rules! fallible {
+    ($($view:ty),+ $(,)?) => {
+        $(impl Fallible for $view {
+            fn set_error(&mut self, code: FailureCode) {
+                self.error = Some(code);
+            }
+        })+
+    };
+}
+
+fallible!(
+    GitSummaryView,
+    GitDiffView,
+    GitRefsView,
+    GitCommitsView,
+    WorkspaceEntriesView,
+    WorkspaceSearchView,
+    EditorsView,
+);
+
+pub fn failed<V: Fallible>(code: FailureCode) -> V {
+    let mut view = V::default();
+    view.set_error(code);
+    view
+}
+
+async fn request<O: Op, V: Fallible>(params: O::Params, map: impl FnOnce(O::Output) -> V) -> V {
+    let Some(session) = session::current() else {
+        return failed(FailureCode::Disconnected);
+    };
+    match session.request::<O>(&params).await {
+        Ok(output) => map(output),
+        Err(error) => failed(error.code.into()),
+    }
+}
+
+fn thread_ref(thread_id: String) -> ThreadRef {
+    ThreadRef {
+        thread_id: ThreadId::from_raw(thread_id),
+    }
+}
+
+fn stat(stat: DiffStat) -> DiffStatView {
+    DiffStatView {
+        files: stat.files,
+        additions: stat.additions,
+        deletions: stat.deletions,
+    }
+}
+
+pub async fn summary(thread_id: String) -> GitSummaryView {
+    request::<GitSummaryGet, _>(thread_ref(thread_id), |s| GitSummaryView {
+        repo: s.repo,
+        branch: s.branch,
+        upstream: s.upstream,
+        ahead: s.ahead,
+        behind: s.behind,
+        base_ref: s.base_ref,
+        against_base: stat(s.against_base),
+        uncommitted: stat(s.uncommitted),
+        error: None,
+    })
+    .await
+}
+
+pub async fn diff(thread_id: String, options: GitDiffOptions) -> GitDiffView {
+    let params = GitDiffParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        scope: options.scope.into(),
+        base: options.base.filter(|b| !b.is_empty()),
+        commit: options.commit.filter(|c| !c.is_empty()),
+        ignore_whitespace: options.ignore_whitespace,
+        path: options.path.filter(|p| !p.is_empty()),
+    };
+    request::<GitDiffGet, _>(params, |d| GitDiffView {
+        base_ref: d.base_ref,
+        files: d
+            .files
+            .into_iter()
+            .map(|f| GitDiffFileView {
+                path: f.path,
+                old_path: f.old_path,
+                status: f.status.into(),
+                additions: f.additions,
+                deletions: f.deletions,
+                binary: f.binary,
+                too_large: f.too_large,
+            })
+            .collect(),
+        patch: d.patch,
+        truncated: d.truncated,
+        error: None,
+    })
+    .await
+}
+
+pub async fn refs(thread_id: String) -> GitRefsView {
+    request::<GitRefsList, _>(thread_ref(thread_id), |r| GitRefsView {
+        default_base: r.default_base,
+        branches: r
+            .branches
+            .into_iter()
+            .map(|b| GitRefView {
+                name: b.name,
+                remote: b.remote,
+            })
+            .collect(),
+        error: None,
+    })
+    .await
+}
+
+pub async fn commits(thread_id: String, base: Option<String>) -> GitCommitsView {
+    let params = GitCommitsParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        base: base.filter(|b| !b.is_empty()),
+    };
+    request::<GitCommitsList, _>(params, |list| GitCommitsView {
+        commits: list
+            .into_iter()
+            .map(|c| GitCommitView {
+                sha: c.sha,
+                short: c.short,
+                subject: c.subject,
+                author: c.author,
+                time_ms: c.time_ms as f64,
+            })
+            .collect(),
+        error: None,
+    })
+    .await
+}
+
+pub async fn entries(thread_id: String, dir: String) -> WorkspaceEntriesView {
+    let params = WorkspaceEntriesParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        dir,
+    };
+    request::<WorkspaceEntriesList, _>(params, |e| WorkspaceEntriesView {
+        root: e.root,
+        dir: e.dir,
+        entries: e
+            .entries
+            .into_iter()
+            .map(|entry| WorkspaceEntryView {
+                name: entry.name,
+                path: entry.path,
+                kind: entry.kind.into(),
+                ignored: entry.ignored,
+                git: entry.git.map(Into::into),
+                changed_inside: entry.changed_inside,
+                size_bytes: entry.size_bytes.map(|size| size as f64),
+                binary: entry.binary,
+            })
+            .collect(),
+        truncated: e.truncated,
+        error: None,
+    })
+    .await
+}
+
+pub async fn search(thread_id: String, query: String, limit: u32) -> WorkspaceSearchView {
+    let params = WorkspaceSearchParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        query,
+        limit,
+    };
+    request::<WorkspaceSearchQuery, _>(params, |s| WorkspaceSearchView {
+        entries: s
+            .entries
+            .into_iter()
+            .map(|hit| SearchHitView {
+                path: hit.path,
+                kind: hit.kind.into(),
+            })
+            .collect(),
+        truncated: s.truncated,
+        error: None,
+    })
+    .await
+}
+
+pub async fn editors() -> EditorsView {
+    request::<EditorList, _>(Empty {}, |list| EditorsView {
+        editors: list
+            .into_iter()
+            .map(|editor| EditorView {
+                id: editor.id,
+                kind: editor.kind.into(),
+            })
+            .collect(),
+        error: None,
+    })
+    .await
+}
+
+pub async fn open_editor(
+    thread_id: String,
+    editor: EditorKind,
+    path: Option<String>,
+    line: Option<u32>,
+) -> ActionResult {
+    let Some(session) = session::current() else {
+        return ActionResult::failed(FailureCode::Disconnected);
+    };
+    let params = EditorOpenParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        editor: editor.into(),
+        path: path.filter(|p| !p.is_empty()),
+        line,
+    };
+    match session.request::<EditorOpen>(&params).await {
+        Ok(_) => ActionResult::ok(),
+        Err(error) => ActionResult::failed(error.code),
+    }
+}

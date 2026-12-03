@@ -12,7 +12,6 @@ import {
   type Decision,
   type EnvironmentView,
   type FailureCode,
-  type FileListView,
   type FileTextView,
   type FollowUp,
   type ItemUpdate,
@@ -35,14 +34,13 @@ export type {
   ApprovalView,
   Connection,
   ContextResetReason,
+  CreationSource,
   DaemonInfoView,
   Decision,
   DelegationStatus,
   EnvironmentKind,
   EnvironmentView,
   FailureCode,
-  FileEntryView,
-  FileListView,
   FileTextView,
   FollowUp,
   HunkView,
@@ -548,10 +546,6 @@ export const subagentItem = (id: string) => subagentItems.get(id)?.value();
 export function subagentItemForRowLayout(id: string) {
   subagentRev();
   return untracked(() => subagentItems.get(id)?.value());
-}
-
-export async function workspaceFiles(threadId: string, envId: string = LOCAL): Promise<FileListView> {
-  return Client.workspaceFiles(envId, threadId);
 }
 
 export async function workspaceFileRead(threadId: string, path: string, envId: string = LOCAL): Promise<FileTextView> {

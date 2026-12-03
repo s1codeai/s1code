@@ -72,6 +72,7 @@ string_enum! {
         Mcp => "mcp",
         Provider => "provider",
         Server => "server",
+        SideChat => "side_chat",
     }
 }
 

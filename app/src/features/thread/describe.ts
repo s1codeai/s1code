@@ -47,6 +47,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   agentExited: () => t("system.agentExited"),
   agentError: () => t("system.agentError"),
   agentAuthRequired: () => t("system.authRequired"),
+  sideChatContext: () => t("system.sideChatContext"),
 };
 
 function systemText(code: SystemCode | null | undefined): string {

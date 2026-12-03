@@ -12,22 +12,26 @@ mod publish;
 mod session;
 mod state;
 mod views;
+mod workbench;
 mod workspace;
 
 use nsh_core::prelude::*;
 
 pub use client::Client;
 pub use codes::{
-    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, Decision, DelegationStatus,
-    EnvironmentKind, FollowUp, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind,
-    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, ThreadStatus, Transport,
+    ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, CreationSource, Decision,
+    DelegationStatus, DiffScope, EditorKind, EntryKind, EnvironmentKind, FollowUp, GitFileStatus,
+    InteractionMode, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason, PermissionMode,
+    PlanEntryStatus, SystemCode, ThreadStatus, Transport,
 };
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
-    AgentSettingsView, AgentView, ApprovalView, CapabilityView, DaemonInfoView, EnvVarView,
-    EnvironmentView, FileEntryView, FileListView, FileTextView, HunkView, ImageView, ItemUpdate,
-    ItemView, LocationView, ModelView, PlanEntryView, ProjectView, SettingsView, ThreadOptions,
-    ThreadView, TierView, TurnView,
+    AgentSettingsView, AgentView, ApprovalView, CapabilityView, DaemonInfoView, DiffStatView,
+    EditorView, EditorsView, EnvVarView, EnvironmentView, FileTextView, GitCommitView,
+    GitCommitsView, GitDiffFileView, GitDiffOptions, GitDiffView, GitRefView, GitRefsView,
+    GitSummaryView, HunkView, ImageView, ItemUpdate, ItemView, LocationView, ModelView,
+    PlanEntryView, ProjectView, SearchHitView, SettingsView, ThreadOptions, ThreadView, TierView,
+    TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
 };
 
 #[native_module("s1-native")]
