@@ -9,6 +9,7 @@ use Step::*;
 
 #[derive(Clone, Copy)]
 enum Step {
+    Development(development::Session),
     Display,
     SidebarDevelopment,
     SidebarReview,
@@ -59,6 +60,26 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario(
+        "parser-feature",
+        "Preserve source locations through parser normalization",
+        &[Development(development::Session::Feature)],
+    ),
+    scenario(
+        "parser-recovery",
+        "Recover a parser change after a failed test run",
+        &[Development(development::Session::Recovery)],
+    ),
+    scenario(
+        "parser-docs",
+        "Audit parser examples and write a reference guide",
+        &[Development(development::Session::Docs)],
+    ),
+    scenario(
+        "parser-report",
+        "Polish the HTML parser diagnostics report",
+        &[Development(development::Session::Report)],
+    ),
     scenario(
         "sidebar-development",
         "Reproduce and repair overlapping sidebar menus",
@@ -252,6 +273,7 @@ impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
             match *step {
+                Development(session) => self.development(session).await?,
                 Display => self.display(scenario.name).await?,
                 SidebarReview => {
                     let cwd = self.cwd.display().to_string();
@@ -415,7 +437,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    fn edit(
+    pub(super) fn edit(
         &self,
         action: ActionCode,
         path: &str,
