@@ -1,6 +1,6 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { LogoMark } from "../../ui/AppMark";
+import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
 import { IconButton } from "../../ui/IconButton";
 import { isCompact, isNarrow } from "../../ui/layout";
@@ -144,11 +144,7 @@ function NavRow(props: { entry: Entry }) {
 function Nav() {
   return (
     <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
-      <TitleBar>
-        <View class="px-1.5">
-          <LogoMark testID="window-logo" />
-        </View>
-      </TitleBar>
+      <SidebarHeader settings />
       <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />
       <View class="h-1.5" />
       <Search />

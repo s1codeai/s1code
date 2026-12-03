@@ -1,6 +1,8 @@
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
+use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
 use crate::codes::{Decision, EditorKind, FollowUp, InteractionMode, PermissionMode};
@@ -16,7 +18,7 @@ use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
     ItemUpdate, ItemView, ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
-    WorkspaceEntriesView, WorkspaceSearchView,
+    WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -268,6 +270,10 @@ impl Client {
             .map(|workspace_root| Action::CreateProject { workspace_root })
             .ok_or(FailureCode::InvalidParams);
         run(&env_id, action).await
+    }
+
+    pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::EnsureScratchProject)).await
     }
 
     pub async fn create_thread(
@@ -569,7 +575,47 @@ impl Client {
     ) -> WorkspaceSearchView {
         match remote(&env_id) {
             Some(view) => view,
-            None => workbench::search(thread_id, query, limit).await,
+            None => {
+                workbench::search(
+                    WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(thread_id)),
+                    query,
+                    limit,
+                    WorkspaceSearchKind::Paths,
+                )
+                .await
+            }
+        }
+    }
+
+    pub async fn composer_search(
+        env_id: String,
+        project_id: String,
+        thread_id: Option<String>,
+        query: String,
+    ) -> WorkspaceSearchView {
+        let root = match thread_id {
+            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
+            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
+        };
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::search(root, query, 8, WorkspaceSearchKind::Files).await,
+        }
+    }
+
+    pub async fn workspace_catalog(
+        env_id: String,
+        agent_id: String,
+        project_id: String,
+        thread_id: Option<String>,
+    ) -> WorkspaceCatalogView {
+        let root = match thread_id {
+            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
+            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
+        };
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::workspace_catalog(agent_id, root).await,
         }
     }
 

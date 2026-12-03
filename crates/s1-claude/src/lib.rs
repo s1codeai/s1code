@@ -35,10 +35,10 @@ impl ClaudeProvider {
 pub const FAST_TIER: &str = "fast";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const MODELS: [(&str, &str); 4] = [
-    ("opus", "Claude Opus"),
-    ("fable", "Claude Fable"),
-    ("sonnet", "Claude Sonnet"),
-    ("haiku", "Claude Haiku"),
+    ("opus", "Opus"),
+    ("fable", "Fable"),
+    ("sonnet", "Sonnet"),
+    ("haiku", "Haiku"),
 ];
 
 pub fn catalog() -> Vec<ModelInfo> {
@@ -65,6 +65,14 @@ impl s1_provider::Provider for ClaudeProvider {
         config: SessionConfig,
     ) -> s1_provider::BoxFuture<Result<DriverHandle, StartError>> {
         Box::pin(session::start(config))
+    }
+
+    fn workspace_catalog(
+        &self,
+        command: LaunchCommand,
+        cwd: std::path::PathBuf,
+    ) -> s1_provider::BoxFuture<Option<s1_protocol::model::ProviderCatalog>> {
+        Box::pin(async move { probe::workspace_catalog(&command, &cwd).await })
     }
 
     fn probe(&self, command: LaunchCommand) -> s1_provider::BoxFuture<ProviderStatus> {

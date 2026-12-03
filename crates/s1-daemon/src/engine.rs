@@ -6,15 +6,16 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::{
-    Actor, AgentStatus, CreationSource, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+    Actor, AgentStatus, CreationSource, ProjectSummary, ThreadStatus, ThreadSummary, Timestamp,
+    now_ms,
 };
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, EditorList, EditorOpen, Empty, EnvSnapshot,
-    GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello, HelloParams, HelloResult,
-    MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove, ProjectUpdate,
-    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
-    WorkspaceFileRead, WorkspaceSearchQuery,
+    AgentList, AgentRefresh, AgentWorkspaceCatalog, DaemonInfo, DaemonInfoGet, EditorList,
+    EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello,
+    HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
+    ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
+    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -25,6 +26,7 @@ use s1_protocol::terminal::{
 };
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
+use s1_protocol::workbench::WorkspaceSearchRoot;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
@@ -332,6 +334,42 @@ impl Engine {
         });
     }
 
+    pub async fn ensure_scratch_project(&self) -> Result<ProjectSummary, RpcError> {
+        let ensured = crate::scratch::ensure_project(self.store(), &self.home(), now_ms()).await?;
+        if ensured.changed {
+            self.hub().publish_env(&EnvEvent::ProjectUpserted {
+                project: ensured.project.clone(),
+            });
+        }
+        Ok(ensured.project)
+    }
+
+    pub async fn place_in_scratch(
+        &self,
+        project: &ProjectSummary,
+        thread: &ThreadId,
+        seed: &str,
+    ) -> Result<ThreadSummary, RpcError> {
+        let placed = crate::scratch::thread_folder(
+            Path::new(&project.workspace_root),
+            seed,
+            thread,
+            now_ms(),
+        )
+        .await;
+        match placed {
+            Ok(folder) => Ok(self
+                .store()
+                .set_worktree(thread, &folder.to_string_lossy(), None)?),
+            Err(err) => {
+                if let Err(cleanup) = self.store().delete_thread(thread) {
+                    tracing::warn!(%thread, "discarding the unplaced scratch thread failed: {cleanup}");
+                }
+                Err(err.into())
+            }
+        }
+    }
+
     fn known_agent(&self, agent_id: &str) -> bool {
         self.shared.launcher.registry().get(agent_id).is_some()
     }
@@ -477,9 +515,33 @@ impl Engine {
             AgentList::NAME => to_value(Ok(self.agents())),
             AgentRefresh::NAME => {
                 request.params::<AgentRefresh>()?;
+                self.launcher().forget_catalogs();
                 self.refresh_agents().await;
                 self.publish_agents();
                 to_value(Ok(self.agents()))
+            }
+            AgentWorkspaceCatalog::NAME => {
+                let params = request.params::<AgentWorkspaceCatalog>()?;
+                if self.launcher().registry().get(&params.agent_id).is_none() {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+                let root = match params.root {
+                    WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id)?,
+                    WorkspaceSearchRoot::ProjectId(id) => {
+                        PathBuf::from(self.store().project(&id)?.workspace_root)
+                    }
+                };
+                let catalog = self
+                    .launcher()
+                    .workspace_catalog(&params.agent_id, &root)
+                    .await
+                    .unwrap_or_default();
+                to_value(Ok(s1_protocol::model::WorkspaceCatalog {
+                    agent_id: params.agent_id,
+                    cwd: root.display().to_string(),
+                    checked_at: s1_protocol::model::now_ms(),
+                    catalog,
+                }))
             }
             SettingsGet::NAME => to_value(Ok(self.settings())),
             SettingsUpdate::NAME => {
@@ -505,6 +567,9 @@ impl Engine {
                 if name.is_some_and(str::is_empty) {
                     return Err(RpcError::invalid_params("name is empty"));
                 }
+                if name.is_some() && self.store().project(&params.project_id)?.is_scratch() {
+                    return Err(scratch_refused());
+                }
                 if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
                     && !self.known_agent(agent)
                 {
@@ -523,7 +588,9 @@ impl Engine {
             }
             ProjectRemove::NAME => {
                 let params = request.params::<ProjectRemove>()?;
-                self.store().project(&params.project_id)?;
+                if self.store().project(&params.project_id)?.is_scratch() {
+                    return Err(scratch_refused());
+                }
                 let threads: Vec<ThreadId> = self
                     .store()
                     .threads()?
@@ -548,9 +615,17 @@ impl Engine {
             }
             WorkspaceSearchQuery::NAME => {
                 let params = request.params::<WorkspaceSearchQuery>()?;
-                let root = self.thread_workspace(&params.thread_id)?;
+                let root = match params.root {
+                    WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id)?,
+                    WorkspaceSearchRoot::ProjectId(id) => {
+                        PathBuf::from(self.store().project(&id)?.workspace_root)
+                    }
+                };
                 let git = self.git_at(&root);
-                to_value(crate::files::search(&root, &params.query, params.limit, &git).await)
+                to_value(
+                    crate::files::search(&root, &params.query, params.limit, &git, params.kind)
+                        .await,
+                )
             }
             ThreadContextGet::NAME => {
                 let params = request.params::<ThreadContextGet>()?;
@@ -668,9 +743,13 @@ impl Engine {
                 });
                 to_value(Ok(project))
             }
+            ProjectEnsureScratch::NAME => {
+                request.params::<ProjectEnsureScratch>()?;
+                to_value(self.ensure_scratch_project().await)
+            }
             ThreadCreate::NAME => {
                 let params = request.params::<ThreadCreate>()?;
-                self.store().project(&params.project_id)?;
+                let project = self.store().project(&params.project_id)?;
                 if !self.known_agent(&params.agent_id) {
                     return Err(
                         RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.agent_id)
@@ -714,6 +793,13 @@ impl Engine {
                     },
                     now_ms(),
                 )?;
+                let thread = if project.is_scratch() {
+                    let seed = thread.title.clone();
+                    self.place_in_scratch(&project, &thread.thread_id, &seed)
+                        .await?
+                } else {
+                    thread
+                };
                 self.hub().publish_env(&EnvEvent::ThreadUpserted {
                     thread: Box::new(thread.clone()),
                 });
@@ -906,6 +992,10 @@ impl Engine {
 
 fn to_value<T: serde::Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
     result.and_then(|v| serde_json::to_value(v).map_err(RpcError::internal))
+}
+
+fn scratch_refused() -> RpcError {
+    RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
 }
 
 fn canonical_dir(path: &str) -> Result<String, RpcError> {

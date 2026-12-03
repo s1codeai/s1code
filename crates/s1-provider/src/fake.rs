@@ -176,6 +176,25 @@ impl FakeProvider {
     }
 }
 
+fn fake_catalog() -> s1_protocol::model::ProviderCatalog {
+    use s1_protocol::model::{ProviderSkill, SkillScope, SlashCommand, SlashCommandInput};
+    s1_protocol::model::ProviderCatalog {
+        slash_commands: vec![SlashCommand {
+            name: "compact".into(),
+            description: Some("Summarize the conversation and reduce context usage".into()),
+            input: Some(SlashCommandInput {
+                hint: "<instructions>".into(),
+            }),
+        }],
+        skills: vec![ProviderSkill {
+            name: "review".into(),
+            description: Some("Review the working tree".into()),
+            scope: Some(SkillScope::Project),
+            invoke: "/review".into(),
+        }],
+    }
+}
+
 impl Provider for FakeProvider {
     fn capabilities(&self) -> Capabilities {
         self.profile.capabilities()
@@ -211,6 +230,13 @@ impl Provider for FakeProvider {
         Box::pin(async move { Ok(serde_json::json!({ "title": title, "needsRefinement": false })) })
     }
 
+    fn workspace_catalog(
+        &self,
+        _command: LaunchCommand,
+        _cwd: PathBuf,
+    ) -> BoxFuture<Option<s1_protocol::model::ProviderCatalog>> {
+        Box::pin(async { Some(fake_catalog()) })
+    }
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {

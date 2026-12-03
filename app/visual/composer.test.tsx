@@ -1,22 +1,12 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
-const shots = "shots/composer";
-
-async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Promise<boolean> {
-  try {
-    await app.screenshot(`${shots}-${name}.png`);
-    return true;
-  } catch (error) {
-    console.log(`[composer] screenshot ${name} failed: ${String(error)}`);
-    return false;
-  }
-}
-
-test("the composer takes typed text", async () => {
-  const app = await open("../App.tsx", { width: 1000, height: 700, storage: {} });
+test("the mention popup leaves the conversation in place", async () => {
+  const app = await open("../App.tsx", { width: 1180, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  if (!(await capture(app, "01-empty"))) return;
-  await app.type("id:composer-input", "Compare with @fix please");
-  await app.wait(300);
-  await capture(app, "02-typed");
+  const conversation = app.layout("id:conversation");
+  await app.screenshot("app/shots/composer-01-empty.png");
+  await app.type("id:composer-input", "@tools-rich");
+  await app.waitFor("id:mention-model:fake/tools-rich");
+  expect(app.layout("id:conversation")).toEqual(conversation);
+  await app.screenshot("app/shots/composer-02-mention.png");
 }, 60000);

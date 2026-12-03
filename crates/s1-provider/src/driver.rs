@@ -220,6 +220,14 @@ pub trait Provider: Send + Sync + 'static {
     fn capabilities(&self) -> s1_protocol::model::Capabilities;
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>>;
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus>;
+    fn workspace_catalog(
+        &self,
+        command: LaunchCommand,
+        cwd: std::path::PathBuf,
+    ) -> BoxFuture<Option<s1_protocol::model::ProviderCatalog>> {
+        let _ = (command, cwd);
+        Box::pin(async { Some(s1_protocol::model::ProviderCatalog::default()) })
+    }
     fn efforts(&self) -> Vec<String> {
         Vec::new()
     }

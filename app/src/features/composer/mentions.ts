@@ -6,11 +6,11 @@ export type MentionAgent = {
   models: { modelId: string; name: string; hidden: boolean }[];
 };
 
-export type MentionThread = { threadId: string; title: string };
+export type MentionThread = { threadId: string; title: string; workspace?: string };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
-  | { kind: "thread"; key: string; label: string; detail: string; token: string };
+  | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string };
 
 const MODEL_LIMIT = 8;
 const THREAD_LIMIT = 5;
@@ -31,7 +31,7 @@ function words(text: string): string[] {
 
 export function modelSuggestions(agents: MentionAgent[], query: string): Suggestion[] {
   const wanted = terms(query);
-  if (wanted.join("").length < 2) return [];
+  if (query && wanted.join("").length < 2) return [];
   const out: Suggestion[] = [];
   for (const agent of agents) {
     if (!agent.enabled) continue;
@@ -64,7 +64,6 @@ function contextLabel(title: string): string {
 
 export function threadSuggestions(threads: MentionThread[], query: string, current?: string): Suggestion[] {
   const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return [];
   return threads
     .filter((thread) => thread.threadId !== current && thread.title.toLowerCase().includes(needle))
     .slice(0, THREAD_LIMIT)
@@ -72,7 +71,116 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       kind: "thread" as const,
       key: `thread:${thread.threadId}`,
       label: thread.title,
-      detail: thread.threadId,
+      detail: thread.workspace ?? "",
       token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
     }));
+}
+
+export function pathSuggestion(path: string): Suggestion {
+  const label = path.split("/").at(-1) ?? path;
+  const escaped = label.replace(/[\\[\]]/g, (char) => "\\" + char);
+  const href = path.split("/").map((part) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")).join("/");
+  return { kind: "file", key: path, label, detail: path, token: `[${escaped}](./${href})` };
+}
+
+export type BuiltinCommand = { name: string; detail: string; token: string; atStartOnly?: boolean };
+export type CatalogCommand = { name: string; description?: string | null; hint?: string | null };
+export type CatalogSkill = { name: string; description?: string | null; invoke: string };
+export type SlashInput = {
+  query: string;
+  atStart: boolean;
+  builtins: BuiltinCommand[];
+  commands: CatalogCommand[];
+  skills: CatalogSkill[];
+};
+
+const FUZZY = 100;
+
+function nameScore(name: string, query: string): number | null {
+  const text = name.toLowerCase();
+  if (!query || text === query) return 0;
+  if (text.startsWith(query)) return 2;
+  if (text.split(/[-_/:]/).slice(1).some((part) => part.startsWith(query))) return 4;
+  if (text.includes(query)) return 6;
+  let from = 0;
+  let last = -1;
+  let gaps = 0;
+  for (const char of query) {
+    const at = text.indexOf(char, from);
+    if (at < 0) return null;
+    if (last >= 0) gaps += at - last - 1;
+    last = at;
+    from = at + 1;
+  }
+  return FUZZY + gaps;
+}
+
+function descriptionScore(description: string | null | undefined, query: string): number | null {
+  const text = description?.toLowerCase() ?? "";
+  if (!query || !text) return null;
+  if (text === query) return 20;
+  if (text.startsWith(query)) return 22;
+  if (text.split(/[\s\-_/]+/).some((word) => word.startsWith(query))) return 24;
+  if (text.includes(query)) return 26;
+  return null;
+}
+
+function rank(name: string, description: string | null | undefined, query: string): number | null {
+  const byName = nameScore(name, query);
+  if (byName !== null && byName < FUZZY) return byName;
+  return descriptionScore(description, query) ?? byName;
+}
+
+type Ranked = { score: number; origin: number; name: string; suggestion: Suggestion };
+
+function ordered(entries: Ranked[]): Suggestion[] {
+  return entries
+    .sort((a, b) => a.score - b.score || a.origin - b.origin || a.name.localeCompare(b.name))
+    .map((entry) => entry.suggestion);
+}
+
+export function slashSuggestions(input: SlashInput): Suggestion[] {
+  const query = input.query.trim().toLowerCase().replace(/^\//, "");
+  const skills = new Set(input.skills.map((skill) => skill.name.toLowerCase()));
+  const builtins = input.builtins.filter((command) => input.atStart || !command.atStartOnly);
+  const taken = new Set(builtins.map((command) => command.name.toLowerCase()));
+  const commands: Ranked[] = [];
+  for (const command of builtins) {
+    const score = rank(command.name, command.detail, query);
+    if (score === null) continue;
+    commands.push({
+      score,
+      origin: 0,
+      name: command.name,
+      suggestion: { kind: "command", key: "command-" + command.name, label: "/" + command.name, detail: command.detail, token: command.token },
+    });
+  }
+  if (input.atStart) {
+    for (const command of input.commands) {
+      const name = command.name.toLowerCase();
+      if (taken.has(name) || skills.has(name)) continue;
+      taken.add(name);
+      const detail = command.description || command.hint || "";
+      const score = rank(command.name, detail, query);
+      if (score === null) continue;
+      commands.push({
+        score,
+        origin: 1,
+        name: command.name,
+        suggestion: { kind: "command", key: "provider-" + command.name, label: "/" + command.name, detail, token: "/" + command.name },
+      });
+    }
+  }
+  const found: Ranked[] = [];
+  for (const skill of input.skills) {
+    const score = rank(skill.name, skill.description, query);
+    if (score === null) continue;
+    found.push({
+      score,
+      origin: 2,
+      name: skill.name,
+      suggestion: { kind: "skill", key: "skill-" + skill.name, label: skill.invoke, detail: skill.description ?? "", token: skill.invoke },
+    });
+  }
+  return [...ordered(commands), ...ordered(found)];
 }

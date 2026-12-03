@@ -10,7 +10,7 @@ import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
 import { markSeen, passesFilter } from "./view";
-import { WorkspaceSection } from "./WorkspaceSection";
+import { ChatsSection, WorkspaceSection } from "./WorkspaceSection";
 
 const pinnedOpen = signal(true);
 
@@ -64,6 +64,7 @@ export function Sidebar() {
       </View>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
+        <ChatsSection />
         <WorkspaceSection />
       </Scroll>
       <ListItem

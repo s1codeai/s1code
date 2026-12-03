@@ -1,7 +1,7 @@
 import { createMotion, Image, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../i18n/format";
-import { approvals, projectOf, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, rootOf, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
@@ -57,7 +57,7 @@ function PlanList(props: { value: ItemView }) {
 
 function ReadResult(props: { value: ItemView }) {
   const scope = ThreadScopeContext();
-  const root = () => projectOf(scope.thread())?.workspaceRoot;
+  const root = () => rootOf(scope.thread());
   const showLocations = () => props.value.locations.length > 0 && (props.value.action !== "read" || !props.value.preview);
   return (
     <If when={showLocations()} else={<CodeText text={props.value.preview.replace(/\n$/, "")} />}>

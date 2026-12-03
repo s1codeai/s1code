@@ -28,6 +28,10 @@ sidebar.noChats:
   en: "No chats yet"
   zh-CN: "还没有对话"
 
+sidebar.chats:
+  en: "Chats"
+  zh-CN: "对话"
+
 sidebar.workspaces:
   en: "Workspaces"
   zh-CN: "工作区"
@@ -678,6 +682,36 @@ approval.afterReconnect:
   zh-CN: "重连后可用"
 
 
+composer.mentionFiles:
+  en: "Files"
+  zh-CN: "文件"
+composer.commands:
+  en: "Commands"
+  zh-CN: "命令"
+composer.skills:
+  en: "Skills"
+  zh-CN: "技能"
+composer.cmd.model:
+  en: "Switch the model for this chat"
+  zh-CN: "切换本对话的模型"
+composer.cmd.plan:
+  en: "Plan first, without changing files"
+  zh-CN: "先出计划，不改动文件"
+composer.cmd.default:
+  en: "Leave plan mode"
+  zh-CN: "退出计划模式"
+composer.cmd.side:
+  en: "Ask a side question in a new side chat"
+  zh-CN: "在新的侧聊里问个旁支问题"
+composer.cmd.btw:
+  en: "Same as /side"
+  zh-CN: "同 /side"
+composer.cmd.settings:
+  en: "Open settings"
+  zh-CN: "打开设置"
+composer.planMode:
+  en: "Plan"
+  zh-CN: "计划"
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
@@ -912,19 +946,45 @@ new.placeholder:
   en: "Describe a task for the agent"
   zh-CN: "描述要交给 Agent 的任务"
 
+new.title:
+  en: "What should we work on?"
+  zh-CN: "这次要做什么？"
+
+new.starter.explain:
+  en: "Explain this codebase"
+  zh-CN: "讲解这个代码库"
+
+new.starter.explainPrompt:
+  en: "Give me a tour of this codebase: what it does, how it is structured, and where the main entry points are."
+  zh-CN: "带我了解这个代码库：它做什么、整体结构如何、主要入口在哪里。"
+
+new.starter.review:
+  en: "Review my uncommitted changes"
+  zh-CN: "审查未提交的改动"
+
+new.starter.reviewPrompt:
+  en: "Review my uncommitted changes. Point out bugs, risky edits, and anything that looks unfinished."
+  zh-CN: "审查我未提交的改动，指出其中的缺陷、有风险的修改和看起来没做完的地方。"
+
+new.starter.tests:
+  en: "Fix failing tests"
+  zh-CN: "修复失败的测试"
+
+new.starter.testsPrompt:
+  en: "Run the test suite, find what fails, and fix the cause."
+  zh-CN: "运行测试，找出失败的用例并修复根因。"
+
 new.noAgents:
   en: "No agent available"
   zh-CN: "没有可用的 Agent"
 
+new.noWorkspace:
+  en: "No workspace"
+  zh-CN: "无工作区"
 
-
-new.emptyTitle:
-  en: "Open a workspace to get started"
-  zh-CN: "先打开一个工作区"
-
-new.emptyHint:
-  en: "Pick a folder on this Mac. Agents work inside it."
-  zh-CN: "选择本机上的一个文件夹，Agent 会在其中工作。"
+new.noWorkspaceHint:
+  en: "A plain chat in its own folder"
+  zh-CN: "在独立文件夹里的普通对话"
 
 connection.connecting:
   en: "Connecting…"
@@ -1978,10 +2038,6 @@ picker.noEffort:
   en: "This model has no reasoning levels."
   zh-CN: "这个模型没有推理强度可选。"
 
-picker.modelWithEffort:
-  en: "%{model} (%{effort})"
-  zh-CN: "%{model}（%{effort}）"
-
 picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
@@ -2039,8 +2095,12 @@ time.now:
   zh-CN: "刚刚"
 
 chrome.wordmark:
-  en: "CODE"
-  zh-CN: "CODE"
+  en: "S1Code"
+  zh-CN: "S1Code"
+
+chrome.wordmark.product:
+  en: "Code"
+  zh-CN: "Code"
 
 workbench.resize:
   en: "Resize workbench"

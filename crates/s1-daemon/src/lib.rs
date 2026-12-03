@@ -10,6 +10,7 @@ pub mod hub;
 pub mod launcher;
 pub mod mcp;
 pub mod runtime;
+pub mod scratch;
 pub mod server;
 pub mod settings;
 pub mod store;

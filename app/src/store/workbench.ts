@@ -9,10 +9,11 @@ import {
   type GitDiffView,
   type GitRefsView,
   type GitSummaryView,
+  type WorkspaceCatalogView,
   type WorkspaceEntriesView,
   type WorkspaceSearchView,
 } from "s1-native";
-import { LOCAL } from "./client";
+import { LOCAL, type ProjectView } from "./client";
 
 export type {
   ContextKind,
@@ -33,6 +34,10 @@ export type {
   GitRefsView,
   GitSummaryView,
   SearchHitView,
+  ProviderSkillView,
+  SkillScope,
+  SlashCommandView,
+  WorkspaceCatalogView,
   WorkspaceEntriesView,
   WorkspaceEntryView,
   WorkspaceSearchView,
@@ -79,6 +84,14 @@ export async function workspaceSearch(
   envId: string = LOCAL,
 ): Promise<WorkspaceSearchView> {
   return Client.workspaceSearch(envId, threadId, query, limit);
+}
+
+export function composerSearch(project: ProjectView, threadId: string | null, query: string): Promise<WorkspaceSearchView> {
+  return Client.composerSearch(project.envId, project.projectId, threadId, query);
+}
+
+export function workspaceCatalog(project: ProjectView, threadId: string | null, agentId: string): Promise<WorkspaceCatalogView> {
+  return Client.workspaceCatalog(project.envId, agentId, project.projectId, threadId);
 }
 
 export async function editorList(envId: string = LOCAL): Promise<EditorsView> {

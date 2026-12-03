@@ -7,8 +7,8 @@ impl Turn<'_> {
         match name {
             "tools-rich" => {
                 self.tools(false, concat!(
-                    "Reviewed all three cases.\n\n",
-                    "Plain and empty values passed. Whitespace around the separator remained in the parsed key.\n\n",
+                    "**Reviewed all three cases.**\n\n",
+                    "Plain and empty values passed. Whitespace around the `=` separator remained in the parsed key.\n\n",
                     "Trim both sides before storing the pair, then rerun the parser tests."
                 )).await?;
                 let cwd = self.cwd.display().to_string();

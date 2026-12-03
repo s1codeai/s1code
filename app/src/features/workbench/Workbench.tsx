@@ -1,6 +1,6 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, approvals, currentThread, openThread, projectOf, type ThreadView } from "../../store/client";
+import { allThreads, approvals, currentThread, openThread, rootOf, type ThreadView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
@@ -95,7 +95,7 @@ function paneTestId(pane: WorkbenchPane): string {
 }
 
 function TabMenu(props: { pane: WorkbenchPane }) {
-  const root = () => projectOf(currentThread())?.workspaceRoot;
+  const root = () => rootOf(currentThread());
   return (
     <>
       <If when={props.pane.kind === "chat" ? props.pane : null}>

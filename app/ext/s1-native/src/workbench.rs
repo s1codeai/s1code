@@ -1,12 +1,13 @@
 use s1_protocol::Op;
 use s1_protocol::ids::ThreadId;
+use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
-    EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet,
-    ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList,
+    GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
-    WorkspaceSearchParams,
+    WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 
 use crate::codes::EditorKind;
@@ -15,8 +16,9 @@ use crate::session;
 use crate::views::{
     ContextFileView, ContextReportView, ContextSliceView, ContextToolView, DiffStatView,
     EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
-    GitDiffView, GitRefView, GitRefsView, GitSummaryView, SearchHitView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceSearchView,
+    GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, SearchHitView,
+    SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceEntryView,
+    WorkspaceSearchView,
 };
 
 pub trait Fallible: Default {
@@ -41,6 +43,7 @@ fallible!(
     GitCommitsView,
     WorkspaceEntriesView,
     WorkspaceSearchView,
+    WorkspaceCatalogView,
     EditorsView,
 );
 
@@ -226,9 +229,15 @@ pub async fn entries(thread_id: String, dir: String) -> WorkspaceEntriesView {
     .await
 }
 
-pub async fn search(thread_id: String, query: String, limit: u32) -> WorkspaceSearchView {
+pub async fn search(
+    root: WorkspaceSearchRoot,
+    query: String,
+    limit: u32,
+    kind: WorkspaceSearchKind,
+) -> WorkspaceSearchView {
     let params = WorkspaceSearchParams {
-        thread_id: ThreadId::from_raw(thread_id),
+        root,
+        kind,
         query,
         limit,
     };
@@ -243,6 +252,41 @@ pub async fn search(thread_id: String, query: String, limit: u32) -> WorkspaceSe
             .collect(),
         truncated: s.truncated,
         error: None,
+    })
+    .await
+}
+
+pub async fn workspace_catalog(
+    agent_id: String,
+    root: WorkspaceSearchRoot,
+) -> WorkspaceCatalogView {
+    request::<AgentWorkspaceCatalog, _>(WorkspaceCatalogParams { agent_id, root }, |c| {
+        WorkspaceCatalogView {
+            agent_id: c.agent_id,
+            cwd: c.cwd,
+            commands: c
+                .catalog
+                .slash_commands
+                .into_iter()
+                .map(|command| SlashCommandView {
+                    name: command.name,
+                    description: command.description,
+                    hint: command.input.map(|input| input.hint),
+                })
+                .collect(),
+            skills: c
+                .catalog
+                .skills
+                .into_iter()
+                .map(|skill| ProviderSkillView {
+                    name: skill.name,
+                    description: skill.description,
+                    scope: skill.scope.map(Into::into),
+                    invoke: skill.invoke,
+                })
+                .collect(),
+            error: None,
+        }
     })
     .await
 }

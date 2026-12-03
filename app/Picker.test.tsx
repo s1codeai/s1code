@@ -58,8 +58,10 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
 test("model mentions in the composer show the logo and display name", async () => {
   const app = await open("./App.tsx", { width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
+  const transcript = app.layout("id:conversation");
   await app.type("id:composer-input", "Ask @tools-rich");
   await app.waitFor("id:mention-model:fake/tools-rich");
+  expect(app.layout("id:conversation")).toEqual(transcript);
   expect(app.texts()).toContain("tools-rich");
   await app.press("id:mention-model:fake/tools-rich");
   await app.waitFor("id:mention-chip-model:fake/tools-rich");
@@ -82,3 +84,70 @@ for (const locale of ["en", "zh-CN"]) {
     }
   });
 }
+
+test("project file mentions work before the first turn and slash commands use the keyboard", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:composer-input", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "@parser");
+  await app.waitFor("id:mention-src/parser.rs");
+  await app.keyboard.press("tab");
+  await app.waitFor("id:mention-list", { state: "gone" });
+  expect(app.enabled("id:new-send")).toBe(true);
+  await app.type("id:new-input", "/model");
+  await app.waitFor("id:mention-command-model");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:picker-search");
+  await app.keyboard.press("escape");
+  expect(app.shows("id:new-input")).toBe(true);
+});
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`the slash menu lists agent commands and skills and toggles plan mode in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitFor("id:composer-input", { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.type("id:new-input", "/");
+    await app.waitFor("id:mention-provider-compact");
+    expect(app.shows("id:mention-skill-review")).toBe(true);
+    expect(app.shows("id:mention-command-model")).toBe(true);
+    expect(app.shows("id:mention-command-side")).toBe(false);
+    const texts = app.texts();
+    expect(texts).toContain(locale === "en" ? "Switch the model for this chat" : "切换本对话的模型");
+    expect(texts).toContain("Summarize the conversation and reduce context usage");
+    expect(texts.filter((text) => text.startsWith("en.") || text.startsWith("zh-CN."))).toEqual([]);
+    await app.press("id:mention-command-plan");
+    await app.waitFor("id:new-plan-mode");
+    await app.type("id:new-input", "/");
+    await app.waitFor("id:mention-command-default");
+    expect(app.shows("id:mention-command-plan")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.press("id:new-plan-mode");
+    await app.waitFor("id:new-plan-mode", { state: "gone" });
+  });
+}
+
+test("a chat with no workspace still lists the agent's commands and skills", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:composer-input", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-project-menu");
+  await app.press("id:new-no-workspace");
+  await app.waitFor("id:new-status-line >> text:No workspace");
+  await app.type("id:new-input", "/");
+  await app.waitFor("id:mention-provider-compact");
+  expect(app.shows("id:mention-skill-review")).toBe(true);
+});
+
+test("choosing a skill inserts its invocation and provider commands only appear at the start", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:composer-input", { timeout: 10000 });
+  await app.type("id:composer-input", "/rev");
+  await app.waitFor("id:mention-skill-review");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:mention-list", { state: "gone" });
+  expect(app.texts().some((text) => text.includes("/review"))).toBe(true);
+  await app.type("id:composer-input", "then /comp");
+  await app.waitFor("id:mention-list", { state: "gone" });
+  expect(app.shows("id:mention-provider-compact")).toBe(false);
+});

@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, projects, setProjectAgent, settings, source, type ProjectView } from "../../../store/client";
+import { agents, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
@@ -77,8 +77,8 @@ export function WorkspacesPage() {
           <Button variant="outline" icon="plus" label={t("settings.workspace.add")} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
         }
       >
-        <If when={projects().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
-          <Each of={projects()} key={(project) => project.projectId}>
+        <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
+          <Each of={workspaces()} key={(project) => project.projectId}>
             {(project) => <WorkspaceRow project={project()} />}
           </Each>
         </If>

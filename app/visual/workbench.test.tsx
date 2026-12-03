@@ -12,7 +12,7 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string) {
 
 for (const theme of ["light", "dark"]) {
   test(`the right panel states in ${theme}`, async () => {
-    const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos", storage: { theme } });
+    const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos", storage: { theme, "details-card": "1" } });
     await app.waitFor("text:Worked for", { timeout: 10000 });
     await app.waitFor("id:details-card");
     await app.wait(600);
@@ -59,7 +59,7 @@ for (const theme of ["light", "dark"]) {
 }
 
 test("the right panel in zh-CN at a compact width", async () => {
-  const app = await open("../App.tsx", { width: 860, height: 760, platform: "macos", storage: { locale: "zh-CN" } });
+  const app = await open("../App.tsx", { width: 860, height: 760, platform: "macos", storage: { locale: "zh-CN", "details-card": "1" } });
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.wait(600);
   await capture(app, "zh-01-card");

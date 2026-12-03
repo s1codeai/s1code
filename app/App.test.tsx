@@ -244,7 +244,10 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:workbench")).toBe(false);
+  expect(app.shows("id:details-card")).toBe(false);
+  await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card");
+  expect(app.storage()["details-card"]).toBe("1");
   await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card", { state: "gone" });
   await app.keyboard.press("mod+shift+b");
@@ -317,6 +320,29 @@ test("closing the window keeps the app running until it is reopened", async () =
 });
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`a starter fills the roomy new chat composer in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitFor("id:file-list");
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-starters");
+    expect(app.texts()).toContain(locale === "en" ? "What should we work on?" : "这次要做什么？");
+    expect(app.texts()).toContain(locale === "en" ? "Review my uncommitted changes" : "审查未提交的改动");
+    expect(missingKeys(app.texts())).toEqual([]);
+    expect(app.enabled("id:new-send")).toBe(false);
+    const bar = app.layout("id:new-composer-bar");
+    if (!bar) throw new Error("New chat composer missing");
+    expect(bar.height).toBe(100);
+    expect(app.shows("id:new-status-line >> text:sandbox")).toBe(true);
+    await app.press("id:new-starter-review");
+    await app.waitFor("id:new-starters", { state: "gone" });
+    expect(app.enabled("id:new-send")).toBe(true);
+    expect(app.layout("id:new-composer-bar")?.y).toBe(bar.y);
+    const prompt = locale === "en" ? "Review my uncommitted changes. Point out" : "审查我未提交的改动";
+    expect(app.texts().some((text) => text.includes(prompt))).toBe(true);
+  });
+}
+
+for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
     await app.waitFor("id:file-list");
@@ -375,3 +401,27 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(app.shows("id:env-menu")).toBe(true);
   expect(missingKeys(app.texts())).toEqual([]);
 });
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`a chat with no workspace lands under Chats in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const zh = locale === "zh-CN";
+    const none = zh ? "无工作区" : "No workspace";
+    const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-starters");
+    await app.press("id:new-project-menu");
+    await app.press("id:new-no-workspace");
+    await app.waitFor(`id:new-status-line >> text:${none}`);
+    expect(app.shows("id:new-starters")).toBe(false);
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor(`id:chats-section >> text:${prompt}`, { timeout: 10000 });
+    expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
+    await app.waitFor(`id:env-menu >> text:${none}`);
+    expect(app.shows("id:git-status")).toBe(false);
+    expect(app.count(`id:sidebar >> text:${none}`)).toBe(0);
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}

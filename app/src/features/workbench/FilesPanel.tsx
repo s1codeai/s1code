@@ -1,6 +1,6 @@
 import { effect, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, projectOf, type ThreadView } from "../../store/client";
+import { currentThread, rootOf, type ThreadView } from "../../store/client";
 import { workspaceEntries, workspaceSearch, type WorkspaceEntryView, type SearchHitView } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -139,7 +139,7 @@ function collapseAll(thread: ThreadView) {
 }
 
 function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
-  const root = () => projectOf(props.thread)?.workspaceRoot ?? "";
+  const root = () => rootOf(props.thread) ?? "";
   return (
     <>
       <If when={!props.dir}>
@@ -273,7 +273,7 @@ function Results(props: { thread: ThreadView; search: Search }) {
 }
 
 function workspaceName(thread: ThreadView): string {
-  const root = projectOf(thread)?.workspaceRoot ?? "";
+  const root = rootOf(thread) ?? "";
   return root.split("/").filter(Boolean).pop() ?? t("workbench.files");
 }
 

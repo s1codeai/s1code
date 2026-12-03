@@ -4,10 +4,15 @@ import { InlineInput } from "./InlineInput";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function TitleBar(props: { children?: JSX.Element }) {
+export function TitleBar(props: { children?: JSX.Element; sidebar?: boolean }) {
   return (
     <BaseTitleBar class="shrink-0" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
-      <View class="h-full w-full flex-1 flex-row items-center gap-1 px-2">{props.children}</View>
+      <View
+        class="h-full w-full flex-1 flex-row items-center gap-1"
+        classList={{ "px-2": !props.sidebar, "pl-2 pr-0.5": props.sidebar === true }}
+      >
+        {props.children}
+      </View>
     </BaseTitleBar>
   );
 }

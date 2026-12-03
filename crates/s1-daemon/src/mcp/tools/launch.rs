@@ -9,8 +9,6 @@ use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use time::OffsetDateTime;
-use time::macros::format_description;
 
 use super::attachments::{AttachmentList, claim_pending};
 use super::messaging::output_request_problem;
@@ -28,8 +26,6 @@ use crate::store::{NewMessage, NewThread};
 const MAX_BATCH_THREADS: usize = 20;
 const BATCH_TITLE_CHARS: usize = 80;
 const ADVERTISED_MODEL_LIMIT: usize = 8;
-const SCRATCH_WORDS: usize = 5;
-const SCRATCH_SLUG_CHARS: usize = 48;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -401,78 +397,6 @@ fn worktrees_root(cx: &Context<'_>) -> PathBuf {
     }
 }
 
-fn scratch_slug(text: &str) -> String {
-    let lowered = text.to_lowercase();
-    let words: Vec<&str> = lowered
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .take(SCRATCH_WORDS)
-        .collect();
-    let joined = words.join("-");
-    let cut: String = joined.chars().take(SCRATCH_SLUG_CHARS).collect();
-    cut.trim_end_matches('-').to_owned()
-}
-
-fn ensure_scratch_project(cx: &Context<'_>) -> ToolResult<ProjectSummary> {
-    let home = cx.engine.home();
-    let root = if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-scratch")
-    } else {
-        home.join("scratch")
-    };
-    std::fs::create_dir_all(&root)
-        .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
-    let root_text = root.to_string_lossy().into_owned();
-    if let Some(project) = cx.store().project_by_root(&root_text)? {
-        return Ok(project);
-    }
-    Ok(cx
-        .store()
-        .create_project(&root_text, "Scratch", None, now_ms())?)
-}
-
-fn scratch_folder(root: &Path, seed: &str, thread: &ThreadId) -> ToolResult<PathBuf> {
-    let date = OffsetDateTime::now_utc()
-        .format(format_description!("[year]-[month]-[day]"))
-        .unwrap_or_default();
-    let slug = scratch_slug(seed);
-    let id: String = thread
-        .as_str()
-        .to_lowercase()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let short: String = id
-        .chars()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    let name = |part: &str| {
-        [date.as_str(), slug.as_str(), part]
-            .into_iter()
-            .filter(|segment| !segment.is_empty())
-            .collect::<Vec<_>>()
-            .join("-")
-    };
-    for part in [
-        short.clone(),
-        id.clone(),
-        format!("{id}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
-    ] {
-        let folder = root.join(name(&part));
-        if std::fs::create_dir(&folder).is_ok() {
-            return Ok(folder);
-        }
-    }
-    Err(ToolError::new(
-        FailureCode::OrchestrationError,
-        "The operation could not be completed.",
-    ))
-}
-
 pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResult> {
     ensure_local(args.environment_id.as_deref())?;
     let caller = cx.live_caller()?;
@@ -512,7 +436,10 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         ));
     }
     let project = if args.scratch {
-        ensure_scratch_project(cx)?
+        cx.engine
+            .ensure_scratch_project()
+            .await
+            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?
     } else {
         let id = args
             .project_id
@@ -522,6 +449,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             .project(&id)
             .map_err(|_| ToolError::invalid("The project was not found."))?
     };
+    let scratch = project.is_scratch();
     let command = args
         .client_request_id
         .as_ref()
@@ -538,7 +466,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         return Ok(replay);
     }
     let root = PathBuf::from(&project.workspace_root);
-    let strategy = args.workspace_strategy;
+    let strategy = args.workspace_strategy.filter(|_| !scratch);
     let existing = match &strategy {
         Some(WorkspaceStrategy::ExistingWorktree { worktree_path, .. }) => {
             let wanted = std::fs::canonicalize(worktree_path.as_str())
@@ -655,13 +583,17 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             }
             Some((tree.path, Some(tree.branch)))
         }
-        _ if args.scratch => {
+        _ if scratch => {
             let seed = if message.trim().is_empty() {
                 args.title.as_str()
             } else {
                 message.as_str()
             };
-            Some((scratch_folder(&root, seed, &thread.thread_id)?, None))
+            cx.engine
+                .place_in_scratch(&project, &thread.thread_id, seed)
+                .await
+                .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
+            None
         }
         (
             Some(WorkspaceStrategy::Root {
@@ -948,15 +880,6 @@ pub async fn create_threads(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn scratch_folder_names_follow_t3() {
-        assert_eq!(
-            scratch_slug("Fix the Login bug, then ship it today"),
-            "fix-the-login-bug-then"
-        );
-        assert_eq!(scratch_slug("!!!"), "");
-    }
 
     #[test]
     fn worktree_hints_follow_t3() {

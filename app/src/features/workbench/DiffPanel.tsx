@@ -1,6 +1,6 @@
 import { effect, signal, Storage, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, item, projectOf, type ItemView, type ThreadView } from "../../store/client";
+import { currentItemIds, currentThread, item, rootOf, type ItemView, type ThreadView } from "../../store/client";
 import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitRefsView } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
@@ -79,7 +79,7 @@ function load(thread: ThreadView) {
     const list = edits();
     const turns = turnsWithEdits(list);
     const chosen = turnId() ?? turns[turns.length - 1] ?? null;
-    loaded.set({ patch: chosen ? turnPatch(list, chosen, projectOf(thread)?.workspaceRoot) : "", files: [], baseRef: null, error: null });
+    loaded.set({ patch: chosen ? turnPatch(list, chosen, rootOf(thread)) : "", files: [], baseRef: null, error: null });
     loading.set(false);
     return;
   }

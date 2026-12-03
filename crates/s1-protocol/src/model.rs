@@ -42,15 +42,32 @@ impl ThreadStatus {
     }
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum ProjectKind {
+        #[default]
+        Workspace => "workspace",
+        Scratch => "scratch",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project_id: ProjectId,
     pub name: String,
     pub workspace_root: String,
+    #[serde(default)]
+    pub kind: ProjectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_agent_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl ProjectSummary {
+    pub fn is_scratch(&self) -> bool {
+        self.kind == ProjectKind::Scratch
+    }
 }
 
 string_enum! {
@@ -296,6 +313,63 @@ pub struct AgentInfo {
     pub efforts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlashCommandInput {
+    pub hint: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlashCommand {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<SlashCommandInput>,
+}
+
+string_enum! {
+    pub enum SkillScope {
+        User => "user",
+        Project => "project",
+        Plugin => "plugin",
+        System => "system",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderSkill {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<SkillScope>,
+    pub invoke: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderCatalog {
+    #[serde(default)]
+    pub slash_commands: Vec<SlashCommand>,
+    #[serde(default)]
+    pub skills: Vec<ProviderSkill>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceCatalog {
+    pub agent_id: String,
+    pub cwd: String,
+    pub checked_at: Timestamp,
+    #[serde(flatten)]
+    pub catalog: ProviderCatalog,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceCatalogParams {
+    pub agent_id: String,
+    #[serde(flatten)]
+    pub root: crate::workbench::WorkspaceSearchRoot,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

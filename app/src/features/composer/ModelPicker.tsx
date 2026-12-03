@@ -1,4 +1,4 @@
-import { computed, keymap, Scroll, signal, View } from "nsh";
+import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
@@ -15,6 +15,7 @@ import { modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 export type ModelPickerProps = {
+  open?: Signal<boolean>;
   catalog: AgentView[];
   agentId: string | undefined;
   model: string;
@@ -278,12 +279,8 @@ function PickerBody(props: ModelPickerProps) {
 }
 
 export function ModelPicker(props: ModelPickerProps) {
-  const open = signal(false);
+  const open = props.open ?? signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
-  const label = () => {
-    const model = pickerName(agent(), props.agentId, props.model);
-    return props.effort ? t("picker.modelWithEffort", { model, effort: effortLabel(props.effort) }) : model;
-  };
   return (
     <Popover
       open={open()}
@@ -295,7 +292,9 @@ export function ModelPicker(props: ModelPickerProps) {
           variant="picker"
           testID={props.testID}
           leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
-          label={label()}
+          label={pickerName(agent(), props.agentId, props.model)}
+          detail={props.effort ? effortLabel(props.effort) : undefined}
+          detailTestID={`${props.testID}-effort`}
         />
       }
     >

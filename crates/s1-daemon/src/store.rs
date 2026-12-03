@@ -8,7 +8,7 @@ use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
 use s1_protocol::model::{
-    Actor, CreationSource, GitStatus, Organization, PendingPermission, ProjectSummary,
+    Actor, CreationSource, GitStatus, Organization, PendingPermission, ProjectKind, ProjectSummary,
     SettledOverride, ThreadStatus, ThreadSummary, Timestamp,
 };
 use s1_protocol::ops::{ThreadUpdateParams, TurnSummary};
@@ -166,6 +166,7 @@ impl Store {
             project_id: ProjectId::new(),
             name: name.to_owned(),
             workspace_root: workspace_root.to_owned(),
+            kind: ProjectKind::Workspace,
             default_agent_id: default_agent_id.map(str::to_owned),
             created_at: at,
             updated_at: at,
@@ -188,11 +189,48 @@ impl Store {
         Ok(project)
     }
 
+    pub fn ensure_scratch_project(
+        &self,
+        workspace_root: &str,
+        name: &str,
+        at: Timestamp,
+    ) -> StoreResult<(ProjectSummary, bool)> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let scratch = ProjectKind::Scratch.as_str();
+        let existing = tx
+            .query_row(
+                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
+                 FROM projects WHERE kind = ?1 ORDER BY created_at LIMIT 1",
+                [scratch],
+                project_from_row,
+            )
+            .optional()?;
+        if let Some(project) = existing {
+            return Ok((project, false));
+        }
+        let id = ProjectId::new();
+        tx.execute(
+            "INSERT INTO projects (project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind)
+             VALUES (?1, ?2, ?3, NULL, ?4, ?4, ?5)
+             ON CONFLICT(workspace_root) DO UPDATE SET kind = excluded.kind, name = excluded.name, updated_at = excluded.updated_at",
+            params![id.as_str(), name, workspace_root, at, scratch],
+        )?;
+        let project = tx.query_row(
+            "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
+             FROM projects WHERE workspace_root = ?1",
+            [workspace_root],
+            project_from_row,
+        )?;
+        tx.commit()?;
+        Ok((project, true))
+    }
+
     pub fn project_by_root(&self, workspace_root: &str) -> StoreResult<Option<ProjectSummary>> {
         Ok(self
             .lock()
             .query_row(
-                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at
+                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
                  FROM projects WHERE workspace_root = ?1",
                 [workspace_root],
                 project_from_row,
@@ -203,7 +241,7 @@ impl Store {
     pub fn project(&self, id: &ProjectId) -> StoreResult<ProjectSummary> {
         self.lock()
             .query_row(
-                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at
+                "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
                  FROM projects WHERE project_id = ?1",
                 [id.as_str()],
                 project_from_row,
@@ -215,7 +253,7 @@ impl Store {
     pub fn projects(&self) -> StoreResult<Vec<ProjectSummary>> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at
+            "SELECT project_id, name, workspace_root, default_agent_id, created_at, updated_at, kind
              FROM projects ORDER BY created_at",
         )?;
         let rows = stmt.query_map([], project_from_row)?;
@@ -1037,6 +1075,7 @@ fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
         default_agent_id: r.get(3)?,
         created_at: r.get(4)?,
         updated_at: r.get(5)?,
+        kind: parse_column(6, &r.get::<_, String>(6)?, ProjectKind::parse)?,
     })
 }
 
@@ -1412,6 +1451,35 @@ mod tests {
         ));
         assert_eq!(store.project_by_root("/a").unwrap().unwrap().name, "a");
         assert_eq!(store.projects().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_scratch_project_is_created_once_and_adopts_an_old_root() {
+        let store = Store::open_in_memory().unwrap();
+        let old = store
+            .create_project("/h/scratch", "Scratch", None, 1)
+            .unwrap();
+        assert_eq!(old.kind, ProjectKind::Workspace);
+        let (adopted, changed) = store
+            .ensure_scratch_project("/h/scratch", "No workspace", 2)
+            .unwrap();
+        assert!(changed);
+        assert_eq!(adopted.project_id, old.project_id);
+        assert_eq!(adopted.kind, ProjectKind::Scratch);
+        assert_eq!(adopted.name, "No workspace");
+        let (again, changed) = store
+            .ensure_scratch_project("/elsewhere", "No workspace", 3)
+            .unwrap();
+        assert!(!changed);
+        assert_eq!(again, adopted);
+        assert_eq!(store.projects().unwrap().len(), 1);
+        let fresh = Store::open_in_memory().unwrap();
+        let (created, changed) = fresh
+            .ensure_scratch_project("/h/scratch", "No workspace", 1)
+            .unwrap();
+        assert!(changed);
+        assert!(created.is_scratch());
+        assert_eq!(fresh.project(&created.project_id).unwrap(), created);
     }
 
     #[test]

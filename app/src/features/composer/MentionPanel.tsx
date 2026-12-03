@@ -1,47 +1,57 @@
-import { View } from "nsh";
+import { effect, List, type ListRef, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { agents } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Mention } from "../../ui/Mention";
+import { isNarrow } from "../../ui/layout";
 import { ListItem } from "../../ui/ListItem";
 import { Txt } from "../../ui/Txt";
 import type { Suggestion } from "./mentions";
 
-export function MentionList(props: { suggestions: Suggestion[]; highlighted: number; onChoose: (suggestion: Suggestion) => void }) {
-  const models = () => props.suggestions.filter((entry) => entry.kind === "model");
-  const threads = () => props.suggestions.filter((entry) => entry.kind === "thread");
-  const row = (entry: Suggestion) => (
-    <ListItem
-      testID={`mention-${entry.key}`}
-      label={entry.label}
-      selected={props.suggestions.indexOf(entry) === props.highlighted}
-      leading={entry.kind === "model" ? <AgentLogo kind={entry.agentKind} /> : undefined}
-      trailing={<Txt tone="3">{entry.detail}</Txt>}
-      onPress={() => props.onChoose(entry)}
-    />
-  );
+const headings = {
+  model: () => t("composer.mentionModels"),
+  thread: () => t("composer.mentionThreads"),
+  file: () => t("composer.mentionFiles"),
+  command: () => t("composer.commands"),
+  skill: () => t("composer.skills"),
+};
+
+function modelKind(entry: Suggestion) {
+  return entry.kind === "model" ? entry.agentKind : undefined;
+}
+
+export function MentionList(props: { width: number; suggestions: Suggestion[]; highlighted: number; onChoose: (suggestion: Suggestion) => void }) {
+  let list: ListRef | undefined;
+  const groups = () => new Set(props.suggestions.map((entry) => entry.kind)).size;
+  const rowHeight = () => isNarrow() ? 44 : 28;
+  effect(() => {
+    const index = props.highlighted;
+    if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  });
   return (
-    <View testID="mention-list" class="w-full gap-0.5 rounded-(--radius-menu) border border-line-2 bg-raised p-1">
-      <If when={models().length > 0}>
-        <View class="px-2 pt-1">
-          <Txt tone="3" size="small">
-            {t("composer.mentionModels")}
-          </Txt>
-        </View>
-        <Each of={models()} key={(entry) => entry.key}>
-          {(entry) => row(entry())}
-        </Each>
-      </If>
-      <If when={threads().length > 0}>
-        <View class="px-2 pt-1">
-          <Txt tone="3" size="small">
-            {t("composer.mentionThreads")}
-          </Txt>
-        </View>
-        <Each of={threads()} key={(entry) => entry.key}>
-          {(entry) => row(entry())}
-        </Each>
-      </If>
+    <View testID="mention-list" class="p-1" style={{ width: Math.min(props.width, 480), height: Math.min(windowSize().height * 0.32, props.suggestions.length * rowHeight() + groups() * 24 + 8) }}>
+      <List each={props.suggestions} keyExtractor={(entry) => entry.key} estimatedItemSize={rowHeight()} ref={(ref) => { list = ref; }} class="flex-1">
+        {(entry) => (
+          <View>
+            <If when={props.suggestions.find((item) => item.kind === entry().kind)?.key === entry().key}>
+              <View class="h-6 justify-center px-2"><Txt tone="3" size="small">{headings[entry().kind]()}</Txt></View>
+            </If>
+            <ListItem
+              testID={`mention-${entry().key}`}
+              label={entry().label}
+              selected={props.suggestions[props.highlighted]?.key === entry().key}
+              icon={entry().kind === "thread" ? "chat" : entry().kind === "command" ? "terminal" : entry().kind === "skill" ? "zap" : entry().kind === "model" ? undefined : "file"}
+              leading={<If when={modelKind(entry())}>{(kind) => <AgentLogo kind={kind()} />}</If>}
+              trailing={
+                <View style={{ maxWidth: Math.min(props.width, 480) * 0.45 }}>
+                  <Txt tone="3" size="small" shrink lines={1}>{entry().detail}</Txt>
+                </View>
+              }
+              onPress={() => props.onChoose(entry())}
+            />
+          </View>
+        )}
+      </List>
     </View>
   );
 }

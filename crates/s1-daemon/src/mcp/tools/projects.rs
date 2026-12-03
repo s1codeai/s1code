@@ -1,5 +1,5 @@
 use s1_protocol::ids::ProjectId;
-use s1_protocol::model::ProjectSummary;
+use s1_protocol::model::{ProjectKind, ProjectSummary};
 use serde::{Deserialize, Serialize};
 
 use super::Context;
@@ -37,6 +37,7 @@ pub struct Project {
     id: ProjectId,
     title: String,
     workspace_root: String,
+    kind: ProjectKind,
     default_model_selection: Option<ModelSelection>,
     scripts: Vec<serde_json::Value>,
     created_at: IsoTime,
@@ -49,6 +50,7 @@ impl From<ProjectSummary> for Project {
             id: project.project_id,
             title: project.name,
             workspace_root: project.workspace_root,
+            kind: project.kind,
             default_model_selection: project
                 .default_agent_id
                 .map(|instance_id| ModelSelection { instance_id }),

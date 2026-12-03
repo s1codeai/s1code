@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { agents, currentThreadId, environmentOf, openThread, projectOf, source, threads, type ThreadView } from "../../store/client";
+import { agents, currentThreadId, environmentOf, openThread, rootOf, source, threads, type ThreadView } from "../../store/client";
 import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -26,7 +26,6 @@ function agentSource(thread: ThreadView): string {
 }
 
 function ThreadCard(props: { thread: ThreadView }) {
-  const project = () => projectOf(props.thread);
   return (
     <>
       <Txt weight="medium" lines={2}>
@@ -38,7 +37,7 @@ function ThreadCard(props: { thread: ThreadView }) {
         </View>
         <View class="min-w-0 flex-1">
           <Txt size="small" tone="2" lines={2}>
-            {shortPath(project()?.workspaceRoot ?? "")}
+            {shortPath(rootOf(props.thread) ?? "")}
           </Txt>
           <Txt size="small" tone="3" lines={1}>
             {t("sidebar.threadSource", { agent: agentSource(props.thread), env: environmentName(environmentOf(props.thread.envId)) })}

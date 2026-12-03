@@ -8,8 +8,8 @@ use s1_protocol::settings::{AgentSettings, Settings};
 use crate::codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, CreationSource,
     DelegationStatus, EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind,
-    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, TerminalChunkKind, ThreadStatus,
-    Transport,
+    OfflineReason, PermissionMode, PlanEntryStatus, ProjectKind, SystemCode, TerminalChunkKind,
+    ThreadStatus, Transport,
 };
 use crate::failure::FailureCode;
 
@@ -118,12 +118,13 @@ pub struct DaemonInfoView {
     pub shell_path: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ProjectView {
     pub env_id: String,
     pub project_id: String,
     pub name: String,
     pub workspace_root: String,
+    pub kind: ProjectKind,
     pub default_agent_id: Option<String>,
 }
 
@@ -155,6 +156,7 @@ pub struct ThreadView {
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
+    pub worktree_path: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
     pub archived: bool,
@@ -337,6 +339,7 @@ pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
         project_id: p.project_id.to_string(),
         name: p.name.clone(),
         workspace_root: p.workspace_root.clone(),
+        kind: p.kind.into(),
         default_agent_id: p.default_agent_id.clone(),
     }
 }
@@ -467,6 +470,7 @@ pub fn thread(
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
+        worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
             dirty_files: git.dirty_files,
@@ -994,6 +998,30 @@ pub struct SearchHitView {
 pub struct WorkspaceSearchView {
     pub entries: Vec<SearchHitView>,
     pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SlashCommandView {
+    pub name: String,
+    pub description: Option<String>,
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProviderSkillView {
+    pub name: String,
+    pub description: Option<String>,
+    pub scope: Option<crate::codes::SkillScope>,
+    pub invoke: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceCatalogView {
+    pub agent_id: String,
+    pub cwd: String,
+    pub commands: Vec<SlashCommandView>,
+    pub skills: Vec<ProviderSkillView>,
     pub error: Option<FailureCode>,
 }
 

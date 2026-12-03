@@ -508,9 +508,16 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         },
         at,
     )?;
-    let child = match isolation {
-        Isolation::Shared => child,
-        Isolation::Worktree => match prepare_worktree(cx.engine, &parent).await {
+    let scratch_folder = cx
+        .store()
+        .project(&parent.project_id)?
+        .is_scratch()
+        .then(|| parent.worktree_path.clone())
+        .flatten();
+    let child = match (isolation, scratch_folder) {
+        (_, Some(folder)) => cx.store().set_worktree(&child.thread_id, &folder, None)?,
+        (Isolation::Shared, None) => child,
+        (Isolation::Worktree, None) => match prepare_worktree(cx.engine, &parent).await {
             Ok(tree) => cx.store().set_worktree(
                 &child.thread_id,
                 &tree.path.to_string_lossy(),

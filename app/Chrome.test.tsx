@@ -39,6 +39,18 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
 
+test("a sidebar resized to its minimum releases the wordmark space on a wide window", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { "sidebar.width": "200" } });
+  await app.waitFor("id:toggle-sidebar");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 200);
+  const mark = app.layout("id:window-logo");
+  const toggle = app.layout("id:toggle-sidebar");
+  if (mark && toggle) {
+    expect(mark.width).toBe(13);
+    expect(mark.x + mark.width).toBeLessThan(toggle.x);
+  }
+});
+
 test("a collapsed sidebar stays collapsed after a relaunch", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "sidebar.collapsed": "1" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -58,9 +70,11 @@ test("the narrow layout opens and closes the drawer with the sidebar toggle", as
 test("settings shows the logo without history controls", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
+  const homeLogo = app.layout("id:window-logo");
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-nav");
-  expect(app.shows("id:window-logo")).toBe(true);
+  expect(app.layout("id:window-logo")?.x).toBe(homeLogo?.x);
+  expect(app.layout("id:window-logo")?.y).toBe(homeLogo?.y);
   expect(app.shows("id:nav-back")).toBe(false);
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");

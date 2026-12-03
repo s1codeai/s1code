@@ -74,3 +74,26 @@ for (const width of [1180, 420]) {
     expect(stackedRing.center).toBe(stackedSend.center);
   });
 }
+
+test("composer suggestions overlay the transcript and find workspace files before the first message", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("sidebar").getByRole("button", { name: "Fix the workspace sidebar hover and context menu", exact: true }).click();
+  const transcript = page.getByTestId("conversation");
+  await expect(transcript).toBeVisible();
+  const bounds = await transcript.boundingBox();
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.insertText("/");
+  await expect(page.getByTestId("mention-command-side")).toBeVisible();
+  expect(await transcript.boundingBox()).toEqual(bounds);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("mention-list")).toHaveCount(0);
+  await page.getByTestId("nav-new").click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  const editor = page.getByTestId("new-input");
+  await editor.click();
+  await page.keyboard.insertText("@modify");
+  await expect(page.getByTestId("mention-fixture/modify.txt")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(editor).toContainText("[modify.txt](./fixture/modify.txt)");
+  await expect(page.getByTestId("mention-list")).toHaveCount(0);
+});

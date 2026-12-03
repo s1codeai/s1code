@@ -238,7 +238,9 @@ Thread 流的订阅规则：
 - 不带 `after_seq`，或落后超过阈值：返回最近 N 个条目的快照与 `snapshot_seq`，然后从该 `seq` 尾随。
 - 更早的历史用 `thread.history { before_item, limit }` 向上分页。与快照一样，每一页都会附带其条目所属轮次的摘要，使更早的轮次也能像近期轮次一样折叠为 `Worked for`。
 
-工作区与仓库读取是同步的只读请求，不走事件流，作用域都是该线程的工作区（worktree 优先，否则项目根）。`workspace.entries { thread_id, dir }` 只列出一层目录（目录在前、名称不分大小写排序，从不列出 `.git`），并用 `git status --porcelain=v2` 与 `git check-ignore` 标出 Git 状态、忽略项与「目录内有改动」；`workspace.search` 在 `git ls-files` 的结果（非仓库时走带重型目录跳过的有界遍历）上做模糊路径匹配；`workspace.file.read { thread_id, path }` 返回单文件正文。三者由 `crates/s1-daemon/src/files.rs` 落实：路径必须是工作区内的相对路径，解析后必须仍在工作区内，二进制文件只标记不返回正文，超限文本文件在 UTF-8 边界截断后返回前段正文并标记 `truncated`。`git.summary`、`git.diff`、`git.refs`、`git.commits` 由 `crates/s1-daemon/src/git.rs` 直接调用 `git` 命令行（不引入 libgit2），设 `GIT_OPTIONAL_LOCKS=0` 且从不改动索引；未跟踪文件由 Daemon 自己拼出新增文件的补丁；单文件补丁超过 200 KB 或改动超过 1000 行时标记 `too_large`，只有按 `path` 单独请求时才返回正文；非仓库工作区的 `git.summary` 返回 `repo: false`，其余操作返回 `not_a_repository`。`editor.list` 与 `editor.open` 由 `crates/s1-daemon/src/editors.rs` 按应用包与 `PATH` 上的命令行探测编辑器，只返回类型化的编辑器代码，显示名由客户端决定。
+工作区与仓库读取是同步的只读请求，不走事件流，已有对话以线程工作区为作用域（优先使用工作树，其次是项目根目录）。新对话尚无线程，输入框用所选的项目标识搜索该项目根目录。`workspace.entries { thread_id, dir }` 只列出一层目录（目录在前、名称不分大小写排序，从不列出 `.git`），并用 `git status --porcelain=v2` 与 `git check-ignore` 标出 Git 状态、忽略项与「目录内有改动」；`workspace.search` 在 `git ls-files` 的结果（非仓库时走带重型目录跳过的有界遍历）上做模糊路径匹配。技能搜索只列出工作区内 `.agents/skills/` 与 `.claude/skills/` 下带 `SKILL.md` 的技能目录。`workspace.file.read { thread_id, path }` 返回单文件正文。三者由 `crates/s1-daemon/src/files.rs` 落实：路径必须是工作区内的相对路径，解析后必须仍在工作区内，二进制文件只标记不返回正文，超限文本文件在 UTF-8 边界截断后返回前段正文并标记 `truncated`。`git.summary`、`git.diff`、`git.refs`、`git.commits` 由 `crates/s1-daemon/src/git.rs` 直接调用 `git` 命令行（不引入 libgit2），设 `GIT_OPTIONAL_LOCKS=0` 且从不改动索引；未跟踪文件由 Daemon 自己拼出新增文件的补丁；单文件补丁超过 200 KB 或改动超过 1000 行时标记 `too_large`，只有按 `path` 单独请求时才返回正文；非仓库工作区的 `git.summary` 返回 `repo: false`，其余操作返回 `not_a_repository`。`editor.list` 与 `editor.open` 由 `crates/s1-daemon/src/editors.rs` 按应用包与 `PATH` 上的命令行探测编辑器，只返回类型化的编辑器代码，显示名由客户端决定。
+
+斜杠菜单的 Agent 命令与技能来自 `agent.workspaceCatalog { agent_id, thread_id | project_id }`，作用域规则同上。Daemon 按（Agent，工作目录）缓存结果：成功 5 分钟、失败 10 秒，并发请求合并为一次，`agent.refresh` 清空缓存。来源只用官方接口：Claude Code 取 `initialize` 控制响应里的 `commands`，`builtin` 为命令，其余按 `descriptionEnding` 归为用户、项目、插件或系统技能；Codex 用 app-server 的 `skills/list`（Codex 在 s1code 里没有真正的压缩，因此不列命令）。agy 与通用 ACP 的 `available_commands_update` 只在会话内下发，暂返回空目录。
 
 侧聊由 `thread.fork { parent_thread_id }` 创建：新线程设 `parent_thread_id` 与 `creation_source: side_chat`，继承父线程的项目、worktree、Agent、模型、强度、权限档位与交互模式；侧聊里不能再开侧聊，父线程没有用户消息时也拒绝。前言不按厂商分支，也暂不使用原生会话 fork：创建时登记一条 `side_chat` 类型的待消费上下文转交，首轮在 provider 连接就绪后把固定框定语与父线程用户和 Agent 文本的摘要（保留最新，至多 8000 字符）拼到提示词前面，因此 Claude Code、Codex、agy 与 Fake 走同一条路径。用户可见的时间线里只多一条 `side_chat_context` 系统项，不复制父线程历史。删除或归档（含取消归档）父线程时级联到它的侧聊；侧聊仍在 `EnvSnapshot.threads` 中，客户端按 `creation_source` 把它们从左栏隐藏。
 
@@ -380,7 +382,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 | 表 | 职责 |
 | :--- | :--- |
 | `trusted_devices` | 已配对的客户端设备（§6.2，设计） |
-| `projects` | 工作区 |
+| `projects` | 工作区；`kind = scratch` 的一行是内置的「无工作区」项目 |
 | `threads` | Thread 元数据与原生会话 id |
 | `thread_events` | 只追加的事件日志 |
 | `thread_items` | 物化条目视图，快照直接读它 |
@@ -393,6 +395,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 - 消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
 - 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
+- 「无工作区」对话照搬 T3 Code 的 Scratch 项目，而不是把 `project_id` 改成可选：那样要改动协议与 Daemon 里所有按项目取工作目录的路径，而一个内置项目让排序、归档、审批、编排与断线重连全部原样复用。`project.ensure_scratch` 懒创建并幂等返回这一行（根目录 `<S1_HOME>/scratch`，位于 Git 检出内时拒绝，否则子目录会被当成外层仓库的一部分）。每个对话在创建时得到自己的子目录 `<日期>-<首条消息前五个词>-<thread id 尾部>`，记为 `worktree_path`，运行时本就优先用它作工作目录；它从不是 Git 仓库，所以没有分支与 `git_status`，工作台的 Git 视图按「非仓库」降级。对这一行的工作树、分支请求一律降级为该对话的文件夹，委派子任务共用父对话的文件夹；它不能重命名或移除，MCP 的项目列表照常列出并标出 `kind`。
 - 置顶由 `thread.update` 的 `pinned` 设置或清除，只改置顶不动 `updated_at`，归档不清除置顶。
 - `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[<model>].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`；ACP 取标准 `usage_update` 的 `used` / `size`。
 - 上下文明细是另一条通路：驱动发出 `DriverEvent::Context(ContextReport)`，Daemon 把每个线程最新的一份存进 `threads.context_report`（JSON），并通过线程摘要的 `context_updated_at` 广播变化；客户端在看到时间戳变化时用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字，显示名由客户端翻译。来源按各 Agent 真实可得的数据定：Claude Code 在每轮结束后向同一进程发 `get_context_usage` 控制请求，得到按类别（消息、系统提示词、工具、MCP、技能、记忆文件、自动压缩预留、剩余空间、延迟加载工具）的拆分与 MCP 工具、记忆文件清单；Codex 只有最后一次请求的 token 拆分（缓存输入、新输入、输出、推理）与上限；ACP（含 agy）用 `usage_update` 的总量加 `session/prompt` 返回的 `usage` 拆分。没有报告的 Agent 不显示上下文模块。换 Agent 时清空明细。

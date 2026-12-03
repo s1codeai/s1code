@@ -27,6 +27,15 @@ macro_rules! mirror {
 }
 
 mirror!(
+    SkillScope = model::SkillScope {
+        User,
+        Project,
+        Plugin,
+        System,
+    }
+);
+
+mirror!(
     ThreadStatus = model::ThreadStatus {
         Idle,
         Running,
@@ -141,6 +150,8 @@ mirror!(
         SideChatContext,
     }
 );
+
+mirror!(ProjectKind = model::ProjectKind { Workspace, Scratch });
 
 mirror!(
     CreationSource = model::CreationSource {
