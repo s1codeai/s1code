@@ -32,6 +32,7 @@ cargo xtask icons sheet /abs/path/draft.svg <neighbour> <neighbour>
 
 - The command prints format and safe-margin problems for each file and the path of the PNG under `target/icons/`.
 - Open the PNG. Check the enlarged master on the pixel grid and the real-size row on the light and dark app backgrounds.
+- Where a solid shape meets a stroked outline, check the enlarged master for notches: the solid must run past the point where the rounded corner turns straight, so the two share one continuous edge.
 - Put it next to two or three registered icons of the same family and compare weight, size, and corner roundness.
 
 ## 4. Blind-read test
