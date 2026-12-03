@@ -144,7 +144,7 @@ test("short delegated results are readable without a disclosure", async ({ page 
   await expect(convo.getByRole("button", { name: /Review parser cases, completed/ })).toHaveCount(0);
 });
 
-test("delegated results expand in place and the workbench has independent disclosure state", async ({ page }, testInfo) => {
+test("delegated results expand in place and keep their state when the right panel opens", async ({ page }, testInfo) => {
   await startScenario(page, "tools-rich", "Review parser cases");
   const transcript = page.getByTestId("conversation");
   const task = transcript.getByRole("button", { name: "Review parser cases, completed" });
@@ -174,12 +174,7 @@ test("delegated results expand in place and the workbench has independent disclo
   await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
   await page.getByTestId("worked").click();
   await page.getByTestId("toggle-workbench").click();
-  await page.getByTestId("tab-subagents").click();
-  const panelTask = page.getByTestId("workbench").getByRole("button", { name: "Review parser cases, completed" });
-  await expect(panelTask).toHaveAttribute("aria-expanded", "false");
-  await panelTask.click();
-  await expect(panelTask).toContainText("Whitespace around the separator");
-  await panelTask.click();
+  await expect(page.getByTestId("workbench-launcher")).toBeVisible();
   await expect(task).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -207,5 +202,6 @@ test("a subagent group keeps its header in place and opens each child thread", a
   expect(await title.boundingBox()).toEqual(before);
   await page.screenshot({ path: testInfo.outputPath("subagents-expanded.png") });
   await first.click();
-  await expect(page.getByTestId("thread-title")).toContainText("Sandbox worktree A");
+  await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Sandbox worktree A");
+  await expect(page.getByTestId("thread-title")).toContainText("Review both sandbox edits");
 });

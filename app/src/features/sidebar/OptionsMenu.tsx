@@ -30,7 +30,7 @@ export function OptionsMenu() {
       align="start"
       width="default"
       trigger={
-        <MenuIconTrigger icon="filter" size={24} iconSize={14} active={filtersActive()} testID="sidebar-options" />
+        <MenuIconTrigger icon="filter" size={24} active={filtersActive()} testID="sidebar-options" />
       }
     >
       <SubMenu label={t("sidebar.grouping")} value={groupingLabel()} testID="sidebar-grouping">

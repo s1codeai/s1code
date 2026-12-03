@@ -14,8 +14,8 @@ import { isRenaming, openSettings, startRename } from "../shell/state";
 import { finishWorkspaceRename, newChat, removeWorkspace } from "./actions";
 import { OptionsMenu } from "./OptionsMenu";
 import { SectionHeader } from "./SectionHeader";
-import { ThreadRow, withChildren } from "./ThreadRow";
-import { passesFilter, sidebarView, sortThreads, visibleLimit } from "./view";
+import { ThreadRow } from "./ThreadRow";
+import { childrenOf, passesFilter, sidebarView, sortThreads, visibleLimit, withChildren } from "./view";
 
 const sectionOpen = signal(true);
 const collapsed = signal<Set<string>>(new Set());
@@ -124,14 +124,13 @@ function Workspace(props: { project: ProjectView }) {
             label={t("settings.workspace.more")}
             align="start"
             width="narrow"
-            trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} variant="row" testID={`workspace-more-menu-${id()}`} />}
+            trigger={<MenuIconTrigger icon="more" size={24} variant="row" testID={`workspace-more-menu-${id()}`} />}
           >
             <WorkspaceMenu project={props.project} />
           </Menu>
           <IconButton
             icon="plus"
             size={24}
-            iconSize={14}
             label={t("sidebar.newChatIn", { name: props.project.name })}
             tooltip={<Tip label={t("sidebar.newChatIn", { name: props.project.name })} shortcut="mod+n" placement="top" />}
             disabled={source() === "pending"}
@@ -153,7 +152,7 @@ function Workspace(props: { project: ProjectView }) {
       <If when={open()}>
         <If when={all().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent />}>
           <Each of={withChildren(shownRoots(), all())} key={(thread) => thread.threadId}>
-            {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} />}
+            {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} />}
           </Each>
           <If when={overflow()}>
             <ListItem
@@ -176,7 +175,7 @@ function FlatList() {
   return (
     <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
       <Each of={withChildren(roots(), all())} key={(thread) => thread.threadId}>
-        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} />}
+        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} />}
       </Each>
     </If>
   );
@@ -197,7 +196,6 @@ export function WorkspaceSection() {
               <IconButton
                 icon="folder-plus"
                 size={24}
-                iconSize={14}
                 label={t("sidebar.openWorkspace")}
                 tooltip={<Tip label={t("sidebar.openWorkspace")} placement="top" />}
                 onPress={pickProject}

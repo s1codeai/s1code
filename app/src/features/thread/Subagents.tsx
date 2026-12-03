@@ -1,17 +1,18 @@
 import { computed, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatStamp, joinParts, tn } from "../../i18n/format";
-import { agents, approvals, currentEnvId, currentThread, currentThreadId, item, openThread, type ItemView, type ThreadView } from "../../store/client";
+import { agents, approvals, type ItemView, type ThreadView } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { agentName } from "../shell/names";
-import { isExpanded, toggleExpanded } from "../shell/state";
+import { isExpanded, openSideChat, toggleExpanded } from "../shell/state";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
+import { ThreadScopeContext } from "./scope";
 
-function providerId(value?: ItemView, child?: ThreadView): string {
-  return child?.agentId || value?.agentId || (value?.kind === "generic" ? currentThread()?.agentId : "") || "";
+function providerId(fallbackAgentId: string, value?: ItemView, child?: ThreadView): string {
+  return child?.agentId || value?.agentId || (value?.kind === "generic" ? fallbackAgentId : "") || "";
 }
 
 function Avatar(props: { agentId: string; status?: SubagentStatus; compact?: boolean }) {
@@ -53,9 +54,10 @@ function resultPreview(result: string): string {
 }
 
 export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowKey?: string; onNavigate?: () => void }) {
+  const scope = ThreadScopeContext();
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
   const threadId = () => child()?.threadId;
-  const agentId = () => providerId(props.value, child());
+  const agentId = () => providerId(scope.thread()?.agentId ?? "", props.value, child());
   const title = () => props.value?.target || child()?.title || agentName(agentId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
   const preview = computed(() => resultPreview(result()));
@@ -64,16 +66,16 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const status = () => visibleStatus(props.value, child());
   const label = () => delegationStatus(status());
   const localOpen = signal(false);
-  const expanded = () => !threadId() && truncated() && (props.rowKey ? isExpanded(currentThreadId(), props.rowKey) : localOpen());
+  const expanded = () => !threadId() && truncated() && (props.rowKey ? isExpanded(scope.threadId(), props.rowKey) : localOpen());
   const interactive = () => !!threadId() || truncated();
   const navigate = () => {
     const id = threadId();
     if (!id) {
-      if (props.rowKey) toggleExpanded(currentThreadId(), props.rowKey);
+      if (props.rowKey) toggleExpanded(scope.threadId(), props.rowKey);
       else localOpen.update((open) => !open);
       return;
     }
-    openThread(id, child()?.envId ?? currentEnvId() ?? undefined);
+    openSideChat(id, child()?.envId ?? scope.envId() ?? undefined);
     props.onNavigate?.();
   };
   const timestamp = () => child()?.delegationResult?.completedAt ?? props.value?.updatedAt ?? child()?.updatedAt;
@@ -116,7 +118,8 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
 }
 
 export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: boolean }) {
-  const values = () => props.itemIds.map((id) => item(id)).filter((value): value is ItemView => !!value);
+  const scope = ThreadScopeContext();
+  const values = () => props.itemIds.map((id) => scope.item(id)).filter((value): value is ItemView => !!value);
   const title = () => tn("delegation.group", props.itemIds.length);
   const progress = () => {
     const counts = new Map<SubagentStatus, number>();
@@ -135,14 +138,14 @@ export function SubagentGroup(props: { rowKey: string; itemIds: string[]; open: 
       accessibilityLabel={props.open ? title() : joinParts([title(), progress()])}
       accessibilityState={{ expanded: props.open }}
       class="min-h-11 w-full cursor-pointer flex-row items-center gap-2 rounded-md py-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
-      onPress={() => toggleExpanded(currentThreadId(), props.rowKey)}
+      onPress={() => toggleExpanded(scope.threadId(), props.rowKey)}
     >
       <View class="relative size-6 shrink-0 items-center justify-center">
         <If when={props.open} else={
           <Each of={values().slice(0, 2)} key={(value) => value.itemId}>
             {(value, index) => (
               <View class="absolute" classList={{ "left-0 top-0": index() === 0, "bottom-0 right-0": index() !== 0 }}>
-                <Avatar agentId={providerId(value(), childFor(value()))} compact />
+                <Avatar agentId={providerId(scope.thread()?.agentId ?? "", value(), childFor(value()))} compact />
               </View>
             )}
           </Each>

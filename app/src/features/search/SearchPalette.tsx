@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { currentThreadId, openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -9,7 +9,19 @@ import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { agentName } from "../shell/names";
-import { searchOpen, setSearchOpen, setSettingsOpen } from "../shell/state";
+import {
+  detailsOpen,
+  openSideChat,
+  searchOpen,
+  setSearchOpen,
+  setSettingsOpen,
+  toggleDetails,
+  toggleWorkbench,
+  toggleWorkbenchMaximized,
+  workbenchOpen,
+} from "../shell/state";
+import { launch, launcherBlocked, launcherEntries, type LauncherKind } from "../workbench/actions";
+
 
 const query = signal("");
 
@@ -29,7 +41,7 @@ function threadOf(id: string): ThreadView | undefined {
 
 function items(): CommandItem[] {
   const live = source() === "live";
-  const chats = threads().map((thread) => ({
+  const chats = threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
     id: `thread:${thread.threadId}`,
     label: thread.title || t("thread.untitled"),
     keywords: [agentName(thread.agentId), projectOf(thread)?.name ?? ""],
@@ -46,6 +58,20 @@ function items(): CommandItem[] {
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    ...(currentThreadId() === null
+      ? []
+      : [
+          { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group: t("search.workbench"), shortcut: "mod+alt+b" },
+          { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group: t("search.workbench"), shortcut: "mod+shift+b" },
+          { id: "action:maximize", label: t("workbench.maximize"), group: t("search.workbench"), shortcut: "mod+alt+e" },
+          ...launcherEntries.map((entry) => ({
+            id: `action:launch-${entry.kind}`,
+            label: entry.label(),
+            group: t("search.workbench"),
+            shortcut: entry.shortcut,
+            disabled: launcherBlocked(entry.kind) !== null,
+          })),
+        ]),
   ];
   return [...chats, ...workspaces, ...actions];
 }
@@ -53,6 +79,8 @@ function items(): CommandItem[] {
 function iconOf(id: string): IconName {
   if (id.startsWith("thread:")) return "compose";
   if (id.startsWith("workspace:")) return "folder";
+  if (id === "action:workbench" || id === "action:details" || id === "action:maximize") return "panel";
+  if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "panel";
   if (id === "action:new") return "plus";
   if (id === "action:open") return "folder-plus";
   return "sliders";
@@ -61,11 +89,24 @@ function iconOf(id: string): IconName {
 function run(id: string) {
   setSearchOpen(false);
   const thread = threadOf(id);
-  if (thread) openThread(thread.threadId, thread.envId);
-  else if (id.startsWith("workspace:")) startNewThread(id.slice("workspace:".length));
+  if (thread) {
+    const parent = thread.parentThreadId
+      ? threads().find((candidate) => candidate.threadId === thread.parentThreadId && candidate.envId === thread.envId)
+      : undefined;
+    if (parent) {
+      openSideChat(thread.threadId, thread.envId, parent.threadId);
+      if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
+    } else {
+      openThread(thread.threadId, thread.envId);
+    }
+  } else if (id.startsWith("workspace:")) startNewThread(id.slice("workspace:".length));
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:workbench") toggleWorkbench();
+  else if (id === "action:details") toggleDetails();
+  else if (id === "action:maximize") toggleWorkbenchMaximized();
+  else if (id.startsWith("action:launch-")) launch(id.slice("action:launch-".length) as LauncherKind);
 }
 
 function Row(props: { entry: CommandEntry }) {

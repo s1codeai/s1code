@@ -247,7 +247,7 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
                 <PickerRow
                   testID={`model-${entry().modelId}`}
                   label={entry().name}
-                  leading={<AgentLogo kind={kind()} size={14} />}
+                  leading={<AgentLogo kind={kind()} />}
                   checked={chosen()?.modelId === entry().modelId}
                   shortcutColumn={showKeys()}
                   shortcut={list().indexOf(entry()) < 9 ? `mod+${list().indexOf(entry()) + 1}` : undefined}

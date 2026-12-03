@@ -22,7 +22,10 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
   expect(app.shows("id:nav-approvals")).toBe(false);
-  expect(app.shows("id:chip-changes")).toBe(true);
+  expect(app.shows("id:chip-changes")).toBe(false);
+  expect(app.shows("id:toggle-details")).toBe(true);
+  expect(app.shows("id:toggle-workbench")).toBe(true);
+  expect(app.shows("id:toggle-changes")).toBe(false);
   expect(missingKeys(texts)).toEqual([]);
 });
 
@@ -192,16 +195,82 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.layout("id:sidebar")?.width).toBe(220);
-  await app.press("id:chip-changes");
-  await app.waitFor("id:workbench");
-  await app.waitFor("id:workbench-diff");
-  expect(app.texts()).toContain("@@ -1,4 +1,4 @@");
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:workbench-launcher");
+  await app.press("id:launch-changes");
+  await app.waitFor("id:diff-panel");
   const panel = app.layout("id:workbench");
   await app.keyboard.press("mod+b");
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.layout("id:workbench")).toEqual(panel);
   await app.press("id:close-workbench");
   await app.waitFor("id:workbench", { state: "gone" });
+});
+
+test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:nav-inbox")).toBe(false);
+  await app.keyboard.press("mod+shift+d");
+  await app.waitFor("id:workbench");
+  await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
+  expect(app.layout("id:main")?.width).toBeGreaterThan(0);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main", { state: "gone" });
+  expect(app.layout("id:workbench")?.width).toBeGreaterThan(800);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main");
+  expect(app.shows("id:workbench-pane")).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the right panel opens tabs from the launcher, previews files, and remembers its tabs", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.waitFor("id:details-card");
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:details-card", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:details-card");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("id:workbench-launcher");
+  expect(app.shows("id:details-card")).toBe(true);
+  expect(app.enabled("id:launch-pr")).toBe(false);
+  await app.keyboard.press("d");
+  await app.waitFor("id:diff-panel");
+  expect(app.shows("id:tab-changes")).toBe(true);
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:files-panel");
+  expect(app.shows("id:tab-files")).toBe(true);
+  await app.waitFor("id:file-dir-src", { timeout: 10000 });
+  await app.press("id:file-dir-src");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:tab-file-src/parser.rs");
+  await app.waitFor("id:file-viewer");
+  await app.waitFor("id:file-text");
+  await app.keyboard.press("mod+w");
+  await app.waitFor("id:tab-file-src/parser.rs", { state: "gone" });
+  await app.keyboard.press("mod+shift+t");
+  await app.waitFor("id:tab-file-src/parser.rs");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("id:tab-files");
+  expect(app.shows("id:tab-changes")).toBe(true);
+  await app.rightClick("id:tab-files");
+  await app.waitFor("id:tab-menu-close");
+  await app.keyboard.press("escape");
+  await app.press("id:close-workbench");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.type("id:search-command", "show right panel");
+  await app.waitFor("id:search-dialog >> text:Show right panel");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:workbench");
+  expect(missingKeys(app.texts())).toEqual([]);
 });
 
 test("closing the window keeps the app running until it is reopened", async () => {
@@ -242,3 +311,36 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().some(line => line.includes(deny ? "denied" : "Fixed."))).toBe(true);
   });
 }
+
+test("a parent folds its subagents from the leading chevron without opening and keeps urgent children visible", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "delegate");
+  await app.press("id:model-delegate");
+  await app.type("id:new-input", "Delegate the review");
+  await app.press("id:new-send");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+  await app.waitFor("id:sidebar >> label:Needs Attention", { timeout: 15000 });
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-title >> text:fix parser");
+  expect(app.shows("label:Collapse subagents")).toBe(false);
+  await app.hover("id:sidebar >> text:Delegate the review");
+  await app.press("label:Collapse subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
+  expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 1);
+  await app.hover("id:sidebar >> text:fix parser");
+  await app.waitFor("id:sidebar >> label:Needs Attention");
+  await app.rightClick("id:sidebar >> text:Delegate the review");
+  await app.press("id:thread-menu-fold");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals");
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 0);
+  await app.press("id:sidebar >> text:Sandbox approvals");
+  await app.waitFor("id:side-chat");
+  await app.waitFor("id:side-status-line");
+  expect(app.shows("id:side-env-menu")).toBe(false);
+  expect(app.shows("id:env-menu")).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});

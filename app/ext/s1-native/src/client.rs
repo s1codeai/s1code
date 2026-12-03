@@ -3,7 +3,7 @@ use nsh_core::prelude::*;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
-use crate::codes::{Decision, FollowUp, InteractionMode, PermissionMode};
+use crate::codes::{Decision, EditorKind, FollowUp, InteractionMode, PermissionMode};
 use crate::failure::{ActionResult, FailureCode};
 use crate::live;
 use crate::publish::{
@@ -13,9 +13,16 @@ use crate::publish::{
 use crate::session;
 use crate::state::{SUBSCRIBERS, local};
 use crate::views::{
-    AgentView, AnswerView, ApprovalView, DaemonInfoView, EnvironmentView, ItemUpdate, ItemView,
-    ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
+    AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
+    EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
+    ItemUpdate, ItemView, ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
+    WorkspaceEntriesView, WorkspaceSearchView,
 };
+use crate::workbench::{self, Fallible};
+
+fn remote<V: Fallible>(env_id: &str) -> Option<V> {
+    (!local(env_id)).then(|| workbench::failed(FailureCode::UnknownEnvironment))
+}
 
 async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
     if !local(env_id) {
@@ -486,5 +493,198 @@ impl Client {
         }
         let _ = thread_id;
         ActionResult::ok()
+    }
+
+    pub async fn fork_thread(
+        env_id: String,
+        parent_thread_id: String,
+        title: Option<String>,
+    ) -> ActionResult {
+        let action = Action::ForkThread {
+            parent_thread_id,
+            title,
+        };
+        run(&env_id, Ok(action)).await
+    }
+
+    pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::context(thread_id).await,
+        }
+    }
+
+    pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::summary(thread_id).await,
+        }
+    }
+
+    pub async fn git_diff(
+        env_id: String,
+        thread_id: String,
+        options: GitDiffOptions,
+    ) -> GitDiffView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::diff(thread_id, options).await,
+        }
+    }
+
+    pub async fn git_refs(env_id: String, thread_id: String) -> GitRefsView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::refs(thread_id).await,
+        }
+    }
+
+    pub async fn git_commits(
+        env_id: String,
+        thread_id: String,
+        base: Option<String>,
+    ) -> GitCommitsView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::commits(thread_id, base).await,
+        }
+    }
+
+    pub async fn workspace_entries(
+        env_id: String,
+        thread_id: String,
+        dir: String,
+    ) -> WorkspaceEntriesView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::entries(thread_id, dir).await,
+        }
+    }
+
+    pub async fn workspace_search(
+        env_id: String,
+        thread_id: String,
+        query: String,
+        limit: u32,
+    ) -> WorkspaceSearchView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::search(thread_id, query, limit).await,
+        }
+    }
+
+    pub async fn editor_list(env_id: String) -> EditorsView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::editors().await,
+        }
+    }
+
+    pub async fn editor_open(
+        env_id: String,
+        thread_id: String,
+        editor: EditorKind,
+        path: Option<String>,
+        line: Option<u32>,
+    ) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        workbench::open_editor(thread_id, editor, path, line).await
+    }
+
+    pub async fn workspace_file_read(
+        env_id: String,
+        thread_id: String,
+        path: String,
+    ) -> crate::views::FileTextView {
+        if !local(&env_id) {
+            return crate::views::FileTextView {
+                path,
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::FileTextView::default()
+            };
+        }
+        crate::workspace::read(thread_id, path).await
+    }
+
+    pub async fn terminal_open(
+        env_id: String,
+        thread_id: String,
+        cols: f64,
+        rows: f64,
+    ) -> crate::views::TerminalView {
+        if !local(&env_id) {
+            return crate::views::TerminalView {
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::TerminalView::default()
+            };
+        }
+        crate::terminal::open(thread_id, cols, rows).await
+    }
+
+    pub async fn terminal_list(
+        env_id: String,
+        thread_id: String,
+    ) -> crate::views::TerminalListView {
+        if !local(&env_id) {
+            return crate::views::TerminalListView {
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::TerminalListView::default()
+            };
+        }
+        crate::terminal::list(thread_id).await
+    }
+
+    pub async fn terminal_write(env_id: String, terminal_id: String, data: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::write(terminal_id, data).await
+    }
+
+    pub async fn terminal_resize(
+        env_id: String,
+        terminal_id: String,
+        cols: f64,
+        rows: f64,
+    ) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::resize(terminal_id, cols, rows).await
+    }
+
+    pub async fn terminal_close(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::close(terminal_id).await
+    }
+
+    pub fn on_terminal(
+        env_id: String,
+        terminal_id: String,
+        #[args(chunk)] listener: Callback<crate::views::TerminalChunk>,
+    ) -> Stop {
+        if !local(&env_id) {
+            return Stop::new(|| {});
+        }
+        let id = crate::terminal::subscribe(terminal_id.clone(), listener);
+        Stop::new(move || crate::terminal::unsubscribe(&terminal_id, id))
+    }
+
+    pub async fn terminal_attach(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::attach(terminal_id).await
+    }
+
+    pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::detach(terminal_id).await
     }
 }

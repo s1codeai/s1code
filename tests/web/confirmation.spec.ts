@@ -33,7 +33,7 @@ test("confirmations identify the target and cancel safely before applying an act
   if (!threadTestId?.startsWith("thread-")) throw new Error("Missing thread id");
   const archivedId = threadTestId.replace(/^thread-/, "archived-");
   const archive = async () => {
-    await page.getByTestId("more-menu").click();
+    await page.getByTestId("thread-title").click({ button: "right" });
     await page.getByTestId("thread-menu-archive").click();
     await expect(target).toHaveText(title);
   };

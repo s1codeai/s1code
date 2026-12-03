@@ -1,0 +1,104 @@
+import {
+  Client,
+  type ActionResult,
+  type ContextReportView,
+  type DiffScope,
+  type EditorKind,
+  type EditorsView,
+  type GitCommitsView,
+  type GitDiffView,
+  type GitRefsView,
+  type GitSummaryView,
+  type WorkspaceEntriesView,
+  type WorkspaceSearchView,
+} from "s1-native";
+import { LOCAL } from "./client";
+
+export type {
+  ContextKind,
+  ContextReportView,
+  ContextSliceView,
+  DiffScope,
+  DiffStatView,
+  EditorKind,
+  EditorView,
+  EditorsView,
+  EntryKind,
+  GitCommitView,
+  GitCommitsView,
+  GitDiffFileView,
+  GitDiffView,
+  GitFileStatus,
+  GitRefView,
+  GitRefsView,
+  GitSummaryView,
+  SearchHitView,
+  WorkspaceEntriesView,
+  WorkspaceEntryView,
+  WorkspaceSearchView,
+} from "s1-native";
+
+export type GitDiffRequest = {
+  scope: DiffScope;
+  base?: string;
+  commit?: string;
+  ignoreWhitespace: boolean;
+  path?: string;
+};
+
+export async function gitSummary(threadId: string, envId: string = LOCAL): Promise<GitSummaryView> {
+  return Client.gitSummary(envId, threadId);
+}
+
+export async function gitDiff(threadId: string, request: GitDiffRequest, envId: string = LOCAL): Promise<GitDiffView> {
+  return Client.gitDiff(envId, threadId, {
+    scope: request.scope,
+    base: request.base ?? null,
+    commit: request.commit ?? null,
+    ignoreWhitespace: request.ignoreWhitespace,
+    path: request.path ?? null,
+  });
+}
+
+export async function gitRefs(threadId: string, envId: string = LOCAL): Promise<GitRefsView> {
+  return Client.gitRefs(envId, threadId);
+}
+
+export async function gitCommits(threadId: string, base?: string, envId: string = LOCAL): Promise<GitCommitsView> {
+  return Client.gitCommits(envId, threadId, base ?? null);
+}
+
+export async function workspaceEntries(threadId: string, dir: string, envId: string = LOCAL): Promise<WorkspaceEntriesView> {
+  return Client.workspaceEntries(envId, threadId, dir);
+}
+
+export async function workspaceSearch(
+  threadId: string,
+  query: string,
+  limit: number,
+  envId: string = LOCAL,
+): Promise<WorkspaceSearchView> {
+  return Client.workspaceSearch(envId, threadId, query, limit);
+}
+
+export async function editorList(envId: string = LOCAL): Promise<EditorsView> {
+  return Client.editorList(envId);
+}
+
+export async function editorOpen(
+  threadId: string,
+  editor: EditorKind,
+  path?: string,
+  line?: number,
+  envId: string = LOCAL,
+): Promise<ActionResult> {
+  return Client.editorOpen(envId, threadId, editor, path ?? null, line ?? null);
+}
+
+export async function forkThread(parentThreadId: string, title?: string, envId: string = LOCAL): Promise<ActionResult> {
+  return Client.forkThread(envId, parentThreadId, title ?? null);
+}
+
+export async function threadContext(threadId: string, envId: string = LOCAL): Promise<ContextReportView> {
+  return Client.threadContext(envId, threadId);
+}

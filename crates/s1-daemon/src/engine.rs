@@ -4,17 +4,27 @@ use std::sync::{Arc, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
-use s1_protocol::model::{AgentStatus, ThreadStatus, ThreadSummary, Timestamp, now_ms};
+use s1_protocol::item::ItemBody;
+use s1_protocol::model::{
+    Actor, AgentStatus, CreationSource, ThreadStatus, ThreadSummary, Timestamp, now_ms,
+};
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, Empty, EnvSnapshot, Hello, HelloParams,
-    HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove,
-    ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate,
-    ThreadDelete, ThreadUpdate, ThreadUpdateParams,
+    AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, EditorList, EditorOpen, Empty, EnvSnapshot,
+    GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello, HelloParams, HelloResult,
+    MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove, ProjectUpdate,
+    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
+    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
+use s1_protocol::task::{TransferKind, TransferStatus};
+use s1_protocol::terminal::{
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+};
 use s1_protocol::version::PROTOCOL_VERSION;
+use s1_protocol::workbench::ThreadForkParams;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
@@ -22,7 +32,9 @@ use crate::clock::Clock;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::runtime::{self, Command, RuntimeHandle, Shared};
-use crate::store::{Enqueued, NewMessage, NewThread, PermissionStatus, RecoveryReport, Store};
+use crate::store::{
+    ContextTransfer, Enqueued, NewMessage, NewThread, PermissionStatus, RecoveryReport, Store,
+};
 
 const AGENT_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -42,6 +54,7 @@ pub struct Engine {
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
     refresh_now: tokio::sync::Notify,
+    terminals: Arc<crate::terminal::Terminals>,
 }
 
 impl Engine {
@@ -68,6 +81,7 @@ impl Engine {
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
+            terminals: Arc::default(),
         })
     }
 
@@ -222,6 +236,10 @@ impl Engine {
         &self.shared.launcher
     }
 
+    pub fn terminals(&self) -> &Arc<crate::terminal::Terminals> {
+        &self.terminals
+    }
+
     pub fn hub(&self) -> &Arc<Hub> {
         &self.shared.hub
     }
@@ -246,6 +264,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
             .runtimes
             .lock()
@@ -317,6 +336,141 @@ impl Engine {
         self.shared.launcher.registry().get(agent_id).is_some()
     }
 
+    fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
+        let thread = self.store().thread(thread_id)?;
+        let project = self.store().project(&thread.project_id)?;
+        match thread.worktree_path {
+            Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
+            _ => Ok(PathBuf::from(project.workspace_root)),
+        }
+    }
+
+    fn path_env(&self) -> Option<&str> {
+        self.shared.launcher.env().get("PATH").map(String::as_str)
+    }
+
+    fn git_at(&self, root: &Path) -> crate::git::Git {
+        crate::git::Git::new(root, self.path_env())
+    }
+
+    fn thread_git(&self, thread_id: &ThreadId) -> Result<crate::git::Git, RpcError> {
+        Ok(self.git_at(&self.thread_workspace(thread_id)?))
+    }
+
+    fn side_chats(&self, parent: &ThreadId) -> Result<Vec<ThreadSummary>, RpcError> {
+        Ok(self
+            .store()
+            .threads()?
+            .into_iter()
+            .filter(|t| {
+                t.parent_thread_id.as_ref() == Some(parent)
+                    && t.creation_source == CreationSource::SideChat
+            })
+            .collect())
+    }
+
+    async fn delete_thread(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        self.store().thread(thread_id)?;
+        for side in self.side_chats(thread_id)? {
+            self.stop_runtime(&side.thread_id).await;
+            self.terminals.close_thread(&side.thread_id);
+            self.store().delete_thread(&side.thread_id)?;
+            self.hub().publish_env(&EnvEvent::ThreadRemoved {
+                thread_id: side.thread_id,
+            });
+        }
+        self.stop_runtime(thread_id).await;
+        self.terminals.close_thread(thread_id);
+        let children = self.store().delete_thread(thread_id)?;
+        self.hub().publish_env(&EnvEvent::ThreadRemoved {
+            thread_id: thread_id.clone(),
+        });
+        for child in children {
+            if let Ok(thread) = self.store().thread(&child) {
+                self.hub().publish_env(&EnvEvent::ThreadUpserted {
+                    thread: Box::new(thread),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
+        let parent = self.store().thread(&params.parent_thread_id)?;
+        if parent.creation_source == CreationSource::SideChat {
+            return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "side_chat_parent"));
+        }
+        let asked = self
+            .store()
+            .timeline(&parent.thread_id)?
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::UserMsg { .. }));
+        if !asked {
+            return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "no_user_message"));
+        }
+        if !self.launcher().is_enabled(&parent.agent_id) {
+            return Err(RpcError::new(ErrorCode::AgentDisabled).with("agent_id", parent.agent_id));
+        }
+        let at = now_ms();
+        let title = params
+            .title
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
+        let thread = self.store().create_thread(
+            NewThread {
+                project_id: parent.project_id.clone(),
+                parent_thread_id: Some(parent.thread_id.clone()),
+                title,
+                agent_id: parent.agent_id.clone(),
+                model_id: parent.model_id.clone(),
+                effort: parent.effort.clone(),
+                permission_mode: parent.permission_mode,
+                interaction_mode: parent.interaction_mode,
+                created_by: Actor::User,
+                creation_source: CreationSource::SideChat,
+            },
+            at,
+        )?;
+        let thread = match parent.worktree_path.as_deref().filter(|p| !p.is_empty()) {
+            Some(path) => {
+                self.store()
+                    .set_worktree(&thread.thread_id, path, parent.branch.as_deref())?
+            }
+            None => {
+                self.store()
+                    .set_branch(&thread.thread_id, parent.branch.as_deref())?;
+                self.store().thread(&thread.thread_id)?
+            }
+        };
+        let source_run_id = self
+            .store()
+            .runs(&parent.thread_id)?
+            .last()
+            .map(|run| run.turn_id.clone());
+        self.store().insert_transfer(&ContextTransfer {
+            transfer_id: crate::mcp::tools::transfer::transfer_id(
+                TransferKind::SideChat,
+                &parent.thread_id,
+                &thread.thread_id,
+            ),
+            kind: TransferKind::SideChat,
+            source_thread_id: parent.thread_id.clone(),
+            target_thread_id: thread.thread_id.clone(),
+            source_run_id,
+            status: TransferStatus::Pending,
+            error: None,
+            created_by: Actor::User,
+            created_at: at,
+            updated_at: at,
+        })?;
+        self.hub().publish_env(&EnvEvent::ThreadUpserted {
+            thread: Box::new(thread.clone()),
+        });
+        Ok(thread)
+    }
+
     pub async fn handle(self: &Arc<Self>, request: &Request) -> Result<Value, RpcError> {
         match request.op.as_str() {
             Hello::NAME => to_value(self.hello(request.params::<Hello>()?)),
@@ -342,19 +496,7 @@ impl Engine {
             DaemonInfoGet::NAME => to_value(Ok(self.daemon_info())),
             ThreadDelete::NAME => {
                 let params = request.params::<ThreadDelete>()?;
-                self.store().thread(&params.thread_id)?;
-                self.stop_runtime(&params.thread_id).await;
-                let children = self.store().delete_thread(&params.thread_id)?;
-                self.hub().publish_env(&EnvEvent::ThreadRemoved {
-                    thread_id: params.thread_id,
-                });
-                for child in children {
-                    if let Ok(thread) = self.store().thread(&child) {
-                        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                            thread: Box::new(thread),
-                        });
-                    }
-                }
+                self.delete_thread(&params.thread_id).await?;
                 to_value(Ok(Empty {}))
             }
             ProjectUpdate::NAME => {
@@ -391,11 +533,119 @@ impl Engine {
                     .collect();
                 for thread in &threads {
                     self.stop_runtime(thread).await;
+                    self.terminals.close_thread(thread);
                 }
                 self.store().remove_project(&params.project_id)?;
                 self.hub().publish_env(&EnvEvent::ProjectRemoved {
                     project_id: params.project_id,
                 });
+                to_value(Ok(Empty {}))
+            }
+            WorkspaceEntriesList::NAME => {
+                let params = request.params::<WorkspaceEntriesList>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::entries(&root, &params.dir, &self.git_at(&root)).await)
+            }
+            WorkspaceSearchQuery::NAME => {
+                let params = request.params::<WorkspaceSearchQuery>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                let git = self.git_at(&root);
+                to_value(crate::files::search(&root, &params.query, params.limit, &git).await)
+            }
+            ThreadContextGet::NAME => {
+                let params = request.params::<ThreadContextGet>()?;
+                let report = self.store().context_report(&params.thread_id)?;
+                to_value(Ok(s1_protocol::context::ThreadContext { report }))
+            }
+            GitSummaryGet::NAME => {
+                let params = request.params::<GitSummaryGet>()?;
+                to_value(self.thread_git(&params.thread_id)?.summary().await)
+            }
+            GitDiffGet::NAME => {
+                let params = request.params::<GitDiffGet>()?;
+                to_value(self.thread_git(&params.thread_id)?.diff(&params).await)
+            }
+            GitRefsList::NAME => {
+                let params = request.params::<GitRefsList>()?;
+                to_value(self.thread_git(&params.thread_id)?.refs().await)
+            }
+            GitCommitsList::NAME => {
+                let params = request.params::<GitCommitsList>()?;
+                let git = self.thread_git(&params.thread_id)?;
+                to_value(git.commits(params.base.as_deref()).await)
+            }
+            EditorList::NAME => {
+                request.params::<EditorList>()?;
+                to_value(Ok(crate::editors::Locator::system(self.path_env()).list()))
+            }
+            EditorOpen::NAME => {
+                let params = request.params::<EditorOpen>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                let file = params
+                    .path
+                    .as_deref()
+                    .filter(|path| !path.is_empty())
+                    .map(|path| crate::files::resolve(&root, path))
+                    .transpose()?;
+                let locator = crate::editors::Locator::system(self.path_env());
+                let launch = crate::editors::launch_for(
+                    &locator,
+                    params.editor,
+                    &root,
+                    file.as_deref(),
+                    params.line,
+                )?;
+                crate::editors::spawn(launch, self.path_env(), params.editor)?;
+                to_value(Ok(Empty {}))
+            }
+            ThreadFork::NAME => {
+                let params = request.params::<ThreadFork>()?;
+                to_value(self.fork_thread(&params))
+            }
+            WorkspaceFileRead::NAME => {
+                let params = request.params::<WorkspaceFileRead>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::read(&root, &params.path))
+            }
+            TerminalOpen::NAME => {
+                let params = request.params::<TerminalOpen>()?;
+                let cwd = self.thread_workspace(&params.thread_id)?;
+                to_value(self.terminals.open(
+                    params.thread_id,
+                    &cwd,
+                    self.shared.launcher.env(),
+                    params.cols,
+                    params.rows,
+                ))
+            }
+            TerminalList::NAME => {
+                let params = request.params::<TerminalList>()?;
+                self.store().thread(&params.thread_id)?;
+                let terminals = self.terminals.clone();
+                let list = tokio::task::spawn_blocking(move || terminals.list(&params.thread_id))
+                    .await
+                    .map_err(RpcError::internal)?;
+                to_value(Ok(list))
+            }
+            TerminalWrite::NAME => {
+                let params = request.params::<TerminalWrite>()?;
+                let terminals = self.terminals.clone();
+                tokio::task::spawn_blocking(move || {
+                    terminals.write(&params.terminal_id, &params.data)
+                })
+                .await
+                .map_err(RpcError::internal)??;
+                to_value(Ok(Empty {}))
+            }
+            TerminalResize::NAME => {
+                let params = request.params::<TerminalResize>()?;
+                self.terminals
+                    .resize(&params.terminal_id, params.cols, params.rows)?;
+                to_value(Ok(Empty {}))
+            }
+            TerminalClose::NAME => {
+                let params = request.params::<TerminalClose>()?;
+                self.terminals.close(&params.terminal_id)?;
                 to_value(Ok(Empty {}))
             }
             ProjectCreate::NAME => {
@@ -560,10 +810,40 @@ impl Engine {
         if thread.model_id != before.model_id || thread.effort != before.effort {
             self.runtime(&params.thread_id).send(Command::Configure);
         }
+        if thread.archived {
+            self.terminals.close_thread(&thread.thread_id);
+        }
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(thread.clone()),
         });
+        if let Some(archived) = params.archived {
+            self.cascade_archive(&params.thread_id, archived)?;
+        }
         Ok(thread)
+    }
+
+    fn cascade_archive(&self, parent: &ThreadId, archived: bool) -> Result<(), RpcError> {
+        for side in self.side_chats(parent)? {
+            if side.archived == archived {
+                continue;
+            }
+            let patch = ThreadUpdateParams {
+                thread_id: side.thread_id,
+                title: None,
+                permission_mode: None,
+                model_id: None,
+                effort: None,
+                agent_id: None,
+                archived: Some(archived),
+                interaction_mode: None,
+                pinned: None,
+            };
+            let side = self.store().update_thread(&patch, now_ms())?;
+            self.hub().publish_env(&EnvEvent::ThreadUpserted {
+                thread: Box::new(side),
+            });
+        }
+        Ok(())
     }
 
     pub fn send_message(

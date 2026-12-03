@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
@@ -9,6 +10,11 @@ use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::task::InteractionMode;
 use crate::version::ProtocolVersion;
+use crate::workbench::{
+    EditorInfo, EditorOpenParams, GitCommit, GitCommitsParams, GitDiff, GitDiffParams, GitRefs,
+    GitSummary, ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
+    WorkspaceSearchParams,
+};
 
 macro_rules! op {
     ($ty:ident, $name:literal, $params:ty, $output:ty) => {
@@ -21,6 +27,8 @@ macro_rules! op {
         }
     };
 }
+
+pub(crate) use op;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {}
@@ -202,6 +210,23 @@ pub struct QuestionAnswerParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileParams {
+    pub thread_id: ThreadId,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileContent {
+    pub path: String,
+    pub text: String,
+    pub size_bytes: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionResolveParams {
     pub request_id: RequestId,
     pub decision: Decision,
@@ -277,6 +302,37 @@ op!(
     ProjectSummary
 );
 op!(ProjectRemove, "project.remove", ProjectRef, Empty);
+op!(
+    WorkspaceEntriesList,
+    "workspace.entries",
+    WorkspaceEntriesParams,
+    WorkspaceEntries
+);
+op!(
+    WorkspaceSearchQuery,
+    "workspace.search",
+    WorkspaceSearchParams,
+    WorkspaceSearch
+);
+op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
+op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
+op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
+op!(GitRefsList, "git.refs", ThreadRef, GitRefs);
+op!(
+    GitCommitsList,
+    "git.commits",
+    GitCommitsParams,
+    Vec<GitCommit>
+);
+op!(EditorList, "editor.list", Empty, Vec<EditorInfo>);
+op!(EditorOpen, "editor.open", EditorOpenParams, Empty);
+op!(ThreadFork, "thread.fork", ThreadForkParams, ThreadSummary);
+op!(
+    WorkspaceFileRead,
+    "workspace.file.read",
+    WorkspaceFileParams,
+    WorkspaceFileContent
+);
 
 #[cfg(test)]
 mod tests {

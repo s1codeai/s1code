@@ -5,6 +5,7 @@ import { restorePrefs } from "./src/features/settings/prefs";
 import { restoreSidebar } from "./src/features/sidebar/view";
 import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/shell/notify";
 import { Shell } from "./src/features/shell/Shell";
+import { restoreWorkbench } from "./src/features/shell/state";
 import { restoreLocale } from "./src/i18n/locale";
 import { boot } from "./src/store/client";
 import { restoreTheme } from "./src/ui/appearance";
@@ -15,6 +16,7 @@ restoreLocale();
 restoreTheme();
 void restorePrefs();
 void restoreSidebar();
+void restoreWorkbench();
 void boot();
 
 if (isAvailable) {
@@ -30,6 +32,8 @@ mount(() => (
     title={t("app.title")}
     titleBar={{ style: "hidden", height: 40 }}
     minSize={{ width: 360, height: 480 }}
+    defaultSize={{ width: 1280, height: 820 }}
+    restoreBounds
     open={windowOpen()}
     onOpenChange={(event) => {
       windowOpen.set(event.open);

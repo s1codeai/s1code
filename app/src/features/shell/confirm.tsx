@@ -7,29 +7,36 @@ import { Txt } from "../../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
-  target: { icon: "chat" | "folder"; name: string };
+  target: { icon: "chat" | "folder" | "terminal"; name: string };
   body: string;
   action: string;
+  secondary?: string;
   destructive?: boolean;
 };
 
-type Pending = ConfirmRequest & { resolve: (ok: boolean) => void };
+export type ConfirmChoice = "accept" | "secondary" | "cancel";
+
+type Pending = ConfirmRequest & { resolve: (choice: ConfirmChoice) => void };
 
 const pending = signal<Pending | null>(null);
 
-export function askConfirm(request: ConfirmRequest): Promise<boolean> {
-  pending()?.resolve(false);
+export function askChoice(request: ConfirmRequest): Promise<ConfirmChoice> {
+  pending()?.resolve("cancel");
   return new Promise((resolve) => pending.set({ ...request, resolve }));
+}
+
+export async function askConfirm(request: ConfirmRequest): Promise<boolean> {
+  return (await askChoice(request)) === "accept";
 }
 
 export async function confirmIf(enabled: boolean, request: ConfirmRequest): Promise<boolean> {
   return enabled ? askConfirm(request) : true;
 }
 
-function settle(ok: boolean) {
+function settle(choice: ConfirmChoice) {
   const current = pending();
   pending.set(null);
-  current?.resolve(ok);
+  current?.resolve(choice);
 }
 
 export function ConfirmHost() {
@@ -42,15 +49,18 @@ export function ConfirmHost() {
       closeLabel={t("common.close")}
       onOpen={() => cancel?.focus()}
       onOpenChange={(open) => {
-        if (!open) settle(false);
+        if (!open) settle("cancel");
       }}
       actions={
         <>
-          <Button buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle(false)} testID="confirm-cancel" />
+          <Button buttonRef={(button) => { cancel = button; }} label={t("common.cancel")} onPress={() => settle("cancel")} testID="confirm-cancel" />
+          <If when={pending()?.secondary}>
+            {(label) => <Button label={label()} onPress={() => settle("secondary")} testID="confirm-secondary" />}
+          </If>
           <Button
             variant={pending()?.destructive ? "danger" : "solid"}
             label={pending()?.action ?? ""}
-            onPress={() => settle(true)}
+            onPress={() => settle("accept")}
             testID="confirm-accept"
           />
         </>

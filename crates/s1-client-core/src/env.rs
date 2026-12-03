@@ -179,6 +179,7 @@ mod tests {
             worktree_path: None,
             branch: None,
             git_status: None,
+            context_updated_at: None,
             archived: false,
             created_by: Default::default(),
             creation_source: Default::default(),

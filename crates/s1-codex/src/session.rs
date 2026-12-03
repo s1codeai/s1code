@@ -717,6 +717,9 @@ impl Session {
                     params.get("tokenUsage"),
                 ) {
                     self.usage.update(turn_id, token_usage);
+                    if let Some(report) = crate::usage::context_report(token_usage) {
+                        self.emit(DriverEvent::Context(report));
+                    }
                 }
             }
             "serverRequest/resolved" => {

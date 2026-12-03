@@ -1,13 +1,14 @@
 import { signal, View } from "nsh";
 import { Input } from "../../ui/Input";
 import { t } from "nsh/i18n";
-import { answerQuestion, currentThread, type ItemView } from "../../store/client";
+import { type ItemView } from "../../store/client";
 import { Button } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
 import { Glyph } from "../../ui/Glyph";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 import { failureText } from "../shell/failures";
+import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { answerValues, type Draft } from "./questions";
 
 export type QuestionDockProps = {
@@ -15,6 +16,7 @@ export type QuestionDockProps = {
 };
 
 export function QuestionDock(props: QuestionDockProps) {
+  const scope = ThreadScopeContext();
   const drafts = signal<Record<string, Draft>>({});
   const sending = signal(false);
   const draftOf = (id: string): Draft => drafts()[id] ?? { selected: [], custom: "" };
@@ -33,7 +35,8 @@ export function QuestionDock(props: QuestionDockProps) {
     if (!ready() || sending()) return;
     sending.set(true);
     const answers = props.question.questions.map((question) => ({ questionId: question.id, values: answerValues(draftOf(question.id)) }));
-    answerQuestion(props.question.requestId, answers)
+    scope
+      .answerQuestion(props.question.requestId, answers)
       .then((result) => {
         if (!result.ok) showToast(() => failureText(result.code));
       })
@@ -41,11 +44,11 @@ export function QuestionDock(props: QuestionDockProps) {
       .finally(() => sending.set(false));
   };
   return (
-    <Frame kind="dock" testID="question-dock">
+    <Frame kind="dock" testID={scopedTestId(scope, "question-dock")}>
       <View class="min-w-0 flex-row items-center gap-2">
         <Glyph kind="focus" />
         <Txt weight="medium" lines={1} shrink>
-          {t("question.asking", { agent: currentThread()?.agentId ?? "" })}
+          {t("question.asking", { agent: scope.thread()?.agentId ?? "" })}
         </Txt>
       </View>
       <Each of={props.question.questions} key={(question) => question.id}>

@@ -18,6 +18,7 @@ const texts: Record<FailureCode, () => string> = {
   agentNotFound: () => t("failure.agentNotFound"),
   agentStartFailed,
   agentAuthRequired: () => t("failure.agentAuthRequired"),
+  notARepository: () => t("failure.notARepository"),
   agentDisabled: () => t("failure.agentDisabled"),
   restartFailed: () => t("failure.restartFailed"),
   invalidParams: generic,

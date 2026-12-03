@@ -16,10 +16,11 @@ export type TxtProps = {
   shrink?: boolean;
   pulse?: boolean;
   tabular?: boolean;
+  italic?: boolean;
   testID?: string;
 };
 
-const breath = { animationName: "pulse", animationDuration: 2400, animationTimingFunction: "ease-in-out", animationFrameRate: 24 } as const;
+export const breath = { animationName: "pulse", animationDuration: 2400, animationTimingFunction: "ease-in-out", animationFrameRate: 24 } as const;
 
 export function Txt(props: TxtProps) {
   const size = () => props.size ?? "ui";
@@ -63,6 +64,7 @@ export function Txt(props: TxtProps) {
         "shrink min-w-0": props.shrink === true,
         "shrink-0": props.grow !== true && props.shrink !== true,
         "tabular-nums": props.tabular === true,
+        italic: props.italic === true,
       }}
     >
       {props.children}

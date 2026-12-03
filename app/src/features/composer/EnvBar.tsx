@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { currentThread, environmentOf, LOCAL, type Connection, type EnvironmentView, type OfflineReason, type ThreadView, type Transport } from "../../store/client";
+import { environmentOf, LOCAL, type Connection, type EnvironmentView, type OfflineReason, type ThreadView, type Transport } from "../../store/client";
 import { EnvIndicator } from "../shell/EnvIndicator";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Icon } from "../../ui/Icon";
@@ -9,6 +9,7 @@ import { composerInset } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { copyText, reveal } from "../shell/feedback";
 import { shortPath } from "../shell/names";
+import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { ContextRing } from "./ContextRing";
 
 const transportNames: Record<Transport, () => string> = {
@@ -100,9 +101,22 @@ export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; 
 }
 
 export function EnvBar(props: { root?: string; project?: string }) {
+  const scope = ThreadScopeContext();
+  const subagent = () => {
+    const thread = scope.thread();
+    return thread?.parentThreadId != null && thread.creationSource !== "sideChat";
+  };
   return (
-    <View testID="status-line" class="h-6 flex-row items-center gap-2" style={{ paddingHorizontal: composerInset }}>
-      <EnvMenu envId={currentThread()?.envId} git={currentThread()?.gitStatus} root={props.root} project={props.project} testID="env-menu" />
+    <View testID={scopedTestId(scope, "status-line")} class="h-6 flex-row items-center gap-2" style={{ paddingHorizontal: composerInset }}>
+      <If when={!subagent()}>
+        <EnvMenu
+          envId={scope.thread()?.envId}
+          git={scope.thread()?.gitStatus}
+          root={props.root}
+          project={props.project}
+          testID={scopedTestId(scope, "env-menu")}
+        />
+      </If>
       <View class="flex-1" />
       <ContextRing />
     </View>

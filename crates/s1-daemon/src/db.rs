@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -285,6 +285,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 9)?;
         tx.commit()?;
     }
+    if version < 10 {
+        let tx = conn.transaction()?;
+        tx.execute_batch("ALTER TABLE threads ADD COLUMN context_report TEXT;")?;
+        tx.pragma_update(None, "user_version", 10)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -304,7 +310,7 @@ mod tests {
                 include_bytes!("../tests/fixtures/schema-v8.sqlite3").as_slice(),
             ),
             (
-                SCHEMA_VERSION,
+                9,
                 include_bytes!("../tests/fixtures/schema-v9.sqlite3").as_slice(),
             ),
         ] {
@@ -347,7 +353,15 @@ mod tests {
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
-            if version < SCHEMA_VERSION {
+            let report: String = conn
+                .query_row(
+                    "SELECT type FROM pragma_table_info('threads') WHERE name = 'context_report'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(report, "TEXT");
+            if version < 9 {
                 let owner: String = conn
                     .query_row(
                         "SELECT context_agent_id FROM threads WHERE thread_id = 'fixture-thread'",

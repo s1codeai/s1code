@@ -72,6 +72,7 @@ string_enum! {
         Mcp => "mcp",
         Provider => "provider",
         Server => "server",
+        SideChat => "side_chat",
     }
 }
 
@@ -157,6 +158,8 @@ pub struct ThreadSummary {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_status: Option<GitStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_updated_at: Option<Timestamp>,
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]

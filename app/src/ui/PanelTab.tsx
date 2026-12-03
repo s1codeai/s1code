@@ -1,0 +1,68 @@
+import { signal, View, type JSX } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
+import { isNarrow } from "./layout";
+import { Txt } from "./Txt";
+
+export type PanelTabProps = {
+  label: string;
+  icon: IconName;
+  iconTone?: "3" | "success" | "destructive" | "warning";
+  closeLabel: string;
+  selected: boolean;
+  preview?: boolean;
+  badge?: "attention" | "busy" | null;
+  tooltip?: JSX.Element;
+  testID?: string;
+  onPress: () => void;
+  onClose: () => void;
+};
+
+export function PanelTab(props: PanelTabProps) {
+  const hovered = signal(false);
+  const showClose = () => hovered() || isNarrow();
+  return (
+    <BaseButton
+      testID={props.testID}
+      selected={props.selected}
+      accessibilityLabel={props.label}
+      tooltip={props.tooltip}
+      onPress={props.onPress}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      class="group h-[26px] min-w-0 max-w-[160px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] pl-1.5 pr-2.5 transition-colors duration-100 hover:bg-surface-2 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      <View class="relative size-4 shrink-0 items-center justify-center">
+        <If
+          when={showClose()}
+          else={
+            <>
+              <Icon name={props.icon} size={14} tone={props.selected ? "1" : (props.iconTone ?? "3")} hoverTone="1" />
+              <If when={props.badge}>
+                {(badge) => (
+                  <View
+                    class="absolute -right-0.5 -top-0.5 size-1.5 rounded-full"
+                    classList={{ "bg-focus": badge() === "attention", "bg-fg-3": badge() === "busy" }}
+                  />
+                )}
+              </If>
+            </>
+          }
+        >
+          <BaseButton
+            testID={props.testID ? `${props.testID}-close` : undefined}
+            accessibilityLabel={props.closeLabel}
+            onPress={props.onClose}
+            class="size-4 items-center justify-center rounded-[4px] hover:bg-surface-3"
+          >
+            <Icon name="close" size={12} tone="2" />
+          </BaseButton>
+        </If>
+      </View>
+      <Txt size="small" tone={props.selected ? "1" : "3"} hoverTone="1" lines={1} shrink italic={props.preview === true}>
+        {props.label}
+      </Txt>
+    </BaseButton>
+  );
+}

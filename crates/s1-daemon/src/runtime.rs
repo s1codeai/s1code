@@ -378,7 +378,12 @@ impl Runtime {
             return;
         }
         match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
-            Ok(Some(context)) => text = format!("{context}\n\n{text}"),
+            Ok(Some(context)) => {
+                text = format!("{}\n\n{text}", context.text);
+                if context.side_chat {
+                    self.system_item(&turn_id, SystemCode::SideChatContext, Map::new());
+                }
+            }
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
@@ -641,6 +646,17 @@ impl Runtime {
             DriverEvent::BackgroundTasks(tasks) => {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
                 self.shared.mcp.notices.status_changed();
+            }
+            DriverEvent::Context(mut report) => {
+                report.updated_at = now_ms();
+                match self.store().set_context_report(&self.thread_id, &report) {
+                    Ok(thread) => {
+                        self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
+                            thread: Box::new(thread),
+                        });
+                    }
+                    Err(error) => tracing::warn!(%error, "failed to record context usage"),
+                }
             }
             DriverEvent::GitStatus(status) => {
                 match self

@@ -79,4 +79,38 @@ test("polished chat ui against an isolated daemon", async () => {
   await app.press("id:sidebar >> text:Fix the flaky parser test");
   await app.wait(800);
   await capture(app, "14-conversation-dark");
+  await app.setColorScheme("light");
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "delegate");
+  await app.press("id:model-delegate");
+  await app.type("id:new-input", "Delegate the review");
+  await app.press("id:new-send");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+  await app.wait(1500);
+  await capture(app, "15-subagents");
+  await app.hover("id:sidebar >> text:Sandbox questions");
+  await app.wait(900);
+  await capture(app, "16-subagent-tooltip");
+  await app.hover("id:sidebar >> text:Delegate the review");
+  await app.wait(300);
+  await capture(app, "17-parent-hover");
+  await app.press("label:Collapse subagents");
+  await app.hover("id:nav-settings");
+  await app.wait(400);
+  await capture(app, "18-folded");
+  await app.setColorScheme("dark");
+  await app.wait(400);
+  await capture(app, "19-folded-dark");
+  await app.hover("id:sidebar >> text:Delegate the review");
+  await app.press("label:Expand subagents");
+  await app.hover("id:nav-settings");
+  await app.wait(400);
+  await capture(app, "20-subagents-dark");
+  await app.setColorScheme("light");
+  for (let round = 0; round < 24 && app.shows("id:approval-once"); round++) {
+    await app.press("id:approval-once");
+    await app.wait(1500);
+  }
+  await capture(app, "21-subagent-marks");
 }, 240000);

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
 use s1_protocol::model::{GitStatus, ModelInfo};
@@ -108,6 +109,7 @@ pub enum DriverEvent {
     },
     BackgroundTasks(Vec<BackgroundTask>),
     GitStatus(Option<GitStatus>),
+    Context(ContextReport),
     Question {
         request_key: String,
         tool_key: Option<String>,

@@ -7,6 +7,7 @@ use s1_protocol::ops::{
     ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
+use s1_protocol::terminal::{TerminalAttach, TerminalDetach};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
 use tokio::sync::{Notify, broadcast, mpsc};
@@ -113,6 +114,39 @@ impl Session {
             ThreadUnsubscribe::NAME => {
                 let result = request.params::<ThreadUnsubscribe>().map(|p| {
                     if let Some(task) = self.subscriptions.remove(&StreamId::Thread(p.thread_id)) {
+                        task.abort();
+                    }
+                    serde_json::json!(Empty {})
+                });
+                self.reply(&request.id, result);
+            }
+            TerminalAttach::NAME => {
+                let attached = request.params::<TerminalAttach>().and_then(|p| {
+                    let (attachment, forward) = self.engine.terminals().attach(
+                        &p.terminal_id,
+                        p.after,
+                        self.out.clone(),
+                    )?;
+                    let value = serde_json::to_value(attachment).map_err(RpcError::internal)?;
+                    Ok((value, StreamId::Terminal(p.terminal_id), forward))
+                });
+                match attached {
+                    Ok((value, stream, forward)) => {
+                        self.reply(&request.id, Ok(value));
+                        if let Some(old) = self.subscriptions.insert(stream, tokio::spawn(forward))
+                        {
+                            old.abort();
+                        }
+                    }
+                    Err(err) => self.reply(&request.id, Err(err)),
+                }
+            }
+            TerminalDetach::NAME => {
+                let result = request.params::<TerminalDetach>().map(|p| {
+                    if let Some(task) = self
+                        .subscriptions
+                        .remove(&StreamId::Terminal(p.terminal_id))
+                    {
                         task.abort();
                     }
                     serde_json::json!(Empty {})

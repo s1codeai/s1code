@@ -13,6 +13,15 @@ use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::store::{ContextTransfer, NewThread, RunRow, Store, StoreResult};
 
 const COMPACT_CHARS: usize = 240;
+const SIDE_CHAT_DIGEST_CHARS: usize = 8_000;
+const SIDE_CHAT_MIN_PARTIAL_CHARS: usize = 80;
+
+const SIDE_CHAT_FRAMING: &str = "You are in a side chat the user opened next to their main chat. Answer the question at the end of this message. Treat the main chat context below as background only: do not continue, resume, or redo the main chat's task unless the user explicitly asks you to.";
+
+pub struct Transferred {
+    pub text: String,
+    pub side_chat: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -81,7 +90,7 @@ fn refused(message: impl Into<String>) -> ToolError {
     ToolError::new(crate::mcp::error::FailureCode::OrchestrationError, message)
 }
 
-fn transfer_id(kind: TransferKind, source: &ThreadId, target: &ThreadId) -> String {
+pub fn transfer_id(kind: TransferKind, source: &ThreadId, target: &ThreadId) -> String {
     format!(
         "context-transfer:type:{kind}:source-thread:{source}:target-thread:{target}:{}",
         uuid::Uuid::new_v4()
@@ -345,7 +354,7 @@ fn summarize(item: &Item) -> Option<String> {
     }
 }
 
-fn covered_items(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<String>, usize)> {
+fn covered_timeline(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<Item>, usize)> {
     let runs = store.runs(&transfer.source_thread_id)?;
     let through = transfer
         .source_run_id
@@ -353,42 +362,67 @@ fn covered_items(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<
         .and_then(|run| runs.iter().position(|candidate| candidate.turn_id == *run))
         .map_or(runs.len(), |index| index + 1);
     let covered: Vec<&TurnId> = runs.iter().take(through).map(|run| &run.turn_id).collect();
-    let lines = store
+    let items = store
         .timeline(&transfer.source_thread_id)?
-        .iter()
+        .into_iter()
         .filter(|item| covered.contains(&&item.turn_id))
-        .filter_map(summarize)
         .collect();
-    Ok((lines, through))
+    Ok((items, through))
 }
 
-pub fn transferred_context(store: &Store, thread: &ThreadId) -> StoreResult<Option<String>> {
+fn covered_items(store: &Store, transfer: &ContextTransfer) -> StoreResult<(Vec<String>, usize)> {
+    let (items, through) = covered_timeline(store, transfer)?;
+    Ok((items.iter().filter_map(summarize).collect(), through))
+}
+
+fn side_chat_digest(items: &[Item], budget: usize) -> String {
+    let mut kept = Vec::new();
+    let mut used = 0;
+    for item in items.iter().rev() {
+        let (who, text) = match &item.body {
+            ItemBody::UserMsg { text, .. } => ("User", text.trim()),
+            ItemBody::AgentMsg { text } => ("Assistant", text.trim()),
+            _ => continue,
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let line = format!("{who}: {text}");
+        let cost = line.chars().count() + 2;
+        if used + cost <= budget {
+            used += cost;
+            kept.push(line);
+            continue;
+        }
+        let room = budget.saturating_sub(used + who.len() + 4);
+        if room >= SIDE_CHAT_MIN_PARTIAL_CHARS {
+            let skip = text.chars().count().saturating_sub(room);
+            let tail: String = text.chars().skip(skip).collect();
+            kept.push(format!("{who}: …{tail}"));
+        }
+        break;
+    }
+    kept.reverse();
+    kept.join("\n\n")
+}
+
+fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
+    let (items, _) = covered_timeline(store, transfer)?;
+    let digest = side_chat_digest(&items, SIDE_CHAT_DIGEST_CHARS);
+    Ok(format!(
+        "{SIDE_CHAT_FRAMING}\n\nMain chat context (oldest first; older messages may be omitted):\n{digest}\n\nSide chat question:"
+    ))
+}
+
+pub fn transferred_context(store: &Store, thread: &ThreadId) -> StoreResult<Option<Transferred>> {
     let mut blocks = Vec::new();
+    let mut side_chat = None;
     for transfer in store.pending_transfers_into(thread)? {
-        let (lines, through) = covered_items(store, &transfer)?;
-        let items = if lines.is_empty() {
-            vec!["- No user-visible delta items.".to_owned()]
+        if transfer.kind == TransferKind::SideChat {
+            side_chat = Some(side_chat_block(store, &transfer)?);
         } else {
-            lines
-        };
-        let header = match transfer.kind {
-            TransferKind::MergeBack => vec![
-                "Merge-back context from forked conversation.".to_owned(),
-                format!("Source thread: {}", transfer.source_thread_id),
-                format!("Target thread: {}", transfer.target_thread_id),
-                format!("Covered fork runs: 1-{through}"),
-                String::new(),
-                "Fork delta:".to_owned(),
-            ],
-            _ => vec![
-                "Context from the conversation this thread was forked from.".to_owned(),
-                format!("Source thread: {}", transfer.source_thread_id),
-                format!("Covered runs: 1-{through}"),
-                String::new(),
-                "History:".to_owned(),
-            ],
-        };
-        blocks.push([header, items].concat().join("\n"));
+            blocks.push(transfer_block(store, &transfer)?);
+        }
         store.set_transfer_status(
             &transfer.transfer_id,
             TransferStatus::Consumed,
@@ -396,7 +430,39 @@ pub fn transferred_context(store: &Store, thread: &ThreadId) -> StoreResult<Opti
             now_ms(),
         )?;
     }
-    Ok((!blocks.is_empty()).then(|| blocks.join("\n\n")))
+    let side = side_chat.is_some();
+    blocks.extend(side_chat);
+    Ok((!blocks.is_empty()).then(|| Transferred {
+        text: blocks.join("\n\n"),
+        side_chat: side,
+    }))
+}
+
+fn transfer_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
+    let (lines, through) = covered_items(store, transfer)?;
+    let items = if lines.is_empty() {
+        vec!["- No user-visible delta items.".to_owned()]
+    } else {
+        lines
+    };
+    let header = match transfer.kind {
+        TransferKind::MergeBack => vec![
+            "Merge-back context from forked conversation.".to_owned(),
+            format!("Source thread: {}", transfer.source_thread_id),
+            format!("Target thread: {}", transfer.target_thread_id),
+            format!("Covered fork runs: 1-{through}"),
+            String::new(),
+            "Fork delta:".to_owned(),
+        ],
+        _ => vec![
+            "Context from the conversation this thread was forked from.".to_owned(),
+            format!("Source thread: {}", transfer.source_thread_id),
+            format!("Covered runs: 1-{through}"),
+            String::new(),
+            "History:".to_owned(),
+        ],
+    };
+    Ok([header, items].concat().join("\n"))
 }
 
 #[cfg(test)]
@@ -412,5 +478,42 @@ mod tests {
         assert!(matches!(point, SourcePoint::Run { .. }));
         assert_eq!(compact("a\n\n  b"), "a b");
         assert_eq!(compact(&"x".repeat(300)).chars().count(), 240);
+    }
+
+    fn message(body: ItemBody) -> Item {
+        Item::new(
+            TurnId::new(),
+            s1_protocol::item::ItemStatus::Completed,
+            body,
+            0,
+        )
+    }
+
+    #[test]
+    fn side_chat_digest_keeps_newest_text_within_budget() {
+        let user = |text: &str| {
+            message(ItemBody::UserMsg {
+                text: text.into(),
+                client_msg_id: None,
+                delegated_from: None,
+                attachments: Vec::new(),
+            })
+        };
+        let agent = |text: &str| message(ItemBody::AgentMsg { text: text.into() });
+        let items = vec![
+            user(&"old ".repeat(400)),
+            message(ItemBody::system(s1_protocol::item::SystemCode::Interrupted)),
+            agent("first answer"),
+            user("latest question"),
+            agent("latest answer"),
+        ];
+        let digest = side_chat_digest(&items, 200);
+        assert!(digest.chars().count() <= 200);
+        assert!(digest.ends_with("Assistant: latest answer"));
+        assert!(digest.contains("User: latest question"));
+        assert!(digest.starts_with("User: …"));
+        let small = side_chat_digest(&items, 60);
+        assert!(!small.contains("old"));
+        assert!(small.starts_with("User: latest question"));
     }
 }

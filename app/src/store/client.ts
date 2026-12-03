@@ -12,6 +12,7 @@ import {
   type Decision,
   type EnvironmentView,
   type FailureCode,
+  type FileTextView,
   type FollowUp,
   type ItemUpdate,
   type ItemView,
@@ -33,14 +34,17 @@ export type {
   ApprovalView,
   Connection,
   ContextResetReason,
+  CreationSource,
   DaemonInfoView,
   Decision,
   DelegationStatus,
   EnvironmentKind,
   EnvironmentView,
   FailureCode,
+  FileTextView,
   FollowUp,
   HunkView,
+  ImageView,
   ItemKind,
   ItemView,
   ModelView,
@@ -320,10 +324,14 @@ export function switchAgent(thread: ThreadView, agent: AgentView, mode: Permissi
     agent.capabilities.plan ? thread.interactionMode : "default", model, effort);
 }
 
+export async function updateModelFor(envId: string, threadId: string, model: string, effort: string): Promise<ActionResult> {
+  return Client.updateThreadModel(envId, threadId, model, effort);
+}
+
 export async function updateModel(model: string, effort: string): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.updateThreadModel(selected.envId, selected.threadId, model, effort);
+  return updateModelFor(selected.envId, selected.threadId, model, effort);
 }
 
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
@@ -364,27 +372,37 @@ export function resolveApproval(approval: ApprovalView, decision: Decision): Pro
   return Client.resolvePermission(approval.envId, approval.requestId, decision);
 }
 
+export async function answerQuestionFor(envId: string, threadId: string, requestId: string, answers: AnswerView[]): Promise<ActionResult> {
+  return Client.answerQuestion(envId, threadId, requestId, answers);
+}
+
 export async function answerQuestion(requestId: string, answers: AnswerView[]): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.answerQuestion(selected.envId, selected.threadId, requestId, answers);
+  return answerQuestionFor(selected.envId, selected.threadId, requestId, answers);
+}
+
+export async function sendMessageTo(envId: string, threadId: string, text: string): Promise<ActionResult> {
+  return Client.sendMessage(envId, threadId, text);
 }
 
 export async function sendMessage(text: string): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.sendMessage(selected.envId, selected.threadId, text);
+  return sendMessageTo(selected.envId, selected.threadId, text);
+}
+
+export async function cancelRunFor(envId: string, threadId: string): Promise<ActionResult> {
+  return Client.cancelRun(envId, threadId);
 }
 
 export async function cancelRun(): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.cancelRun(selected.envId, selected.threadId);
+  return cancelRunFor(selected.envId, selected.threadId);
 }
 
-export async function implementPlan(text: string): Promise<ActionResult> {
-  const thread = currentThread();
-  if (!thread) return failed("unknownThread");
+export async function implementPlanFor(thread: ThreadView, text: string): Promise<ActionResult> {
   if (thread.interactionMode === "plan") {
     const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
     if (!result.ok) return result;
@@ -392,16 +410,30 @@ export async function implementPlan(text: string): Promise<ActionResult> {
   return Client.sendMessage(thread.envId, thread.threadId, text);
 }
 
+export async function implementPlan(text: string): Promise<ActionResult> {
+  const thread = currentThread();
+  if (!thread) return failed("unknownThread");
+  return implementPlanFor(thread, text);
+}
+
+export async function setPlanModeFor(envId: string, threadId: string, plan: boolean): Promise<ActionResult> {
+  return Client.setInteractionMode(envId, threadId, plan ? "plan" : "default");
+}
+
 export async function setPlanMode(plan: boolean): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.setInteractionMode(selected.envId, selected.threadId, plan ? "plan" : "default");
+  return setPlanModeFor(selected.envId, selected.threadId, plan);
+}
+
+export async function updatePermissionFor(envId: string, threadId: string, mode: PermissionMode): Promise<ActionResult> {
+  return Client.updateThread(envId, threadId, mode);
 }
 
 export async function updatePermission(mode: PermissionMode): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return Client.updateThread(selected.envId, selected.threadId, mode);
+  return updatePermissionFor(selected.envId, selected.threadId, mode);
 }
 
 export async function archiveThread(thread?: ThreadView): Promise<ActionResult> {
@@ -438,14 +470,110 @@ export async function startThread(choice: ThreadChoice, text: string): Promise<A
   return Client.sendMessage(LOCAL, created.id, text);
 }
 
+const subagentSelection = signal<Selection | null>(null);
+const subagentRev = signal(0);
+const subagentIdsSignal = signal<string[]>([]);
+const subagentTurnsSignal = signal<TurnView[]>([]);
+const subagentItems = new Map<string, ItemEntry>();
+let subagentStops: (() => void)[] = [];
+
+function syncSubagentItems(envId: string, ids: string[]) {
+  const keep = new Set(ids);
+  for (const [id, entry] of subagentItems) {
+    if (!keep.has(id)) {
+      entry.stop();
+      subagentItems.delete(id);
+    }
+  }
+  batch(() => {
+    for (const id of ids) {
+      if (subagentItems.has(id)) continue;
+      const value = signal<ItemView | undefined>(Client.item(envId, id) ?? undefined);
+      const stop = Client.onItem(envId, id, (update) => {
+        switch (update.kind) {
+          case "append":
+            value.update((current) => (current ? { ...current, text: current.text + update.text } : current));
+            return;
+          case "full":
+            if (update.item) {
+              const next = update.item;
+              batch(() => {
+                value.set(next);
+                subagentRev.update((rev) => rev + 1);
+              });
+            }
+        }
+      });
+      subagentItems.set(id, { value, stop });
+    }
+    subagentIdsSignal.set(ids);
+    subagentRev.update((rev) => rev + 1);
+  });
+}
+
+export function unwatchSubagent() {
+  for (const stop of subagentStops) stop();
+  subagentStops = [];
+  for (const entry of subagentItems.values()) entry.stop();
+  subagentItems.clear();
+  subagentSelection.set(null);
+  subagentIdsSignal.set([]);
+  subagentTurnsSignal.set([]);
+}
+
+export function watchSubagent(threadId: string, envId: string = LOCAL) {
+  const current = subagentSelection();
+  if (current && current.envId === envId && current.threadId === threadId) return;
+  unwatchSubagent();
+  subagentSelection.set({ envId, threadId });
+  syncSubagentItems(envId, Client.threadItems(envId, threadId));
+  subagentTurnsSignal.set(Client.turns(envId, threadId));
+  subagentStops = [
+    Client.onThreadItems(envId, threadId, (ids) => syncSubagentItems(envId, ids)),
+    Client.onTurns(envId, threadId, (next) => subagentTurnsSignal.set(next)),
+  ];
+}
+
+export const subagentThreadId = () => subagentSelection()?.threadId ?? null;
+export const subagentEnvId = () => subagentSelection()?.envId ?? null;
+export function subagentThread(): ThreadView | undefined {
+  const selected = subagentSelection();
+  if (!selected) return undefined;
+  return threadsSignal().find((thread) => thread.threadId === selected.threadId && thread.envId === selected.envId);
+}
+export const subagentItemIds = () => subagentIdsSignal();
+export const subagentTurns = () => subagentTurnsSignal();
+export const subagentItem = (id: string) => subagentItems.get(id)?.value();
+export function subagentItemForRowLayout(id: string) {
+  subagentRev();
+  return untracked(() => subagentItems.get(id)?.value());
+}
+
+export async function workspaceFileRead(threadId: string, path: string, envId: string = LOCAL): Promise<FileTextView> {
+  return Client.workspaceFileRead(envId, threadId, path);
+}
+
+const loadingOlderSubagent = signal(false);
+
+export async function loadOlderFor(envId: string, threadId: string, busySignal: Signal<boolean>) {
+  if (busySignal()) return;
+  if (!Client.hasOlder(envId, threadId)) return;
+  busySignal.set(true);
+  try {
+    await Client.loadOlder(envId, threadId);
+  } finally {
+    busySignal.set(false);
+  }
+}
+
 export async function loadOlder() {
   const selected = selection();
-  if (!selected || loadingOlder()) return;
-  if (!Client.hasOlder(selected.envId, selected.threadId)) return;
-  loadingOlder.set(true);
-  try {
-    await Client.loadOlder(selected.envId, selected.threadId);
-  } finally {
-    loadingOlder.set(false);
-  }
+  if (!selected) return;
+  await loadOlderFor(selected.envId, selected.threadId, loadingOlder);
+}
+
+export async function loadOlderSubagent() {
+  const selected = subagentSelection();
+  if (!selected) return;
+  await loadOlderFor(selected.envId, selected.threadId, loadingOlderSubagent);
 }

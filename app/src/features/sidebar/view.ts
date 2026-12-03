@@ -22,12 +22,14 @@ type Seen = { since: number; threads: Record<string, number> };
 const viewKey = "sidebar.view";
 const seenKey = "sidebar.seen";
 const collapsedKey = "sidebar.collapsed";
+const foldedKey = "sidebar.folded";
 
 export const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
 
 const viewState = signal<SidebarView>(defaultView);
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = signal(false);
+const foldedState = signal<string[]>([]);
 let seenLoaded = false;
 
 export const sidebarView = () => viewState();
@@ -36,6 +38,23 @@ export const sidebarCollapsed = () => collapsedState();
 export function setSidebarCollapsed(collapsed: boolean) {
   collapsedState.set(collapsed);
   Storage.setItem(collapsedKey, collapsed ? "1" : "0").catch(() => {});
+}
+
+export const isFolded = (threadId: string) => foldedState().includes(threadId);
+
+export function toggleFolded(threadId: string) {
+  foldedState.update((current) => (current.includes(threadId) ? current.filter((id) => id !== threadId) : [...current, threadId]));
+  Storage.setItem(foldedKey, JSON.stringify(foldedState())).catch(() => {});
+}
+
+function parseFolded(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const data: unknown = JSON.parse(raw);
+    return Array.isArray(data) ? data.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 function saveView() {
@@ -106,13 +125,15 @@ function parseSeen(raw: string | null): Seen {
 }
 
 export async function restoreSidebar() {
-  const [view, seen, collapsed] = await Promise.all([
+  const [view, seen, collapsed, folded] = await Promise.all([
     Storage.getItem(viewKey).catch(() => null),
     Storage.getItem(seenKey).catch(() => null),
     Storage.getItem(collapsedKey).catch(() => null),
+    Storage.getItem(foldedKey).catch(() => null),
   ]);
   viewState.set(parseView(view));
   collapsedState.set(collapsed === "1");
+  foldedState.set(parseFolded(folded));
   const restored = parseSeen(seen);
   seenState.update((current) => ({ since: restored.since, threads: { ...restored.threads, ...current.threads } }));
   seenLoaded = true;
@@ -161,6 +182,21 @@ export function rowState(thread: ThreadView): RowState {
   if (isUnread(thread)) return "unread";
   if (draftOf(thread.threadId).trim().length > 0) return "draft";
   return "done";
+}
+
+export function childrenOf(root: ThreadView, all: ThreadView[]): ThreadView[] {
+  return all.filter((thread) => thread.parentThreadId === root.threadId && thread.envId === root.envId && thread.creationSource !== "sideChat");
+}
+
+export function withChildren(roots: ThreadView[], all: ThreadView[]): ThreadView[] {
+  return roots.flatMap((root) => (isFolded(root.threadId) ? [root] : [root, ...childrenOf(root, all)]));
+}
+
+export function hiddenUrgency(children: ThreadView[]): RowState | null {
+  const states = children.map(rowState);
+  if (states.includes("attention")) return "attention";
+  if (states.includes("error")) return "error";
+  return null;
 }
 
 export function sortThreads(list: ThreadView[]): ThreadView[] {

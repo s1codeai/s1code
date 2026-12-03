@@ -6,6 +6,7 @@ import cloud from "../../assets/icons/cloud.svg";
 import laptop from "../../assets/icons/laptop.svg";
 import info from "../../assets/icons/info.svg";
 import refresh from "../../assets/icons/refresh.svg";
+import reply from "../../assets/icons/reply.svg";
 import trash from "../../assets/icons/trash.svg";
 import external from "../../assets/icons/external.svg";
 import archive from "../../assets/icons/archive.svg";
@@ -47,7 +48,21 @@ import unarchive from "../../assets/icons/unarchive.svg";
 import arrowDown from "../../assets/icons/arrow-down.svg";
 import shield from "../../assets/icons/shield.svg";
 import zap from "../../assets/icons/zap.svg";
+import file from "../../assets/icons/file.svg";
+import maximize from "../../assets/icons/maximize.svg";
+import details from "../../assets/icons/details.svg";
+import branch from "../../assets/icons/branch.svg";
+import pullRequest from "../../assets/icons/pull-request.svg";
+import code from "../../assets/icons/code.svg";
+import minimize from "../../assets/icons/minimize.svg";
 export const icons = {
+  file,
+  details,
+  branch,
+  "pull-request": pullRequest,
+  code,
+  maximize,
+  minimize,
   pin,
   "pin-off": pinOff,
   filter,
@@ -70,6 +85,7 @@ export const icons = {
   cloud,
   info,
   refresh,
+  reply,
   trash,
   external,
   archive,

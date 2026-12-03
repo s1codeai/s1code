@@ -56,7 +56,7 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
 
 test("a tool call names the tool and its server", () => {
   const call = (tool: string, target: string) => describeItem({
-    kind: "generic", action: "call", status: "completed", tool, target, preview: "",
+    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [],
   } as unknown as ItemView, undefined);
   const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
   expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);

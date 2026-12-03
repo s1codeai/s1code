@@ -1,3 +1,4 @@
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
 use serde_json::Value;
 
@@ -36,6 +37,30 @@ impl Breakdown {
             reasoning: self.reasoning - previous.reasoning,
         }
     }
+}
+
+pub fn context_report(token_usage: &Value) -> Option<ContextReport> {
+    let last = token_usage.get("last")?;
+    let field = |key: &str| last.get(key).and_then(Value::as_i64).unwrap_or(0).max(0) as u64;
+    let window = token_usage
+        .get("modelContextWindow")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0) as u64;
+    let input = field("inputTokens");
+    let output = field("outputTokens");
+    let used = match field("totalTokens") {
+        0 => input + output,
+        total => total,
+    };
+    ContextReport::from_turn_tokens(
+        used,
+        window,
+        field("cachedInputTokens"),
+        input,
+        output,
+        field("reasoningOutputTokens"),
+    )
 }
 
 #[derive(Debug, Default)]
@@ -118,6 +143,28 @@ impl TurnUsage {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn context_report_uses_the_last_request_and_the_window() {
+        let report = context_report(&json!({
+            "total": {"totalTokens": 90000, "inputTokens": 80000, "cachedInputTokens": 0, "outputTokens": 10000, "reasoningOutputTokens": 0},
+            "last": {"totalTokens": 21000, "inputTokens": 20000, "cachedInputTokens": 15000, "cacheWriteInputTokens": 0, "outputTokens": 1000, "reasoningOutputTokens": 400},
+            "modelContextWindow": 258400
+        }))
+        .unwrap();
+        assert_eq!((report.used, report.window), (21000, 258400));
+        let total: u64 = report
+            .slices
+            .iter()
+            .filter(|s| s.kind != s1_protocol::context::ContextKind::FreeSpace)
+            .map(|s| s.tokens)
+            .sum();
+        assert_eq!(total, 21000);
+        assert_eq!(
+            context_report(&json!({"last": {"inputTokens": 5}, "modelContextWindow": null})),
+            None
+        );
+    }
 
     fn usage(total: (u64, u64), last: (u64, u64)) -> Value {
         json!({

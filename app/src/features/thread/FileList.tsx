@@ -1,13 +1,15 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { currentThread, projectOf } from "../../store/client";
+import { projectOf } from "../../store/client";
 import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { openWorkbench, selectedFile, workbenchTab } from "../shell/state";
+import { activeWorkbenchPane, openWorkbench, selectedFile } from "../shell/state";
+import { requestDiffScope } from "../workbench/DiffPanel";
 import { relativePath } from "./paths";
 import type { FileChange } from "./rows";
+import { scopedTestId, ThreadScopeContext } from "./scope";
 
 export function DiffCounts(props: { added: number; removed: number }) {
   return (
@@ -27,15 +29,19 @@ export function DiffCounts(props: { added: number; removed: number }) {
 }
 
 export function FileRow(props: { file: FileChange; testID?: string }) {
-  const root = () => projectOf(currentThread())?.workspaceRoot;
-  const selected = () => workbenchTab() === "changes" && selectedFile() === props.file.path;
+  const scope = ThreadScopeContext();
+  const root = () => projectOf(scope.thread())?.workspaceRoot;
+  const selected = () => activeWorkbenchPane()?.kind === "changes" && selectedFile() === props.file.path;
   return (
     <Pressable
       shape="row"
       testID={props.testID}
       label={relativePath(props.file.path, root())}
       selected={selected()}
-      onPress={() => openWorkbench("changes", props.file.path)}
+      onPress={() => {
+        requestDiffScope("turn");
+        openWorkbench("changes", props.file.path);
+      }}
     >
       <View class="h-7 flex-row items-center gap-2 px-[7px]">
         <Txt tone={selected() ? "1" : "2"} hoverTone="1" lines={1} grow>
@@ -48,18 +54,22 @@ export function FileRow(props: { file: FileChange; testID?: string }) {
 }
 
 export function FileList(props: { files: FileChange[] }) {
+  const scope = ThreadScopeContext();
   return (
     <ReviewPanel
       title={tn("thread.filesChanged", props.files.length)}
-      testID="file-list"
+      testID={scopedTestId(scope, "file-list")}
       trailing={
-        <Pressable shape="inline" label={t("thread.review")} onPress={() => openWorkbench("changes", props.files[0]?.path)} testID="review-files">
+        <Pressable shape="inline" label={t("thread.review")} onPress={() => {
+          requestDiffScope("turn");
+          openWorkbench("changes", props.files[0]?.path);
+        }} testID={scopedTestId(scope, "review-files")}>
           <Txt tone="2" hoverTone="1">{t("thread.review")}</Txt>
         </Pressable>
       }
     >
       <Each of={props.files} key={(file) => file.path}>
-        {(file) => <FileRow file={file()} testID={`file-${file().path}`} />}
+        {(file) => <FileRow file={file()} testID={scopedTestId(scope, `file-${file().path}`)} />}
       </Each>
     </ReviewPanel>
   );

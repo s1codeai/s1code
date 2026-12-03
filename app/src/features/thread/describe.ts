@@ -47,6 +47,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   agentExited: () => t("system.agentExited"),
   agentError: () => t("system.agentError"),
   agentAuthRequired: () => t("system.authRequired"),
+  sideChatContext: () => t("system.sideChatContext"),
 };
 
 function systemText(code: SystemCode | null | undefined): string {
@@ -216,7 +217,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         trailer: outcome,
         trailerTone: outcomeTone,
         live,
-        expandable: item.preview.length > 0,
+        expandable: item.preview.length > 0 || item.images.length > 0,
       };
     }
     case "question": {

@@ -19,6 +19,7 @@ pub enum ErrorCode {
     AgentDisabled,
     AgentStartFailed,
     AgentAuthRequired,
+    NotARepository,
     Disconnected,
     Internal,
 }

@@ -1,0 +1,246 @@
+use serde::{Deserialize, Serialize};
+
+use crate::ids::ThreadId;
+use crate::macros::string_enum;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffStat {
+    pub files: u32,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitSummary {
+    pub repo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    #[serde(default)]
+    pub ahead: u32,
+    #[serde(default)]
+    pub behind: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+    #[serde(default)]
+    pub against_base: DiffStat,
+    #[serde(default)]
+    pub uncommitted: DiffStat,
+}
+
+string_enum! {
+    pub enum DiffScope {
+        Base => "base",
+        Uncommitted => "uncommitted",
+        Commit => "commit",
+    }
+}
+
+string_enum! {
+    pub enum GitFileStatus {
+        Added => "added",
+        Modified => "modified",
+        Deleted => "deleted",
+        Renamed => "renamed",
+        Untracked => "untracked",
+        Conflicted => "conflicted",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitDiffParams {
+    pub thread_id: ThreadId,
+    pub scope: DiffScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub ignore_whitespace: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitDiffFile {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    pub status: GitFileStatus,
+    pub additions: u32,
+    pub deletions: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub too_large: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitDiff {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+    pub files: Vec<GitDiffFile>,
+    pub patch: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitRef {
+    pub name: String,
+    pub remote: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitRefs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_base: Option<String>,
+    pub branches: Vec<GitRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitsParams {
+    pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommit {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    pub time_ms: i64,
+}
+
+string_enum! {
+    pub enum EntryKind {
+        File => "file",
+        Dir => "dir",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceEntriesParams {
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub dir: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: EntryKind,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignored: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitFileStatus>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed_inside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceEntries {
+    pub root: String,
+    pub dir: String,
+    pub entries: Vec<WorkspaceEntry>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSearchParams {
+    pub thread_id: ThreadId,
+    pub query: String,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSearchHit {
+    pub path: String,
+    pub kind: EntryKind,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSearch {
+    pub entries: Vec<WorkspaceSearchHit>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+string_enum! {
+    pub enum EditorKind {
+        Cursor => "cursor",
+        Vscode => "vscode",
+        Zed => "zed",
+        Windsurf => "windsurf",
+        Xcode => "xcode",
+        Sublime => "sublime",
+        Intellij => "intellij",
+        Finder => "finder",
+        Terminal => "terminal",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorInfo {
+    pub id: String,
+    pub kind: EditorKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorOpenParams {
+    pub thread_id: ThreadId,
+    pub editor: EditorKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadForkParams {
+    pub parent_thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_params_default_optional_fields() {
+        let params: GitDiffParams = serde_json::from_value(serde_json::json!({
+            "thread_id": "thr_1", "scope": "uncommitted"
+        }))
+        .unwrap();
+        assert_eq!(params.scope, DiffScope::Uncommitted);
+        assert!(!params.ignore_whitespace);
+        assert!(params.path.is_none());
+    }
+
+    #[test]
+    fn entries_dir_defaults_to_root() {
+        let params: WorkspaceEntriesParams =
+            serde_json::from_value(serde_json::json!({ "thread_id": "thr_1" })).unwrap();
+        assert_eq!(params.dir, "");
+    }
+
+    #[test]
+    fn codes_use_snake_case_wire_names() {
+        assert_eq!(
+            serde_json::to_value(GitFileStatus::Untracked).unwrap(),
+            "untracked"
+        );
+        assert_eq!(serde_json::to_value(EditorKind::Vscode).unwrap(), "vscode");
+        assert_eq!(serde_json::to_value(EntryKind::Dir).unwrap(), "dir");
+    }
+}

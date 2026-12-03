@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { threadTarget } from "./links";
+import { fileTarget, threadTarget } from "./links";
+import { prettyStructured, stripAnsi } from "./ToolDetail";
 
 test("thread links open their thread", () => {
   expect(threadTarget("s1-thread://v2/local/thr_A")).toEqual({ envId: "local", threadId: "thr_A" });
@@ -7,4 +8,20 @@ test("thread links open their thread", () => {
   expect(threadTarget("s1-context://v1/thread/thr_C")).toEqual({ envId: "local", threadId: "thr_C" });
   expect(threadTarget("https://example.com/a")).toBeNull();
   expect(threadTarget("s1-thread://v2/local")).toBeNull();
+});
+
+test("fileTarget resolves workspace paths and line numbers safely", () => {
+  expect(fileTarget("file:///repo/src/parser.rs#L42", "/repo")).toEqual({ path: "src/parser.rs", line: 42 });
+  expect(fileTarget("/repo/src/parser.rs:18:4", "/repo")).toEqual({ path: "src/parser.rs", line: 18 });
+  expect(fileTarget("./src/main.rs#L3-L9", "/repo")).toEqual({ path: "src/main.rs", line: 3 });
+  expect(fileTarget("README.md", "/repo")).toEqual({ path: "README.md" });
+  expect(fileTarget("/other/secret.txt", "/repo")).toBeNull();
+  expect(fileTarget("../etc/passwd", "/repo")).toBeNull();
+  expect(fileTarget("https://example.com/a.rs", "/repo")).toBeNull();
+});
+
+test("stripAnsi removes terminal escape codes and prettyStructured formats JSON", () => {
+  expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
+  expect(prettyStructured('{"ok":true}')).toBe('{\n  "ok": true\n}');
+  expect(prettyStructured("plain text")).toBe("plain text");
 });

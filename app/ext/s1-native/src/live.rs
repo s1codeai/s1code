@@ -137,7 +137,10 @@ fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
                     continue;
                 }
                 Update::Snapshot(snapshot) => live.store.reset_env(snapshot),
-                Update::Event(frame) => live.store.apply_frame(&frame),
+                Update::Event(frame) => {
+                    crate::terminal::on_frame(&frame);
+                    live.store.apply_frame(&frame)
+                }
                 Update::Subscribed(thread, subscription) => {
                     live.store.apply_subscription(thread, subscription)
                 }

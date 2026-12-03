@@ -1,0 +1,50 @@
+import { View } from "nsh";
+
+export type BarTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
+
+export type BarSegment = { key: string; tone: BarTone; share: number };
+
+function toneClass(tone: BarTone): Record<string, boolean> {
+  return {
+    "bg-chart-1": tone === "chart1",
+    "bg-chart-2": tone === "chart2",
+    "bg-chart-3": tone === "chart3",
+    "bg-chart-4": tone === "chart4",
+    "bg-fg-4": tone === "muted",
+    "bg-surface-4": tone === "buffer",
+    "bg-surface-2": tone === "free",
+  };
+}
+
+export function Swatch(props: { tone: BarTone }) {
+  return <View class="size-2.5 shrink-0 rounded-[3px]" classList={toneClass(props.tone)} />;
+}
+
+export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
+  return (
+    <View testID={props.testID} class="h-1.5 w-full flex-row gap-0.5 overflow-hidden rounded-full bg-surface-3">
+      <Each of={props.segments.filter((segment) => segment.share > 0)} key={(segment) => segment.key}>
+        {(segment) => (
+          <View
+            class="h-full shrink-0 rounded-full"
+            classList={toneClass(segment().tone)}
+            style={{ width: `${Math.max(1.5, segment().share * 100)}%` }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+export function MeterBar(props: { share: number; testID?: string }) {
+  const share = () => Math.max(0, Math.min(1, props.share));
+  return (
+    <View testID={props.testID} class="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-surface-3">
+      <View
+        class="h-full rounded-full"
+        classList={{ "bg-focus": share() < 0.8, "bg-warning": share() >= 0.8 && share() < 0.9, "bg-destructive": share() >= 0.9 }}
+        style={{ width: `${Math.max(4, share() * 100)}%` }}
+      />
+    </View>
+  );
+}

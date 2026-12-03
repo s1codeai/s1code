@@ -1,4 +1,5 @@
 pub mod attachment;
+pub mod context;
 pub mod error;
 pub mod event;
 pub mod ids;
@@ -12,7 +13,9 @@ pub mod rpc;
 pub mod settings;
 pub mod shell;
 pub mod task;
+pub mod terminal;
 pub mod version;
+pub mod workbench;
 
 pub use error::{ErrorCode, RpcError};
 pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};

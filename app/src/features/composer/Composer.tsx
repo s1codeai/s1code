@@ -4,19 +4,10 @@ import { t } from "nsh/i18n";
 import {
   agents,
   approvalsFor,
-  currentItemIds,
-  item,
-  cancelRun,
-  currentThread,
-  currentThreadId,
   projectOf,
-  sendMessage,
   settings,
   threads,
   switchAgent,
-  updateModel,
-  updatePermission,
-  setPlanMode,
 } from "../../store/client";
 import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
@@ -31,6 +22,8 @@ import { report, reportAsync } from "../shell/feedback";
 import { draftOf, setDraft } from "../shell/state";
 import { modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
+import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
+import { newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
 import { supportedMode } from "./permission";
@@ -39,8 +32,9 @@ import { ModelPicker } from "./ModelPicker";
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 function Dock() {
-  const pending = () => approvalsFor(currentThreadId());
-  const question = () => pendingQuestion(currentItemIds().map((id) => item(id)));
+  const scope = ThreadScopeContext();
+  const pending = () => approvalsFor(scope.threadId());
+  const question = () => pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
   return (
     <If when={pending()[0]} else={<If when={question()}>{(value) => <QuestionDock question={value()} />}</If>}>
       {(approval) => <ApprovalDock approval={approval()} />}
@@ -65,7 +59,7 @@ export function PlusButton(props: { testID: string }) {
   );
 }
 
-export function SendButton(props: { busy: boolean; disabled: boolean; testID: string; onSend: () => void; onStop?: () => void }) {
+export function SendButton(props: { busy: boolean; disabled: boolean; testID: string; stopTestID?: string; onSend: () => void; onStop?: () => void }) {
   return (
     <If
       when={props.busy}
@@ -83,13 +77,14 @@ export function SendButton(props: { busy: boolean; disabled: boolean; testID: st
         />
       }
     >
-      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID="stop" />
+      <IconButton icon="stop" variant="solid" size={24} iconSize={14} label={t("composer.stop")} onPress={() => props.onStop?.()} testID={props.stopTestID ?? "stop"} />
     </If>
   );
 }
 
 function ThreadPicker() {
-  const thread = () => currentThread();
+  const scope = ThreadScopeContext();
+  const thread = () => scope.thread();
   const parent = () => {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
@@ -97,7 +92,7 @@ function ThreadPicker() {
   return (
     <ModelPicker
       catalog={agents()}
-      testID="agent-menu"
+      testID={scopedTestId(scope, "agent-menu")}
       agentId={thread()?.agentId}
       model={thread()?.modelId ?? ""}
       effort={thread()?.effort ?? ""}
@@ -105,34 +100,35 @@ function ThreadPicker() {
       permissionCeiling={parent()?.permissionMode}
       plan={thread()?.interactionMode === "plan"}
       planLocked={parent()?.interactionMode === "plan"}
-      onPlan={(plan) => reportAsync(setPlanMode(plan))}
+      onPlan={(plan) => reportAsync(scope.setPlanMode(plan))}
       agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
       switchingContext
       onChoose={(id, model, effort) => {
         const current = thread();
         const next = agents().find((candidate) => candidate.agentId === id);
         if (!current || !next) return;
-        if (current.agentId === id) reportAsync(updateModel(model, effort));
+        if (current.agentId === id) reportAsync(scope.updateModel(model, effort));
         else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), model, effort));
       }}
       onPermission={(mode) => {
-        if (mode !== thread()?.permissionMode) reportAsync(updatePermission(mode));
+        if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
       }}
     />
   );
 }
 
 export function Composer() {
-  const agent = () => agents().find((a) => a.agentId === currentThread()?.agentId);
+  const scope = ThreadScopeContext();
+  const agent = () => agents().find((a) => a.agentId === scope.thread()?.agentId);
   const sending = signal(false);
   const stacked = signal(false);
-  const busy = () => currentThread()?.busy ?? false;
-  const draft = () => draftOf(currentThreadId());
+  const busy = () => scope.thread()?.busy ?? false;
+  const draft = () => draftOf(scope.threadId());
   const highlighted = signal(0);
   const editor = createComposerEditor({
     modelLabel: (instanceId, model) => modelName(agents().find((agent) => agent.agentId === instanceId), model),
     onChange: (text) => {
-      setDraft(currentThreadId(), text);
+      setDraft(scope.threadId(), text);
       highlighted.set(0);
     },
     onSend: () => void send(),
@@ -149,7 +145,7 @@ export function Composer() {
     if (!active) return [];
     return [
       ...modelSuggestions(agents(), active.query),
-      ...threadSuggestions(threads(), active.query, currentThreadId() ?? undefined),
+      ...threadSuggestions(threads(), active.query, scope.threadId() ?? undefined),
     ];
   });
   const listOpen = () => (editor.mention()?.open ?? false) && suggestions().length > 0;
@@ -184,11 +180,16 @@ export function Composer() {
     }
     if (editor.session.composing || sending()) return;
     const text = editor.text();
-    const threadId = currentThreadId();
+    const threadId = scope.threadId();
     if (!text.trim()) return;
+    const side = scope === mainScope ? sideQuestion(text) : null;
     sending.set(true);
     try {
-      const result = await sendMessage(text);
+      if (side !== null) {
+        if (await newSideChat(side)) setDraft(threadId, "");
+        return;
+      }
+      const result = await scope.sendMessage(text);
       if (result.ok) setDraft(threadId, "");
       else report(result);
     } catch {
@@ -200,12 +201,12 @@ export function Composer() {
   const placeholder = () =>
     busy() ? (settings().followUp === "steer" && agent()?.capabilities.steer ? t("composer.steer") : t("composer.queue")) : t("composer.followUp");
   return (
-    <View testID="composer" class="w-full self-center gap-2">
+    <View testID={scopedTestId(scope, "composer")} class="w-full self-center gap-2">
       <If when={listOpen()} else={<Dock />}>
         <MentionList suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
       </If>
       <View class="w-full gap-1">
-        <Frame kind={stacked() ? "composer-stacked" : "composer"} testID="composer-bar">
+        <Frame kind={stacked() ? "composer-stacked" : "composer"} testID={scopedTestId(scope, "composer-bar")}>
           <View
             class="min-w-0"
             classList={{ "flex-1": !stacked(), "mb-2 w-full pr-1": stacked() }}
@@ -213,7 +214,7 @@ export function Composer() {
           >
             <RichEditor
               editor={editor.session}
-              testID="composer-input"
+              testID={scopedTestId(scope, "composer-input")}
               placeholder={placeholder()}
               hasAttachmentButton={agent()?.capabilities.attachments === true}
               stacked={stacked()}
@@ -225,7 +226,7 @@ export function Composer() {
           </View>
           <If when={agent()?.capabilities.attachments}>
             <View class="absolute bottom-2 left-2 shrink-0">
-              <PlusButton testID="plus-menu" />
+              <PlusButton testID={scopedTestId(scope, "plus-menu")} />
             </View>
           </If>
           <View
@@ -240,10 +241,17 @@ export function Composer() {
             <View class="min-w-0 shrink">
               <ThreadPicker />
             </View>
-            <SendButton busy={busy()} disabled={!draft().trim() || sending()} testID="send" onSend={() => void send()} onStop={() => reportAsync(cancelRun())} />
+            <SendButton
+              busy={busy()}
+              disabled={!draft().trim() || sending()}
+              testID={scopedTestId(scope, "send")}
+              stopTestID={scopedTestId(scope, "stop")}
+              onSend={() => void send()}
+              onStop={() => reportAsync(scope.cancelRun())}
+            />
           </View>
         </Frame>
-        <EnvBar root={projectOf(currentThread())?.workspaceRoot} project={projectOf(currentThread())?.name} />
+        <EnvBar root={projectOf(scope.thread())?.workspaceRoot} project={projectOf(scope.thread())?.name} />
       </View>
     </View>
   );

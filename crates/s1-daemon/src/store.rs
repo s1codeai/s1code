@@ -3,6 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::{PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage};
 use s1_protocol::ids::{ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus, SystemCode};
@@ -241,6 +242,7 @@ impl Store {
             worktree_path: None,
             branch: None,
             git_status: None,
+            context_updated_at: None,
             archived: false,
             created_at: at,
             updated_at: at,
@@ -339,6 +341,32 @@ impl Store {
         self.thread(id).map(Some)
     }
 
+    pub fn set_context_report(
+        &self,
+        id: &ThreadId,
+        report: &ContextReport,
+    ) -> StoreResult<ThreadSummary> {
+        let value = serde_json::to_string(report)?;
+        self.lock().execute(
+            "UPDATE threads SET context_report = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), value],
+        )?;
+        self.thread(id)
+    }
+
+    pub fn context_report(&self, id: &ThreadId) -> StoreResult<Option<ContextReport>> {
+        let text: Option<String> = self
+            .lock()
+            .query_row(
+                "SELECT context_report FROM threads WHERE thread_id = ?1",
+                params![id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
     pub fn update_thread(
         &self,
         patch: &ThreadUpdateParams,
@@ -359,6 +387,7 @@ impl Store {
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
                 agent_id = COALESCE(?5, agent_id),
                 git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
+                context_report = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN context_report ELSE NULL END,
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
@@ -996,7 +1025,8 @@ const THREAD_SELECT: &str =
     (SELECT CASE WHEN completed_at IS NOT NULL THEN json_object(
         'status', status, 'preview', substr(summary, 1, 256), 'completed_at', completed_at) END
      FROM delegated_tasks WHERE child_thread_id = threads.thread_id
-       AND parent_thread_id = threads.parent_thread_id ORDER BY rowid LIMIT 1)
+       AND parent_thread_id = threads.parent_thread_id ORDER BY rowid LIMIT 1),
+    json_extract(context_report, '$.updated_at')
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1040,6 +1070,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         branch: r.get(11)?,
         git_status: json_column(27, r.get(27)?)?,
         delegation_result: json_column(28, r.get(28)?)?,
+        context_updated_at: r.get(29)?,
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
@@ -1240,6 +1271,39 @@ mod tests {
         let cleared = store.update_thread(&unpin, 11).unwrap();
         assert_eq!(cleared.organization.pinned_at, None);
         assert_eq!(store.threads().unwrap()[0].organization.pinned_at, None);
+    }
+
+    #[test]
+    fn context_reports_persist_until_the_agent_changes() {
+        let (store, thread) = setup();
+        assert_eq!(store.context_report(&thread.thread_id).unwrap(), None);
+        let report = ContextReport {
+            used: 33_000,
+            window: 200_000,
+            updated_at: 7,
+            ..ContextReport::default()
+        };
+        let summary = store
+            .set_context_report(&thread.thread_id, &report)
+            .unwrap();
+        assert_eq!(summary.context_updated_at, Some(7));
+        assert_eq!(
+            store.context_report(&thread.thread_id).unwrap(),
+            Some(report)
+        );
+        let mut same = patch(&thread);
+        same.title = Some("renamed".into());
+        store.update_thread(&same, 8).unwrap();
+        assert!(store.context_report(&thread.thread_id).unwrap().is_some());
+        let mut switch = patch(&thread);
+        switch.agent_id = Some("other".into());
+        let switched = store.update_thread(&switch, 9).unwrap();
+        assert_eq!(switched.context_updated_at, None);
+        assert_eq!(store.context_report(&thread.thread_id).unwrap(), None);
+        assert!(matches!(
+            store.context_report(&ThreadId::new()),
+            Err(StoreError::NotFound("thread"))
+        ));
     }
 
     #[test]

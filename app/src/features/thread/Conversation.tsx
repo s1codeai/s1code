@@ -1,6 +1,5 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThreadId, currentTurns, item, itemForRowLayout, loadOlder } from "../../store/client";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow } from "../../ui/layout";
@@ -13,6 +12,7 @@ import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { Footer } from "./Footer";
 import { buildRows, type Gap, type Row } from "./rows";
+import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 import { SubagentGroup, SubagentRow } from "./Subagents";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
 
@@ -20,7 +20,7 @@ type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 
 const pinSlack = 32;
 
-function rowBody(kind: Row["kind"], row: () => Row) {
+function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
   let last = untracked(row);
   const as = <K extends Row["kind"]>() => {
     const value = row();
@@ -33,7 +33,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "worked":
       return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "delegation":
-      return <SubagentRow value={item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
+      return <SubagentRow value={scope.item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
     case "delegates":
       return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
@@ -55,7 +55,7 @@ function rowBody(kind: Row["kind"], row: () => Row) {
   }
 }
 
-function RowView(props: { row: () => Row; gutter: number }) {
+function RowView(props: { scope: ThreadScope; row: () => Row; gutter: number }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "thinking");
   const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
@@ -63,23 +63,24 @@ function RowView(props: { row: () => Row; gutter: number }) {
       class="w-full self-center"
       style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter, paddingTop: gap() }}
     >
-      {() => rowBody(kind(), props.row)}
+      {() => rowBody(props.scope, kind(), props.row)}
     </View>
   );
 }
 
 export function Conversation(props: { gutter: number }) {
+  const scope = ThreadScopeContext();
   let activeTurnId: string | undefined;
   const rows = computed(() => {
     const previousActive = activeTurnId;
-    const turns = currentTurns();
+    const turns = scope.turns();
     activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
     return buildRows({
-      ids: currentItemIds(),
-      item: itemForRowLayout,
+      ids: scope.itemIds(),
+      item: scope.itemForRowLayout,
       turns,
       previousActive,
-      isToggled: (key) => isExpanded(currentThreadId(), key),
+      isToggled: (key) => isExpanded(scope.threadId(), key),
     });
   });
   const anchors = computed(() => anchorsOf(rows()));
@@ -97,10 +98,10 @@ export function Conversation(props: { gutter: number }) {
       if (!settling) reading = position;
     });
   };
-  let lastThread = untracked(currentThreadId);
+  let lastThread = untracked(scope.threadId);
   let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
-    const thread = currentThreadId();
+    const thread = scope.threadId();
     if (thread !== lastThread) {
       lastThread = thread;
       above.set(false);
@@ -121,7 +122,7 @@ export function Conversation(props: { gutter: number }) {
   const seen = untracked(() => lastToggled()?.serial ?? 0);
   effect(() => {
     const toggle = lastToggled();
-    if (!toggle || toggle.serial <= seen || toggle.threadId !== untracked(currentThreadId)) return;
+    if (!toggle || toggle.serial <= seen || toggle.threadId !== untracked(scope.threadId)) return;
     const kept = reading;
     pinned = false;
     settling = true;
@@ -141,7 +142,7 @@ export function Conversation(props: { gutter: number }) {
   return (
     <View class="min-h-0 flex-1">
       <List
-        testID="conversation"
+        testID={scopedTestId(scope, "conversation")}
         ref={(node) => {
           list = node;
         }}
@@ -149,7 +150,7 @@ export function Conversation(props: { gutter: number }) {
         keyExtractor={(row) => row.key}
         maintainVisibleContentPosition={follow() ? { autoscrollToBottomThreshold: pinSlack } : undefined}
         estimatedItemSize={32}
-        onLoadMoreAtStart={() => void loadOlder()}
+        onLoadMoreAtStart={() => void scope.loadOlder()}
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
           const indexes = viewableItems.map((token) => token.index);
@@ -174,11 +175,11 @@ export function Conversation(props: { gutter: number }) {
         contentClass="pt-4 pb-6"
         class="flex-1"
       >
-        {(row) => <RowView row={row} gutter={props.gutter} />}
+        {(row) => <RowView scope={scope} row={row} gutter={props.gutter} />}
       </List>
-      <EdgeFade edge="top" visible={above()} testID="fade-top" />
-      <EdgeFade edge="bottom" visible={below()} testID="fade-bottom" />
-      <If when={!isNarrow() && props.gutter >= 24}>
+      <EdgeFade edge="top" visible={above()} testID={scopedTestId(scope, "fade-top")} />
+      <EdgeFade edge="bottom" visible={below()} testID={scopedTestId(scope, "fade-bottom")} />
+      <If when={scope.role === "main" && !isNarrow() && props.gutter >= 24}>
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>
       <If when={away()}>
@@ -189,7 +190,7 @@ export function Conversation(props: { gutter: number }) {
             label={t("thread.scrollToBottom")}
             tooltip={<Tip label={t("thread.scrollToBottom")} placement="top" />}
             onPress={() => list?.scrollToEnd({ animated: true })}
-            testID="scroll-bottom"
+            testID={scopedTestId(scope, "scroll-bottom")}
           />
         </View>
       </If>

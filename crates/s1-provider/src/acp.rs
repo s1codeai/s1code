@@ -3,6 +3,7 @@ use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
+use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_protocol::model::{Capabilities, ModelInfo};
@@ -219,6 +220,7 @@ impl Peer {
         let mut mode_changes = HashSet::new();
         let mut approvals = HashMap::new();
         let mut tools = HashMap::new();
+        let mut meter = Meter::default();
         enum Input {
             Command(Option<DriverCommand>),
             Frame(Value),
@@ -293,6 +295,14 @@ impl Peer {
                 Input::Frame(frame) => {
                     let params = &frame["params"];
                     match frame["method"].as_str() {
+                        Some("session/update")
+                            if params["sessionId"] == session
+                                && params["update"]["sessionUpdate"] == "usage_update" =>
+                        {
+                            if let Some(report) = meter.gauge(&params["update"]) {
+                                let _ = tx.send(DriverEvent::Context(report));
+                            }
+                        }
                         Some("session/update") if params["sessionId"] == session => {
                             emit_update(&params["update"], tx, &mut tools)
                         }
@@ -339,10 +349,14 @@ impl Peer {
                                 Some("end_turn") => StopReason::EndTurn,
                                 _ => StopReason::Failed,
                             };
+                            let usage = meter.turn(&frame["result"]["usage"]);
+                            if let Some(report) = meter.report() {
+                                let _ = tx.send(DriverEvent::Context(report));
+                            }
                             let _ = tx.send(DriverEvent::TurnEnded {
                                 stop,
                                 failure,
-                                usage: Usage::default(),
+                                usage,
                             });
                             prompt = None;
                             approvals.clear();
@@ -353,6 +367,47 @@ impl Peer {
                 }
             }
         }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Meter {
+    gauge: Option<(u64, u64)>,
+    breakdown: Option<[u64; 4]>,
+}
+
+impl Meter {
+    fn gauge(&mut self, update: &Value) -> Option<ContextReport> {
+        let used = update["used"].as_u64()?;
+        let size = update["size"].as_u64()?;
+        self.gauge = Some((used, size));
+        self.report()
+    }
+
+    fn turn(&mut self, usage: &Value) -> Usage {
+        let field = |key: &str| usage[key].as_u64();
+        let input = field("inputTokens");
+        let output = field("outputTokens");
+        if let (Some(input), Some(output)) = (input, output) {
+            self.breakdown = Some([
+                field("cachedReadTokens").unwrap_or(0),
+                input,
+                output,
+                field("thoughtTokens").unwrap_or(0),
+            ]);
+        }
+        Usage {
+            input_tokens: input,
+            output_tokens: output,
+            context_tokens: self.gauge.map(|(used, _)| used).filter(|used| *used > 0),
+            context_window: self.gauge.map(|(_, size)| size).filter(|size| *size > 0),
+        }
+    }
+
+    fn report(&self) -> Option<ContextReport> {
+        let (used, size) = self.gauge?;
+        let [cached, input, output, thought] = self.breakdown.unwrap_or_default();
+        ContextReport::from_turn_tokens(used, size, cached, input, output, thought)
     }
 }
 
@@ -468,6 +523,23 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_updates_and_turn_usage_build_one_context_report() {
+        let mut meter = Meter::default();
+        assert_eq!(meter.gauge(&json!({"used": 0, "size": 1048576})), None);
+        let gauge = meter
+            .gauge(&json!({"used": 9655, "size": 1048576}))
+            .unwrap();
+        assert!(gauge.slices.is_empty());
+        let usage = meter.turn(&json!({"inputTokens": 9632, "outputTokens": 23, "cachedReadTokens": 0, "thoughtTokens": 21, "totalTokens": 9655}));
+        assert_eq!(usage.context_tokens, Some(9655));
+        assert_eq!(usage.context_window, Some(1048576));
+        assert_eq!(usage.input_tokens, Some(9632));
+        let report = meter.report().unwrap();
+        assert_eq!(report.used, 9655);
+        assert!(!report.slices.is_empty());
+    }
 
     #[test]
     fn recorded_edit_finishes_with_the_same_id_and_diff() {

@@ -45,7 +45,7 @@ export function TextField(props: TextFieldProps) {
 export type SearchFieldProps = {
   value: string;
   placeholder: string;
-  variant?: "box" | "underline";
+  variant?: "box" | "underline" | "plain";
   autoFocus?: boolean;
   testID?: string;
   onChange: (value: string) => void;
@@ -54,12 +54,14 @@ export type SearchFieldProps = {
 
 export function SearchField(props: SearchFieldProps) {
   const underline = () => props.variant === "underline";
+  const plain = () => props.variant === "plain";
   return (
     <View
       class="min-w-0 flex-row items-center"
       classList={{
-        "h-7 flex-1 gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px]": !underline(),
+        "h-7 flex-1 gap-[7px] rounded-(--radius-row) border border-line-2 bg-raised pl-[9px]": !underline() && !plain(),
         "h-9 shrink-0 gap-2 border-b border-line-1 px-1": underline(),
+        "h-9 flex-1 gap-2 px-1": plain(),
       }}
     >
       <Icon name="search" size={14} tone="4" />
@@ -74,7 +76,7 @@ export function SearchField(props: SearchFieldProps) {
         onChange={({ value }) => props.onChange(value)}
         onSubmit={() => props.onSubmit?.()}
         class="h-full min-w-0 flex-1 text-[13px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25"
-        classList={{ "pr-[9px]": !underline() }}
+        classList={{ "pr-[9px]": !underline() && !plain() }}
       />
     </View>
   );

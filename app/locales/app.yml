@@ -44,6 +44,18 @@ sidebar.threadSource:
   en: "%{agent} · %{env}"
   zh-CN: "%{agent} · %{env}"
 
+sidebar.agentModel:
+  en: "%{agent} · %{model}"
+  zh-CN: "%{agent} · %{model}"
+
+sidebar.collapseChildren:
+  en: "Collapse subagents"
+  zh-CN: "收起子任务"
+
+sidebar.expandChildren:
+  en: "Expand subagents"
+  zh-CN: "展开子任务"
+
 sidebar.more:
   en: "More"
   zh-CN: "更多"
@@ -75,14 +87,6 @@ search.actions:
 env.local:
   en: "This Mac"
   zh-CN: "本机"
-
-top.more:
-  en: "More"
-  zh-CN: "更多"
-
-top.workbench:
-  en: "Workbench"
-  zh-CN: "工作台"
 
 top.openSidebar:
   en: "Open sidebar"
@@ -576,6 +580,10 @@ system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要先登录"
 
+system.sideChatContext:
+  en: "Context from the main chat"
+  zh-CN: "已带入主对话的上下文"
+
 system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
@@ -672,13 +680,6 @@ approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
 
-chip.changes:
-  en: "Changes"
-  zh-CN: "变更"
-
-chip.subagents:
-  en: "Subagents"
-  zh-CN: "子任务"
 
 composer.mentionModels:
   en: "Models"
@@ -832,17 +833,7 @@ theme.system:
   en: "Follow system"
   zh-CN: "跟随系统"
 
-workbench.sections:
-  en: "Workbench sections"
-  zh-CN: "工作台分区"
 
-workbench.noChanges:
-  en: "No file changes in this chat"
-  zh-CN: "这个对话没有改动文件"
-
-workbench.noSubagents:
-  en: "No subagents in this chat"
-  zh-CN: "这个对话没有子任务"
 
 common.close:
   en: "Close"
@@ -985,6 +976,10 @@ failure.agentStartFailed:
 failure.agentAuthRequired:
   en: "The agent needs you to sign in first"
   zh-CN: "Agent 需要先登录"
+
+failure.notARepository:
+  en: "This folder isn't a Git repository"
+  zh-CN: "这个文件夹不是 Git 仓库"
 
 failure.invalidFolder:
   en: "That folder can't be used"
@@ -1375,6 +1370,19 @@ settings.key.settings:
 settings.key.toggleSidebar:
   en: "Show or hide the sidebar"
   zh-CN: "显示或隐藏左栏"
+
+
+settings.key.toggleChanges:
+  en: "Diff"
+  zh-CN: "差异"
+
+settings.key.toggleFiles:
+  en: "Files"
+  zh-CN: "文件"
+
+settings.key.closePane:
+  en: "Close tab"
+  zh-CN: "关闭标签"
 
 settings.languageHint:
   en: "Interface language"
@@ -1873,6 +1881,86 @@ context.ofTokens:
   en: "%{used} / %{max} tokens"
   zh-CN: "%{used} / %{max} tokens"
 
+context.usedShort:
+  en: "%{used}% used"
+  zh-CN: "已用 %{used}%"
+
+context.ratio:
+  en: "%{used} / %{max}"
+  zh-CN: "%{used} / %{max}"
+
+context.notCounted:
+  en: "—"
+  zh-CN: "—"
+
+context.kind.messages:
+  en: "Messages"
+  zh-CN: "消息"
+
+context.kind.systemPrompt:
+  en: "System prompt"
+  zh-CN: "系统提示词"
+
+context.kind.systemTools:
+  en: "System tools"
+  zh-CN: "系统工具"
+
+context.kind.mcpTools:
+  en: "MCP tools"
+  zh-CN: "MCP 工具"
+
+context.kind.mcpInstructions:
+  en: "MCP server instructions"
+  zh-CN: "MCP 服务说明"
+
+context.kind.customAgents:
+  en: "Custom agents"
+  zh-CN: "自定义 Agent"
+
+context.kind.memoryFiles:
+  en: "Memory files"
+  zh-CN: "记忆文件"
+
+context.kind.skills:
+  en: "Skills"
+  zh-CN: "技能"
+
+context.kind.cachedInput:
+  en: "Cached input"
+  zh-CN: "缓存输入"
+
+context.kind.newInput:
+  en: "New input"
+  zh-CN: "新输入"
+
+context.kind.output:
+  en: "Output"
+  zh-CN: "输出"
+
+context.kind.reasoning:
+  en: "Reasoning"
+  zh-CN: "推理"
+
+context.kind.other:
+  en: "Other"
+  zh-CN: "其他"
+
+context.kind.autocompactBuffer:
+  en: "Autocompact buffer"
+  zh-CN: "自动压缩预留"
+
+context.kind.freeSpace:
+  en: "Free space"
+  zh-CN: "剩余空间"
+
+context.kind.mcpToolsDeferred:
+  en: "MCP tools (deferred)"
+  zh-CN: "MCP 工具（延迟加载）"
+
+context.kind.systemToolsDeferred:
+  en: "System tools (deferred)"
+  zh-CN: "系统工具（延迟加载）"
+
 picker.scenarios:
   en: "Search test scenarios…"
   zh-CN: "搜索测试场景…"
@@ -1952,3 +2040,581 @@ time.now:
 chrome.wordmark:
   en: "CODE"
   zh-CN: "CODE"
+
+workbench.resize:
+  en: "Resize workbench"
+  zh-CN: "调整工作台宽度"
+
+workbench.maximize:
+  en: "Maximize workbench"
+  zh-CN: "最大化工作台"
+
+workbench.restore:
+  en: "Restore split view"
+  zh-CN: "还原分栏视图"
+
+
+
+chip.subagent:
+  en: "Subagent"
+  zh-CN: "子任务"
+
+
+
+
+
+
+files.refresh:
+  en: "Refresh files"
+  zh-CN: "刷新文件"
+
+files.loading:
+  en: "Loading…"
+  zh-CN: "正在加载…"
+
+files.unavailable:
+  en: "Couldn't load workspace files"
+  zh-CN: "无法加载工作区文件"
+
+files.empty:
+  en: "No files in this workspace"
+  zh-CN: "工作区里没有文件"
+
+files.noMatch:
+  en: "No matching files"
+  zh-CN: "没有匹配的文件"
+
+files.truncated:
+  en: "Showing the first part of this content"
+  zh-CN: "仅显示前一部分内容"
+
+
+files.binaryBody:
+  en: "Binary file preview is not shown"
+  zh-CN: "不预览二进制文件"
+
+
+files.readFailed:
+  en: "Couldn't read this file"
+  zh-CN: "无法读取这个文件"
+
+
+detail.image:
+  en: "Image"
+  zh-CN: "图片"
+
+workbench.diff:
+  en: "Diff"
+  zh-CN: "差异"
+
+workbench.files:
+  en: "Files"
+  zh-CN: "文件"
+
+workbench.terminal:
+  en: "Terminal"
+  zh-CN: "终端"
+
+workbench.pr:
+  en: "Pull request"
+  zh-CN: "PR"
+
+workbench.sideChat:
+  en: "Side chat"
+  zh-CN: "侧聊"
+
+workbench.openPanel:
+  en: "Open panel"
+  zh-CN: "打开面板"
+
+workbench.show:
+  en: "Show right panel"
+  zh-CN: "展开右侧栏"
+
+workbench.hide:
+  en: "Hide right panel"
+  zh-CN: "收起右侧栏"
+
+workbench.close:
+  en: "Close"
+  zh-CN: "关闭"
+
+workbench.closeOthers:
+  en: "Close others"
+  zh-CN: "关闭其他"
+
+workbench.closeRight:
+  en: "Close to the right"
+  zh-CN: "关闭右侧"
+
+workbench.closeAll:
+  en: "Close all"
+  zh-CN: "全部关闭"
+
+workbench.reopenClosed:
+  en: "Reopen closed tab"
+  zh-CN: "重新打开已关闭的标签"
+
+workbench.keepOpen:
+  en: "Keep open"
+  zh-CN: "固定标签"
+
+workbench.openInMain:
+  en: "Open in main view"
+  zh-CN: "在主视图打开"
+
+workbench.launcher.noThread:
+  en: "Open a chat first"
+  zh-CN: "先打开一个对话"
+
+workbench.launcher.prLater:
+  en: "Arrives with the GitHub integration"
+  zh-CN: "随 GitHub 集成提供"
+
+workbench.launcher.terminalUnsupported:
+  en: "Terminals need the desktop app"
+  zh-CN: "终端需要桌面应用"
+
+workbench.launcher.sideInSide:
+  en: "Side chats can't start another side chat"
+  zh-CN: "侧聊里不能再开侧聊"
+
+workbench.launcher.sideNeedsMessage:
+  en: "Available after the first message"
+  zh-CN: "发出第一条消息后可用"
+
+search.workbench:
+  en: "Right panel"
+  zh-CN: "右侧栏"
+
+terminal.numbered:
+  en: "Terminal %{n}"
+  zh-CN: "终端 %{n}"
+
+terminal.closeTitle:
+  en: "Close terminal?"
+  zh-CN: "关闭终端？"
+
+terminal.closeBody:
+  en: "This ends the process that is still running."
+  zh-CN: "这会结束正在运行的进程。"
+
+terminal.closeAction:
+  en: "Close terminal"
+  zh-CN: "关闭终端"
+
+sideChat.untitled:
+  en: "Side chat"
+  zh-CN: "侧聊"
+
+sideChat.bringBack:
+  en: "Bring to main chat"
+  zh-CN: "带回主对话"
+
+sideChat.bringBackDetail:
+  en: "Quotes the latest answer in the main chat's input"
+  zh-CN: "把最新回答引用到主对话输入框"
+
+sideChat.fromSideChat:
+  en: "From side chat “%{title}”:"
+  zh-CN: "来自侧聊「%{title}」："
+
+sideChat.context:
+  en: "Context from the main chat"
+  zh-CN: "来自主对话的上下文"
+
+sideChat.closeTitle:
+  en: "Side chat is still running"
+  zh-CN: "侧聊仍在运行"
+
+sideChat.closeBody:
+  en: "Stop it, or close the tab and let it finish in the background."
+  zh-CN: "可以停止它，或者关闭标签让它在后台跑完。"
+
+sideChat.stopAndClose:
+  en: "Stop and close"
+  zh-CN: "停止并关闭"
+
+sideChat.keepRunning:
+  en: "Close"
+  zh-CN: "关闭"
+
+details.show:
+  en: "Show thread details"
+  zh-CN: "显示线程详情"
+
+details.hide:
+  en: "Hide thread details"
+  zh-CN: "隐藏线程详情"
+
+details.thisMac:
+  en: "This Mac"
+  zh-CN: "本机"
+
+details.openIn:
+  en: "Open in %{editor}"
+  zh-CN: "在 %{editor} 中打开"
+
+details.chooseEditor:
+  en: "Choose editor"
+  zh-CN: "选择编辑器"
+
+details.copyBranch:
+  en: "Copy branch name"
+  zh-CN: "复制分支名"
+
+details.changes:
+  en: "Changes"
+  zh-CN: "改动"
+
+details.against:
+  en: "vs %{base}"
+  zh-CN: "对比 %{base}"
+
+details.subagents:
+  en: "Subagents"
+  zh-CN: "子任务"
+
+details.sideChats:
+  en: "Side chats"
+  zh-CN: "侧聊"
+
+details.openSideChat:
+  en: "Open side chat"
+  zh-CN: "打开侧聊"
+
+details.openSubagent:
+  en: "Open subagent"
+  zh-CN: "打开子任务"
+
+details.moreSessions.one:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
+
+details.moreSessions.other:
+  en: "%{count} more"
+  zh-CN: "还有 %{count} 个"
+
+details.context:
+  en: "Context"
+  zh-CN: "上下文"
+
+details.resetRows:
+  en: "Reset to default"
+  zh-CN: "恢复默认"
+
+details.row.location:
+  en: "Location"
+  zh-CN: "运行位置"
+
+details.row.editor:
+  en: "Open in editor"
+  zh-CN: "在编辑器中打开"
+
+details.row.branch:
+  en: "Branch"
+  zh-CN: "分支"
+
+details.row.changes:
+  en: "Changes"
+  zh-CN: "改动"
+
+details.row.subagents:
+  en: "Subagents"
+  zh-CN: "子任务"
+
+details.row.context:
+  en: "Context"
+  zh-CN: "上下文"
+
+editor.cursor:
+  en: "Cursor"
+  zh-CN: "Cursor"
+
+editor.vscode:
+  en: "VS Code"
+  zh-CN: "VS Code"
+
+editor.zed:
+  en: "Zed"
+  zh-CN: "Zed"
+
+editor.windsurf:
+  en: "Windsurf"
+  zh-CN: "Windsurf"
+
+editor.xcode:
+  en: "Xcode"
+  zh-CN: "Xcode"
+
+editor.sublime:
+  en: "Sublime Text"
+  zh-CN: "Sublime Text"
+
+editor.intellij:
+  en: "IntelliJ IDEA"
+  zh-CN: "IntelliJ IDEA"
+
+editor.finder:
+  en: "Finder"
+  zh-CN: "访达"
+
+editor.terminal:
+  en: "Terminal"
+  zh-CN: "终端"
+
+diff.scope.label:
+  en: "Diff scope"
+  zh-CN: "差异范围"
+
+diff.scope.base:
+  en: "Changes"
+  zh-CN: "改动"
+
+diff.scope.uncommitted:
+  en: "Uncommitted"
+  zh-CN: "未提交"
+
+diff.scope.latestTurn:
+  en: "Latest turn"
+  zh-CN: "最新一轮"
+
+diff.scope.turn:
+  en: "Turn"
+  zh-CN: "某一轮"
+
+diff.scope.turns:
+  en: "Turns"
+  zh-CN: "轮次"
+
+diff.scope.turnNumber:
+  en: "Turn %{n}"
+  zh-CN: "第 %{n} 轮"
+
+diff.scope.commits:
+  en: "Commits"
+  zh-CN: "提交"
+
+diff.scope.commit:
+  en: "Commit"
+  zh-CN: "提交"
+
+diff.scope.noCommits:
+  en: "No commits since the base"
+  zh-CN: "基准之后没有提交"
+
+diff.against:
+  en: "vs"
+  zh-CN: "对比"
+
+diff.base:
+  en: "Base"
+  zh-CN: "基准"
+
+diff.auto:
+  en: "Auto"
+  zh-CN: "自动"
+
+diff.options:
+  en: "Display options"
+  zh-CN: "显示选项"
+
+diff.layout:
+  en: "Layout"
+  zh-CN: "布局"
+
+diff.unified:
+  en: "Unified"
+  zh-CN: "上下"
+
+diff.split:
+  en: "Side by side"
+  zh-CN: "左右"
+
+diff.ignoreWhitespace:
+  en: "Ignore whitespace"
+  zh-CN: "忽略空白"
+
+diff.wrap:
+  en: "Wrap lines"
+  zh-CN: "自动换行"
+
+diff.collapseAll:
+  en: "Collapse all files"
+  zh-CN: "全部折叠"
+
+diff.expandAll:
+  en: "Expand all files"
+  zh-CN: "全部展开"
+
+diff.refresh:
+  en: "Refresh"
+  zh-CN: "刷新"
+
+diff.showTree:
+  en: "Show file tree"
+  zh-CN: "显示文件树"
+
+diff.hideTree:
+  en: "Hide file tree"
+  zh-CN: "隐藏文件树"
+
+diff.expandFile:
+  en: "Expand file"
+  zh-CN: "展开文件"
+
+diff.collapseFile:
+  en: "Collapse file"
+  zh-CN: "折叠文件"
+
+diff.tooLarge:
+  en: "Large diff"
+  zh-CN: "大文件"
+
+diff.loadFile:
+  en: "Load diff"
+  zh-CN: "加载 Diff"
+
+diff.notRepo:
+  en: "This workspace isn't a git repository"
+  zh-CN: "这个工作区不是 git 仓库"
+
+diff.unavailable:
+  en: "Couldn't load the diff"
+  zh-CN: "无法加载差异"
+
+diff.empty.base:
+  en: "No changes against %{base}"
+  zh-CN: "对比 %{base} 没有改动"
+
+diff.empty.uncommitted:
+  en: "No uncommitted changes"
+  zh-CN: "工作区没有未提交的改动"
+
+diff.empty.turn:
+  en: "No changes in this turn"
+  zh-CN: "这一轮没有改动"
+
+diff.empty.commit:
+  en: "This commit changes nothing"
+  zh-CN: "这个提交没有改动"
+
+files.search:
+  en: "Search files"
+  zh-CN: "搜索文件"
+
+files.searching:
+  en: "Searching…"
+  zh-CN: "搜索中…"
+
+files.collapseAll:
+  en: "Collapse all"
+  zh-CN: "全部折叠"
+
+files.open:
+  en: "Open"
+  zh-CN: "打开"
+
+files.openInEditor:
+  en: "Open in editor"
+  zh-CN: "在编辑器中打开"
+
+files.revealInFinder:
+  en: "Reveal in Finder"
+  zh-CN: "在访达中显示"
+
+files.copyPath:
+  en: "Copy path"
+  zh-CN: "复制路径"
+
+files.copyRelativePath:
+  en: "Copy relative path"
+  zh-CN: "复制相对路径"
+
+files.addToChat:
+  en: "Add to chat"
+  zh-CN: "加入对话"
+
+files.wrap:
+  en: "Wrap lines"
+  zh-CN: "自动换行"
+
+files.copyContents:
+  en: "Copy contents"
+  zh-CN: "复制内容"
+
+files.showSource:
+  en: "Show source"
+  zh-CN: "显示源码"
+
+files.showPreview:
+  en: "Show preview"
+  zh-CN: "显示预览"
+
+settings.group.workbench:
+  en: "Right panel"
+  zh-CN: "右侧栏"
+
+settings.key.workbenchPanel:
+  en: "Show or hide the right panel"
+  zh-CN: "展开或收起右侧栏"
+
+settings.key.detailsCard:
+  en: "Show or hide thread details"
+  zh-CN: "显示或隐藏线程详情"
+
+settings.key.maximizePanel:
+  en: "Maximize the right panel"
+  zh-CN: "最大化右侧栏"
+
+settings.key.toggleTerminal:
+  en: "Terminal"
+  zh-CN: "终端"
+
+settings.key.newSideChat:
+  en: "New side chat"
+  zh-CN: "新侧聊"
+
+settings.key.reopenPane:
+  en: "Reopen closed tab"
+  zh-CN: "重新打开已关闭的标签"
+
+waiting.open:
+  en: "Open"
+  zh-CN: "打开"
+
+waiting.sideChat:
+  en: "Side chat “%{title}” needs you"
+  zh-CN: "侧聊「%{title}」等待你的处理"
+
+waiting.subagent:
+  en: "Subagent “%{title}” needs you"
+  zh-CN: "子任务「%{title}」等待你的处理"
+
+terminal.label:
+  en: "Terminal"
+  zh-CN: "终端"
+
+terminal.copyAll:
+  en: "Copy all output"
+  zh-CN: "复制全部输出"
+
+terminal.paste:
+  en: "Paste"
+  zh-CN: "粘贴"
+
+terminal.clear:
+  en: "Clear"
+  zh-CN: "清屏"
+
+terminal.exited:
+  en: "Process exited with code %{code}"
+  zh-CN: "进程已退出，退出码 %{code}"
+
+terminal.ended:
+  en: "Terminal session ended"
+  zh-CN: "终端会话已结束"
+
+terminal.reopen:
+  en: "Reopen"
+  zh-CN: "重新打开"

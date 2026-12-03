@@ -37,5 +37,5 @@ export function stateLabel(state: RowState): string {
 }
 
 export function StatusGlyph(props: { state: RowState; plan?: boolean; testID?: string }) {
-  return <Glyph kind={props.plan ? "plan" : glyphOf(props.state)} testID={props.testID} />;
+  return <Glyph kind={props.plan ? "plan" : glyphOf(props.state)} label={props.plan ? t("sidebar.planReady") : stateLabel(props.state)} testID={props.testID} />;
 }

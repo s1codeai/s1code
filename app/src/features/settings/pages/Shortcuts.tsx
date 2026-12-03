@@ -41,6 +41,35 @@ export function ShortcutsPage() {
           <Keys keys={["escape"]} />
         </SettingRow>
       </SettingGroup>
+      <SettingGroup label={t("settings.group.workbench")}>
+        <SettingRow dense title={t("settings.key.workbenchPanel")}>
+          <Keys keys={["mod+alt+b"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.detailsCard")}>
+          <Keys keys={["mod+shift+b"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.maximizePanel")}>
+          <Keys keys={["mod+alt+e"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.toggleChanges")}>
+          <Keys keys={["mod+shift+d"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.toggleFiles")}>
+          <Keys keys={["mod+shift+f"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.toggleTerminal")}>
+          <Keys keys={["mod+j"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.newSideChat")}>
+          <Keys keys={["mod+shift+s"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.closePane")}>
+          <Keys keys={["mod+w"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.reopenPane")}>
+          <Keys keys={["mod+shift+t"]} />
+        </SettingRow>
+      </SettingGroup>
       <SettingGroup label={t("settings.group.composer")}>
         <SettingRow dense title={t("settings.key.send")}>
           <Keys keys={[send()]} />

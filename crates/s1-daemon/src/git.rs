@@ -1,0 +1,985 @@
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use s1_protocol::workbench::{
+    DiffScope, DiffStat, GitCommit, GitDiff, GitDiffFile, GitDiffParams, GitFileStatus, GitRef,
+    GitRefs, GitSummary,
+};
+use s1_protocol::{ErrorCode, RpcError};
+use tokio::process::Command;
+
+pub const TOO_LARGE_PATCH_BYTES: usize = 200 * 1024;
+pub const TOO_LARGE_LINES: u32 = 1_000;
+const MAX_PATCH_BYTES: usize = 4 * 1024 * 1024;
+const MAX_UNTRACKED: usize = 2_000;
+const MAX_COUNTED_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_COMMITS: usize = 100;
+const BINARY_SNIFF_BYTES: usize = 8_000;
+
+pub struct Git {
+    root: PathBuf,
+    path_env: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusMap {
+    files: HashMap<String, GitFileStatus>,
+    untracked_dirs: Vec<String>,
+}
+
+impl StatusMap {
+    pub fn file(&self, path: &str) -> Option<GitFileStatus> {
+        self.files.get(path).copied().or_else(|| {
+            self.untracked_dirs
+                .iter()
+                .any(|dir| path.starts_with(dir.as_str()))
+                .then_some(GitFileStatus::Untracked)
+        })
+    }
+
+    pub fn dir(&self, path: &str) -> Option<GitFileStatus> {
+        let slashed = format!("{path}/");
+        self.untracked_dirs
+            .iter()
+            .any(|dir| slashed.starts_with(dir.as_str()))
+            .then_some(GitFileStatus::Untracked)
+    }
+
+    pub fn changed_inside(&self, path: &str) -> bool {
+        let slashed = format!("{path}/");
+        self.files.keys().any(|file| file.starts_with(&slashed))
+            || self
+                .untracked_dirs
+                .iter()
+                .any(|dir| dir.starts_with(&slashed) || slashed.starts_with(dir.as_str()))
+    }
+}
+
+struct Untracked {
+    file: GitDiffFile,
+    patch: Option<String>,
+}
+
+fn git_failed(args: &[&str]) -> RpcError {
+    RpcError::new(ErrorCode::Internal)
+        .with("tool", "git")
+        .with("command", args.first().copied().unwrap_or_default())
+}
+
+fn bad_ref(name: &str) -> RpcError {
+    RpcError::new(ErrorCode::InvalidParams).with("ref", name)
+}
+
+fn lossy(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+impl Git {
+    pub fn new(root: &Path, path_env: Option<&str>) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            path_env: path_env.map(str::to_owned),
+        }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new("git");
+        command
+            .arg("-c")
+            .arg("core.quotepath=false")
+            .args(args)
+            .current_dir(&self.root)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        if let Some(path) = &self.path_env {
+            command.env("PATH", path);
+        }
+        command
+    }
+
+    async fn output(&self, args: &[&str]) -> Result<std::process::Output, RpcError> {
+        self.command(args)
+            .output()
+            .await
+            .map_err(|_| git_failed(args))
+    }
+
+    async fn stdout(&self, args: &[&str]) -> Result<Vec<u8>, RpcError> {
+        let output = self.output(args).await?;
+        if !output.status.success() {
+            return Err(git_failed(args));
+        }
+        Ok(output.stdout)
+    }
+
+    async fn line(&self, args: &[&str]) -> Option<String> {
+        let output = self.output(args).await.ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = lossy(&output.stdout).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    pub async fn is_repo(&self) -> bool {
+        self.line(&["rev-parse", "--is-inside-work-tree"])
+            .await
+            .is_some_and(|out| out == "true")
+    }
+
+    async fn head(&self) -> Option<String> {
+        self.line(&["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+            .await
+    }
+
+    async fn empty_tree(&self) -> Result<String, RpcError> {
+        self.line(&["hash-object", "-t", "tree", "/dev/null"])
+            .await
+            .ok_or_else(|| git_failed(&["hash-object"]))
+    }
+
+    async fn head_or_empty(&self) -> Result<String, RpcError> {
+        match self.head().await {
+            Some(head) => Ok(head),
+            None => self.empty_tree().await,
+        }
+    }
+
+    async fn prefix(&self) -> String {
+        self.line(&["rev-parse", "--show-prefix"])
+            .await
+            .unwrap_or_default()
+    }
+
+    pub async fn default_base(&self) -> Option<String> {
+        if let Some(origin) = self
+            .line(&["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"])
+            .await
+        {
+            return Some(origin);
+        }
+        for candidate in [
+            "refs/heads/main",
+            "refs/heads/master",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
+        ] {
+            if self
+                .line(&["rev-parse", "--verify", "-q", candidate])
+                .await
+                .is_some()
+            {
+                let short = candidate
+                    .strip_prefix("refs/heads/")
+                    .or_else(|| candidate.strip_prefix("refs/remotes/"))
+                    .unwrap_or(candidate);
+                return Some(short.to_owned());
+            }
+        }
+        None
+    }
+
+    async fn resolve(&self, name: &str) -> Result<String, RpcError> {
+        let name = name.trim();
+        if name.is_empty() || name.starts_with('-') {
+            return Err(bad_ref(name));
+        }
+        let spec = format!("{name}^{{commit}}");
+        self.line(&["rev-parse", "--verify", "-q", &spec])
+            .await
+            .ok_or_else(|| bad_ref(name))
+    }
+
+    async fn merge_base(&self, base: &str) -> Result<String, RpcError> {
+        let base = self.resolve(base).await?;
+        let Some(head) = self.head().await else {
+            return Ok(base);
+        };
+        Ok(self
+            .line(&["merge-base", &base, &head])
+            .await
+            .unwrap_or(base))
+    }
+
+    async fn tracked(
+        &self,
+        range: &[String],
+        ignore_whitespace: bool,
+        with_patch: bool,
+    ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>), RpcError> {
+        let mut base: Vec<&str> = vec![
+            "diff",
+            "--relative",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "-M",
+        ];
+        if ignore_whitespace {
+            base.push("-w");
+        }
+        base.extend(range.iter().map(String::as_str));
+        let with = |extra: &[&'static str]| {
+            let mut args = base.clone();
+            args.extend_from_slice(extra);
+            args.push("--");
+            args
+        };
+        let numstat = self.stdout(&with(&["--numstat", "-z"])).await?;
+        let statuses = self.stdout(&with(&["--name-status", "-z"])).await?;
+        let files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
+        let patches = if with_patch {
+            split_patch(&lossy(&self.stdout(&with(&[])).await?))
+        } else {
+            HashMap::new()
+        };
+        Ok((files, patches))
+    }
+
+    fn untracked_paths(&self, listed: &[u8]) -> Vec<String> {
+        listed
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(lossy)
+            .take(MAX_UNTRACKED)
+            .collect()
+    }
+
+    async fn untracked(&self, with_patch: bool) -> Result<Vec<Untracked>, RpcError> {
+        let listed = self
+            .stdout(&["ls-files", "--others", "--exclude-standard", "-z"])
+            .await?;
+        Ok(self
+            .untracked_paths(&listed)
+            .into_iter()
+            .filter_map(|path| untracked_file(&self.root, path, with_patch))
+            .collect())
+    }
+
+    pub async fn summary(&self) -> Result<GitSummary, RpcError> {
+        if !self.is_repo().await {
+            return Ok(GitSummary::default());
+        }
+        let status = self
+            .stdout(&[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "-z",
+                "--untracked-files=no",
+            ])
+            .await?;
+        let branch = parse_branch(&status);
+        let untracked: Vec<GitDiffFile> = self
+            .untracked(false)
+            .await?
+            .into_iter()
+            .map(|u| u.file)
+            .collect();
+        let head = self.head_or_empty().await?;
+        let (tracked, _) = self.tracked(&[head], false, false).await?;
+        let uncommitted = stat(tracked.iter().chain(&untracked));
+        let base_ref = self.default_base().await;
+        let against_base = match &base_ref {
+            Some(base) => {
+                let from = self.merge_base(base).await?;
+                let (tracked, _) = self.tracked(&[from], false, false).await?;
+                stat(tracked.iter().chain(&untracked))
+            }
+            None => DiffStat::default(),
+        };
+        Ok(GitSummary {
+            repo: true,
+            branch: branch.head,
+            upstream: branch.upstream,
+            ahead: branch.ahead,
+            behind: branch.behind,
+            base_ref,
+            against_base,
+            uncommitted,
+        })
+    }
+
+    pub async fn diff(&self, params: &GitDiffParams) -> Result<GitDiff, RpcError> {
+        if !self.is_repo().await {
+            return Err(RpcError::new(ErrorCode::NotARepository));
+        }
+        let (range, base_ref, include_untracked) = match params.scope {
+            DiffScope::Base => {
+                let base = match params.base.clone() {
+                    Some(base) => base,
+                    None => self.default_base().await.ok_or_else(|| bad_ref("base"))?,
+                };
+                (vec![self.merge_base(&base).await?], Some(base), true)
+            }
+            DiffScope::Uncommitted => (vec![self.head_or_empty().await?], None, true),
+            DiffScope::Commit => {
+                let commit = params.commit.as_deref().ok_or_else(|| bad_ref("commit"))?;
+                let sha = self.resolve(commit).await?;
+                let parent = match self
+                    .line(&["rev-parse", "--verify", "-q", &format!("{sha}^")])
+                    .await
+                {
+                    Some(parent) => parent,
+                    None => self.empty_tree().await?,
+                };
+                (vec![parent, sha], None, false)
+            }
+        };
+        let (mut files, mut patches) = self.tracked(&range, params.ignore_whitespace, true).await?;
+        if include_untracked {
+            for untracked in self.untracked(true).await? {
+                if let Some(patch) = untracked.patch {
+                    patches.insert(header_for(&untracked.file), patch);
+                }
+                files.push(untracked.file);
+            }
+        }
+        Ok(assemble(base_ref, files, &patches, params.path.as_deref()))
+    }
+
+    pub async fn refs(&self) -> Result<GitRefs, RpcError> {
+        if !self.is_repo().await {
+            return Err(RpcError::new(ErrorCode::NotARepository));
+        }
+        let listed = self
+            .stdout(&[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/heads",
+                "refs/remotes",
+            ])
+            .await?;
+        Ok(GitRefs {
+            default_base: self.default_base().await,
+            branches: parse_refs(&lossy(&listed)),
+        })
+    }
+
+    pub async fn commits(&self, base: Option<&str>) -> Result<Vec<GitCommit>, RpcError> {
+        if !self.is_repo().await {
+            return Err(RpcError::new(ErrorCode::NotARepository));
+        }
+        let base = match base {
+            Some(base) => Some(base.to_owned()),
+            None => self.default_base().await,
+        };
+        let (Some(base), Some(_)) = (base, self.head().await) else {
+            return Ok(Vec::new());
+        };
+        let base = self.resolve(&base).await?;
+        let range = format!("{base}..HEAD");
+        let limit = format!("-n{MAX_COMMITS}");
+        let listed = self
+            .stdout(&[
+                "log",
+                "--no-color",
+                "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ct%x1e",
+                &limit,
+                &range,
+                "--",
+            ])
+            .await?;
+        Ok(parse_log(&lossy(&listed)))
+    }
+
+    pub async fn status(&self) -> Option<StatusMap> {
+        if !self.is_repo().await {
+            return None;
+        }
+        let prefix = self.prefix().await;
+        let out = self
+            .stdout(&[
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--untracked-files=normal",
+                "--",
+                ".",
+            ])
+            .await
+            .ok()?;
+        Some(parse_status(&out, &prefix))
+    }
+
+    pub async fn ignored(&self, paths: &[String]) -> HashSet<String> {
+        if paths.is_empty() {
+            return HashSet::new();
+        }
+        let mut child = match self
+            .command(&["check-ignore", "-z", "--stdin"])
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(_) => return HashSet::new(),
+        };
+        let mut input = Vec::new();
+        for path in paths {
+            input.extend_from_slice(path.as_bytes());
+            input.push(0);
+        }
+        if let Some(mut stdin) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            if stdin.write_all(&input).await.is_err() {
+                return HashSet::new();
+            }
+        }
+        match child.wait_with_output().await {
+            Ok(output) => output
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter(|part| !part.is_empty())
+                .map(lossy)
+                .collect(),
+            Err(_) => HashSet::new(),
+        }
+    }
+
+    pub async fn listed_files(&self) -> Option<Vec<String>> {
+        let out = self
+            .stdout(&[
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ])
+            .await
+            .ok()?;
+        let mut seen = HashSet::new();
+        Some(
+            out.split(|byte| *byte == 0)
+                .filter(|part| !part.is_empty())
+                .map(lossy)
+                .filter(|path| seen.insert(path.clone()))
+                .collect(),
+        )
+    }
+}
+
+fn stat<'a>(files: impl Iterator<Item = &'a GitDiffFile>) -> DiffStat {
+    files.fold(DiffStat::default(), |acc, file| DiffStat {
+        files: acc.files + 1,
+        additions: acc.additions + file.additions,
+        deletions: acc.deletions + file.deletions,
+    })
+}
+
+fn assemble(
+    base_ref: Option<String>,
+    files: Vec<GitDiffFile>,
+    patches: &HashMap<String, String>,
+    only: Option<&str>,
+) -> GitDiff {
+    let mut out = GitDiff {
+        base_ref,
+        ..GitDiff::default()
+    };
+    for mut file in files {
+        let wanted = only.is_none_or(|p| file.path == p || file.old_path.as_deref() == Some(p));
+        if !wanted {
+            continue;
+        }
+        let patch = patches.get(&header_for(&file));
+        let lines = file.additions + file.deletions;
+        file.too_large = lines > TOO_LARGE_LINES
+            || patch.is_some_and(|patch| patch.len() > TOO_LARGE_PATCH_BYTES);
+        if let Some(patch) = patch
+            && (!file.too_large || only.is_some())
+        {
+            if out.patch.len() + patch.len() > MAX_PATCH_BYTES {
+                out.truncated = true;
+            } else {
+                out.patch.push_str(patch);
+            }
+        }
+        out.files.push(file);
+    }
+    out
+}
+
+fn untracked_file(root: &Path, path: String, with_patch: bool) -> Option<Untracked> {
+    let full = root.join(&path);
+    let meta = std::fs::symlink_metadata(&full).ok()?;
+    if meta.is_dir() {
+        return None;
+    }
+    let size = meta.len();
+    let mut file = GitDiffFile {
+        path,
+        old_path: None,
+        status: GitFileStatus::Untracked,
+        additions: 0,
+        deletions: 0,
+        binary: false,
+        too_large: size > TOO_LARGE_PATCH_BYTES as u64,
+    };
+    if meta.file_type().is_symlink() {
+        file.additions = 1;
+        let target = std::fs::read_link(&full).ok()?;
+        let text = format!("{}\n", target.display());
+        let patch = with_patch.then(|| new_file_patch(&file.path, "120000", &text));
+        return Some(Untracked { file, patch });
+    }
+    let readable = size <= MAX_COUNTED_BYTES;
+    let mut bytes = Vec::new();
+    let mut handle = std::fs::File::open(&full).ok()?;
+    if readable {
+        handle.read_to_end(&mut bytes).ok()?;
+    } else {
+        (&mut handle)
+            .take(BINARY_SNIFF_BYTES as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+    }
+    file.binary = bytes.iter().take(BINARY_SNIFF_BYTES).any(|byte| *byte == 0);
+    if file.binary {
+        let patch = with_patch.then(|| binary_patch(&file.path));
+        return Some(Untracked { file, patch });
+    }
+    if !readable {
+        return Some(Untracked { file, patch: None });
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    file.additions = text.lines().count() as u32;
+    file.too_large = file.too_large || file.additions > TOO_LARGE_LINES;
+    let patch = with_patch.then(|| new_file_patch(&file.path, mode(&meta), &text));
+    Some(Untracked { file, patch })
+}
+
+#[cfg(unix)]
+fn mode(meta: &std::fs::Metadata) -> &'static str {
+    use std::os::unix::fs::PermissionsExt;
+    if meta.permissions().mode() & 0o111 != 0 {
+        "100755"
+    } else {
+        "100644"
+    }
+}
+
+#[cfg(not(unix))]
+fn mode(_meta: &std::fs::Metadata) -> &'static str {
+    "100644"
+}
+
+fn new_file_patch(path: &str, mode: &str, text: &str) -> String {
+    let mut out = format!(
+        "diff --git {} {}\nnew file mode {mode}\n",
+        quote_path("a/", path),
+        quote_path("b/", path)
+    );
+    if text.is_empty() {
+        return out;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    out.push_str(&format!(
+        "--- /dev/null\n+++ {}\n@@ -0,0 +1{} @@\n",
+        quote_path("b/", path),
+        if lines.len() == 1 {
+            String::new()
+        } else {
+            format!(",{}", lines.len())
+        }
+    ));
+    for line in &lines {
+        out.push('+');
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !text.ends_with('\n') {
+        out.push_str("\\ No newline at end of file\n");
+    }
+    out
+}
+
+fn binary_patch(path: &str) -> String {
+    format!(
+        "diff --git {} {}\nnew file mode 100644\nBinary files /dev/null and {} differ\n",
+        quote_path("a/", path),
+        quote_path("b/", path),
+        quote_path("b/", path)
+    )
+}
+
+pub fn quote_path(prefix: &str, path: &str) -> String {
+    let needs = path
+        .chars()
+        .any(|c| c == '"' || c == '\\' || (c as u32) < 0x20 || c as u32 == 0x7f);
+    if !needs {
+        return format!("{prefix}{path}");
+    }
+    let mut out = String::from("\"");
+    out.push_str(prefix);
+    for c in path.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\u{7}' => out.push_str("\\a"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{b}' => out.push_str("\\v"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\{:03o}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn header_for(file: &GitDiffFile) -> String {
+    let old = file.old_path.as_deref().unwrap_or(&file.path);
+    format!(
+        "diff --git {} {}",
+        quote_path("a/", old),
+        quote_path("b/", &file.path)
+    )
+}
+
+pub fn split_patch(patch: &str) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    let mut current: Option<(String, String)> = None;
+    for line in patch.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            if let Some((header, body)) = current.take() {
+                out.insert(header, body);
+            }
+            let header = line.trim_end_matches(['\n', '\r']).to_owned();
+            current = Some((header, line.to_owned()));
+        } else if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+        }
+    }
+    if let Some((header, body)) = current {
+        out.insert(header, body);
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NameStatus {
+    status: GitFileStatus,
+    path: String,
+    old_path: Option<String>,
+}
+
+fn parse_name_status(out: &[u8]) -> Vec<NameStatus> {
+    let mut parts = out.split(|byte| *byte == 0).map(lossy);
+    let mut list = Vec::new();
+    while let Some(code) = parts.next() {
+        let Some(letter) = code.chars().next() else {
+            continue;
+        };
+        let Some(first) = parts.next() else {
+            break;
+        };
+        let (status, path, old_path) = match letter {
+            'R' | 'C' => {
+                let Some(second) = parts.next() else {
+                    break;
+                };
+                let status = if letter == 'R' {
+                    GitFileStatus::Renamed
+                } else {
+                    GitFileStatus::Added
+                };
+                let old = (letter == 'R').then_some(first);
+                (status, second, old)
+            }
+            'A' => (GitFileStatus::Added, first, None),
+            'D' => (GitFileStatus::Deleted, first, None),
+            'U' => (GitFileStatus::Conflicted, first, None),
+            _ => (GitFileStatus::Modified, first, None),
+        };
+        list.push(NameStatus {
+            status,
+            path,
+            old_path,
+        });
+    }
+    list
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NumStat {
+    path: String,
+    additions: u32,
+    deletions: u32,
+    binary: bool,
+}
+
+fn parse_numstat(out: &[u8]) -> Vec<NumStat> {
+    let mut parts = out.split(|byte| *byte == 0).map(lossy);
+    let mut list = Vec::new();
+    while let Some(record) = parts.next() {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let path = if path.is_empty() {
+            let _old = parts.next();
+            match parts.next() {
+                Some(new) => new,
+                None => break,
+            }
+        } else {
+            path.to_owned()
+        };
+        let binary = added == "-" && deleted == "-";
+        list.push(NumStat {
+            path,
+            additions: added.parse().unwrap_or(0),
+            deletions: deleted.parse().unwrap_or(0),
+            binary,
+        });
+    }
+    list
+}
+
+fn merge_stats(statuses: &[NameStatus], numstats: &[NumStat]) -> Vec<GitDiffFile> {
+    let counts: HashMap<&str, &NumStat> = numstats.iter().map(|n| (n.path.as_str(), n)).collect();
+    statuses
+        .iter()
+        .map(|entry| {
+            let count = counts.get(entry.path.as_str());
+            GitDiffFile {
+                path: entry.path.clone(),
+                old_path: entry.old_path.clone(),
+                status: entry.status,
+                additions: count.map_or(0, |c| c.additions),
+                deletions: count.map_or(0, |c| c.deletions),
+                binary: count.is_some_and(|c| c.binary),
+                too_large: false,
+            }
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct BranchInfo {
+    head: Option<String>,
+    upstream: Option<String>,
+    ahead: u32,
+    behind: u32,
+}
+
+fn parse_branch(out: &[u8]) -> BranchInfo {
+    let mut info = BranchInfo::default();
+    for record in out.split(|byte| *byte == 0).map(lossy) {
+        let Some(header) = record.strip_prefix("# ") else {
+            continue;
+        };
+        if let Some(head) = header.strip_prefix("branch.head ") {
+            info.head = (head != "(detached)").then(|| head.to_owned());
+        } else if let Some(upstream) = header.strip_prefix("branch.upstream ") {
+            info.upstream = Some(upstream.to_owned());
+        } else if let Some(ab) = header.strip_prefix("branch.ab ") {
+            for part in ab.split_whitespace() {
+                if let Some(n) = part.strip_prefix('+') {
+                    info.ahead = n.parse().unwrap_or(0);
+                } else if let Some(n) = part.strip_prefix('-') {
+                    info.behind = n.parse().unwrap_or(0);
+                }
+            }
+        }
+    }
+    info
+}
+
+fn parse_status(out: &[u8], prefix: &str) -> StatusMap {
+    let mut map = StatusMap::default();
+    let mut records = out.split(|byte| *byte == 0).map(lossy);
+    while let Some(record) = records.next() {
+        let (status, path) = match record.chars().next() {
+            Some('1') => {
+                let fields: Vec<&str> = record.splitn(9, ' ').collect();
+                let Some(path) = fields.get(8) else { continue };
+                let xy = fields.get(1).copied().unwrap_or("..");
+                let status = if xy.starts_with('A') {
+                    GitFileStatus::Added
+                } else if xy.contains('D') {
+                    GitFileStatus::Deleted
+                } else {
+                    GitFileStatus::Modified
+                };
+                (status, path.to_string())
+            }
+            Some('2') => {
+                let fields: Vec<&str> = record.splitn(10, ' ').collect();
+                let _orig = records.next();
+                let Some(path) = fields.get(9) else { continue };
+                (GitFileStatus::Renamed, path.to_string())
+            }
+            Some('u') => {
+                let fields: Vec<&str> = record.splitn(11, ' ').collect();
+                let Some(path) = fields.get(10) else { continue };
+                (GitFileStatus::Conflicted, path.to_string())
+            }
+            Some('?') => (
+                GitFileStatus::Untracked,
+                record[2.min(record.len())..].to_owned(),
+            ),
+            _ => continue,
+        };
+        let Some(relative) = path.strip_prefix(prefix) else {
+            continue;
+        };
+        if relative.is_empty() {
+            continue;
+        }
+        if status == GitFileStatus::Untracked && relative.ends_with('/') {
+            map.untracked_dirs.push(relative.to_owned());
+        } else {
+            map.files.insert(relative.to_owned(), status);
+        }
+    }
+    map
+}
+
+fn parse_refs(out: &str) -> Vec<GitRef> {
+    out.lines()
+        .filter(|line| !line.ends_with("/HEAD"))
+        .filter_map(|line| {
+            if let Some(name) = line.strip_prefix("refs/heads/") {
+                Some(GitRef {
+                    name: name.to_owned(),
+                    remote: false,
+                })
+            } else {
+                line.strip_prefix("refs/remotes/").map(|name| GitRef {
+                    name: name.to_owned(),
+                    remote: true,
+                })
+            }
+        })
+        .collect()
+}
+
+fn parse_log(out: &str) -> Vec<GitCommit> {
+    out.split('\u{1e}')
+        .filter_map(|record| {
+            let record = record.trim_start_matches('\n');
+            let fields: Vec<&str> = record.split('\u{1f}').collect();
+            let [sha, short, subject, author, time] = fields.as_slice() else {
+                return None;
+            };
+            Some(GitCommit {
+                sha: (*sha).to_owned(),
+                short: (*short).to_owned(),
+                subject: (*subject).to_owned(),
+                author: (*author).to_owned(),
+                time_ms: time.trim().parse::<i64>().unwrap_or(0) * 1000,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numstat_handles_renames_and_binary() {
+        let out = b"3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t0\t\0old name.txt\0new name.txt\0";
+        let parsed = parse_numstat(out);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].additions, 3);
+        assert_eq!(parsed[0].deletions, 1);
+        assert!(parsed[1].binary);
+        assert_eq!(parsed[2].path, "new name.txt");
+    }
+
+    #[test]
+    fn name_status_maps_letters_to_codes() {
+        let out = b"M\0a.rs\0A\0b.rs\0D\0c.rs\0R087\0old.rs\0new.rs\0U\0d.rs\0T\0e.rs\0";
+        let parsed = parse_name_status(out);
+        let codes: Vec<GitFileStatus> = parsed.iter().map(|p| p.status).collect();
+        assert_eq!(
+            codes,
+            vec![
+                GitFileStatus::Modified,
+                GitFileStatus::Added,
+                GitFileStatus::Deleted,
+                GitFileStatus::Renamed,
+                GitFileStatus::Conflicted,
+                GitFileStatus::Modified,
+            ]
+        );
+        assert_eq!(parsed[3].old_path.as_deref(), Some("old.rs"));
+        assert_eq!(parsed[3].path, "new.rs");
+    }
+
+    #[test]
+    fn patch_splits_by_header_and_quotes_special_paths() {
+        let patch = "diff --git a/x y.txt b/x y.txt\n@@ -1 +1 @@\n-a\n+b\ndiff --git \"a/t\\tab\" \"b/t\\tab\"\n@@ -1 +1 @@\n-c\n+d\n";
+        let split = split_patch(patch);
+        assert_eq!(split.len(), 2);
+        assert!(split.contains_key("diff --git a/x y.txt b/x y.txt"));
+        let quoted = format!(
+            "diff --git {} {}",
+            quote_path("a/", "t\tab"),
+            quote_path("b/", "t\tab")
+        );
+        assert!(split[&quoted].ends_with("+d\n"));
+        assert_eq!(quote_path("b/", "中文.md"), "b/中文.md");
+    }
+
+    #[test]
+    fn branch_header_reads_upstream_and_divergence() {
+        let out = b"# branch.oid abc\0# branch.head feat\0# branch.upstream origin/feat\0# branch.ab +2 -3\0";
+        let info = parse_branch(out);
+        assert_eq!(info.head.as_deref(), Some("feat"));
+        assert_eq!(info.upstream.as_deref(), Some("origin/feat"));
+        assert_eq!((info.ahead, info.behind), (2, 3));
+        let detached = parse_branch(b"# branch.head (detached)\0");
+        assert_eq!(detached.head, None);
+    }
+
+    #[test]
+    fn status_strips_prefix_and_collapses_untracked_dirs() {
+        let out = b"1 .M N... 100644 100644 100644 a b sub/a.txt\0? sub/udir/\0? other.txt\0u UU N... 1 2 3 4 h1 h2 h3 sub/c.txt\x002 R. N... 100644 100644 100644 a b R100 sub/new.rs\0sub/old.rs\0";
+        let map = parse_status(out, "sub/");
+        assert_eq!(map.file("a.txt"), Some(GitFileStatus::Modified));
+        assert_eq!(map.file("udir/deep/x.txt"), Some(GitFileStatus::Untracked));
+        assert_eq!(map.file("c.txt"), Some(GitFileStatus::Conflicted));
+        assert_eq!(map.file("new.rs"), Some(GitFileStatus::Renamed));
+        assert_eq!(map.file("other.txt"), None);
+        assert!(map.changed_inside("udir"));
+        assert_eq!(map.dir("udir/deep"), Some(GitFileStatus::Untracked));
+        assert!(!map.changed_inside("src"));
+    }
+
+    #[test]
+    fn refs_and_log_parse() {
+        let refs =
+            parse_refs("refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\n");
+        assert_eq!(refs.len(), 2);
+        assert!(refs[1].remote);
+        let log = parse_log("abc\u{1f}ab\u{1f}fix: x\u{1f}Ann\u{1f}1700000000\u{1e}\n");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].time_ms, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn new_file_patch_counts_lines_and_marks_missing_newline() {
+        let patch = new_file_patch("a.txt", "100644", "one\ntwo");
+        assert!(patch.contains("@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n"));
+        let single = new_file_patch("b.txt", "100644", "x\n");
+        assert!(single.contains("@@ -0,0 +1 @@\n+x\n"));
+    }
+}
