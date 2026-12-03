@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -18,14 +18,17 @@ for (const locale of ["en", "zh-CN"]) {
     const prompt = "Review these changes";
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
-    await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
     if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
-    await page.getByTestId("worked").click();
+    const worked = page.getByTestId("worked");
+    await expect(worked).not.toContainText(/failed|失败/i);
+    await worked.click();
+    await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
     const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
     await expect(lookup).toBeVisible();
     await lookup.click();
-    await expect(page.getByText("Two matches", { exact: false }).last()).toBeVisible();
-    await expect(page.getByText(/"path": "tests\/parser.rs"/).last()).toBeVisible();
+    await expect(page.getByText("Two matches", { exact: false }).filter({ visible: true }).last()).toBeVisible();
+    await expect(page.getByText(/"path": "tests\/parser.rs"/).filter({ visible: true }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("tool-trace.png") });
     await page.getByTestId("agent-menu").click();
     await search().fill("profile");
@@ -34,7 +37,7 @@ for (const locale of ["en", "zh-CN"]) {
     await editor.focus();
     await page.keyboard.insertText(prompt);
     await page.keyboard.press("Enter");
-    await expect(page.getByText(/"profile":"fake"/).last()).toBeInViewport({ timeout: 15000 });
+    await expect(page.getByText(/"profile":"fake"/).filter({ visible: true }).last()).toBeInViewport({ timeout: 15000 });
     await expect(page.getByTestId("worked")).toHaveCount(1);
   });
 }
@@ -50,10 +53,10 @@ test("streaming keeps one command row and preserves its disclosure until cancell
   await page.getByTestId("model-stream").click();
   await page.locator("textarea").fill("Stream the test output");
   await page.getByTestId("new-send").click();
-  await page.getByTestId("trace-segment").click();
   const running = page.getByRole("button", { name: /Running cargo test/ });
   await expect(running).toHaveCount(1);
   await expect(page.getByText(/batch_2::parser_/).last()).toBeVisible();
+  await expect(page.getByTestId("conversation").getByText("cargo test", { exact: true }).filter({ visible: true })).toHaveCount(1);
   const original = await running.elementHandle();
   await running.focus();
   await running.press("Enter");
@@ -93,10 +96,116 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await picker.click();
   const codex = page.getByTestId("agent-codex");
   test.skip(!(await codex.isEnabled()), "Requires an installed Codex CLI");
+  const before = await picker.textContent();
+  const boundaries = page.getByText("New context", { exact: true });
+  const initialCount = await boundaries.count();
   await codex.click();
-  await expect(picker).toContainText("Codex");
+  await expect(picker).toHaveText(before ?? "");
+  const model = page.getByTestId(/^model-/).first();
+  if (await model.count()) {
+    await model.click();
+    const effort = page.getByTestId(/^effort-/).first();
+    if (await effort.isVisible()) {
+      await expect(picker).toHaveText(before ?? "");
+      await effort.click();
+    }
+  } else {
+    await page.getByRole("button", { name: "Use Codex", exact: true }).click();
+  }
+  await expect(page.getByTestId("picker-search")).toHaveCount(0);
+  await expect(picker).not.toHaveText(before ?? "");
+  await expect(boundaries).toHaveCount(initialCount);
   await picker.click();
   await page.getByTestId("agent-fake").click();
-  await expect(picker).toContainText("Fake Agent");
-  await expect(page.getByText("New context", { exact: true }).last()).toBeVisible();
+  await page.getByTestId("model-delegate").click();
+  await expect(picker).toContainText("delegate");
+  await expect(boundaries).toHaveCount(initialCount);
+});
+
+async function startScenario(page: Page, model: string, prompt: string) {
+  await page.goto("/");
+  await page.getByTestId("nav-new").click();
+  await page.getByTestId("new-agent-menu").click();
+  await page.getByTestId("new-agent-fake").click();
+  await page.getByPlaceholder("Search test scenarios…").fill(model);
+  await page.getByTestId(`model-${model}`).click();
+  await page.locator("textarea").fill(prompt);
+  await page.getByTestId("new-send").click();
+}
+
+test("short delegated results are readable without a disclosure", async ({ page }) => {
+  await startScenario(page, "tools", "Review parser cases");
+  const convo = page.getByTestId("conversation");
+  const task = convo.getByTestId(/^subagent-itm/);
+  await expect(task).toContainText("Reviewed all three cases.");
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(task).toBeInViewport();
+  await expect(task).not.toHaveAttribute("aria-expanded", /./);
+  await expect(convo.getByRole("button", { name: /Review parser cases, completed/ })).toHaveCount(0);
+});
+
+test("delegated results expand in place and the workbench has independent disclosure state", async ({ page }, testInfo) => {
+  await startScenario(page, "tools-rich", "Review parser cases");
+  const transcript = page.getByTestId("conversation");
+  const task = transcript.getByRole("button", { name: "Review parser cases, completed" });
+  const title = task.getByText("Review parser cases", { exact: true });
+  const result = task.getByTestId("subagent-result");
+  await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
+  await expect(result).toHaveText("Reviewed all three cases.");
+  await expect(task).not.toContainText("Whitespace around the separator");
+  const titleBefore = await title.boundingBox();
+  const previewBefore = await result.boundingBox();
+  if (!previewBefore) throw new Error("Result preview missing");
+  await page.mouse.move(1, 1);
+  await page.screenshot({ path: testInfo.outputPath("subagent-preview.png") });
+  await task.click();
+  await expect(task).toHaveAttribute("aria-expanded", "true");
+  await expect(task).toContainText("Whitespace around the separator");
+  await expect(transcript.getByText(/^Reviewed all three cases\./)).toHaveCount(1);
+  expect(await title.boundingBox()).toEqual(titleBefore);
+  const expanded = await result.boundingBox();
+  expect(expanded?.x).toBe(previewBefore.x);
+  expect(expanded?.y).toBe(previewBefore.y);
+  expect(expanded?.height).toBeGreaterThan(previewBefore.height);
+  await page.mouse.move(1, 1);
+  await page.screenshot({ path: testInfo.outputPath("subagent-full-result.png") });
+  await page.getByTestId("worked").click();
+  await expect(task).toHaveAttribute("aria-expanded", "true");
+  await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
+  await page.getByTestId("worked").click();
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("tab-subagents").click();
+  const panelTask = page.getByTestId("workbench").getByRole("button", { name: "Review parser cases, completed" });
+  await expect(panelTask).toHaveAttribute("aria-expanded", "false");
+  await panelTask.click();
+  await expect(panelTask).toContainText("Whitespace around the separator");
+  await panelTask.click();
+  await expect(task).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a subagent group keeps its header in place and opens each child thread", async ({ page }, testInfo) => {
+  await startScenario(page, "worktree", "Review both sandbox edits");
+  const convo = page.getByTestId("conversation");
+  const group = convo.getByTestId("subagent-group");
+  const first = convo.getByRole("link", { name: "Sandbox worktree A, completed" });
+  const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
+  await expect(first).toBeVisible({ timeout: 15000 });
+  await expect(second).toBeVisible();
+  await group.scrollIntoViewIfNeeded();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await expect(group).not.toContainText("completed");
+  const title = group.getByText("2 subagents", { exact: true });
+  const before = await title.boundingBox();
+  await group.click();
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await expect(group).toContainText("2 completed");
+  expect(await title.boundingBox()).toEqual(before);
+  await page.screenshot({ path: testInfo.outputPath("subagents-folded.png") });
+  await group.click();
+  await expect(first).toBeVisible();
+  expect(await title.boundingBox()).toEqual(before);
+  await page.screenshot({ path: testInfo.outputPath("subagents-expanded.png") });
+  await first.click();
+  await expect(page.getByTestId("thread-title")).toContainText("Sandbox worktree A");
 });

@@ -15,7 +15,7 @@ use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
     PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
-    ThreadSubscribe, ThreadSubscribeParams,
+    ThreadSubscribe, ThreadSubscribeParams, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::rpc::EventFrame;
@@ -187,7 +187,9 @@ async fn harness() -> Harness {
     let configs = Arc::default();
     let launcher = Arc::new(
         Launcher::new(
-            AgentRegistry::empty().with(AgentSpec::new("nat", "Native", AgentKind::Claude, "nat")),
+            AgentRegistry::empty()
+                .with(AgentSpec::new("nat", "Native", AgentKind::Claude, "nat"))
+                .with(AgentSpec::new("alt", "Alternate", AgentKind::Claude, "nat")),
             Env::new(),
         )
         .with_provider(
@@ -298,6 +300,75 @@ impl Harness {
             })
             .collect()
     }
+}
+
+#[tokio::test]
+async fn changing_agents_opens_one_new_context_on_the_next_message() {
+    let mut h = harness().await;
+    let switch = |id: &str| ThreadUpdateParams {
+        thread_id: h.thread.clone(),
+        agent_id: Some(id.into()),
+        title: None,
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        archived: None,
+        interaction_mode: None,
+        pinned: None,
+    };
+    let alternate = switch("alt");
+    let original = switch("nat");
+    for patch in [&alternate, &original] {
+        h.client.request::<ThreadUpdate>(patch).await.unwrap();
+    }
+    h.send("first").await;
+    let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ThreadEvent::ContextReset { .. }))
+    );
+    for patch in [&alternate, &original] {
+        h.client.request::<ThreadUpdate>(patch).await.unwrap();
+    }
+    assert!(
+        !h.store
+            .timeline(&h.thread)
+            .unwrap()
+            .iter()
+            .any(|item| matches!(item.body, ItemBody::ContextReset { .. }))
+    );
+    h.send("same context").await;
+    let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ThreadEvent::ContextReset { .. }))
+    );
+    assert_eq!(
+        h.configs.lock().unwrap().last().unwrap().resume.as_deref(),
+        Some("native-session-1")
+    );
+    let before = h.store.timeline(&h.thread).unwrap();
+    h.client.request::<ThreadUpdate>(&alternate).await.unwrap();
+    assert_eq!(h.store.timeline(&h.thread).unwrap(), before);
+    assert!(h.store.agent_session(&h.thread).unwrap().is_none());
+    h.send("new context").await;
+    let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
+    let resets: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| matches!(event, ThreadEvent::ContextReset { .. }))
+        .collect();
+    assert_eq!(resets.len(), 1);
+    assert!(
+        resets[0].0
+            < events
+                .iter()
+                .position(|event| matches!(event, ThreadEvent::UserMsg { .. }))
+                .unwrap()
+    );
+    assert!(h.configs.lock().unwrap().last().unwrap().resume.is_none());
 }
 
 #[tokio::test]

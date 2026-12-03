@@ -1,14 +1,14 @@
-import { signal, View } from "nsh";
+import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { environmentOf, resolveApproval, threads, type ApprovalView, type Decision } from "../../store/client";
+import { currentThreadId, environmentOf, resolveApproval, threads, type ApprovalView, type Decision } from "../../store/client";
 import { Button } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
-import { Glyph } from "../../ui/Glyph";
-import { isNarrow } from "../../ui/layout";
+import { Icon } from "../../ui/Icon";
+import { composerOverhang } from "../../ui/layout";
+import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Txt } from "../../ui/Txt";
 import { reportAsync } from "../shell/feedback";
 import { agentName } from "../shell/names";
-import { approvalRequest, approvalSubject } from "./approvalText";
+import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
 
 export type ApprovalDockProps = {
   approval: ApprovalView;
@@ -18,7 +18,10 @@ export function ApprovalDock(props: ApprovalDockProps) {
   const deciding = signal<string | null>(null);
   const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId);
   const agent = () => agentName(thread()?.agentId ?? "");
-  const scope = () => props.approval.scopeLabel;
+  const sourceTitle = () => props.approval.threadId !== currentThreadId() ? thread()?.title : undefined;
+  const scope = () => props.approval.scopeLabel ?? "";
+  const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));
+  const sessionLabel = () => scope() ? t("approval.allowSession", { scope: scope() }) : t("approval.allowSessionShort");
   const reachable = () => environmentOf(props.approval.envId)?.connection === "online";
   const locked = () => !reachable() || deciding() === props.approval.requestId;
   const decide = (decision: Decision) => {
@@ -32,53 +35,53 @@ export function ApprovalDock(props: ApprovalDockProps) {
     );
   };
   return (
-    <Frame kind="dock" testID="approval-dock">
-      <View class="min-w-0 flex-row items-center gap-[7px]">
-        <Glyph kind="warning" />
-        <Txt weight="medium" lines={1} shrink testID="approval-request">
-          {approvalRequest(props.approval, agent())}
-        </Txt>
-        <If
-          when={reachable()}
-          else={
-            <Txt tone="warning" lines={1} grow testID="approval-offline">
-              {t("approval.afterReconnect")}
-            </Txt>
-          }
-        >
-          <Txt tone="3" lines={1} grow>
-            {thread()?.title ?? ""}
-          </Txt>
-        </If>
-      </View>
-      <View class="my-2">
-        <Frame kind="code">
-          <View class="flex-row gap-[7px]">
-            <If when={props.approval.command ? props.approval.cwd : undefined}>
-              {(cwd) => (
-                <Txt size="code" tone="4">
-                  {t("approval.cwdPrompt", { cwd: cwd() })}
-                </Txt>
-              )}
-            </If>
-            <Txt size="code" tone="1" shrink testID="approval-command">
-              {approvalSubject(props.approval)}
-            </Txt>
+    <View class="w-full" style={{ paddingHorizontal: composerOverhang }}>
+      <ReviewPanel
+        testID="approval-dock"
+        titleTestID="approval-request"
+        title={approvalRequest(props.approval, agent())}
+        trailing={
+          <If when={sourceTitle()}>
+            {(title) => <View class="max-w-[40%] shrink"><Txt size="small" tone="3" lines={1}>{title()}</Txt></View>}
+          </If>
+        }
+      >
+        <Scroll testID="approval-details" class="max-h-[120px]" contentClass="px-[7px] py-1">
+          <View class="min-w-0 flex-row items-start gap-2">
+            <View class="h-[19px] shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval.action)} size={14} tone="3" /></View>
+            <View class="min-w-0 flex-1 gap-1">
+              <Txt size={props.approval.command || props.approval.path ? "code" : "ui"} testID="approval-command">
+                {approvalSubject(props.approval)}
+              </Txt>
+              <If when={props.approval.cwd}>
+                {(cwd) => <Txt size="small" tone="3">{t("approval.directory", { cwd: cwd() })}</Txt>}
+              </If>
+              <If when={extendedScope()}>
+                <Txt size="small" tone="2">{t("approval.sessionScope", { scope: scope() })}</Txt>
+              </If>
+            </View>
           </View>
-        </Frame>
-      </View>
-      <View class="flex-row flex-wrap items-center justify-end gap-1">
-        <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
-        <If when={props.approval.offersSession}>
-          <Button
-            label={!isNarrow() && scope() ? t("approval.allowSession", { scope: scope() ?? "" }) : t("approval.allowSessionShort")}
-            disabled={locked()}
-            onPress={() => decide("allowSession")}
-            testID="approval-session"
-          />
+        </Scroll>
+        <If when={!reachable()}>
+          <View class="px-[7px] py-1"><Txt size="small" tone="warning" testID="approval-offline">{t("approval.afterReconnect")}</Txt></View>
         </If>
-        <Button variant="solid" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
-      </View>
-    </Frame>
+        <View class="mt-1 flex-row items-center gap-1 border-t border-line-1 px-0.5 pt-1">
+          <Button label={t("approval.deny")} disabled={locked()} onPress={() => decide("deny")} testID="approval-deny" />
+          <View class="min-w-0 flex-1 flex-row items-center justify-end">
+            <If when={props.approval.offersSession}>
+              <Button
+                wrap
+                label={extendedScope() ? t("approval.allowSessionShort") : sessionLabel()}
+                accessibilityLabel={sessionLabel()}
+                disabled={locked()}
+                onPress={() => decide("allowSession")}
+                testID="approval-session"
+              />
+            </If>
+          </View>
+          <Button variant="outline" label={t("approval.allowOnce")} disabled={locked()} onPress={() => decide("allowOnce")} testID="approval-once" />
+        </View>
+      </ReviewPanel>
+    </View>
   );
 }

@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { cleanup, effect, signal, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { isCompact } from "./layout";
 
@@ -10,10 +10,27 @@ export type MarkdownProps = {
 };
 
 export function Markdown(props: MarkdownProps) {
+  let latest = untracked(() => props.text);
+  const visible = signal(latest);
+  let frame: number | undefined;
+  effect(() => {
+    latest = props.text;
+    if (!props.streaming) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      visible.set(latest);
+    } else if (frame === undefined && latest !== untracked(visible)) {
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        visible.set(latest);
+      });
+    }
+  });
+  cleanup(() => cancelAnimationFrame(frame));
   return (
     <TextView
       testID={props.testID}
-      markdown={props.text}
+      markdown={visible()}
       options={{ streaming: props.streaming === true }}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class="text-prose"
@@ -34,7 +51,7 @@ export function Markdown(props: MarkdownProps) {
         tableHeaderCell: "text-fg-1",
       }}
       streamingCaret={
-        props.streaming ? <View class="ml-0.5 h-[15px] w-[7px] rounded-sm bg-fg-1 animate-pulse" /> : undefined
+        props.streaming ? <View class="ml-0.5 h-[12px] w-[2px] rounded-full bg-fg-3" /> : undefined
       }
     />
   );

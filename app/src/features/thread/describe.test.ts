@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-provider/tests/fixtures/agy-edit.json";
-import type { ApprovalView, ItemView } from "../../store/client";
-import { describeItem, exploredSummary } from "./describe";
+import type { ApprovalView, ItemView, ThreadView } from "../../store/client";
+import { childStatus, describeItem, exploredSummary } from "./describe";
 
 function withLocale<T>(locale: string, run: () => T): T {
   setLocale(locale);
@@ -65,10 +65,12 @@ test("a tool call names the tool and its server", () => {
 });
 
 test("a move names both files without a zero diff", () => {
-  const label = describeItem({
+  const change = {
     kind: "editDiff", action: "move", status: "completed", path: "/p/src/old.rs", newPath: "/p/src/new.rs",
     added: 0, removed: 0, hunks: [],
-  } as unknown as ItemView, undefined);
+  } as unknown as ItemView;
+  const label = describeItem(change, undefined);
+  expect(describeItem(change, undefined, true).object).toBe(t("step.moveTarget", { from: "/p/src/old.rs", to: "/p/src/new.rs" }));
   expect(label.object).toBe(t("step.moveTarget", { from: "old.rs", to: "new.rs" }));
   expect(label.added).toBeUndefined();
   expect(label.removed).toBeUndefined();
@@ -138,4 +140,11 @@ test("zh-CN trace labels compose full lines cleanly across step kinds", () => {
     expect(summary.verb).toBe("读取 1 个文件，查看 1 个目录，运行 1 条命令，另有 1 项");
     expect(summary.trailer).toBe("1 项失败");
   });
+});
+
+
+test("dispatch completion and task completion have distinct states", () => {
+  expect(childStatus({ kind: "generic", tool: "spawnAgent", status: "completed" } as ItemView)).toBe("dispatched");
+  expect(childStatus({ kind: "generic", tool: "Agent", status: "completed" } as ItemView)).toBe("completed");
+  expect(childStatus({ kind: "delegation", taskStatus: "completed" } as ItemView, { status: "running" } as ThreadView)).toBe("completed");
 });

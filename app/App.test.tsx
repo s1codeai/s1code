@@ -26,18 +26,17 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(missingKeys(texts)).toEqual([]);
 });
 
-test("expanding the turn shows separate disclosures on either side of prose", async () => {
+test("expanding the turn shows individual tool rows on either side of prose", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:worked");
   await app.press("id:worked");
-  await app.press("id:trace-segment >> nth=0");
-  await app.press("id:trace-segment >> nth=1");
+  expect(app.count("id:trace-segment")).toBe(0);
   const texts = app.texts();
   for (const expected of ["Thought", "Plan", "3 items, 3 done", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
     expect(texts).toContain(expected);
   }
   expect(texts.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
-  expect(texts.filter((text) => /^\d+ steps?$/.test(text)).length).toBe(2);
+  expect(texts.filter((text) => /^\d+ steps?$/.test(text)).length).toBe(0);
   expect(texts).not.toContain("+0");
   await app.waitFor("text:Read");
   expect(app.texts()).toContain("Searched");
@@ -114,8 +113,7 @@ test("the live conversation is translated", async () => {
   expect(texts).not.toContain("审批");
   expect(missingKeys(texts)).toEqual([]);
   await app.press("id:worked");
-  await app.press("id:trace-segment >> nth=0");
-  await app.press("id:trace-segment >> nth=1");
+  expect(app.count("id:trace-segment")).toBe(0);
   for (const expected of ["已思考", "计划", "已完成 3 / 3 项", "编辑", "运行", "2 个文件 2 处匹配"]) {
     expect(app.texts()).toContain(expected);
   }
@@ -198,6 +196,10 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   await app.waitFor("id:workbench");
   await app.waitFor("id:workbench-diff");
   expect(app.texts()).toContain("@@ -1,4 +1,4 @@");
+  const panel = app.layout("id:workbench");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("id:sidebar", { state: "gone" });
+  expect(app.layout("id:workbench")).toEqual(panel);
   await app.press("id:close-workbench");
   await app.waitFor("id:workbench", { state: "gone" });
 });
@@ -217,11 +219,21 @@ test("closing the window keeps the app running until it is reopened", async () =
 for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
-    await app.waitFor("id:worked");
+    await app.waitFor("id:file-list");
+    if (locale === "en") await app.setViewport(360, 720);
+    const files = app.layout("id:file-list");
+    if (locale === "en") await app.press("id:open-drawer");
     await app.press("id:nav-new");
     await app.type("id:new-input", "Check the parser again");
     await app.press("id:new-send");
     await app.waitFor("id:approval-dock", { timeout: 12000 });
+    const panel = app.layout("id:approval-dock");
+    const composer = app.layout("id:composer-bar");
+    if (!panel || !files || !composer) throw new Error("Review panel missing");
+    expect(panel.x).toBe(files.x);
+    expect(panel.width).toBe(files.width);
+    expect(composer.x).toBe(files.x - 13);
+    expect(composer.width).toBe(files.width + 26);
     const deny = locale === "zh-CN";
     expect(app.texts()).toContain(deny ? "拒绝" : "Allow once");
     await app.press(deny ? "id:approval-deny" : "id:approval-once");

@@ -2,13 +2,15 @@ import { computed, createMotion, effect, reduceMotion, View } from "nsh";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
+import type { IconName } from "../../ui/icons";
 import { Txt } from "../../ui/Txt";
 import type { StepText } from "./describe";
 
 export type StepLineProps = {
   text: StepText;
   open?: boolean;
-  nested?: boolean;
+  revealObject?: boolean;
+  icon?: IconName;
   testID?: string;
   onToggle?: () => void;
 };
@@ -26,62 +28,66 @@ function Line(props: StepLineProps) {
   return (
     <View
       testID={props.onToggle ? undefined : props.testID}
-      class="max-w-full flex-row items-center gap-1.5"
-      classList={{ "min-h-6": props.nested, "min-h-7": !props.nested }}
+      class="max-w-full flex-row items-start gap-2 py-px"
       style={settle.style}
     >
-      <Txt
-        size="step"
-        tone={live() ? "1" : props.text.waiting ? "warning" : "3"}
-        pulse={live()}
-        lines={1}
-        shrink={!props.text.object}
-      >
-        {props.text.verb}
-      </Txt>
-      <If when={props.text.who}>
-        {(who) => (
-          <Txt size="step" tone="2">
-            {who()}
-          </Txt>
-        )}
+      <If when={props.icon}>
+        {(icon) => <View class="h-[22px] w-6 shrink-0 items-center justify-center"><Icon name={icon()} size={16} tone="3" /></View>}
       </If>
-      <If when={props.text.object}>
-        {(object) => (
-          <Txt size="step" tone="2" lines={1} shrink>
-            {object()}
-          </Txt>
-        )}
-      </If>
-      <If when={(props.text.added ?? 0) > 0 || (props.text.removed ?? 0) > 0}>
-        <View class="shrink-0 flex-row gap-[5px]">
-          <If when={(props.text.added ?? 0) > 0}>
-            <Txt size="step" tone="success" tabular>
-              {t("diff.added", { count: props.text.added ?? 0 })}
-            </Txt>
-          </If>
-          <If when={(props.text.removed ?? 0) > 0}>
-            <Txt size="step" tone="destructive" tabular>
-              {t("diff.removed", { count: props.text.removed ?? 0 })}
-            </Txt>
-          </If>
-        </View>
-      </If>
-      <If when={props.text.trailer}>
-        {(trailer) => (
-          <Txt size="step" tone={props.text.trailerTone === "destructive" || props.text.trailerTone === "warning" ? props.text.trailerTone : "3"} tabular>
-            {trailer()}
-          </Txt>
-        )}
-      </If>
-      <If when={props.onToggle}>
-        <View
-          class="shrink-0"
-          classList={{ "rotate-90": open(), "transition-transform duration-100 ease-out": !reduceMotion() }}
+      <View class="min-w-0 shrink flex-row items-start gap-1.5">
+        <Txt
+          size="step"
+          tone={live() ? "1" : props.text.waiting ? "warning" : "3"}
+          pulse={live()}
+          lines={1}
+          shrink={!props.text.object}
         >
-          <Icon name="chevron-right" size={12} tone="4" />
-        </View>
-      </If>
+          {props.text.verb}
+        </Txt>
+        <If when={props.text.who}>
+          {(who) => (
+            <Txt size="step" tone="2">
+              {who()}
+            </Txt>
+          )}
+        </If>
+        <If when={props.text.object}>
+          {(object) => (
+            <Txt size="step" tone="2" lines={open() && props.revealObject ? undefined : 1} shrink>
+              {object()}
+            </Txt>
+          )}
+        </If>
+        <If when={(props.text.added ?? 0) > 0 || (props.text.removed ?? 0) > 0}>
+          <View class="shrink-0 flex-row gap-[5px]">
+            <If when={(props.text.added ?? 0) > 0}>
+              <Txt size="step" tone="success" tabular>
+                {t("diff.added", { count: props.text.added ?? 0 })}
+              </Txt>
+            </If>
+            <If when={(props.text.removed ?? 0) > 0}>
+              <Txt size="step" tone="destructive" tabular>
+                {t("diff.removed", { count: props.text.removed ?? 0 })}
+              </Txt>
+            </If>
+          </View>
+        </If>
+        <If when={props.text.trailer}>
+          {(trailer) => (
+            <Txt size="step" tone={props.text.trailerTone === "destructive" || props.text.trailerTone === "warning" ? props.text.trailerTone : "3"} tabular>
+              {trailer()}
+            </Txt>
+          )}
+        </If>
+        <If when={props.onToggle}>
+          <View
+            class="mt-[5px] shrink-0"
+            classList={{ "rotate-90": open(), "transition-transform duration-100 ease-out": !reduceMotion() }}
+          >
+            <Icon name="chevron-right" size={12} tone="4" />
+          </View>
+        </If>
+      </View>
     </View>
   );
 }

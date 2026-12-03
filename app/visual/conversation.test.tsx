@@ -9,7 +9,7 @@ const sizes = [
 ];
 
 const locales = ["en", "zh-CN"];
-const segment = "id:trace-segment >> nth=0";
+
 
 for (const size of sizes) {
   for (const theme of ["light", "dark"]) {
@@ -30,7 +30,7 @@ for (const size of sizes) {
           return;
         }
         await app.press("id:worked");
-        await app.waitFor(segment);
+        await app.waitFor(lang === "en" ? "text:Thought" : "text:已思考");
         await app.wait(250);
         await app.screenshot(`${name}-2-expanded.png`);
         await app.scroll("id:conversation", -200);

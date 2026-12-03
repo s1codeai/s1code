@@ -417,6 +417,13 @@ async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
     assert_eq!(
         parent_items
             .iter()
+            .filter(|item| matches!(&item.body, ItemBody::Delegation { .. }))
+            .count(),
+        2
+    );
+    assert_eq!(
+        parent_items
+            .iter()
             .filter(|item| matches!(&item.body, ItemBody::UserMsg { text, .. }
         if text.starts_with("Delegated task ") && text.contains("[completed]")))
             .count(),

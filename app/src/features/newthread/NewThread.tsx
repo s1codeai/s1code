@@ -16,21 +16,18 @@ import {
 import { Button } from "../../ui/Button";
 import { Frame } from "../../ui/Frame";
 import { Input } from "../../ui/Input";
-import { gutter } from "../../ui/layout";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { PlusButton, SendButton } from "../composer/Composer";
 import { EnvMenu } from "../composer/EnvBar";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
-import { clampEffort } from "../settings/common";
 import { prefs } from "../settings/prefs";
 import { report } from "../shell/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { pickProject } from "./actions";
 
 const draft = signal("");
-const agentChoice = signal<string | null>(null);
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
 
@@ -55,7 +52,7 @@ function chosenProject(): ProjectView | undefined {
 
 function chosenAgent(): AgentView | undefined {
   const ready = agents().filter((agent) => agent.available);
-  const preferred = [agentChoice(), chosenProject()?.defaultAgentId, settings().defaultAgentId];
+  const preferred = [modelChoice()?.agentId, chosenProject()?.defaultAgentId, settings().defaultAgentId];
   for (const id of preferred) {
     const match = id ? ready.find((agent) => agent.agentId === id) : undefined;
     if (match) return match;
@@ -120,10 +117,8 @@ function Compose() {
       sending.set(false);
     }
   };
-  const choose = (model: string, effort: string) => {
-    const agent = chosenAgent();
-    if (!agent) return;
-    modelChoice.set({ agentId: agent.agentId, model, effort: clampEffort(agent, model, effort) });
+  const choose = (agentId: string, model: string, effort: string) => {
+    modelChoice.set({ agentId, model, effort });
   };
   return (
     <View class="w-full gap-2">
@@ -147,6 +142,7 @@ function Compose() {
           <If when={chosenAgent()?.capabilities.attachments}><PlusButton testID="new-plus-menu" /></If>
           <View class="flex-1" />
           <ModelPicker
+            catalog={agents()}
             testID="new-agent-menu"
             agentId={chosenAgent()?.agentId}
             model={chosenModel(chosenAgent()).model}
@@ -154,8 +150,7 @@ function Compose() {
             plan={planChoice()}
             onPlan={(plan) => planChoice.set(plan)}
             permission={chosenMode()}
-            onAgent={(id) => agentChoice.set(id)}
-            onModel={choose}
+            onChoose={choose}
             onPermission={(mode) => modeChoice.set(mode)}
           />
           <SendButton busy={false} disabled={!ready()} testID="new-send" onSend={() => void submit()} />
@@ -165,17 +160,17 @@ function Compose() {
   );
 }
 
-export function NewThread() {
+export function NewThread(props: { gutter: number }) {
   return (
-    <View testID="new-thread" class="h-full min-w-0 flex-1 flex-col bg-background">
+    <>
       <MainTitleBar />
-      <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: gutter() }}>
+      <View class="flex-1 items-center justify-center pb-12" style={{ paddingHorizontal: props.gutter }}>
         <View class="w-full max-w-[640px]">
           <If when={projects().length > 0} else={<Empty />}>
             <Compose />
           </If>
         </View>
       </View>
-    </View>
+    </>
   );
 }

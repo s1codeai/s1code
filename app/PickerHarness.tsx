@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { ModelPicker } from "./src/features/composer/ModelPicker";
 import { messageParts } from "./src/features/thread/Bubble";
 import { restoreLocale } from "./src/i18n/locale";
-import { boot, type PermissionMode } from "./src/store/client";
+import { agents, boot, type AgentView, type PermissionMode } from "./src/store/client";
 import { restoreTheme } from "./src/ui/appearance";
 import { MessageText } from "./src/ui/MessageText";
 
@@ -15,6 +15,18 @@ const agent = signal("fake");
 const model = signal("profile");
 const effort = signal("");
 const permission = signal<PermissionMode>("approvalRequired");
+
+function catalog(): AgentView[] {
+  const live = agents();
+  const fake = live.find((entry) => entry.kind === "fake");
+  if (!fake) return live;
+  const models = ["low", "high"].map((level) => ({
+    modelId: `gemini-4-neon-${level}`,
+    name: `Gemini 4 Neon (${level === "low" ? "Low" : "High"})`,
+    efforts: [], serviceTiers: [], custom: false, hidden: false,
+  }));
+  return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }];
+}
 
 restoreLocale();
 restoreTheme();
@@ -30,18 +42,15 @@ mount(() => (
       </View>
       <View class="flex-row justify-end">
         <ModelPicker
+          catalog={catalog()}
           testID="harness-menu"
           agentId={agent()}
           model={model()}
           effort={effort()}
           permission={permission()}
           permissionCeiling="autoAcceptEdits"
-          onAgent={(id) => {
+          onChoose={(id, nextModel, nextEffort) => {
             agent.set(id);
-            model.set("");
-            effort.set("");
-          }}
-          onModel={(nextModel, nextEffort) => {
             model.set(nextModel);
             effort.set(nextEffort);
           }}

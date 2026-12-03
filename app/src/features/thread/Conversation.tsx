@@ -1,9 +1,9 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThreadId, currentTurns, item, loadOlder } from "../../store/client";
+import { currentItemIds, currentThreadId, currentTurns, item, itemForRowLayout, loadOlder } from "../../store/client";
 import { EdgeFade } from "../../ui/EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
-import { columnStyle, isNarrow } from "../../ui/layout";
+import { columnWidth, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { isExpanded, lastToggled } from "../shell/state";
 import { AgentText } from "./AgentText";
@@ -13,6 +13,7 @@ import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
 import { Footer } from "./Footer";
 import { buildRows, type Gap, type Row } from "./rows";
+import { SubagentGroup, SubagentRow } from "./Subagents";
 import { ContextRule, ExploredStep, ItemStep, ThinkingStep, WorkedStep } from "./Steps";
 
 type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
@@ -30,7 +31,11 @@ function rowBody(kind: Row["kind"], row: () => Row) {
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} failures={as<"worked">().failures} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+    case "delegation":
+      return <SubagentRow value={item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
+    case "delegates":
+      return <SubagentGroup rowKey={as<"delegates">().key} itemIds={as<"delegates">().itemIds} open={as<"delegates">().open} />;
     case "step":
       return <ItemStep itemId={as<"step">().itemId} nested={as<"step">().nested} />;
     case "explored":
@@ -50,25 +55,20 @@ function rowBody(kind: Row["kind"], row: () => Row) {
   }
 }
 
-function RowView(props: { row: () => Row }) {
+function RowView(props: { row: () => Row; gutter: number }) {
   const kind = computed<Row["kind"]>((previous) => props.row()?.kind ?? previous ?? "thinking");
-  const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? "none");
+  const gap = computed<Gap>((previous) => props.row()?.gap ?? previous ?? 0);
   return (
     <View
       class="w-full self-center"
-      style={columnStyle()}
-      classList={{
-        "pt-[2px]": gap() === "step",
-        "pt-4": gap() === "block",
-        "pt-2": gap() === "tight",
-      }}
+      style={{ maxWidth: columnWidth, paddingHorizontal: props.gutter, paddingTop: gap() }}
     >
       {() => rowBody(kind(), props.row)}
     </View>
   );
 }
 
-export function Conversation() {
+export function Conversation(props: { gutter: number }) {
   let activeTurnId: string | undefined;
   const rows = computed(() => {
     const previousActive = activeTurnId;
@@ -76,10 +76,10 @@ export function Conversation() {
     activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
     return buildRows({
       ids: currentItemIds(),
-      item,
+      item: itemForRowLayout,
       turns,
       previousActive,
-      isOpen: (key) => isExpanded(currentThreadId(), key),
+      isToggled: (key) => isExpanded(currentThreadId(), key),
     });
   });
   const anchors = computed(() => anchorsOf(rows()));
@@ -97,8 +97,16 @@ export function Conversation() {
       if (!settling) reading = position;
     });
   };
+  let lastThread = untracked(currentThreadId);
   let lastBubble = untracked(() => rows().findLast((row) => row.kind === "bubble")?.key);
   effect(() => {
+    const thread = currentThreadId();
+    if (thread !== lastThread) {
+      lastThread = thread;
+      above.set(false);
+      below.set(false);
+      away.set(false);
+    }
     const bubble = rows().findLast((row) => row.kind === "bubble")?.key;
     if (bubble !== lastBubble) {
       lastBubble = bubble;
@@ -145,7 +153,11 @@ export function Conversation() {
         onViewableItemsChange={({ viewableItems }) => {
           if (viewableItems.length === 0) return;
           const indexes = viewableItems.map((token) => token.index);
-          visible.set({ first: Math.min(...indexes), last: Math.max(...indexes) });
+          const first = Math.min(...indexes);
+          const last = Math.max(...indexes);
+          visible.set({ first, last });
+          if (first > 0) above.set(true);
+          if (last < rows().length - 1) below.set(true);
           track();
         }}
         onScroll={(event) => {
@@ -159,18 +171,18 @@ export function Conversation() {
           below.set(remaining > 1);
           track();
         }}
-        contentClass="pt-2.5 pb-[26px]"
+        contentClass="pt-4 pb-6"
         class="flex-1"
       >
-        {(row) => <RowView row={row} />}
+        {(row) => <RowView row={row} gutter={props.gutter} />}
       </List>
       <EdgeFade edge="top" visible={above()} testID="fade-top" />
       <EdgeFade edge="bottom" visible={below()} testID="fade-bottom" />
-      <If when={!isNarrow()}>
+      <If when={!isNarrow() && props.gutter >= 24}>
         <NavRail anchors={anchors()} active={activeAnchor(anchors(), visible().first, visible().last)} onJump={jump} />
       </If>
       <If when={away()}>
-        <View class="absolute inset-x-0 bottom-2 items-center" style={{ pointerEvents: "box-none" }}>
+        <View class="absolute inset-x-0 bottom-2 z-20 items-center" style={{ pointerEvents: "box-none" }}>
           <FloatingIconButton
             icon="arrow-down"
             iconSize={16}

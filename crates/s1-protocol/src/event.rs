@@ -180,7 +180,7 @@ pub enum EnvEvent {
         project_id: ProjectId,
     },
     ThreadUpserted {
-        thread: ThreadSummary,
+        thread: Box<ThreadSummary>,
     },
     ThreadRemoved {
         thread_id: ThreadId,

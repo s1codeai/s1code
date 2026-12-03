@@ -7,7 +7,7 @@ export function SectionHeader(props: { label: string; open: boolean; testID: str
   const hovered = signal(false);
   return (
     <View
-      class="mt-4 h-[26px] flex-row items-center pl-[9px] pr-[2px]"
+      class="min-h-8 flex-row items-center pl-2 pr-1"
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
     >

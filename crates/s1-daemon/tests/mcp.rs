@@ -8,7 +8,7 @@ use s1_daemon::clock::Clock;
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::mcp::Capability;
 use s1_daemon::store::{NewThread, Store};
-use s1_protocol::event::TurnTrigger;
+use s1_protocol::event::{EnvEvent, TurnTrigger};
 use s1_protocol::ids::{TaskId, TurnId};
 use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadSummary, now_ms};
@@ -305,6 +305,7 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     start_parent_turn(&h).await;
     let token = token(&h);
 
+    let mut events = h.engine.hub().subscribe_env();
     let started = call(
         &h,
         &token,
@@ -342,6 +343,22 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     let row = h.engine.store().task(&task_key).unwrap().unwrap();
     assert_eq!(row.status, DelegationStatus::Completed);
     assert!(row.summary.is_some());
+    let result = std::iter::from_fn(|| events.try_recv().ok())
+        .find_map(|event| match event.env_event()? {
+            EnvEvent::ThreadUpserted { thread } if thread.thread_id == child.thread_id => {
+                thread.delegation_result
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(result.status, row.status);
+    assert_eq!(Some(result.completed_at), row.completed_at);
+    assert_eq!(
+        result.preview,
+        row.summary
+            .as_ref()
+            .map(|text| text.chars().take(256).collect())
+    );
 
     let parent = h.thread.thread_id.clone();
     wait_until(|| {

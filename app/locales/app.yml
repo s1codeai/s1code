@@ -496,13 +496,9 @@ explore.failed.other:
   en: "%{count} failed"
   zh-CN: "%{count} 项失败"
 
-explore.steps.one:
-  en: "%{count} step"
-  zh-CN: "%{count} 个步骤"
-
-explore.steps.other:
-  en: "%{count} steps"
-  zh-CN: "%{count} 个步骤"
+explore.tools:
+  en: "Tool activity"
+  zh-CN: "工具活动"
 
 explore.more.one:
   en: "%{count} more"
@@ -515,6 +511,22 @@ explore.more.other:
 list.separator:
   en: ", "
   zh-CN: "，"
+
+delegation.group.one:
+  en: "%{count} subagent"
+  zh-CN: "%{count} 个子智能体"
+
+delegation.group.other:
+  en: "%{count} subagents"
+  zh-CN: "%{count} 个子智能体"
+
+delegation.statusCount:
+  en: "%{count} %{status}"
+  zh-CN: "%{count} 个%{status}"
+
+delegation.dispatched:
+  en: "dispatched"
+  zh-CN: "已派发"
 
 delegation.queued:
   en: "queued"
@@ -537,12 +549,12 @@ delegation.running:
   zh-CN: "运行中"
 
 delegation.completed:
-  en: "done"
+  en: "completed"
   zh-CN: "已完成"
 
 delegation.failed:
-  en: "not finished"
-  zh-CN: "未完成"
+  en: "failed"
+  zh-CN: "失败"
 
 delegation.stopped:
   en: "stopped"
@@ -568,9 +580,9 @@ system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
 
-detail.prompt:
-  en: "$"
-  zh-CN: "$"
+detail.noOutput:
+  en: "No output"
+  zh-CN: "无输出"
 
 detail.omitted:
   en: "%{bytes} bytes omitted"
@@ -632,9 +644,9 @@ approval.subject.generic:
   en: "A tool call"
   zh-CN: "工具调用"
 
-approval.cwdPrompt:
-  en: "%{cwd} $"
-  zh-CN: "%{cwd} $"
+approval.directory:
+  en: "In %{cwd}"
+  zh-CN: "目录：%{cwd}"
 
 approval.deny:
   en: "Deny"
@@ -643,6 +655,10 @@ approval.deny:
 approval.allowSession:
   en: "Allow %{scope} for session"
   zh-CN: "本会话允许 %{scope}"
+
+approval.sessionScope:
+  en: "Session scope: %{scope}"
+  zh-CN: "本会话授权范围：%{scope}"
 
 approval.allowSessionShort:
   en: "Allow for session"
@@ -755,8 +771,8 @@ agent.busyLocked:
   zh-CN: "当前轮次结束后可以切换 Agent"
 
 agent.switchNote:
-  en: "Switching agents starts a new context"
-  zh-CN: "中途切换 Agent 会开启新的上下文"
+  en: "The next message starts a new context with this agent"
+  zh-CN: "下一条消息将由此 Agent 开启新的上下文"
 
 more.rename:
   en: "Rename"
@@ -981,8 +997,8 @@ archive.confirmTitle:
   zh-CN: "归档这个对话？"
 
 archive.confirmBody:
-  en: "“%{title}” moves to Archived in Settings. You can restore it there."
-  zh-CN: "「%{title}」会移到设置里的已归档，可以在那里恢复。"
+  en: "You can restore this chat from Archived in Settings."
+  zh-CN: "归档后可从设置的「已归档」中恢复。"
 
 common.cancel:
   en: "Cancel"
@@ -1109,8 +1125,8 @@ settings.archived.delete:
   zh-CN: "删除"
 
 settings.archived.deleteBody:
-  en: "“%{title}” and its history will be removed. This can't be undone."
-  zh-CN: "「%{title}」及其记录会被删除，无法恢复。"
+  en: "This chat and its history will be permanently deleted."
+  zh-CN: "对话及其历史记录将永久删除。"
 
 settings.archived.deleteTitle:
   en: "Delete this chat?"
@@ -1617,8 +1633,8 @@ settings.workspace.removeBody.other:
   zh-CN: "其中的 %{count} 个对话会被删除，磁盘上的文件夹保持不变。"
 
 settings.workspace.removeTitle:
-  en: "Remove “%{name}”?"
-  zh-CN: "移除「%{name}」？"
+  en: "Remove this workspace?"
+  zh-CN: "移除这个工作区？"
 
 settings.workspace.rename:
   en: "Rename"
@@ -1873,13 +1889,21 @@ picker.noEffort:
   en: "This model has no reasoning levels."
   zh-CN: "这个模型没有推理强度可选。"
 
+picker.modelWithEffort:
+  en: "%{model} (%{effort})"
+  zh-CN: "%{model}（%{effort}）"
+
 picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
 
-picker.agentDefaultHint:
-  en: "Passes no model, so %{agent} uses its own configuration"
-  zh-CN: "不指定模型，由 %{agent} 按自己的配置决定"
+picker.selectModel:
+  en: "Select a model"
+  zh-CN: "请选择模型"
+
+picker.useAgent:
+  en: "Use %{agent}"
+  zh-CN: "使用 %{agent}"
 
 picker.speed:
   en: "Speed"

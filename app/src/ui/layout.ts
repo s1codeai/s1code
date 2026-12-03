@@ -14,27 +14,17 @@ export const isCompact = () => widthClass() === "compact";
 export const isWide = () => widthClass() === "wide";
 
 export const columnWidth = 760;
-export const composerInset = 9;
+export const composerInset = 8 + 1;
+export const composerOverhang = 13;
 
-export function gutter(): number {
-  switch (widthClass()) {
-    case "wide":
-      return 24;
-    case "compact":
-      return 16;
-    default:
-      return 12;
-  }
+export function readingGutter(paneWidth: number): number {
+  if (paneWidth < 360) return 21;
+  if (paneWidth < 640) return 25;
+  return 32;
 }
 
-export function columnStyle() {
-  return { maxWidth: columnWidth, paddingHorizontal: gutter() };
-}
-
-export function composerStyle() {
-  return { maxWidth: columnWidth - 2 * gutter() + 2 * composerInset };
-}
-
-export function composerGutter(): number {
-  return gutter() - composerInset;
+export function composerTextMaxHeight(): number {
+  const lineHeight = 24;
+  const lines = Math.floor(windowSize().height / 3 / lineHeight);
+  return Math.max(2, Math.min(16, lines)) * lineHeight;
 }

@@ -39,12 +39,7 @@ export function visibleModels(agent: AgentView | undefined): ModelView[] {
 
 export function effortsFor(agent: AgentView | undefined, modelId: string): string[] {
   const model = agent?.models.find((candidate) => candidate.modelId === modelId);
-  if (model && model.efforts.length > 0) return model.efforts;
-  return agent?.efforts ?? [];
-}
-
-export function clampEffort(agent: AgentView | undefined, modelId: string, effort: string): string {
-  return effort && effortsFor(agent, modelId).includes(effort) ? effort : "";
+  return model?.efforts ?? agent?.efforts ?? [];
 }
 
 const statusTexts: Record<AgentStatus, () => string> = {
