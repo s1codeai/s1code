@@ -382,7 +382,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 | 表 | 职责 |
 | :--- | :--- |
 | `trusted_devices` | 已配对的客户端设备（§6.2，设计） |
-| `projects` | 工作区 |
+| `projects` | 工作区；`kind = scratch` 的一行是内置的「无工作区」项目 |
 | `threads` | Thread 元数据与原生会话 id |
 | `thread_events` | 只追加的事件日志 |
 | `thread_items` | 物化条目视图，快照直接读它 |
@@ -395,6 +395,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 - 消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
 - 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
+- 「无工作区」对话照搬 T3 Code 的 Scratch 项目，而不是把 `project_id` 改成可选：那样要改动协议与 Daemon 里所有按项目取工作目录的路径，而一个内置项目让排序、归档、审批、编排与断线重连全部原样复用。`project.ensure_scratch` 懒创建并幂等返回这一行（根目录 `<S1_HOME>/scratch`，位于 Git 检出内时拒绝，否则子目录会被当成外层仓库的一部分）。每个对话在创建时得到自己的子目录 `<日期>-<首条消息前五个词>-<thread id 尾部>`，记为 `worktree_path`，运行时本就优先用它作工作目录；它从不是 Git 仓库，所以没有分支与 `git_status`，工作台的 Git 视图按「非仓库」降级。对这一行的工作树、分支请求一律降级为该对话的文件夹，委派子任务共用父对话的文件夹；它不能重命名或移除，MCP 的项目列表照常列出并标出 `kind`。
 - 置顶由 `thread.update` 的 `pinned` 设置或清除，只改置顶不动 `updated_at`，归档不清除置顶。
 - `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[<model>].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`；ACP 取标准 `usage_update` 的 `used` / `size`。
 - 上下文明细是另一条通路：驱动发出 `DriverEvent::Context(ContextReport)`，Daemon 把每个线程最新的一份存进 `threads.context_report`（JSON），并通过线程摘要的 `context_updated_at` 广播变化；客户端在看到时间戳变化时用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字，显示名由客户端翻译。来源按各 Agent 真实可得的数据定：Claude Code 在每轮结束后向同一进程发 `get_context_usage` 控制请求，得到按类别（消息、系统提示词、工具、MCP、技能、记忆文件、自动压缩预留、剩余空间、延迟加载工具）的拆分与 MCP 工具、记忆文件清单；Codex 只有最后一次请求的 token 拆分（缓存输入、新输入、输出、推理）与上限；ACP（含 agy）用 `usage_update` 的总量加 `session/prompt` 返回的 `usage` 拆分。没有报告的 Agent 不显示上下文模块。换 Agent 时清空明细。

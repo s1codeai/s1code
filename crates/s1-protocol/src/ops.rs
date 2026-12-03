@@ -312,6 +312,12 @@ op!(
 );
 op!(ProjectRemove, "project.remove", ProjectRef, Empty);
 op!(
+    ProjectEnsureScratch,
+    "project.ensure_scratch",
+    Empty,
+    ProjectSummary
+);
+op!(
     WorkspaceEntriesList,
     "workspace.entries",
     WorkspaceEntriesParams,
@@ -376,6 +382,21 @@ mod tests {
         assert!(params.interaction_mode.is_none());
         assert!(params.permission_mode.is_none());
         assert!(params.effort.is_none());
+    }
+
+    #[test]
+    fn projects_without_a_kind_are_workspaces() {
+        let project: ProjectSummary = serde_json::from_value(serde_json::json!({
+            "project_id": "prj_1", "name": "a", "workspace_root": "/a",
+            "created_at": 1, "updated_at": 1
+        }))
+        .unwrap();
+        assert_eq!(project.kind, crate::model::ProjectKind::Workspace);
+        let mut scratch = project.clone();
+        scratch.kind = crate::model::ProjectKind::Scratch;
+        let value = serde_json::to_value(&scratch).unwrap();
+        assert_eq!(value["kind"], "scratch");
+        assert!(scratch.is_scratch());
     }
 
     #[test]

@@ -401,3 +401,27 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(app.shows("id:env-menu")).toBe(true);
   expect(missingKeys(app.texts())).toEqual([]);
 });
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`a chat with no workspace lands under Chats in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const zh = locale === "zh-CN";
+    const none = zh ? "无工作区" : "No workspace";
+    const prompt = zh ? "随便聊聊旅行计划" : "Chat about weekend plans";
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-starters");
+    await app.press("id:new-project-menu");
+    await app.press("id:new-no-workspace");
+    await app.waitFor(`id:new-status-line >> text:${none}`);
+    expect(app.shows("id:new-starters")).toBe(false);
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor(`id:chats-section >> text:${prompt}`, { timeout: 10000 });
+    expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
+    await app.waitFor(`id:env-menu >> text:${none}`);
+    expect(app.shows("id:git-status")).toBe(false);
+    expect(app.count(`id:sidebar >> text:${none}`)).toBe(0);
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}

@@ -2,10 +2,10 @@ use s1_protocol::RpcError;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
     AgentRefresh, DaemonInfoGet, Empty, MessageSend, MessageSendParams, PermissionResolve,
-    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectRef, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams, RunCancel,
-    SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork, ThreadRef,
-    ThreadUpdate, ThreadUpdateParams,
+    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ProjectEnsureScratch, ProjectRef,
+    ProjectRemove, ProjectUpdate, ProjectUpdateParams, QuestionAnswer, QuestionAnswerParams,
+    RunCancel, SettingsUpdate, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadFork,
+    ThreadRef, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::settings::SettingsUpdateParams;
@@ -44,6 +44,7 @@ pub enum Action {
     CreateProject {
         workspace_root: String,
     },
+    EnsureScratchProject,
     UpdateProject {
         project_id: String,
         name: Option<String>,
@@ -109,6 +110,12 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
         Action::RefreshAgents => done(session.request::<AgentRefresh>(&Empty {}).await),
         Action::RestartDaemon => restart_daemon(session).await,
         Action::CreateProject { workspace_root } => create_project(session, workspace_root).await,
+        Action::EnsureScratchProject => {
+            match session.request::<ProjectEnsureScratch>(&Empty {}).await {
+                Ok(project) => ActionResult::with_id(project.project_id.to_string()),
+                Err(error) => failed(error),
+            }
+        }
         Action::UpdateProject {
             project_id,
             name,

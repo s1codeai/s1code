@@ -1473,3 +1473,74 @@ async fn worktree_tools_follow_t3() {
     .await;
     assert_eq!(stop["message"], "This workflow is no longer running.");
 }
+
+#[tokio::test]
+async fn scratch_launches_get_their_own_folders_and_ignore_worktrees_like_t3() {
+    let h = paced_harness(Duration::from_millis(40), PermissionMode::FullAccess).await;
+    let home = tempfile::tempdir().unwrap();
+    h.engine.set_paths(DaemonPaths {
+        home: home.path().to_path_buf(),
+        ..Default::default()
+    });
+    start_parent_turn(&h).await;
+    let token = token(&h);
+    let store = h.engine.store().clone();
+    let folder_of = |launched: &Value| {
+        let id = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+        let thread = store.thread(&id).unwrap();
+        assert_eq!(thread.branch, None);
+        std::path::PathBuf::from(thread.worktree_path.unwrap())
+    };
+
+    let first = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({ "title": "Weekend notes", "scratch": true }),
+    )
+    .await;
+    let project_id = first["projectId"].as_str().unwrap().to_owned();
+    let project = store
+        .project(&s1_protocol::ids::ProjectId::from_raw(project_id.clone()))
+        .unwrap();
+    assert!(project.is_scratch());
+    let one = folder_of(&first);
+    assert_eq!(one.parent().unwrap(), home.path().join("scratch"));
+    assert!(
+        one.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains("-weekend-notes-")
+    );
+
+    let second = call(
+        &h,
+        &token,
+        "s1_thread_launch",
+        json!({
+            "title": "More notes",
+            "projectId": project_id,
+            "workspaceStrategy": { "type": "worktree", "baseRef": "main" }
+        }),
+    )
+    .await;
+    assert_eq!(second["projectId"], project_id);
+    let two = folder_of(&second);
+    assert_eq!(two.parent().unwrap(), home.path().join("scratch"));
+    assert_ne!(one, two);
+
+    let listed = call(&h, &token, "s1_project_list", json!({})).await;
+    let kinds: Vec<(String, String)> = listed["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["id"].as_str().unwrap().to_owned(),
+                p["kind"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert!(kinds.contains(&(project_id, "scratch".to_owned())));
+    assert!(kinds.contains(&(h.thread.project_id.to_string(), "workspace".to_owned())));
+}

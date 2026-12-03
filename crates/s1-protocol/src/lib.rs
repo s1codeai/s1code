@@ -22,7 +22,7 @@ pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
 pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
 pub use item::{ActionCode, Item, ItemBody, ItemStatus};
 pub use model::{
-    AgentInfo, AgentKind, AgentStatus, ModelInfo, PendingPermission, ProjectSummary,
+    AgentInfo, AgentKind, AgentStatus, ModelInfo, PendingPermission, ProjectKind, ProjectSummary,
     ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand, SlashCommandInput,
     ThreadStatus, ThreadSummary, Timestamp, WorkspaceCatalog, WorkspaceCatalogParams, now_ms,
 };

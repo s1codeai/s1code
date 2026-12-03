@@ -51,6 +51,7 @@ export type {
   OfflineReason,
   PermissionMode,
   PlanEntryView,
+  ProjectKind,
   ProjectView,
   SettingsView,
   SystemCode,
@@ -207,6 +208,10 @@ function selectDefault() {
 export const environmentOf = (envId: string) => environmentsSignal().find((env) => env.envId === envId);
 export const localEnvironment = () => environmentsSignal().find((env) => env.envId === LOCAL);
 export const projects = () => projectsSignal();
+export const NO_WORKSPACE = "scratch";
+export const isScratch = (project: ProjectView | undefined) => project?.kind === "scratch";
+export const workspaces = () => projectsSignal().filter((project) => !isScratch(project));
+export const scratchProject = () => projectsSignal().find((project) => isScratch(project));
 export const agents = () => agentsSignal();
 export const settings = () => settingsSignal();
 export const appVersion = () => Client.appVersion();
@@ -339,6 +344,14 @@ export function projectOf(thread: ThreadView | undefined): ProjectView | undefin
   return projectsSignal().find((project) => project.projectId === thread.projectId && project.envId === thread.envId);
 }
 
+export function rootOf(thread: ThreadView | undefined): string | undefined {
+  return thread?.worktreePath ?? projectOf(thread)?.workspaceRoot;
+}
+
+export function isScratchThread(thread: ThreadView | undefined): boolean {
+  return isScratch(projectOf(thread));
+}
+
 export function threadsOf(project: ProjectView): ThreadView[] {
   return threads().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
 }
@@ -444,6 +457,12 @@ export async function addProject(title: string): Promise<ActionResult | null> {
   if (!path) return null;
   const result = await Client.createProject(LOCAL, path);
   if (result.ok && result.id) preferredProjectSignal.set(result.id);
+  return result;
+}
+
+export async function ensureScratchProject(): Promise<ActionResult> {
+  const result = await Client.ensureScratchProject(LOCAL);
+  if (result.ok && result.id && untracked(() => preferredProjectSignal()) === NO_WORKSPACE) preferredProjectSignal.set(result.id);
   return result;
 }
 

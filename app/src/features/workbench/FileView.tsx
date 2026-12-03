@@ -1,6 +1,6 @@
 import { effect, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, projectOf, workspaceFileRead, type FileTextView } from "../../store/client";
+import { currentThread, rootOf, workspaceFileRead, type FileTextView } from "../../store/client";
 import { CodeView } from "../../ui/CodeView";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
@@ -71,7 +71,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
     const value = props.doc.view();
     return value && !value.binary && !value.error ? value : null;
   };
-  const root = () => projectOf(currentThread())?.workspaceRoot ?? "";
+  const root = () => rootOf(currentThread()) ?? "";
   return (
     <>
       <If when={isMarkdown(props.path)}>

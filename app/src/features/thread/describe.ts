@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { currentThread, projectOf, allThreads } from "../../store/client";
+import { currentThread, rootOf, allThreads } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/client";
 import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
@@ -108,7 +108,7 @@ function searchTrailer(item: ItemView): string | undefined {
 }
 
 function workspacePath(path: string): string {
-  return relativePath(path, projectOf(currentThread())?.workspaceRoot);
+  return relativePath(path, rootOf(currentThread()));
 }
 
 function toolName(tool: string): string {

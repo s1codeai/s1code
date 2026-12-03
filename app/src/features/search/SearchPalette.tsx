@@ -1,14 +1,14 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId, openThread, projectOf, projects, source, startNewThread, threads, type ThreadView } from "../../store/client";
+import { currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
-import { agentName } from "../shell/names";
+import { agentName, workspaceName } from "../shell/names";
 import {
   detailsOpen,
   openSideChat,
@@ -44,10 +44,10 @@ function items(): CommandItem[] {
   const chats = threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
     id: `thread:${thread.threadId}`,
     label: thread.title || t("thread.untitled"),
-    keywords: [agentName(thread.agentId), projectOf(thread)?.name ?? ""],
+    keywords: [agentName(thread.agentId), workspaceName(projectOf(thread))],
     group: t("search.chats"),
   }));
-  const workspaces = projects().map((project) => ({
+  const workspaces = workspaceList().map((project) => ({
     id: `workspace:${project.projectId}`,
     label: t("sidebar.newChatIn", { name: project.name }),
     keywords: [project.name, project.workspaceRoot],

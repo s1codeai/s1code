@@ -151,6 +151,8 @@ mirror!(
     }
 );
 
+mirror!(ProjectKind = model::ProjectKind { Workspace, Scratch });
+
 mirror!(
     CreationSource = model::CreationSource {
         Web,

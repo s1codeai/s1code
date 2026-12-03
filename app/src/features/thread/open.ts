@@ -1,11 +1,11 @@
-import { currentThread, openThread, projectOf } from "../../store/client";
+import { currentThread, openThread, rootOf } from "../../store/client";
 import { openFileInWorkbench } from "../shell/state";
 import { fileTarget, threadTarget } from "./links";
 
 function workspaceRoot(): string | undefined {
   const thread = currentThread();
   if (!thread) return undefined;
-  return projectOf(thread)?.workspaceRoot;
+  return rootOf(thread);
 }
 
 export function openLink(url: string) {

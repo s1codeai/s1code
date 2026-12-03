@@ -28,6 +28,10 @@ sidebar.noChats:
   en: "No chats yet"
   zh-CN: "还没有对话"
 
+sidebar.chats:
+  en: "Chats"
+  zh-CN: "对话"
+
 sidebar.workspaces:
   en: "Workspaces"
   zh-CN: "工作区"
@@ -974,15 +978,13 @@ new.noAgents:
   en: "No agent available"
   zh-CN: "没有可用的 Agent"
 
+new.noWorkspace:
+  en: "No workspace"
+  zh-CN: "无工作区"
 
-
-new.emptyTitle:
-  en: "Open a workspace to get started"
-  zh-CN: "先打开一个工作区"
-
-new.emptyHint:
-  en: "Pick a folder on this Mac. Agents work inside it."
-  zh-CN: "选择本机上的一个文件夹，Agent 会在其中工作。"
+new.noWorkspaceHint:
+  en: "A plain chat in its own folder"
+  zh-CN: "在独立文件夹里的普通对话"
 
 connection.connecting:
   en: "Connecting…"

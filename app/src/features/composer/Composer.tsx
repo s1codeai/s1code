@@ -4,11 +4,13 @@ import {
   agents,
   approvalsFor,
   projectOf,
+  rootOf,
   setThreadPlan,
   settings,
   threads,
   switchAgent,
 } from "../../store/client";
+import { workspaceName } from "../shell/names";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../shell/feedback";
@@ -127,7 +129,7 @@ export function Composer() {
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}
         />
-        <EnvBar root={projectOf(scope.thread())?.workspaceRoot} project={projectOf(scope.thread())?.name} />
+        <EnvBar root={rootOf(scope.thread())} project={workspaceName(projectOf(scope.thread()))} />
       </View>
     </View>
   );

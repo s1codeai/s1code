@@ -272,6 +272,10 @@ impl Client {
         run(&env_id, action).await
     }
 
+    pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::EnsureScratchProject)).await
+    }
+
     pub async fn create_thread(
         env_id: String,
         project_id: String,
