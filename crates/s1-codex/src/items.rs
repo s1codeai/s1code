@@ -61,6 +61,32 @@ pub struct Items {
     pending: HashSet<String>,
 }
 
+pub struct Spawn {
+    pub key: String,
+    pub thread: String,
+    pub title: Option<String>,
+    pub model: Option<String>,
+}
+
+fn subagent_name(item: &Value) -> Option<String> {
+    str_of(item, "agentPath")
+        .and_then(|path| path.rsplit('/').next())
+        .and_then(|name| trimmed(Some(name)))
+        .map(|name| name.replace('_', " "))
+}
+
+pub fn user_text(item: &Value) -> Option<String> {
+    let text: Vec<&str> = item
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| str_of(part, "type") == Some("text"))
+        .filter_map(|part| str_of(part, "text"))
+        .collect();
+    trimmed(Some(&text.join("\n")))
+}
+
 pub fn item_status(status: Option<&str>) -> ItemStatus {
     match status {
         Some("completed") => ItemStatus::Completed,
@@ -454,13 +480,48 @@ impl Items {
         }
     }
 
-    pub fn spawned_thread<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
-        let item = params.get("item")?;
-        (matches!(method, "item/started" | "item/completed")
-            && str_of(item, "type") == Some("subAgentActivity")
-            && str_of(item, "kind") == Some("started"))
-        .then(|| str_of(item, "agentThreadId"))
-        .flatten()
+    pub fn spawned(method: &str, params: &Value) -> Vec<Spawn> {
+        let Some(item) = params
+            .get("item")
+            .filter(|_| matches!(method, "item/started" | "item/completed"))
+        else {
+            return Vec::new();
+        };
+        let model = trimmed(str_of(item, "model"));
+        match str_of(item, "type") {
+            Some("subAgentActivity") if str_of(item, "kind") == Some("started") => {
+                trimmed(str_of(item, "agentThreadId"))
+                    .map(|thread| Spawn {
+                        key: format!("subagent:{thread}"),
+                        thread,
+                        title: subagent_name(item),
+                        model,
+                    })
+                    .into_iter()
+                    .collect()
+            }
+            Some("collabAgentToolCall") if str_of(item, "tool") == Some("spawnAgent") => {
+                let id = str_of(item, "id").unwrap_or_default();
+                item.get("receiverThreadIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .enumerate()
+                    .map(|(index, thread)| Spawn {
+                        key: if index == 0 {
+                            id.to_owned()
+                        } else {
+                            format!("{id}:{thread}")
+                        },
+                        thread: thread.to_owned(),
+                        title: None,
+                        model: model.clone(),
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     pub fn on_child(
@@ -502,10 +563,7 @@ impl Items {
             Some("interrupted") => ItemStatus::Cancelled,
             _ => ItemStatus::Running,
         };
-        let name = str_of(item, "agentPath")
-            .and_then(|path| path.rsplit('/').next())
-            .and_then(|name| trimmed(Some(name)))
-            .map(|name| name.replace('_', " "));
+        let name = subagent_name(item);
         let key = format!("subagent:{thread}");
         let tool = self.tools.entry(key.clone()).or_insert_with(|| Tool {
             turn_id: turn_id.to_owned(),

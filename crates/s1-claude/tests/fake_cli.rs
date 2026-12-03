@@ -8,7 +8,7 @@ use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::inherited;
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig};
+use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig, SubagentUpdate};
 use serde_json::Value;
 
 const FAKE_CLAUDE: &str = r##"#!/usr/bin/env python3
@@ -149,6 +149,16 @@ while True:
         answers = reply.get("updatedInput", {}).get("answers", {})
         out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ask", "type": "tool_result", "content": json.dumps(answers), "is_error": False}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-ask"})
         result("answered")
+    elif text == "delegate":
+        init()
+        agent = {"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}
+        out({"type": "assistant", "message": {"id": "msg_agent", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent, "caller": {"type": "direct"}}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-agent"})
+        out({"type": "system", "subtype": "task_started", "task_id": "a97", "tool_use_id": "toolu_agent", "description": "Say pong", "task_type": "local_agent", "session_id": session})
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "Async agent launched successfully."}]}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-agent", "tool_use_result": {"isAsync": True, "status": "async_launched", "agentId": "a97", "description": "Say pong", "prompt": "Reply with pong."}})
+        out({"type": "assistant", "message": {"id": "msg_child", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "thinking it over"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-1"})
+        result("launched")
+        out({"type": "assistant", "message": {"id": "msg_child_2", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-2"})
+        out({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_agent", "status": "completed", "output_file": "", "summary": "pong", "session_id": session})
     elif text == "wait":
         init()
         stream(0, "msg_wait", ["working"])
@@ -644,4 +654,62 @@ async fn missing_program_is_not_installed() {
         matches!(error, s1_provider::StartError::NotInstalled(_)),
         "{error:?}"
     );
+}
+
+fn child_ended(event: &DriverEvent) -> bool {
+    matches!(
+        event,
+        DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }
+            if matches!(**inner, DriverEvent::TurnEnded { .. })
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn background_agent_mirrors_into_a_subagent_that_outlives_the_turn() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::prompt("delegate"));
+    let turn = until(&mut handle, turn_ended).await;
+    let started = turn.iter().position(|e| {
+        matches!(
+            e,
+            DriverEvent::Subagent { key, update: SubagentUpdate::Started { title: Some(title), session: None, .. } }
+                if key == "toolu_agent" && title == "Say pong"
+        )
+    });
+    let tool = turn.iter().position(|e| {
+        matches!(e, DriverEvent::Tool { key, body: ItemBody::Generic { action: ActionCode::Delegate, .. }, .. } if key == "toolu_agent")
+    });
+    assert!(tool.is_some() && tool < started, "{turn:?}");
+    assert!(turn.iter().any(|e| matches!(
+        e,
+        DriverEvent::Subagent { update: SubagentUpdate::Prompt(prompt), .. } if prompt == "Reply with pong."
+    )));
+    assert!(!turn.iter().any(child_ended), "{turn:?}");
+    assert!(!turn.iter().any(|e| matches!(
+        e,
+        DriverEvent::Text { delta, .. } if delta.contains("thinking it over")
+    )));
+    let after = until(&mut handle, child_ended).await;
+    assert!(
+        after
+            .iter()
+            .all(|e| matches!(e, DriverEvent::Subagent { key, .. } if key == "toolu_agent")),
+        "{after:?}"
+    );
+    assert!(after.iter().any(|e| matches!(
+        e,
+        DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }
+            if matches!(&**inner, DriverEvent::TextDone { text: Some(t), .. } if t == "pong")
+    )));
+    assert!(matches!(
+        after.last(),
+        Some(DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. })
+            if matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::EndTurn, .. })
+    ));
+    shutdown(handle).await;
 }

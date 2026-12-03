@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::process::Stdio;
 use std::time::Duration;
@@ -218,8 +218,9 @@ impl Peer {
         let mut model = config.model;
         let mut prompt = None;
         let mut mode_changes = HashSet::new();
-        let mut approvals = HashMap::new();
+        let mut approvals: HashMap<String, (Value, Value)> = HashMap::new();
         let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
         let mut meter = Meter::default();
         enum Input {
             Command(Option<DriverCommand>),
@@ -277,8 +278,12 @@ impl Peer {
                                     json!({"id":id,"result":{"outcome":{"outcome":"cancelled"}}}),
                                 )
                                 .await?;
-                                let _ =
-                                    tx.send(DriverEvent::ApprovalWithdrawn { request_key: key });
+                                let _ = tx.send(subagents.request_event(
+                                    &key,
+                                    DriverEvent::ApprovalWithdrawn {
+                                        request_key: key.clone(),
+                                    },
+                                ));
                             }
                         }
                         Some(DriverCommand::Answer {
@@ -304,29 +309,18 @@ impl Peer {
                             }
                         }
                         Some("session/update") if params["sessionId"] == session => {
-                            emit_update(&params["update"], tx, &mut tools)
+                            emit_update(&params["update"], tx, &mut tools, &mut subagents)
                         }
                         Some("session/request_permission")
                             if params["sessionId"] == session && prompt.is_some() =>
                         {
-                            let tool = &params["toolCall"];
                             let key = frame["id"].to_string();
                             approvals.insert(
                                 key.clone(),
                                 (frame["id"].clone(), params["options"].clone()),
                             );
-                            let _ = tx.send(DriverEvent::Approval(ApprovalRequest {
-                                request_key: key,
-                                tool_key: tool["toolCallId"].as_str().map(str::to_owned),
-                                action: action(tool),
-                                title: tool["title"].as_str().map(str::to_owned),
-                                path: tool["locations"][0]["path"].as_str().map(str::to_owned),
-                                command: None,
-                                cwd: None,
-                                offers_session: false,
-                                session_covers_kind: false,
-                                always_ask: true,
-                            }));
+                            let _ =
+                                tx.send(permission_event(key, &params["toolCall"], &mut subagents));
                         }
                         Some(_) => self.unsupported(&frame).await?,
                         None if frame["id"]
@@ -349,6 +343,7 @@ impl Peer {
                                 Some("end_turn") => StopReason::EndTurn,
                                 _ => StopReason::Failed,
                             };
+                            subagents.finish(stop, &tools, tx);
                             let usage = meter.turn(&frame["result"]["usage"]);
                             if let Some(report) = meter.report() {
                                 let _ = tx.send(DriverEvent::Context(report));
@@ -445,10 +440,159 @@ fn action(tool: &Value) -> ActionCode {
     serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call)
 }
 
+const LAUNCH_TOOLS: [&str; 2] = ["invoke_subagent", "start_subagent"];
+
+fn text_field(value: &Value, key: &str) -> Option<String> {
+    value[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn is_launch(update: &Value) -> bool {
+    let named = |name: &str| {
+        LAUNCH_TOOLS
+            .iter()
+            .any(|tool| name.trim().trim_end_matches('?').ends_with(tool))
+    };
+    update["kind"].as_str().is_none_or(|kind| kind == "other")
+        && update["_meta"]["is_mcp_tool_call"] != true
+        && (update["name"].as_str().is_some_and(named)
+            || update["title"].as_str().is_some_and(named))
+}
+
+fn launch_body(update: &Value) -> ItemBody {
+    let input = &update["rawInput"];
+    ItemBody::Generic {
+        action: ActionCode::Delegate,
+        tool: update["name"].as_str().unwrap_or(LAUNCH_TOOLS[0]).into(),
+        target: text_field(input, "Role").or_else(|| text_field(input, "TypeName")),
+        result: None,
+    }
+}
+
+#[derive(Default)]
+struct Subagents {
+    open: Vec<String>,
+    prompted: HashSet<String>,
+    unassigned: VecDeque<String>,
+    owners: HashMap<String, String>,
+    requests: HashMap<String, String>,
+}
+
+impl Subagents {
+    fn launch(&mut self, id: &str, update: &Value, tx: &mpsc::UnboundedSender<DriverEvent>) {
+        let input = &update["rawInput"];
+        if !self.open.iter().any(|key| key == id) {
+            self.open.push(id.to_owned());
+            self.unassigned.push_back(id.to_owned());
+            let _ = tx.send(DriverEvent::Subagent {
+                key: id.to_owned(),
+                update: SubagentUpdate::Started {
+                    title: text_field(input, "Role").or_else(|| text_field(input, "TypeName")),
+                    model: None,
+                    session: None,
+                },
+            });
+        }
+        if let Some(prompt) = text_field(input, "Prompt")
+            && self.prompted.insert(id.to_owned())
+        {
+            let _ = tx.send(DriverEvent::Subagent {
+                key: id.to_owned(),
+                update: SubagentUpdate::Prompt(prompt),
+            });
+        }
+    }
+
+    fn owner(&mut self, id: &str) -> Option<String> {
+        let (prefix, _) = id.split_once(':')?;
+        if let Some(key) = self.owners.get(prefix) {
+            return Some(key.clone());
+        }
+        let key = self
+            .unassigned
+            .pop_front()
+            .or_else(|| self.open.last().cloned())?;
+        self.owners.insert(prefix.to_owned(), key.clone());
+        Some(key)
+    }
+
+    fn request_event(&self, request_key: &str, event: DriverEvent) -> DriverEvent {
+        match self.requests.get(request_key) {
+            Some(owner) => DriverEvent::subagent(owner, event),
+            None => event,
+        }
+    }
+
+    fn finish(
+        &mut self,
+        stop: StopReason,
+        tools: &HashMap<String, serde_json::Map<String, Value>>,
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) {
+        let cancelled = stop == StopReason::Cancelled;
+        for key in self.open.drain(..) {
+            if let Some(update) = tools.get(&key) {
+                let update = Value::Object(update.clone());
+                let _ = tx.send(DriverEvent::Tool {
+                    key: key.clone(),
+                    status: if update["status"] == "failed" {
+                        ItemStatus::Failed
+                    } else if cancelled {
+                        ItemStatus::Cancelled
+                    } else {
+                        ItemStatus::Completed
+                    },
+                    urgent: true,
+                    body: launch_body(&update),
+                });
+            }
+            let _ = tx.send(DriverEvent::subagent(
+                &key,
+                DriverEvent::TurnEnded {
+                    stop: if cancelled {
+                        StopReason::Cancelled
+                    } else {
+                        StopReason::EndTurn
+                    },
+                    failure: None,
+                    usage: Usage::default(),
+                },
+            ));
+        }
+        *self = Self::default();
+    }
+}
+
+fn permission_event(key: String, tool: &Value, subagents: &mut Subagents) -> DriverEvent {
+    let tool_key = tool["toolCallId"].as_str().map(str::to_owned);
+    if let Some(owner) = tool_key.as_deref().and_then(|id| subagents.owner(id)) {
+        subagents.requests.insert(key.clone(), owner);
+    }
+    subagents.request_event(
+        &key,
+        DriverEvent::Approval(ApprovalRequest {
+            request_key: key.clone(),
+            tool_key,
+            action: action(tool),
+            title: tool["title"].as_str().map(str::to_owned),
+            path: tool["locations"][0]["path"].as_str().map(str::to_owned),
+            command: None,
+            cwd: None,
+            offers_session: false,
+            session_covers_kind: false,
+            always_ask: true,
+        }),
+    )
+}
+
 fn emit_update(
     update: &Value,
     tx: &mpsc::UnboundedSender<DriverEvent>,
     tools: &mut HashMap<String, serde_json::Map<String, Value>>,
+    subagents: &mut Subagents,
 ) {
     let event = match update["sessionUpdate"].as_str() {
         Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
@@ -475,17 +619,35 @@ fn emit_update(
             let stored = tools.entry(id.into()).or_default();
             stored.extend(fields.clone());
             let update = Value::Object(stored.clone());
+            if is_launch(&update) {
+                subagents.launch(id, &update, tx);
+                let _ = tx.send(DriverEvent::Tool {
+                    key: id.into(),
+                    status: if update["status"] == "failed" {
+                        ItemStatus::Failed
+                    } else {
+                        ItemStatus::Running
+                    },
+                    urgent: true,
+                    body: launch_body(&update),
+                });
+                return;
+            }
             let status = match update["status"].as_str() {
                 Some("completed") => ItemStatus::Completed,
                 Some("failed") => ItemStatus::Failed,
                 Some("pending") => ItemStatus::Pending,
                 _ => ItemStatus::Running,
             };
-            DriverEvent::Tool {
+            let event = DriverEvent::Tool {
                 key: id.into(),
                 status,
                 urgent: true,
                 body: tool_body(&update, id),
+            };
+            match subagents.owner(id) {
+                Some(owner) => DriverEvent::subagent(&owner, event),
+                None => event,
             }
         }
         _ => return,
@@ -542,13 +704,110 @@ mod tests {
     }
 
     #[test]
+    fn recorded_subagent_mirrors_its_gated_tool_and_approval_into_the_child() {
+        let frames: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/agy-subagent.json")).unwrap();
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
+        for frame in &frames {
+            match frame["method"].as_str() {
+                Some("session/request_permission") => {
+                    let event = permission_event(
+                        frame["id"].to_string(),
+                        &frame["params"]["toolCall"],
+                        &mut subagents,
+                    );
+                    let _ = tx.send(event);
+                }
+                _ => emit_update(&frame["params"]["update"], &tx, &mut tools, &mut subagents),
+            }
+        }
+        subagents.finish(StopReason::EndTurn, &tools, &tx);
+        let launch = "call_1943731596960905078";
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            seen.push(event);
+        }
+        let wrapped: Vec<&DriverEvent> = seen
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Subagent {
+                    key,
+                    update: SubagentUpdate::Event(inner),
+                } if key == launch => Some(inner.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert!(seen.iter().any(|event| matches!(
+            event,
+            DriverEvent::Subagent { key, update: SubagentUpdate::Started { title: Some(title), session: None, .. } }
+                if key == launch && title == "Command Runner"
+        )));
+        assert_eq!(
+            seen.iter()
+                .filter(|event| matches!(
+                    event,
+                    DriverEvent::Subagent { update: SubagentUpdate::Prompt(text), .. }
+                        if text.starts_with("Run the shell command")
+                ))
+                .count(),
+            1
+        );
+        assert!(wrapped.iter().any(|event| matches!(
+            event,
+            DriverEvent::Approval(request) if request.tool_key.as_deref().is_some_and(|k| k.ends_with("call_11080732965158502681"))
+        )));
+        assert!(wrapped.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool {
+                status: ItemStatus::Completed,
+                body: ItemBody::Generic { .. },
+                ..
+            }
+        )));
+        assert!(matches!(
+            wrapped.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ));
+        let rows: Vec<(ItemStatus, &ItemBody)> = seen
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool {
+                    key, status, body, ..
+                } if key == launch => Some((*status, body)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            rows[..rows.len() - 1]
+                .iter()
+                .all(|(status, _)| *status == ItemStatus::Running)
+        );
+        assert!(matches!(
+            rows.last(),
+            Some((ItemStatus::Completed, ItemBody::Generic { action: ActionCode::Delegate, target: Some(target), .. }))
+                if target == "Command Runner"
+        ));
+        assert!(!seen.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool { key, .. } | DriverEvent::Approval(ApprovalRequest { tool_key: Some(key), .. })
+                if key.contains(':')
+        )));
+    }
+
+    #[test]
     fn recorded_edit_finishes_with_the_same_id_and_diff() {
         let updates: Vec<Value> =
             serde_json::from_str(include_str!("../tests/fixtures/agy-edit.json")).unwrap();
         let (tx, mut events) = mpsc::unbounded_channel();
         let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
         for update in &updates {
-            emit_update(update, &tx, &mut tools);
+            emit_update(update, &tx, &mut tools, &mut subagents);
             let DriverEvent::Tool {
                 key, status, body, ..
             } = events.try_recv().unwrap()

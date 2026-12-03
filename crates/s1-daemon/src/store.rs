@@ -347,6 +347,14 @@ impl Store {
         Ok(())
     }
 
+    pub fn adopt_agent_session(&self, id: &ThreadId, session: &str) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE threads SET agent_session_id = ?2, context_agent_id = agent_id WHERE thread_id = ?1",
+            params![id.as_str(), session],
+        )?;
+        Ok(())
+    }
+
     pub fn set_status(
         &self,
         id: &ThreadId,

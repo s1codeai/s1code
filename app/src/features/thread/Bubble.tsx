@@ -4,6 +4,7 @@ import { openThread } from "../../store/client";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Txt } from "../../ui/Txt";
 import { messageSegments, type MessageSegment } from "../composer/richDraft";
+import { agentName } from "../shell/names";
 import { openFileInWorkbench } from "../shell/state";
 import { fileHint, modelReference, threadHint } from "./references";
 import { scopedTestId, ThreadScopeContext } from "./scope";
@@ -44,7 +45,7 @@ export function Bubble(props: { itemId: string }) {
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
-            {t("thread.delegatedBy", { agent: agent() })}
+            {t("thread.delegatedBy", { agent: agentName(agent()) })}
           </Txt>
         )}
       </If>

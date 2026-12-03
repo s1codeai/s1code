@@ -1,0 +1,518 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use s1_client_core::net::DaemonClient;
+use s1_daemon::engine::Engine;
+use s1_daemon::launcher::{Launcher, Start};
+use s1_daemon::server::handle_connection;
+use s1_daemon::store::Store;
+use s1_protocol::event::{DeltaChannel, EnvEvent, StopReason, ThreadEvent, Usage};
+use s1_protocol::ids::{ClientMsgId, ThreadId};
+use s1_protocol::item::{ActionCode, CommandOutput, DelegationStatus, ItemBody, ItemStatus};
+use s1_protocol::model::{AgentKind, CreationSource};
+use s1_protocol::ops::{
+    Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
+    PermissionResolveParams, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams,
+    ThreadSubscribe, ThreadSubscribeParams,
+};
+use s1_protocol::permission::{Decision, PermissionMode};
+use s1_protocol::rpc::EventFrame;
+use s1_provider::{
+    AgentRegistry, AgentSpec, ApprovalRequest, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
+    Env, LaunchCommand, Provider, ProviderStatus, SessionConfig, SubagentUpdate,
+};
+use s1_transport::Connection;
+use tokio::sync::mpsc;
+
+type Log = Arc<Mutex<Vec<DriverCommand>>>;
+
+struct ScriptedProvider {
+    log: Log,
+    configs: Arc<Mutex<Vec<SessionConfig>>>,
+}
+
+impl Provider for ScriptedProvider {
+    fn capabilities(&self) -> s1_protocol::model::Capabilities {
+        s1_protocol::model::Capabilities::native()
+    }
+
+    fn start(&self, config: SessionConfig) -> Start {
+        self.configs.lock().unwrap().push(config);
+        let log = self.log.clone();
+        Box::pin(async move { Ok(driver(log)) })
+    }
+
+    fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+        Box::pin(async { ProviderStatus::default() })
+    }
+}
+
+fn exec(status_output: &str, exit: Option<i32>) -> ItemBody {
+    ItemBody::ExecCommand {
+        command: "cargo test".into(),
+        cwd: None,
+        exit_code: exit,
+        duration_ms: None,
+        output: CommandOutput {
+            head: status_output.into(),
+            ..CommandOutput::default()
+        },
+    }
+}
+
+fn delegate(result: Option<&str>) -> ItemBody {
+    ItemBody::Generic {
+        action: ActionCode::Delegate,
+        tool: "subAgent".into(),
+        target: Some("Reviewer".into()),
+        result: result.map(|r| serde_json::json!(r)),
+    }
+}
+
+fn child(event: DriverEvent) -> DriverEvent {
+    DriverEvent::subagent("sub", event)
+}
+
+fn ended(stop: StopReason) -> DriverEvent {
+    DriverEvent::TurnEnded {
+        stop,
+        failure: None,
+        usage: Usage::default(),
+    }
+}
+
+fn driver(log: Log) -> DriverHandle {
+    let (commands, mut rx) = mpsc::unbounded_channel::<DriverCommand>();
+    let (tx, events) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let _ = tx.send(DriverEvent::Ready {
+            native_id: "parent-native".into(),
+        });
+        while let Some(command) = rx.recv().await {
+            log.lock().unwrap().push(command.clone());
+            match command {
+                DriverCommand::Prompt { text, .. } if text == "background" => {
+                    for event in [
+                        DriverEvent::Tool {
+                            key: "sub".into(),
+                            status: ItemStatus::Running,
+                            body: delegate(None),
+                            urgent: true,
+                        },
+                        DriverEvent::Subagent {
+                            key: "sub".into(),
+                            update: SubagentUpdate::Started {
+                                title: Some("Reviewer".into()),
+                                model: None,
+                                session: None,
+                            },
+                        },
+                        DriverEvent::Subagent {
+                            key: "sub".into(),
+                            update: SubagentUpdate::Prompt("review in the background".into()),
+                        },
+                        DriverEvent::Tool {
+                            key: "sub".into(),
+                            status: ItemStatus::Completed,
+                            body: delegate(Some("Async agent launched")),
+                            urgent: true,
+                        },
+                        ended(StopReason::EndTurn),
+                        child(DriverEvent::TextDone {
+                            key: "child-msg".into(),
+                            channel: DeltaChannel::Message,
+                            text: Some("Background review done".into()),
+                        }),
+                        child(ended(StopReason::EndTurn)),
+                    ] {
+                        let _ = tx.send(event);
+                    }
+                }
+                DriverCommand::Prompt { text, .. } if text.starts_with("delegate") => {
+                    let session = text
+                        .contains("resumable")
+                        .then(|| "child-native".to_owned());
+                    let send = |event| {
+                        let _ = tx.send(event);
+                    };
+                    send(DriverEvent::Tool {
+                        key: "sub".into(),
+                        status: ItemStatus::Running,
+                        body: delegate(None),
+                        urgent: true,
+                    });
+                    send(DriverEvent::Subagent {
+                        key: "sub".into(),
+                        update: SubagentUpdate::Started {
+                            title: Some("Reviewer".into()),
+                            model: None,
+                            session,
+                        },
+                    });
+                    send(DriverEvent::Subagent {
+                        key: "sub".into(),
+                        update: SubagentUpdate::Prompt("review the parser".into()),
+                    });
+                    send(child(DriverEvent::Tool {
+                        key: "child-exec".into(),
+                        status: ItemStatus::Pending,
+                        body: exec("", None),
+                        urgent: true,
+                    }));
+                    send(child(DriverEvent::Approval(ApprovalRequest {
+                        request_key: "child-request".into(),
+                        tool_key: Some("child-exec".into()),
+                        action: ActionCode::Execute,
+                        title: None,
+                        command: Some("cargo test".into()),
+                        path: None,
+                        cwd: None,
+                        offers_session: false,
+                        session_covers_kind: false,
+                        always_ask: false,
+                    })));
+                }
+                DriverCommand::Prompt { text, .. } => {
+                    let _ = tx.send(DriverEvent::TextDone {
+                        key: "follow".into(),
+                        channel: DeltaChannel::Message,
+                        text: Some(format!("seen {} chars", text.len())),
+                    });
+                    let _ = tx.send(ended(StopReason::EndTurn));
+                }
+                DriverCommand::Answer { request_key, .. } if request_key == "child-request" => {
+                    for event in [
+                        child(DriverEvent::Tool {
+                            key: "child-exec".into(),
+                            status: ItemStatus::Completed,
+                            body: exec("test result: ok", Some(0)),
+                            urgent: true,
+                        }),
+                        child(DriverEvent::TextDone {
+                            key: "child-msg".into(),
+                            channel: DeltaChannel::Message,
+                            text: Some("Parser looks fine".into()),
+                        }),
+                        child(ended(StopReason::EndTurn)),
+                        DriverEvent::Tool {
+                            key: "sub".into(),
+                            status: ItemStatus::Completed,
+                            body: delegate(Some("Parser looks fine")),
+                            urgent: true,
+                        },
+                        DriverEvent::TextDone {
+                            key: "parent-msg".into(),
+                            channel: DeltaChannel::Message,
+                            text: Some("The reviewer is done".into()),
+                        },
+                        ended(StopReason::EndTurn),
+                    ] {
+                        let _ = tx.send(event);
+                    }
+                }
+                DriverCommand::Shutdown => break,
+                _ => {}
+            }
+        }
+    });
+    DriverHandle { commands, events }
+}
+
+struct Harness {
+    store: Arc<Store>,
+    client: DaemonClient,
+    events: mpsc::UnboundedReceiver<EventFrame>,
+    log: Log,
+    configs: Arc<Mutex<Vec<SessionConfig>>>,
+    thread: ThreadId,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness() -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let log: Log = Arc::default();
+    let configs = Arc::default();
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("nat", "Native", AgentKind::Codex, "nat")),
+            Env::new(),
+        )
+        .with_provider(
+            AgentKind::Codex,
+            Arc::new(ScriptedProvider {
+                log: log.clone(),
+                configs: Arc::clone(&configs),
+            }),
+        ),
+    );
+    let engine = Engine::new(store.clone(), launcher, "test");
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("native-subagent").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: dir.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let thread = client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: project.project_id,
+            agent_id: "nat".into(),
+            title: Some("parent".into()),
+            permission_mode: Some(PermissionMode::ApprovalRequired),
+            model_id: None,
+            effort: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap();
+    client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: thread.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    Harness {
+        store,
+        client,
+        events,
+        log,
+        configs,
+        thread: thread.thread_id,
+        _dir: dir,
+    }
+}
+
+impl Harness {
+    async fn send(&self, thread: &ThreadId, text: &str) {
+        self.client
+            .request::<MessageSend>(&MessageSendParams {
+                thread_id: thread.clone(),
+                client_msg_id: ClientMsgId::new(),
+                text: text.into(),
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn until_turn_ends(&mut self, thread: &ThreadId) -> Vec<ThreadId> {
+        let mut asked = Vec::new();
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(10), self.events.recv())
+                .await
+                .expect("timed out")
+                .expect("closed");
+            if let Some(EnvEvent::PermissionPending { permission }) = frame.env_event() {
+                asked.push(permission.thread_id.clone());
+                self.client
+                    .request::<PermissionResolve>(&PermissionResolveParams {
+                        request_id: permission.request_id,
+                        decision: Decision::AllowOnce,
+                    })
+                    .await
+                    .unwrap();
+                continue;
+            }
+            if let Some((id, ThreadEvent::TurnEnded { .. })) = frame.thread_event()
+                && id == *thread
+            {
+                return asked;
+            }
+        }
+    }
+
+    fn child(&self) -> s1_protocol::model::ThreadSummary {
+        self.store
+            .threads()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.parent_thread_id.as_ref() == Some(&self.thread))
+            .expect("child thread")
+    }
+
+    fn answered(&self) -> Vec<String> {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|c| match c {
+                DriverCommand::Answer { request_key, .. } => Some(request_key.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn native_subagent_becomes_a_linked_child_thread_with_its_own_approval() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "delegate resumable").await;
+    let asked = h.until_turn_ends(&parent).await;
+    let child = h.child();
+    assert_eq!(asked, vec![child.thread_id.clone()]);
+    assert_eq!(h.answered(), vec!["child-request".to_owned()]);
+    assert_eq!(child.creation_source, CreationSource::Provider);
+    assert_eq!(child.title, "Reviewer");
+    assert_eq!(child.agent_id, "nat");
+    assert_eq!(
+        h.store.agent_session(&child.thread_id).unwrap().as_deref(),
+        Some("child-native")
+    );
+    let row = h
+        .store
+        .timeline(&parent)
+        .unwrap()
+        .into_iter()
+        .find_map(|item| match item.body {
+            ItemBody::Delegation {
+                child_thread_id,
+                task_status,
+                conclusion,
+                task,
+                ..
+            } => Some((child_thread_id, task_status, conclusion, task)),
+            _ => None,
+        })
+        .expect("linked delegation row");
+    assert_eq!(
+        row,
+        (
+            Some(child.thread_id.clone()),
+            DelegationStatus::Completed,
+            Some("Parser looks fine".to_owned()),
+            "Reviewer".to_owned()
+        )
+    );
+    let timeline = h.store.timeline(&child.thread_id).unwrap();
+    assert!(matches!(
+        &timeline[0].body,
+        ItemBody::UserMsg { text, delegated_from: Some(from), .. }
+            if text == "review the parser" && from.parent_thread_id == parent
+    ));
+    assert!(timeline.iter().any(|item| matches!(
+        item.body,
+        ItemBody::ExecCommand {
+            exit_code: Some(0),
+            ..
+        }
+    ) && item.status == ItemStatus::Completed));
+    assert!(timeline.iter().any(
+        |item| matches!(&item.body, ItemBody::AgentMsg { text } if text == "Parser looks fine")
+    ));
+    assert!(!h.store.timeline(&parent).unwrap().iter().any(
+        |item| matches!(&item.body, ItemBody::AgentMsg { text } if text == "Parser looks fine")
+    ));
+    let runs = h.store.runs(&child.thread_id).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].stop_reason, Some(StopReason::EndTurn));
+}
+
+#[tokio::test]
+async fn follow_ups_resume_or_seed_a_native_subagent_thread() {
+    for resumable in [true, false] {
+        let mut h = harness().await;
+        let parent = h.thread.clone();
+        let text = if resumable {
+            "delegate resumable"
+        } else {
+            "delegate"
+        };
+        h.send(&parent, text).await;
+        h.until_turn_ends(&parent).await;
+        let child = h.child().thread_id;
+        h.client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: child.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+        h.send(&child, "anything else?").await;
+        h.until_turn_ends(&child).await;
+        let config = h.configs.lock().unwrap().last().unwrap().clone();
+        let prompt = h
+            .log
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|c| match c {
+                DriverCommand::Prompt { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        if resumable {
+            assert_eq!(config.resume.as_deref(), Some("child-native"));
+            assert_eq!(prompt, "anything else?");
+        } else {
+            assert_eq!(config.resume, None);
+            assert!(prompt.contains("review the parser"), "{prompt}");
+            assert!(prompt.contains("Parser looks fine"), "{prompt}");
+            assert!(prompt.ends_with("anything else?"), "{prompt}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_background_subagent_settles_its_row_after_the_parent_turn() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "background").await;
+    let row = |event: &ThreadEvent| match event {
+        ThreadEvent::Item { item } => match &item.body {
+            ItemBody::Delegation {
+                task_status,
+                conclusion,
+                ..
+            } => Some((item.status, *task_status, conclusion.clone())),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut rows = Vec::new();
+    let mut parent_ended = false;
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(10), h.events.recv())
+            .await
+            .expect("timed out")
+            .expect("closed");
+        let Some((id, event)) = frame.thread_event() else {
+            continue;
+        };
+        if id != parent {
+            continue;
+        }
+        if matches!(event, ThreadEvent::TurnEnded { .. }) {
+            parent_ended = true;
+        }
+        if let Some(row) = row(&event) {
+            let settled = row.1 == DelegationStatus::Completed;
+            rows.push((parent_ended, row));
+            if settled {
+                break;
+            }
+        }
+    }
+    let (after_turn, last) = rows.last().unwrap().clone();
+    assert!(after_turn);
+    assert_eq!(
+        last,
+        (
+            ItemStatus::Completed,
+            DelegationStatus::Completed,
+            Some("Background review done".to_owned())
+        )
+    );
+    assert!(
+        rows.iter()
+            .all(|(_, (_, _, conclusion))| conclusion.as_deref() != Some("Async agent launched"))
+    );
+}

@@ -9,6 +9,7 @@ use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::{
     DriverCommand, DriverEvent, DriverHandle, LaunchCommand, SessionConfig, StartError,
+    SubagentUpdate,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -476,8 +477,25 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
     provider.shutdown().await;
 }
 
+fn child_events(events: &[DriverEvent]) -> Vec<(String, SubagentUpdate)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Subagent { key, update } => Some((key.clone(), update.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn child_event(update: &SubagentUpdate) -> Option<&DriverEvent> {
+    match update {
+        SubagentUpdate::Event(event) => Some(event),
+        _ => None,
+    }
+}
+
 #[tokio::test]
-async fn native_subagent_reply_becomes_its_delegation_result() {
+async fn native_subagent_streams_into_its_own_child_events() {
     let fake = fake();
     let provider = CodexProvider::new();
     let mut handle = provider
@@ -500,9 +518,50 @@ async fn native_subagent_reply_becomes_its_delegation_result() {
         events.iter().rev().find_map(delegation),
         Some((ItemStatus::Completed, Some(json!("Hello."))))
     );
+    let children = child_events(&events);
+    assert!(
+        children
+            .iter()
+            .all(|(key, _)| key.starts_with("subagent:child-"))
+    );
+    assert!(matches!(
+        &children[0].1,
+        SubagentUpdate::Started { title: Some(title), model: Some(model), session: Some(session) }
+            if title == "say hello" && model == "gpt-child" && session.starts_with("child-")
+    ));
+    assert!(
+        children.iter().any(
+            |(_, update)| matches!(update, SubagentUpdate::Prompt(text) if text == "say hello")
+        )
+    );
+    assert!(
+        children
+            .iter()
+            .filter_map(|(_, u)| child_event(u))
+            .any(|event| matches!(
+                event,
+                DriverEvent::Tool { key, status: ItemStatus::Completed, .. } if key == "child-exec"
+            ))
+    );
+    assert!(
+        children
+            .iter()
+            .filter_map(|(_, u)| child_event(u))
+            .any(|event| matches!(
+                event,
+                DriverEvent::TextDone { text: Some(text), .. } if text == "Hello."
+            ))
+    );
+    assert!(matches!(
+        children.last().and_then(|(_, u)| child_event(u)),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
     assert!(!events.iter().any(|event| matches!(
         event,
-        DriverEvent::Tool { key, .. } if key.starts_with("child-exec")
+        DriverEvent::Tool { key, .. } if key == "child-exec"
     )));
     assert!(!events.iter().any(|event| matches!(
         event,
@@ -522,6 +581,56 @@ async fn native_subagent_reply_becomes_its_delegation_result() {
         e,
         DriverEvent::TextDone { text: Some(t), .. } if t.starts_with("reply ")
     )));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn native_subagent_approval_is_asked_on_the_child_and_answered() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("subagent-approve"));
+    let events = until(&mut handle, |event| {
+        matches!(event, DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. } if matches!(**inner, DriverEvent::Approval(_)))
+    })
+    .await;
+    assert!(!events.iter().any(|e| matches!(e, DriverEvent::Approval(_))));
+    let Some(DriverEvent::Subagent {
+        update: SubagentUpdate::Event(inner),
+        ..
+    }) = events.last()
+    else {
+        unreachable!()
+    };
+    let DriverEvent::Approval(request) = inner.as_ref() else {
+        unreachable!()
+    };
+    assert_eq!(request.tool_key.as_deref(), Some("child-exec"));
+    handle.send(DriverCommand::Answer {
+        request_key: request.request_key.clone(),
+        decision: Decision::AllowOnce,
+    });
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(
+        child_events(&events)
+            .iter()
+            .filter_map(|(_, u)| child_event(u))
+            .any(|event| matches!(
+                event,
+                DriverEvent::Tool { key, status: ItemStatus::Completed, .. } if key == "child-exec"
+            ))
+    );
+    assert_eq!(
+        fake.of_kind("response")
+            .iter()
+            .filter_map(|r| r["result"]["decision"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>(),
+        vec!["accept".to_owned()]
+    );
     provider.shutdown().await;
 }
 

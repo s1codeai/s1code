@@ -14,7 +14,7 @@ pub use attachment::SavedAttachment;
 pub use driver::{
     ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
     Instruction, LaunchCommand, McpServerConfig, Provider, ProviderStatus, SessionConfig,
-    StartError, TurnOptions,
+    StartError, SubagentUpdate, TurnOptions,
 };
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};

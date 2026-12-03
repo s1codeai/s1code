@@ -67,6 +67,15 @@ struct State {
     terminated: Option<String>,
 }
 
+impl State {
+    fn route(&self, thread: &str) -> Option<Route> {
+        self.routes
+            .get(thread)
+            .or_else(|| self.routes.get(self.children.get(thread)?))
+            .cloned()
+    }
+}
+
 enum Trigger {
     Ended,
     Failed(String),
@@ -464,10 +473,14 @@ impl AppServer {
             {
                 let _ = closing.send(true);
             }
-            thread_id.and_then(|t| {
-                let owner = state.children.get(&t).unwrap_or(&t);
-                state.routes.get(owner).cloned()
-            })
+            if let Some(parent) = &thread_id {
+                for spawn in crate::items::Items::spawned(method, &params) {
+                    if spawn.thread != *parent {
+                        state.children.insert(spawn.thread, parent.clone());
+                    }
+                }
+            }
+            thread_id.and_then(|t| state.route(&t))
         };
         if let Some(route) = route {
             let _ = route.send(Input::Notification {
@@ -488,7 +501,7 @@ impl AppServer {
             .or_else(|| params.get("conversationId"))
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let route = thread_id.and_then(|t| self.lock().routes.get(&t).cloned());
+        let route = thread_id.and_then(|t| self.lock().route(&t));
         let input = Input::Request {
             id,
             method: method.to_owned(),
