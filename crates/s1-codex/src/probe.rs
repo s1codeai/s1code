@@ -1,7 +1,9 @@
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use s1_protocol::model::ProviderCatalog;
 use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
 use serde_json::{Value, json};
 use tokio::process::Command;
@@ -55,6 +57,25 @@ async fn handshake(server: &AppServer) -> Result<(Option<String>, Value), RpcErr
         .and_then(wire::version_from_user_agent);
     let account = server.request("account/read", json!({})).await?;
     Ok((version, account))
+}
+
+pub async fn workspace_catalog(command: &LaunchCommand, cwd: &Path) -> Option<ProviderCatalog> {
+    let env = probe_env(&command.env);
+    let server = AppServer::spawn(&command.program, &command.args, &env).ok()?;
+    let cwd = cwd.display().to_string();
+    let listed = tokio::time::timeout(PROBE_TIMEOUT, async {
+        handshake(&server).await?;
+        server
+            .request("skills/list", wire::skills_list_params(&cwd))
+            .await
+    })
+    .await;
+    tokio::spawn(stop_after_startup_work(server));
+    let response = listed.ok()?.ok()?;
+    Some(ProviderCatalog {
+        slash_commands: Vec::new(),
+        skills: wire::skill_infos(&response, &cwd),
+    })
 }
 
 pub async fn probe(command: &LaunchCommand) -> ProviderStatus {

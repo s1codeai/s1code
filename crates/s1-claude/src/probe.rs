@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
-use s1_protocol::model::{ModelInfo, ServiceTier};
+use s1_protocol::model::{
+    ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
+    SlashCommandInput,
+};
 use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -240,6 +243,69 @@ pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
 struct Initialized {
     account: Option<Value>,
     models: Vec<ModelInfo>,
+    catalog: ProviderCatalog,
+}
+
+fn skill_scope(ending: &str) -> Option<SkillScope> {
+    let ending = ending.trim().trim_start_matches('(').trim_end_matches(')');
+    match ending {
+        "user" => Some(SkillScope::User),
+        "project" => Some(SkillScope::Project),
+        "bundled" | "managed" => Some(SkillScope::System),
+        other if other.contains("plugin") || other.contains("sync") => Some(SkillScope::Plugin),
+        _ => None,
+    }
+}
+
+pub fn command_catalog(commands: &Value) -> ProviderCatalog {
+    let mut catalog = ProviderCatalog::default();
+    let mut seen = std::collections::HashSet::new();
+    for entry in commands.as_array().into_iter().flatten() {
+        let Some(name) = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && !name.starts_with("__"))
+        else {
+            continue;
+        };
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let ending = entry
+            .get("descriptionEnding")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let description = entry
+            .get("description")
+            .and_then(Value::as_str)
+            .map(|text| text.strip_suffix(ending).unwrap_or(text).trim())
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        if entry.get("builtin").and_then(Value::as_bool) == Some(true) {
+            let input = entry
+                .get("argumentHint")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|hint| !hint.is_empty())
+                .map(|hint| SlashCommandInput {
+                    hint: hint.to_owned(),
+                });
+            catalog.slash_commands.push(SlashCommand {
+                name: name.to_owned(),
+                description,
+                input,
+            });
+        } else {
+            catalog.skills.push(ProviderSkill {
+                name: name.to_owned(),
+                description,
+                scope: skill_scope(ending),
+                invoke: format!("/{name}"),
+            });
+        }
+    }
+    catalog
 }
 
 enum AccountOutcome {
@@ -248,7 +314,12 @@ enum AccountOutcome {
     Failed,
 }
 
-async fn probe_account(program: &str, base: &Env, launch_args: &[String]) -> AccountOutcome {
+async fn probe_account(
+    program: &str,
+    base: &Env,
+    launch_args: &[String],
+    cwd: Option<&Path>,
+) -> AccountOutcome {
     let managed = Path::new(MANAGED_MCP_CONFIG);
     let managed = managed.exists().then_some(managed);
     let env = capabilities_environment(base);
@@ -260,6 +331,9 @@ async fn probe_account(program: &str, base: &Env, launch_args: &[String]) -> Acc
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
     let Ok(mut child) = command.spawn() else {
         return AccountOutcome::Failed;
     };
@@ -307,6 +381,10 @@ async fn probe_account(program: &str, base: &Env, launch_args: &[String]) -> Acc
                 models: body
                     .and_then(|r| r.get("models"))
                     .map(model_catalog)
+                    .unwrap_or_default(),
+                catalog: body
+                    .and_then(|r| r.get("commands"))
+                    .map(command_catalog)
                     .unwrap_or_default(),
             });
         }
@@ -365,6 +443,15 @@ pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
     (!host.is_empty() && host != "api.anthropic.com").then_some(host)
 }
 
+pub async fn workspace_catalog(launch: &LaunchCommand, cwd: &Path) -> Option<ProviderCatalog> {
+    let env = probe_environment(&launch.env);
+    let program = expand_home(&launch.program, &env);
+    match probe_account(&program, &env, &launch.args, Some(cwd)).await {
+        AccountOutcome::Account(initialized) => Some(initialized.catalog),
+        AccountOutcome::TimedOut | AccountOutcome::Failed => None,
+    }
+}
+
 pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
     let env = probe_environment(&launch.env);
     let program = expand_home(&launch.program, &env);
@@ -385,7 +472,9 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         return installed;
     }
     let version = parse_version(&format!("{stdout}\n{stderr}"));
-    let Initialized { account, models } = match probe_account(&program, &env, &launch.args).await {
+    let Initialized {
+        account, models, ..
+    } = match probe_account(&program, &env, &launch.args, None).await {
         AccountOutcome::Account(initialized) => initialized,
         AccountOutcome::TimedOut | AccountOutcome::Failed => {
             return ProviderStatus {
@@ -538,6 +627,46 @@ mod tests {
                 .name,
             "Claude X"
         );
+    }
+
+    #[test]
+    fn commands_split_into_cli_commands_and_skills() {
+        let catalog = command_catalog(&json!([
+            {"name":"compact","description":"Clear history but keep a summary","argumentHint":"<instructions>","builtin":true},
+            {"name":"review","description":"Review a pull request (user)","argumentHint":"","descriptionEnding":" (user)"},
+            {"name":"pdf","description":"Work with PDFs (claude.ai sync)","descriptionEnding":" (claude.ai sync)"},
+            {"name":"Review","description":"Duplicate","builtin":true},
+            {"name":"__internal","builtin":true},
+            {"name":"","builtin":true}
+        ]));
+        assert_eq!(
+            catalog.slash_commands,
+            [SlashCommand {
+                name: "compact".into(),
+                description: Some("Clear history but keep a summary".into()),
+                input: Some(SlashCommandInput {
+                    hint: "<instructions>".into()
+                }),
+            }]
+        );
+        assert_eq!(
+            catalog.skills,
+            [
+                ProviderSkill {
+                    name: "review".into(),
+                    description: Some("Review a pull request".into()),
+                    scope: Some(SkillScope::User),
+                    invoke: "/review".into(),
+                },
+                ProviderSkill {
+                    name: "pdf".into(),
+                    description: Some("Work with PDFs".into()),
+                    scope: Some(SkillScope::Plugin),
+                    invoke: "/pdf".into(),
+                },
+            ]
+        );
+        assert_eq!(command_catalog(&json!({})), ProviderCatalog::default());
     }
 
     #[test]

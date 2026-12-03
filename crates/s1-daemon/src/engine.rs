@@ -9,12 +9,12 @@ use s1_protocol::model::{
     Actor, AgentStatus, CreationSource, ThreadStatus, ThreadSummary, Timestamp, now_ms,
 };
 use s1_protocol::ops::{
-    AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, EditorList, EditorOpen, Empty, EnvSnapshot,
-    GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello, HelloParams, HelloResult,
-    MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove, ProjectUpdate,
-    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
-    WorkspaceFileRead, WorkspaceSearchQuery,
+    AgentList, AgentRefresh, AgentWorkspaceCatalog, DaemonInfo, DaemonInfoGet, EditorList,
+    EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello,
+    HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
+    ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
+    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -478,9 +478,33 @@ impl Engine {
             AgentList::NAME => to_value(Ok(self.agents())),
             AgentRefresh::NAME => {
                 request.params::<AgentRefresh>()?;
+                self.launcher().forget_catalogs();
                 self.refresh_agents().await;
                 self.publish_agents();
                 to_value(Ok(self.agents()))
+            }
+            AgentWorkspaceCatalog::NAME => {
+                let params = request.params::<AgentWorkspaceCatalog>()?;
+                if self.launcher().registry().get(&params.agent_id).is_none() {
+                    return Err(RpcError::new(ErrorCode::InvalidParams));
+                }
+                let root = match params.root {
+                    WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id)?,
+                    WorkspaceSearchRoot::ProjectId(id) => {
+                        PathBuf::from(self.store().project(&id)?.workspace_root)
+                    }
+                };
+                let catalog = self
+                    .launcher()
+                    .workspace_catalog(&params.agent_id, &root)
+                    .await
+                    .unwrap_or_default();
+                to_value(Ok(s1_protocol::model::WorkspaceCatalog {
+                    agent_id: params.agent_id,
+                    cwd: root.display().to_string(),
+                    checked_at: s1_protocol::model::now_ms(),
+                    catalog,
+                }))
             }
             SettingsGet::NAME => to_value(Ok(self.settings())),
             SettingsUpdate::NAME => {

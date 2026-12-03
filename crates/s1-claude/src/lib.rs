@@ -67,6 +67,14 @@ impl s1_provider::Provider for ClaudeProvider {
         Box::pin(session::start(config))
     }
 
+    fn workspace_catalog(
+        &self,
+        command: LaunchCommand,
+        cwd: std::path::PathBuf,
+    ) -> s1_provider::BoxFuture<Option<s1_protocol::model::ProviderCatalog>> {
+        Box::pin(async move { probe::workspace_catalog(&command, &cwd).await })
+    }
+
     fn probe(&self, command: LaunchCommand) -> s1_provider::BoxFuture<ProviderStatus> {
         Box::pin(async move {
             let mut status = probe::check_status(&command).await;

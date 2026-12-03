@@ -34,6 +34,7 @@ import { pickProject } from "./actions";
 const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
+const planChoice = signal(false);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
   { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
@@ -151,8 +152,12 @@ function Compose() {
     sending.set(true);
     try {
       const { model, effort } = chosenModel(agent);
-      const result = await startThread({ projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
-      if (result.ok) draft.set("");
+      const plan = planChoice() && agent.capabilities.plan;
+      const result = await startThread({ projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, plan }, draft());
+      if (result.ok) {
+        draft.set("");
+        planChoice.set(false);
+      }
       else report(result);
     } catch {
       report({ ok: false });
@@ -172,6 +177,9 @@ function Compose() {
       </View>
       <ComposerBar
         project={chosenProject()}
+        agentId={chosenAgent()?.agentId}
+        planID="new-plan-mode"
+        plan={chosenAgent()?.capabilities.plan ? { active: planChoice(), onChange: (plan) => planChoice.set(plan) } : undefined}
         inputID="new-input"
         barID="new-composer-bar"
         plusID="new-plus-menu"

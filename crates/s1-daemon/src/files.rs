@@ -447,14 +447,6 @@ mod tests {
 
     #[test]
     fn fuzzy_prefers_basename_contiguous_and_shorter_paths() {
-        let limit = (limit as usize).clamp(1, MAX_SEARCH_LIMIT);
-        if kind == WorkspaceSearchKind::Skills {
-            let root = root.to_path_buf();
-            let query = query.to_owned();
-            return tokio::task::spawn_blocking(move || skills(&root, &query, limit))
-                .await
-                .map_err(RpcError::internal);
-        }
         let query: Vec<char> = "main".chars().collect();
         let name = fuzzy_score(&query, "src/main.rs").unwrap();
         let deeper = fuzzy_score(&query, "crates/app/src/main.rs").unwrap();

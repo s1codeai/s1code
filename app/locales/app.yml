@@ -685,8 +685,29 @@ composer.commands:
   en: "Commands"
   zh-CN: "命令"
 composer.skills:
-  en: "Workspace skills"
-  zh-CN: "工作区技能"
+  en: "Skills"
+  zh-CN: "技能"
+composer.cmd.model:
+  en: "Switch the model for this chat"
+  zh-CN: "切换本对话的模型"
+composer.cmd.plan:
+  en: "Plan first, without changing files"
+  zh-CN: "先出计划，不改动文件"
+composer.cmd.default:
+  en: "Leave plan mode"
+  zh-CN: "退出计划模式"
+composer.cmd.side:
+  en: "Ask a side question in a new side chat"
+  zh-CN: "在新的侧聊里问个旁支问题"
+composer.cmd.btw:
+  en: "Same as /side"
+  zh-CN: "同 /side"
+composer.cmd.settings:
+  en: "Open settings"
+  zh-CN: "打开设置"
+composer.planMode:
+  en: "Plan"
+  zh-CN: "计划"
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"

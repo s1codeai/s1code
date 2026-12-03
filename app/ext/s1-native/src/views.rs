@@ -998,6 +998,30 @@ pub struct WorkspaceSearchView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SlashCommandView {
+    pub name: String,
+    pub description: Option<String>,
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProviderSkillView {
+    pub name: String,
+    pub description: Option<String>,
+    pub scope: Option<crate::codes::SkillScope>,
+    pub invoke: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorkspaceCatalogView {
+    pub agent_id: String,
+    pub cwd: String,
+    pub commands: Vec<SlashCommandView>,
+    pub skills: Vec<ProviderSkillView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EditorView {
     pub id: String,
     pub kind: crate::codes::EditorKind,

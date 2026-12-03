@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelSuggestions, pathSuggestion, threadSuggestions } from "./mentions";
+import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type SlashInput } from "./mentions";
 
 const agents = [
   {
@@ -36,9 +36,50 @@ test("thread suggestions carry a clean context link", async () => {
   expect(threadSuggestions([{ threadId: "thr_B", title: "Loose" }], "")[0]?.detail).toBe("");
 });
 
-test("file and skill choices preserve spaces and delimiters in workspace paths", async () => {
-  expect(pathSuggestion("src/a (b).ts", false).token).toBe("[a (b).ts](./src/a%20%28b%29.ts)");
-  const skill = pathSuggestion(".agents/skills/review/SKILL.md", true);
-  expect(skill.label).toBe("/review");
-  expect(skill.token).toBe("[review](./.agents/skills/review/SKILL.md)");
+test("file choices preserve spaces and delimiters in workspace paths", async () => {
+  expect(pathSuggestion("src/a (b).ts").token).toBe("[a (b).ts](./src/a%20%28b%29.ts)");
+  expect(pathSuggestion("docs/[x].md").label).toBe("[x].md");
 });
+
+const slash: SlashInput = {
+  query: "",
+  atStart: true,
+  builtins: [
+    { name: "model", detail: "Switch the model", token: "" },
+    { name: "side", detail: "Ask in a side chat", token: "/side", atStartOnly: true },
+  ],
+  commands: [
+    { name: "compact", description: "Summarize the conversation" },
+    { name: "model", description: "Provider model command" },
+    { name: "review", description: "Provider review command" },
+    { name: "init", hint: "<path>" },
+  ],
+  skills: [
+    { name: "review", description: "Review the working tree", invoke: "/review" },
+    { name: "pdf-tools", description: "Fill forms", invoke: "$pdf-tools" },
+  ],
+};
+
+test("slash suggestions list built-ins, provider commands and skills in that order", async () => {
+  expect(slashSuggestions(slash).map((entry) => entry.key)).toEqual([
+    "command-model",
+    "command-side",
+    "provider-compact",
+    "provider-init",
+    "skill-pdf-tools",
+    "skill-review",
+  ]);
+  const init = slashSuggestions(slash).find((entry) => entry.key === "provider-init");
+  expect(init?.detail).toBe("<path>");
+  expect(init?.token).toBe("/init");
+  expect(slashSuggestions(slash).find((entry) => entry.key === "skill-pdf-tools")?.token).toBe("$pdf-tools");
+});
+
+test("slash suggestions rank names before descriptions and keep mid-message choices narrow", async () => {
+  expect(slashSuggestions({ ...slash, query: "re" }).map((entry) => entry.key)).toEqual(["skill-review"]);
+  expect(slashSuggestions({ ...slash, query: "tools" }).map((entry) => entry.key)).toEqual(["skill-pdf-tools"]);
+  expect(slashSuggestions({ ...slash, query: "summ" }).map((entry) => entry.key)).toEqual(["provider-compact"]);
+  expect(slashSuggestions({ ...slash, query: "cpt" }).map((entry) => entry.key)).toEqual(["provider-compact"]);
+  expect(slashSuggestions({ ...slash, atStart: false }).map((entry) => entry.key)).toEqual(["command-model", "skill-pdf-tools", "skill-review"]);
+});
+

@@ -4,6 +4,7 @@ import {
   agents,
   approvalsFor,
   projectOf,
+  setThreadPlan,
   settings,
   threads,
   switchAgent,
@@ -101,6 +102,15 @@ export function Composer() {
         <ComposerBar
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
+          agentId={scope.thread()?.agentId}
+          planID={id("plan-mode")}
+          plan={agent()?.capabilities.plan && !scope.thread()?.parentThreadId ? {
+            active: scope.thread()?.interactionMode === "plan",
+            onChange: (plan) => {
+              const thread = scope.thread();
+              if (thread) reportAsync(setThreadPlan(thread, plan));
+            },
+          } : undefined}
           sideCommand={scope === mainScope && launcherBlocked("side") === null}
           inputID={id("composer-input")}
           barID={id("composer-bar")}

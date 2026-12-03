@@ -27,6 +27,15 @@ macro_rules! mirror {
 }
 
 mirror!(
+    SkillScope = model::SkillScope {
+        User,
+        Project,
+        Plugin,
+        System,
+    }
+);
+
+mirror!(
     ThreadStatus = model::ThreadStatus {
         Idle,
         Running,

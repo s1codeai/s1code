@@ -1,7 +1,8 @@
 import { computed, effect, signal, untracked, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import { agents, projectOf, threads, type ProjectView } from "../../store/client";
-import { composerSearch } from "../../store/workbench";
+import { composerSearch, workspaceCatalog, type WorkspaceCatalogView } from "../../store/workbench";
+import { Chip } from "../../ui/Chip";
 import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
@@ -13,7 +14,7 @@ import { prefs } from "../settings/prefs";
 import { openSettings } from "../shell/state";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
-import { modelSuggestions, pathSuggestion, threadSuggestions, type Suggestion } from "./mentions";
+import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
 
 function PlusButton(props: { testID: string; onReference: () => void }) {
   return (
@@ -55,8 +56,13 @@ function SendButton(props: { busy: boolean; disabled: boolean; testID: string; s
   );
 }
 
+export type PlanControl = { active: boolean; onChange: (plan: boolean) => void };
+
 export function ComposerBar(props: {
   project?: ProjectView;
+  agentId?: string;
+  plan?: PlanControl;
+  planID?: string;
   threadId?: string | null;
   sideCommand?: boolean;
   inputID: string;
@@ -109,6 +115,33 @@ export function ComposerBar(props: {
       editor.session.focus();
     });
   });
+  const catalogKey = computed(() => {
+    const project = props.project;
+    return project && props.agentId ? [project.envId, project.projectId, props.threadId ?? "", props.agentId].join("\n") : "";
+  });
+  const catalog = signal<WorkspaceCatalogView | null>(null);
+  const catalogPending = signal(false);
+  effect(() => {
+    const key = catalogKey();
+    const project = untracked(() => props.project);
+    const agentId = untracked(() => props.agentId);
+    const threadId = untracked(() => props.threadId ?? null);
+    catalog.set(null);
+    if (!key || !project || !agentId) return;
+    let current = true;
+    catalogPending.set(true);
+    workspaceCatalog(project, threadId, agentId)
+      .then((view) => {
+        if (current && !view.error) catalog.set(view);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (current) catalogPending.set(false);
+      });
+    return () => {
+      current = false;
+    };
+  });
   const trigger = computed(() => editor.mention()?.open ? editor.mention()?.key : undefined);
   const query = computed(() => editor.mention()?.query ?? "");
   const paths = signal<Suggestion[]>([]);
@@ -124,14 +157,16 @@ export function ComposerBar(props: {
       const active = editor.mention();
       if (current && active?.key === key && active.query === needle && !suggestions().length) editor.closeList();
     };
+    if (key === "slash") {
+      if (!catalogPending()) settle();
+      return () => {
+        current = false;
+      };
+    }
     const timer = setTimeout(async () => {
       if (project) {
-        const skills = key === "slash";
-        const result = await composerSearch(project, threadId, needle, skills).catch(() => null);
-        if (current && result) {
-          const matches = result.entries.filter((hit) => hit.kind === "file" && (!skills || hit.path.endsWith("/SKILL.md")));
-          paths.set(matches.map((hit) => pathSuggestion(hit.path, skills)));
-        }
+        const result = await composerSearch(project, threadId, needle).catch(() => null);
+        if (current && result) paths.set(result.entries.filter((hit) => hit.kind === "file").map((hit) => pathSuggestion(hit.path)));
       }
       settle();
     }, 100);
@@ -144,20 +179,25 @@ export function ComposerBar(props: {
     const active = editor.mention();
     if (!active?.open) return [];
     if (active.key === "slash") {
-      const commands = [
-        { name: "model", detail: t("settings.page.models"), token: "" },
-        { name: "settings", detail: t("nav.settings"), token: "" },
-      ];
-      if (props.sideCommand && active.range.from === 1) {
-        for (const name of ["side", "btw"]) commands.push({ name, detail: t("workbench.sideChat"), token: "/" + name });
+      const builtins: BuiltinCommand[] = [{ name: "model", detail: t("composer.cmd.model"), token: "" }];
+      if (props.plan) {
+        builtins.push(props.plan.active
+          ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true }
+          : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true });
       }
-      const matches = commands.filter((cmd) => cmd.name.startsWith(active.query.toLowerCase()));
-      return [
-        ...matches.map((cmd): Suggestion => ({
-          kind: "command", key: "command-" + cmd.name, label: "/" + cmd.name, detail: cmd.detail, token: cmd.token,
-        })),
-        ...paths(),
-      ];
+      if (props.sideCommand) {
+        builtins.push({ name: "side", detail: t("composer.cmd.side"), token: "/side", atStartOnly: true });
+        builtins.push({ name: "btw", detail: t("composer.cmd.btw"), token: "/btw", atStartOnly: true });
+      }
+      builtins.push({ name: "settings", detail: t("composer.cmd.settings"), token: "", atStartOnly: true });
+      const found = catalog();
+      return slashSuggestions({
+        query: active.query,
+        atStart: active.range.from === 1,
+        builtins,
+        commands: found?.commands ?? [],
+        skills: found?.skills ?? [],
+      });
     }
     return [
       ...threadSuggestions(
@@ -174,6 +214,8 @@ export function ComposerBar(props: {
     highlighted.set(0);
     if (entry.key === "command-model" && entry.kind === "command") pickerOpen.set(true);
     if (entry.key === "command-settings" && entry.kind === "command") openSettings();
+    if (entry.key === "command-plan" && entry.kind === "command") props.plan?.onChange(true);
+    if (entry.key === "command-default" && entry.kind === "command") props.plan?.onChange(false);
   };
   const listOpen = () => suggestions().length > 0;
   const submit = () => {
@@ -246,6 +288,16 @@ export function ComposerBar(props: {
             "pl-2": tall() && props.attachments !== true,
           }}
         >
+          <If when={props.plan?.active}>
+            <Chip
+              testID={props.planID ?? "plan-mode"}
+              label={t("composer.planMode")}
+              accessibilityLabel={t("composer.cmd.default")}
+              trailingIcon="close"
+              tooltip={<Tip label={t("composer.cmd.default")} placement="top" />}
+              onPress={() => props.plan?.onChange(false)}
+            />
+          </If>
           <View class="min-w-0 shrink">
             {props.picker(pickerOpen)}
           </View>

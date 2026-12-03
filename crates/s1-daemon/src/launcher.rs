@@ -1,7 +1,11 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use s1_protocol::model::{AgentInfo, AgentKind, AgentStatus, ModelInfo, Timestamp, now_ms};
+use s1_protocol::model::{
+    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderCatalog, Timestamp, now_ms,
+};
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
     AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
@@ -16,12 +20,35 @@ pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
 type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
 
+const CATALOG_TTL: Duration = Duration::from_secs(5 * 60);
+const CATALOG_RETRY: Duration = Duration::from_secs(10);
+
+type CatalogCell = Arc<tokio::sync::OnceCell<Option<ProviderCatalog>>>;
+
+struct CatalogSlot {
+    created: Instant,
+    cell: CatalogCell,
+}
+
+impl CatalogSlot {
+    fn fresh(&self) -> bool {
+        match self.cell.get() {
+            None => true,
+            Some(Some(_)) => self.created.elapsed() < CATALOG_TTL,
+            Some(None) => self.created.elapsed() < CATALOG_RETRY,
+        }
+    }
+}
+
+type Catalogs = Arc<Mutex<HashMap<(String, PathBuf), CatalogSlot>>>;
+
 pub struct Launcher {
     registry: AgentRegistry,
     env: Env,
     instances: HashMap<String, Arc<dyn Provider>>,
     providers: HashMap<AgentKind, Arc<dyn Provider>>,
     statuses: Statuses,
+    catalogs: Catalogs,
     settings: Arc<SettingsStore>,
 }
 
@@ -83,6 +110,7 @@ impl Launcher {
             instances: HashMap::new(),
             providers: HashMap::new(),
             statuses: Arc::default(),
+            catalogs: Arc::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
         }
     }
@@ -172,6 +200,42 @@ impl Launcher {
         let provider = self.provider(spec)?.clone();
         let settings = self.settings.get().agent_or_default(agent_id);
         Some((provider, self.effective(spec, &settings)))
+    }
+
+    pub async fn workspace_catalog(&self, agent_id: &str, cwd: &Path) -> Option<ProviderCatalog> {
+        let spec = self.registry.get(agent_id)?;
+        let provider = self.provider(spec)?.clone();
+        let settings = self.settings.get().agent_or_default(agent_id);
+        let command = self.effective(spec, &settings);
+        let cell = {
+            let mut catalogs = self.catalogs.lock().unwrap_or_else(|e| e.into_inner());
+            let key = (agent_id.to_owned(), cwd.to_path_buf());
+            match catalogs.get(&key) {
+                Some(slot) if slot.fresh() => slot.cell.clone(),
+                _ => {
+                    let cell = CatalogCell::default();
+                    catalogs.insert(
+                        key,
+                        CatalogSlot {
+                            created: Instant::now(),
+                            cell: cell.clone(),
+                        },
+                    );
+                    cell
+                }
+            }
+        };
+        let cwd = cwd.to_path_buf();
+        cell.get_or_init(|| provider.workspace_catalog(command, cwd))
+            .await
+            .clone()
+    }
+
+    pub fn forget_catalogs(&self) {
+        self.catalogs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     pub fn forget(&self, agent_id: &str) {

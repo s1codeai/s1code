@@ -4,7 +4,10 @@ use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
-use crate::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp};
+use crate::model::{
+    AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp, WorkspaceCatalog,
+    WorkspaceCatalogParams,
+};
 use crate::permission::{Decision, PermissionMode};
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
@@ -286,6 +289,12 @@ op!(
 );
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
 op!(AgentRefresh, "agent.refresh", Empty, Vec<AgentInfo>);
+op!(
+    AgentWorkspaceCatalog,
+    "agent.workspaceCatalog",
+    WorkspaceCatalogParams,
+    WorkspaceCatalog
+);
 op!(SettingsGet, "settings.get", Empty, Settings);
 op!(
     SettingsUpdate,

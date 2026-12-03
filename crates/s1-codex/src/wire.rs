@@ -1,6 +1,6 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::model::{ModelInfo, ServiceTier};
+use s1_protocol::model::{ModelInfo, ProviderSkill, ServiceTier, SkillScope};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{image_mime_from_bytes, prompt_text};
@@ -342,6 +342,60 @@ pub fn pick_default_model(models: &[Value]) -> Option<String> {
         .and_then(slug)
 }
 
+pub fn skills_list_params(cwd: &str) -> Value {
+    json!({ "cwds": [cwd], "forceReload": true })
+}
+
+fn non_empty_str<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+}
+
+pub fn skill_infos(response: &Value, cwd: &str) -> Vec<ProviderSkill> {
+    let entries = response
+        .get("data")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let Some(entry) = entries
+        .iter()
+        .find(|entry| entry.get("cwd").and_then(Value::as_str) == Some(cwd))
+        .or_else(|| entries.first())
+    else {
+        return Vec::new();
+    };
+    entry
+        .get("skills")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|skill| skill.get("enabled").and_then(Value::as_bool) != Some(false))
+        .filter_map(|skill| {
+            let name = non_empty_str(skill, "name")?;
+            let interface = skill.get("interface").unwrap_or(&Value::Null);
+            let description = non_empty_str(skill, "shortDescription")
+                .or_else(|| non_empty_str(interface, "shortDescription"))
+                .or_else(|| non_empty_str(skill, "description"))
+                .map(str::to_owned);
+            let scope = match non_empty_str(skill, "scope") {
+                Some("user") => Some(SkillScope::User),
+                Some("repo") => Some(SkillScope::Project),
+                Some("system" | "admin") => Some(SkillScope::System),
+                _ => None,
+            };
+            Some(ProviderSkill {
+                name: name.to_owned(),
+                description,
+                scope,
+                invoke: format!("${name}"),
+            })
+        })
+        .collect()
+}
+
 pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
     let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     models
@@ -491,6 +545,40 @@ fn phrase_with_token(text: &str, head: &str, tail: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skills_pick_the_requested_cwd_and_skip_disabled_ones() {
+        let response = json!({"data": [
+            {"cwd": "/other", "skills": [{"name": "elsewhere", "enabled": true}]},
+            {"cwd": "/repo", "skills": [
+                {"name": "review", "description": "Long text", "scope": "repo", "enabled": true,
+                 "interface": {"shortDescription": "Review changes"}},
+                {"name": "off", "enabled": false},
+                {"name": "plain", "description": "Plain skill", "scope": "user"},
+                {"name": " ", "enabled": true}
+            ]}
+        ]});
+        let skills = skill_infos(&response, "/repo");
+        assert_eq!(
+            skills,
+            [
+                ProviderSkill {
+                    name: "review".into(),
+                    description: Some("Review changes".into()),
+                    scope: Some(SkillScope::Project),
+                    invoke: "$review".into(),
+                },
+                ProviderSkill {
+                    name: "plain".into(),
+                    description: Some("Plain skill".into()),
+                    scope: Some(SkillScope::User),
+                    invoke: "$plain".into(),
+                },
+            ]
+        );
+        assert_eq!(skill_infos(&response, "/missing")[0].name, "elsewhere");
+        assert!(skill_infos(&json!({}), "/repo").is_empty());
+    }
 
     #[test]
     fn initialize_matches_t3_shape_without_mcp_app_extension() {

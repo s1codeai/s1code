@@ -18,7 +18,7 @@ use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
     ItemUpdate, ItemView, ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
-    WorkspaceEntriesView, WorkspaceSearchView,
+    WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -588,7 +588,6 @@ impl Client {
         project_id: String,
         thread_id: Option<String>,
         query: String,
-        skills: bool,
     ) -> WorkspaceSearchView {
         let root = match thread_id {
             Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
@@ -597,18 +596,24 @@ impl Client {
         match remote(&env_id) {
             Some(view) => view,
             None => {
-                workbench::search(
-                    root,
-                    query,
-                    8,
-                    if skills {
-                        WorkspaceSearchKind::Skills
-                    } else {
-                        WorkspaceSearchKind::Files
-                    },
-                )
-                .await
+                workbench::search(root, query, 8, WorkspaceSearchKind::Files).await
             }
+        }
+    }
+
+    pub async fn workspace_catalog(
+        env_id: String,
+        agent_id: String,
+        project_id: String,
+        thread_id: Option<String>,
+    ) -> WorkspaceCatalogView {
+        let root = match thread_id {
+            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
+            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
+        };
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::workspace_catalog(agent_id, root).await,
         }
     }
 
