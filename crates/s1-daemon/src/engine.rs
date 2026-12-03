@@ -20,6 +20,9 @@ use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
 use s1_protocol::task::{TransferKind, TransferStatus};
+use s1_protocol::terminal::{
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+};
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
 use s1_protocol::{ErrorCode, RpcError};
@@ -51,6 +54,7 @@ pub struct Engine {
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
     refresh_now: tokio::sync::Notify,
+    terminals: Arc<crate::terminal::Terminals>,
 }
 
 impl Engine {
@@ -77,6 +81,7 @@ impl Engine {
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
+            terminals: Arc::default(),
         })
     }
 
@@ -231,6 +236,10 @@ impl Engine {
         &self.shared.launcher
     }
 
+    pub fn terminals(&self) -> &Arc<crate::terminal::Terminals> {
+        &self.terminals
+    }
+
     pub fn hub(&self) -> &Arc<Hub> {
         &self.shared.hub
     }
@@ -255,6 +264,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
             .runtimes
             .lock()
@@ -363,12 +373,14 @@ impl Engine {
         self.store().thread(thread_id)?;
         for side in self.side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
+            self.terminals.close_thread(&side.thread_id);
             self.store().delete_thread(&side.thread_id)?;
             self.hub().publish_env(&EnvEvent::ThreadRemoved {
                 thread_id: side.thread_id,
             });
         }
         self.stop_runtime(thread_id).await;
+        self.terminals.close_thread(thread_id);
         let children = self.store().delete_thread(thread_id)?;
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
@@ -521,6 +533,7 @@ impl Engine {
                     .collect();
                 for thread in &threads {
                     self.stop_runtime(thread).await;
+                    self.terminals.close_thread(thread);
                 }
                 self.store().remove_project(&params.project_id)?;
                 self.hub().publish_env(&EnvEvent::ProjectRemoved {
@@ -588,6 +601,47 @@ impl Engine {
                 let params = request.params::<WorkspaceFileRead>()?;
                 let root = self.thread_workspace(&params.thread_id)?;
                 to_value(crate::files::read(&root, &params.path))
+            }
+            TerminalOpen::NAME => {
+                let params = request.params::<TerminalOpen>()?;
+                let cwd = self.thread_workspace(&params.thread_id)?;
+                to_value(self.terminals.open(
+                    params.thread_id,
+                    &cwd,
+                    self.shared.launcher.env(),
+                    params.cols,
+                    params.rows,
+                ))
+            }
+            TerminalList::NAME => {
+                let params = request.params::<TerminalList>()?;
+                self.store().thread(&params.thread_id)?;
+                let terminals = self.terminals.clone();
+                let list = tokio::task::spawn_blocking(move || terminals.list(&params.thread_id))
+                    .await
+                    .map_err(RpcError::internal)?;
+                to_value(Ok(list))
+            }
+            TerminalWrite::NAME => {
+                let params = request.params::<TerminalWrite>()?;
+                let terminals = self.terminals.clone();
+                tokio::task::spawn_blocking(move || {
+                    terminals.write(&params.terminal_id, &params.data)
+                })
+                .await
+                .map_err(RpcError::internal)??;
+                to_value(Ok(Empty {}))
+            }
+            TerminalResize::NAME => {
+                let params = request.params::<TerminalResize>()?;
+                self.terminals
+                    .resize(&params.terminal_id, params.cols, params.rows)?;
+                to_value(Ok(Empty {}))
+            }
+            TerminalClose::NAME => {
+                let params = request.params::<TerminalClose>()?;
+                self.terminals.close(&params.terminal_id)?;
+                to_value(Ok(Empty {}))
             }
             ProjectCreate::NAME => {
                 let params = request.params::<ProjectCreate>()?;
@@ -750,6 +804,9 @@ impl Engine {
         }
         if thread.model_id != before.model_id || thread.effort != before.effort {
             self.runtime(&params.thread_id).send(Command::Configure);
+        }
+        if thread.archived {
+            self.terminals.close_thread(&thread.thread_id);
         }
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(thread.clone()),

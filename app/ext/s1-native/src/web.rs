@@ -182,6 +182,7 @@ pub fn receive(text: &str) {
             }
         }
         Ok(ServerMessage::Event(frame)) => {
+            crate::terminal::on_frame(&frame);
             if let Some(change) = with_live(|live| live.store.apply_frame(&frame)) {
                 publish(&change);
             }

@@ -2482,3 +2482,31 @@ waiting.sideChat:
 waiting.subagent:
   en: "Subagent “%{title}” needs you"
   zh-CN: "子任务「%{title}」等待你的处理"
+
+terminal.label:
+  en: "Terminal"
+  zh-CN: "终端"
+
+terminal.copyAll:
+  en: "Copy all output"
+  zh-CN: "复制全部输出"
+
+terminal.paste:
+  en: "Paste"
+  zh-CN: "粘贴"
+
+terminal.clear:
+  en: "Clear"
+  zh-CN: "清屏"
+
+terminal.exited:
+  en: "Process exited with code %{code}"
+  zh-CN: "进程已退出，退出码 %{code}"
+
+terminal.ended:
+  en: "Terminal session ended"
+  zh-CN: "终端会话已结束"
+
+terminal.reopen:
+  en: "Reopen"
+  zh-CN: "重新打开"

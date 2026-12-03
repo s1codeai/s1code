@@ -13,4 +13,5 @@ pub mod runtime;
 pub mod server;
 pub mod settings;
 pub mod store;
+pub mod terminal;
 pub mod titles;

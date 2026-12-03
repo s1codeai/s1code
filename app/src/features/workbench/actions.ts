@@ -59,7 +59,11 @@ export async function newTerminal() {
   const thread = currentThread();
   if (!thread || launcherBlocked("terminal")) return;
   const summary = await openTerminal(thread.threadId);
-  if (summary) openTerminalPane(summary.terminalId);
+  if (summary.error || !summary.terminalId) {
+    report({ ok: false, code: summary.error ?? "internal" });
+    return;
+  }
+  openTerminalPane(summary.terminalId);
 }
 
 export async function newSideChat(question?: string): Promise<boolean> {
@@ -94,7 +98,7 @@ function threadOf(pane: Extract<WorkbenchPane, { kind: "chat" }>) {
 export async function closePane(pane: WorkbenchPane) {
   if (pane.kind === "terminal") {
     const thread = currentThread();
-    const summary = thread ? (await terminalList(thread.threadId)).find((entry) => entry.terminalId === pane.terminalId) : undefined;
+    const summary = thread ? (await terminalList(thread.threadId)).terminals.find((entry) => entry.terminalId === pane.terminalId) : undefined;
     if (summary?.process && summary.exited == null) {
       const ok = await askConfirm({
         title: t("terminal.closeTitle"),

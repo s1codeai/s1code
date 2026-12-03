@@ -22,6 +22,7 @@ import {
   closePanesRightOf,
   hideWorkbench,
   pinPane,
+  replaceTerminalPane,
   reopenClosedPane,
   selectWorkbenchPane,
   toggleWorkbenchMaximized,
@@ -311,6 +312,7 @@ export function Workbench() {
                     threadId={currentThread()?.threadId ?? ""}
                     terminalId={(terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId}
                     active
+                    onReopen={(next) => replaceTerminalPane((terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId, next.terminalId)}
                   />
                 </If>
               )}

@@ -27,6 +27,8 @@ macro_rules! op {
     };
 }
 
+pub(crate) use op;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {}
 

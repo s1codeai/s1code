@@ -159,6 +159,14 @@ export function openTerminalPane(terminalId: string) {
   openWorkbenchPane({ id: `term:${terminalId}`, kind: "terminal", terminalId });
 }
 
+export function replaceTerminalPane(oldId: string, newId: string) {
+  const from = `term:${oldId}`;
+  const to: WorkbenchPane = { id: `term:${newId}`, kind: "terminal", terminalId: newId };
+  panesSignal.set(panesSignal().map((pane) => (pane.id === from ? to : pane)));
+  if (activePaneId() === from) activePaneId.set(to.id);
+  persist();
+}
+
 export function openSideChat(threadId: string, envId: string = LOCAL, parentThreadId?: string | null) {
   openWorkbenchPane({ id: `chat:${threadId}`, kind: "chat", envId, threadId }, parentThreadId);
 }
