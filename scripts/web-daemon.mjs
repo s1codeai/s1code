@@ -1,32 +1,38 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { constants } from "node:fs";
-import { copyFile, mkdtemp, mkdir, rm } from "node:fs/promises";
+import { constants, existsSync, watch } from "node:fs";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createConnection, createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { ensurePrivateDir, instancePaths } from "./lib/dev-instance.mjs";
 import { createProxy } from "./lib/web-proxy.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.argv[2]);
-const fixture = process.argv.slice(3);
-if (fixture.length && (fixture.length !== 2 || fixture[0] !== "--fixture" || fixture[1] !== "schema-v7")) {
-  throw new Error("Expected --fixture schema-v7");
+const options = process.argv.slice(3);
+const fixture = options[0] === "--fixture" ? options[1] : undefined;
+const instanceRoot = options[0] === "--instance" ? options[1] : undefined;
+if (options.length && (options.length !== 2 || (fixture !== "schema-v7" && instanceRoot === undefined))) {
+  throw new Error("Expected --fixture schema-v7 or --instance <worktree>");
 }
 if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 8790) {
   throw new Error("Choose a port from 1024 to 65535, excluding 8790");
 }
+const persistent = instanceRoot !== undefined;
+const paths = persistent ? instancePaths(instanceRoot) : undefined;
 const host = "127.0.0.1";
 const origin = `http://${host}:${port}`;
-const homeRoot = await mkdtemp("/tmp/s1web.");
-const home = join(homeRoot, "home");
-const socket = join(homeRoot, "d.sock");
+const homeRoot = persistent ? paths.state : await mkdtemp("/tmp/s1web.");
+const home = persistent ? paths.home : join(homeRoot, "home");
+const socket = persistent ? paths.socket : join(homeRoot, "d.sock");
 const daemon = resolve(root, process.env.CARGO_TARGET_DIR ?? "target", "debug/s1-daemon");
 const secret = randomBytes(32).toString("hex");
 const upstream = {};
-const { proxy, setDaemonOnline } = createProxy(secret, upstream);
+const status = { daemon: "building", web: "starting", error: null };
+const { proxy, setDaemonOnline } = createProxy(secret, upstream, health);
 const children = new Set();
 const sockets = new Set();
 proxy.on("connection", (connection) => {
@@ -44,7 +50,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 let daemonOnline = true;
 process.on("SIGUSR1", () => {
   daemonOnline = !daemonOnline;
-  setDaemonOnline(daemonOnline);
+  setDaemonOnline(daemonOnline && status.daemon === "online");
   console.log(daemonOnline ? "Daemon connection resumed" : "Daemon connection paused");
 });
 
@@ -75,20 +81,33 @@ async function captured(program, args) {
   return output.trim();
 }
 
-async function requireUnusedPort(port) {
+async function reachable(port) {
   const connection = createConnection({ host, port, timeout: 1000 });
   try {
-    await Promise.race([
-      once(connection, "connect"),
-      once(connection, "timeout"),
-    ]);
+    await Promise.race([once(connection, "connect"), once(connection, "timeout")]);
+    return connection.readyState === "open";
   } catch (error) {
-    if (error.code === "ECONNREFUSED") return;
+    if (error.code === "ECONNREFUSED") return false;
     throw error;
   } finally {
     connection.destroy();
   }
-  throw new Error(`Port ${port} is already in use on loopback`);
+}
+
+async function health() {
+  if (status.web === "starting" && upstream.web !== undefined && await reachable(upstream.web)) {
+    status.web = "online";
+  }
+  return {
+    id: paths?.id ?? null,
+    root: paths?.root ?? null,
+    pid: process.pid,
+    url: `${origin}/`,
+    home,
+    daemon: status.daemon,
+    web: status.web,
+    error: status.error,
+  };
 }
 
 async function pickPort() {
@@ -100,40 +119,148 @@ async function pickPort() {
   return webPort;
 }
 
+const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "mixed" };
+let backend;
+
+async function buildDaemon() {
+  await command("cargo", ["build", "-q", "-p", "s1-daemon", "--features", "dev-ws,fake-agent"]);
+}
+
+async function startDaemon() {
+  const back = child(daemon, ["--home", home, "--socket", socket, "serve", "--dev-ws"], {
+    env: { ...env, S1_DEV_WS_ORIGIN: origin, S1_DEV_WS_SECRET: secret },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const lines = createInterface({ input: back.process.stdout });
+  let reported;
+  for await (const line of lines) {
+    const ready = /^S1_DEV_WS_PORT=(\d+)$/.exec(line);
+    if (ready) {
+      reported = Number(ready[1]);
+      break;
+    }
+  }
+  if (reported === undefined) throw new Error("Daemon did not report its development WebSocket port");
+  back.process.stdout.resume();
+  back.closed.then(() => {
+    if (backend !== back || stopping) return;
+    backend = undefined;
+    upstream.daemon = undefined;
+    setDaemonOnline(false);
+    status.daemon = "failed";
+    status.error = "Daemon exited; save a daemon source file or run scripts/dev.sh restart";
+    console.error(status.error);
+  }, () => {});
+  upstream.daemon = reported;
+  backend = back;
+  status.daemon = "online";
+  status.error = null;
+  setDaemonOnline(daemonOnline);
+  return back;
+}
+
+async function stopDaemon() {
+  setDaemonOnline(false);
+  const running = backend;
+  backend = undefined;
+  upstream.daemon = undefined;
+  if (!running) return;
+  running.process.kill("SIGTERM");
+  const timer = setTimeout(() => running.process.kill("SIGKILL"), 5000);
+  await running.closed.catch(() => {});
+  clearTimeout(timer);
+}
+
+async function sandbox() {
+  if (!persistent) {
+    return { workspace: await captured(join(root, "scripts/sandbox-repo.sh"), [homeRoot]), seeded: false };
+  }
+  try {
+    const saved = JSON.parse(await readFile(paths.sandbox, "utf8"));
+    if (existsSync(saved.workspace)) return saved;
+  } catch {}
+  const created = { workspace: await captured(join(root, "scripts/sandbox-repo.sh"), [paths.state]), seeded: false };
+  await writeFile(paths.sandbox, JSON.stringify(created) + "\n");
+  return created;
+}
+
+function watchDaemonSources() {
+  let timer;
+  let rebuilding = false;
+  let again = false;
+  const rebuild = async () => {
+    if (rebuilding) {
+      again = true;
+      return;
+    }
+    rebuilding = true;
+    do {
+      again = false;
+      console.log("Daemon sources changed; rebuilding");
+      status.daemon = "building";
+      try {
+        await buildDaemon();
+        await stopDaemon();
+        await startDaemon();
+        console.log("Daemon restarted");
+      } catch (error) {
+        if (stopping) break;
+        status.daemon = backend ? "online" : "failed";
+        status.error = String(error.message ?? error);
+        console.error(`Daemon rebuild failed; ${backend ? "keeping the previous daemon" : "no daemon running"}: ${status.error}`);
+      }
+    } while (again && !stopping);
+    rebuilding = false;
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(rebuild, 300);
+  };
+  watch(join(root, "crates"), { recursive: true }, (_event, file) => {
+    if (!file || !String(file).split("/").includes("target")) schedule();
+  }).unref();
+  watch(root, (_event, file) => {
+    if (file === "Cargo.toml" || file === "Cargo.lock") schedule();
+  }).unref();
+}
+
+function exitWhenWorktreeIsRemoved() {
+  const timer = setInterval(() => {
+    if (!existsSync(join(paths.root, ".git"))) {
+      console.log("Worktree removed; stopping");
+      finish(0);
+    }
+  }, 30_000);
+  timer.unref();
+}
+
 async function launch() {
-  await mkdir(home);
-  await requireUnusedPort(port);
+  await mkdir(home, { recursive: true });
+  if (persistent) ensurePrivateDir(join(socket, ".."));
+  if (await reachable(port)) throw new Error(`Port ${port} is already in use on loopback`);
   if (stopping) return;
   proxy.listen(port, host);
   await once(proxy, "listening");
-  await command("cargo", ["build", "-q", "-p", "s1-daemon", "--features", "dev-ws,fake-agent"]);
-  if (fixture.length) {
+  if (persistent) {
+    await writeFile(paths.runner, JSON.stringify({ pid: process.pid, port, id: paths.id }) + "\n");
+  }
+  await buildDaemon();
+  if (fixture) {
     await copyFile(
       join(root, "crates/s1-daemon/tests/fixtures/schema-v7.sqlite3"),
       join(home, "s1code.db"),
       constants.COPYFILE_EXCL,
     );
   }
-  const workspace = await captured(join(root, "scripts/sandbox-repo.sh"), [homeRoot]);
-  const daemonArgs = ["--home", home, "--socket", socket];
-  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "mixed" };
-  const back = child(daemon, [...daemonArgs, "serve", "--dev-ws"], {
-    env: { ...env, S1_DEV_WS_ORIGIN: origin, S1_DEV_WS_SECRET: secret },
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  const lines = createInterface({ input: back.process.stdout });
-  for await (const line of lines) {
-    const ready = /^S1_DEV_WS_PORT=(\d+)$/.exec(line);
-    if (ready) {
-      upstream.daemon = Number(ready[1]);
-      break;
-    }
+  const seed = await sandbox();
+  const back = await startDaemon();
+  if (!seed.seeded) {
+    await command(join(root, "scripts/seed-development.sh"), [daemon, seed.workspace], {
+      env,
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    if (persistent) await writeFile(paths.sandbox, JSON.stringify({ ...seed, seeded: true }) + "\n");
   }
-  if (upstream.daemon === undefined) throw new Error("Daemon did not report its development WebSocket port");
-  await command(join(root, "scripts/seed-development.sh"), [daemon, workspace], {
-    env,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
   do {
     upstream.web = await pickPort();
   } while (upstream.web === 8790 || upstream.web === port);
@@ -142,11 +269,17 @@ async function launch() {
     env,
   });
   console.log(`S1 web development proxy ${origin}/ (PID ${process.pid}, data ${home})`);
-  return Promise.race([back.closed, web.closed]);
+  if (!persistent) return Promise.race([back.closed, web.closed]);
+  watchDaemonSources();
+  exitWhenWorktreeIsRemoved();
+  return web.closed;
 }
 
 try {
   process.exitCode = (await Promise.race([launch(), finished])) ?? 1;
+} catch (error) {
+  console.error(error.message ?? error);
+  process.exitCode = 1;
 } finally {
   stopping = true;
   proxy.close();
@@ -158,5 +291,12 @@ try {
   }, 2000);
   await Promise.allSettled(active.map((running) => running.closed));
   clearTimeout(timeout);
-  await rm(homeRoot, { recursive: true, force: true });
+  if (persistent) {
+    try {
+      const recorded = JSON.parse(await readFile(paths.runner, "utf8"));
+      if (recorded.pid === process.pid) await rm(paths.runner, { force: true });
+    } catch {}
+  } else {
+    await rm(homeRoot, { recursive: true, force: true });
+  }
 }

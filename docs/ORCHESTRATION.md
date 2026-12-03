@@ -1,6 +1,6 @@
 # s1code 多 Agent 编排方案
 
-> **状态**：v4 已于 2026-12-01 确认；M2 本机编排已在 `crates/s1-daemon/src/mcp/` 落地并由 `crates/s1-daemon/tests/mcp.rs` 测试覆盖（尚未对齐项见 §13.1，延后范围见 §2 与 §4.3）。调研依据：[research/t3code-orchestration.md](./research/t3code-orchestration.md)。
+> **状态**：v4 已于 2026-12-01 确认；M2 本机编排已在 `crates/s1-daemon/src/mcp/` 落地并由 `crates/s1-daemon/tests/mcp.rs` 测试覆盖（尚未对齐项见 §13.1，延后范围见 §2 与 §4.3）。
 > **方针**：契约与行为完全对照 T3 Code，T3 有现成做法的地方一律照搬，不自己设计；代码按 Rust 的惯常写法实现（§13）。只替换品牌名；不属于编排、s1code 也还没有的产品功能（PR、浏览器预览、设备等）暂不挂载，上线时同样照搬。
 > **工具定义**：33 个工具的完整定义见 [orchestration-tools.json](./orchestration-tools.json)，取自 T3 开源 `main` `a5031e5e` 的实际下发版本。
 

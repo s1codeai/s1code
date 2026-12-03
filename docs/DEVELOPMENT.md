@@ -4,22 +4,22 @@
 
 ## 1. Repository Structure
 
-For crate and frontend directory responsibilities and internal dependency directions, see [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-仓库结构). For day-to-day development guardrails and testing principles, see the root [AGENTS.md](../AGENTS.md). Frontend and agent-integration spike reports live in `docs/spikes/`; experiment code can be inspected in Git history.
+For crate and frontend directory responsibilities and internal dependency directions, see [ARCHITECTURE.md §5](./ARCHITECTURE.md#5-仓库结构). For day-to-day development guardrails and testing principles, see the root [AGENTS.md](../AGENTS.md).
 
 ## 2. Common Commands
 
-Day-to-day iteration runs only the narrowest command that covers the change; commits and pushes run no full suite and do not wait for CI. Full verification happens in CI (§2.1). Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.
+The daily loop is fixed: `./scripts/dev.sh` for the browser preview plus the narrowest test that covers the change (owner-facing summary: [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)). Never pick ports, never call `nsh run` directly, and never build the macOS app unless the developer asks for it in the current task. Day-to-day iteration runs only the narrowest command that covers the change; commits and pushes run no full suite and do not wait for CI. Full verification happens in CI (§2.1). Run `cargo xtask ci` or `cargo xtask check-app` locally only to reproduce a CI failure or when the developer asks.
 
 | Task | First-choice command | Touches daemon? | What it proves |
 | :--- | :--- | :--- | :--- |
-| Web UI development | `./scripts/web.sh [port]` | Yes (isolated) | Hot reload and ordinary prompts against Fake scenario models |
-| Browser regression | `npm --prefix tests/web test` | Yes (isolated) | Real Chromium, WebSocket, model switching and Tool Trace interactions |
+| Daily preview | `./scripts/dev.sh` | Yes (per-worktree `.s1dev/`) | One persistent Web preview per worktree at a fixed URL; TSX hot reload; daemon rebuild and restart on Rust edits |
+| Browser regression | `npm --prefix tests/web test` | Yes (disposable `scripts/web.sh`) | Real Chromium, WebSocket, model switching and Tool Trace interactions |
 | Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, isolated app tests, `items-with-turns`), `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests | `cargo xtask test-app app/App.test.tsx` | Yes (isolated) | Real `App.tsx` behavior in `en` and `zh-CN` |
 | Visual sweep (live Fake) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` |
-| Native macOS dev window (macOS-specific changes only) | `./scripts/native.sh <port>` | Yes (isolated) | Native window, focus, shortcuts, IME, and real local daemon (fresh `S1_HOME`, private `S1_SOCKET`, rejects `8790`) |
-| Local macOS release | `./scripts/package-macos.sh` | Builds the bundled daemon | Ad hoc signed `target/macos/s1code.app` for the current Mac |
+| Native macOS dev window (only when the developer asks) | `./scripts/native.sh <port>` | Yes (isolated) | Native window, focus, shortcuts, IME, and real local daemon (fresh `S1_HOME`, private `S1_SOCKET`, rejects `8790`) |
+| Local macOS release (only when the developer asks) | `./scripts/package-macos.sh` | Builds the bundled daemon | Ad hoc signed `target/macos/s1code.app` for the current Mac |
 | Live client-daemon E2E | `./scripts/live-e2e.sh` | Yes (isolated) | Real daemon + fake agent across connect, approval, and daemon crash/restart recovery |
 | Live UI screenshots | `./scripts/shots.sh settings` or `polish` | Yes (isolated) | `LIVE_TESTS` visual regression captures in `app/shots/` |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | No (direct CLI) | Locally logged-in `claude` (or `s1-codex --test live_codex`) sanity check; uses quota, excluded from CI |
@@ -86,7 +86,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ```
 
 - `agents` prints id, status, version, and name on each line; see `crates/s1-daemon/src/launcher.rs` for status values.
-- The production daemon defaults to `~/.s1code/`; one built with `fake-agent` defaults to `~/.s1code-demo/`. For tests, point `S1_HOME` (equivalent to `--home`) at a short temporary directory first (see AGENTS.md §2). Inside it, the database is `s1code.db` and the socket is `run/daemon.sock`. The daemon CLI does not read `S1_SOCKET`; pass `--socket` explicitly to both `serve` and `chat` if you need a custom socket path (see §6.2 for how the app bridge reads `S1_SOCKET`).
+- Data directories separate builds: a release daemon defaults to `~/.s1code/`, a release built with `fake-agent` (the Demo app) to `~/.s1code-demo/`, and every debug build (any `cargo build` without `--release`, and `nsh run`) to `~/.s1code-dev/`, so development code never opens the packaged app's data or socket. For tests, point `S1_HOME` (equivalent to `--home`) at a short temporary directory first (see AGENTS.md §2). Inside it, the database is `s1code.db` and the socket is `run/daemon.sock`. The daemon CLI does not read `S1_SOCKET`; pass `--socket` explicitly to both `serve` and `chat` if you need a custom socket path (see §6.2 for how the app bridge reads `S1_SOCKET`).
 - Control log levels with `S1_LOG`, for example `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`.
 - In a daemon built with `fake-agent`, `S1_FAKE_AGENT=1` runs only the Fake agent and `mixed` includes the real agents. Select a scenario such as `sidebar-development` or `approvals` in the model picker or with `chat --model`. Messages are ordinary user input. Set `S1_FAKE_START_FAILURE=1` when launching the daemon to exercise provider startup failure. The fake reports increasing context usage at the end of each turn, useful for verifying the composer's context ring.
 - `chat` is a debug helper: it creates or reuses a project, creates a thread, sends one message, prints items line by line as `action code + target`, and exits when the turn ends. Approvals prompt in the terminal by default; `--approve once|session|deny` answers automatically.
@@ -124,7 +124,7 @@ The Fake provider shows four featured scenarios in the picker. Search by name fo
 
 Use a current-thread Tokio test with `start_paused = true` for monotonic deadlines and backoff. Use `Clock::fixed` with the same paused runtime for UTC deadlines such as upload expiry, attachment cleanup, and snooze comparisons. Advance with `tokio::time::advance` to inspect intermediate states. Persisted event timestamps still use the system clock.
 
-The SQLite migration test opens temporary copies of the version 7, version 8, and current databases in `crates/s1-daemon/tests/fixtures/`. It checks the schema, preserves the seeded data, and runs migration twice. Version 7 covers the Git snapshot migration. Version 8 covers upgrades with an existing agent session. Update the current fixture when the schema changes.
+The SQLite migration test opens temporary copies of the version 7, 8, and 9 databases in `crates/s1-daemon/tests/fixtures/`. It checks the schema, preserves the seeded data, and runs migration twice. Version 7 covers the Git snapshot migration. Version 8 covers upgrades with an existing agent session. Update the current fixture when the schema changes.
 
 Run `cargo test -p s1-daemon --test session isolated_daemons_keep_running_across_a_loopback_cut` to start two independent daemons and cut the peer connection while both stores remain available. The harness forwards the existing local protocol through a test-only socket.
 
@@ -149,7 +149,7 @@ On macOS, the app connects to the local daemon on startup by default: if the soc
 
 | Tool | Purpose | Installation |
 | :--- | :--- | :--- |
-| NSH (version in `NSH_VERSION` of `xtask/src/check_app.rs`) | All `nsh` commands | See [Spike A §4.1](./spikes/spike-a.md); installs to `~/.nsh` without sudo |
+| NSH (version in `NSH_VERSION` of `xtask/src/check_app.rs`) | All `nsh` commands | `curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v<version> sh`; installs to `~/.nsh` without sudo |
 | rustup stable | Host and nshm crate | — |
 | `wasm32-unknown-unknown` | Web target | `rustup target add wasm32-unknown-unknown` |
 | `llvm-tools` | Provides `llvm-ar` needed for Web builds | `rustup component add llvm-tools`; set `AR_wasm32_unknown_unknown` when running |
@@ -171,14 +171,13 @@ Root `Cargo.lock` triggers the `App` CI job (§2.1), but CI does not compare sha
 
 For a standalone local macOS release, run `./scripts/package-macos.sh`. The script compiles the native runner and real-provider daemon, embeds the daemon beside the executable, and signs and verifies the resulting app. The production build excludes the Fake driver even when `S1_FAKE_AGENT` or old Fake entries in `agents.toml` are present. Use `./scripts/package-macos.sh --with-fake` to build `target/macos/s1code Demo.app` for testing. The Demo has its own bundle identifier, defaults to real agents plus Fake, and uses a separate data directory and socket. Both packages honor an explicit `S1_HOME` for isolated checks.
 
-macOS native window (build the daemon first; dev builds look for it in `target/debug/`):
+macOS native window, only when the developer asks for a native check (window, focus, shortcuts, IME):
 
 ```sh
-cargo build -p s1-daemon
 ./scripts/native.sh 8797
 ```
 
-`scripts/native.sh <port>` rejects missing, invalid, or reserved (`8790`) ports, creates a fresh short `S1_HOME`, and starts a daemon on a private socket and seeds the same development replay as Web before launching NSH so the dev window cannot accidentally connect to `~/.s1code/run/daemon.sock`.
+`scripts/native.sh <port>` rejects missing, invalid, or reserved (`8790`) ports, creates a fresh short `S1_HOME`, and starts a daemon on a private socket and seeds the same development replay as Web before launching NSH so the dev window cannot connect to another daemon. Without `S1_HOME`, a debug `nsh run` would use `~/.s1code-dev/`, never the packaged app's `~/.s1code/`.
 
 | Environment Variable | Read by | Purpose |
 | :--- | :--- | :--- |
@@ -186,22 +185,40 @@ cargo build -p s1-daemon
 | `S1_SOCKET` | App (`s1-native`) only | Overrides the socket path the client connects to (takes precedence over `S1_HOME` in `app/ext/s1-native/src/live.rs`); ignored by manual `s1-daemon` CLI invocations |
 | `S1_DAEMON_BIN` | App (`s1-native`) | Explicit path to `s1-daemon`; if unset, searches beside the app executable, dev `target/debug` and `target/release`, then `PATH` |
 
-Start the Web app with its isolated Fake daemon.
+Start the daily Web preview for the current worktree.
 
 ```sh
-./scripts/web.sh 8799
+./scripts/dev.sh
 ```
 
-The script points `AR_wasm32_unknown_unknown` at the toolchain's `llvm-ar`, reserves port 8790 for the user's NSH session, and serves on 8798 unless given another port. The first run in a worktree builds the wasm runtime. After that, TSX edits patch the open page in place.
+`scripts/dev.sh` is the only daily entry point and it is idempotent.
 
-Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It uses a temporary data directory and Git sandbox, enables the Fake agent alongside installed Claude, Codex and Gemini (agy) providers, and seeds a completed `sidebar-development` replay. Select a scenario in the model picker and send any message. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
+- The first call checks the toolchain, claims a port for this worktree, starts a detached runner, waits until the daemon and the web client answer, and prints the URL on stdout (progress, data path, and log path go to stderr). Later calls in the same worktree print the same URL in well under a second without starting anything.
+- Ports come from a hash of the worktree path in `18000-18999` and are recorded in `~/Library/Caches/s1code-dev/ports/<port>.json`, so a worktree keeps its port across runs and collisions move to the next free slot. If another program holds the registered port, the script fails and names the port instead of picking a new one.
+- State lives in `<worktree>/.s1dev/` (ignored by Git): `home/` is the daemon's `S1_HOME`, plus the seeded Git sandbox, `runner.json`, and `dev.log`. The daemon socket is `/tmp/s1dev-<uid>/<id>.sock` to stay under the macOS socket path limit. Data survives restarts; `./scripts/dev.sh reset` wipes it and seeds again.
+- The daemon runs with `S1_FAKE_AGENT=mixed`: the Fake agent plus installed Claude, Codex, and agy. A completed `sidebar-development` replay is seeded once. Select a scenario in the model picker and send any message.
+- TSX edits patch the open page through NSH. Edits under `crates/`, `Cargo.toml`, or `Cargo.lock` make the runner rebuild `s1-daemon`; on success it restarts the daemon behind the same URL and the page reconnects with a fresh ticket, on failure it keeps the previous daemon and reports the error in `./scripts/dev.sh status`. Edits to `app/ext/s1-native` and the crates it uses are rebuilt by NSH itself.
+- The runner stops itself within 30 seconds after its worktree is deleted. `./scripts/dev.sh ls` lists every registered worktree preview and `./scripts/dev.sh prune` stops previews and releases ports of deleted worktrees.
+- The NSH lines in `dev.log` mention an internal `open in a browser` port. Ignore it: that page cannot reach the daemon. Always use the URL `dev.sh` prints.
 
-Run `./scripts/web.sh 8801 --fixture schema-v7` to inspect the migrated `Migration fixture` project in the browser. The script copies the checked-in version 7 baseline into its temporary data directory before starting the daemon.
+| Command | Effect |
+| :--- | :--- |
+| `./scripts/dev.sh` | Start or reuse this worktree's preview and print its URL |
+| `./scripts/dev.sh status` | JSON health: URL, data path, daemon and web state, last rebuild error |
+| `./scripts/dev.sh logs [-f]` | Last 100 lines of `.s1dev/dev.log`, or follow it |
+| `./scripts/dev.sh stop` / `restart` | Stop the recorded runner PID (after verifying it is this worktree's runner) / stop then start |
+| `./scripts/dev.sh reset` | Stop, delete `.s1dev/home` and the sandbox, start fresh |
+| `./scripts/dev.sh url` | Print the URL this worktree will use without starting anything |
+| `./scripts/dev.sh ls` / `prune` | List all registered previews / clean up those of deleted worktrees |
 
-Run `cargo build -p s1-daemon --features dev-ws,fake-agent` and `node --test scripts/web-daemon.test.mjs` to check the development WebSocket's origin and ticket checks, cursor catch-up, and shutdown during startup.
+`scripts/web.sh <port> [--fixture schema-v7]` is the disposable variant used by `tests/web` (Playwright derives its port from the worktree path in `19000-19999`). It uses a temporary data directory and Git sandbox and removes them on exit. Use `--fixture schema-v7` to inspect the migrated `Migration fixture` project. Send `SIGUSR1` to its printed PID to cut daemon connections while the page and daemon keep running; send it again to resume.
 
-- Saving a TSX file hot-reloads immediately; Rust changes trigger a rebuild and restart, resetting UI state. Saving `locales/app.yml` does not trigger a reload—save any TSX file or restart (NSH 0.7.2 limitation).
-- Browser `console.log` output appears only in the browser console, not in the `nsh run` terminal.
+`t3.json` registers `Dev`, `Stop Dev`, and a `Setup Worktree` action that T3 Code runs when it creates a worktree (`scripts/setup-worktree.sh`: toolchain check, `cargo fetch --locked`, port claim). It builds nothing.
+
+Run `cargo build -p s1-daemon --features dev-ws,fake-agent` and `node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs` to check the development WebSocket's origin and ticket checks, cursor catch-up, shutdown during startup, and per-worktree port claims.
+
+- Saving a TSX file hot-reloads immediately; `s1-native` Rust changes trigger an NSH rebuild that resets UI state. Saving `locales/app.yml` does not trigger a reload—save any TSX file or run `./scripts/dev.sh restart` (NSH 0.7.2 limitation).
+- Browser `console.log` output appears only in the browser console, not in `.s1dev/dev.log`.
 - Every command prints `warn s1-native exports items without a doc comment`; this is expected due to the zero-comment convention and can be ignored.
 
 ### 6.3 Scenario models
@@ -219,5 +236,5 @@ Use `cargo xtask test-app <file>...` (see §2) instead of invoking `nsh test` di
 - Live visual tests (such as `app/visual/walk.test.tsx`) run through `cargo xtask test-app`; tests verifying close-window-without-quitting open with `platform: "macos"`.
 - `scripts/live-e2e.sh` drives a real connection using `nsh test App.tsx` stdin step mode with steps from `scripts/live-e2e.steps.js`; it launches a daemon in an isolated temporary directory and does not occupy an `nsh run` dev session.
 - `app/App.test.tsx` runs once in English and once in Chinese (see ARCHITECTURE §13.7 for how Chinese is pre-seeded) and asserts that no `en.` / `zh-CN.` missing-key prefixes appear in the UI.
-- Visual tests registered in `LIVE_TESTS` (`app/visual/polish.test.tsx`, `app/visual/settings.test.tsx`) connect to a real daemon and must only be run via `./scripts/shots.sh <name>`, which prepares an isolated data directory and fake agent; screenshots are written to `app/shots/`.
+- Tests registered in `LIVE_TESTS` (`xtask/src/live_tests.rs`) connect to a real daemon and must only be run via `cargo xtask test-app <file>` or `./scripts/shots.sh <name>`, which prepares an isolated data directory and fake agent; screenshots are written to `app/shots/`.
 - `app/visual/walk.test.tsx` sweeps 3 widths × 2 themes × 2 locales on the native host and writes screenshots to `app/shots/walk-*.png` (ignored in `app/.gitignore`). It uses `nsh test`'s window-capture capability to capture only the app window; when running headlessly where capture is unavailable, the test exits cleanly.
