@@ -1,0 +1,219 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use s1_client_core::net::DaemonClient;
+use s1_daemon::engine::Engine;
+use s1_daemon::server::handle_connection;
+use s1_daemon::store::Store;
+use s1_protocol::ErrorCode;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{
+    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceFileParams,
+    WorkspaceFileRead, WorkspaceFiles, WorkspaceFilesParams,
+};
+use s1_protocol::{ProjectSummary, ThreadSummary};
+use s1_transport::Connection;
+
+mod common;
+
+struct Harness {
+    store: Arc<Store>,
+    client: DaemonClient,
+    project: ProjectSummary,
+    project_dir: tempfile::TempDir,
+}
+
+async fn setup() -> Harness {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::new(store.clone(), common::fake_launcher(Duration::ZERO), "test");
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("workspace-files").await.unwrap();
+    let project_dir = tempfile::tempdir().unwrap();
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: project_dir.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    Harness {
+        store,
+        client,
+        project,
+        project_dir,
+    }
+}
+
+async fn create_thread(h: &Harness) -> ThreadSummary {
+    h.client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: h.project.project_id.clone(),
+            agent_id: "fake".into(),
+            title: Some("files".into()),
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn workspace_files_and_read_serve_project_workspace_by_default() {
+    let h = setup().await;
+    let root = h.project_dir.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+    std::fs::create_dir_all(root.join(".agents")).unwrap();
+    std::fs::write(root.join(".agents/rule.md"), "# rule\n").unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(root.join("src/.DS_Store"), "noise").unwrap();
+
+    let thread = create_thread(&h).await;
+    let listed = h
+        .client
+        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
+            thread_id: thread.thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.root, h.project.workspace_root);
+    let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(paths.contains(&"src/lib.rs"));
+    assert!(paths.contains(&".gitignore"));
+    assert!(paths.contains(&".agents/rule.md"));
+    assert!(!paths.iter().any(|p| p.starts_with(".git/")));
+    assert!(!paths.iter().any(|p| p.ends_with(".DS_Store")));
+
+    let content = h
+        .client
+        .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+            thread_id: thread.thread_id,
+            path: "src/lib.rs".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(content.path, "src/lib.rs");
+    assert_eq!(content.text, "pub fn ok() {}\n");
+    assert!(!content.binary);
+    assert!(!content.truncated);
+}
+
+#[tokio::test]
+async fn thread_worktree_path_takes_precedence_over_project_workspace_root() {
+    let h = setup().await;
+    std::fs::write(h.project_dir.path().join("project_only.txt"), "proj").unwrap();
+    std::fs::write(h.project_dir.path().join("shared.txt"), "from-project").unwrap();
+
+    let worktree_dir = tempfile::tempdir().unwrap();
+    std::fs::write(worktree_dir.path().join("worktree_only.txt"), "wt").unwrap();
+    std::fs::write(worktree_dir.path().join("shared.txt"), "from-worktree").unwrap();
+    let worktree_root = std::fs::canonicalize(worktree_dir.path())
+        .unwrap()
+        .display()
+        .to_string();
+
+    let thread = create_thread(&h).await;
+    h.store
+        .set_worktree(&thread.thread_id, &worktree_root, Some("feat/wt"))
+        .unwrap();
+
+    let listed = h
+        .client
+        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
+            thread_id: thread.thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.root, worktree_root);
+    let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(paths.contains(&"worktree_only.txt"));
+    assert!(paths.contains(&"shared.txt"));
+    assert!(!paths.contains(&"project_only.txt"));
+
+    let shared = h
+        .client
+        .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+            thread_id: thread.thread_id.clone(),
+            path: "shared.txt".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(shared.text, "from-worktree");
+
+    let missing = h
+        .client
+        .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+            thread_id: thread.thread_id,
+            path: "project_only.txt".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn unknown_thread_id_returns_not_found() {
+    let h = setup().await;
+    let unknown = ThreadId::new();
+
+    let files_err = h
+        .client
+        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
+            thread_id: unknown.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(files_err.code, ErrorCode::NotFound);
+
+    let read_err = h
+        .client
+        .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+            thread_id: unknown,
+            path: "README.md".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(read_err.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn invalid_traversal_path_returns_invalid_params() {
+    let h = setup().await;
+    let thread = create_thread(&h).await;
+
+    for bad_path in ["../secret.txt", "a/../../secret.txt", "/etc/passwd"] {
+        let err = h
+            .client
+            .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+                thread_id: thread.thread_id.clone(),
+                path: bad_path.into(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidParams, "path={bad_path}");
+    }
+
+    #[cfg(unix)]
+    {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.txt");
+        std::fs::write(&secret, "secret").unwrap();
+        std::os::unix::fs::symlink(&secret, h.project_dir.path().join("escape.txt")).unwrap();
+        let err = h
+            .client
+            .request::<WorkspaceFileRead>(&WorkspaceFileParams {
+                thread_id: thread.thread_id,
+                path: "escape.txt".into(),
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidParams);
+    }
+}

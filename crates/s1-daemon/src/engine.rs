@@ -408,12 +408,19 @@ impl Engine {
             WorkspaceFiles::NAME => {
                 let params = request.params::<WorkspaceFiles>()?;
                 let root = self.thread_workspace(&params.thread_id)?;
-                to_value(crate::files::list(&root))
+                let files = tokio::task::spawn_blocking(move || crate::files::list(&root))
+                    .await
+                    .map_err(RpcError::internal)??;
+                to_value(Ok(files))
             }
             WorkspaceFileRead::NAME => {
                 let params = request.params::<WorkspaceFileRead>()?;
                 let root = self.thread_workspace(&params.thread_id)?;
-                to_value(crate::files::read(&root, &params.path))
+                let content =
+                    tokio::task::spawn_blocking(move || crate::files::read(&root, &params.path))
+                        .await
+                        .map_err(RpcError::internal)??;
+                to_value(Ok(content))
             }
             ProjectCreate::NAME => {
                 let params = request.params::<ProjectCreate>()?;
