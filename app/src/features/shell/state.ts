@@ -115,10 +115,16 @@ export function toggleWorkbench() {
   else openWorkbench(threadWorkbench());
 }
 
+function stableTab(tab: WorkbenchTab): WorkbenchTab {
+  if (tab === "tools" && untracked(() => workbenchTool()) === null) return "changes";
+  if (tab === "child" && untracked(() => pinnedChild()) === null) return "subagents";
+  return tab;
+}
+
 export function threadWorkbench(): WorkbenchTab {
   const threadId = currentThreadId();
   if (!threadId) return "changes";
-  return workbenchMemory().get(threadId) ?? lastWorkbenchTab.get(threadId) ?? "changes";
+  return stableTab(workbenchMemory().get(threadId) ?? lastWorkbenchTab.get(threadId) ?? "changes");
 }
 
 export function setWorkbenchWidth(width: number) {
@@ -172,7 +178,11 @@ export function restoreWorkbenchForThread(threadId: string | null) {
   }
   const remembered = untracked(() => (threadId ? workbenchMemory().get(threadId) : undefined));
   if (remembered) {
-    workbench.set(remembered);
+    const resolved = stableTab(remembered);
+    if (resolved !== remembered && threadId) {
+      untracked(() => rememberWorkbench(resolved));
+    }
+    workbench.set(resolved);
   } else {
     workbench.set(null);
     workbenchMaximized.set(false);

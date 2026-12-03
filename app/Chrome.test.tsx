@@ -217,3 +217,28 @@ test("narrow workbench keeps maximize and close buttons pinned while tabs scroll
   expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(420);
   expect((maximize?.x ?? 0) + (maximize?.width ?? 0)).toBeLessThanOrEqual(close?.x ?? 0);
 });
+
+test("ephemeral tool tab falls back to changes after switching threads away and back", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:agent-menu", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "tools-rich");
+  await app.press("id:model-tools-rich");
+  await app.type("id:new-input", "Inspect ephemeral tab");
+  await app.press("id:new-send");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Tool inspection complete. One command failed.")), { timeout: 15000 });
+  await app.waitFor("id:worked");
+  await app.press("id:worked");
+  await app.press("text:cargo test --color always");
+  await app.waitFor("id:tool-terminal >> text:Open in workbench");
+  await app.press("id:tool-terminal >> text:Open in workbench");
+  await app.waitFor("id:workbench-body >> id:tool-terminal");
+  await app.press("id:sidebar >> text:fix parser >> nth=0");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.press("id:sidebar >> text:Inspect ephemeral tab >> nth=0");
+  await app.waitFor("id:workbench");
+  expect(app.shows("id:tab-tools")).toBe(false);
+  expect(app.shows("id:tab-changes")).toBe(true);
+  expect(app.texts()).not.toContain("Open a step to see its full output here");
+});

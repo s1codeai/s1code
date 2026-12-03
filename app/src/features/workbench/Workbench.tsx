@@ -82,7 +82,7 @@ function ToolDetails() {
           <View class="flex-row items-center justify-end">
             <IconButton icon="close" size={24} iconSize={14} label={t("common.close")} testID="close-tool" onPress={closeToolInWorkbench} />
           </View>
-          <ToolView item={current()} />
+          <ToolView item={current()} inWorkbench />
         </View>
       )}
     </If>
