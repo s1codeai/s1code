@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId, environmentOf, openThread, projectOf, source, type ThreadView } from "../../store/client";
+import { currentThreadId, environmentOf, openThread, projectOf, source, threads, type ThreadView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -11,7 +11,7 @@ import { ContextMenu, HoverCard, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { agentName, environmentName, shortPath } from "../shell/names";
-import { isRenaming, setDrawerOpen } from "../shell/state";
+import { activeSideChat, isRenaming, openSideChat, setDrawerOpen } from "../shell/state";
 import { finishThreadRename, threadKey, toggleArchive, togglePin } from "./actions";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
@@ -107,7 +107,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
         ) : undefined
       }
       tone={props.thread.archived || child() ? "3" : "2"}
-      selected={currentThreadId() === props.thread.threadId}
+      selected={currentThreadId() === props.thread.threadId || activeSideChat()?.threadId === props.thread.threadId}
       leading={
         <View class="w-4 shrink-0 items-center">
           <StatusGlyph plan={plan()} state={rowState(props.thread)} testID={`glyph-${props.thread.threadId}`} />
@@ -121,7 +121,14 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
       }
       onPress={() => {
         cardOpen.set(false);
-        openThread(props.thread.threadId, props.thread.envId);
+        const parentId = props.thread.parentThreadId;
+        const parent = parentId ? threads().find((candidate) => candidate.threadId === parentId && candidate.envId === props.thread.envId) : undefined;
+        if (parent) {
+          openSideChat(props.thread.threadId, props.thread.envId, parent.threadId);
+          if (currentThreadId() !== parent.threadId) openThread(parent.threadId, parent.envId);
+        } else {
+          openThread(props.thread.threadId, props.thread.envId);
+        }
         setDrawerOpen(false);
       }}
     />

@@ -1,12 +1,13 @@
 import { Canvas, locale, token, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentTurns } from "../../store/client";
+import { currentTurns, type TurnView } from "../../store/client";
 import { Tip } from "../../ui/Tip";
+import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
 export type ContextUsage = { used: number; max: number | null };
 
-export function contextUsage(): ContextUsage | null {
-  const turn = currentTurns().findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
+export function contextUsage(turns: TurnView[] = currentTurns()): ContextUsage | null {
+  const turn = turns.findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
   if (turn?.contextTokens == null) return null;
   return { used: turn.contextTokens, max: turn.contextWindow != null && turn.contextWindow > 0 ? turn.contextWindow : null };
 }
@@ -56,8 +57,9 @@ function Ring(props: { usage: ContextUsage }) {
 }
 
 export function ContextRing() {
+  const scope = ThreadScopeContext();
   return (
-    <If when={contextUsage()}>
+    <If when={contextUsage(scope.turns())}>
       {(usage) => {
         const share = () => percent(usage());
         const label = () => (share() === null ? t("context.tokensUsed", { used: compact(usage().used) }) : t("context.percentUsed", { used: share() ?? 0 }));
@@ -67,7 +69,7 @@ export function ContextRing() {
         };
         return (
           <View
-            testID="context-ring"
+            testID={scopedTestId(scope, "context-ring")}
             accessibilityLabel={label()}
             class="size-6 items-center justify-center rounded-full"
             tooltip={<Tip label={label()} detail={detail()} placement="top" />}

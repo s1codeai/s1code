@@ -76,14 +76,6 @@ env.local:
   en: "This Mac"
   zh-CN: "本机"
 
-top.more:
-  en: "More"
-  zh-CN: "更多"
-
-top.workbench:
-  en: "Workbench"
-  zh-CN: "工作台"
-
 top.openSidebar:
   en: "Open sidebar"
   zh-CN: "打开左栏"
@@ -676,10 +668,6 @@ chip.changes:
   en: "Changes"
   zh-CN: "变更"
 
-chip.subagents:
-  en: "Subagents"
-  zh-CN: "子任务"
-
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
@@ -839,10 +827,6 @@ workbench.sections:
 workbench.noChanges:
   en: "No file changes in this chat"
   zh-CN: "这个对话没有改动文件"
-
-workbench.noSubagents:
-  en: "No subagents in this chat"
-  zh-CN: "这个对话没有子任务"
 
 common.close:
   en: "Close"
@@ -1375,6 +1359,22 @@ settings.key.settings:
 settings.key.toggleSidebar:
   en: "Show or hide the sidebar"
   zh-CN: "显示或隐藏左栏"
+
+settings.key.cycleWorkbench:
+  en: "Cycle workbench layout"
+  zh-CN: "切换工作台布局"
+
+settings.key.toggleChanges:
+  en: "Show or hide Changes"
+  zh-CN: "显示或隐藏变更"
+
+settings.key.toggleFiles:
+  en: "Show or hide Files"
+  zh-CN: "显示或隐藏文件"
+
+settings.key.closePane:
+  en: "Close active pane"
+  zh-CN: "关闭当前页面"
 
 settings.languageHint:
   en: "Interface language"
@@ -1952,3 +1952,95 @@ time.now:
 chrome.wordmark:
   en: "CODE"
   zh-CN: "CODE"
+
+workbench.resize:
+  en: "Resize workbench"
+  zh-CN: "调整工作台宽度"
+
+workbench.maximize:
+  en: "Maximize workbench"
+  zh-CN: "最大化工作台"
+
+workbench.restore:
+  en: "Restore split view"
+  zh-CN: "还原分栏视图"
+
+workbench.closePane:
+  en: "Close pane"
+  zh-CN: "关闭页面"
+
+chip.files:
+  en: "Files"
+  zh-CN: "文件"
+
+chip.subagent:
+  en: "Subagent"
+  zh-CN: "子任务"
+
+search.layout:
+  en: "Layout"
+  zh-CN: "布局"
+
+layout.conversation:
+  en: "Conversation only"
+  zh-CN: "仅对话"
+
+layout.split:
+  en: "Split with workbench"
+  zh-CN: "对话加工作台"
+
+layout.workbench:
+  en: "Workbench only"
+  zh-CN: "仅工作台"
+
+files.filter:
+  en: "Filter files…"
+  zh-CN: "筛选文件…"
+
+files.refresh:
+  en: "Refresh files"
+  zh-CN: "刷新文件"
+
+files.loading:
+  en: "Loading…"
+  zh-CN: "正在加载…"
+
+files.unavailable:
+  en: "Couldn't load workspace files"
+  zh-CN: "无法加载工作区文件"
+
+files.empty:
+  en: "No files in this workspace"
+  zh-CN: "工作区里没有文件"
+
+files.noMatch:
+  en: "No matching files"
+  zh-CN: "没有匹配的文件"
+
+files.truncated:
+  en: "Showing the first part of this content"
+  zh-CN: "仅显示前一部分内容"
+
+files.binary:
+  en: "Binary"
+  zh-CN: "二进制"
+
+files.binaryBody:
+  en: "Binary file preview is not shown"
+  zh-CN: "不预览二进制文件"
+
+files.back:
+  en: "Back to files"
+  zh-CN: "返回文件列表"
+
+files.readFailed:
+  en: "Couldn't read this file"
+  zh-CN: "无法读取这个文件"
+
+files.selectPrompt:
+  en: "Select a file to view"
+  zh-CN: "选择一个文件查看"
+
+detail.image:
+  en: "Image"
+  zh-CN: "图片"

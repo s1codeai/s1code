@@ -1,6 +1,6 @@
 import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThreadId, environmentOf, resolveApproval, threads, type ApprovalView, type Decision } from "../../store/client";
+import { environmentOf, resolveApproval, threads, type ApprovalView, type Decision } from "../../store/client";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { composerOverhang } from "../../ui/layout";
@@ -8,6 +8,7 @@ import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Txt } from "../../ui/Txt";
 import { reportAsync } from "../shell/feedback";
 import { agentName } from "../shell/names";
+import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { approvalIcon, approvalRequest, approvalSubject } from "./approvalText";
 
 export type ApprovalDockProps = {
@@ -15,10 +16,11 @@ export type ApprovalDockProps = {
 };
 
 export function ApprovalDock(props: ApprovalDockProps) {
+  const threadScope = ThreadScopeContext();
   const deciding = signal<string | null>(null);
   const thread = () => threads().find((candidate) => candidate.threadId === props.approval.threadId);
   const agent = () => agentName(thread()?.agentId ?? "");
-  const sourceTitle = () => props.approval.threadId !== currentThreadId() ? thread()?.title : undefined;
+  const sourceTitle = () => props.approval.threadId !== threadScope.threadId() ? thread()?.title : undefined;
   const scope = () => props.approval.scopeLabel ?? "";
   const extendedScope = () => props.approval.offersSession && (scope().length > 24 || scope().includes("\n"));
   const sessionLabel = () => scope() ? t("approval.allowSession", { scope: scope() }) : t("approval.allowSessionShort");
@@ -37,8 +39,8 @@ export function ApprovalDock(props: ApprovalDockProps) {
   return (
     <View class="w-full" style={{ paddingHorizontal: composerOverhang }}>
       <ReviewPanel
-        testID="approval-dock"
-        titleTestID="approval-request"
+        testID={scopedTestId(threadScope, "approval-dock")}
+        titleTestID={scopedTestId(threadScope, "approval-request")}
         title={approvalRequest(props.approval, agent())}
         trailing={
           <If when={sourceTitle()}>

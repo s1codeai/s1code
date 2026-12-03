@@ -12,6 +12,7 @@ mod publish;
 mod session;
 mod state;
 mod views;
+mod workspace;
 
 use nsh_core::prelude::*;
 
@@ -24,8 +25,9 @@ pub use codes::{
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
     AgentSettingsView, AgentView, ApprovalView, CapabilityView, DaemonInfoView, EnvVarView,
-    EnvironmentView, HunkView, ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView,
-    ProjectView, SettingsView, ThreadOptions, ThreadView, TierView, TurnView,
+    EnvironmentView, FileEntryView, FileListView, FileTextView, HunkView, ImageView, ItemUpdate,
+    ItemView, LocationView, ModelView, PlanEntryView, ProjectView, SettingsView, ThreadOptions,
+    ThreadView, TierView, TurnView,
 };
 
 #[native_module("s1-native")]

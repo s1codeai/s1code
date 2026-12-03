@@ -2,6 +2,25 @@ import { effect, Scroll, View, type JSX, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
 import { Txt } from "../../ui/Txt";
 
+const ANSI_PATTERN = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
+
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI_PATTERN, "");
+}
+
+export function prettyStructured(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
 export function ToolDetail(props: { children: JSX.Element; follow?: string }) {
   let scroll: ScrollRef | undefined;
   effect(() => {
@@ -24,16 +43,18 @@ export function CodeText(props: { text: string }) {
 }
 
 export function CommandOutput(props: { head: string; tail: string; omitted: number }) {
+  const head = () => stripAnsi(props.head).replace(/\n$/, "");
+  const tail = () => stripAnsi(props.tail).replace(/\n$/, "");
   return (
     <>
-      <If when={props.head.length > 0}>
-        <CodeText text={props.head.replace(/\n$/, "")} />
+      <If when={head().length > 0}>
+        <CodeText text={head()} />
       </If>
       <If when={props.omitted > 0}>
         <Txt size="code" tone="4">{t("detail.omitted", { bytes: props.omitted })}</Txt>
       </If>
-      <If when={props.tail.length > 0}>
-        <CodeText text={props.tail.replace(/\n$/, "")} />
+      <If when={tail().length > 0}>
+        <CodeText text={tail()} />
       </If>
     </>
   );

@@ -22,7 +22,9 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
   expect(app.shows("id:nav-approvals")).toBe(false);
-  expect(app.shows("id:chip-changes")).toBe(true);
+  expect(app.shows("id:chip-changes")).toBe(false);
+  expect(app.shows("id:toggle-changes")).toBe(true);
+  expect(app.shows("id:toggle-files")).toBe(true);
   expect(missingKeys(texts)).toEqual([]);
 });
 
@@ -192,7 +194,7 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.layout("id:sidebar")?.width).toBe(220);
-  await app.press("id:chip-changes");
+  await app.press("id:toggle-changes");
   await app.waitFor("id:workbench");
   await app.waitFor("id:workbench-diff");
   expect(app.texts()).toContain("@@ -1,4 +1,4 @@");
@@ -202,6 +204,67 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   expect(app.layout("id:workbench")).toEqual(panel);
   await app.press("id:close-workbench");
   await app.waitFor("id:workbench", { state: "gone" });
+});
+
+test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:nav-inbox")).toBe(false);
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:workbench");
+  await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
+  expect(app.layout("id:main")?.width).toBeGreaterThan(0);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main", { state: "gone" });
+  expect(app.layout("id:workbench")?.width).toBeGreaterThan(800);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main");
+  expect(app.shows("id:workbench-pane")).toBe(true);
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the workbench shows only opened tabs, closes one pane at a time, and cycles layout presets", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.press("id:toggle-changes");
+  await app.waitFor("id:workbench");
+  expect(app.shows("id:tab-changes")).toBe(true);
+  expect(app.shows("id:tab-files")).toBe(false);
+  expect(app.shows("id:tab-context")).toBe(false);
+  expect(app.shows("id:tab-subagents")).toBe(false);
+  await app.press("id:toggle-files");
+  await app.waitFor("id:files-panel");
+  expect(app.shows("id:tab-changes")).toBe(true);
+  expect(app.shows("id:tab-files")).toBe(true);
+  await app.waitFor("id:file-tree-src/parser.rs", { timeout: 10000 });
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:file-viewer");
+  await app.waitFor("id:file-text");
+  expect(app.texts().some((line) => line.includes("parse_line"))).toBe(true);
+  await app.press("id:files-back");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.press("id:close-workbench");
+  await app.waitFor("id:tab-files", { state: "gone" });
+  expect(app.shows("id:workbench")).toBe(true);
+  expect(app.shows("id:tab-changes")).toBe(true);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench");
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:main", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.waitFor("id:main");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.type("id:search-command", "workbench only");
+  await app.waitFor("id:search-dialog >> text:Workbench only");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:workbench");
+  await app.waitFor("id:main", { state: "gone" });
+  expect(missingKeys(app.texts())).toEqual([]);
 });
 
 test("closing the window keeps the app running until it is reopened", async () => {

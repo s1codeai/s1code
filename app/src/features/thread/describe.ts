@@ -216,7 +216,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         trailer: outcome,
         trailerTone: outcomeTone,
         live,
-        expandable: item.preview.length > 0,
+        expandable: item.preview.length > 0 || item.images.length > 0,
       };
     }
     case "question": {

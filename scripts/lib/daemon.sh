@@ -40,7 +40,9 @@ start_daemon() {
 seed() {
   local project="$1"
   shift
-  mkdir -p "$work/$project"
+  mkdir -p "$work/$project/src"
+  printf 'fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('\''='\'')?;\n    Some((k.trim(), v.trim()))\n}\n' >"$work/$project/src/parser.rs"
+  printf '# %s\n\nSeed project for the fake agent.\n' "$project" >"$work/$project/README.md"
   for prompt in "$@"; do
     if ! "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/$project" --approve once "$prompt" >"$work/seed.log" 2>&1; then
       echo "$(basename "$0"): seeding \"$prompt\" failed" >&2

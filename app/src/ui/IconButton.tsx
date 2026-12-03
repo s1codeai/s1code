@@ -42,7 +42,7 @@ export function IconButton(props: IconButtonProps) {
       <Icon
         name={props.icon}
         size={props.iconSize ?? 16}
-        tone={variant() === "solid" ? "on-ink" : variant() === "round" ? "2" : "3"}
+        tone={variant() === "solid" ? "on-ink" : variant() === "round" ? "2" : props.selected ? "1" : "3"}
         hoverTone={variant() === "solid" ? undefined : "1"}
       />
     </BaseButton>

@@ -487,4 +487,29 @@ impl Client {
         let _ = thread_id;
         ActionResult::ok()
     }
+
+    pub async fn workspace_files(env_id: String, thread_id: String) -> crate::views::FileListView {
+        if !local(&env_id) {
+            return crate::views::FileListView {
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::FileListView::default()
+            };
+        }
+        crate::workspace::list(thread_id).await
+    }
+
+    pub async fn workspace_file_read(
+        env_id: String,
+        thread_id: String,
+        path: String,
+    ) -> crate::views::FileTextView {
+        if !local(&env_id) {
+            return crate::views::FileTextView {
+                path,
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::FileTextView::default()
+            };
+        }
+        crate::workspace::read(thread_id, path).await
+    }
 }

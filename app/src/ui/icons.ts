@@ -47,7 +47,13 @@ import unarchive from "../../assets/icons/unarchive.svg";
 import arrowDown from "../../assets/icons/arrow-down.svg";
 import shield from "../../assets/icons/shield.svg";
 import zap from "../../assets/icons/zap.svg";
+import file from "../../assets/icons/file.svg";
+import maximize from "../../assets/icons/maximize.svg";
+import minimize from "../../assets/icons/minimize.svg";
 export const icons = {
+  file,
+  maximize,
+  minimize,
   pin,
   "pin-off": pinOff,
   filter,

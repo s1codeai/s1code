@@ -31,6 +31,18 @@ export function ShortcutsPage() {
         <SettingRow dense title={t("settings.key.toggleSidebar")}>
           <Keys keys={["mod+b"]} />
         </SettingRow>
+        <SettingRow dense title={t("settings.key.cycleWorkbench")}>
+          <Keys keys={["mod+shift+b"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.toggleChanges")}>
+          <Keys keys={["mod+shift+d"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.toggleFiles")}>
+          <Keys keys={["mod+shift+f"]} />
+        </SettingRow>
+        <SettingRow dense title={t("settings.key.closePane")}>
+          <Keys keys={["mod+\\"]} />
+        </SettingRow>
         <SettingRow dense title={t("settings.key.back")}>
           <Keys keys={["mod+["]} />
         </SettingRow>
