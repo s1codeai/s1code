@@ -60,6 +60,7 @@ export type PlanControl = { active: boolean; onChange: (plan: boolean) => void }
 
 export function ComposerBar(props: {
   project?: ProjectView;
+  files?: boolean;
   agentId?: string;
   plan?: PlanControl;
   planID?: string;
@@ -164,7 +165,7 @@ export function ComposerBar(props: {
       };
     }
     const timer = setTimeout(async () => {
-      if (project) {
+      if (project && props.files !== false) {
         const result = await composerSearch(project, threadId, needle).catch(() => null);
         if (current && result) paths.set(result.entries.filter((hit) => hit.kind === "file").map((hit) => pathSuggestion(hit.path)));
       }

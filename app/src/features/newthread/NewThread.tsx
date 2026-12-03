@@ -196,7 +196,8 @@ function Compose() {
         </Txt>
       </View>
       <ComposerBar
-        project={noWorkspace() ? undefined : chosenProject()}
+        project={chosenProject()}
+        files={!noWorkspace()}
         agentId={chosenAgent()?.agentId}
         planID="new-plan-mode"
         plan={chosenAgent()?.capabilities.plan ? { active: planChoice(), onChange: (plan) => planChoice.set(plan) } : undefined}
