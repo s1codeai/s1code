@@ -9,6 +9,7 @@ import {
   Paragraph,
   RichEditorPlugin,
   richExtension,
+  replaceSuggestion,
   setSuggestionOpen,
   suggestion,
   type RichEditorSession,
@@ -19,7 +20,7 @@ import type { Suggestion } from "./mentions";
 import { MentionChip } from "./MentionPanel";
 import { docToDraft, draftToDoc, mentionId, mentionLabel } from "./richDraft";
 
-export type MentionQuery = { query: string; range: RichRange; open: boolean };
+export type MentionQuery = { key: "mention" | "slash"; query: string; range: RichRange; open: boolean };
 export type CapturedKey = { key: string; count: number };
 
 export type ComposerEditor = {
@@ -39,7 +40,7 @@ export type EditorOptions = {
   onSend: () => void;
 };
 
-const MENTION_KEY = "mention";
+const triggers = ["mention", "slash"] as const;
 
 function mentionNode() {
   return defineExtension({
@@ -64,7 +65,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     name: "composerKeys",
     priority: 1000,
     addProseMirrorPlugins: () => [
-      suggestion({ key: MENTION_KEY, char: "@", captureKeys: ["ArrowUp", "ArrowDown", "Enter", "Tab"] }),
+      ...triggers.map((key) => suggestion({ key, char: key === "mention" ? "@" : "/", captureKeys: ["ArrowUp", "ArrowDown", "Enter", "Tab"] })),
       enter,
       modEnter,
     ],
@@ -76,14 +77,21 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
   const captured = signal<CapturedKey>({ key: "", count: 0 });
   let loaded = "";
   const text = () => docToDraft(session.getJSON());
+  const counts = { mention: 0, slash: 0 };
   session.on("revision", () => {
-    const state = session.suggestion(MENTION_KEY);
-    if (state?.active) {
-      mention.set({ query: state.query ?? "", range: state.range, open: state.open });
-      if (state.keyCount !== captured().count) captured.set({ key: state.lastKey ?? "", count: state.keyCount });
-    } else if (mention() !== null) {
-      mention.set(null);
+    let active: MentionQuery | null = null;
+    for (const key of triggers) {
+      const state = session.suggestion(key);
+      if (!state) continue;
+      if (state.active) {
+        active = { key, query: state.query ?? "", range: state.range, open: state.open };
+        if (state.lastKey && state.keyCount > counts[key]) {
+          captured.set({ key: state.lastKey, count: captured().count + 1 });
+        }
+      }
+      counts[key] = state.keyCount;
     }
+    mention.set(active);
     const next = text();
     if (next !== loaded) {
       loaded = next;
@@ -103,10 +111,16 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     choose: (entry) => {
       const active = mention();
       if (!active) return;
-      session.run(insertMention(active.range, mentionId(entry.token), mentionLabel(entry.token, entry.label)));
+      if (entry.kind === "model" || entry.kind === "thread") {
+        session.run(insertMention(active.range, mentionId(entry.token), mentionLabel(entry.token, entry.label)));
+      } else {
+        session.run(replaceSuggestion(entry.token ? { type: "text", text: entry.token + " " } : [], active.key));
+      }
+      session.focus();
     },
     closeList: () => {
-      if (mention()?.open) session.run(setSuggestionOpen(false, MENTION_KEY));
+      const active = mention();
+      if (active?.open) session.run(setSuggestionOpen(false, active.key));
     },
     setSendKey: (key) => {
       enter.capturing = key === "enter";

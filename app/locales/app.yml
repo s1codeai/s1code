@@ -678,6 +678,15 @@ approval.afterReconnect:
   zh-CN: "重连后可用"
 
 
+composer.mentionFiles:
+  en: "Files"
+  zh-CN: "文件"
+composer.commands:
+  en: "Commands"
+  zh-CN: "命令"
+composer.skills:
+  en: "Workspace skills"
+  zh-CN: "工作区技能"
 composer.mentionModels:
   en: "Models"
   zh-CN: "模型"
@@ -2039,8 +2048,12 @@ time.now:
   zh-CN: "刚刚"
 
 chrome.wordmark:
-  en: "CODE"
-  zh-CN: "CODE"
+  en: "S1Code"
+  zh-CN: "S1Code"
+
+chrome.wordmark.product:
+  en: "Code"
+  zh-CN: "Code"
 
 workbench.resize:
   en: "Resize workbench"

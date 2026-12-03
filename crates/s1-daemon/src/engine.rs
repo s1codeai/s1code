@@ -25,6 +25,7 @@ use s1_protocol::terminal::{
 };
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
+use s1_protocol::workbench::WorkspaceSearchRoot;
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
@@ -548,9 +549,17 @@ impl Engine {
             }
             WorkspaceSearchQuery::NAME => {
                 let params = request.params::<WorkspaceSearchQuery>()?;
-                let root = self.thread_workspace(&params.thread_id)?;
+                let root = match params.root {
+                    WorkspaceSearchRoot::ThreadId(id) => self.thread_workspace(&id)?,
+                    WorkspaceSearchRoot::ProjectId(id) => {
+                        PathBuf::from(self.store().project(&id)?.workspace_root)
+                    }
+                };
                 let git = self.git_at(&root);
-                to_value(crate::files::search(&root, &params.query, params.limit, &git).await)
+                to_value(
+                    crate::files::search(&root, &params.query, params.limit, &git, params.kind)
+                        .await,
+                )
             }
             ThreadContextGet::NAME => {
                 let params = request.params::<ThreadContextGet>()?;

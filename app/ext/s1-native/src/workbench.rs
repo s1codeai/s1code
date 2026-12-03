@@ -6,7 +6,7 @@ use s1_protocol::ops::{
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
-    WorkspaceSearchParams,
+    WorkspaceSearchKind, WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 
 use crate::codes::EditorKind;
@@ -226,9 +226,15 @@ pub async fn entries(thread_id: String, dir: String) -> WorkspaceEntriesView {
     .await
 }
 
-pub async fn search(thread_id: String, query: String, limit: u32) -> WorkspaceSearchView {
+pub async fn search(
+    root: WorkspaceSearchRoot,
+    query: String,
+    limit: u32,
+    kind: WorkspaceSearchKind,
+) -> WorkspaceSearchView {
     let params = WorkspaceSearchParams {
-        thread_id: ThreadId::from_raw(thread_id),
+        root,
+        kind,
         query,
         limit,
     };

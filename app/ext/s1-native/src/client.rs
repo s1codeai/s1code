@@ -1,6 +1,8 @@
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
+use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
 
 use crate::action::{self, Action, NewThread, ThreadPatch};
 use crate::codes::{Decision, EditorKind, FollowUp, InteractionMode, PermissionMode};
@@ -569,7 +571,44 @@ impl Client {
     ) -> WorkspaceSearchView {
         match remote(&env_id) {
             Some(view) => view,
-            None => workbench::search(thread_id, query, limit).await,
+            None => {
+                workbench::search(
+                    WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(thread_id)),
+                    query,
+                    limit,
+                    WorkspaceSearchKind::Paths,
+                )
+                .await
+            }
+        }
+    }
+
+    pub async fn composer_search(
+        env_id: String,
+        project_id: String,
+        thread_id: Option<String>,
+        query: String,
+        skills: bool,
+    ) -> WorkspaceSearchView {
+        let root = match thread_id {
+            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
+            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
+        };
+        match remote(&env_id) {
+            Some(view) => view,
+            None => {
+                workbench::search(
+                    root,
+                    query,
+                    8,
+                    if skills {
+                        WorkspaceSearchKind::Skills
+                    } else {
+                        WorkspaceSearchKind::Files
+                    },
+                )
+                .await
+            }
         }
     }
 

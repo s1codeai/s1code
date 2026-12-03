@@ -58,8 +58,10 @@ test("sent messages show mentions inline and keep unknown tokens as text", async
 test("model mentions in the composer show the logo and display name", async () => {
   const app = await open("./App.tsx", { width: 1200, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
+  const transcript = app.layout("id:conversation");
   await app.type("id:composer-input", "Ask @tools-rich");
   await app.waitFor("id:mention-model:fake/tools-rich");
+  expect(app.layout("id:conversation")).toEqual(transcript);
   expect(app.texts()).toContain("tools-rich");
   await app.press("id:mention-model:fake/tools-rich");
   await app.waitFor("id:mention-chip-model:fake/tools-rich");
@@ -82,3 +84,20 @@ for (const locale of ["en", "zh-CN"]) {
     }
   });
 }
+
+test("project file mentions work before the first turn and slash commands use the keyboard", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:composer-input", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "@parser");
+  await app.waitFor("id:mention-src/parser.rs");
+  await app.keyboard.press("tab");
+  await app.waitFor("id:mention-list", { state: "gone" });
+  expect(app.enabled("id:new-send")).toBe(true);
+  await app.type("id:new-input", "/model");
+  await app.waitFor("id:mention-command-model");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:picker-search");
+  await app.keyboard.press("escape");
+  expect(app.shows("id:new-input")).toBe(true);
+});

@@ -10,7 +10,7 @@ export type MentionThread = { threadId: string; title: string };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
-  | { kind: "thread"; key: string; label: string; detail: string; token: string };
+  | { kind: "thread" | "file" | "skill" | "command"; key: string; label: string; detail: string; token: string };
 
 const MODEL_LIMIT = 8;
 const THREAD_LIMIT = 5;
@@ -31,7 +31,7 @@ function words(text: string): string[] {
 
 export function modelSuggestions(agents: MentionAgent[], query: string): Suggestion[] {
   const wanted = terms(query);
-  if (wanted.join("").length < 2) return [];
+  if (query && wanted.join("").length < 2) return [];
   const out: Suggestion[] = [];
   for (const agent of agents) {
     if (!agent.enabled) continue;
@@ -64,7 +64,6 @@ function contextLabel(title: string): string {
 
 export function threadSuggestions(threads: MentionThread[], query: string, current?: string): Suggestion[] {
   const needle = query.trim().toLowerCase();
-  if (needle.length === 0) return [];
   return threads
     .filter((thread) => thread.threadId !== current && thread.title.toLowerCase().includes(needle))
     .slice(0, THREAD_LIMIT)
@@ -75,4 +74,18 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       detail: thread.threadId,
       token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
     }));
+}
+
+export function pathSuggestion(path: string, skill: boolean): Suggestion {
+  const parts = path.split("/");
+  const label = (skill ? parts.at(-2) : parts.at(-1)) ?? path;
+  const escaped = label.replace(/[\\[\]]/g, (char) => "\\" + char);
+  const href = path.split("/").map((part) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29")).join("/");
+  return {
+    kind: skill ? "skill" : "file",
+    key: path,
+    label: skill ? "/" + label : label,
+    detail: path,
+    token: `[${escaped}](./${href})`,
+  };
 }

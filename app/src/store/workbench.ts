@@ -12,7 +12,7 @@ import {
   type WorkspaceEntriesView,
   type WorkspaceSearchView,
 } from "s1-native";
-import { LOCAL } from "./client";
+import { LOCAL, type ProjectView } from "./client";
 
 export type {
   ContextKind,
@@ -79,6 +79,10 @@ export async function workspaceSearch(
   envId: string = LOCAL,
 ): Promise<WorkspaceSearchView> {
   return Client.workspaceSearch(envId, threadId, query, limit);
+}
+
+export function composerSearch(project: ProjectView, threadId: string | null, query: string, skills: boolean): Promise<WorkspaceSearchView> {
+  return Client.composerSearch(project.envId, project.projectId, threadId, query, skills);
 }
 
 export async function editorList(envId: string = LOCAL): Promise<EditorsView> {

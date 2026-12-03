@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelSuggestions, threadSuggestions } from "./mentions";
+import { modelSuggestions, pathSuggestion, threadSuggestions } from "./mentions";
 
 const agents = [
   {
@@ -22,6 +22,7 @@ const agents = [
 ];
 
 test("model suggestions follow the T3 prefix rules", async () => {
+  expect(modelSuggestions(agents, "").length).toBe(3);
   expect(modelSuggestions(agents, "o")).toEqual([]);
   expect(modelSuggestions(agents, "opus").map((entry) => entry.token)).toEqual(["model:claude/claude-opus-5-5"]);
   expect(modelSuggestions(agents, "codex:gpt").map((entry) => entry.token)).toEqual(["model:codex/gpt-6-luna"]);
@@ -31,4 +32,11 @@ test("model suggestions follow the T3 prefix rules", async () => {
 test("thread suggestions carry a clean context link", async () => {
   const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]" }], "auth");
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
+});
+
+test("file and skill choices preserve spaces and delimiters in workspace paths", async () => {
+  expect(pathSuggestion("src/a (b).ts", false).token).toBe("[a (b).ts](./src/a%20%28b%29.ts)");
+  const skill = pathSuggestion(".agents/skills/review/SKILL.md", true);
+  expect(skill.label).toBe("/review");
+  expect(skill.token).toBe("[review](./.agents/skills/review/SKILL.md)");
 });

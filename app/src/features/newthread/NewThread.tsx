@@ -14,15 +14,12 @@ import {
   type ProjectView,
 } from "../../store/client";
 import { Button } from "../../ui/Button";
-import { Frame } from "../../ui/Frame";
-import { Input } from "../../ui/Input";
 import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
-import { PlusButton, SendButton } from "../composer/Composer";
+import { ComposerBar } from "../composer/ComposerBar";
 import { EnvMenu } from "../composer/EnvBar";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
-import { prefs } from "../settings/prefs";
 import { report } from "../shell/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { pickProject } from "./actions";
@@ -96,11 +93,10 @@ function Empty() {
 }
 
 function Compose() {
-  const composing = signal(false);
   const sending = signal(false);
   const ready = () => source() === "live" && draft().trim().length > 0 && chosenProject() !== undefined && chosenAgent() !== undefined && !sending();
   const submit = async () => {
-    if (composing() || !ready()) return;
+    if (!ready()) return;
     const project = chosenProject();
     const agent = chosenAgent();
     if (!project || !agent) return;
@@ -125,22 +121,22 @@ function Compose() {
         <ProjectMenu />
         <EnvMenu testID="new-env-menu" placement="bottom" />
       </View>
-      <Frame kind="composer-box">
-        <Input
-          testID="new-input"
-          variant="box"
-          autoFocus
-          value={draft()}
-          placeholder={t("new.placeholder")}
-          onChange={(value) => draft.set(value)}
-          onSubmit={() => void submit()}
-          sendKey={prefs().sendKey}
-          onComposingChange={(active) => composing.set(active)}
-        />
-        <View class="flex-row items-center gap-1 pt-2">
-          <If when={chosenAgent()?.capabilities.attachments}><PlusButton testID="new-plus-menu" /></If>
-          <View class="flex-1" />
+      <ComposerBar
+        project={chosenProject()}
+        inputID="new-input"
+        barID="new-composer-bar"
+        plusID="new-plus-menu"
+        sendID="new-send"
+        attachments={chosenAgent()?.capabilities.attachments === true}
+        draft={draft()}
+        placeholder={t("new.placeholder")}
+        autoFocus
+        disabled={!ready()}
+        onChange={(value) => draft.set(value)}
+        onSend={() => void submit()}
+        picker={(open) => (
           <ModelPicker
+            open={open}
             catalog={agents()}
             testID="new-agent-menu"
             agentId={chosenAgent()?.agentId}
@@ -150,9 +146,8 @@ function Compose() {
             onChoose={choose}
             onPermission={(mode) => modeChoice.set(mode)}
           />
-          <SendButton busy={false} disabled={!ready()} testID="new-send" onSend={() => void submit()} />
-        </View>
-      </Frame>
+        )}
+      />
     </View>
   );
 }

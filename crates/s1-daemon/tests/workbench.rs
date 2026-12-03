@@ -15,7 +15,8 @@ use s1_protocol::ops::{
 };
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
-    GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchParams,
+    GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
+    WorkspaceSearchParams, WorkspaceSearchRoot,
 };
 use s1_protocol::{ProjectSummary, ThreadId};
 use s1_transport::Connection;
@@ -26,7 +27,7 @@ struct Harness {
     client: DaemonClient,
     project: ProjectSummary,
     thread: ThreadId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -108,7 +109,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
         client,
         project,
         thread: thread.thread_id,
-        _dir: dir,
+        dir,
     }
 }
 
@@ -145,7 +146,8 @@ impl Harness {
     async fn search(&self, query: &str) -> Vec<String> {
         self.client
             .request::<WorkspaceSearchQuery>(&WorkspaceSearchParams {
-                thread_id: self.thread.clone(),
+                root: WorkspaceSearchRoot::ThreadId(self.thread.clone()),
+                kind: WorkspaceSearchKind::Paths,
                 query: query.into(),
                 limit: 20,
             })
@@ -473,4 +475,25 @@ impl Harness {
             .await
             .unwrap_err()
     }
+}
+
+#[tokio::test]
+async fn project_skills_are_available_without_a_thread_search_root() {
+    let h = setup(repo).await;
+    let root = h.dir.path();
+    std::fs::create_dir_all(root.join(".agents/skills/review")).unwrap();
+    std::fs::write(root.join(".agents/skills/review/SKILL.md"), "Review").unwrap();
+    std::fs::create_dir_all(root.join(".agents/skills/empty")).unwrap();
+    let result = h
+        .client
+        .request::<WorkspaceSearchQuery>(&WorkspaceSearchParams {
+            root: WorkspaceSearchRoot::ProjectId(h.project.project_id.clone()),
+            kind: WorkspaceSearchKind::Skills,
+            query: String::new(),
+            limit: 8,
+        })
+        .await
+        .unwrap();
+    assert_eq!(result.entries.len(), 1);
+    assert_eq!(result.entries[0].path, ".agents/skills/review/SKILL.md");
 }

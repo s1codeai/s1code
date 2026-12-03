@@ -8,10 +8,12 @@ export {
   Document,
   HardBreak,
   History,
+  insertContent,
   insertMention,
   Paragraph,
   RichEditorPlugin,
   richExtension,
+  replaceSuggestion,
   setSuggestionOpen,
   suggestion,
   type RichEditorSession,
@@ -24,6 +26,7 @@ export type RichEditorProps = {
   placeholder: string;
   hasAttachmentButton: boolean;
   stacked?: boolean;
+  autoFocus?: boolean;
   testID?: string;
   onContentSizeChange?: (event: { contentSize: { width: number; height: number } }) => void;
 };
@@ -31,6 +34,7 @@ export type RichEditorProps = {
 export function RichEditor(props: RichEditorProps) {
   return (
     <BaseRichEditor
+      autoFocus={props.autoFocus}
       editor={props.editor}
       testID={props.testID}
       placeholder={props.placeholder}

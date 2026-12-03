@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ThreadId;
+use crate::ids::{ProjectId, ThreadId};
 use crate::macros::string_enum;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,8 +156,27 @@ pub struct WorkspaceEntries {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSearchRoot {
+    ThreadId(ThreadId),
+    ProjectId(ProjectId),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceSearchKind {
+    #[default]
+    Paths,
+    Files,
+    Skills,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSearchParams {
-    pub thread_id: ThreadId,
+    #[serde(flatten)]
+    pub root: WorkspaceSearchRoot,
+    #[serde(default)]
+    pub kind: WorkspaceSearchKind,
     pub query: String,
     pub limit: u32,
 }
@@ -225,6 +244,19 @@ mod tests {
         assert_eq!(params.scope, DiffScope::Uncommitted);
         assert!(!params.ignore_whitespace);
         assert!(params.path.is_none());
+    }
+
+    #[test]
+    fn existing_workspace_search_requests_still_search_all_paths() {
+        let params: WorkspaceSearchParams = serde_json::from_value(serde_json::json!({
+            "thread_id": "thr_1", "query": "readme", "limit": 20
+        }))
+        .unwrap();
+        assert_eq!(
+            params.root,
+            WorkspaceSearchRoot::ThreadId(ThreadId::from_raw("thr_1"))
+        );
+        assert_eq!(params.kind, WorkspaceSearchKind::Paths);
     }
 
     #[test]

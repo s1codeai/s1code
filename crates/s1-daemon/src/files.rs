@@ -8,6 +8,7 @@ use s1_protocol::error::RpcError;
 use s1_protocol::ops::WorkspaceFileContent;
 use s1_protocol::workbench::{
     EntryKind, WorkspaceEntries, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
+    WorkspaceSearchKind,
 };
 
 use crate::git::Git;
@@ -137,17 +138,59 @@ fn read_entries(path: &Path, dir: &str) -> Vec<WorkspaceEntry> {
         .collect()
 }
 
+fn skills(root: &Path, query: &str, limit: usize) -> WorkspaceSearch {
+    let mut paths = Vec::new();
+    let needle = query.trim().to_lowercase();
+    for base in [".agents/skills", ".claude/skills"] {
+        let Ok(dir) = resolve(root, base) else {
+            continue;
+        };
+        let Ok(list) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in list.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let path = format!("{base}/{name}/SKILL.md");
+            if name.to_lowercase().contains(&needle)
+                && resolve(root, &path).is_ok_and(|path| path.is_file())
+            {
+                paths.push(path);
+            }
+        }
+    }
+    paths.sort();
+    let truncated = paths.len() > limit;
+    let entries = paths
+        .into_iter()
+        .take(limit)
+        .map(|path| WorkspaceSearchHit {
+            path,
+            kind: EntryKind::File,
+        })
+        .collect();
+    WorkspaceSearch { entries, truncated }
+}
+
 pub async fn search(
     root: &Path,
     query: &str,
     limit: u32,
     git: &Git,
+    kind: WorkspaceSearchKind,
 ) -> Result<WorkspaceSearch, RpcError> {
+    let limit = (limit as usize).clamp(1, MAX_SEARCH_LIMIT);
+    if kind == WorkspaceSearchKind::Skills {
+        let root = root.to_path_buf();
+        let query = query.to_owned();
+        return tokio::task::spawn_blocking(move || skills(&root, &query, limit))
+            .await
+            .map_err(RpcError::internal);
+    }
     let query: Vec<char> = query.trim().to_lowercase().chars().collect();
-    if query.is_empty() {
+    if query.is_empty() && kind == WorkspaceSearchKind::Paths {
         return Ok(WorkspaceSearch::default());
     }
-    let limit = (limit as usize).clamp(1, MAX_SEARCH_LIMIT);
     let listed = if git.is_repo().await {
         git.listed_files().await
     } else {
@@ -164,6 +207,7 @@ pub async fn search(
     };
     let mut hits: Vec<(i64, &Candidate)> = candidates
         .iter()
+        .filter(|(_, entry)| kind != WorkspaceSearchKind::Files || *entry == EntryKind::File)
         .filter_map(|candidate| fuzzy_score(&query, &candidate.0).map(|score| (score, candidate)))
         .collect();
     hits.sort_by(|a, b| {
@@ -262,6 +306,9 @@ fn subsequence(query: &[char], text: &[char]) -> Option<i64> {
 }
 
 fn fuzzy_score(query: &[char], path: &str) -> Option<i64> {
+    if query.is_empty() {
+        return Some(0);
+    }
     let lower: Vec<char> = path.to_lowercase().chars().collect();
     let mut score = subsequence(query, &lower)?;
     let name_start = lower
@@ -400,6 +447,14 @@ mod tests {
 
     #[test]
     fn fuzzy_prefers_basename_contiguous_and_shorter_paths() {
+        let limit = (limit as usize).clamp(1, MAX_SEARCH_LIMIT);
+        if kind == WorkspaceSearchKind::Skills {
+            let root = root.to_path_buf();
+            let query = query.to_owned();
+            return tokio::task::spawn_blocking(move || skills(&root, &query, limit))
+                .await
+                .map_err(RpcError::internal);
+        }
         let query: Vec<char> = "main".chars().collect();
         let name = fuzzy_score(&query, "src/main.rs").unwrap();
         let deeper = fuzzy_score(&query, "crates/app/src/main.rs").unwrap();
