@@ -23,11 +23,11 @@ import { WorkspacesPage } from "./pages/Workspaces";
 type Entry = { page: SettingsPage; icon: IconName };
 
 const primary: Entry[] = [
-  { page: "general", icon: "sliders" },
-  { page: "agents", icon: "terminal" },
-  { page: "models", icon: "cube" },
+  { page: "general", icon: "preferences" },
+  { page: "agents", icon: "agent" },
+  { page: "models", icon: "model" },
   { page: "chat", icon: "chat" },
-  { page: "workspaces", icon: "folder" },
+  { page: "workspaces", icon: "workspace" },
   { page: "archived", icon: "archive" },
 ];
 
@@ -145,7 +145,7 @@ function Nav() {
   return (
     <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
       <SidebarHeader settings />
-      <ListItem testID="settings-back" icon="back" label={t("settings.back")} tone="3" onPress={closeSettings} />
+      <ListItem testID="settings-back" icon="arrow-left" label={t("settings.back")} tone="3" onPress={closeSettings} />
       <View class="h-1.5" />
       <Search />
       <Scroll class="flex-1">
@@ -231,7 +231,7 @@ function Content() {
     <View class="h-full min-w-0 flex-1 flex-col bg-background">
       <TitleBar>
         <If when={isNarrow()}>
-          <IconButton icon="back" label={t("settings.back")} onPress={() => (query() ? query.set("") : narrowNav.set(true))} testID="settings-narrow-back" />
+          <IconButton icon="arrow-left" label={t("settings.back")} onPress={() => (query() ? query.set("") : narrowNav.set(true))} testID="settings-narrow-back" />
           <Txt tone="2" lines={1}>
             {query() ? t("settings.results") : pageTitle(settingsPage())}
           </Txt>

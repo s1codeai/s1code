@@ -1,11 +1,11 @@
 import { type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
-import type { IconName } from "./icons";
+import type { MicroIconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function Chip(props: { label: string; accessibilityLabel: string; trailingIcon?: IconName; tooltip?: JSX.Element; testID?: string; onPress: () => void }) {
+export function Chip(props: { label: string; accessibilityLabel: string; trailingIcon?: MicroIconName; tooltip?: JSX.Element; testID?: string; onPress: () => void }) {
   return (
     <BaseButton
       testID={props.testID}

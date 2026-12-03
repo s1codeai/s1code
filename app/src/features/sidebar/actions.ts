@@ -61,7 +61,7 @@ export function finishWorkspaceRename(project: ProjectView, value: string | null
 export async function removeWorkspace(project: ProjectView) {
   const ok = await askConfirm({
     title: t("settings.workspace.removeTitle"),
-    target: { icon: "folder", name: project.name },
+    target: { icon: "workspace", name: project.name },
     body: tn("settings.workspace.removeBody", allThreadsOf(project).length),
     action: t("settings.workspace.remove"),
     destructive: true,

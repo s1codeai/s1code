@@ -25,8 +25,7 @@ use s1_protocol::ops::{
 };
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::{ErrorCode, PendingPermission};
-use s1_provider::fake::FakeProvider;
-use s1_provider::{AgentRegistry, AgentSpec};
+use s1_provider::AgentRegistry;
 use s1_transport::{LocalListener, default_socket_path};
 
 #[derive(Parser)]
@@ -100,11 +99,9 @@ impl From<Approve> for Decision {
 }
 
 fn home_dir(cli_home: Option<PathBuf>) -> anyhow::Result<PathBuf> {
-    if let Some(home) = cli_home {
-        return Ok(home);
-    }
-    let user = std::env::var_os("HOME").context("HOME is not set")?;
-    Ok(PathBuf::from(user).join(".s1code"))
+    cli_home
+        .or_else(|| s1_client_core::net::default_home(cfg!(feature = "fake-agent")))
+        .context("HOME is not set")
 }
 
 fn child_env() -> s1_provider::Env {
@@ -114,26 +111,36 @@ fn child_env() -> s1_provider::Env {
     s1_provider::shell_env::fix_path(env)
 }
 
-fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Result<Launcher> {
-    let mode = std::env::var("S1_FAKE_AGENT").unwrap_or_default();
-    let mixed = mode == "mixed";
-    let fake_only = !mixed && (fake_only || mode == "1");
+#[cfg(not(feature = "fake-agent"))]
+fn agent_registry(config: &Path, _web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
+    Ok(AgentRegistry::load(config, false)?)
+}
+
+#[cfg(feature = "fake-agent")]
+fn agent_registry(config: &Path, web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
+    let mode = std::env::var("S1_FAKE_AGENT");
+    let mode = mode
+        .as_deref()
+        .unwrap_or(if web_fake_only { "1" } else { "mixed" });
+    let fake_only = mode == "1" || (web_fake_only && mode != "mixed");
     let mut registry = if fake_only {
         AgentRegistry::empty()
     } else {
-        AgentRegistry::load(&home.join("agents.toml"))?
+        AgentRegistry::load(config, true)?
     };
-    if mixed {
-        registry.upsert(AgentSpec::new("agy", "Gemini (agy)", AgentKind::Agy, "agy"));
-    }
-    if fake_only || mixed {
-        registry.upsert(AgentSpec::new(
+    if fake_only || mode == "mixed" {
+        registry.upsert(s1_provider::AgentSpec::new(
             "fake",
             "Fake Agent",
             AgentKind::Fake,
             "fake",
         ));
     }
+    Ok(registry)
+}
+
+fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::Result<Launcher> {
+    let registry = agent_registry(&home.join("agents.toml"), web_fake_only)?;
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
     let launcher = Launcher::new(registry, env)
         .with_settings(settings)
@@ -142,11 +149,14 @@ fn launcher(home: &Path, env: s1_provider::Env, fake_only: bool) -> anyhow::Resu
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),
         )
-        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
-        .with_provider(
-            AgentKind::Fake,
-            Arc::new(FakeProvider::new(std::time::Duration::from_millis(120))),
-        );
+        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()));
+    #[cfg(feature = "fake-agent")]
+    let launcher = launcher.with_provider(
+        AgentKind::Fake,
+        Arc::new(s1_provider::fake::FakeProvider::new(
+            std::time::Duration::from_millis(120),
+        )),
+    );
     Ok(launcher)
 }
 
@@ -567,5 +577,31 @@ fn describe(item: &Item) -> String {
         ),
         ItemBody::ContextReset { .. } => "· [context_reset]".into(),
         other => format!("· [{}]", other.kind()),
+    }
+}
+
+#[cfg(all(test, not(feature = "fake-agent")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standard_launcher_keeps_real_agents_when_old_config_declares_fake() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join("agents.toml"),
+            "[[agents]]\nid='claude'\nname='Old demo'\nkind='fake'\ncommand='fake'\n",
+        )
+        .unwrap();
+        let launcher = launcher(home.path(), Default::default(), false).unwrap();
+        assert_eq!(
+            launcher.registry().get("claude").unwrap().kind,
+            AgentKind::Claude
+        );
+        assert!(
+            launcher
+                .agents()
+                .iter()
+                .all(|agent| agent.kind != AgentKind::Fake)
+        );
     }
 }

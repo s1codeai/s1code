@@ -368,7 +368,7 @@ export function DiffPanel(props: { width: number }) {
               onExpandAll={() => files().forEach((file) => view?.expandFile(file.path))}
             />
             <IconButton
-              icon="panel"
+              icon="file-tree"
               size={28}
               iconSize={14}
               selected={options().tree}

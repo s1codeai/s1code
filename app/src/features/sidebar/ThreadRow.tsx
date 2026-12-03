@@ -33,7 +33,7 @@ function ThreadCard(props: { thread: ThreadView }) {
       </Txt>
       <View class="flex-row items-start gap-2">
         <View class="pt-px">
-          <Icon name="folder" size={14} tone="3" />
+          <Icon name="workspace" size={14} tone="3" />
         </View>
         <View class="min-w-0 flex-1">
           <Txt size="small" tone="2" lines={2}>
@@ -54,7 +54,7 @@ function HoverActions(props: { thread: ThreadView }) {
   return (
     <>
       <IconButton
-        icon={props.thread.pinned ? "pin-off" : "pin"}
+        icon={props.thread.pinned ? "unpin" : "pin"}
         size={24}
         label={pinLabel()}
         tooltip={<Tip label={pinLabel()} placement="top" />}

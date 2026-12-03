@@ -29,7 +29,7 @@ export function Segmented(props: SegmentedProps) {
             onPress={() => props.onChange(option().value)}
             class="group h-[22px] flex-row items-center justify-center gap-1 rounded-md border border-transparent px-2.5 transition-colors duration-100 selected:border-line-1 selected:bg-raised selected:shadow-sm focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <If when={option().icon}>{(name) => <Icon name={name()} size={12} tone="3" hoverTone="1" />}</If>
+            <If when={option().icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
             <Txt size="small" tone="3" hoverTone="1">
               {option().label}
             </Txt>

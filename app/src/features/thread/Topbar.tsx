@@ -63,7 +63,7 @@ export function Topbar() {
       />
       <If when={!workbenchOpen()}>
         <IconButton
-          icon="panel"
+          icon="workbench"
           label={t("workbench.show")}
           tooltip={<Tip label={t("workbench.show")} shortcut="mod+alt+b" placement="bottom" />}
           onPress={toggleWorkbench}

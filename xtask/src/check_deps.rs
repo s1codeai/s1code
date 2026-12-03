@@ -38,6 +38,7 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
             ("s1-codex", Normal),
             ("s1-protocol", Normal),
             ("s1-provider", Normal),
+            ("s1-provider", Kind::Dev),
             ("s1-transport", Normal),
         ],
     ),

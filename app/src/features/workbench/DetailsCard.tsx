@@ -164,7 +164,7 @@ function ThreadList(props: { title: string; threads: ThreadView[]; side: boolean
       <Each of={props.threads.slice(0, 6)} key={(child) => child.threadId}>
         {(child) => (
           <Row
-            icon={props.side ? "chat" : "cube"}
+            icon={props.side ? "chat" : "agent"}
             label={child().title || (props.side ? t("sideChat.untitled") : t("chip.subagent"))}
             testID={`details-session-${child().threadId}`}
             tooltip={props.side ? t("details.openSideChat") : t("details.openSubagent")}

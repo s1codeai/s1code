@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26
-      - run: cargo build --locked -p s1-daemon --features dev-ws
+      - run: cargo build --locked -p s1-daemon --features dev-ws,fake-agent
       - run: node --test scripts/web-daemon.test.mjs
       - run: python3 -m unittest discover -s scripts -p test_fake_github.py
 

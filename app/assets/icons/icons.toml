@@ -1,0 +1,315 @@
+[[icon]]
+name = "sidebar"
+meaning = "侧栏开关"
+family = "window"
+
+[[icon]]
+name = "workbench"
+meaning = "工作台开关"
+family = "window"
+
+[[icon]]
+name = "details"
+meaning = "详情卡开关"
+family = "window"
+
+[[icon]]
+name = "file-tree"
+meaning = "文件树开关"
+family = "window"
+
+[[icon]]
+name = "maximize"
+meaning = "最大化面板"
+family = "window"
+
+[[icon]]
+name = "minimize"
+meaning = "退出最大化"
+family = "window"
+
+[[icon]]
+name = "chevron-down"
+meaning = "展开或下拉"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "chevron-right"
+meaning = "收起项、子菜单或前进"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "chevron-left"
+meaning = "后退"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "arrow-left"
+meaning = "返回上一页"
+family = "navigation"
+
+[[icon]]
+name = "arrow-right"
+meaning = "跳转到目标"
+family = "navigation"
+micro = true
+
+[[icon]]
+name = "arrow-up"
+meaning = "发送"
+family = "navigation"
+
+[[icon]]
+name = "arrow-down"
+meaning = "滚动到底部"
+family = "navigation"
+
+[[icon]]
+name = "external"
+meaning = "在别处打开"
+family = "navigation"
+
+[[icon]]
+name = "reply"
+meaning = "带回主对话"
+family = "navigation"
+
+[[icon]]
+name = "new-chat"
+meaning = "新建对话"
+family = "action"
+
+[[icon]]
+name = "plus"
+meaning = "添加"
+family = "action"
+
+[[icon]]
+name = "close"
+meaning = "关闭"
+family = "action"
+micro = true
+
+[[icon]]
+name = "check"
+meaning = "已选中"
+family = "action"
+micro = true
+
+[[icon]]
+name = "copy"
+meaning = "复制"
+family = "action"
+
+[[icon]]
+name = "rename"
+meaning = "重命名"
+family = "action"
+
+[[icon]]
+name = "trash"
+meaning = "删除"
+family = "action"
+
+[[icon]]
+name = "archive"
+meaning = "归档"
+family = "action"
+
+[[icon]]
+name = "unarchive"
+meaning = "取消归档"
+family = "action"
+
+[[icon]]
+name = "pin"
+meaning = "置顶"
+family = "action"
+
+[[icon]]
+name = "unpin"
+meaning = "取消置顶"
+family = "action"
+
+[[icon]]
+name = "refresh"
+meaning = "刷新"
+family = "action"
+
+[[icon]]
+name = "search"
+meaning = "搜索"
+family = "action"
+
+[[icon]]
+name = "filter"
+meaning = "筛选"
+family = "action"
+
+[[icon]]
+name = "collapse-all"
+meaning = "全部折叠"
+family = "action"
+
+[[icon]]
+name = "stop"
+meaning = "停止生成"
+family = "action"
+
+[[icon]]
+name = "more"
+meaning = "更多操作"
+family = "action"
+
+[[icon]]
+name = "workspace-add"
+meaning = "添加工作区"
+family = "action"
+
+[[icon]]
+name = "chat"
+meaning = "对话"
+family = "object"
+
+[[icon]]
+name = "workspace"
+meaning = "工作区"
+family = "object"
+
+[[icon]]
+name = "workspace-open"
+meaning = "展开的工作区"
+family = "object"
+
+[[icon]]
+name = "folder"
+meaning = "文件夹"
+family = "object"
+
+[[icon]]
+name = "folder-open"
+meaning = "展开的文件夹"
+family = "object"
+
+[[icon]]
+name = "file"
+meaning = "文件"
+family = "object"
+
+[[icon]]
+name = "terminal"
+meaning = "终端"
+family = "object"
+
+[[icon]]
+name = "diff"
+meaning = "改动"
+family = "object"
+
+[[icon]]
+name = "code"
+meaning = "代码与编辑器"
+family = "object"
+
+[[icon]]
+name = "branch"
+meaning = "Git 分支"
+family = "object"
+
+[[icon]]
+name = "pull-request"
+meaning = "拉取请求"
+family = "object"
+
+[[icon]]
+name = "plan"
+meaning = "计划"
+family = "object"
+
+[[icon]]
+name = "subagents"
+meaning = "子智能体"
+family = "object"
+
+[[icon]]
+name = "tool"
+meaning = "工具调用"
+family = "object"
+
+[[icon]]
+name = "settings"
+meaning = "设置"
+family = "object"
+
+[[icon]]
+name = "preferences"
+meaning = "通用偏好"
+family = "object"
+
+[[icon]]
+name = "keyboard"
+meaning = "快捷键"
+family = "object"
+
+[[icon]]
+name = "laptop"
+meaning = "本机环境"
+family = "object"
+
+[[icon]]
+name = "cloud"
+meaning = "网络与远程"
+family = "object"
+
+[[icon]]
+name = "bell"
+meaning = "通知"
+family = "object"
+
+[[icon]]
+name = "shield"
+meaning = "权限"
+family = "object"
+
+[[icon]]
+name = "zap"
+meaning = "快速模式"
+family = "object"
+
+[[icon]]
+name = "info"
+meaning = "关于与说明"
+family = "object"
+
+[[icon]]
+name = "agent"
+meaning = "智能体"
+family = "ai"
+
+[[icon]]
+name = "model"
+meaning = "模型"
+family = "ai"
+
+[[icon]]
+name = "check-circle"
+meaning = "已完成"
+family = "status"
+
+[[icon]]
+name = "alert-circle"
+meaning = "系统提示"
+family = "status"
+
+[[icon]]
+name = "pending"
+meaning = "待开始"
+family = "status"
+
+[[icon]]
+name = "loader"
+meaning = "进行中"
+family = "status"

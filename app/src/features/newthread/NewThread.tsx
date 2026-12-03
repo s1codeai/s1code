@@ -126,7 +126,7 @@ function WorkspaceMenu() {
           />
         )}
       </Each>
-      <MenuItem testID="new-add-project" icon="folder-plus" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
+      <MenuItem testID="new-add-project" icon="workspace-add" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
       <MenuSeparator />
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem checkable checked leading={<EnvIndicator envId={LOCAL} />} label={t("env.local")} description={connectionDetail(environmentOf(LOCAL))} />

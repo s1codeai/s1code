@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>s1code 图标</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f4f4f3;
+  --card: #ffffff;
+  --ink: rgb(28 28 30);
+  --muted: rgb(28 28 30 / 0.6);
+  --faint: rgb(28 28 30 / 0.4);
+  --line: rgb(28 28 30 / 0.1);
+  --grid: rgb(47 111 228 / 0.28);
+  --safe: rgb(220 60 61 / 0.45);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+}
+main { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.lead { margin: 0 0 4px; color: var(--muted); }
+.lead code, .name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+h2 { margin: 36px 0 12px; font-size: 15px; font-weight: 600; }
+h2 span { margin-left: 6px; color: var(--faint); font-weight: 400; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.name { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.meaning { color: var(--muted); }
+.family { margin-left: auto; color: var(--faint); font-size: 11px; white-space: nowrap; }
+.masters { display: flex; gap: 10px; margin-bottom: 12px; }
+.master { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.master svg.board { width: 112px; height: 112px; display: block; background: #ffffff; border-radius: 6px; color: var(--ink); }
+.caption { color: var(--faint); font-size: 11px; }
+.strip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--background); color: var(--fg-3); }
+.strip + .strip { margin-top: 6px; }
+.hover { display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--surface-2); }
+.hover.h28 { width: 28px; height: 28px; }
+.hover.h24 { width: 24px; height: 24px; }
+.sample { display: flex; align-items: center; gap: 8px; color: var(--fg-2); font-size: 13px; }
+.sample.small { gap: 4px; font-size: 12px; color: var(--fg-3); }
+.sample svg { color: var(--fg-3); }
+.strip svg.icon { display: block; flex: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>s1code 图标</h1>
+  <p class="lead" id="summary"></p>
+  <p class="lead">本页由 <code>cargo xtask icons</code> 从 <code>app/assets/icons/icons.toml</code> 与 SVG 母版生成，请勿手改。设计规则见 <code>docs/ICONS.md</code>。大图为母版网格，蓝线为像素格，红框为 1 px 安全边距；下方两条为应用的浅色与深色背景，依次是 28 悬停框中的 16、24 悬停框中的 14、正文旁的 16，以及有微型母版时文字后的 12。</p>
+  <div id="families"></div>
+</main>
+<script>
+const DATA = __ICONS_DATA__;
+const NS = "http://www.w3.org/2000/svg";
+
+function icon(body, grid, size) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("viewBox", `0 0 ${grid} ${grid}`);
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.innerHTML = body;
+  return svg;
+}
+
+function board(body, grid) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "board");
+  svg.setAttribute("viewBox", `0 0 ${grid} ${grid}`);
+  let lines = "";
+  for (let i = 0; i <= grid; i += 1) {
+    lines += `<path d="M${i} 0V${grid}M0 ${i}H${grid}" style="stroke: var(--grid)" stroke-width="0.04"/>`;
+  }
+  lines += `<rect x="1" y="1" width="${grid - 2}" height="${grid - 2}" fill="none" style="stroke: var(--safe)" stroke-width="0.05" stroke-dasharray="0.25 0.2"/>`;
+  svg.innerHTML = `${lines}<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
+  return svg;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function hover(body, box, size) {
+  const node = el("div", `hover h${box}`);
+  node.append(icon(body, 16, size));
+  return node;
+}
+
+function strip(item, mode) {
+  const node = el("div", "strip");
+  for (const [token, value] of Object.entries(DATA.theme[mode])) node.style.setProperty(`--${token}`, value);
+  node.append(hover(item.body, 28, 16), hover(item.body, 24, 14));
+  const sample = el("div", "sample");
+  sample.append(icon(item.body, 16, 16), el("span", "", "标签"));
+  node.append(sample);
+  if (item.micro) {
+    const small = el("div", "sample small");
+    small.append(el("span", "", "标签"), icon(item.micro, 12, 12));
+    node.append(small);
+  }
+  return node;
+}
+
+function master(body, grid, caption) {
+  const node = el("div", "master");
+  node.append(board(body, grid), el("span", "caption", caption));
+  return node;
+}
+
+function card(item, family) {
+  const node = el("article", "card");
+  node.id = item.name;
+  const head = el("div", "head");
+  head.append(el("span", "name", item.name), el("span", "meaning", item.meaning), el("span", "family", family.label));
+  node.append(head);
+  const masters = el("div", "masters");
+  masters.append(master(item.body, 16, "16 母版"));
+  if (item.micro) masters.append(master(item.micro, 12, "12 微型母版"));
+  node.append(masters, strip(item, "light"), strip(item, "dark"));
+  return node;
+}
+
+const micro = DATA.icons.filter((item) => item.micro).length;
+document.getElementById("summary").textContent = `16 网格 · 1.5 描边 · 圆端点与圆角接合 · 共 ${DATA.icons.length} 个图标，其中 ${micro} 个带 12 网格微型母版。`;
+const root = document.getElementById("families");
+for (const family of DATA.families) {
+  const items = DATA.icons.filter((item) => item.family === family.id);
+  if (items.length === 0) continue;
+  const title = el("h2", "", family.label);
+  title.append(el("span", "", String(items.length)));
+  const grid = el("div", "grid");
+  for (const item of items) grid.append(card(item, family));
+  root.append(title, grid);
+}
+</script>
+</body>
+</html>

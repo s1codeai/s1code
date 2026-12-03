@@ -52,12 +52,12 @@ function WorkspaceMenu(props: { project: ProjectView }) {
   const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
   return (
     <>
-      <MenuItem icon="compose" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
+      <MenuItem icon="new-chat" label={t("nav.newChat")} disabled={source() === "pending"} onSelect={() => newChat(props.project.projectId)} testID="workspace-menu-new" />
       <MenuItem icon="external" label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} testID="workspace-menu-reveal" />
       <MenuItem icon="copy" label={t("workspace.copyPath")} onSelect={() => copyText(props.project.workspaceRoot)} testID="workspace-menu-copy" />
-      <MenuItem icon="pencil" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
+      <MenuItem icon="rename" label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "row")} testID="workspace-menu-rename" />
       <SubMenu
-        icon="cube"
+        icon="agent"
         label={t("settings.workspace.agent")}
         value={agents().find((agent) => agent.agentId === props.project.defaultAgentId)?.name ?? ""}
         testID="workspace-menu-agent"
@@ -81,7 +81,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
           )}
         </Each>
       </SubMenu>
-      <MenuItem icon="sliders" label={t("workspace.settings")} onSelect={() => openSettings("workspaces")} testID="workspace-menu-settings" />
+      <MenuItem icon="settings" label={t("workspace.settings")} onSelect={() => openSettings("workspaces")} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
         icon="trash"
@@ -139,7 +139,7 @@ function Workspace(props: { project: ProjectView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.project.name}
-      icon={open() ? "folder-open" : "folder"}
+      icon={open() ? "workspace-open" : "workspace"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
       editor={
         isRenaming(id(), "row") ? (
@@ -250,7 +250,7 @@ export function WorkspaceSection() {
             <OptionsMenu />
             <If when={source() === "live"}>
               <IconButton
-                icon="folder-plus"
+                icon="workspace-add"
                 size={24}
                 label={t("sidebar.openWorkspace")}
                 tooltip={<Tip label={t("sidebar.openWorkspace")} placement="top" />}
