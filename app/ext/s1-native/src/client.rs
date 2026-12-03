@@ -599,9 +599,7 @@ impl Client {
         };
         match remote(&env_id) {
             Some(view) => view,
-            None => {
-                workbench::search(root, query, 8, WorkspaceSearchKind::Files).await
-            }
+            None => workbench::search(root, query, 8, WorkspaceSearchKind::Files).await,
         }
     }
 

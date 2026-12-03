@@ -6,12 +6,11 @@ use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::server::handle_connection;
 use s1_daemon::store::Store;
-use s1_protocol::ops::{
-    Empty, GitSummaryGet, ProjectEnsureScratch, ProjectRef, ProjectRemove,
-    ProjectUpdate, ProjectUpdateParams, ThreadCreate, ThreadCreateParams, ThreadRef,
-    WorkspaceEntriesList,
-};
 use s1_protocol::event::EnvEvent;
+use s1_protocol::ops::{
+    Empty, GitSummaryGet, ProjectEnsureScratch, ProjectRef, ProjectRemove, ProjectUpdate,
+    ProjectUpdateParams, ThreadCreate, ThreadCreateParams, ThreadRef, WorkspaceEntriesList,
+};
 use s1_protocol::workbench::WorkspaceEntriesParams;
 use s1_protocol::{ErrorCode, ProjectKind, ProjectSummary, ThreadSummary};
 use s1_transport::Connection;
@@ -33,7 +32,10 @@ async fn harness() -> Harness {
         ..Default::default()
     });
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(handle_connection(engine.clone(), Connection::new(server_io)));
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
     let (client, _events) = DaemonClient::over(Connection::new(client_io));
     client.hello("scratch").await.unwrap();
     Harness {

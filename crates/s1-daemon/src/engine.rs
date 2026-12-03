@@ -13,10 +13,9 @@ use s1_protocol::ops::{
     AgentList, AgentRefresh, AgentWorkspaceCatalog, DaemonInfo, DaemonInfoGet, EditorList,
     EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello,
     HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
-    ProjectEnsureScratch,
-    ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
+    ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
+    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
