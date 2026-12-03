@@ -22,7 +22,8 @@ import { report, reportAsync } from "../shell/feedback";
 import { draftOf, setDraft } from "../shell/state";
 import { modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
-import { scopedTestId, ThreadScopeContext } from "../thread/scope";
+import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
+import { newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
 import { supportedMode } from "./permission";
@@ -181,8 +182,13 @@ export function Composer() {
     const text = editor.text();
     const threadId = scope.threadId();
     if (!text.trim()) return;
+    const side = scope === mainScope ? sideQuestion(text) : null;
     sending.set(true);
     try {
+      if (side !== null) {
+        if (await newSideChat(side)) setDraft(threadId, "");
+        return;
+      }
       const result = await scope.sendMessage(text);
       if (result.ok) setDraft(threadId, "");
       else report(result);

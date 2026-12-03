@@ -1,15 +1,13 @@
-import type { FileEntryView } from "../../store/client";
+import type { WorkspaceEntryView } from "../../store/workbench";
 
-export type TreeRow =
-  | { kind: "dir"; path: string; name: string; depth: number; open: boolean }
-  | { kind: "file"; path: string; name: string; depth: number; entry: FileEntryView };
-
-type DirBucket = {
-  path: string;
-  name: string;
-  dirs: Map<string, DirBucket>;
-  files: { name: string; entry: FileEntryView }[];
+export type DirState = {
+  entries: WorkspaceEntryView[] | null;
+  loading: boolean;
+  error: string | null;
+  truncated: boolean;
 };
+
+export type TreeRow = { entry: WorkspaceEntryView; depth: number; open: boolean };
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
@@ -20,42 +18,34 @@ export function formatBytes(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
-export function buildTreeRows(files: FileEntryView[], query: string, collapsed: Set<string>): TreeRow[] {
-  const needle = query.trim().toLowerCase();
-  const filtered = needle
-    ? files.filter((entry) => entry.path.toLowerCase().includes(needle))
-    : files;
-  const root: DirBucket = { path: "", name: "", dirs: new Map(), files: [] };
-  for (const entry of filtered) {
-    const parts = entry.path.split("/").filter(Boolean);
-    if (parts.length === 0) continue;
-    let bucket = root;
-    let prefix = "";
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i]!;
-      prefix = prefix ? `${prefix}/${part}` : part;
-      let next = bucket.dirs.get(part);
-      if (!next) {
-        next = { path: prefix, name: part, dirs: new Map(), files: [] };
-        bucket.dirs.set(part, next);
-      }
-      bucket = next;
-    }
-    bucket.files.push({ name: parts[parts.length - 1]!, entry });
-  }
+export function flattenTree(dirs: Map<string, DirState>, open: Set<string>): TreeRow[] {
   const rows: TreeRow[] = [];
-  const walk = (bucket: DirBucket, depth: number) => {
-    const dirs = Array.from(bucket.dirs.values()).sort((a, b) => a.name.localeCompare(b.name));
-    for (const dir of dirs) {
-      const open = needle.length > 0 || !collapsed.has(dir.path);
-      rows.push({ kind: "dir", path: dir.path, name: dir.name, depth, open });
-      if (open) walk(dir, depth + 1);
-    }
-    const sorted = [...bucket.files].sort((a, b) => a.name.localeCompare(b.name));
-    for (const file of sorted) {
-      rows.push({ kind: "file", path: file.entry.path, name: file.name, depth, entry: file.entry });
+  const walk = (dir: string, depth: number) => {
+    for (const entry of dirs.get(dir)?.entries ?? []) {
+      const isOpen = entry.kind === "dir" && open.has(entry.path);
+      rows.push({ entry, depth, open: isOpen });
+      if (isOpen) walk(entry.path, depth + 1);
     }
   };
-  walk(root, 0);
+  walk("", 0);
   return rows;
+}
+
+export function gitLetter(status: string | null): string | null {
+  switch (status) {
+    case "added":
+      return "A";
+    case "untracked":
+      return "U";
+    case "deleted":
+      return "D";
+    case "renamed":
+      return "R";
+    case "modified":
+      return "M";
+    case "conflicted":
+      return "C";
+    default:
+      return null;
+  }
 }

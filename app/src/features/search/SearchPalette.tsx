@@ -5,12 +5,23 @@ import { currentThreadId, openThread, projectOf, projects, source, startNewThrea
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { isNarrow } from "../../ui/layout";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { agentName } from "../shell/names";
-import { openSideChat, searchOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout } from "../shell/state";
+import {
+  detailsOpen,
+  openSideChat,
+  searchOpen,
+  setSearchOpen,
+  setSettingsOpen,
+  toggleDetails,
+  toggleWorkbench,
+  toggleWorkbenchMaximized,
+  workbenchOpen,
+} from "../shell/state";
+import { launch, launcherBlocked, launcherEntries, type LauncherKind } from "../workbench/actions";
+
 
 const query = signal("");
 
@@ -30,7 +41,7 @@ function threadOf(id: string): ThreadView | undefined {
 
 function items(): CommandItem[] {
   const live = source() === "live";
-  const chats = threads().map((thread) => ({
+  const chats = threads().filter((thread) => thread.creationSource !== "sideChat").map((thread) => ({
     id: `thread:${thread.threadId}`,
     label: thread.title || t("thread.untitled"),
     keywords: [agentName(thread.agentId), projectOf(thread)?.name ?? ""],
@@ -50,29 +61,16 @@ function items(): CommandItem[] {
     ...(currentThreadId() === null
       ? []
       : [
-          {
-            id: "action:layout-conversation",
-            label: t("layout.conversation"),
-            group: t("search.layout"),
-            disabled: workbenchLayout() === "conversation",
-          },
-          ...(isNarrow()
-            ? []
-            : [
-                {
-                  id: "action:layout-split",
-                  label: t("layout.split"),
-                  group: t("search.layout"),
-                  shortcut: "mod+shift+b",
-                  disabled: workbenchLayout() === "split",
-                },
-              ]),
-          {
-            id: "action:layout-workbench",
-            label: t("layout.workbench"),
-            group: t("search.layout"),
-            disabled: workbenchLayout() === "workbench",
-          },
+          { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group: t("search.workbench"), shortcut: "mod+alt+b" },
+          { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group: t("search.workbench"), shortcut: "mod+shift+b" },
+          { id: "action:maximize", label: t("workbench.maximize"), group: t("search.workbench"), shortcut: "mod+alt+e" },
+          ...launcherEntries.map((entry) => ({
+            id: `action:launch-${entry.kind}`,
+            label: entry.label(),
+            group: t("search.workbench"),
+            shortcut: entry.shortcut,
+            disabled: launcherBlocked(entry.kind) !== null,
+          })),
         ]),
   ];
   return [...chats, ...workspaces, ...actions];
@@ -81,7 +79,8 @@ function items(): CommandItem[] {
 function iconOf(id: string): IconName {
   if (id.startsWith("thread:")) return "compose";
   if (id.startsWith("workspace:")) return "folder";
-  if (id.startsWith("action:layout-")) return "panel";
+  if (id === "action:workbench" || id === "action:details" || id === "action:maximize") return "panel";
+  if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "panel";
   if (id === "action:new") return "plus";
   if (id === "action:open") return "folder-plus";
   return "sliders";
@@ -104,9 +103,10 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
-  else if (id === "action:layout-conversation") setWorkbenchLayout("conversation");
-  else if (id === "action:layout-split") setWorkbenchLayout("split");
-  else if (id === "action:layout-workbench") setWorkbenchLayout("workbench");
+  else if (id === "action:workbench") toggleWorkbench();
+  else if (id === "action:details") toggleDetails();
+  else if (id === "action:maximize") toggleWorkbenchMaximized();
+  else if (id.startsWith("action:launch-")) launch(id.slice("action:launch-".length) as LauncherKind);
 }
 
 function Row(props: { entry: CommandEntry }) {

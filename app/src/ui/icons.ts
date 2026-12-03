@@ -49,9 +49,17 @@ import shield from "../../assets/icons/shield.svg";
 import zap from "../../assets/icons/zap.svg";
 import file from "../../assets/icons/file.svg";
 import maximize from "../../assets/icons/maximize.svg";
+import details from "../../assets/icons/details.svg";
+import branch from "../../assets/icons/branch.svg";
+import pullRequest from "../../assets/icons/pull-request.svg";
+import code from "../../assets/icons/code.svg";
 import minimize from "../../assets/icons/minimize.svg";
 export const icons = {
   file,
+  details,
+  branch,
+  "pull-request": pullRequest,
+  code,
   maximize,
   minimize,
   pin,

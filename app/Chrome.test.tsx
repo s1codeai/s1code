@@ -13,7 +13,7 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
   expect(app.enabled("id:nav-back")).toBe(false);
   expect(app.enabled("id:nav-forward")).toBe(false);
-  await app.press("id:toggle-changes");
+  await app.keyboard.press("mod+shift+d");
   await app.waitFor("id:workbench");
   const panel = app.layout("id:workbench");
   const buttons = ["toggle-sidebar", "nav-back", "nav-forward"];
@@ -82,9 +82,9 @@ test("the title opens the thread menu on right click and the topbar shows icon-o
   await app.waitFor("id:thread-menu-rename", { state: "gone" });
   expect(app.shows("id:more-menu")).toBe(false);
   expect(app.shows("id:chip-changes")).toBe(false);
-  expect(app.shows("id:toggle-workbench")).toBe(false);
-  expect(app.shows("id:toggle-changes")).toBe(true);
-  expect(app.shows("id:toggle-files")).toBe(true);
+  expect(app.shows("id:toggle-workbench")).toBe(true);
+  expect(app.shows("id:toggle-details")).toBe(true);
+  expect(app.shows("id:toggle-changes")).toBe(false);
 });
 
 test("the narrow drawer keeps every thread action on its row menu", async () => {

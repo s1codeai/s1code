@@ -81,7 +81,7 @@ function NarrowActions(props: { thread: ThreadView }) {
 }
 
 export function withChildren(roots: ThreadView[], all: ThreadView[]): ThreadView[] {
-  return roots.flatMap((root) => [root, ...all.filter((thread) => thread.parentThreadId === root.threadId)]);
+  return roots.flatMap((root) => [root, ...all.filter((thread) => thread.parentThreadId === root.threadId && thread.creationSource !== "sideChat")]);
 }
 
 export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {

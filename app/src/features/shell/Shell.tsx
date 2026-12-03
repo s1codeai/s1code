@@ -18,15 +18,19 @@ import { ConfirmHost } from "./confirm";
 import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
   activeSideChat,
-  closeWorkbenchPane,
-  cycleWorkbenchLayout,
+  activeWorkbenchPane,
+  detailsOpen,
   drawerOpen,
   openSettings,
+  reopenClosedPane,
   restoreWorkbenchForThread,
   setDrawerOpen,
   setSettingsOpen,
   setWorkbenchWidth,
   settingsOpen,
+  toggleDetails,
+  toggleWorkbench,
+  toggleWorkbenchMaximized,
   toggleWorkbenchPane,
   workbenchIsMaximized,
   workbenchMaxWidth,
@@ -34,22 +38,32 @@ import {
   workbenchOpen,
   workbenchWidthValue,
 } from "./state";
+import { closePane, newSideChat, toggleLauncherKind } from "../workbench/actions";
+import { DetailsCard } from "../workbench/DetailsCard";
+import { trackGit } from "../workbench/git";
+import { WaitingBanner } from "../workbench/WaitingBanner";
 
 function Main() {
   const gutter = signal(24);
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
-      class="h-full min-w-0 flex-1 flex-col bg-background"
+      class="relative h-full min-w-0 flex-1 flex-col bg-background"
       onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
     >
       <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
         <Topbar />
+        <If when={detailsOpen() && !workbenchOpen()}>
+          <View class="absolute right-3 top-11 z-10">
+            <DetailsCard />
+          </View>
+        </If>
         <Conversation gutter={gutter()} />
         <View
           class="w-full shrink-0 self-center pb-3"
           style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
         >
+          <WaitingBanner />
           <Composer />
         </View>
       </If>
@@ -59,6 +73,7 @@ function Main() {
 
 export function Shell() {
   effect(recordPlace);
+  trackGit();
   effect(() => restoreWorkbenchForThread(currentThreadId()));
   effect(() => {
     const target = activeSideChat();
@@ -82,9 +97,17 @@ export function Shell() {
       setDrawerOpen(false);
       openSettings();
     },
+    "mod+alt+b": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      toggleWorkbench();
+    },
     "mod+shift+b": () => {
       if (currentThreadId() === null || settingsOpen()) return;
-      cycleWorkbenchLayout();
+      toggleDetails();
+    },
+    "mod+alt+e": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      toggleWorkbenchMaximized();
     },
     "mod+shift+d": () => {
       if (currentThreadId() === null || settingsOpen()) return;
@@ -94,9 +117,22 @@ export function Shell() {
       if (currentThreadId() === null || settingsOpen()) return;
       toggleWorkbenchPane("files");
     },
-    "mod+\\": () => {
-      if (settingsOpen() || !workbenchOpen()) return;
-      closeWorkbenchPane();
+    "mod+j": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      toggleLauncherKind("terminal");
+    },
+    "mod+shift+s": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      void newSideChat();
+    },
+    "mod+w": () => {
+      const pane = activeWorkbenchPane();
+      if (settingsOpen() || !pane) return;
+      void closePane(pane);
+    },
+    "mod+shift+t": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      reopenClosedPane();
     },
   });
   return (
@@ -127,7 +163,7 @@ function WideContent() {
       <Split
         size={workbenchWidthValue()}
         minSize={workbenchMinWidth}
-        maxSize={workbenchMaxWidth}
+        maxSize={workbenchMaxWidth()}
         label={t("workbench.resize")}
         firstVisible={!maximized()}
         secondVisible={open()}

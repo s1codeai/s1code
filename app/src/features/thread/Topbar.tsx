@@ -8,7 +8,7 @@ import { Tip } from "../../ui/Tip";
 import { TitleLabel } from "../../ui/TitleBar";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../shell/EnvIndicator";
-import { activeWorkbenchPane, isRenaming, startRename, toggleWorkbenchPane } from "../shell/state";
+import { detailsOpen, isRenaming, startRename, toggleDetails, toggleWorkbench, workbenchOpen } from "../shell/state";
 import { finishThreadRename, threadKey } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
 
@@ -53,22 +53,23 @@ export function Topbar() {
         )}
       </If>
       <View class="flex-1" />
-      <IconButton
-        icon="diff"
-        label={t("chip.changes")}
-        tooltip={<Tip label={t("chip.changes")} shortcut="mod+shift+d" placement="bottom" />}
-        selected={activeWorkbenchPane()?.kind === "changes"}
-        onPress={() => toggleWorkbenchPane("changes")}
-        testID="toggle-changes"
-      />
-      <IconButton
-        icon="folder"
-        label={t("chip.files")}
-        tooltip={<Tip label={t("chip.files")} shortcut="mod+shift+f" placement="bottom" />}
-        selected={activeWorkbenchPane()?.kind === "files"}
-        onPress={() => toggleWorkbenchPane("files")}
-        testID="toggle-files"
-      />
+      <If when={!workbenchOpen()}>
+        <IconButton
+          icon="details"
+          label={detailsOpen() ? t("details.hide") : t("details.show")}
+          tooltip={<Tip label={detailsOpen() ? t("details.hide") : t("details.show")} shortcut="mod+shift+b" placement="bottom" />}
+          selected={detailsOpen()}
+          onPress={toggleDetails}
+          testID="toggle-details"
+        />
+        <IconButton
+          icon="panel"
+          label={t("workbench.show")}
+          tooltip={<Tip label={t("workbench.show")} shortcut="mod+alt+b" placement="bottom" />}
+          onPress={toggleWorkbench}
+          testID="toggle-workbench"
+        />
+      </If>
     </MainTitleBar>
   );
 }
