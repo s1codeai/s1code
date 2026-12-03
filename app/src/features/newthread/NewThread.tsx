@@ -3,6 +3,8 @@ import { t } from "nsh/i18n";
 import {
   agentSettings,
   agents,
+  environmentOf,
+  LOCAL,
   preferredProject,
   projects,
   setPreferredProject,
@@ -16,14 +18,17 @@ import {
 import { Button } from "../../ui/Button";
 import type { IconName } from "../../ui/icons";
 import { ListItem } from "../../ui/ListItem";
-import { Menu, MenuItem, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { composerInset } from "../../ui/layout";
+import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
 import { ComposerBar } from "../composer/ComposerBar";
-import { EnvMenu } from "../composer/EnvBar";
+import { connectionDetail } from "../composer/EnvBar";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { report } from "../shell/feedback";
 import { MainTitleBar } from "../shell/Chrome";
+import { EnvIndicator } from "../shell/EnvIndicator";
+import { shortPath } from "../shell/names";
 import { pickProject } from "./actions";
 
 const draft = signal("");
@@ -63,33 +68,51 @@ function chosenAgent(): AgentView | undefined {
   return ready[0];
 }
 
-function ProjectMenu() {
+function WorkspaceMenu() {
   return (
     <Menu
       testID="new-project-menu"
       label={t("new.project")}
-      trigger={<MenuTrigger testID="new-project-menu" label={chosenProject()?.name ?? t("new.project")} />}
+      align="start"
+      placement="bottom"
+      trigger={
+        <MenuTrigger
+          variant="inline"
+          testID="new-project-menu"
+          leading={
+            <View class="shrink-0 pl-[5px]">
+              <EnvIndicator envId={LOCAL} />
+            </View>
+          }
+          label={chosenProject()?.name ?? t("new.project")}
+          detail={environmentOf(LOCAL)?.connection === "online" ? undefined : connectionDetail(environmentOf(LOCAL))}
+          detailTone="warning"
+        />
+      }
     >
+      <MenuNote text={t("new.project")} />
       <Each of={projects()} key={(project) => project.projectId}>
         {(project) => (
           <MenuItem
             checkable
             checked={chosenProject()?.projectId === project().projectId}
             label={project().name}
-            description={project().workspaceRoot}
+            description={shortPath(project().workspaceRoot)}
             onSelect={() => setPreferredProject(project().projectId)}
           />
         )}
       </Each>
+      <MenuItem testID="new-add-project" icon="folder-plus" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
       <MenuSeparator />
-      <MenuItem testID="new-add-project" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
+      <MenuNote text={t("envbar.runOn")} />
+      <MenuItem checkable checked leading={<EnvIndicator envId={LOCAL} />} label={t("env.local")} description={connectionDetail(environmentOf(LOCAL))} />
     </Menu>
   );
 }
 
 function Starters(props: { onPick: (prompt: string) => void }) {
   return (
-    <View testID="new-starters" class="absolute left-0 right-0 top-full px-1 pt-3">
+    <View testID="new-starters" class="absolute left-0 right-0 top-full px-1 pt-4">
       <Each of={starters} key={(starter) => starter.id}>
         {(starter) => (
           <ListItem
@@ -142,14 +165,10 @@ function Compose() {
   };
   return (
     <View class="relative w-full gap-2">
-      <View class="pb-2 pl-[15px]">
+      <View class="pb-3 pl-[15px]">
         <Txt testID="new-title" size="heading" weight="semibold">
           {t("new.title")}
         </Txt>
-      </View>
-      <View class="flex-row items-center gap-0.5 pl-[5px]">
-        <ProjectMenu />
-        <EnvMenu testID="new-env-menu" placement="bottom" />
       </View>
       <ComposerBar
         project={chosenProject()}
@@ -180,6 +199,9 @@ function Compose() {
           />
         )}
       />
+      <View testID="new-status-line" class="h-6 flex-row items-center" style={{ paddingHorizontal: composerInset }}>
+        <WorkspaceMenu />
+      </View>
       <If when={draft().length === 0}>
         <Starters onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
       </If>

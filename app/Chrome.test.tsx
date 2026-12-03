@@ -46,7 +46,7 @@ test("a sidebar resized to its minimum releases the wordmark space on a wide win
   const mark = app.layout("id:window-logo");
   const toggle = app.layout("id:toggle-sidebar");
   if (mark && toggle) {
-    expect(mark.width).toBe(16);
+    expect(mark.width).toBe(13);
     expect(mark.x + mark.width).toBeLessThan(toggle.x);
   }
 });

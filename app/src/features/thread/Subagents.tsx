@@ -4,11 +4,13 @@ import { formatStamp, joinParts, tn } from "../../i18n/format";
 import { agents, approvals, type ItemView, type ThreadView } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
+import { Markdown } from "../../ui/Markdown";
 import { Txt } from "../../ui/Txt";
 import { prefs } from "../settings/prefs";
 import { agentName } from "../shell/names";
 import { isExpanded, openSideChat, toggleExpanded } from "../shell/state";
 import { childFor, childStatus, delegationStatus, type SubagentStatus } from "./describe";
+import { resultPreview } from "./preview";
 import { ThreadScopeContext } from "./scope";
 
 function providerId(fallbackAgentId: string, value?: ItemView, child?: ThreadView): string {
@@ -41,18 +43,6 @@ function visibleStatus(value?: ItemView, child?: ThreadView) {
   return childStatus(value, child);
 }
 
-function resultPreview(result: string): string {
-  let preview = "";
-  let count = 0;
-  for (const character of result) {
-    if (character === "\n" || character === "\r") break;
-    if (count === 96) return preview.trimEnd() + "…";
-    preview += character;
-    count++;
-  }
-  return preview;
-}
-
 export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowKey?: string; onNavigate?: () => void }) {
   const scope = ThreadScopeContext();
   const child = computed(() => props.thread ?? (props.value && childFor(props.value)));
@@ -61,8 +51,8 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
   const title = () => props.value?.target || child()?.title || agentName(agentId()) || tn("delegation.group", 1);
   const result = () => (props.value?.conclusion || child()?.delegationResult?.preview || props.value?.preview || "").trim();
   const preview = computed(() => resultPreview(result()));
-  const secondary = () => preview() || (agentName(agentId()) !== title() ? agentName(agentId()) : "");
-  const truncated = () => preview() !== result();
+  const secondary = () => preview().text || (agentName(agentId()) !== title() ? agentName(agentId()) : "");
+  const truncated = () => preview().more;
   const status = () => visibleStatus(props.value, child());
   const label = () => delegationStatus(status());
   const localOpen = signal(false);
@@ -96,9 +86,12 @@ export function SubagentRow(props: { value?: ItemView; thread?: ThreadView; rowK
         <Txt size="ui" weight="semibold" lines={1}>{title()}</Txt>
         <If when={secondary()}>
           {(summary) => (
-            <Txt testID="subagent-result" size="small" tone={expanded() ? "2" : "3"} lines={interactive() && !expanded() ? 1 : undefined}>
-              {expanded() ? result() : summary()}
-            </Txt>
+            <If
+              when={expanded()}
+              else={<Txt testID="subagent-result" size="small" tone="3" lines={interactive() ? 1 : undefined}>{summary()}</Txt>}
+            >
+              <Markdown testID="subagent-result" size="small" text={result()} />
+            </If>
           )}
         </If>
       </View>

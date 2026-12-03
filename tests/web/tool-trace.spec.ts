@@ -151,7 +151,8 @@ test("delegated results expand in place and keep their state when the right pane
   const result = task.getByTestId("subagent-result");
   await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
   await expect(result).toHaveText("Reviewed all three cases.");
-  await expect(task).not.toContainText("Whitespace around the separator");
+  await expect(task).not.toContainText("Whitespace around the");
+  await expect(result).not.toContainText("**");
   const titleBefore = await title.boundingBox();
   const previewBefore = await result.boundingBox();
   if (!previewBefore) throw new Error("Result preview missing");
@@ -159,7 +160,8 @@ test("delegated results expand in place and keep their state when the right pane
   await page.screenshot({ path: testInfo.outputPath("subagent-preview.png") });
   await task.click();
   await expect(task).toHaveAttribute("aria-expanded", "true");
-  await expect(task).toContainText("Whitespace around the separator");
+  await expect(task).toContainText("Whitespace around the");
+  await expect(task).not.toContainText("**");
   await expect(transcript.getByText(/^Reviewed all three cases\./)).toHaveCount(1);
   expect(await title.boundingBox()).toEqual(titleBefore);
   const expanded = await result.boundingBox();

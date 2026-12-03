@@ -35,10 +35,10 @@ impl ClaudeProvider {
 pub const FAST_TIER: &str = "fast";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const MODELS: [(&str, &str); 4] = [
-    ("opus", "Claude Opus"),
-    ("fable", "Claude Fable"),
-    ("sonnet", "Claude Sonnet"),
-    ("haiku", "Claude Haiku"),
+    ("opus", "Opus"),
+    ("fable", "Fable"),
+    ("sonnet", "Sonnet"),
+    ("haiku", "Haiku"),
 ];
 
 pub fn catalog() -> Vec<ModelInfo> {

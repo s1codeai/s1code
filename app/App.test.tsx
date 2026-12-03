@@ -244,7 +244,10 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:workbench")).toBe(false);
+  expect(app.shows("id:details-card")).toBe(false);
+  await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card");
+  expect(app.storage()["details-card"]).toBe("1");
   await app.keyboard.press("mod+shift+b");
   await app.waitFor("id:details-card", { state: "gone" });
   await app.keyboard.press("mod+shift+b");
@@ -328,7 +331,8 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.enabled("id:new-send")).toBe(false);
     const bar = app.layout("id:new-composer-bar");
     if (!bar) throw new Error("New chat composer missing");
-    expect(bar.height).toBeGreaterThan(100);
+    expect(bar.height).toBe(100);
+    expect(app.shows("id:new-status-line >> text:sandbox")).toBe(true);
     await app.press("id:new-starter-review");
     await app.waitFor("id:new-starters", { state: "gone" });
     expect(app.enabled("id:new-send")).toBe(true);

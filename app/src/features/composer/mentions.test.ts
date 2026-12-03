@@ -30,8 +30,10 @@ test("model suggestions follow the T3 prefix rules", async () => {
 });
 
 test("thread suggestions carry a clean context link", async () => {
-  const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]" }], "auth");
+  const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]", workspace: "repo" }], "auth");
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");
+  expect(thread?.detail).toBe("repo");
+  expect(threadSuggestions([{ threadId: "thr_B", title: "Loose" }], "")[0]?.detail).toBe("");
 });
 
 test("file and skill choices preserve spaces and delimiters in workspace paths", async () => {

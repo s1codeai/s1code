@@ -6,7 +6,7 @@ export type MentionAgent = {
   models: { modelId: string; name: string; hidden: boolean }[];
 };
 
-export type MentionThread = { threadId: string; title: string };
+export type MentionThread = { threadId: string; title: string; workspace?: string };
 
 export type Suggestion =
   | { kind: "model"; key: string; label: string; detail: string; agentKind: string; token: string }
@@ -71,7 +71,7 @@ export function threadSuggestions(threads: MentionThread[], query: string, curre
       kind: "thread" as const,
       key: `thread:${thread.threadId}`,
       label: thread.title,
-      detail: thread.threadId,
+      detail: thread.workspace ?? "",
       token: `[${contextLabel(thread.title)}](s1-context://v1/thread/${thread.threadId})`,
     }));
 }

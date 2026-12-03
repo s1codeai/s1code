@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked, View, type JSX, type Signal } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, threads, type ProjectView } from "../../store/client";
+import { agents, projectOf, threads, type ProjectView } from "../../store/client";
 import { composerSearch } from "../../store/workbench";
 import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
@@ -160,7 +160,11 @@ export function ComposerBar(props: {
       ];
     }
     return [
-      ...threadSuggestions(threads(), active.query, props.threadId ?? undefined),
+      ...threadSuggestions(
+        threads().map((thread) => ({ threadId: thread.threadId, title: thread.title, workspace: projectOf(thread)?.name })),
+        active.query,
+        props.threadId ?? undefined,
+      ),
       ...modelSuggestions(agents(), active.query),
       ...paths(),
     ];

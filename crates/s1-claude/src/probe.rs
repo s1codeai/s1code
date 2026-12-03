@@ -187,16 +187,6 @@ pub fn capabilities_environment(base: &Env) -> Env {
 }
 
 const DEFAULT_ENTRY: &str = "default";
-const BRAND: &str = "Claude";
-
-fn brand_name(display: &str) -> String {
-    if display.starts_with(BRAND) {
-        display.to_owned()
-    } else {
-        format!("{BRAND} {display}")
-    }
-}
-
 pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
     let Some(list) = models.as_array() else {
         return Vec::new();
@@ -241,7 +231,7 @@ pub fn model_catalog(models: &Value) -> Vec<ModelInfo> {
             Some(ModelInfo {
                 efforts,
                 service_tiers,
-                ..ModelInfo::new(value, &brand_name(display))
+                ..ModelInfo::new(value, display)
             })
         })
         .collect()
@@ -534,9 +524,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                ("opus", "Claude Opus 5.5"),
-                ("fable", "Claude Fable 5.2"),
-                ("sonnet", "Claude Sonnet 5.5"),
+                ("opus", "Opus 5.5"),
+                ("fable", "Fable 5.2"),
+                ("sonnet", "Sonnet 5.5"),
             ]
         );
         assert_eq!(catalog[0].efforts.len(), 5);

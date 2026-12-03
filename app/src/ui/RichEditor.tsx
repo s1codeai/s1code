@@ -44,7 +44,7 @@ export function RichEditor(props: RichEditorProps) {
       class="min-w-0 text-[15px] leading-6 text-fg-1"
       classList={{
         "min-h-6": props.roomy !== true,
-        "min-h-[72px]": props.roomy === true,
+        "min-h-12": props.roomy === true,
         "flex-1 pr-2": !props.stacked,
         "pl-2": !props.stacked && props.hasAttachmentButton,
         "pl-3": !props.stacked && !props.hasAttachmentButton,

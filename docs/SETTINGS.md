@@ -69,7 +69,7 @@
 | 模型列表 | 搜索框 + 每行开关 | Daemon | 存于 `hidden_models`；隐藏的模型不出现在输入框与新对话页的模型菜单 |
 | 自定义模型 | 在搜索框输入模型 ID，回车或点 Add | Daemon | 存于 `custom_models`，与目录合并，可删除；ID 里不能有空白 |
 
-模型目录：Claude 从探测阶段已发送的 `initialize` 响应的 `models` 中列出 CLI 别名（`opus`、`fable`、`sonnet`、`haiku`，随最新版本更新），以 CLI 上报的显示名加 `Claude` 前缀命名（`Claude Opus 5.5`），并附带各模型支持的强度与快速模式；探测失败时回退为不带版本的裸别名。Codex 在探测时调用 `model/list`，获取显示名、支持的强度、默认强度与服务层级。
+模型目录：Claude 从探测阶段已发送的 `initialize` 响应的 `models` 中列出 CLI 别名（`opus`、`fable`、`sonnet`、`haiku`，随最新版本更新），直接使用 CLI 上报的显示名（`Opus 5.5`，品牌由 provider 徽标表达），并附带各模型支持的强度与快速模式；探测失败时回退为不带版本的裸别名。Codex 在探测时调用 `model/list`，获取显示名、支持的强度、默认强度与服务层级。
 
 速度与快速模式是 Agent 级设置，改动对所有对话的下一轮生效。
 

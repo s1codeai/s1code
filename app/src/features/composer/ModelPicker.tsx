@@ -281,10 +281,6 @@ function PickerBody(props: ModelPickerProps) {
 export function ModelPicker(props: ModelPickerProps) {
   const open = props.open ?? signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
-  const label = () => {
-    const model = pickerName(agent(), props.agentId, props.model);
-    return props.effort ? t("picker.modelWithEffort", { model, effort: effortLabel(props.effort) }) : model;
-  };
   return (
     <Popover
       open={open()}
@@ -296,7 +292,9 @@ export function ModelPicker(props: ModelPickerProps) {
           variant="picker"
           testID={props.testID}
           leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
-          label={label()}
+          label={pickerName(agent(), props.agentId, props.model)}
+          detail={props.effort ? effortLabel(props.effort) : undefined}
+          detailTestID={`${props.testID}-effort`}
         />
       }
     >

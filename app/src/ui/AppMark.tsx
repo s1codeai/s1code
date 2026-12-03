@@ -16,9 +16,9 @@ export function AppMark() {
 export function LogoMark(props: { testID?: string; symbolOnly?: boolean }) {
   return (
     <View testID={props.testID} accessibilityLabel={t("chrome.wordmark")} class="h-5 shrink-0 flex-row items-center self-start">
-      <If when={!props.symbolOnly} else={<Image src={mark} class="size-4 shrink-0 tint-fg-1" />}>
-        <Image src={inline} class="mb-px mr-[3px] size-[13px] shrink-0 tint-fg-1" />
-        <Text class="shrink-0 text-[15px] leading-5 font-semibold text-fg-1">{t("chrome.wordmark.product")}</Text>
+      <If when={!props.symbolOnly} else={<Image src={mark} class="size-[13px] shrink-0 tint-fg-1" />}>
+        <Image src={inline} class="mb-px mr-[2px] size-[11px] shrink-0 tint-fg-1" />
+        <Text class="shrink-0 text-[13px] leading-5 font-semibold text-fg-1">{t("chrome.wordmark.product")}</Text>
       </If>
     </View>
   );

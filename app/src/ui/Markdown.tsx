@@ -5,6 +5,7 @@ import { isCompact } from "./layout";
 export type MarkdownProps = {
   text: string;
   streaming?: boolean;
+  size?: "body" | "small";
   testID?: string;
   onLinkPress?: (url: string) => void;
 };
@@ -34,9 +35,13 @@ export function Markdown(props: MarkdownProps) {
       options={{ streaming: props.streaming === true }}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class="text-prose"
-      classList={{ "text-[15px] leading-6": !isCompact(), "text-[14px] leading-[22px]": isCompact() }}
+      classList={{
+        "text-[15px] leading-6": props.size !== "small" && !isCompact(),
+        "text-[14px] leading-[22px]": props.size !== "small" && isCompact(),
+        "text-[12px] leading-[18px]": props.size === "small",
+      }}
       classes={{
-        root: "text-prose",
+        root: props.size === "small" ? "text-fg-2" : "text-prose",
         heading: "text-fg-1",
         strong: "text-fg-1",
         code: "font-mono text-[13.5px] text-fg-1 rounded-[4px] bg-surface-2 px-[3px]",

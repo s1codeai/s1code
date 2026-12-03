@@ -2015,10 +2015,6 @@ picker.noEffort:
   en: "This model has no reasoning levels."
   zh-CN: "这个模型没有推理强度可选。"
 
-picker.modelWithEffort:
-  en: "%{model} (%{effort})"
-  zh-CN: "%{model}（%{effort}）"
-
 picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
