@@ -1,7 +1,8 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId, environmentOf, openThread, projectOf, source, threads, type ThreadView } from "../../store/client";
+import { agents, currentThreadId, environmentOf, openThread, projectOf, source, threads, type ThreadView } from "../../store/client";
+import { AgentLogo, type LogoTone } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
@@ -10,12 +11,19 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, HoverCard, Menu, MenuIconTrigger } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
+import { modelName } from "../settings/common";
 import { agentName, environmentName, shortPath } from "../shell/names";
 import { activeSideChat, isRenaming, openSideChat, setDrawerOpen } from "../shell/state";
 import { finishThreadRename, threadKey, toggleArchive, togglePin } from "./actions";
 import { StatusGlyph } from "./StatusGlyph";
 import { ThreadMenu } from "./ThreadMenu";
-import { rowState } from "./view";
+import { hiddenUrgency, isFolded, rowState, toggleFolded, type RowState } from "./view";
+
+function agentSource(thread: ThreadView): string {
+  const agent = agents().find((entry) => entry.agentId === thread.agentId);
+  const name = agentName(thread.agentId);
+  return thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
+}
 
 function ThreadCard(props: { thread: ThreadView }) {
   const project = () => projectOf(props.thread);
@@ -33,7 +41,7 @@ function ThreadCard(props: { thread: ThreadView }) {
             {shortPath(project()?.workspaceRoot ?? "")}
           </Txt>
           <Txt size="small" tone="3" lines={1}>
-            {t("sidebar.threadSource", { agent: agentName(props.thread.agentId), env: environmentName(environmentOf(props.thread.envId)) })}
+            {t("sidebar.threadSource", { agent: agentSource(props.thread), env: environmentName(environmentOf(props.thread.envId)) })}
           </Txt>
         </View>
       </View>
@@ -49,7 +57,6 @@ function HoverActions(props: { thread: ThreadView }) {
       <IconButton
         icon={props.thread.pinned ? "pin-off" : "pin"}
         size={24}
-        iconSize={14}
         label={pinLabel()}
         tooltip={<Tip label={pinLabel()} placement="top" />}
         onPress={() => togglePin(props.thread)}
@@ -58,7 +65,6 @@ function HoverActions(props: { thread: ThreadView }) {
       <IconButton
         icon={props.thread.archived ? "unarchive" : "archive"}
         size={24}
-        iconSize={14}
         label={archiveLabel()}
         tooltip={<Tip label={archiveLabel()} placement="top" />}
         onPress={() => toggleArchive(props.thread)}
@@ -68,24 +74,43 @@ function HoverActions(props: { thread: ThreadView }) {
   );
 }
 
-function NarrowActions(props: { thread: ThreadView }) {
+function markTone(state: RowState): LogoTone {
+  if (state === "error") return "destructive";
+  if (state === "working") return "1";
+  return "3";
+}
+
+function ChildMark(props: { thread: ThreadView }) {
+  const state = () => rowState(props.thread);
+  const kind = () => agents().find((agent) => agent.agentId === props.thread.agentId)?.kind ?? props.thread.agentId;
+  return (
+    <If when={state() !== "attention"} else={<StatusGlyph state="attention" testID={`glyph-${props.thread.threadId}`} />}>
+      <AgentLogo kind={kind()} mono={markTone(state())} pulse={state() === "working"} testID={`glyph-${props.thread.threadId}`} />
+    </If>
+  );
+}
+
+function leadingState(own: RowState, hidden: RowState | null): RowState {
+  return own === "attention" || hidden === null ? own : hidden;
+}
+
+function NarrowActions(props: { thread: ThreadView; foldable: boolean }) {
   return (
     <Menu
       label={t("thread.more")}
       width="narrow"
-      trigger={<MenuIconTrigger icon="more" size={24} iconSize={14} variant="row" testID={`thread-more-${props.thread.threadId}`} />}
+      trigger={<MenuIconTrigger icon="more" size={24} variant="row" testID={`thread-more-${props.thread.threadId}`} />}
     >
-      <ThreadMenu thread={props.thread} renameIn="row" />
+      <ThreadMenu thread={props.thread} renameIn="row" foldable={props.foldable} />
     </Menu>
   );
 }
 
-export function withChildren(roots: ThreadView[], all: ThreadView[]): ThreadView[] {
-  return roots.flatMap((root) => [root, ...all.filter((thread) => thread.parentThreadId === root.threadId && thread.creationSource !== "sideChat")]);
-}
-
-export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
+export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthreads?: ThreadView[] }) {
   const child = () => props.thread.parentThreadId != null;
+  const foldable = () => !child() && (props.subthreads?.length ?? 0) > 0;
+  const folded = () => foldable() && isFolded(props.thread.threadId);
+  const state = () => leadingState(rowState(props.thread), folded() ? hiddenUrgency(props.subthreads ?? []) : null);
   const menuOpen = signal(false);
   const cardOpen = signal(false);
   const live = () => source() === "live";
@@ -110,10 +135,22 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
       selected={currentThreadId() === props.thread.threadId || activeSideChat()?.threadId === props.thread.threadId}
       leading={
         <View class="w-4 shrink-0 items-center">
-          <StatusGlyph plan={plan()} state={rowState(props.thread)} testID={`glyph-${props.thread.threadId}`} />
+          <If when={!child()} else={<ChildMark thread={props.thread} />}>
+            <StatusGlyph plan={plan() && state() === rowState(props.thread)} state={state()} testID={`glyph-${props.thread.threadId}`} />
+          </If>
         </View>
       }
-      actions={isNarrow() ? <NarrowActions thread={props.thread} /> : live() ? <HoverActions thread={props.thread} /> : undefined}
+      disclosure={
+        foldable()
+          ? {
+              open: !folded(),
+              label: folded() ? t("sidebar.expandChildren") : t("sidebar.collapseChildren"),
+              testID: `thread-fold-${props.thread.threadId}`,
+              onToggle: () => toggleFolded(props.thread.threadId),
+            }
+          : undefined
+      }
+      actions={isNarrow() ? <NarrowActions thread={props.thread} foldable={foldable()} /> : live() ? <HoverActions thread={props.thread} /> : undefined}
       trailing={
         <Txt size="small" tone="4" tabular>
           {formatAge(props.thread.updatedAt, Date.now(), true)}
@@ -146,7 +183,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean }) {
           </HoverCard>
         }
       >
-        <ThreadMenu thread={props.thread} renameIn="row" />
+        <ThreadMenu thread={props.thread} renameIn="row" foldable={foldable()} />
       </ContextMenu>
     </If>
   );

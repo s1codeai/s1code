@@ -19,9 +19,9 @@ function Matrix() {
   );
 }
 
-export function Glyph(props: { kind: GlyphKind; testID?: string }) {
+export function Glyph(props: { kind: GlyphKind; label?: string; testID?: string }) {
   return (
-    <View testID={props.testID} class="size-3.5 shrink-0 items-center justify-center">
+    <View testID={props.testID} accessibilityLabel={props.label} class="size-3.5 shrink-0 items-center justify-center">
       <If
         when={props.kind === "matrix"}
         else={

@@ -44,6 +44,18 @@ sidebar.threadSource:
   en: "%{agent} · %{env}"
   zh-CN: "%{agent} · %{env}"
 
+sidebar.agentModel:
+  en: "%{agent} · %{model}"
+  zh-CN: "%{agent} · %{model}"
+
+sidebar.collapseChildren:
+  en: "Collapse subagents"
+  zh-CN: "收起子任务"
+
+sidebar.expandChildren:
+  en: "Expand subagents"
+  zh-CN: "展开子任务"
+
 sidebar.more:
   en: "More"
   zh-CN: "更多"

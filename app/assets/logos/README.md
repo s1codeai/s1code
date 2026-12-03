@@ -6,6 +6,7 @@
 | :--- | :--- | :--- |
 | `claude.svg` | Claude | https://claude.ai |
 | `openai.svg` | OpenAI | https://openai.com/brand |
+| `gemini-mono.svg` | 四角星（Gemini / Antigravity 单色标记） | 本项目按四角星形状自行绘制 |
 | `gemini.png` | Google Gemini | [Gemini 官方图标](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png) |
 
-这些标志仍是其所有者的商标。`Gemini` 使用官网提供的彩色图像。单色标志由 `src/ui/AgentLogo.tsx` 用 `tint-*` 令牌类重新着色：品牌色是 `theme.json` 里的 `brand-*` 令牌，单色的 OpenAI 标志使用墨色，以便在深色模式下可用。
+这些标志仍是其所有者的商标。`Gemini` 使用官网提供的彩色图像。单色标志由 `src/ui/AgentLogo.tsx` 用 `tint-*` 令牌类重新着色：品牌色是 `theme.json` 里的 `brand-*` 令牌，单色的 OpenAI 标志使用墨色，以便在深色模式下可用。`AgentLogo` 的 `mono` 变体把所有标志改用墨色或 `destructive` 角色着色；位图无法着色，所以 `Gemini` 在单色变体下改用 `gemini-mono.svg`。

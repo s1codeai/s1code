@@ -5,6 +5,13 @@ import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
+export type Disclosure = {
+  open: boolean;
+  label: string;
+  testID?: string;
+  onToggle: () => void;
+};
+
 export type ListItemProps = {
   label: string;
   icon?: IconName;
@@ -15,7 +22,7 @@ export type ListItemProps = {
   tooltip?: JSX.Element;
   tone?: "1" | "2" | "3";
   hint?: JSX.Element;
-  tall?: boolean;
+  disclosure?: Disclosure;
   indent?: boolean;
   selected?: boolean;
   disabled?: boolean;
@@ -30,8 +37,7 @@ function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
       testID={props.testID}
       class="w-full flex-row items-center gap-2 rounded-(--radius-row) bg-surface-3 pl-2 pr-2"
       classList={{
-        "h-8": !isNarrow() && props.tall === true,
-        "h-7": !isNarrow() && props.tall !== true,
+        "h-7": !isNarrow(),
         "h-11": isNarrow(),
         "pl-8": props.indent === true,
       }}
@@ -66,8 +72,7 @@ function ListButton(props: ListItemProps) {
       onMouseLeave={() => hovered.set(false)}
       class="group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
-        "h-8": !isNarrow() && props.tall === true,
-        "h-7": !isNarrow() && props.tall !== true,
+        "h-7": !isNarrow(),
         "h-11": isNarrow(),
         "pl-8": props.indent === true,
         "pr-2": !showActions(),
@@ -77,7 +82,18 @@ function ListButton(props: ListItemProps) {
       <If when={props.icon}>
         {(name) => <Icon name={hovered() && props.hoverIcon ? props.hoverIcon : name()} tone="3" hoverTone="1" />}
       </If>
-      {props.leading}
+      <If when={hovered() && !isNarrow() ? props.disclosure : undefined} else={props.leading}>
+        {(disclosure) => (
+          <BaseButton
+            testID={disclosure().testID}
+            accessibilityLabel={disclosure().label}
+            onPress={disclosure().onToggle}
+            class="size-4 shrink-0 items-center justify-center rounded-[4px] focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <Icon name={disclosure().open ? "chevron-down" : "chevron-right"} tone="3" hoverTone="1" />
+          </BaseButton>
+        )}
+      </If>
       <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">
         {props.label}
       </Txt>

@@ -4,9 +4,9 @@ import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { copyText } from "../shell/feedback";
 import { startRename, type RenamePlace } from "../shell/state";
 import { deleteWithConfirm, threadKey, toggleArchive, togglePin } from "./actions";
-import { isUnread, markSeen, markUnread } from "./view";
+import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
 
-export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace }) {
+export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; foldable?: boolean }) {
   const live = () => source() === "live";
   return (
     <>
@@ -25,6 +25,14 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace })
         onSelect={() => (isUnread(props.thread) ? markSeen(props.thread) : markUnread(props.thread))}
       />
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
+      <If when={props.foldable === true}>
+        <MenuItem
+          testID="thread-menu-fold"
+          icon={isFolded(props.thread.threadId) ? "chevron-down" : "chevron-right"}
+          label={isFolded(props.thread.threadId) ? t("sidebar.expandChildren") : t("sidebar.collapseChildren")}
+          onSelect={() => toggleFolded(props.thread.threadId)}
+        />
+      </If>
       <MenuSeparator />
       <ThreadRemoveItems thread={props.thread} />
     </>

@@ -41,10 +41,9 @@ export function Sidebar() {
   return (
     <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
       <SidebarHeader />
-      <View class="gap-1 pt-2">
+      <View class="gap-0.5 pt-2">
         <ListItem
           testID="nav-new"
-          tall
           icon="compose"
           label={t("nav.newChat")}
           selected={currentThreadId() === null}
@@ -54,7 +53,6 @@ export function Sidebar() {
         />
         <ListItem
           testID="nav-search"
-          tall
           icon="search"
           label={t("nav.search")}
           hint={<Kbd keys="mod+k" />}
@@ -70,7 +68,6 @@ export function Sidebar() {
       </Scroll>
       <ListItem
         testID="nav-settings"
-        tall
         icon="sliders"
         label={t("nav.settings")}
         hint={<Kbd keys="mod+," />}
