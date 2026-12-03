@@ -568,6 +568,10 @@ system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要先登录"
 
+system.sideChatContext:
+  en: "Context from the main chat"
+  zh-CN: "已带入主对话的上下文"
+
 system.unknown:
   en: "Status update"
   zh-CN: "状态更新"
@@ -969,6 +973,10 @@ failure.agentStartFailed:
 failure.agentAuthRequired:
   en: "The agent needs you to sign in first"
   zh-CN: "Agent 需要先登录"
+
+failure.notARepository:
+  en: "This folder isn't a Git repository"
+  zh-CN: "这个文件夹不是 Git 仓库"
 
 failure.invalidFolder:
   en: "That folder can't be used"
