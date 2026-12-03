@@ -2,6 +2,7 @@ import { effect, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentThread, workspaceFileRead, type FileTextView } from "../../store/client";
 import { CodeView } from "../../ui/CodeView";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { Markdown } from "../../ui/Markdown";
 import { Tip } from "../../ui/Tip";
@@ -47,9 +48,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
             {(part, index) => (
               <>
                 <If when={index() > 0}>
-                  <Txt size="small" tone="4">
-                    /
-                  </Txt>
+                  <Icon name="chevron-right" size={12} tone="4" />
                 </If>
                 <Txt size="small" tone={index() === crumbs().length - 1 ? "1" : "3"} lines={1} shrink={index() < crumbs().length - 1}>
                   {part()}
@@ -119,7 +118,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         />
       </View>
       <If
-        when={!loading() && view()}
+        when={loading() ? null : view()}
         else={
           <View class="p-3">
             <Txt size="small" tone="3">

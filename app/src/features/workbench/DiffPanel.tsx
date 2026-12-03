@@ -1,8 +1,10 @@
 import { effect, signal, Storage, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentItemIds, currentThread, item, projectOf, type ItemView, type ThreadView } from "../../store/client";
-import { gitCommits, gitDiff, gitRefs, type GitCommitView, type GitDiffFileView, type GitRefsView } from "../../store/workbench";
+import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitRefsView } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
+import { Kbd } from "../../ui/Kbd";
+import { DiffCounts } from "../thread/FileList";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
 import { PatchView, type DiffFile, type DiffViewRef } from "../../ui/PatchView";
@@ -12,7 +14,7 @@ import { Txt } from "../../ui/Txt";
 import { copyText } from "../shell/feedback";
 import { openFileInWorkbench, selectedFile } from "../shell/state";
 import { gitRevision, refreshGit } from "./git";
-import { compactCount, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
+import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 
 export type DiffScope = "base" | "uncommitted" | "turn" | "commit";
 
@@ -84,7 +86,7 @@ function load(thread: ThreadView) {
   gitDiff(
     thread.threadId,
     {
-      scope: scope(),
+      scope: scope() as GitScope,
       base: scope() === "base" ? baseFor(thread) : undefined,
       commit: scope() === "commit" ? commit()?.sha : undefined,
       ignoreWhitespace: options().ignoreWhitespace,
@@ -107,7 +109,7 @@ function loadLarge(thread: ThreadView, path: string) {
   gitDiff(
     thread.threadId,
     {
-      scope: scope(),
+      scope: scope() as GitScope,
       base: scope() === "base" ? baseFor(thread) : undefined,
       commit: scope() === "commit" ? commit()?.sha : undefined,
       ignoreWhitespace: options().ignoreWhitespace,
@@ -123,7 +125,7 @@ function loadLarge(thread: ThreadView, path: string) {
 
 function loadMenus(thread: ThreadView) {
   gitRefs(thread.threadId, thread.envId).then((view) => refs.set(view)).catch(() => {});
-  gitCommits(thread.threadId, baseFor(thread), thread.envId).then((list) => commits.set(list)).catch(() => {});
+  gitCommits(thread.threadId, baseFor(thread), thread.envId).then((view) => commits.set(view.commits)).catch(() => {});
 }
 
 function fullPatch(): string {
@@ -248,7 +250,7 @@ function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void
       <MenuSeparator />
       <MenuItem label={t("diff.collapseAll")} onSelect={props.onCollapseAll} />
       <MenuItem label={t("diff.expandAll")} onSelect={props.onExpandAll} />
-      <MenuItem label={t("diff.refresh")} trailing={<Txt size="small" tone="4">⌘R</Txt>} onSelect={props.onRefresh} />
+      <MenuItem label={t("diff.refresh")} trailing={<Kbd keys="mod+r" />} onSelect={props.onRefresh} />
     </Menu>
   );
 }
@@ -294,8 +296,7 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
       </Pressable>
       <IconButton icon="copy" size={24} iconSize={14} label={t("files.copyPath")} onPress={() => copyText(props.file.path)} />
       <View class="flex-1" />
-      <Txt size="small" tone="success" tabular>{`+${props.file.added}`}</Txt>
-      <Txt size="small" tone="destructive" tabular>{`−${props.file.deleted}`}</Txt>
+      <DiffCounts added={props.file.added} removed={props.file.deleted} />
     </View>
   );
 }
@@ -303,17 +304,22 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
 export function DiffPanel(props: { width: number }) {
   restoreOptions();
   let view: DiffViewRef | undefined;
+  let lastKey = "";
   const files = signal<DiffFile[]>([]);
   effect(() => {
     const thread = currentThread();
-    scope();
-    turnId();
-    commit();
-    bases();
-    options().ignoreWhitespace;
-    gitRevision();
-    if (scope() === "turn") currentItemIds();
-    if (!thread) return;
+    const key = [
+      thread?.threadId,
+      scope(),
+      turnId(),
+      commit()?.sha,
+      thread ? baseFor(thread) : undefined,
+      options().ignoreWhitespace,
+      gitRevision(),
+      scope() === "turn" ? currentItemIds().length : 0,
+    ].join("|");
+    if (!thread || key === lastKey) return;
+    lastKey = key;
     untracked(() => load(thread));
   });
   effect(() => {
@@ -322,12 +328,17 @@ export function DiffPanel(props: { width: number }) {
   });
   effect(() => {
     const target = selectedFile();
-    fullPatch();
-    if (target && view) untracked(() => view?.scrollToFile(target));
+    const patch = fullPatch();
+    if (!view || patch.length === 0) return;
+    untracked(() => {
+      view?.files().then((list) => files.set(list)).catch(() => {});
+      if (target) view?.scrollToFile(target);
+    });
   });
   const refresh = () => {
     const thread = currentThread();
     if (!thread) return;
+    lastKey = "";
     refreshGit(thread);
     load(thread);
     loadMenus(thread);
@@ -344,8 +355,9 @@ export function DiffPanel(props: { width: number }) {
               <BaseMenu thread={thread()} />
             </If>
             <View class="flex-1" />
-            <Txt size="small" tone="success" tabular testID="diff-added">{`+${compactCount(totals().added)}`}</Txt>
-            <Txt size="small" tone="destructive" tabular testID="diff-removed">{`−${compactCount(totals().removed)}`}</Txt>
+            <View testID="diff-totals">
+              <DiffCounts added={totals().added} removed={totals().removed} />
+            </View>
             <IconButton icon="refresh" size={26} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
             <OptionsMenu
               onRefresh={refresh}

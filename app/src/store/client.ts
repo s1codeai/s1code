@@ -496,8 +496,9 @@ function syncSubagentItems(envId: string, ids: string[]) {
             return;
           case "full":
             if (update.item) {
+              const next = update.item;
               batch(() => {
-                value.set(update.item);
+                value.set(next);
                 subagentRev.update((rev) => rev + 1);
               });
             }

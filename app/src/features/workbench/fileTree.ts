@@ -1,4 +1,4 @@
-import type { WorkspaceEntryView } from "../../store/workbench";
+import type { GitFileStatus, WorkspaceEntryView } from "../../store/workbench";
 
 export type DirState = {
   entries: WorkspaceEntryView[] | null;
@@ -31,7 +31,7 @@ export function flattenTree(dirs: Map<string, DirState>, open: Set<string>): Tre
   return rows;
 }
 
-export function gitLetter(status: string | null): string | null {
+export function gitLetter(status: GitFileStatus | null): string | null {
   switch (status) {
     case "added":
       return "A";

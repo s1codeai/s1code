@@ -668,9 +668,6 @@ approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
 
-chip.changes:
-  en: "Changes"
-  zh-CN: "变更"
 
 composer.mentionModels:
   en: "Models"
@@ -1965,9 +1962,6 @@ workbench.restore:
   zh-CN: "还原分栏视图"
 
 
-chip.files:
-  en: "Files"
-  zh-CN: "文件"
 
 chip.subagent:
   en: "Subagent"
@@ -2002,9 +1996,6 @@ files.truncated:
   en: "Showing the first part of this content"
   zh-CN: "仅显示前一部分内容"
 
-files.binary:
-  en: "Binary"
-  zh-CN: "二进制"
 
 files.binaryBody:
   en: "Binary file preview is not shown"

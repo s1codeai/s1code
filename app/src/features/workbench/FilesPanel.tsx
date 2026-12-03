@@ -1,7 +1,7 @@
 import { effect, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentThread, projectOf, type ThreadView } from "../../store/client";
-import { workspaceEntries, workspaceSearch, type WorkspaceEntryView, type WorkspaceSearchHitView } from "../../store/workbench";
+import { workspaceEntries, workspaceSearch, type WorkspaceEntryView, type SearchHitView } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -19,7 +19,7 @@ import { flattenTree, gitLetter, type DirState } from "./fileTree";
 const dirs = signal<Map<string, DirState>>(new Map());
 const expanded = signal<Map<string, Set<string>>>(new Map());
 const query = signal("");
-const hits = signal<WorkspaceSearchHitView[] | null>(null);
+const hits = signal<SearchHitView[] | null>(null);
 const searching = signal(false);
 let loadedFor: string | null = null;
 let searchSerial = 0;
@@ -283,8 +283,7 @@ function Results(props: { thread: ThreadView }) {
 
 export function FilesPanel() {
   effect(() => {
-    currentThread()?.threadId;
-    untracked(() => refreshFiles());
+    if (currentThread()) untracked(() => refreshFiles());
   });
   effect(() => {
     if (gitRevision() > 0) untracked(() => refreshFiles(true));

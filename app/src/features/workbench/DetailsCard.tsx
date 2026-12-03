@@ -1,5 +1,6 @@
-import { View, type JSX } from "nsh";
-import { t, tn } from "nsh/i18n";
+import { locale, View, type JSX } from "nsh";
+import { t } from "nsh/i18n";
+import { tn } from "../../i18n/format";
 import { allThreads, approvals, currentThread, environmentOf, projectOf, type ThreadView } from "../../store/client";
 import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor } from "./editors";
 import { Icon } from "../../ui/Icon";
@@ -9,6 +10,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { contextUsage } from "../composer/ContextRing";
+import { DiffCounts } from "../thread/FileList";
 import { copyText } from "../shell/feedback";
 import {
   detailsRowVisible,
@@ -112,15 +114,6 @@ function BranchRow(props: { thread: ThreadView }) {
   );
 }
 
-function Counts(props: { added: number; removed: number }) {
-  return (
-    <View class="shrink-0 flex-row items-center gap-1.5">
-      <Txt size="small" tone="success" tabular>{`+${props.added.toLocaleString()}`}</Txt>
-      <Txt size="small" tone="destructive" tabular>{`−${props.removed.toLocaleString()}`}</Txt>
-    </View>
-  );
-}
-
 function ChangesRow(props: { thread: ThreadView }) {
   const summary = () => summaryOf(props.thread);
   return (
@@ -139,7 +132,7 @@ function ChangesRow(props: { thread: ThreadView }) {
                   </Txt>
                 )}
               </If>
-              <Counts added={value().againstBase.additions} removed={value().againstBase.deletions} />
+              <DiffCounts added={value().againstBase.additions} removed={value().againstBase.deletions} />
             </View>
           }
           onPress={() => {
@@ -193,6 +186,10 @@ function SessionsRow(props: { thread: ThreadView }) {
   );
 }
 
+function percentText(share: number): string {
+  return new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(share);
+}
+
 function ContextRow() {
   const usage = () => contextUsage();
   return (
@@ -205,12 +202,29 @@ function ContextRow() {
             <View class="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
               <View class="h-full rounded-full" classList={{ "bg-fg-3": share() < 0.8, "bg-warning": share() >= 0.8 }} style={{ width: `${Math.round(share() * 100)}%` }} />
             </View>
-            <Txt size="small" tone="3" tabular>{`${Math.round(share() * 100)}%`}</Txt>
+            <Txt size="small" tone="3" tabular>{percentText(share())}</Txt>
           </View>
         );
       }}
     </If>
   );
+}
+
+function rowLabel(row: DetailsRow): string {
+  switch (row) {
+    case "location":
+      return t("details.row.location");
+    case "editor":
+      return t("details.row.editor");
+    case "branch":
+      return t("details.row.branch");
+    case "changes":
+      return t("details.row.changes");
+    case "sessions":
+      return t("details.row.sessions");
+    default:
+      return t("details.row.context");
+  }
 }
 
 const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "sessions", "context"];
@@ -221,7 +235,7 @@ function RowsMenu() {
       <Each of={ROWS}>
         {(row) => (
           <MenuItem
-            label={t(`details.row.${row()}`)}
+            label={rowLabel(row())}
             checkable
             checked={detailsRowVisible(row())}
             closeOnSelect={false}

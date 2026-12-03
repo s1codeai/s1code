@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { compactCount, relativeTo, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
+import { relativeTo, turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 
 const edits: PatchEdit[] = [
   { path: "/repo/src/a.ts", turnId: "t1", hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-old", "+new"] }] },
@@ -25,7 +25,4 @@ test("helpers", () => {
   expect(relativeTo("/repo/x", "/repo/")).toBe("x");
   expect(relativeTo("/other/x", "/repo")).toBe("/other/x");
   expect(turnsWithEdits(edits)).toEqual(["t1", "t2"]);
-  expect(compactCount(308)).toBe("308");
-  expect(compactCount(2611)).toBe("2.6k");
-  expect(compactCount(26110)).toBe("26k");
 });

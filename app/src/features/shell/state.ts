@@ -135,7 +135,7 @@ export function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string |
 
 export function openWorkbench(kind: "changes" | "files", file?: string) {
   if (file !== undefined) workbenchFile.set(file);
-  openWorkbenchPane({ id: kind, kind });
+  openWorkbenchPane(kind === "changes" ? { id: "changes", kind: "changes" } : { id: "files", kind: "files" });
 }
 
 export function openFileInWorkbench(path: string, line?: number, pinned = false) {

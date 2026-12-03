@@ -1,12 +1,12 @@
 import { signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
 import type { ThreadView } from "../../store/client";
-import { editorList, editorOpen, type EditorInfoView } from "../../store/workbench";
+import { editorList, editorOpen, type EditorKind, type EditorView } from "../../store/workbench";
 import { report } from "../shell/feedback";
 
 const preferredKey = "preferred-editor";
-const list = signal<EditorInfoView[] | null>(null);
-const preferred = signal<string | null>(null);
+const list = signal<EditorView[] | null>(null);
+const preferred = signal<EditorKind | null>(null);
 let loading = false;
 
 export function loadEditors() {
@@ -14,8 +14,8 @@ export function loadEditors() {
   loading = true;
   Promise.all([editorList(), Storage.getItem(preferredKey).catch(() => null)])
     .then(([editors, saved]) => {
-      list.set(editors);
-      preferred.set(saved);
+      list.set(editors.editors);
+      preferred.set(saved as EditorKind | null);
     })
     .catch(() => list.set([]))
     .finally(() => {
@@ -23,20 +23,41 @@ export function loadEditors() {
     });
 }
 
-export const editorLabel = (kind: string) => t(`editor.${kind}`);
+export function editorLabel(kind: EditorKind): string {
+  switch (kind) {
+    case "cursor":
+      return t("editor.cursor");
+    case "vscode":
+      return t("editor.vscode");
+    case "zed":
+      return t("editor.zed");
+    case "windsurf":
+      return t("editor.windsurf");
+    case "xcode":
+      return t("editor.xcode");
+    case "sublime":
+      return t("editor.sublime");
+    case "intellij":
+      return t("editor.intellij");
+    case "finder":
+      return t("editor.finder");
+    default:
+      return t("editor.terminal");
+  }
+}
 
-export function editorChoices(): EditorInfoView[] {
+export function editorChoices(): EditorView[] {
   return (list() ?? []).filter((editor) => editor.kind !== "terminal");
 }
 
-export function preferredEditor(): EditorInfoView | undefined {
+export function preferredEditor(): EditorView | undefined {
   const choices = editorChoices();
   return choices.find((editor) => editor.kind === preferred()) ?? choices.find((editor) => editor.kind !== "finder") ?? choices[0];
 }
 
-export function openInEditor(thread: ThreadView, kind?: string, path?: string, remember = false) {
+export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: string, remember = false) {
   loadEditors();
-  const chosen = kind ?? preferredEditor()?.kind ?? "finder";
+  const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
   if (remember) {
     preferred.set(chosen);
     Storage.setItem(preferredKey, chosen).catch(() => {});

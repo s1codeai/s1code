@@ -31,9 +31,3 @@ export function turnsWithEdits(edits: PatchEdit[]): string[] {
   for (const edit of edits) if (!seen.includes(edit.turnId)) seen.push(edit.turnId);
   return seen;
 }
-
-export function compactCount(value: number): string {
-  if (value < 1000) return String(value);
-  const scaled = value / 1000;
-  return `${scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10}k`;
-}
