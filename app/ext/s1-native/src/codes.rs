@@ -180,6 +180,13 @@ impl From<&item::ItemBody> for ItemKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum TerminalChunkKind {
+    Reset,
+    Output,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum ItemUpdateKind {
     Full,
     Append,

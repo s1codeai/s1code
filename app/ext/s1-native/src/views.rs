@@ -8,7 +8,7 @@ use s1_protocol::settings::{AgentSettings, Settings};
 use crate::codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, DelegationStatus,
     EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason, PermissionMode,
-    PlanEntryStatus, SystemCode, ThreadStatus, Transport,
+    PlanEntryStatus, SystemCode, TerminalChunkKind, ThreadStatus, Transport,
 };
 use crate::failure::FailureCode;
 
@@ -266,6 +266,29 @@ pub struct FileTextView {
     pub binary: bool,
     pub truncated: bool,
     pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TerminalView {
+    pub terminal_id: String,
+    pub thread_id: String,
+    pub cwd: String,
+    pub process: Option<String>,
+    pub exited: Option<f64>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TerminalListView {
+    pub terminals: Vec<TerminalView>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TerminalChunk {
+    pub kind: TerminalChunkKind,
+    pub data: String,
+    pub code: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]

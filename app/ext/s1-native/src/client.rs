@@ -512,4 +512,70 @@ impl Client {
         }
         crate::workspace::read(thread_id, path).await
     }
+
+    pub async fn terminal_open(
+        env_id: String,
+        thread_id: String,
+        cols: f64,
+        rows: f64,
+    ) -> crate::views::TerminalView {
+        if !local(&env_id) {
+            return crate::views::TerminalView {
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::TerminalView::default()
+            };
+        }
+        crate::terminal::open(thread_id, cols, rows).await
+    }
+
+    pub async fn terminal_list(
+        env_id: String,
+        thread_id: String,
+    ) -> crate::views::TerminalListView {
+        if !local(&env_id) {
+            return crate::views::TerminalListView {
+                error: Some(FailureCode::UnknownEnvironment),
+                ..crate::views::TerminalListView::default()
+            };
+        }
+        crate::terminal::list(thread_id).await
+    }
+
+    pub async fn terminal_write(env_id: String, terminal_id: String, data: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::write(terminal_id, data).await
+    }
+
+    pub async fn terminal_resize(
+        env_id: String,
+        terminal_id: String,
+        cols: f64,
+        rows: f64,
+    ) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::resize(terminal_id, cols, rows).await
+    }
+
+    pub async fn terminal_close(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::close(terminal_id).await
+    }
+
+    pub fn on_terminal(
+        env_id: String,
+        terminal_id: String,
+        #[args(chunk)] listener: Callback<crate::views::TerminalChunk>,
+    ) -> Stop {
+        if !local(&env_id) {
+            return Stop::new(|| {});
+        }
+        let id = crate::terminal::subscribe(terminal_id.clone(), listener);
+        Stop::new(move || crate::terminal::unsubscribe(&terminal_id, id))
+    }
 }

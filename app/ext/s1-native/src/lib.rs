@@ -11,6 +11,7 @@ mod live;
 mod publish;
 mod session;
 mod state;
+mod terminal;
 mod views;
 mod workspace;
 
@@ -20,14 +21,15 @@ pub use client::Client;
 pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, Decision, DelegationStatus,
     EnvironmentKind, FollowUp, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind,
-    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, ThreadStatus, Transport,
+    OfflineReason, PermissionMode, PlanEntryStatus, SystemCode, TerminalChunkKind, ThreadStatus,
+    Transport,
 };
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
     AgentSettingsView, AgentView, ApprovalView, CapabilityView, DaemonInfoView, EnvVarView,
     EnvironmentView, FileEntryView, FileListView, FileTextView, HunkView, ImageView, ItemUpdate,
-    ItemView, LocationView, ModelView, PlanEntryView, ProjectView, SettingsView, ThreadOptions,
-    ThreadView, TierView, TurnView,
+    ItemView, LocationView, ModelView, PlanEntryView, ProjectView, SettingsView, TerminalChunk,
+    TerminalListView, TerminalView, ThreadOptions, ThreadView, TierView, TurnView,
 };
 
 #[native_module("s1-native")]
