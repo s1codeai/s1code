@@ -2,7 +2,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::attachment::Attachment;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
-use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus};
+use s1_protocol::item::{ContextResetReason, DelegatedFrom, Item, ItemBody, ItemStatus};
 use s1_protocol::model::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -305,7 +305,7 @@ impl Store {
         entry: &QueuedMessage,
         turn: &TurnId,
         at: Timestamp,
-    ) -> StoreResult<(u64, Item)> {
+    ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
         let item = Item {
             item_id: entry.item_id.clone(),
             turn_id: turn.clone(),
@@ -319,19 +319,50 @@ impl Store {
             created_at: at,
             updated_at: at,
         };
-        let event = ThreadEvent::for_item(item.clone());
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        let seq = next_seq(&tx, &entry.thread_id)?;
-        insert_event(&tx, &entry.thread_id, seq, &event, at)?;
-        upsert_item(&tx, &entry.thread_id, &item, seq)?;
+        let thread = entry.thread_id.as_str();
+        let changed_agent: bool = tx.query_row(
+            "SELECT context_agent_id IS NOT NULL AND context_agent_id != agent_id
+             FROM threads WHERE thread_id = ?1",
+            [thread],
+            |row| row.get(0),
+        )?;
+        let reset = entry.fresh_context || changed_agent;
+        tx.execute(
+            "UPDATE threads SET context_agent_id = agent_id,
+             agent_session_id = CASE WHEN ?2 THEN NULL ELSE agent_session_id END
+             WHERE thread_id = ?1",
+            params![thread, reset],
+        )?;
+        let mut items = Vec::new();
+        if reset {
+            items.push(Item::new(
+                TurnId::new(),
+                ItemStatus::Completed,
+                ItemBody::ContextReset {
+                    reason: ContextResetReason::UserRequested,
+                },
+                at,
+            ));
+        }
+        items.push(item);
+        let mut events = Vec::with_capacity(items.len());
+        let first_seq = next_seq(&tx, &entry.thread_id)?;
+        for (offset, item) in items.into_iter().enumerate() {
+            let seq = first_seq + offset as u64;
+            upsert_item(&tx, &entry.thread_id, &item, seq)?;
+            let event = ThreadEvent::for_item(item);
+            insert_event(&tx, &entry.thread_id, seq, &event, at)?;
+            events.push((seq, event));
+        }
         tx.execute(
             "DELETE FROM thread_queue WHERE queue_id = ?1",
             [&entry.queue_id],
         )?;
-        bump_thread(&tx, &entry.thread_id, seq, at)?;
+        bump_thread(&tx, &entry.thread_id, first_seq + u64::from(reset), at)?;
         tx.commit()?;
-        Ok((seq, item))
+        Ok(events)
     }
 }
 

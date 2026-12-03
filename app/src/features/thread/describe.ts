@@ -1,7 +1,7 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { currentThread, projectOf, threads } from "../../store/client";
-import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode } from "../../store/client";
+import { currentThread, projectOf, allThreads } from "../../store/client";
+import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/client";
 import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
 import { baseName, relativePath } from "./paths";
@@ -53,29 +53,33 @@ function systemText(code: SystemCode | null | undefined): string {
   return code ? systemTexts[code]() : t("system.unknown");
 }
 
-function childStatus(item: ItemView): DelegationStatus {
-  const child = item.childThreadId ? threads().find((thread) => thread.threadId === item.childThreadId) : undefined;
-  switch (child?.status) {
-    case "running":
-      return "running";
-    case "waitingApproval":
-      return "waiting";
-    case "completed":
-    case "failed":
-    case "cancelled":
-    case "interrupted":
-      return child.status;
-    default:
-      return item.taskStatus ?? "queued";
-  }
+export function childFor(item: ItemView): ThreadView | undefined {
+  return item.childThreadId ? allThreads().find((thread) => thread.threadId === item.childThreadId) : undefined;
+}
+
+export type SubagentStatus = DelegationStatus | "dispatched";
+
+export function childStatus(item?: ItemView, child = item && childFor(item)): SubagentStatus {
+  if (item?.status === "failed" || item?.status === "cancelled") return item.status;
+  const status = item?.taskStatus;
+  if (status === "completed" || status === "failed" || status === "cancelled" || status === "interrupted") return status;
+  if (child?.delegationResult) return child.delegationResult.status;
+  if (child?.status === "waitingApproval") return "waiting";
+  if (child && child.status !== "idle") return child.status;
+  if (status) return status;
+  if (item?.kind === "generic" && item.tool === "spawnAgent" && item.status === "completed") return "dispatched";
+  if (item?.kind === "generic" && item.status !== "pending") return item.status;
+  return "queued";
 }
 
 function firstLine(text: string): string {
   return text.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
 }
 
-function delegationStatus(status: DelegationStatus): { text: string; tone: TrailerTone } {
+export function delegationStatus(status: SubagentStatus): { text: string; tone: TrailerTone } {
   switch (status) {
+    case "dispatched":
+      return { text: t("delegation.dispatched"), tone: "4" };
     case "queued":
       return { text: t("delegation.queued"), tone: "4" };
     case "starting":
@@ -111,11 +115,12 @@ function toolName(tool: string): string {
   return mcp ? `${mcp[1]}/${mcp[2]}` : tool;
 }
 
-function editObject(item: ItemView): string {
+function editObject(item: ItemView, expanded: boolean): string {
+  const path = expanded ? workspacePath : baseName;
   if (item.action === "move" && item.newPath && item.newPath !== item.path) {
-    return t("step.moveTarget", { from: baseName(item.path), to: baseName(item.newPath) });
+    return t("step.moveTarget", { from: path(item.path), to: path(item.newPath) });
   }
-  return baseName(item.newPath ?? item.path);
+  return path(item.newPath ?? item.path);
 }
 
 export function planSummary(item: ItemView): string {
@@ -123,7 +128,7 @@ export function planSummary(item: ItemView): string {
   return tn("step.planItems", item.entries.length, { done });
 }
 
-export function describeItem(item: ItemView, approval: ApprovalView | undefined): StepText {
+export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false): StepText {
   const live = item.status === "running" || (item.status === "pending" && !approval);
   if (approval && item.kind !== "execCommand") {
     return {
@@ -153,7 +158,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       const read = item.action === "read";
       return {
         verb: actionVerb(item.action, live),
-        object: read ? baseName(item.target) : workspacePath(item.target),
+        object: read && !expanded ? baseName(item.target) : workspacePath(item.target),
         trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
@@ -163,7 +168,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
     case "editDiff":
       return {
         verb: actionVerb(item.action, live),
-        object: editObject(item),
+        object: editObject(item, expanded),
         trailer: outcome,
         trailerTone: outcomeTone,
         added: item.status === "completed" && item.action !== "move" ? item.added : undefined,
@@ -226,7 +231,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined)
       };
     }
     case "userMsg":
-      return { verb: t("step.delegationResult"), object: firstLine(item.text), live: false, expandable: item.text.length > 0 };
+      return { verb: t("step.delegationResult"), object: expanded ? item.text : firstLine(item.text), live: false, expandable: item.text.length > 0 };
     case "delegation": {
       const child = childStatus(item);
       const live = child === "running" || child === "starting";

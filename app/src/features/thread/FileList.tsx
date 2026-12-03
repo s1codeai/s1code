@@ -2,8 +2,8 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { currentThread, projectOf } from "../../store/client";
-import { Frame } from "../../ui/Frame";
 import { Pressable } from "../../ui/Pressable";
+import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Txt } from "../../ui/Txt";
 import { chooseWorkbenchTab, openWorkbench, selectedFile, selectWorkbenchFile, workbenchTab } from "../shell/state";
 import { relativePath } from "./paths";
@@ -58,20 +58,18 @@ export function FileRow(props: { file: FileChange; testID?: string }) {
 
 export function FileList(props: { files: FileChange[] }) {
   return (
-    <Frame kind="files" testID="file-list">
-      <View class="h-7 flex-row items-center px-[7px]">
-        <Txt tone="3" grow>
-          {tn("thread.filesChanged", props.files.length)}
-        </Txt>
+    <ReviewPanel
+      title={tn("thread.filesChanged", props.files.length)}
+      testID="file-list"
+      trailing={
         <Pressable shape="inline" label={t("thread.review")} onPress={() => openChange(props.files[0]?.path)} testID="review-files">
-          <Txt tone="2" hoverTone="1">
-            {t("thread.review")}
-          </Txt>
+          <Txt tone="2" hoverTone="1">{t("thread.review")}</Txt>
         </Pressable>
-      </View>
+      }
+    >
       <Each of={props.files} key={(file) => file.path}>
         {(file) => <FileRow file={file()} testID={`file-${file().path}`} />}
       </Each>
-    </Frame>
+    </ReviewPanel>
   );
 }

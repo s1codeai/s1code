@@ -13,17 +13,29 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
   expect(app.enabled("id:nav-back")).toBe(false);
   expect(app.enabled("id:nav-forward")).toBe(false);
-  const toggleX = app.layout("id:toggle-sidebar")?.x;
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:workbench");
+  const panel = app.layout("id:workbench");
+  const buttons = ["toggle-sidebar", "nav-back", "nav-forward"];
+  const positions = () => buttons.map((id) => {
+    const box = app.layout(`id:${id}`);
+    if (!box) throw new Error(`Missing ${id}`);
+    return box.x;
+  });
+  const expanded = positions();
   await app.press("id:toggle-sidebar");
   await app.waitFor("id:sidebar", { state: "gone" });
   expect(app.shows("id:main >> id:window-controls")).toBe(true);
   expect(app.count("id:window-logo")).toBe(0);
-  expect(app.layout("id:toggle-sidebar")?.x).toBe(toggleX);
+  expanded.forEach((x, index) => expect(app.layout(`id:${buttons[index]}`)?.x).toBeLessThan(x));
+  expect(app.layout("id:workbench")).toEqual(panel);
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "1");
   await app.keyboard.press("mod+b");
   await app.waitFor("id:sidebar");
   expect(app.shows("id:sidebar >> id:window-logo")).toBe(true);
   expect(app.shows("id:main >> id:window-controls")).toBe(false);
+  expect(positions()).toEqual(expanded);
+  expect(app.layout("id:workbench")).toEqual(panel);
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
 
@@ -149,7 +161,7 @@ test("maximized workbench keeps window controls visible when sidebar is collapse
   expect(app.shows("id:toggle-sidebar")).toBe(true);
   expect(app.shows("id:nav-back")).toBe(true);
   expect(app.shows("id:nav-forward")).toBe(true);
-  expect(app.layout("id:toggle-sidebar")?.x).toBe(toggleX);
+  expect(app.layout("id:toggle-sidebar")?.x).toBeLessThan(toggleX);
   const forward = app.layout("id:nav-forward");
   const tab = app.layout("id:tab-changes");
   expect(forward).toBeTruthy();

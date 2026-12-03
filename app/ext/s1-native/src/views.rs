@@ -133,11 +133,19 @@ pub struct GitStatusView {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DelegationResultView {
+    pub status: DelegationStatus,
+    pub preview: Option<String>,
+    pub completed_at: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ThreadView {
     pub env_id: String,
     pub thread_id: String,
     pub project_id: String,
     pub parent_thread_id: Option<String>,
+    pub delegation_result: Option<DelegationResultView>,
     pub title: String,
     pub agent_id: String,
     pub model_id: Option<String>,
@@ -432,6 +440,14 @@ pub fn thread(
         thread_id: t.thread_id.to_string(),
         project_id: t.project_id.to_string(),
         parent_thread_id: t.parent_thread_id.as_ref().map(ToString::to_string),
+        delegation_result: t
+            .delegation_result
+            .as_ref()
+            .map(|result| DelegationResultView {
+                status: result.status.into(),
+                preview: result.preview.clone(),
+                completed_at: result.completed_at as f64,
+            }),
         title: t.title.clone(),
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),

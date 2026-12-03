@@ -1,4 +1,5 @@
 import { RichEditor as BaseRichEditor, type RichEditorSession } from "nsh/base";
+import { composerTextMaxHeight } from "./layout";
 
 export {
   type RichNodeJSON,
@@ -21,7 +22,10 @@ export {
 export type RichEditorProps = {
   editor: RichEditorSession;
   placeholder: string;
+  hasAttachmentButton: boolean;
+  stacked?: boolean;
   testID?: string;
+  onContentSizeChange?: (event: { contentSize: { width: number; height: number } }) => void;
 };
 
 export function RichEditor(props: RichEditorProps) {
@@ -31,8 +35,21 @@ export function RichEditor(props: RichEditorProps) {
       testID={props.testID}
       placeholder={props.placeholder}
       accessibilityLabel={props.placeholder}
-      class="min-w-0 flex-1 min-h-6 max-h-[384px] px-2 text-[15px] leading-6 text-fg-1"
-      classes={{ placeholder: "text-fg-4", caret: "bg-fg-1", selection: "bg-focus/25" }}
+      onContentSizeChange={props.onContentSizeChange}
+      class="min-w-0 min-h-6 text-[15px] leading-6 text-fg-1"
+      classList={{
+        "flex-1 pr-2": !props.stacked,
+        "pl-2": !props.stacked && props.hasAttachmentButton,
+        "pl-3": !props.stacked && !props.hasAttachmentButton,
+        "w-full": props.stacked === true,
+      }}
+      style={{ maxHeight: composerTextMaxHeight() }}
+      classes={{
+        content: props.stacked ? "pl-3.5 pr-3" : undefined,
+        placeholder: "text-fg-4",
+        caret: "bg-fg-1",
+        selection: "bg-focus/25",
+      }}
     />
   );
 }

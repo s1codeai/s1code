@@ -691,7 +691,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         None => cx.store().thread(&thread.thread_id)?,
     };
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: thread.clone(),
+        thread: Box::new(thread.clone()),
     });
     if args.generate_title {
         let request_id = format!("s1-launch:{}:title", thread.thread_id);
@@ -892,7 +892,7 @@ pub async fn create_threads(
             }
         };
         cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: thread.clone(),
+            thread: Box::new(thread.clone()),
         });
         let run_id = match &request.prompt {
             Some(prompt) => {

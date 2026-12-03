@@ -295,6 +295,57 @@ mod tests {
     }
 
     #[test]
+    fn child_threads_include_the_original_delegation_result_on_refresh() {
+        let store = Store::open_in_memory().unwrap();
+        let owner = parent(&store);
+        let child = store
+            .create_thread(
+                NewThread {
+                    project_id: store.thread(&owner).unwrap().project_id,
+                    parent_thread_id: Some(owner.clone()),
+                    title: "Child".into(),
+                    agent_id: "fake".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: PermissionMode::Auto,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                1,
+            )
+            .unwrap();
+        let mut row = task(&owner);
+        row.child_thread_id = Some(child.thread_id.clone());
+        store.insert_task(&row).unwrap();
+        store
+            .update_task(
+                &row.task_id,
+                TaskUpdate {
+                    status: Some(DelegationStatus::Completed),
+                    summary: Some("Reviewed the parser.".into()),
+                    ..TaskUpdate::default()
+                },
+                5,
+            )
+            .unwrap();
+        let mut follow_up = task(&owner);
+        follow_up.child_thread_id = Some(child.thread_id.clone());
+        follow_up.client_request_id = None;
+        store.insert_task(&follow_up).unwrap();
+        let listed = store
+            .threads()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.thread_id == child.thread_id)
+            .unwrap();
+        let result = listed.delegation_result.unwrap();
+        assert_eq!(result.status, DelegationStatus::Completed);
+        assert_eq!(result.preview.as_deref(), Some("Reviewed the parser."));
+        assert_eq!(result.completed_at, 5);
+    }
+
+    #[test]
     fn tasks_round_trip_with_typed_columns() {
         let store = Store::open_in_memory().unwrap();
         let parent = parent(&store);

@@ -1,5 +1,5 @@
 import { connectWeb } from "./web";
-import { batch, signal, type Signal } from "nsh";
+import { batch, signal, untracked, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
@@ -80,6 +80,7 @@ const approvalListeners = new Set<(added: ApprovalView[], removed: string[]) => 
 const threadListeners = new Set<(previous: ThreadView[], next: ThreadView[]) => void>();
 const approvalsSignal = signal<ApprovalView[]>(Client.approvals());
 const selection = signal<Selection | null>(null);
+const itemRevision = signal(0);
 const itemIdsSignal = signal<string[]>([]);
 const turnsSignal = signal<TurnView[]>([]);
 const items = new Map<string, ItemEntry>();
@@ -135,8 +136,15 @@ function applyUpdate(value: Signal<ItemView | undefined>, update: ItemUpdate) {
     case "append":
       value.update((current) => (current ? { ...current, text: current.text + update.text } : current));
       return;
-    case "full":
-      if (update.item) value.set(update.item);
+    case "full": {
+      const snapshot = update.item;
+      if (snapshot) {
+        batch(() => {
+          value.set(snapshot);
+          itemRevision.update((revision) => revision + 1);
+        });
+      }
+    }
   }
 }
 
@@ -216,6 +224,11 @@ export const currentEnvId = () => selection()?.envId ?? null;
 export const isComposingNew = () => composingNew();
 
 export const item = (id: string) => items.get(id)?.value();
+
+export function itemForRowLayout(id: string) {
+  itemRevision();
+  return untracked(() => item(id));
+}
 
 export function currentThread(): ThreadView | undefined {
   const selected = selection();
@@ -306,10 +319,9 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
-export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode) {
-  const defaults = agentSettings(agent.agentId);
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, model: string, effort: string) {
   return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode,
-    agent.capabilities.plan ? thread.interactionMode : "default", defaults.defaultModel, defaults.defaultEffort);
+    agent.capabilities.plan ? thread.interactionMode : "default", model, effort);
 }
 
 export async function updateModel(model: string, effort: string): Promise<ActionResult> {

@@ -28,12 +28,12 @@ function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
   return (
     <View
       testID={props.testID}
-      class="w-full flex-row items-center gap-[7px] rounded-(--radius-row) bg-surface-3 pl-[9px] pr-2"
+      class="w-full flex-row items-center gap-2 rounded-(--radius-row) bg-surface-3 pl-2 pr-2"
       classList={{
-        "h-[30px]": !isNarrow() && props.tall === true,
+        "h-8": !isNarrow() && props.tall === true,
         "h-7": !isNarrow() && props.tall !== true,
         "h-11": isNarrow(),
-        "pl-[30px]": props.indent === true,
+        "pl-8": props.indent === true,
       }}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} tone="3" />}</If>
@@ -64,14 +64,14 @@ function ListButton(props: ListItemProps) {
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      class="group w-full flex-row items-center gap-[7px] rounded-(--radius-row) pl-[9px] transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
+      class="group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
-        "h-[30px]": !isNarrow() && props.tall === true,
+        "h-8": !isNarrow() && props.tall === true,
         "h-7": !isNarrow() && props.tall !== true,
         "h-11": isNarrow(),
-        "pl-[30px]": props.indent === true,
+        "pl-8": props.indent === true,
         "pr-2": !showActions(),
-        "pr-[2px]": showActions(),
+        "pr-1": showActions(),
       }}
     >
       <If when={props.icon}>
@@ -85,7 +85,7 @@ function ListButton(props: ListItemProps) {
         <View class="shrink-0 flex-row items-center">{props.actions}</View>
       </If>
       <If when={props.trailing && !showActions()}>
-        <View class="shrink-0 flex-row items-center gap-1.5">{props.trailing}</View>
+        <View class="shrink-0 flex-row items-center gap-2">{props.trailing}</View>
       </If>
       <If when={props.hint && hovered() && !isNarrow()}>
         <View class="shrink-0 flex-row items-center">{props.hint}</View>

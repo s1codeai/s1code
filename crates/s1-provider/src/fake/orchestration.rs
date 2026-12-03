@@ -131,7 +131,8 @@ async fn send_demo_attachment(server: &McpServerConfig) -> Result<Value, String>
 
 impl<'session> Turn<'session> {
     async fn mcp_call(&mut self, name: &str, args: Value) -> Result<(), Stop> {
-        self.mcp_tool(name, |server| call(server, name, args)).await
+        self.mcp_tool(name, &args, |server| call(server, name, args.clone()))
+            .await
     }
 
     pub(super) async fn attachment_demo(&mut self) -> Result<(), Stop> {
@@ -142,21 +143,33 @@ impl<'session> Turn<'session> {
         {
             return self.message("File attachments are unavailable.").await;
         }
-        self.mcp_tool("s1_thread_send_attachments", send_demo_attachment)
-            .await
+        self.mcp_tool(
+            "s1_thread_send_attachments",
+            &Value::Null,
+            send_demo_attachment,
+        )
+        .await
     }
 
     async fn mcp_tool<F: Future<Output = Result<Value, String>>>(
         &mut self,
         name: &str,
+        args: &Value,
         execute: impl FnOnce(&'session McpServerConfig) -> F,
     ) -> Result<(), Stop> {
         let key = self.key("mcp");
-        let body = |result| ItemBody::Generic {
-            action: ActionCode::Call,
-            tool: name.into(),
-            target: None,
-            result,
+        let server_name = self
+            .mcp
+            .map(|server| server.name.as_str())
+            .unwrap_or_default();
+        let body = |result: Option<Value>| {
+            crate::delegation::delegation_body(server_name, name, args, result.as_ref())
+                .unwrap_or_else(|| ItemBody::Generic {
+                    action: ActionCode::Call,
+                    tool: name.into(),
+                    target: None,
+                    result,
+                })
         };
         self.tool(&key, ItemStatus::Running, body(None), true);
         let Some(server) = self.mcp else {

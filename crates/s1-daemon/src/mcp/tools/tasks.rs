@@ -525,7 +525,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         },
     };
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: child.clone(),
+        thread: Box::new(child.clone()),
     });
     let task = DelegatedTask {
         task_id: task_id_for(&child.thread_id),
@@ -769,6 +769,9 @@ pub fn stop_task(
         },
         now_ms(),
     )?;
+    if settles_now {
+        crate::mcp::wake::publish_result(engine, child)?;
+    }
     engine.notices().status_changed();
     Ok(())
 }

@@ -70,7 +70,7 @@ export function ContextRing() {
         return (
           <Pressable
             testID="context-ring"
-            shape="tile"
+            shape="ring"
             label={label()}
             tooltip={<Tip label={label()} detail={detail()} placement="top" />}
             onPress={() => openWorkbench("context")}

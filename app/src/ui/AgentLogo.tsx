@@ -1,18 +1,18 @@
 import { Image, type ImageAsset } from "nsh";
 import claude from "../../assets/logos/claude.svg";
-import gemini from "../../assets/logos/gemini.svg";
+import gemini from "../../assets/logos/gemini.png";
 import openai from "../../assets/logos/openai.svg";
 import { Icon } from "./Icon";
 
 export type LogoSize = 12 | 14 | 16 | 18;
 
-type Mark = { src: ImageAsset; tint: "claude" | "gemini" | "ink" };
+type Mark = { src: ImageAsset; tint?: "claude" | "ink" };
 
 const marks: Record<string, Mark> = {
   claude: { src: claude, tint: "claude" },
   codex: { src: openai, tint: "ink" },
-  agy: { src: gemini, tint: "gemini" },
-  gemini: { src: gemini, tint: "gemini" },
+  agy: { src: gemini },
+  gemini: { src: gemini },
 };
 
 export function hasLogo(kind: string): boolean {
@@ -35,7 +35,6 @@ export function AgentLogo(props: { kind: string; size?: LogoSize; testID?: strin
             "size-4": size() === 16,
             "size-[18px]": size() === 18,
             "tint-brand-claude": found().tint === "claude",
-            "tint-brand-gemini": found().tint === "gemini",
             "tint-fg-1": found().tint === "ink",
           }}
         />

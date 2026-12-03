@@ -226,6 +226,7 @@ impl Store {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
             parent_thread_id: new.parent_thread_id,
+            delegation_result: None,
             title: new.title,
             agent_id: new.agent_id,
             model_id: new.model_id,
@@ -290,7 +291,7 @@ impl Store {
         Ok(self
             .lock()
             .query_row(
-                "SELECT agent_session_id FROM threads WHERE thread_id = ?1",
+                "SELECT agent_session_id FROM threads WHERE thread_id = ?1 AND context_agent_id = agent_id",
                 [id.as_str()],
                 |r| r.get(0),
             )
@@ -356,7 +357,6 @@ impl Store {
                 title = COALESCE(?2, title),
                 permission_mode = COALESCE(?3, permission_mode),
                 model_id = NULLIF(COALESCE(?4, model_id), ''),
-                agent_session_id = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN agent_session_id ELSE NULL END,
                 agent_id = COALESCE(?5, agent_id),
                 git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
@@ -992,7 +992,12 @@ const THREAD_SELECT: &str =
     permission_mode, interaction_mode, status, last_seq, worktree_path, branch, archived_at,
     created_at, updated_at, effort, created_by, creation_source, pinned_at, pin_order_key,
     settled_override, settled_at, unsettled_at, snoozed_until, snoozed_at, last_snooze_wake_at,
-    last_visited_at, git_status FROM threads";
+    last_visited_at, git_status,
+    (SELECT CASE WHEN completed_at IS NOT NULL THEN json_object(
+        'status', status, 'preview', substr(summary, 1, 256), 'completed_at', completed_at) END
+     FROM delegated_tasks WHERE child_thread_id = threads.thread_id
+       AND parent_thread_id = threads.parent_thread_id ORDER BY rowid LIMIT 1)
+    FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
     Ok(ProjectSummary {
@@ -1034,6 +1039,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         branch: r.get(11)?,
         git_status: json_column(27, r.get(27)?)?,
+        delegation_result: json_column(28, r.get(28)?)?,
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,

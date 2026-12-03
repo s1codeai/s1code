@@ -1,6 +1,5 @@
 import { effect, Scroll, View, type JSX, type ScrollRef } from "nsh";
 import { t } from "nsh/i18n";
-import { Frame } from "../../ui/Frame";
 import type { Tone } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 
@@ -119,34 +118,34 @@ function ansiBlocks(text: string, baseTone: Tone): AnsiBlock[] {
   return blocks.length > 0 ? blocks : [{ plain: "" }];
 }
 
-export function DetailBox(props: { children: JSX.Element; follow?: string; flush?: boolean; full?: boolean; testID?: string }) {
+export function ToolDetail(props: { children: JSX.Element; follow?: string; full?: boolean; testID?: string }) {
   let scroll: ScrollRef | undefined;
   effect(() => {
     if (props.full || props.follow === undefined) return;
     requestAnimationFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
   });
   return (
-    <View class="w-full" classList={{ "pt-[3px] pb-[7px]": !props.full }}>
-      <Frame kind="detail" testID={props.testID}>
-        <If
-          when={!props.full}
-          else={
-            <View class="w-full" classList={{ "py-0": props.flush === true, "px-[11px] py-2": !props.flush }}>
-              {props.children}
-            </View>
-          }
-        >
-          <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]" contentClass={props.flush ? "py-0" : "px-[11px] py-2"}>
+    <If
+      when={!props.full}
+      else={
+        <View testID={props.testID} class="w-full px-1">
+          {props.children}
+        </View>
+      }
+    >
+      <View class="w-full pl-[11px] pt-1">
+        <View testID={props.testID} class="border-l-2 border-line-1 pl-[19px]">
+          <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]">
             {props.children}
           </Scroll>
-        </If>
-      </Frame>
-    </View>
+        </View>
+      </View>
+    </If>
   );
 }
 
 export function CodeText(props: { text: string; tone?: TextTone }) {
-  const baseTone = () => props.tone ?? "3";
+  const baseTone = () => props.tone ?? "2";
   const blocks = () => ansiBlocks(props.text, baseTone());
   return (
     <If
@@ -185,17 +184,21 @@ export function CodeText(props: { text: string; tone?: TextTone }) {
   );
 }
 
-export function CommandOutput(props: { command: string; head: string; tail: string; omitted: number }) {
+export function CommandOutput(props: { command?: string; head: string; tail: string; omitted: number }) {
   return (
-    <View class="gap-0">
-      <View class="flex-row gap-[7px]">
-        <Txt size="code" tone="4">
-          {t("detail.prompt")}
-        </Txt>
-        <Txt size="code" tone="1" shrink>
-          {props.command}
-        </Txt>
-      </View>
+    <>
+      <If when={props.command}>
+        {(command) => (
+          <View class="flex-row gap-[7px]">
+            <Txt size="code" tone="4">
+              {t("detail.prompt")}
+            </Txt>
+            <Txt size="code" tone="1" shrink>
+              {command()}
+            </Txt>
+          </View>
+        )}
+      </If>
       <If when={props.head.length > 0}>
         <CodeText text={props.head.replace(/\n$/, "")} />
       </If>
@@ -207,14 +210,6 @@ export function CommandOutput(props: { command: string; head: string; tail: stri
       <If when={props.tail.length > 0}>
         <CodeText text={props.tail.replace(/\n$/, "")} />
       </If>
-    </View>
-  );
-}
-
-export function Note(props: { children: JSX.Element }) {
-  return (
-    <View class="w-full pt-[3px] pb-[7px]">
-      <View class="border-l-2 border-line-2 pl-3">{props.children}</View>
-    </View>
+    </>
   );
 }

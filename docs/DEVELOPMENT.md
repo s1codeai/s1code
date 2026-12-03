@@ -122,7 +122,7 @@ The Fake provider shows four featured scenarios in the picker. Search by name fo
 
 Use a current-thread Tokio test with `start_paused = true` for monotonic deadlines and backoff. Use `Clock::fixed` with the same paused runtime for UTC deadlines such as upload expiry, attachment cleanup, and snooze comparisons. Advance with `tokio::time::advance` to inspect intermediate states. Persisted event timestamps still use the system clock.
 
-The SQLite migration test opens temporary copies of the version 7 and current databases in `crates/s1-daemon/tests/fixtures/`. It checks the schema, preserves the seeded data, and runs migration twice. Keep version 7 as the upgrade input and update the current fixture when the schema changes.
+The SQLite migration test opens temporary copies of the version 7, version 8, and current databases in `crates/s1-daemon/tests/fixtures/`. It checks the schema, preserves the seeded data, and runs migration twice. Version 7 covers the Git snapshot migration. Version 8 covers upgrades with an existing agent session. Update the current fixture when the schema changes.
 
 Run `cargo test -p s1-daemon --test session isolated_daemons_keep_running_across_a_loopback_cut` to start two independent daemons and cut the peer connection while both stores remain available. The harness forwards the existing local protocol through a test-only socket.
 

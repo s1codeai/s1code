@@ -22,12 +22,14 @@ function Pinned() {
       .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0));
   return (
     <If when={pinned().length > 0}>
-      <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
-      <If when={pinnedOpen()}>
-        <Each of={pinned()} key={(thread) => thread.threadId}>
-          {(thread) => <ThreadRow thread={thread()} />}
-        </Each>
-      </If>
+      <View class="gap-1">
+        <SectionHeader label={t("sidebar.pinned")} open={pinnedOpen()} testID="pinned-toggle" onToggle={() => pinnedOpen.set(!pinnedOpen())} />
+        <If when={pinnedOpen()}>
+          <Each of={pinned()} key={(thread) => thread.threadId}>
+            {(thread) => <ThreadRow thread={thread()} />}
+          </Each>
+        </If>
+      </View>
     </If>
   );
 }
@@ -38,48 +40,49 @@ export function Sidebar() {
     if (current) markSeen(current);
   });
   return (
-    <View testID="sidebar" class="h-full w-full flex-col gap-0.5 bg-sidebar px-2 pb-2">
-      <View class="-mx-2"><SidebarHeader /></View>
-      <View class="h-1.5" />
-      <ListItem
-        testID="nav-new"
-        tall
-        icon="compose"
-        label={t("nav.newChat")}
-        selected={currentThreadId() === null}
-        disabled={source() === "pending"}
-        hint={<Kbd keys="mod+n" />}
-        onPress={() => newChat()}
-      />
-      <ListItem
-        testID="nav-search"
-        tall
-        icon="search"
-        label={t("nav.search")}
-        hint={<Kbd keys="mod+k" />}
-        onPress={() => {
-          setDrawerOpen(false);
-          openSearch();
-        }}
-      />
-      <ListItem
-        testID="nav-inbox"
-        tall
-        icon="shield"
-        label={t("inbox.title")}
-        trailing={
-          <If when={approvals().length > 0}>
-            <Txt size="small" tone="warning" tabular testID="inbox-count">
-              {String(approvals().length)}
-            </Txt>
-          </If>
-        }
-        onPress={() => {
-          setDrawerOpen(false);
-          setInboxOpen(true);
-        }}
-      />
-      <Scroll class="flex-1" contentClass="gap-0.5 pb-1.5">
+    <View testID="sidebar" class="h-full w-full flex-col bg-sidebar px-2 pb-3">
+      <SidebarHeader />
+      <View class="gap-1 pt-2">
+        <ListItem
+          testID="nav-new"
+          tall
+          icon="compose"
+          label={t("nav.newChat")}
+          selected={currentThreadId() === null}
+          disabled={source() === "pending"}
+          hint={<Kbd keys="mod+n" />}
+          onPress={() => newChat()}
+        />
+        <ListItem
+          testID="nav-search"
+          tall
+          icon="search"
+          label={t("nav.search")}
+          hint={<Kbd keys="mod+k" />}
+          onPress={() => {
+            setDrawerOpen(false);
+            openSearch();
+          }}
+        />
+        <ListItem
+          testID="nav-inbox"
+          tall
+          icon="shield"
+          label={t("inbox.title")}
+          trailing={
+            <If when={approvals().length > 0}>
+              <Txt size="small" tone="warning" tabular testID="inbox-count">
+                {String(approvals().length)}
+              </Txt>
+            </If>
+          }
+          onPress={() => {
+            setDrawerOpen(false);
+            setInboxOpen(true);
+          }}
+        />
+      </View>
+      <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
         <WorkspaceSection />
       </Scroll>

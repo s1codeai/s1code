@@ -1,6 +1,6 @@
-import { effect, keymap, View } from "nsh";
+import { effect, keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { composerGutter, isCompact, isNarrow, isWide } from "../../ui/layout";
+import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { Dialog } from "../../ui/Dialog";
 import { Split } from "../../ui/Split";
@@ -37,16 +37,24 @@ import {
 } from "./state";
 
 function Main() {
+  const gutter = signal(24);
   return (
-    <If when={currentThreadId() !== null} else={<NewThread />}>
-      <View testID="main" class="h-full min-w-0 flex-1 flex-col bg-background">
+    <View
+      testID={currentThreadId() === null ? "new-thread" : "main"}
+      class="h-full min-w-0 flex-1 flex-col bg-background"
+      onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
+    >
+      <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
         <Topbar />
-        <Conversation />
-        <View class="shrink-0 pb-1.5" style={{ paddingHorizontal: composerGutter() }}>
+        <Conversation gutter={gutter()} />
+        <View
+          class="w-full shrink-0 self-center pb-3"
+          style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
+        >
           <Composer />
         </View>
-      </View>
-    </If>
+      </If>
+    </View>
   );
 }
 
@@ -74,7 +82,15 @@ export function Shell() {
     },
   });
   return (
-    <View class="flex-1 flex-row bg-background">
+    <View
+      class="flex-1 flex-row bg-background"
+      style={{
+        paddingTop: "env(safe-area-inset-top)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingLeft: "env(safe-area-inset-left)",
+        paddingRight: "env(safe-area-inset-right)",
+      }}
+    >
       <If when={!settingsOpen()} else={<SettingsView />}>
         <Workspace />
       </If>
@@ -105,14 +121,18 @@ function Workspace() {
           <Sidebar />
         </View>
       </If>
-      <View class="h-full min-w-0 flex-1 flex-row">
-        <SplitArea />
-        <If when={workbenchTab() !== null && !isWide()}>
-          <View class="absolute inset-0 z-20">
-            <Workbench />
-          </View>
-        </If>
-      </View>
+      <SplitArea />
+      <If when={workbenchTab() !== null && !isWide()}>
+        <View
+          class="h-full shrink-0"
+          classList={{
+            "absolute inset-y-0 right-0 z-20 w-[36%] min-w-[320px] max-w-[640px] border-l border-line-1": isCompact(),
+            "absolute inset-0 z-20": isNarrow(),
+          }}
+        >
+          <Workbench />
+        </View>
+      </If>
       <If when={isNarrow()}>
         <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
           <Sidebar />

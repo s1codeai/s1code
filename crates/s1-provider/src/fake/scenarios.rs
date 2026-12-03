@@ -353,7 +353,10 @@ impl Turn<'_> {
                         }
                     }
                 }
-                Tools | Approvals => self.tools(matches!(step, Approvals)).await?,
+                Tools | Approvals => {
+                    self.tools(matches!(step, Approvals), "Reviewed all three cases.")
+                        .await?;
+                }
                 Plan => self.revised_plan().await?,
                 Workflow => self.workflow().await?,
                 Stream => self.stream().await?,
@@ -431,7 +434,7 @@ impl Turn<'_> {
         }
     }
 
-    pub(super) async fn tools(&mut self, approval: bool) -> Result<(), Stop> {
+    pub(super) async fn tools(&mut self, approval: bool, review: &str) -> Result<(), Stop> {
         use ActionCode::*;
         for action in [
             Read, Search, List, Create, Edit, Move, Delete, Execute, Fetch, Call, Delegate,
@@ -527,7 +530,7 @@ impl Turn<'_> {
                     ..
                 } => {
                     *task_status = DelegationStatus::Completed;
-                    *conclusion = Some("Reviewed all three cases.".into());
+                    *conclusion = Some(review.into());
                 }
                 ItemBody::Generic { result, .. } => {
                     *result = Some(serde_json::json!({"title":"Parser reference", "examples":3}))

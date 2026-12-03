@@ -584,7 +584,9 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     };
     cx.engine
         .hub()
-        .publish_env(&s1_protocol::event::EnvEvent::ThreadUpserted { thread: updated });
+        .publish_env(&s1_protocol::event::EnvEvent::ThreadUpserted {
+            thread: Box::new(updated),
+        });
     cx.engine.reload(&id);
     let continuation = match args.continuation_prompt {
         Some(prompt) => {

@@ -5,9 +5,9 @@ import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { openToolInWorkbench, pinChild, pinnedChild, selectedTool, unpinChild, workbenchTab } from "../shell/state";
-import { CodeText, CommandOutput, DetailBox } from "./DetailBox";
 import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
+import { CodeText, CommandOutput, ToolDetail } from "./ToolDetail";
 
 export type ToolKind = "terminal" | "diff" | "search" | "fetch" | "image" | "plan" | "delegation" | "structured";
 
@@ -61,31 +61,34 @@ function WorkbenchLink(props: { itemId: string }) {
 
 function Header(props: { item: ItemView; inWorkbench?: boolean; note?: string; tone?: "2" | "3" | "4" | "destructive" }) {
   return (
-    <View class="flex-row items-center gap-2 px-3 pt-2">
-      <If when={props.note}>
-        {(note) => (
-          <Txt size="small" tone={props.tone ?? "3"} lines={1} shrink>
-            {note()}
-          </Txt>
-        )}
-      </If>
-      <View class="flex-1" />
-      <If when={showWorkbenchLink(props.item, props.inWorkbench)}>
-        <WorkbenchLink itemId={props.item.itemId} />
-      </If>
-    </View>
+    <If when={props.note || showWorkbenchLink(props.item, props.inWorkbench)}>
+      <View class="flex-row items-center gap-2 pb-1">
+        <If when={props.note}>
+          {(note) => (
+            <Txt size="small" tone={props.tone ?? "3"} lines={1} shrink>
+              {note()}
+            </Txt>
+          )}
+        </If>
+        <View class="flex-1" />
+        <If when={showWorkbenchLink(props.item, props.inWorkbench)}>
+          <WorkbenchLink itemId={props.item.itemId} />
+        </If>
+      </View>
+    </If>
   );
 }
 
 function TerminalView(props: { item: ItemView; inWorkbench?: boolean }) {
   const failed = () => props.item.exitCode != null && props.item.exitCode !== 0;
-  const showHeader = () => props.item.exitCode != null || showWorkbenchLink(props.item, props.inWorkbench);
+  const hasOutput = () => !!(props.item.outputHead || props.item.outputTail || props.item.omittedBytes);
+  const showHeader = () => (props.inWorkbench && props.item.exitCode != null) || showWorkbenchLink(props.item, props.inWorkbench);
   return (
-    <DetailBox flush full={props.inWorkbench} follow={props.item.status === "running" ? props.item.outputHead + props.item.outputTail : undefined} testID="tool-terminal">
-      <View class="w-full pb-2">
+    <ToolDetail full={props.inWorkbench} follow={props.item.status === "running" ? props.item.outputHead + props.item.outputTail : undefined} testID="tool-terminal">
+      <View class="w-full gap-1">
         <If when={showHeader()}>
-          <View class="flex-row items-center gap-2 px-3 pt-2">
-            <If when={props.item.exitCode != null}>
+          <View class="flex-row items-center gap-2">
+            <If when={props.inWorkbench && props.item.exitCode != null}>
               <View class="flex-row items-center gap-2">
                 <Icon name={failed() ? "x-circle" : "check-circle"} size={12} tone={failed() ? "destructive" : "success"} />
                 <Txt size="small" tone={failed() ? "destructive" : "3"}>
@@ -99,54 +102,56 @@ function TerminalView(props: { item: ItemView; inWorkbench?: boolean }) {
             </If>
           </View>
         </If>
-        <View class="px-3 pt-2">
+        <If when={hasOutput()} else={<Txt size="small" tone="3">{t("detail.noOutput")}</Txt>}>
           <CommandOutput
-            command={props.item.command}
+            command={props.inWorkbench ? props.item.command : undefined}
             head={props.item.outputHead}
             tail={props.item.outputTail}
             omitted={props.item.omittedBytes}
           />
-        </View>
+        </If>
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
 function DiffView(props: { item: ItemView; inWorkbench?: boolean }) {
   const root = () => projectOf(currentThread())?.workspaceRoot;
   return (
-    <DetailBox flush full={props.inWorkbench} testID="tool-diff">
-      <Header item={props.item} inWorkbench={props.inWorkbench} note={relativePath(props.item.newPath ?? props.item.path, root())} />
+    <ToolDetail full={props.inWorkbench} testID="tool-diff">
+      <Header
+        item={props.item}
+        inWorkbench={props.inWorkbench}
+        note={props.inWorkbench ? relativePath(props.item.newPath ?? props.item.path, root()) : undefined}
+      />
       <DiffBlock hunks={props.item.hunks} />
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
 function SearchView(props: { item: ItemView; inWorkbench?: boolean }) {
   const root = () => projectOf(currentThread())?.workspaceRoot;
-  const isRead = () => props.item.action === "read" && props.item.preview.length > 0;
+  const showLocations = () => props.item.locations.length > 0 && (props.item.action !== "read" || !props.item.preview);
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-search">
+    <ToolDetail full={props.inWorkbench} testID="tool-search">
       <View class="gap-1">
         <If when={showWorkbenchLink(props.item, props.inWorkbench)}>
           <View class="flex-row justify-end">
             <WorkbenchLink itemId={props.item.itemId} />
           </View>
         </If>
-        <If when={!isRead() && props.item.locations.length > 0} else={<CodeText text={props.item.preview.replace(/\n$/, "")} />}>
+        <If when={showLocations()} else={<CodeText text={props.item.preview.replace(/\n$/, "")} />}>
           <Each of={props.item.locations} key="index">
             {(location) => {
               const path = () => relativePath(location().path, root());
               return (
-                <Txt size="code" tone="2">
-                  {location().line != null ? t("detail.location", { path: path(), line: location().line }) : path()}
-                </Txt>
+                <CodeText text={location().line == null ? path() : t("detail.location", { path: path(), line: location().line })} />
               );
             }}
           </Each>
         </If>
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
@@ -160,7 +165,7 @@ function FetchView(props: { item: ItemView; inWorkbench?: boolean }) {
   };
   const statusTone = () => ((props.item.fetchStatus ?? 0) >= 400 ? "destructive" : "success");
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-fetch">
+    <ToolDetail full={props.inWorkbench} testID="tool-fetch">
       <View class="gap-1">
         <If when={props.item.fetchStatus != null || showWorkbenchLink(props.item, props.inWorkbench)}>
           <View class="flex-row items-center gap-2">
@@ -181,7 +186,7 @@ function FetchView(props: { item: ItemView; inWorkbench?: boolean }) {
           </Txt>
         </If>
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
@@ -208,15 +213,15 @@ export function PlanEntries(props: { entries: PlanEntryView[] }) {
 
 function PlanView(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-plan">
+    <ToolDetail full={props.inWorkbench} testID="tool-plan">
       <PlanEntries entries={props.item.entries} />
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
 function ImageResult(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-image">
+    <ToolDetail full={props.inWorkbench} testID="tool-image">
       <View class="gap-2">
         <Each of={props.item.images} key="index">
           {(image) => <Image src={image().src} class="max-h-[240px] w-full rounded-md" style={{ objectFit: "contain" }} />}
@@ -225,20 +230,18 @@ function ImageResult(props: { item: ItemView; inWorkbench?: boolean }) {
           {props.item.images[0]?.mimeType ?? t("detail.image")}
         </Txt>
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
 function StructuredView(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-structured">
+    <ToolDetail full={props.inWorkbench} testID="tool-structured">
       <View class="gap-1.5">
-        <Header item={props.item} inWorkbench={props.inWorkbench} note={props.item.tool} />
-        <Txt size="code" tone="2">
-          {props.item.preview}
-        </Txt>
+        <Header item={props.item} inWorkbench={props.inWorkbench} note={props.inWorkbench ? props.item.tool : undefined} />
+        <CodeText text={props.item.preview.replace(/\n$/, "")} />
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 
@@ -249,7 +252,7 @@ function DelegationView(props: { item: ItemView; inWorkbench?: boolean }) {
     return found ? pinnedChild()?.threadId === found.threadId : false;
   };
   return (
-    <DetailBox full={props.inWorkbench} testID="tool-delegation">
+    <ToolDetail full={props.inWorkbench} testID="tool-delegation">
       <View class="gap-1.5">
         <Txt size="small" tone="3">
           {props.item.conclusion ?? props.item.target}
@@ -281,7 +284,7 @@ function DelegationView(props: { item: ItemView; inWorkbench?: boolean }) {
           )}
         </If>
       </View>
-    </DetailBox>
+    </ToolDetail>
   );
 }
 

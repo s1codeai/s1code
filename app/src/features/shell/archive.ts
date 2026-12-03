@@ -9,7 +9,8 @@ export async function archiveWithConfirm(thread?: ThreadView) {
   if (!target) return;
   const ok = await confirmIf(prefs().confirmArchive, {
     title: t("archive.confirmTitle"),
-    body: t("archive.confirmBody", { title: target.title || t("thread.untitled") }),
+    target: { icon: "chat", name: target.title || t("thread.untitled") },
+    body: t("archive.confirmBody"),
     action: t("more.archive"),
   });
   if (ok) reportAsync(archiveThread(target));

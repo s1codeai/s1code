@@ -7,7 +7,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Tab, Tabs } from "../../ui/Tabs";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { SidebarHeader } from "../shell/Chrome";
+import { WindowControls } from "../shell/Chrome";
 import {
   chooseWorkbenchTab,
   closeToolInWorkbench,
@@ -47,7 +47,7 @@ function Changes() {
         </View>
       }
     >
-      <View class="border-b border-line-1 p-1.5">
+      <View class="border-b border-line-1 p-2">
         <Each of={files()} key={(file) => file.path}>
           {(file) => <FileRow file={file()} />}
         </Each>
@@ -127,73 +127,71 @@ export function Workbench() {
   const showControls = () => !isNarrow() && sidebarCollapsed() && (!isWide() || workbenchIsMaximized());
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
-      <View class="shrink-0 flex-row border-b border-line-1">
-        <If when={showControls()}>
-          <SidebarHeader />
-        </If>
-        <View class="min-w-0 flex-1">
-          <TitleBar>
-            <Scroll horizontal scrollbar={false} class="h-full min-w-0 flex-1" contentClass="h-full flex-row items-center">
-              <Tabs label={t("workbench.sections")}>
-                <Tab
-                  testID="tab-changes"
-                  icon="diff"
-                  label={t("chip.changes")}
-                  selected={workbenchTab() === "changes"}
-                  onPress={() => chooseWorkbenchTab("changes")}
-                />
-                <Tab
-                  testID="tab-files"
-                  icon="folder"
-                  label={t("chip.files")}
-                  selected={workbenchTab() === "files"}
-                  onPress={() => chooseWorkbenchTab("files")}
-                />
-                <Tab
-                  testID="tab-context"
-                  icon="sliders"
-                  label={t("chip.context")}
-                  selected={workbenchTab() === "context"}
-                  onPress={() => chooseWorkbenchTab("context")}
-                />
-                <Tab
-                  testID="tab-subagents"
-                  icon="fork"
-                  label={t("chip.subagents")}
-                  selected={workbenchTab() === "subagents"}
-                  onPress={() => chooseWorkbenchTab("subagents")}
-                />
-                <If when={pinnedChild()}>
-                  <Tab
-                    testID="tab-child"
-                    icon="fork"
-                    label={t("chip.child")}
-                    selected={workbenchTab() === "child"}
-                    onPress={() => chooseWorkbenchTab("child")}
-                  />
-                </If>
-                <If when={selectedTool() !== null}>
-                  <Tab
-                    testID="tab-tools"
-                    icon="terminal"
-                    label={t("chip.tool")}
-                    selected={workbenchTab() === "tools"}
-                    onPress={() => chooseWorkbenchTab("tools")}
-                  />
-                </If>
-              </Tabs>
-            </Scroll>
-            <If when={isWide()}>
-              <IconButton
-                icon={workbenchIsMaximized() ? "sidebar" : "panel"}
-                label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
-                onPress={toggleWorkbenchMaximized}
-                testID="maximize-workbench"
+      <View class="shrink-0 border-b border-line-1">
+        <TitleBar>
+          <If when={showControls()}>
+            <WindowControls />
+          </If>
+          <Scroll horizontal scrollbar={false} class="h-full min-w-0 flex-1" contentClass="h-full flex-row items-center">
+            <Tabs label={t("workbench.sections")}>
+              <Tab
+                testID="tab-changes"
+                icon="diff"
+                label={t("chip.changes")}
+                selected={workbenchTab() === "changes"}
+                onPress={() => chooseWorkbenchTab("changes")}
               />
-            </If>
-            <IconButton icon="close" label={t("common.close")} onPress={closeWorkbench} testID="close-workbench" />
-          </TitleBar>
-        </View>
+              <Tab
+                testID="tab-files"
+                icon="folder"
+                label={t("chip.files")}
+                selected={workbenchTab() === "files"}
+                onPress={() => chooseWorkbenchTab("files")}
+              />
+              <Tab
+                testID="tab-context"
+                icon="sliders"
+                label={t("chip.context")}
+                selected={workbenchTab() === "context"}
+                onPress={() => chooseWorkbenchTab("context")}
+              />
+              <Tab
+                testID="tab-subagents"
+                icon="fork"
+                label={t("chip.subagents")}
+                selected={workbenchTab() === "subagents"}
+                onPress={() => chooseWorkbenchTab("subagents")}
+              />
+              <If when={pinnedChild()}>
+                <Tab
+                  testID="tab-child"
+                  icon="fork"
+                  label={t("chip.child")}
+                  selected={workbenchTab() === "child"}
+                  onPress={() => chooseWorkbenchTab("child")}
+                />
+              </If>
+              <If when={selectedTool() !== null}>
+                <Tab
+                  testID="tab-tools"
+                  icon="terminal"
+                  label={t("chip.tool")}
+                  selected={workbenchTab() === "tools"}
+                  onPress={() => chooseWorkbenchTab("tools")}
+                />
+              </If>
+            </Tabs>
+          </Scroll>
+          <If when={isWide()}>
+            <IconButton
+              icon={workbenchIsMaximized() ? "sidebar" : "panel"}
+              label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
+              onPress={toggleWorkbenchMaximized}
+              testID="maximize-workbench"
+            />
+          </If>
+          <IconButton icon="close" label={t("common.close")} onPress={closeWorkbench} testID="close-workbench" />
+        </TitleBar>
       </View>
       <Scroll class="flex-1" testID="workbench-body">
         <SurfaceBody />

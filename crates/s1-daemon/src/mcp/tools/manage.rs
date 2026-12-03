@@ -37,7 +37,7 @@ fn sequence_of(engine: &Engine, thread: &ThreadSummary) -> u64 {
 
 fn publish(engine: &Engine, thread: &ThreadSummary) {
     engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: thread.clone(),
+        thread: Box::new(thread.clone()),
     });
 }
 

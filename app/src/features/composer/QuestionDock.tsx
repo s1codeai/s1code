@@ -42,7 +42,7 @@ export function QuestionDock(props: QuestionDockProps) {
   };
   return (
     <Frame kind="dock" testID="question-dock">
-      <View class="min-w-0 flex-row items-center gap-[7px]">
+      <View class="min-w-0 flex-row items-center gap-2">
         <Glyph kind="focus" />
         <Txt weight="medium" lines={1} shrink>
           {t("question.asking", { agent: currentThread()?.agentId ?? "" })}
@@ -50,13 +50,13 @@ export function QuestionDock(props: QuestionDockProps) {
       </View>
       <Each of={props.question.questions} key={(question) => question.id}>
         {(question) => (
-          <View class="mt-2 gap-1.5">
+          <View class="mt-3 gap-1">
             <Txt tone="3" size="small">
               {question().header}
             </Txt>
             <Txt testID="question-text">{question().question}</Txt>
             <If when={question().options.length > 0}>
-              <View class="flex-row flex-wrap gap-1.5">
+              <View class="flex-row flex-wrap gap-1">
                 <Each of={question().options} key={(option) => option.label}>
                   {(option) => (
                     <Button

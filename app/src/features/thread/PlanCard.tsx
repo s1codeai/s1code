@@ -20,7 +20,7 @@ export function PlanCard(props: { itemId: string }) {
     reportAsync(implementPlan(t("plan.implementPrompt")).finally(() => sending.set(false)));
   };
   return (
-    <View testID={`plan-${props.itemId}`} class="w-full gap-1.5 rounded-(--radius-card) border border-line-2 px-3 py-2.5">
+    <View testID={`plan-${props.itemId}`} class="w-full gap-2 rounded-(--radius-card) border border-line-2 px-3 py-3">
       <Txt size="small" tone="3" weight="medium">
         {t("plan.proposed")}
       </Txt>

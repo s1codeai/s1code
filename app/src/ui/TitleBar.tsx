@@ -1,11 +1,12 @@
 import { View, type JSX } from "nsh";
 import { TitleBar as BaseTitleBar } from "nsh/base";
 import { InlineInput } from "./InlineInput";
+import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
 export function TitleBar(props: { children?: JSX.Element }) {
   return (
-    <BaseTitleBar class="h-10 shrink-0">
+    <BaseTitleBar class="shrink-0" classList={{ "h-10": !isNarrow(), "h-11": isNarrow() }}>
       <View class="h-full w-full flex-1 flex-row items-center gap-1 px-2">{props.children}</View>
     </BaseTitleBar>
   );

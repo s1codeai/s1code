@@ -8,7 +8,7 @@ test("a direct answer has no empty disclosure", () => {
     ids: [answer.itemId],
     item: () => answer,
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
-    isOpen: () => false,
+    isToggled: () => false,
   });
   expect(rows.map((row) => row.kind)).toEqual(["text", "footer"]);
 });
@@ -27,9 +27,9 @@ test("prose separates mixed segments and failure stays in its segment", () => {
     ids: items.map((item) => item.itemId),
     item: (id) => items[Number(id)],
     turns: [],
-    isOpen: () => false,
+    isToggled: () => false,
   });
-  expect(rows.map((row) => row.kind)).toEqual(["explored", "text", "explored"]);
+  expect(rows.map((row) => row.kind)).toEqual(["explored", "text", "step"]);
 });
 
 test("an open turn with one segment lists its steps without a second disclosure", () => {
@@ -41,7 +41,7 @@ test("an open turn with one segment lists its steps without a second disclosure"
     ids: items.map((item) => item.itemId),
     item: (id) => items[Number(id)],
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
-    isOpen: (key) => key === "turn:turn",
+    isToggled: (key) => key === "turn:turn",
   });
   expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text", "footer"]);
 });
@@ -56,8 +56,96 @@ test("an interrupted turn keeps its outcome visible exactly once", () => {
       ids: items.map((item) => item.itemId),
       item: (id) => items.find((item) => item.itemId === id),
       turns: [{ turnId: "t", endedAt: 1, startedAt: 0 } as TurnView],
-      isOpen: () => open,
+      isToggled: () => open,
     });
     expect(rows.filter((row) => row.kind === "step" && row.itemId === "outcome").length).toBe(1);
   }
+});
+
+test("worked expands mixed prose and individual tools directly and keeps the delegated result visible", () => {
+  const items = ["agentMsg", "execCommand", "delegation", "agentMsg"].map((kind, i) =>
+    ({ itemId: String(i), turnId: "turn", kind, status: "completed" } as ItemView));
+  const input = {
+    ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+  };
+  expect(buildRows({ ...input, isToggled: () => false }).map((row) => row.kind))
+    .toEqual(["worked", "delegation", "text", "footer"]);
+  expect(buildRows({ ...input, isToggled: () => true }).map((row) => row.kind))
+    .toEqual(["worked", "text", "step", "delegation", "text", "footer"]);
+});
+
+test("standalone context markers collapse to the last one preceding new activity", () => {
+  const items = [
+    { itemId: "first", turnId: "switch1", kind: "contextReset", resetReason: "userRequested" },
+    { itemId: "second", turnId: "switch2", kind: "contextReset", resetReason: "userRequested" },
+    { itemId: "message", turnId: "turn", kind: "userMsg" },
+    { itemId: "unused", turnId: "switch3", kind: "contextReset", resetReason: "userRequested" },
+  ] as ItemView[];
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId),
+    item: (id) => items.find((item) => item.itemId === id),
+    turns: [], isToggled: () => false,
+  });
+  expect(rows.map((row) => row.key)).toEqual(["rule:second", "bubble:message"]);
+});
+
+test("consecutive delegations can fold together without hiding singleton delegates or crossing prose", () => {
+  const kinds = ["readSearch", "delegation", "delegation", "agentMsg", "delegation", "agentMsg"];
+  const items = kinds.map((kind, i) => ({ itemId: String(i), turnId: "turn", kind, status: "completed" } as ItemView));
+  const input = {
+    ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+  };
+  for (const worked of [false, true]) {
+    for (const folded of [false, true]) {
+      const rows = buildRows({
+        ...input, isToggled: (key) => key === "turn:turn" ? worked : folded,
+      });
+      const groups = rows.filter((row) => row.kind === "delegates");
+      expect(groups.map((row) => [row.key, row.itemIds, row.open])).toEqual([["delegates:1", ["1", "2"], !folded]]);
+      expect(rows.filter((row) => row.kind === "delegation").map((row) => row.itemId)).toEqual(folded ? ["4"] : ["1", "2", "4"]);
+      expect(rows.filter((row) => row.kind === "step").length).toBe(worked ? 1 : 0);
+    }
+  }
+});
+
+test("a native delegated tool alone needs no turn disclosure", () => {
+  const native = { itemId: "agent", turnId: "turn", kind: "generic", action: "delegate" } as ItemView;
+  expect(buildRows({
+    ids: [native.itemId], item: () => native,
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
+    isToggled: () => false,
+  }).map((row) => row.kind)).toEqual(["delegation"]);
+});
+
+test("turns, speakers, related actions and answer controls have distinct spacing", () => {
+  const kinds = ["userMsg", "execCommand", "execCommand", "delegation", "delegation", "agentMsg", "userMsg", "agentMsg"];
+  const items = kinds.map((kind, index) => ({
+    itemId: String(index), turnId: index < 6 ? "one" : "two", kind, status: "completed",
+  } as ItemView));
+  const input = {
+    ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
+    turns: ["one", "two"].map((turnId) => ({ turnId, startedAt: 0, endedAt: 100 } as TurnView)),
+  };
+  const gaps = (open: boolean) => buildRows({ ...input, isToggled: (key) => key === "turn:one" && open }).map((row) => [row.kind, row.gap]);
+  expect(gaps(true)).toEqual([
+    ["bubble", 0], ["worked", 24], ["step", 8], ["step", 4], ["delegates", 8],
+    ["delegation", 0], ["delegation", 0], ["text", 16], ["footer", 4],
+    ["bubble", 32], ["text", 24], ["footer", 4],
+  ]);
+  expect(gaps(false)).toEqual([
+    ["bubble", 0], ["worked", 24], ["delegates", 8], ["delegation", 0], ["delegation", 0], ["text", 16],
+    ["footer", 4], ["bubble", 32], ["text", 24], ["footer", 4],
+  ]);
+});
+
+
+test("a turn with only delegations has a single disclosure", () => {
+  const items = ["a", "b"].map((itemId) => ({ itemId, turnId: "turn", kind: "delegation" } as ItemView));
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId), item: (id) => items.find((item) => item.itemId === id),
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => false,
+  });
+  expect(rows.map((row) => row.kind)).toEqual(["delegates", "delegation", "delegation"]);
 });
