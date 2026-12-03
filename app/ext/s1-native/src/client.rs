@@ -13,10 +13,10 @@ use crate::publish::{
 use crate::session;
 use crate::state::{SUBSCRIBERS, local};
 use crate::views::{
-    AgentView, AnswerView, ApprovalView, DaemonInfoView, EditorsView, EnvironmentView,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView, ItemUpdate, ItemView,
-    ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView, WorkspaceEntriesView,
-    WorkspaceSearchView,
+    AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
+    EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
+    ItemUpdate, ItemView, ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
+    WorkspaceEntriesView, WorkspaceSearchView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -505,6 +505,13 @@ impl Client {
             title,
         };
         run(&env_id, Ok(action)).await
+    }
+
+    pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::context(thread_id).await,
+        }
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

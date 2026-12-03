@@ -19,10 +19,8 @@ import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
-  detailsInset,
   detailsOpen,
   drawerOpen,
-  setMainWidth,
   openSettings,
   reopenClosedPane,
   restoreWorkbenchForThread,
@@ -42,30 +40,24 @@ import {
 } from "./state";
 import { closePane, newSideChat, toggleLauncherKind } from "../workbench/actions";
 import { DetailsCard } from "../workbench/DetailsCard";
+import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 function Main() {
   const width = signal(0);
-  const cardInset = () => (currentThreadId() === null ? 0 : detailsInset());
-  const gutter = () => readingGutter(width() - cardInset());
+  const gutter = () => readingGutter(width());
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
       class="relative h-full min-w-0 flex-1 flex-col bg-background"
       onLayout={({ bounds }) => {
         width.set(bounds.size.width);
-        setMainWidth(bounds.size.width);
       }}
     >
       <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
         <Topbar />
-        <If when={detailsOpen() && !workbenchOpen()}>
-          <View class="absolute right-3 top-11 z-10">
-            <DetailsCard />
-          </View>
-        </If>
-        <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: cardInset() }}>
+        <View class="min-h-0 flex-1 flex-col">
           <Conversation gutter={gutter()} />
           <View
             class="w-full shrink-0 self-center pb-3"
@@ -75,6 +67,11 @@ function Main() {
             <Composer />
           </View>
         </View>
+        <If when={detailsOpen()}>
+          <View class="absolute right-3 top-11 z-10">
+            <DetailsCard />
+          </View>
+        </If>
       </If>
     </View>
   );
@@ -83,6 +80,7 @@ function Main() {
 export function Shell() {
   effect(recordPlace);
   trackGit();
+  trackContext();
   effect(() => restoreWorkbenchForThread(currentThreadId()));
   effect(() => {
     const target = activeSideChat();

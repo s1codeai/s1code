@@ -2,7 +2,7 @@ use s1_protocol::Op;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
     EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet,
-    ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
@@ -13,9 +13,10 @@ use crate::codes::EditorKind;
 use crate::failure::{ActionResult, FailureCode};
 use crate::session;
 use crate::views::{
-    DiffStatView, EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView,
-    GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, SearchHitView,
-    WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
+    ContextFileView, ContextReportView, ContextSliceView, ContextToolView, DiffStatView,
+    EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
+    GitDiffView, GitRefView, GitRefsView, GitSummaryView, SearchHitView, WorkspaceEntriesView,
+    WorkspaceEntryView, WorkspaceSearchView,
 };
 
 pub trait Fallible: Default {
@@ -33,6 +34,7 @@ macro_rules! fallible {
 }
 
 fallible!(
+    ContextReportView,
     GitSummaryView,
     GitDiffView,
     GitRefsView,
@@ -70,6 +72,47 @@ fn stat(stat: DiffStat) -> DiffStatView {
         additions: stat.additions,
         deletions: stat.deletions,
     }
+}
+
+pub async fn context(thread_id: String) -> ContextReportView {
+    request::<ThreadContextGet, _>(thread_ref(thread_id), |c| match c.report {
+        None => ContextReportView::default(),
+        Some(r) => ContextReportView {
+            available: true,
+            used: r.used as f64,
+            window: r.window as f64,
+            model: r.model,
+            slices: r
+                .slices
+                .into_iter()
+                .map(|s| ContextSliceView {
+                    kind: s.kind.into(),
+                    tokens: s.tokens as f64,
+                })
+                .collect(),
+            mcp_tools: r
+                .mcp_tools
+                .into_iter()
+                .map(|t| ContextToolView {
+                    name: t.name,
+                    server: t.server,
+                    tokens: t.tokens as f64,
+                    loaded: t.loaded,
+                })
+                .collect(),
+            memory_files: r
+                .memory_files
+                .into_iter()
+                .map(|f| ContextFileView {
+                    path: f.path,
+                    tokens: f.tokens as f64,
+                })
+                .collect(),
+            updated_at: r.updated_at as f64,
+            error: None,
+        },
+    })
+    .await
 }
 
 pub async fn summary(thread_id: String) -> GitSummaryView {

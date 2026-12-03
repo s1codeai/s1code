@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
@@ -313,6 +314,7 @@ op!(
     WorkspaceSearchParams,
     WorkspaceSearch
 );
+op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
 op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
 op!(GitRefsList, "git.refs", ThreadRef, GitRefs);

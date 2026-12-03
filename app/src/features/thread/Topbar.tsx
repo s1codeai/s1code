@@ -53,15 +53,15 @@ export function Topbar() {
         )}
       </If>
       <View class="flex-1" />
+      <IconButton
+        icon="details"
+        label={detailsOpen() ? t("details.hide") : t("details.show")}
+        tooltip={<Tip label={detailsOpen() ? t("details.hide") : t("details.show")} shortcut="mod+shift+b" placement="bottom" />}
+        selected={detailsOpen()}
+        onPress={toggleDetails}
+        testID="toggle-details"
+      />
       <If when={!workbenchOpen()}>
-        <IconButton
-          icon="details"
-          label={detailsOpen() ? t("details.hide") : t("details.show")}
-          tooltip={<Tip label={detailsOpen() ? t("details.hide") : t("details.show")} shortcut="mod+shift+b" placement="bottom" />}
-          selected={detailsOpen()}
-          onPress={toggleDetails}
-          testID="toggle-details"
-        />
         <IconButton
           icon="panel"
           label={t("workbench.show")}

@@ -1,4 +1,4 @@
-import { locale, View, type JSX } from "nsh";
+import { locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
 import { allThreads, approvals, currentThread, environmentOf, projectOf, type ThreadView } from "../../store/client";
@@ -9,17 +9,21 @@ import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { contextUsage } from "../composer/ContextRing";
 import { DiffCounts } from "../thread/FileList";
 import { copyText } from "../shell/feedback";
 import {
+  contextExpanded,
   detailsRowVisible,
   openSideChat,
   openWorkbench,
   resetDetailsRows,
   setDetailsRowVisible,
+  toggleContextExpanded,
   type DetailsRow,
 } from "../shell/state";
+import type { ContextKind, ContextReportView, ContextSliceView } from "../../store/workbench";
+import { MeterBar, StackedBar, Swatch } from "../../ui/ContextBar";
+import { contextOf, orderedSlices, sectionOf, toneOf, type ContextSection } from "./context";
 import { isSideChat } from "./actions";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
@@ -147,27 +151,23 @@ function ChangesRow(props: { thread: ThreadView }) {
   );
 }
 
-function SessionsRow(props: { thread: ThreadView }) {
-  const children = () =>
-    allThreads().filter((candidate) => candidate.parentThreadId === props.thread.threadId && candidate.envId === props.thread.envId && !candidate.archived);
-  const parent = () =>
-    props.thread.parentThreadId ? allThreads().find((candidate) => candidate.threadId === props.thread.parentThreadId && candidate.envId === props.thread.envId) : undefined;
+function ThreadList(props: { title: string; threads: ThreadView[]; side: boolean; testID: string }) {
   const waiting = (child: ThreadView) => approvals().some((approval) => approval.threadId === child.threadId && approval.envId === child.envId);
   return (
-    <If when={children().length > 0 || parent()}>
+    <If when={props.threads.length > 0}>
       <View class="mx-1 my-1 h-px bg-line-1" />
-      <View class="px-2.5 pb-0.5 pt-1">
+      <View class="px-2.5 pb-0.5 pt-1" testID={props.testID}>
         <Txt size="small" tone="4">
-          {t("details.sessions")}
+          {props.title}
         </Txt>
       </View>
-      <Each of={children().slice(0, 6)} key={(child) => child.threadId}>
+      <Each of={props.threads.slice(0, 6)} key={(child) => child.threadId}>
         {(child) => (
           <Row
-            icon={isSideChat(child()) ? "chat" : "cube"}
-            label={child().title || (isSideChat(child()) ? t("sideChat.untitled") : t("chip.subagent"))}
+            icon={props.side ? "chat" : "cube"}
+            label={child().title || (props.side ? t("sideChat.untitled") : t("chip.subagent"))}
             testID={`details-session-${child().threadId}`}
-            tooltip={isSideChat(child()) ? t("details.openSideChat") : t("details.openSubagent")}
+            tooltip={props.side ? t("details.openSideChat") : t("details.openSubagent")}
             detail={
               <If when={waiting(child()) || child().busy}>
                 <View class="size-1.5 shrink-0 rounded-full" classList={{ "bg-focus": waiting(child()), "bg-fg-3": !waiting(child()) }} />
@@ -177,10 +177,10 @@ function SessionsRow(props: { thread: ThreadView }) {
           />
         )}
       </Each>
-      <If when={children().length > 6}>
+      <If when={props.threads.length > 6}>
         <View class="px-2.5 py-1">
           <Txt size="small" tone="4">
-            {tn("details.moreSessions", children().length - 6)}
+            {tn("details.moreSessions", props.threads.length - 6)}
           </Txt>
         </View>
       </If>
@@ -188,23 +188,202 @@ function SessionsRow(props: { thread: ThreadView }) {
   );
 }
 
-function percentText(share: number): string {
-  return new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(share);
+function SubagentsRow(props: { thread: ThreadView }) {
+  const children = () =>
+    allThreads().filter((candidate) => candidate.parentThreadId === props.thread.threadId && candidate.envId === props.thread.envId && !candidate.archived);
+  return (
+    <>
+      <ThreadList title={t("details.subagents")} threads={children().filter((child) => !isSideChat(child))} side={false} testID="details-subagents" />
+      <ThreadList title={t("details.sideChats")} threads={children().filter(isSideChat)} side testID="details-side-chats" />
+    </>
+  );
 }
 
-function ContextRow() {
-  const usage = () => contextUsage();
+function percentText(share: number, digits = 0): string {
+  return new Intl.NumberFormat(locale(), { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(share);
+}
+
+function tokensText(value: number): string {
+  return new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+function sliceLabel(kind: ContextKind): string {
+  switch (kind) {
+    case "messages":
+      return t("context.kind.messages");
+    case "systemPrompt":
+      return t("context.kind.systemPrompt");
+    case "systemTools":
+      return t("context.kind.systemTools");
+    case "mcpTools":
+      return t("context.kind.mcpTools");
+    case "mcpInstructions":
+      return t("context.kind.mcpInstructions");
+    case "customAgents":
+      return t("context.kind.customAgents");
+    case "memoryFiles":
+      return t("context.kind.memoryFiles");
+    case "skills":
+      return t("context.kind.skills");
+    case "cachedInput":
+      return t("context.kind.cachedInput");
+    case "newInput":
+      return t("context.kind.newInput");
+    case "output":
+      return t("context.kind.output");
+    case "reasoning":
+      return t("context.kind.reasoning");
+    case "autocompactBuffer":
+      return t("context.kind.autocompactBuffer");
+    case "freeSpace":
+      return t("context.kind.freeSpace");
+    case "mcpToolsDeferred":
+      return t("context.kind.mcpToolsDeferred");
+    case "systemToolsDeferred":
+      return t("context.kind.systemToolsDeferred");
+    default:
+      return t("context.kind.other");
+  }
+}
+
+function SliceRow(props: { slice: ContextSliceView; window: number }) {
+  const deferred = () => sectionOf(props.slice.kind) === "deferred";
   return (
-    <If when={usage()?.max ? usage() : null}>
-      {(value) => {
-        const share = () => Math.min(1, value().used / (value().max ?? 1));
-        return (
-          <View class="h-8 w-full flex-row items-center gap-2.5 px-2.5" testID="details-context">
-            <Txt tone="2">{t("details.context")}</Txt>
-            <View class="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
-              <View class="h-full rounded-full" classList={{ "bg-fg-3": share() < 0.8, "bg-warning": share() >= 0.8 }} style={{ width: `${Math.round(share() * 100)}%` }} />
+    <View class="h-7 w-full flex-row items-center gap-2.5 px-2.5" testID={`context-slice-${props.slice.kind}`}>
+      <Swatch tone={toneOf(props.slice.kind)} />
+      <Txt tone="2" lines={1} grow>
+        {sliceLabel(props.slice.kind)}
+      </Txt>
+      <Txt size="small" tone="3" tabular>
+        {tokensText(props.slice.tokens)}
+      </Txt>
+      <View class="w-12 shrink-0 items-end">
+        <If when={!deferred()} else={<Txt size="small" tone="4">{t("context.notCounted")}</Txt>}>
+          <Txt size="small" tone="2" tabular>
+            {percentText(props.slice.tokens / props.window, 1)}
+          </Txt>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function DetailList(props: { label: string; count: number; testID: string; items: { key: string; label: string; tokens: number }[] }) {
+  const open = signal(false);
+  return (
+    <If when={props.count > 0}>
+      <Pressable shape="row" label={props.label} testID={props.testID} expanded={open()} onPress={() => open.update((value) => !value)}>
+        <View class="h-7 w-full flex-row items-center gap-2.5 px-2.5">
+          <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+          <Txt tone="2" hoverTone="1" lines={1} grow>
+            {props.label}
+          </Txt>
+          <Txt size="small" tone="3" tabular>
+            {props.count}
+          </Txt>
+        </View>
+      </Pressable>
+      <If when={open()}>
+        <Each of={props.items} key={(item) => item.key}>
+          {(item) => (
+            <View class="h-6 w-full flex-row items-center gap-2 pl-8 pr-2.5" tooltip={<Tip label={item().label} placement="left" />}>
+              <Txt size="small" tone="3" lines={1} grow>
+                {item().label}
+              </Txt>
+              <Txt size="small" tone="4" tabular>
+                {tokensText(item().tokens)}
+              </Txt>
             </View>
-            <Txt size="small" tone="3" tabular>{percentText(share())}</Txt>
+          )}
+        </Each>
+      </If>
+    </If>
+  );
+}
+
+function ContextBreakdown(props: { report: ContextReportView }) {
+  const slices = () => orderedSlices(props.report.slices);
+  const section = (name: ContextSection) => slices().filter((slice) => sectionOf(slice.kind) === name);
+  const segments = () =>
+    [...section("used"), ...section("reserve").filter((slice) => slice.kind !== "freeSpace")].map((slice) => ({
+      key: slice.kind,
+      tone: toneOf(slice.kind),
+      share: slice.tokens / props.report.window,
+    }));
+  return (
+    <View class="w-full pb-1" testID="context-breakdown">
+      <View class="w-full flex-row items-center gap-2 px-2.5 pb-2 pt-0.5">
+        <Txt tone="1" grow>
+          {t("context.usedShort", { used: Math.round((props.report.used / props.report.window) * 100) })}
+        </Txt>
+        <Txt size="small" tone="3" tabular>
+          {t("context.ratio", { used: tokensText(props.report.used), max: tokensText(props.report.window) })}
+        </Txt>
+      </View>
+      <View class="w-full px-2.5 pb-2">
+        <StackedBar segments={segments()} testID="context-bar" />
+      </View>
+      <Each of={section("used")} key={(slice) => slice.kind}>
+        {(slice) => <SliceRow slice={slice()} window={props.report.window} />}
+      </Each>
+      <If when={section("reserve").length > 0}>
+        <View class="h-2" />
+        <Each of={section("reserve")} key={(slice) => slice.kind}>
+          {(slice) => <SliceRow slice={slice()} window={props.report.window} />}
+        </Each>
+      </If>
+      <If when={section("deferred").length > 0}>
+        <View class="h-2" />
+        <Each of={section("deferred")} key={(slice) => slice.kind}>
+          {(slice) => <SliceRow slice={slice()} window={props.report.window} />}
+        </Each>
+      </If>
+      <DetailList
+        label={t("context.kind.mcpTools")}
+        count={props.report.mcpTools.length}
+        testID="context-mcp-tools"
+        items={props.report.mcpTools.map((tool) => ({ key: tool.name, label: tool.name, tokens: tool.tokens }))}
+      />
+      <DetailList
+        label={t("context.kind.memoryFiles")}
+        count={props.report.memoryFiles.length}
+        testID="context-memory-files"
+        items={props.report.memoryFiles.map((file) => ({ key: file.path, label: file.path, tokens: file.tokens }))}
+      />
+    </View>
+  );
+}
+
+function ContextRow(props: { thread: ThreadView }) {
+  const gauge = () => contextOf(props.thread);
+  return (
+    <If when={gauge()}>
+      {(value) => {
+        const share = () => Math.min(1, value().used / value().window);
+        const report = () => value().report;
+        const canExpand = () => (report()?.slices.length ?? 0) > 0;
+        const open = () => canExpand() && contextExpanded();
+        return (
+          <View class="w-full" testID="details-context">
+            <View class="mx-1 my-1 h-px bg-line-1" />
+            <Pressable shape="row" label={t("details.context")} testID="details-context-toggle" expanded={open()} disabled={!canExpand()} onPress={toggleContextExpanded}>
+              <View class="h-8 w-full flex-row items-center gap-1.5 px-2.5">
+                <Txt tone="2" hoverTone="1">
+                  {t("details.context")}
+                </Txt>
+                <If when={canExpand()}>
+                  <Icon name={open() ? "chevron-down" : "chevron-right"} size={12} tone="4" />
+                </If>
+                <View class="flex-1" />
+                <If when={!open()}>
+                  <Txt size="small" tone="3" tabular>
+                    {percentText(share())}
+                  </Txt>
+                  <MeterBar share={share()} />
+                </If>
+              </View>
+            </Pressable>
+            <If when={open() ? report() : null}>{(full) => <ContextBreakdown report={full()} />}</If>
           </View>
         );
       }}
@@ -222,14 +401,14 @@ function rowLabel(row: DetailsRow): string {
       return t("details.row.branch");
     case "changes":
       return t("details.row.changes");
-    case "sessions":
-      return t("details.row.sessions");
+    case "subagents":
+      return t("details.row.subagents");
     default:
       return t("details.row.context");
   }
 }
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "sessions", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -273,11 +452,11 @@ export function DetailsCard() {
               <If when={detailsRowVisible("changes")}>
                 <ChangesRow thread={thread()} />
               </If>
-              <If when={detailsRowVisible("sessions")}>
-                <SessionsRow thread={thread()} />
+              <If when={detailsRowVisible("subagents")}>
+                <SubagentsRow thread={thread()} />
               </If>
               <If when={detailsRowVisible("context")}>
-                <ContextRow />
+                <ContextRow thread={thread()} />
               </If>
             </View>
           }

@@ -135,6 +135,15 @@ struct Subtype {
     subtype: &'static str,
 }
 
+pub fn context_usage_frame(request_id: &str) -> String {
+    control_request(
+        request_id,
+        Subtype {
+            subtype: "get_context_usage",
+        },
+    )
+}
+
 pub fn interrupt_frame(request_id: &str) -> String {
     control_request(
         request_id,

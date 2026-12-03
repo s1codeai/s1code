@@ -156,6 +156,7 @@ pub struct ThreadView {
     pub status: ThreadStatus,
     pub busy: bool,
     pub git_status: Option<GitStatusView>,
+    pub context_updated_at: Option<f64>,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -470,6 +471,7 @@ pub fn thread(
             branch: git.branch.clone(),
             dirty_files: git.dirty_files,
         }),
+        context_updated_at: t.context_updated_at.map(|at| at as f64),
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.map(|at| at as f64),
@@ -938,6 +940,39 @@ pub struct WorkspaceEntryView {
     pub changed_inside: bool,
     pub size_bytes: Option<f64>,
     pub binary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextSliceView {
+    pub kind: crate::codes::ContextKind,
+    pub tokens: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextToolView {
+    pub name: String,
+    pub server: Option<String>,
+    pub tokens: f64,
+    pub loaded: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ContextFileView {
+    pub path: String,
+    pub tokens: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ContextReportView {
+    pub available: bool,
+    pub used: f64,
+    pub window: f64,
+    pub model: Option<String>,
+    pub slices: Vec<ContextSliceView>,
+    pub mcp_tools: Vec<ContextToolView>,
+    pub memory_files: Vec<ContextFileView>,
+    pub updated_at: f64,
+    pub error: Option<FailureCode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]

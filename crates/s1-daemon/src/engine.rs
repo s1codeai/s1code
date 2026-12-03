@@ -12,9 +12,9 @@ use s1_protocol::ops::{
     AgentList, AgentRefresh, DaemonInfo, DaemonInfoGet, EditorList, EditorOpen, Empty, EnvSnapshot,
     GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello, HelloParams, HelloResult,
     MessageAccepted, MessageSend, PermissionResolve, ProjectCreate, ProjectRemove, ProjectUpdate,
-    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadCreate, ThreadDelete, ThreadFork,
-    ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead,
-    WorkspaceSearchQuery,
+    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
+    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -551,6 +551,11 @@ impl Engine {
                 let root = self.thread_workspace(&params.thread_id)?;
                 let git = self.git_at(&root);
                 to_value(crate::files::search(&root, &params.query, params.limit, &git).await)
+            }
+            ThreadContextGet::NAME => {
+                let params = request.params::<ThreadContextGet>()?;
+                let report = self.store().context_report(&params.thread_id)?;
+                to_value(Ok(s1_protocol::context::ThreadContext { report }))
             }
             GitSummaryGet::NAME => {
                 let params = request.params::<GitSummaryGet>()?;

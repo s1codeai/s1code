@@ -394,7 +394,8 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 - 消息结束即清理它的增量事件；工具条目进入终态时清理它之前的中间 `item` 事件；Thread 归档后，早于物化条目的事件可整体压缩。因此 `seq` 严格递增但允许有空洞，客户端按「条目 id upsert」折叠，不依赖 `seq` 连续。
 - 一轮结束后 Thread 状态为 `completed`（正常结束）、`cancelled` 或 `failed`；`idle` 只用于从未运行过的 Thread。
 - 置顶由 `thread.update` 的 `pinned` 设置或清除，只改置顶不动 `updated_at`，归档不清除置顶。
-- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[<model>].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`。
+- `input_tokens` / `output_tokens` 是整轮累计；`context_tokens` 是这一轮最后一次模型请求时上下文里的 token 数，`context_window` 是模型的上下文上限，Agent 报告了才有。Claude 取最后一次顶层请求的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`，上限取 `result.modelUsage[<model>].contextWindow`；Codex 取 `thread/tokenUsage/updated` 的 `tokenUsage.last.inputTokens` 与 `modelContextWindow`；ACP 取标准 `usage_update` 的 `used` / `size`。
+- 上下文明细是另一条通路：驱动发出 `DriverEvent::Context(ContextReport)`，Daemon 把每个线程最新的一份存进 `threads.context_report`（JSON），并通过线程摘要的 `context_updated_at` 广播变化；客户端在看到时间戳变化时用 `thread.context` 取全量。明细只用类型化的 `ContextKind` 与数字，显示名由客户端翻译。来源按各 Agent 真实可得的数据定：Claude Code 在每轮结束后向同一进程发 `get_context_usage` 控制请求，得到按类别（消息、系统提示词、工具、MCP、技能、记忆文件、自动压缩预留、剩余空间、延迟加载工具）的拆分与 MCP 工具、记忆文件清单；Codex 只有最后一次请求的 token 拆分（缓存输入、新输入、输出、推理）与上限；ACP（含 agy）用 `usage_update` 的总量加 `session/prompt` 返回的 `usage` 拆分。没有报告的 Agent 不显示上下文模块。换 Agent 时清空明细。
 
 ---
 

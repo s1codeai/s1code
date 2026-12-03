@@ -1869,6 +1869,86 @@ context.ofTokens:
   en: "%{used} / %{max} tokens"
   zh-CN: "%{used} / %{max} tokens"
 
+context.usedShort:
+  en: "%{used}% used"
+  zh-CN: "已用 %{used}%"
+
+context.ratio:
+  en: "%{used} / %{max}"
+  zh-CN: "%{used} / %{max}"
+
+context.notCounted:
+  en: "—"
+  zh-CN: "—"
+
+context.kind.messages:
+  en: "Messages"
+  zh-CN: "消息"
+
+context.kind.systemPrompt:
+  en: "System prompt"
+  zh-CN: "系统提示词"
+
+context.kind.systemTools:
+  en: "System tools"
+  zh-CN: "系统工具"
+
+context.kind.mcpTools:
+  en: "MCP tools"
+  zh-CN: "MCP 工具"
+
+context.kind.mcpInstructions:
+  en: "MCP server instructions"
+  zh-CN: "MCP 服务说明"
+
+context.kind.customAgents:
+  en: "Custom agents"
+  zh-CN: "自定义 Agent"
+
+context.kind.memoryFiles:
+  en: "Memory files"
+  zh-CN: "记忆文件"
+
+context.kind.skills:
+  en: "Skills"
+  zh-CN: "技能"
+
+context.kind.cachedInput:
+  en: "Cached input"
+  zh-CN: "缓存输入"
+
+context.kind.newInput:
+  en: "New input"
+  zh-CN: "新输入"
+
+context.kind.output:
+  en: "Output"
+  zh-CN: "输出"
+
+context.kind.reasoning:
+  en: "Reasoning"
+  zh-CN: "推理"
+
+context.kind.other:
+  en: "Other"
+  zh-CN: "其他"
+
+context.kind.autocompactBuffer:
+  en: "Autocompact buffer"
+  zh-CN: "自动压缩预留"
+
+context.kind.freeSpace:
+  en: "Free space"
+  zh-CN: "剩余空间"
+
+context.kind.mcpToolsDeferred:
+  en: "MCP tools (deferred)"
+  zh-CN: "MCP 工具（延迟加载）"
+
+context.kind.systemToolsDeferred:
+  en: "System tools (deferred)"
+  zh-CN: "系统工具（延迟加载）"
+
 picker.scenarios:
   en: "Search test scenarios…"
   zh-CN: "搜索测试场景…"
@@ -2167,9 +2247,13 @@ details.against:
   en: "vs %{base}"
   zh-CN: "对比 %{base}"
 
-details.sessions:
-  en: "Sessions"
-  zh-CN: "会话关系"
+details.subagents:
+  en: "Subagents"
+  zh-CN: "子任务"
+
+details.sideChats:
+  en: "Side chats"
+  zh-CN: "侧聊"
 
 details.openSideChat:
   en: "Open side chat"
@@ -2211,9 +2295,9 @@ details.row.changes:
   en: "Changes"
   zh-CN: "改动"
 
-details.row.sessions:
-  en: "Sessions"
-  zh-CN: "会话关系"
+details.row.subagents:
+  en: "Subagents"
+  zh-CN: "子任务"
 
 details.row.context:
   en: "Context"

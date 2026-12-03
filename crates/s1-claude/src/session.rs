@@ -33,9 +33,9 @@ use crate::tools::{
 };
 use crate::wire::{
     CANCELLED_MESSAGE, CONVERSATION_NOT_FOUND, DecisionInput, NO_ACTIVE_TURN_MESSAGE,
-    OrderedObject, PLAN_CAPTURED_MESSAGE, UserChoice, control_request_id, elicitation_decline,
-    error_response, initialize_frame, interrupt_frame, parse_can_use_tool, permission_result,
-    plain_deny, user_message_frame, uuid_v4,
+    OrderedObject, PLAN_CAPTURED_MESSAGE, UserChoice, context_usage_frame, control_request_id,
+    elicitation_decline, error_response, initialize_frame, interrupt_frame, parse_can_use_tool,
+    permission_result, plain_deny, user_message_frame, uuid_v4,
 };
 
 pub const BOOT_TIMEOUT: Duration = Duration::from_secs(300);
@@ -85,6 +85,7 @@ struct Process {
     conversation_missing: Option<String>,
     closing: bool,
     interrupt_id: Option<String>,
+    context_id: Option<String>,
 }
 
 impl Process {
@@ -503,6 +504,7 @@ impl Session {
             conversation_missing: None,
             closing: false,
             interrupt_id: None,
+            context_id: None,
         });
         Ok(())
     }
@@ -831,7 +833,21 @@ impl Session {
             tail.stop();
         }
         self.withdraw_pending();
+        self.request_context();
         self.arm_idle();
+    }
+
+    fn request_context(&mut self) {
+        let Some(process) = self
+            .process
+            .as_mut()
+            .filter(|p| p.initialized && !p.closing && p.context_id.is_none())
+        else {
+            return;
+        };
+        let id = control_request_id();
+        process.context_id = Some(id.clone());
+        self.write(context_usage_frame(&id));
     }
 
     fn withdraw_pending(&mut self) {
@@ -1067,6 +1083,15 @@ impl Session {
             }
         } else if process.interrupt_id.as_deref() == Some(id) {
             self.close_after_interrupt();
+        } else if process.context_id.as_deref() == Some(id) {
+            process.context_id = None;
+            if let Some(report) = response
+                .get("response")
+                .filter(|_| success)
+                .and_then(crate::context::report)
+            {
+                self.emit(DriverEvent::Context(report));
+            }
         }
     }
 

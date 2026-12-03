@@ -647,6 +647,17 @@ impl Runtime {
                 self.shared.mcp.rosters.replace(&self.thread_id, tasks);
                 self.shared.mcp.notices.status_changed();
             }
+            DriverEvent::Context(mut report) => {
+                report.updated_at = now_ms();
+                match self.store().set_context_report(&self.thread_id, &report) {
+                    Ok(thread) => {
+                        self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
+                            thread: Box::new(thread),
+                        });
+                    }
+                    Err(error) => tracing::warn!(%error, "failed to record context usage"),
+                }
+            }
             DriverEvent::GitStatus(status) => {
                 match self
                     .store()

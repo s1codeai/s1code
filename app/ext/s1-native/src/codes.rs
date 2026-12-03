@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::{item, model, permission, settings, task, workbench};
+use s1_protocol::{context, item, model, permission, settings, task, workbench};
 
 macro_rules! mirror {
     ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
@@ -173,6 +173,28 @@ mirror!(
 );
 
 mirror!(EntryKind = workbench::EntryKind { File, Dir });
+
+mirror!(
+    ContextKind = context::ContextKind {
+        Messages,
+        SystemPrompt,
+        SystemTools,
+        McpTools,
+        McpInstructions,
+        CustomAgents,
+        MemoryFiles,
+        Skills,
+        CachedInput,
+        NewInput,
+        Output,
+        Reasoning,
+        Other,
+        AutocompactBuffer,
+        FreeSpace,
+        McpToolsDeferred,
+        SystemToolsDeferred,
+    }
+);
 
 mirror!(
     EditorKind = workbench::EditorKind {

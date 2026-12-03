@@ -17,6 +17,13 @@ for (const theme of ["light", "dark"]) {
     await app.waitFor("id:details-card");
     await app.wait(600);
     await capture(app, `${theme}-01-card`);
+    await app.waitFor("id:details-context-toggle", { timeout: 10000 });
+    await app.press("id:details-context-toggle");
+    await app.waitFor("id:context-breakdown");
+    await app.wait(300);
+    await capture(app, `${theme}-01-context`);
+    await app.press("id:details-context-toggle");
+    await app.waitFor("id:context-breakdown", { state: "gone" });
     await app.keyboard.press("mod+alt+b");
     await app.waitFor("id:workbench-launcher");
     await capture(app, `${theme}-02-launcher`);
@@ -48,6 +55,11 @@ test("the right panel in zh-CN at a compact width", async () => {
   await app.waitFor("id:details-card", { timeout: 10000 });
   await app.wait(600);
   await capture(app, "zh-01-card");
+  await app.waitFor("id:details-context-toggle", { timeout: 10000 });
+  await app.press("id:details-context-toggle");
+  await app.waitFor("id:context-breakdown");
+  await app.wait(300);
+  await capture(app, "zh-01-context");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:workbench-launcher");
   await capture(app, "zh-02-launcher");

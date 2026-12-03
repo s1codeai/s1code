@@ -1,16 +1,8 @@
 import { Canvas, locale, token, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentTurns, type TurnView } from "../../store/client";
+import { contextUsage, type ContextUsage } from "../workbench/context";
 import { Tip } from "../../ui/Tip";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
-
-export type ContextUsage = { used: number; max: number | null };
-
-export function contextUsage(turns: TurnView[] = currentTurns()): ContextUsage | null {
-  const turn = turns.findLast((candidate) => candidate.contextTokens != null && candidate.contextTokens > 0);
-  if (turn?.contextTokens == null) return null;
-  return { used: turn.contextTokens, max: turn.contextWindow != null && turn.contextWindow > 0 ? turn.contextWindow : null };
-}
 
 function percent(usage: ContextUsage): number | null {
   if (usage.max === null) return null;
@@ -59,7 +51,7 @@ function Ring(props: { usage: ContextUsage }) {
 export function ContextRing() {
   const scope = ThreadScopeContext();
   return (
-    <If when={contextUsage(scope.turns())}>
+    <If when={contextUsage(scope.turns(), scope.threadId())}>
       {(usage) => {
         const share = () => percent(usage());
         const label = () => (share() === null ? t("context.tokensUsed", { used: compact(usage().used) }) : t("context.percentUsed", { used: share() ?? 0 }));

@@ -10,6 +10,7 @@ pub fn scenario_names() -> impl Iterator<Item = &'static str> {
         .chain(scenarios::VARIANTS.iter().map(|(id, _, _)| *id))
 }
 
+use s1_protocol::context::{ContextFile, ContextKind, ContextReport, ContextSlice, ContextTool};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -37,6 +38,64 @@ const FAKE_CONTEXT_WINDOW: u64 = 200_000;
 
 fn context_tokens(turn: u32) -> u64 {
     (18_400 + u64::from(turn) * 23_600).min(FAKE_CONTEXT_WINDOW - 4_000)
+}
+
+fn context_report(used: u64) -> ContextReport {
+    let fixed = [
+        (ContextKind::SystemPrompt, 6_000),
+        (ContextKind::SystemTools, 5_100),
+        (ContextKind::McpTools, 4_500),
+        (ContextKind::Skills, 2_200),
+        (ContextKind::MemoryFiles, 658),
+        (ContextKind::McpInstructions, 584),
+    ];
+    let base: u64 = fixed.iter().map(|(_, tokens)| tokens).sum();
+    let mut slices = vec![ContextSlice {
+        kind: ContextKind::Messages,
+        tokens: used.saturating_sub(base),
+    }];
+    slices.extend(fixed.map(|(kind, tokens)| ContextSlice { kind, tokens }));
+    let buffer = 33_000.min(FAKE_CONTEXT_WINDOW.saturating_sub(used));
+    slices.extend([
+        ContextSlice {
+            kind: ContextKind::AutocompactBuffer,
+            tokens: buffer,
+        },
+        ContextSlice {
+            kind: ContextKind::FreeSpace,
+            tokens: FAKE_CONTEXT_WINDOW.saturating_sub(used + buffer),
+        },
+        ContextSlice {
+            kind: ContextKind::McpToolsDeferred,
+            tokens: 26_400,
+        },
+    ]);
+    ContextReport {
+        used: used.max(base),
+        window: FAKE_CONTEXT_WINDOW,
+        model: None,
+        slices,
+        mcp_tools: ["read_thread", "send_message", "list_threads"]
+            .iter()
+            .map(|name| ContextTool {
+                name: format!("mcp__s1__{name}"),
+                server: Some("s1".into()),
+                tokens: 1_500,
+                loaded: true,
+            })
+            .collect(),
+        memory_files: vec![
+            ContextFile {
+                path: "~/.claude/CLAUDE.md".into(),
+                tokens: 158,
+            },
+            ContextFile {
+                path: "AGENTS.md".into(),
+                tokens: 500,
+            },
+        ],
+        updated_at: 0,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -616,6 +675,9 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         Err(Stop::Shutdown) => break,
                     };
                     context = turn.context;
+                    if capabilities.reports_usage {
+                        let _ = tx.send(DriverEvent::Context(context_report(turn.context)));
+                    }
                     let _ = tx.send(DriverEvent::TurnEnded {
                         stop,
                         failure,
@@ -951,6 +1013,10 @@ mod tests {
         assert!(
             matches!(handle.events.recv().await, Some(DriverEvent::Tool { key: cancelled, status: ItemStatus::Cancelled, .. }) if cancelled == key)
         );
+        assert!(matches!(
+            handle.events.recv().await,
+            Some(DriverEvent::Context(_))
+        ));
         assert!(matches!(
             handle.events.recv().await,
             Some(DriverEvent::TurnEnded {

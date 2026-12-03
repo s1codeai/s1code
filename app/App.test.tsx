@@ -235,7 +235,7 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:details-card");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:workbench-launcher");
-  expect(app.shows("id:details-card")).toBe(false);
+  expect(app.shows("id:details-card")).toBe(true);
   expect(app.enabled("id:launch-pr")).toBe(false);
   await app.keyboard.press("d");
   await app.waitFor("id:diff-panel");

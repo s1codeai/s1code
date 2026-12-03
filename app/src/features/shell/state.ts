@@ -1,6 +1,5 @@
 import { signal, Storage, untracked, windowSize } from "nsh";
 import { currentThreadId, LOCAL } from "../../store/client";
-import { columnWidth } from "../../ui/layout";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
@@ -19,7 +18,7 @@ export type SettingsPage =
   | "shortcuts"
   | "environment"
   | "about";
-export type DetailsRow = "location" | "editor" | "branch" | "changes" | "sessions" | "context";
+export type DetailsRow = "location" | "editor" | "branch" | "changes" | "subagents" | "context";
 
 type ThreadWorkbenchState = {
   panes: WorkbenchPane[];
@@ -30,12 +29,13 @@ type ThreadWorkbenchState = {
 
 const widthKey = "workbench-width";
 const detailsKey = "details-card";
-const detailsRowsKey = "details-rows";
+const detailsRowsKey = "details-card-rows";
+const contextOpenKey = "details-context-open";
 const DEFAULT_WORKBENCH_WIDTH = 540;
 const MIN_WORKBENCH_WIDTH = 360;
 const MIN_CONVERSATION_WIDTH = 360;
 const MAX_CLOSED = 50;
-const DEFAULT_HIDDEN_ROWS: DetailsRow[] = ["context"];
+const DEFAULT_HIDDEN_ROWS: DetailsRow[] = [];
 
 const drawer = signal(false);
 const panesSignal = signal<WorkbenchPane[]>([]);
@@ -49,6 +49,7 @@ const workbenchByThread = signal<Map<string, ThreadWorkbenchState>>(new Map());
 const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 const details = signal(true);
 const hiddenRows = signal<Set<DetailsRow>>(new Set(DEFAULT_HIDDEN_ROWS));
+const contextOpen = signal(false);
 const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
@@ -85,22 +86,15 @@ export const workbenchMaxWidth = () =>
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
 export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === currentThreadId());
 
-const mainWidthSignal = signal(0);
-const peek = signal(false);
-const CARD_SPACE = 296;
-const MIN_READING = 480;
-
-export const setMainWidth = (width: number) => mainWidthSignal.set(width);
-export const detailsFits = () => {
-  const width = mainWidthSignal();
-  return width - CARD_SPACE >= MIN_READING;
-};
-export const detailsInset = () => {
-  if (!details() || panelOpen() || !detailsFits()) return 0;
-  return (mainWidthSignal() - columnWidth) / 2 >= CARD_SPACE ? 0 : CARD_SPACE;
-};
-export const detailsOpen = () => (detailsFits() ? details() : peek());
+export const detailsOpen = () => details();
 export const detailsRowVisible = (row: DetailsRow) => !hiddenRows().has(row);
+export const contextExpanded = () => contextOpen();
+
+export function toggleContextExpanded() {
+  const next = !contextOpen();
+  contextOpen.set(next);
+  Storage.setItem(contextOpenKey, next ? "1" : "0").catch(() => {});
+}
 
 function snapshot(): ThreadWorkbenchState {
   return { panes: panesSignal(), activeId: activePaneId(), open: panelOpen(), maximized: workbenchMaximized() };
@@ -313,11 +307,6 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function toggleDetails() {
-  if (!detailsFits()) {
-    peek.set(!peek());
-    return;
-  }
-  peek.set(false);
   const next = !details();
   details.set(next);
   Storage.setItem(detailsKey, next ? "1" : "0").catch(() => {});
@@ -357,11 +346,13 @@ export function forgetThreadWorkbench(threadId: string) {
 }
 
 export async function restoreWorkbench() {
-  const [savedWidth, savedDetails, savedRows] = await Promise.all([
+  const [savedWidth, savedDetails, savedRows, savedContext] = await Promise.all([
     Storage.getItem(widthKey).catch(() => null),
     Storage.getItem(detailsKey).catch(() => null),
     Storage.getItem(detailsRowsKey).catch(() => null),
+    Storage.getItem(contextOpenKey).catch(() => null),
   ]);
+  contextOpen.set(savedContext === "1");
   const width = savedWidth === null ? Number.NaN : Number(savedWidth);
   if (Number.isFinite(width)) workbenchWidth.set(Math.max(MIN_WORKBENCH_WIDTH, Math.round(width)));
   if (savedDetails !== null) details.set(savedDetails === "1");

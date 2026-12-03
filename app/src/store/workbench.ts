@@ -1,6 +1,7 @@
 import {
   Client,
   type ActionResult,
+  type ContextReportView,
   type DiffScope,
   type EditorKind,
   type EditorsView,
@@ -14,6 +15,9 @@ import {
 import { LOCAL } from "./client";
 
 export type {
+  ContextKind,
+  ContextReportView,
+  ContextSliceView,
   DiffScope,
   DiffStatView,
   EditorKind,
@@ -93,4 +97,8 @@ export async function editorOpen(
 
 export async function forkThread(parentThreadId: string, title?: string, envId: string = LOCAL): Promise<ActionResult> {
   return Client.forkThread(envId, parentThreadId, title ?? null);
+}
+
+export async function threadContext(threadId: string, envId: string = LOCAL): Promise<ContextReportView> {
+  return Client.threadContext(envId, threadId);
 }
