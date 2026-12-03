@@ -454,6 +454,45 @@ impl Items {
         }
     }
 
+    pub fn spawned_thread<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
+        let item = params.get("item")?;
+        (matches!(method, "item/started" | "item/completed")
+            && str_of(item, "type") == Some("subAgentActivity")
+            && str_of(item, "kind") == Some("started"))
+        .then(|| str_of(item, "agentThreadId"))
+        .flatten()
+    }
+
+    pub fn on_child(
+        &mut self,
+        thread: &str,
+        method: &str,
+        params: &Value,
+        out: &mut Vec<DriverEvent>,
+    ) {
+        let Some(item) = params.get("item").filter(|_| method == "item/completed") else {
+            return;
+        };
+        if str_of(item, "type") != Some("agentMessage")
+            || !matches!(str_of(item, "phase"), None | Some("final_answer"))
+        {
+            return;
+        }
+        let Some(text) = trimmed(str_of(item, "text")) else {
+            return;
+        };
+        let key = format!("subagent:{thread}");
+        let Some(Tool {
+            kind: Kind::Other(ItemBody::Generic { result, .. }),
+            ..
+        }) = self.tools.get_mut(&key)
+        else {
+            return;
+        };
+        *result = Some(Value::String(text));
+        self.emit(&key, true, out);
+    }
+
     fn subagent_item(&mut self, turn_id: &str, item: &Value, out: &mut Vec<DriverEvent>) {
         let Some(thread) = trimmed(str_of(item, "agentThreadId")) else {
             return;

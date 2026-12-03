@@ -477,6 +477,55 @@ async fn failed_and_interrupted_steers_are_rejected_not_dropped() {
 }
 
 #[tokio::test]
+async fn native_subagent_reply_becomes_its_delegation_result() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    ready(&mut handle).await;
+    handle.send(DriverCommand::prompt("subagent"));
+    let events = until(&mut handle, is_turn_end).await;
+    let delegation = |event: &DriverEvent| match event {
+        DriverEvent::Tool {
+            key,
+            status,
+            body: ItemBody::Generic { result, .. },
+            ..
+        } if key.starts_with("subagent:") => Some((*status, result.clone())),
+        _ => None,
+    };
+    assert_eq!(
+        events.iter().rev().find_map(delegation),
+        Some((ItemStatus::Completed, Some(json!("Hello."))))
+    );
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        DriverEvent::Tool { key, .. } if key.starts_with("child-exec")
+    )));
+    assert!(!events.iter().any(|event| matches!(
+        event,
+        DriverEvent::TextDone { text: Some(text), .. } if text == "Hello."
+    )));
+    assert_eq!(events.iter().filter(|event| is_turn_end(event)).count(), 1);
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    handle.send(DriverCommand::prompt("echo"));
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::TextDone { text: Some(t), .. } if t.starts_with("reply ")
+    )));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
 async fn events_before_turn_start_response_are_handled() {
     let fake = fake();
     let provider = CodexProvider::new();

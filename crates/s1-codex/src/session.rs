@@ -154,6 +154,7 @@ struct Session {
     questions: HashMap<String, Value>,
     turn: Option<Turn>,
     finished: HashSet<String>,
+    children: HashSet<String>,
     generation: u64,
     activity: (bool, bool),
     done: bool,
@@ -194,6 +195,7 @@ pub fn spawn(parts: Parts) {
         questions: HashMap::new(),
         turn: None,
         finished: HashSet::new(),
+        children: HashSet::new(),
         generation: 0,
         activity: (false, false),
         done: false,
@@ -691,8 +693,22 @@ impl Session {
     }
 
     fn on_notification(&mut self, method: &str, params: &Value) {
+        if let Some(child) = params.get("threadId").and_then(Value::as_str)
+            && self.children.contains(child)
+        {
+            let mut out = Vec::new();
+            self.items.on_child(child, method, params, &mut out);
+            self.emit_all(out);
+            return;
+        }
         if Items::is_progress(method, params) {
             self.complete_retry();
+        }
+        if let Some(child) = Items::spawned_thread(method, params)
+            && child != self.native_id
+        {
+            self.server.adopt(child, &self.native_id);
+            self.children.insert(child.to_owned());
         }
         let mut out = Vec::new();
         self.items.on_notification(method, params, &mut out);

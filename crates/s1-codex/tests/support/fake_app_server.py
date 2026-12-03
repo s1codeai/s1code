@@ -146,6 +146,22 @@ def scenario(thread_id, turn_id, prompt):
         notify("serverRequest/resolved", {"threadId": thread_id, "requestId": request_id})
         notify("item/completed", dict(base, item=command_item(item_id, "declined"), completedAtMs=3))
         finish(thread_id, turn_id)
+    elif prompt == "subagent":
+        child, child_turn = "child-" + turn_id, "child-turn-" + turn_id
+        activity = {"type": "subAgentActivity", "agentThreadId": child, "agentPath": "/root/say_hello"}
+        started = dict(activity, id="call-" + turn_id, kind="started")
+        notify("item/started", dict(base, item=started, startedAtMs=1))
+        notify("item/completed", dict(base, item=started, completedAtMs=1))
+        notify("turn/started", {"threadId": child, "turn": turn_obj(child_turn, started=1)})
+        notify("item/started", {"threadId": child, "turnId": child_turn,
+                                "item": command_item("child-exec", "inProgress"), "startedAtMs": 1})
+        agent_message(child, child_turn, "msg-" + child_turn, "Hello.")
+        finish(child, child_turn)
+        notify("thread/closed", {"threadId": child})
+        done = dict(activity, id="subagent-completed-" + child_turn, kind="completed")
+        notify("item/completed", dict(base, item=done, completedAtMs=2))
+        agent_message(thread_id, turn_id, "msg-" + turn_id, "child said Hello.")
+        finish(thread_id, turn_id)
     elif prompt == "hang":
         notify("item/started", dict(base, item=command_item("exec-" + turn_id, "inProgress"), startedAtMs=1))
     elif prompt == "fail":
