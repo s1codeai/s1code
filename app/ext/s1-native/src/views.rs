@@ -276,6 +276,8 @@ pub struct ItemView {
     pub preview: String,
     pub tool: String,
     pub images: Vec<ImageView>,
+    pub fetch_status: Option<u32>,
+    pub fetch_content_type: Option<String>,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -501,6 +503,8 @@ pub fn item(i: &Item) -> ItemView {
         preview: String::new(),
         tool: String::new(),
         images: Vec::new(),
+        fetch_status: None,
+        fetch_content_type: None,
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -679,6 +683,16 @@ pub fn item(i: &Item) -> ItemView {
             if let Some(result) = result {
                 view.preview = generic_preview(result);
                 view.images = result_image(result);
+                view.fetch_status = result
+                    .get("status")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok());
+                view.fetch_content_type = result
+                    .get("contentType")
+                    .or_else(|| result.get("content_type"))
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
             }
             view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
@@ -706,6 +720,9 @@ fn result_image(result: &serde_json::Value) -> Vec<ImageView> {
                         .get("mimeType")
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("image/png");
+                    if !mime_type.starts_with("image/") {
+                        return None;
+                    }
                     let data = block.get("data")?.as_str()?;
                     Some(ImageView {
                         mime_type: mime_type.to_owned(),
@@ -818,7 +835,52 @@ mod trace_tests {
         assert!(!structured.preview.contains("AAAA"));
         let image = generic(serde_json::json!({"content": [{"type": "image", "data": "AAAA"}]}));
         assert_eq!(image.preview, "");
+        assert_eq!(image.images.len(), 1);
+        assert_eq!(image.images[0].mime_type, "image/png");
+        assert_eq!(image.images[0].src, "data:image/png;base64,AAAA");
         let object = generic(serde_json::json!({"rows": 3}));
         assert!(object.preview.contains("\"rows\": 3"));
+    }
+
+    #[test]
+    fn image_blocks_require_image_mime_type_and_fetch_extracts_metadata() {
+        let valid = generic(serde_json::json!({
+            "content": [{"type": "image", "mimeType": "image/webp", "data": "BBBB"}]
+        }));
+        assert_eq!(valid.images.len(), 1);
+        assert_eq!(valid.images[0].mime_type, "image/webp");
+        assert_eq!(valid.images[0].src, "data:image/webp;base64,BBBB");
+        assert_eq!(valid.preview, "");
+
+        let rejected = generic(serde_json::json!({
+            "content": [
+                {"type": "image", "mimeType": "text/html", "data": "CCCC"},
+                {"type": "image", "mimeType": "", "data": "DDDD"}
+            ]
+        }));
+        assert!(rejected.images.is_empty());
+
+        let camel = generic(serde_json::json!({
+            "status": 200,
+            "contentType": "text/html",
+            "text": "Example"
+        }));
+        assert_eq!(camel.fetch_status, Some(200));
+        assert_eq!(camel.fetch_content_type.as_deref(), Some("text/html"));
+
+        let snake = generic(serde_json::json!({
+            "status": 404,
+            "content_type": "application/json",
+            "text": "Not found"
+        }));
+        assert_eq!(snake.fetch_status, Some(404));
+        assert_eq!(
+            snake.fetch_content_type.as_deref(),
+            Some("application/json")
+        );
+
+        let plain = generic(serde_json::json!("Fetched raw string"));
+        assert_eq!(plain.fetch_status, None);
+        assert_eq!(plain.fetch_content_type, None);
     }
 }

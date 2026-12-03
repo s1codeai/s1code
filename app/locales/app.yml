@@ -592,6 +592,10 @@ detail.fetchStatus:
   en: "HTTP %{status} · %{type}"
   zh-CN: "HTTP %{status} · %{type}"
 
+detail.fetchStatusCode:
+  en: "HTTP %{status}"
+  zh-CN: "HTTP %{status}"
+
 detail.exitCode:
   en: "exit %{code}"
   zh-CN: "退出码 %{code}"

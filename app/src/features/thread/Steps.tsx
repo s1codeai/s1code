@@ -2,7 +2,6 @@ import { createMotion, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration, tn } from "../../i18n/format";
 import { approvals, currentItemIds, currentThreadId, currentTurns, item, type ContextResetReason, type ItemView } from "../../store/client";
-import { Icon } from "../../ui/Icon";
 import { Txt } from "../../ui/Txt";
 import { isExpanded, toggleExpanded } from "../shell/state";
 import { answerSummary } from "../composer/questions";
@@ -10,33 +9,10 @@ import { describeItem, exploredSummary } from "./describe";
 import { Note } from "./DetailBox";
 import { itemKey } from "./rows";
 import { StepLine } from "./StepLine";
-import { ToolView } from "./ToolView";
+import { PlanEntries, ToolView } from "./ToolView";
 
 function approvalFor(value: ItemView) {
   return approvals().find((approval) => approval.itemId === value.itemId);
-}
-
-function PlanList(props: { value: ItemView }) {
-  return (
-    <Note>
-      <View class="gap-1">
-        <Each of={props.value.entries} key="index">
-          {(entry) => (
-            <View class="flex-row items-center gap-2">
-              <Icon
-                name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "dashed-circle"}
-                size={14}
-                tone={entry().status === "pending" ? "4" : "2"}
-              />
-              <Txt size="step" tone={entry().status === "inProgress" ? "1" : "3"}>
-                {entry().content}
-              </Txt>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Note>
-  );
 }
 
 function Detail(props: { value: ItemView }) {
@@ -49,10 +25,7 @@ function Detail(props: { value: ItemView }) {
           </Txt>
         </Note>
       </If>
-      <If when={props.value.kind === "plan"}>
-        <PlanList value={props.value} />
-      </If>
-      <If when={props.value.kind === "readSearch" || props.value.kind === "generic" || props.value.kind === "editDiff" || props.value.kind === "execCommand" || props.value.kind === "delegation"}>
+      <If when={props.value.kind === "plan" || props.value.kind === "readSearch" || props.value.kind === "generic" || props.value.kind === "editDiff" || props.value.kind === "execCommand" || props.value.kind === "delegation"}>
         <ToolView item={props.value} />
       </If>
       <If when={props.value.kind === "userMsg"}>
@@ -155,7 +128,13 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
       <If when={livePlan()}>
         {(plan) => {
           const motion = createMotion({ enter: { duration: 180, keyframes: { opacity: [0, 1] } } });
-          return <View style={motion.style}><PlanList value={plan()} /></View>;
+          return (
+            <View style={motion.style}>
+              <Note>
+                <PlanEntries entries={plan().entries} />
+              </Note>
+            </View>
+          );
         }}
       </If>
       <StepLine

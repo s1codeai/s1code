@@ -283,6 +283,9 @@ test("the inbox lists waiting approvals and clears once handled", async () => {
   await app.press("id:nav-inbox");
   await app.waitFor("id:inbox-panel");
   expect(app.shows("id:inbox-empty")).toBe(false);
+  expect(app.shows("id:inbox-group-local")).toBe(true);
+  expect(app.texts()).toContain("This Mac");
+  expect(app.texts()).not.toContain("local");
   expect(app.texts()).toContain("Deny");
   expect(app.texts()).toContain("Open");
   expect(app.shows("id:inbox-once-0")).toBe(true);
@@ -290,21 +293,6 @@ test("the inbox lists waiting approvals and clears once handled", async () => {
   await app.waitFor("id:inbox-empty");
   await app.keyboard.press("escape");
   await app.waitFor("id:inbox-panel", { state: "gone" });
-  expect(missingKeys(app.texts())).toEqual([]);
-});
-
-test("the subagents tab lists a running child and pins it read-only", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
-  await app.waitFor("id:sidebar", { timeout: 10000 });
-  await app.press("id:nav-new");
-  await app.type("id:new-input", "Delegate the parser work");
-  await app.press("id:new-send");
-  await app.waitFor("id:approval-dock", { timeout: 12000 });
-  await app.press("id:approval-once");
-  await app.press("id:chip-changes");
-  await app.waitFor("id:tab-subagents");
-  await app.press("id:tab-subagents");
-  await app.waitFor("id:subagents-panel");
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -350,3 +338,165 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().some(line => line.includes(deny ? "denied" : "Fixed."))).toBe(true);
   });
 }
+
+test("inbox open closes the dialog and navigates to the pending thread", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "Inspect parser approval");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-dock", { timeout: 12000 });
+  await app.press("id:sidebar >> text:Check the parser again >> nth=0");
+  await app.waitFor("id:approval-dock", { state: "gone" });
+  await app.press("id:nav-inbox");
+  await app.waitFor("id:inbox-panel");
+  expect(app.shows("id:inbox-open-0")).toBe(true);
+  await app.press("id:inbox-open-0");
+  await app.waitFor("id:inbox-panel", { state: "gone" });
+  await app.waitFor("id:approval-dock");
+  expect(app.texts()).toContain("Inspect parser approval");
+  await app.press("id:approval-once");
+  await app.waitFor("id:approval-dock", { state: "gone" });
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("tools-rich renders terminal ANSI, diff, search, fetch, image and structured views", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:agent-menu", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "tools-rich");
+  await app.press("id:model-tools-rich");
+  await app.type("id:new-input", "Inspect tools");
+  await app.press("id:new-send");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Tool inspection complete. One command failed.")), { timeout: 15000 });
+  await app.waitFor("id:worked");
+  await app.press("id:worked");
+
+  await app.press("text:parser.rs");
+  await app.waitFor("id:tool-search");
+  expect(app.texts().some((text) => text.includes("parse_line"))).toBe(true);
+
+  await app.press("text:parse_line");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("src/parser.rs:1")));
+
+  await app.press("text:sample.rs >> nth=0");
+  await app.waitFor("id:tool-diff");
+  expect(app.texts()).toContain("src/sample.rs");
+
+  await app.press("text:cargo test --color always");
+  await app.waitFor("id:tool-terminal");
+  expect(app.texts()).toContain("PASS");
+  expect(app.texts().some((text) => text.includes("\x1b") || text.includes("[32m"))).toBe(false);
+  expect(app.shows("id:tool-terminal >> text:Open in workbench")).toBe(true);
+
+  await app.press("id:tool-terminal >> text:Open in workbench");
+  await app.waitFor("id:workbench-body >> id:tool-terminal");
+  expect(app.shows("id:workbench-body >> text:Open in workbench")).toBe(false);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:tab-tools");
+  expect(app.texts()).toContain("Tool output");
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main");
+
+  await app.press("text:https://example.org/parser");
+  await app.waitFor("id:tool-fetch");
+  expect(app.shows("id:tool-fetch >> text:HTTP 200 · text/html")).toBe(false);
+
+  await app.press("text:Fetched >> nth=1");
+  await app.waitFor("id:tool-fetch >> text:HTTP 200 · text/html");
+  expect(app.shows("id:tool-fetch >> text:Parser reference")).toBe(true);
+
+  await app.press("text:images/preview");
+  await app.waitFor("id:tool-image");
+  expect(app.shows("id:tool-image >> text:image/png")).toBe(true);
+
+  await app.press("text:docs/lookup >> nth=1");
+  await app.waitFor("id:tool-structured");
+  expect(app.texts().some((text) => text.includes("Two matches"))).toBe(true);
+
+  await app.press("text:Review parser cases");
+  await app.waitFor("id:tool-delegation");
+  expect(app.shows("id:tool-delegation >> text:Reviewed all three cases.")).toBe(true);
+
+  await app.press("text:2 items, 1 done");
+  await app.waitFor("id:tool-plan");
+  expect(app.shows("id:tool-plan >> text:Inspect results")).toBe(true);
+
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("M12 workbench, inbox and typed tools render in zh-CN", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "zh-CN" } });
+  await app.waitFor("text:用时", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  for (const expected of ["变更", "文件", "上下文", "子任务"]) {
+    expect(app.texts()).toContain(expected);
+  }
+  await app.press("id:tab-context");
+  await app.waitFor("id:context-panel");
+  expect(app.texts()).toContain("上下文窗口");
+  await app.press("id:tab-subagents");
+  await app.waitFor("id:subagents-panel");
+  expect(app.texts()).toContain("这个对话没有子任务");
+  await app.press("id:close-workbench");
+
+  await app.press("id:nav-new");
+  await app.type("id:new-input", "检查解析器");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-dock", { timeout: 12000 });
+  await app.press("id:nav-inbox");
+  await app.waitFor("id:inbox-panel");
+  for (const expected of ["需要你", "本机", "拒绝", "允许一次", "跳转"]) {
+    expect(app.texts()).toContain(expected);
+  }
+  await app.press("id:inbox-once-0");
+  await app.waitFor("id:inbox-empty");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:inbox-panel", { state: "gone" });
+
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "tools-rich");
+  await app.press("id:model-tools-rich");
+  await app.type("id:new-input", "检查工具");
+  await app.press("id:new-send");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Tool inspection complete. One command failed.")), { timeout: 15000 });
+  await app.waitFor("id:worked");
+  await app.press("id:worked");
+  await app.press("text:cargo test --color always");
+  await app.waitFor("id:tool-terminal");
+  expect(app.texts()).toContain("退出码 1");
+  expect(app.shows("id:tool-terminal >> text:在工作台打开")).toBe(true);
+  await app.press("id:tool-terminal >> text:在工作台打开");
+  await app.waitFor("id:workbench-body >> id:tool-terminal");
+  expect(app.shows("id:workbench-body >> text:在工作台打开")).toBe(false);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:tab-tools");
+  expect(app.texts()).toContain("工具详情");
+  expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("the subagents tab lists a running child and pins it read-only", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.press("id:model-delegate");
+  await app.type("id:new-input", "Delegate the parser work");
+  await app.press("id:new-send");
+  await app.waitFor("id:toggle-workbench", { timeout: 10000 });
+  await app.press("id:toggle-workbench");
+  await app.waitFor("id:tab-subagents");
+  await app.press("id:tab-subagents");
+  await app.waitFor("id:subagents-panel");
+  await app.waitFor("id:subagents-panel >> text:Sandbox approvals", { timeout: 12000 });
+  await app.press("id:subagents-panel >> label:Pin to workbench >> nth=0");
+  await app.waitFor("id:pinned-child");
+  expect(app.shows("id:pinned-child >> text:Read-only")).toBe(true);
+  expect(app.shows("id:pinned-child >> text:Sandbox questions")).toBe(true);
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:tab-child");
+  expect(missingKeys(app.texts())).toEqual([]);
+});
