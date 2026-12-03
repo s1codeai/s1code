@@ -350,7 +350,9 @@ impl Engine {
                 });
                 for child in children {
                     if let Ok(thread) = self.store().thread(&child) {
-                        self.hub().publish_env(&EnvEvent::ThreadUpserted { thread });
+                        self.hub().publish_env(&EnvEvent::ThreadUpserted {
+                            thread: Box::new(thread),
+                        });
                     }
                 }
                 to_value(Ok(Empty {}))
@@ -463,7 +465,7 @@ impl Engine {
                     now_ms(),
                 )?;
                 self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                    thread: thread.clone(),
+                    thread: Box::new(thread.clone()),
                 });
                 to_value(Ok(thread))
             }
@@ -559,7 +561,7 @@ impl Engine {
             self.runtime(&params.thread_id).send(Command::Configure);
         }
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: thread.clone(),
+            thread: Box::new(thread.clone()),
         });
         Ok(thread)
     }

@@ -274,9 +274,9 @@ impl Runtime {
     fn set_status(&self, status: ThreadStatus) {
         match self.store().set_status(&self.thread_id, status, now_ms()) {
             Ok(thread) => {
-                self.shared
-                    .hub
-                    .publish_env(&EnvEvent::ThreadUpserted { thread });
+                self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
+                    thread: Box::new(thread),
+                });
                 self.shared.mcp.notices.status_changed();
             }
             Err(err) => tracing::error!(thread = %self.thread_id, "status update failed: {err}"),
@@ -648,9 +648,9 @@ impl Runtime {
                     .set_git_status(&self.thread_id, status.as_ref())
                 {
                     Ok(Some(thread)) => {
-                        self.shared
-                            .hub
-                            .publish_env(&EnvEvent::ThreadUpserted { thread });
+                        self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
+                            thread: Box::new(thread),
+                        });
                     }
                     Ok(None) => {}
                     Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),

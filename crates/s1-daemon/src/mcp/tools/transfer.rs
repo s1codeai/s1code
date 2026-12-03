@@ -217,7 +217,7 @@ fn fork(
         updated_at: at,
     })?;
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: target.clone(),
+        thread: Box::new(target.clone()),
     });
     Ok(TransferResult::Created {
         sequence: target.last_seq,

@@ -207,7 +207,7 @@ mod tests {
         EventFrame::env(
             seq,
             &EnvEvent::ThreadUpserted {
-                thread: ThreadSummary {
+                thread: Box::new(ThreadSummary {
                     thread_id: thread.clone(),
                     project_id: ProjectId::from_raw("prj_1"),
                     parent_thread_id: None,
@@ -229,7 +229,7 @@ mod tests {
                     creation_source: Default::default(),
                     created_at: 1,
                     updated_at: seq as i64,
-                },
+                }),
             },
         )
     }

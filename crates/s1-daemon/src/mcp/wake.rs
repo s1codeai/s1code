@@ -71,9 +71,9 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
 
 pub(super) fn publish_result(engine: &Engine, child: &ThreadId) -> StoreResult<()> {
     let thread = engine.store().thread(child)?;
-    engine
-        .hub()
-        .publish_env(&EnvEvent::ThreadUpserted { thread });
+    engine.hub().publish_env(&EnvEvent::ThreadUpserted {
+        thread: Box::new(thread),
+    });
     Ok(())
 }
 

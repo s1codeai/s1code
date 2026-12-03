@@ -124,7 +124,7 @@ impl EnvState {
             }
             EnvEvent::ThreadUpserted { thread } => {
                 let id = thread.thread_id.clone();
-                change.thread_list = self.threads.insert(id.clone(), thread).is_none();
+                change.thread_list = self.threads.insert(id.clone(), *thread).is_none();
                 change.threads.push(id);
             }
             EnvEvent::ThreadRemoved { thread_id } => {
@@ -209,20 +209,20 @@ mod tests {
         env.apply(
             1,
             EnvEvent::ThreadUpserted {
-                thread: thread("thr_p", None, 5),
+                thread: Box::new(thread("thr_p", None, 5)),
             },
         );
         let change = env.apply(
             2,
             EnvEvent::ThreadUpserted {
-                thread: thread("thr_c", Some("thr_p"), 9),
+                thread: Box::new(thread("thr_c", Some("thr_p"), 9)),
             },
         );
         assert!(change.thread_list);
         let again = env.apply(
             3,
             EnvEvent::ThreadUpserted {
-                thread: thread("thr_c", Some("thr_p"), 10),
+                thread: Box::new(thread("thr_c", Some("thr_p"), 10)),
             },
         );
         assert!(!again.thread_list);
