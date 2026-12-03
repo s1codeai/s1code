@@ -416,16 +416,6 @@ export async function implementPlan(text: string): Promise<ActionResult> {
   return implementPlanFor(thread, text);
 }
 
-export async function setPlanModeFor(envId: string, threadId: string, plan: boolean): Promise<ActionResult> {
-  return Client.setInteractionMode(envId, threadId, plan ? "plan" : "default");
-}
-
-export async function setPlanMode(plan: boolean): Promise<ActionResult> {
-  const selected = selection();
-  if (!selected) return failed("unknownThread");
-  return setPlanModeFor(selected.envId, selected.threadId, plan);
-}
-
 export async function updatePermissionFor(envId: string, threadId: string, mode: PermissionMode): Promise<ActionResult> {
   return Client.updateThread(envId, threadId, mode);
 }
@@ -458,12 +448,12 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
-export type ThreadChoice = { plan: boolean; projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string };
+export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string };
 
 export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
   const { projectId, agentId, mode, model, effort } = choice;
-  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: choice.plan ? "plan" : "default", model, effort, title: titleFrom(text) });
+  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: "default", model, effort, title: titleFrom(text) });
   if (!created.ok || !created.id) return created;
   preferredProjectSignal.set(projectId);
   openThread(created.id, LOCAL);

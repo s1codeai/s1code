@@ -20,17 +20,25 @@ export type SettingsPage =
   | "about";
 export type DetailsRow = "location" | "editor" | "branch" | "changes" | "subagents" | "context";
 
+export type FileStop = string | null;
+
 type ThreadWorkbenchState = {
   panes: WorkbenchPane[];
   activeId: string | null;
   open: boolean;
   maximized: boolean;
+  back: FileStop[];
+  forward: FileStop[];
+  recent: string[];
 };
 
 const widthKey = "workbench-width";
 const detailsKey = "details-card";
 const detailsRowsKey = "details-card-rows";
 const contextOpenKey = "details-context-open";
+const fileTreeKey = "files-tree-open";
+const MAX_FILE_HISTORY = 50;
+const MAX_RECENT_FILES = 8;
 const DEFAULT_WORKBENCH_WIDTH = 540;
 const MIN_WORKBENCH_WIDTH = 360;
 const MIN_CONVERSATION_WIDTH = 360;
@@ -45,6 +53,10 @@ const workbenchFile = signal<string | null>(null);
 const fileTargets = signal<Map<string, number>>(new Map());
 const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
 const workbenchMaximized = signal(false);
+const fileBack = signal<FileStop[]>([]);
+const fileForward = signal<FileStop[]>([]);
+const fileRecent = signal<string[]>([]);
+const fileTree = signal(true);
 const workbenchByThread = signal<Map<string, ThreadWorkbenchState>>(new Map());
 const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 const details = signal(true);
@@ -83,6 +95,14 @@ export const workbenchWidthValue = () => workbenchWidth();
 export const workbenchMinWidth = MIN_WORKBENCH_WIDTH;
 export const workbenchMaxWidth = () =>
   Math.max(MIN_WORKBENCH_WIDTH, Math.min(Math.round(windowSize().width * 0.7), windowSize().width - MIN_CONVERSATION_WIDTH));
+export const canFileBack = () => fileBack().length > 0;
+export const canFileForward = () => fileForward().length > 0;
+export const fileTreeOpen = () => fileTree();
+export const recentFiles = () => fileRecent();
+export function setFileTreeOpen(open: boolean) {
+  fileTree.set(open);
+  Storage.setItem(fileTreeKey, open ? "1" : "0").catch(() => {});
+}
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
 export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === currentThreadId());
 
@@ -97,7 +117,7 @@ export function toggleContextExpanded() {
 }
 
 function snapshot(): ThreadWorkbenchState {
-  return { panes: panesSignal(), activeId: activePaneId(), open: panelOpen(), maximized: workbenchMaximized() };
+  return { panes: panesSignal(), activeId: activePaneId(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
 
 function persist(threadId: string | null = currentThreadId()) {
@@ -107,18 +127,7 @@ function persist(threadId: string | null = currentThreadId()) {
 }
 
 function insertPane(panes: WorkbenchPane[], pane: WorkbenchPane, after: string | null): WorkbenchPane[] {
-  const existing = panes.findIndex((candidate) => candidate.id === pane.id);
-  if (existing !== -1) {
-    const current = panes[existing]!;
-    if (current.kind === "file" && pane.kind === "file" && current.preview && !pane.preview) {
-      return panes.map((candidate, index) => (index === existing ? pane : candidate));
-    }
-    return panes;
-  }
-  if (pane.kind === "file" && pane.preview) {
-    const preview = panes.findIndex((candidate) => candidate.kind === "file" && candidate.preview);
-    if (preview !== -1) return panes.map((candidate, index) => (index === preview ? pane : candidate));
-  }
+  if (panes.some((candidate) => candidate.id === pane.id)) return panes;
   const anchor = after ? panes.findIndex((candidate) => candidate.id === after) : -1;
   if (anchor === -1) return [...panes, pane];
   return [...panes.slice(0, anchor + 1), pane, ...panes.slice(anchor + 1)];
@@ -132,7 +141,15 @@ export function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string |
     const saved = workbenchByThread().get(owner);
     const panes = insertPane(saved?.panes ?? [], pane, saved?.activeId ?? null);
     workbenchByThread.update((map) =>
-      new Map(map).set(owner, { panes, activeId: pane.id, open: true, maximized: saved?.maximized ?? false }),
+      new Map(map).set(owner, {
+        panes,
+        activeId: pane.id,
+        open: true,
+        maximized: saved?.maximized ?? false,
+        back: saved?.back ?? [],
+        forward: saved?.forward ?? [],
+        recent: saved?.recent ?? [],
+      }),
     );
     return;
   }
@@ -147,14 +164,95 @@ export function openWorkbench(kind: "changes" | "files", file?: string) {
   openWorkbenchPane(kind === "changes" ? { id: "changes", kind: "changes" } : { id: "files", kind: "files" });
 }
 
+function stopOf(pane: WorkbenchPane | null): FileStop | undefined {
+  if (pane?.kind === "file") return pane.path;
+  if (pane?.kind === "files") return null;
+  return undefined;
+}
+
+export const activeFileStop = (): FileStop | undefined => stopOf(activeWorkbenchPane());
+
+function reusableSlot(panes: WorkbenchPane[], activeId: string | null): string | undefined {
+  const active = panes.find((pane) => pane.id === activeId);
+  if (active && (active.kind === "files" || (active.kind === "file" && active.preview))) return active.id;
+  return panes.find((pane) => pane.kind === "file" && pane.preview)?.id;
+}
+
+export function placeFile(panes: WorkbenchPane[], activeId: string | null, path: string, pinned: boolean): WorkbenchPane[] {
+  const pane: WorkbenchPane = { id: `file:${path}`, kind: "file", path, preview: !pinned };
+  const existing = panes.find((candidate) => candidate.id === pane.id);
+  if (existing) return pinned ? panes.map((candidate) => (candidate.id === pane.id ? pane : candidate)) : panes;
+  const slot = reusableSlot(panes, activeId);
+  if (slot) return panes.map((candidate) => (candidate.id === slot ? pane : candidate));
+  return insertPane(panes, pane, activeId);
+}
+
+function recordStop(to: FileStop) {
+  const from = activeFileStop();
+  if (from === undefined || from === to) return;
+  fileBack.set([...fileBack(), from].slice(-MAX_FILE_HISTORY));
+  fileForward.set([]);
+}
+
+function showFile(path: string, pinned: boolean) {
+  fileRecent.set([path, ...fileRecent().filter((entry) => entry !== path)].slice(0, MAX_RECENT_FILES));
+  panesSignal.set(placeFile(panesSignal(), activePaneId(), path, pinned));
+  activePaneId.set(`file:${path}`);
+  panelOpen.set(true);
+  persist();
+}
+
+function showFilesHome() {
+  const panes = panesSignal();
+  const home: WorkbenchPane = { id: "files", kind: "files" };
+  if (!panes.some((pane) => pane.id === home.id)) {
+    const active = panes.find((pane) => pane.id === activePaneId());
+    panesSignal.set(
+      active?.kind === "file" && active.preview
+        ? panes.map((pane) => (pane.id === active.id ? home : pane))
+        : insertPane(panes, home, activePaneId()),
+    );
+  }
+  activePaneId.set(home.id);
+  panelOpen.set(true);
+  persist();
+}
+
+function showStop(stop: FileStop) {
+  if (stop === null) showFilesHome();
+  else showFile(stop, false);
+}
+
 export function openFileInWorkbench(path: string, line?: number, pinned = false) {
+  if (!currentThreadId()) return;
   fileTargets.update((current) => {
     const next = new Map(current);
     if (line === undefined) next.delete(path);
     else next.set(path, line);
     return next;
   });
-  openWorkbenchPane({ id: `file:${path}`, kind: "file", path, preview: !pinned });
+  recordStop(path);
+  showFile(path, pinned);
+}
+
+export function fileGoBack() {
+  const back = fileBack();
+  const target = back[back.length - 1];
+  if (target === undefined) return;
+  const from = activeFileStop();
+  fileBack.set(back.slice(0, -1));
+  if (from !== undefined) fileForward.set([...fileForward(), from]);
+  showStop(target);
+}
+
+export function fileGoForward() {
+  const forward = fileForward();
+  const target = forward[forward.length - 1];
+  if (target === undefined) return;
+  const from = activeFileStop();
+  fileForward.set(forward.slice(0, -1));
+  if (from !== undefined) fileBack.set([...fileBack(), from].slice(-MAX_FILE_HISTORY));
+  showStop(target);
 }
 
 export function pinPane(id: string) {
@@ -332,6 +430,9 @@ export function restoreWorkbenchForThread(threadId: string | null) {
     activePaneId.set(saved?.activeId ?? null);
     panelOpen.set(saved?.open ?? false);
     workbenchMaximized.set(saved?.maximized ?? false);
+    fileBack.set(saved?.back ?? []);
+    fileForward.set(saved?.forward ?? []);
+    fileRecent.set(saved?.recent ?? []);
   });
 }
 
@@ -346,13 +447,15 @@ export function forgetThreadWorkbench(threadId: string) {
 }
 
 export async function restoreWorkbench() {
-  const [savedWidth, savedDetails, savedRows, savedContext] = await Promise.all([
+  const [savedWidth, savedDetails, savedRows, savedContext, savedTree] = await Promise.all([
     Storage.getItem(widthKey).catch(() => null),
     Storage.getItem(detailsKey).catch(() => null),
     Storage.getItem(detailsRowsKey).catch(() => null),
     Storage.getItem(contextOpenKey).catch(() => null),
+    Storage.getItem(fileTreeKey).catch(() => null),
   ]);
   contextOpen.set(savedContext === "1");
+  if (savedTree !== null) fileTree.set(savedTree === "1");
   const width = savedWidth === null ? Number.NaN : Number(savedWidth);
   if (Number.isFinite(width)) workbenchWidth.set(Math.max(MIN_WORKBENCH_WIDTH, Math.round(width)));
   if (savedDetails !== null) details.set(savedDetails === "1");

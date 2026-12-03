@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { isCompact } from "../../ui/layout";
 import { approvalsFor, currentThreadId, type ThreadStatus, type ThreadView } from "../../store/client";
 import { draftOf } from "../shell/state";
 
@@ -23,6 +24,10 @@ const viewKey = "sidebar.view";
 const seenKey = "sidebar.seen";
 const collapsedKey = "sidebar.collapsed";
 const foldedKey = "sidebar.folded";
+const widthKey = "sidebar.width";
+
+export const SIDEBAR_MIN_WIDTH = 200;
+export const SIDEBAR_MAX_WIDTH = 480;
 
 export const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
 
@@ -30,10 +35,22 @@ const viewState = signal<SidebarView>(defaultView);
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
 const collapsedState = signal(false);
 const foldedState = signal<string[]>([]);
+const widthState = signal<number | null>(null);
 let seenLoaded = false;
 
 export const sidebarView = () => viewState();
 export const sidebarCollapsed = () => collapsedState();
+export const sidebarWidth = () => widthState() ?? (isCompact() ? 220 : 260);
+
+function clampWidth(width: number): number {
+  return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, width)));
+}
+
+export function setSidebarWidth(width: number) {
+  const next = clampWidth(width);
+  widthState.set(next);
+  Storage.setItem(widthKey, String(next)).catch(() => {});
+}
 
 export function setSidebarCollapsed(collapsed: boolean) {
   collapsedState.set(collapsed);
@@ -125,14 +142,17 @@ function parseSeen(raw: string | null): Seen {
 }
 
 export async function restoreSidebar() {
-  const [view, seen, collapsed, folded] = await Promise.all([
+  const [view, seen, collapsed, folded, width] = await Promise.all([
     Storage.getItem(viewKey).catch(() => null),
     Storage.getItem(seenKey).catch(() => null),
     Storage.getItem(collapsedKey).catch(() => null),
     Storage.getItem(foldedKey).catch(() => null),
+    Storage.getItem(widthKey).catch(() => null),
   ]);
   viewState.set(parseView(view));
   collapsedState.set(collapsed === "1");
+  const savedWidth = Number(width);
+  if (width && Number.isFinite(savedWidth)) widthState.set(clampWidth(savedWidth));
   foldedState.set(parseFolded(folded));
   const restored = parseSeen(seen);
   seenState.update((current) => ({ since: restored.since, threads: { ...restored.threads, ...current.threads } }));

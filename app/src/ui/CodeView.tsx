@@ -6,7 +6,6 @@ export type CodeViewProps = {
   wrap: boolean;
   line?: number;
   testID?: string;
-  onEngage?: () => void;
 };
 
 export function CodeView(props: CodeViewProps) {
@@ -23,7 +22,6 @@ export function CodeView(props: CodeViewProps) {
       softWrap={props.wrap}
       fontSize={12}
       class="min-h-0 flex-1"
-      onFocus={() => props.onEngage?.()}
     />
   );
 }

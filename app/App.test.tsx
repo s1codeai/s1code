@@ -207,6 +207,22 @@ test("the compact layout keeps a narrower sidebar and the workbench overlays", a
   await app.waitFor("id:workbench", { state: "gone" });
 });
 
+test("dragging the sidebar edge resizes it, keeps the width, and moves its window controls along", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  expect(app.layout("id:sidebar")?.width).toBe(260);
+  const before = app.layout("id:toggle-sidebar")!.x;
+  await app.drag("label:Resize sidebar", { x: 80 });
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 340);
+  expect(app.layout("id:toggle-sidebar")!.x - before).toBe(80);
+  expect(app.layout("id:main")!.x).toBeGreaterThanOrEqual(340);
+  await app.drag("label:Resize sidebar", { x: -400 });
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 200);
+  const reopened = await open("./App.tsx", { ...wide, platform: "macos", storage: { "sidebar.width": "300" } });
+  await reopened.waitFor("text:Worked for", { timeout: 10000 });
+  expect(reopened.layout("id:sidebar")?.width).toBe(300);
+});
+
 test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
@@ -246,10 +262,25 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.waitFor("id:file-dir-src", { timeout: 10000 });
   await app.press("id:file-dir-src");
   await app.waitFor("id:file-tree-src/parser.rs");
+  expect(app.shows("id:files-home")).toBe(true);
+  expect(app.enabled("id:files-back")).toBe(false);
   await app.press("id:file-tree-src/parser.rs");
   await app.waitFor("id:tab-file-src/parser.rs");
+  expect(app.shows("id:tab-files")).toBe(false);
   await app.waitFor("id:file-viewer");
   await app.waitFor("id:file-text");
+  expect(app.shows("id:files-tree")).toBe(true);
+  await app.press("id:files-back");
+  await app.waitFor("id:files-home");
+  expect(app.shows("id:tab-files")).toBe(true);
+  expect(app.shows("id:tab-file-src/parser.rs")).toBe(false);
+  await app.waitFor("id:files-recent-src/parser.rs");
+  await app.press("id:files-forward");
+  await app.waitFor("id:tab-file-src/parser.rs");
+  await app.press("id:files-tree-toggle");
+  await app.waitFor("id:files-tree", { state: "gone" });
+  await app.press("id:files-tree-toggle");
+  await app.waitFor("id:files-tree");
   await app.keyboard.press("mod+w");
   await app.waitFor("id:tab-file-src/parser.rs", { state: "gone" });
   await app.keyboard.press("mod+shift+t");
@@ -257,9 +288,9 @@ test("the right panel opens tabs from the launcher, previews files, and remember
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("id:workbench", { state: "gone" });
   await app.keyboard.press("mod+alt+b");
-  await app.waitFor("id:tab-files");
+  await app.waitFor("id:tab-file-src/parser.rs");
   expect(app.shows("id:tab-changes")).toBe(true);
-  await app.rightClick("id:tab-files");
+  await app.rightClick("id:tab-changes");
   await app.waitFor("id:tab-menu-close");
   await app.keyboard.press("escape");
   await app.press("id:close-workbench");

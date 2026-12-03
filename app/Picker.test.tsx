@@ -12,21 +12,22 @@ test("model search selects a fake scenario for an existing chat", async () => {
   await app.waitFor("text:tools-rich");
 });
 
-test("browsing another agent and model commits only the chosen native reasoning variant", async () => {
+test("the picker applies each model and reasoning choice in place and stays open until dismissed", async () => {
   const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo");
   await app.press("id:harness-menu");
+  expect(app.shows("id:picker-plan")).toBe(false);
   await app.press("id:harness-agy-preview");
+  expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
   await app.press("id:model-gemini-4-neon-low");
+  await app.waitFor("id:harness-menu >> text:Gemini 4 Neon (Low)");
+  expect(app.shows("id:picker-search")).toBe(true);
   expect(app.shows("id:effort-default")).toBe(false);
   expect(app.layout("id:effort-high")!.x > app.layout("id:model-gemini-4-neon-low")!.x).toBe(true);
-  await app.keyboard.press("escape");
-  expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
-  await app.press("id:harness-menu");
-  expect(app.shows("id:model-sidebar-development")).toBe(true);
-  await app.press("id:harness-agy-preview");
-  await app.press("id:model-gemini-4-neon-low");
   await app.press("id:effort-high");
+  await app.waitFor("id:harness-menu >> text:Gemini 4 Neon (High)");
+  expect(app.shows("id:picker-search")).toBe(true);
+  await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
   expect(app.shows("id:harness-menu >> text:Gemini 4 Neon (High)")).toBe(true);
 });
