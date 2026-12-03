@@ -42,10 +42,6 @@ fn candidates() -> Vec<PathBuf> {
     list
 }
 
-fn is_online() -> bool {
-    STATE.with(|s| matches!(&s.borrow().source, Source::Live(live) if live.link == Link::Online))
-}
-
 pub fn is_live() -> bool {
     STATE.with(|s| matches!(s.borrow().source, Source::Live(_)))
 }
@@ -117,9 +113,6 @@ async fn pump(generation: u64, mut rx: mpsc::UnboundedReceiver<Update>) {
         };
         if link_changed {
             post_environments();
-            if is_online() {
-                crate::terminal::reattach();
-            }
         }
         publish(&change);
     }

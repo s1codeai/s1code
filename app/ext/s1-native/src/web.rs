@@ -130,7 +130,6 @@ fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
             for id in watched {
                 watch(&id);
             }
-            crate::terminal::reattach();
             post_environments();
             if let Some(change) = change {
                 publish(&change);

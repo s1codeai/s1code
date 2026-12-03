@@ -578,4 +578,18 @@ impl Client {
         let id = crate::terminal::subscribe(terminal_id.clone(), listener);
         Stop::new(move || crate::terminal::unsubscribe(&terminal_id, id))
     }
+
+    pub async fn terminal_attach(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::attach(terminal_id).await
+    }
+
+    pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
+        if !local(&env_id) {
+            return ActionResult::failed(FailureCode::UnknownEnvironment);
+        }
+        crate::terminal::detach(terminal_id).await
+    }
 }

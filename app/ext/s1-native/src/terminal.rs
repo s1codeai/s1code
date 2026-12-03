@@ -129,7 +129,7 @@ fn tail(cursor: Option<u64>, attachment: &TerminalAttachment) -> Option<usize> {
 }
 
 pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 {
-    let id = TERMINALS.with(|t| {
+    TERMINALS.with(|t| {
         let mut t = t.borrow_mut();
         t.next += 1;
         let id = t.next;
@@ -144,37 +144,37 @@ pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 
                 exited: false,
             });
         id
-    });
-    attach(terminal_id);
-    id
+    })
 }
 
 pub fn unsubscribe(terminal_id: &str, id: u64) {
-    let last = TERMINALS.with(|t| {
+    TERMINALS.with(|t| {
         let mut t = t.borrow_mut();
-        let Some(entry) = t.entries.get_mut(terminal_id) else {
-            return false;
-        };
-        entry.listeners.retain(|l| l.id != id);
-        if entry.listeners.is_empty() {
-            t.entries.remove(terminal_id);
-            return true;
+        if let Some(entry) = t.entries.get_mut(terminal_id) {
+            entry.listeners.retain(|l| l.id != id);
+            if entry.listeners.is_empty() {
+                t.entries.remove(terminal_id);
+            }
         }
-        false
     });
-    if last && let Some(session) = session::current() {
-        let terminal_id = TerminalId::from_raw(terminal_id);
-        spawn(async move {
-            let _ = session
-                .request::<TerminalDetach>(&TerminalRef { terminal_id })
-                .await;
-        });
-    }
 }
 
-fn attach(terminal_id: String) {
+pub async fn detach(terminal_id: String) -> ActionResult {
+    if TERMINALS.with(|t| t.borrow().entries.contains_key(&terminal_id)) {
+        return ActionResult::ok();
+    }
     let Some(session) = session::current() else {
-        return;
+        return ActionResult::ok();
+    };
+    let params = TerminalRef {
+        terminal_id: TerminalId::from_raw(terminal_id),
+    };
+    done(session.request::<TerminalDetach>(&params).await)
+}
+
+pub async fn attach(terminal_id: String) -> ActionResult {
+    let Some(session) = session::current() else {
+        return ActionResult::failed(FailureCode::Disconnected);
     };
     let Some(serial) = TERMINALS.with(|t| {
         let mut t = t.borrow_mut();
@@ -184,48 +184,51 @@ fn attach(terminal_id: String) {
         entry.early.clear();
         Some(entry.serial)
     }) else {
-        return;
+        return ActionResult::ok();
     };
-    spawn(async move {
-        let params = TerminalAttachParams {
-            terminal_id: TerminalId::from_raw(terminal_id.clone()),
-            after: None,
+    let params = TerminalAttachParams {
+        terminal_id: TerminalId::from_raw(terminal_id.clone()),
+        after: None,
+    };
+    let result = session.request::<TerminalAttach>(&params).await;
+    let code = result.as_ref().err().map(|error| error.code);
+    TERMINALS.with(|t| {
+        let mut t = t.borrow_mut();
+        let Some(entry) = t.entries.get_mut(&terminal_id) else {
+            return;
         };
-        let result = session.request::<TerminalAttach>(&params).await;
-        TERMINALS.with(|t| {
-            let mut t = t.borrow_mut();
-            let Some(entry) = t.entries.get_mut(&terminal_id) else {
-                return;
-            };
-            if entry.serial != serial {
-                return;
-            }
-            entry.attaching = false;
-            let early = std::mem::take(&mut entry.early);
-            match result {
-                Ok(attachment) => {
-                    for listener in &mut entry.listeners {
-                        if listener.exited {
-                            continue;
-                        }
-                        listener.replay(&attachment);
-                        for (seq, event) in &early {
-                            listener.apply(*seq, event);
-                        }
-                        if let Some(code) = attachment.terminal.exited {
-                            listener.exit(Some(code));
-                        }
+        if entry.serial != serial {
+            return;
+        }
+        entry.attaching = false;
+        let early = std::mem::take(&mut entry.early);
+        match result {
+            Ok(attachment) => {
+                for listener in &mut entry.listeners {
+                    if listener.exited {
+                        continue;
+                    }
+                    listener.replay(&attachment);
+                    for (seq, event) in &early {
+                        listener.apply(*seq, event);
+                    }
+                    if let Some(code) = attachment.terminal.exited {
+                        listener.exit(Some(code));
                     }
                 }
-                Err(error) if error.code == ErrorCode::NotFound => {
-                    for listener in &mut entry.listeners {
-                        listener.exit(None);
-                    }
-                }
-                Err(_) => {}
             }
-        });
+            Err(error) if error.code == ErrorCode::NotFound => {
+                for listener in &mut entry.listeners {
+                    listener.exit(None);
+                }
+            }
+            Err(_) => {}
+        }
     });
+    match code {
+        None | Some(ErrorCode::NotFound) => ActionResult::ok(),
+        Some(code) => ActionResult::failed(code),
+    }
 }
 
 pub fn on_frame(frame: &EventFrame) {
@@ -245,20 +248,6 @@ pub fn on_frame(frame: &EventFrame) {
             listener.apply(frame.seq, &event);
         }
     });
-}
-
-pub fn reattach() {
-    let ids: Vec<String> = TERMINALS.with(|t| {
-        t.borrow()
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.listeners.iter().any(|l| !l.exited))
-            .map(|(id, _)| id.clone())
-            .collect()
-    });
-    for id in ids {
-        attach(id);
-    }
 }
 
 pub async fn open(thread_id: String, cols: f64, rows: f64) -> TerminalView {

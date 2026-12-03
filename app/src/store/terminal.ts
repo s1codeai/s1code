@@ -1,5 +1,5 @@
 import { Client, type ActionResult, type TerminalListView, type TerminalView } from "s1-native";
-import { LOCAL } from "./client";
+import { LOCAL, onLocalConnectionChanged } from "./client";
 
 export type { TerminalListView, TerminalView } from "s1-native";
 
@@ -33,8 +33,17 @@ export function terminalAttach(
   onExit: (code: number | null) => void,
   envId: string = LOCAL,
 ): () => void {
-  return Client.onTerminal(envId, id, (chunk) => {
+  const stop = Client.onTerminal(envId, id, (chunk) => {
     if (chunk.kind === "exit") onExit(chunk.code ?? null);
     else onData(chunk.data, chunk.kind === "reset");
   });
+  const off = onLocalConnectionChanged((connection) => {
+    if (connection === "online") void Client.terminalAttach(envId, id);
+  });
+  void Client.terminalAttach(envId, id);
+  return () => {
+    off();
+    stop();
+    void Client.terminalDetach(envId, id);
+  };
 }
