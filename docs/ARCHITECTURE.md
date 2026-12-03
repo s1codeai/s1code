@@ -238,7 +238,9 @@ Thread 流的订阅规则：
 - 不带 `after_seq`，或落后超过阈值：返回最近 N 个条目的快照与 `snapshot_seq`，然后从该 `seq` 尾随。
 - 更早的历史用 `thread.history { before_item, limit }` 向上分页。与快照一样，每一页都会附带其条目所属轮次的摘要，使更早的轮次也能像近期轮次一样折叠为 `Worked for`。
 
-工作区文件读取是同步的只读请求，不走事件流：`workspace.files { thread_id }` 返回该工作区（worktree 优先，否则项目根）的文件清单，跳过 `.git`、`node_modules`、`target` 等重型目录并限制文件数与深度；`workspace.file.read { thread_id, path }` 返回单文件正文。两者由 Daemon 的 `crates/s1-daemon/src/files.rs` 落实：路径必须是工作区内的相对路径，解析后必须仍在工作区内，二进制文件只标记不返回正文，超限文本文件在 UTF-8 边界截断后返回前段正文并标记 `truncated`。
+工作区与仓库读取是同步的只读请求，不走事件流，作用域都是该线程的工作区（worktree 优先，否则项目根）。`workspace.entries { thread_id, dir }` 只列出一层目录（目录在前、名称不分大小写排序，从不列出 `.git`），并用 `git status --porcelain=v2` 与 `git check-ignore` 标出 Git 状态、忽略项与「目录内有改动」；`workspace.search` 在 `git ls-files` 的结果（非仓库时走带重型目录跳过的有界遍历）上做模糊路径匹配；`workspace.file.read { thread_id, path }` 返回单文件正文。三者由 `crates/s1-daemon/src/files.rs` 落实：路径必须是工作区内的相对路径，解析后必须仍在工作区内，二进制文件只标记不返回正文，超限文本文件在 UTF-8 边界截断后返回前段正文并标记 `truncated`。`git.summary`、`git.diff`、`git.refs`、`git.commits` 由 `crates/s1-daemon/src/git.rs` 直接调用 `git` 命令行（不引入 libgit2），设 `GIT_OPTIONAL_LOCKS=0` 且从不改动索引；未跟踪文件由 Daemon 自己拼出新增文件的补丁；单文件补丁超过 200 KB 或改动超过 1000 行时标记 `too_large`，只有按 `path` 单独请求时才返回正文；非仓库工作区的 `git.summary` 返回 `repo: false`，其余操作返回 `not_a_repository`。`editor.list` 与 `editor.open` 由 `crates/s1-daemon/src/editors.rs` 按应用包与 `PATH` 上的命令行探测编辑器，只返回类型化的编辑器代码，显示名由客户端决定。
+
+侧聊由 `thread.fork { parent_thread_id }` 创建：新线程设 `parent_thread_id` 与 `creation_source: side_chat`，继承父线程的项目、worktree、Agent、模型、强度、权限档位与交互模式；侧聊里不能再开侧聊，父线程没有用户消息时也拒绝。前言不按厂商分支，也暂不使用原生会话 fork：创建时登记一条 `side_chat` 类型的待消费上下文转交，首轮在 provider 连接就绪后把固定框定语与父线程用户和 Agent 文本的摘要（保留最新，至多 8000 字符）拼到提示词前面，因此 Claude Code、Codex、agy 与 Fake 走同一条路径。用户可见的时间线里只多一条 `side_chat_context` 系统项，不复制父线程历史。删除或归档（含取消归档）父线程时级联到它的侧聊；侧聊仍在 `EnvSnapshot.threads` 中，客户端按 `creation_source` 把它们从左栏隐藏。
 
 ### 7.3 事件与条目
 

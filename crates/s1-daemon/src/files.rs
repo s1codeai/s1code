@@ -1,12 +1,20 @@
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::ErrorCode;
 use s1_protocol::error::RpcError;
-use s1_protocol::ops::{WorkspaceFile, WorkspaceFileContent, WorkspaceFileList};
+use s1_protocol::ops::WorkspaceFileContent;
+use s1_protocol::workbench::{
+    EntryKind, WorkspaceEntries, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
+};
 
-const MAX_FILES: usize = 4_000;
+use crate::git::Git;
+
+const MAX_ENTRIES: usize = 2_000;
+const MAX_SEARCH_PATHS: usize = 50_000;
+const MAX_SEARCH_LIMIT: usize = 200;
 const MAX_DEPTH: usize = 12;
 const MAX_READ_BYTES: usize = 256 * 1024;
 
@@ -34,18 +42,7 @@ const BINARY_EXTS: &[&str] = &[
     "woff", "woff2", "mp3", "mp4", "mov", "avi", "wav", "flac",
 ];
 
-pub fn list(root: &Path) -> Result<WorkspaceFileList, RpcError> {
-    let mut files = Vec::new();
-    walk(root, root, 0, &mut files)?;
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    let truncated = files.len() > MAX_FILES;
-    files.truncate(MAX_FILES);
-    Ok(WorkspaceFileList {
-        root: root.display().to_string(),
-        files,
-        truncated,
-    })
-}
+type Candidate = (String, EntryKind);
 
 fn is_likely_binary(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -56,55 +53,245 @@ fn is_likely_binary(path: &Path) -> bool {
         .any(|candidate| ext.eq_ignore_ascii_case(candidate))
 }
 
-fn walk(
-    root: &Path,
-    dir: &Path,
-    depth: usize,
-    files: &mut Vec<WorkspaceFile>,
-) -> Result<(), RpcError> {
-    if depth > MAX_DEPTH || files.len() > MAX_FILES {
-        return Ok(());
-    }
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return Ok(()),
+pub async fn entries(root: &Path, dir: &str, git: &Git) -> Result<WorkspaceEntries, RpcError> {
+    let dir = dir.trim_end_matches('/');
+    let path = if dir.is_empty() {
+        root.to_path_buf()
+    } else {
+        resolve(root, dir)?
     };
-    for entry in entries.flatten() {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_symlink() {
-            continue;
+    if !path.is_dir() {
+        return Err(not_found(dir));
+    }
+    let mut entries = read_entries(&path, dir);
+    entries.sort_by(|a, b| {
+        (a.kind == EntryKind::File)
+            .cmp(&(b.kind == EntryKind::File))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let truncated = entries.len() > MAX_ENTRIES;
+    entries.truncate(MAX_ENTRIES);
+    if let Some(status) = git.status().await {
+        let mut queried: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+        if !dir.is_empty() {
+            queried.push(dir.to_owned());
         }
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let path = entry.path();
-        if file_type.is_dir() {
-            if SKIP_DIRS.contains(&name.as_ref()) {
-                continue;
+        let ignored = git.ignored(&queried).await;
+        let inside_ignored = !dir.is_empty() && ignored.contains(dir);
+        for entry in &mut entries {
+            entry.ignored = inside_ignored || ignored.contains(&entry.path);
+            match entry.kind {
+                EntryKind::File => entry.git = status.file(&entry.path),
+                EntryKind::Dir => {
+                    entry.git = status.dir(&entry.path);
+                    entry.changed_inside = status.changed_inside(&entry.path);
+                }
             }
-            walk(root, &path, depth + 1, files)?;
-            continue;
-        }
-        if !file_type.is_file() || SKIP_FILES.contains(&name.as_ref()) {
-            continue;
-        }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        let Ok(relative) = path.strip_prefix(root) else {
-            continue;
-        };
-        files.push(WorkspaceFile {
-            path: relative.to_string_lossy().replace('\\', "/"),
-            size_bytes: Some(metadata.len()),
-            binary: is_likely_binary(&path),
-        });
-        if files.len() > MAX_FILES {
-            return Ok(());
         }
     }
-    Ok(())
+    Ok(WorkspaceEntries {
+        root: root.display().to_string(),
+        dir: dir.to_owned(),
+        entries,
+        truncated,
+    })
+}
+
+fn read_entries(path: &Path, dir: &str) -> Vec<WorkspaceEntry> {
+    let Ok(listing) = std::fs::read_dir(path) else {
+        return Vec::new();
+    };
+    listing
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" || SKIP_FILES.contains(&name.as_str()) {
+                return None;
+            }
+            let meta = std::fs::metadata(entry.path()).ok()?;
+            let kind = if meta.is_dir() {
+                EntryKind::Dir
+            } else if meta.is_file() {
+                EntryKind::File
+            } else {
+                return None;
+            };
+            let path = if dir.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir}/{name}")
+            };
+            let file = kind == EntryKind::File;
+            Some(WorkspaceEntry {
+                binary: file && is_likely_binary(&entry.path()),
+                size_bytes: file.then_some(meta.len()),
+                name,
+                path,
+                kind,
+                ignored: false,
+                git: None,
+                changed_inside: false,
+            })
+        })
+        .collect()
+}
+
+pub async fn search(
+    root: &Path,
+    query: &str,
+    limit: u32,
+    git: &Git,
+) -> Result<WorkspaceSearch, RpcError> {
+    let query: Vec<char> = query.trim().to_lowercase().chars().collect();
+    if query.is_empty() {
+        return Ok(WorkspaceSearch::default());
+    }
+    let limit = (limit as usize).clamp(1, MAX_SEARCH_LIMIT);
+    let listed = if git.is_repo().await {
+        git.listed_files().await
+    } else {
+        None
+    };
+    let (candidates, capped) = match listed {
+        Some(files) => with_dirs(files),
+        None => {
+            let root = root.to_path_buf();
+            tokio::task::spawn_blocking(move || walk_paths(&root))
+                .await
+                .map_err(RpcError::internal)?
+        }
+    };
+    let mut hits: Vec<(i64, &Candidate)> = candidates
+        .iter()
+        .filter_map(|candidate| fuzzy_score(&query, &candidate.0).map(|score| (score, candidate)))
+        .collect();
+    hits.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.0.len().cmp(&b.1.0.len()))
+            .then_with(|| a.1.0.cmp(&b.1.0))
+    });
+    let truncated = capped || hits.len() > limit;
+    Ok(WorkspaceSearch {
+        entries: hits
+            .into_iter()
+            .take(limit)
+            .map(|(_, (path, kind))| WorkspaceSearchHit {
+                path: path.clone(),
+                kind: *kind,
+            })
+            .collect(),
+        truncated,
+    })
+}
+
+fn with_dirs(files: Vec<String>) -> (Vec<Candidate>, bool) {
+    let capped = files.len() > MAX_SEARCH_PATHS;
+    let mut dirs = BTreeSet::new();
+    let mut out = Vec::new();
+    for file in files.into_iter().take(MAX_SEARCH_PATHS) {
+        for (index, ch) in file.char_indices() {
+            if ch == '/' {
+                dirs.insert(file[..index].to_owned());
+            }
+        }
+        out.push((file, EntryKind::File));
+    }
+    out.extend(dirs.into_iter().map(|dir| (dir, EntryKind::Dir)));
+    (out, capped)
+}
+
+fn walk_paths(root: &Path) -> (Vec<Candidate>, bool) {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(listing) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in listing.flatten() {
+            if out.len() >= MAX_SEARCH_PATHS {
+                return (out, true);
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if file_type.is_dir() {
+                if SKIP_DIRS.contains(&name.as_str()) {
+                    continue;
+                }
+                out.push((relative, EntryKind::Dir));
+                if depth < MAX_DEPTH {
+                    stack.push((path, depth + 1));
+                }
+            } else if file_type.is_file() && !SKIP_FILES.contains(&name.as_str()) {
+                out.push((relative, EntryKind::File));
+            }
+        }
+    }
+    (out, false)
+}
+
+fn subsequence(query: &[char], text: &[char]) -> Option<i64> {
+    let mut score = 0;
+    let mut next = 0;
+    let mut previous: Option<usize> = None;
+    for (index, ch) in text.iter().enumerate() {
+        if next == query.len() {
+            break;
+        }
+        if *ch != query[next] {
+            continue;
+        }
+        score += 1;
+        if previous.is_some_and(|p| p + 1 == index) {
+            score += 5;
+        }
+        if index == 0 || matches!(text[index - 1], '/' | '_' | '-' | '.' | ' ') {
+            score += 3;
+        }
+        previous = Some(index);
+        next += 1;
+    }
+    (next == query.len()).then_some(score)
+}
+
+fn fuzzy_score(query: &[char], path: &str) -> Option<i64> {
+    let lower: Vec<char> = path.to_lowercase().chars().collect();
+    let mut score = subsequence(query, &lower)?;
+    let name_start = lower
+        .iter()
+        .rposition(|c| *c == '/')
+        .map_or(0, |index| index + 1);
+    let name = &lower[name_start..];
+    let needle: String = query.iter().collect();
+    match subsequence(query, name) {
+        Some(name_score) => {
+            score += 1_000 + name_score;
+            let name: String = name.iter().collect();
+            if name.contains(&needle) {
+                score += 500;
+            }
+            if name.starts_with(&needle) {
+                score += 300;
+            }
+            if name == needle || name.split('.').next() == Some(needle.as_str()) {
+                score += 200;
+            }
+        }
+        None => {
+            let text: String = lower.iter().collect();
+            if text.contains(&needle) {
+                score += 200;
+            }
+        }
+    }
+    Some(score * 4 - lower.len() as i64)
 }
 
 pub fn read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcError> {
@@ -154,7 +341,7 @@ fn utf8_truncation_end(bytes: &[u8], max_bytes: usize) -> usize {
     }
 }
 
-fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
+pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, RpcError> {
     let relative = Path::new(requested);
     if requested.is_empty()
         || relative.is_absolute()
@@ -199,16 +386,36 @@ mod tests {
     }
 
     #[test]
-    fn lists_workspace_files_including_dotdirs_and_skips_heavy_dirs() {
+    fn walk_includes_dotdirs_and_skips_heavy_dirs() {
         let (_dir, root) = sandbox();
-        let list = list(&root).unwrap();
-        let paths: Vec<&str> = list.files.iter().map(|file| file.path.as_str()).collect();
+        let (paths, capped) = walk_paths(&root);
+        let paths: Vec<&str> = paths.iter().map(|(path, _)| path.as_str()).collect();
         assert!(paths.contains(&"src/main.rs"));
-        assert!(paths.contains(&"README.md"));
+        assert!(paths.contains(&"src"));
         assert!(paths.contains(&".agents/skill.md"));
         assert!(!paths.iter().any(|path| path.contains("node_modules")));
-        assert!(!paths.iter().any(|path| path.starts_with(".git/")));
-        assert!(!list.truncated);
+        assert!(!paths.iter().any(|path| path.starts_with(".git")));
+        assert!(!capped);
+    }
+
+    #[test]
+    fn fuzzy_prefers_basename_contiguous_and_shorter_paths() {
+        let query: Vec<char> = "main".chars().collect();
+        let name = fuzzy_score(&query, "src/main.rs").unwrap();
+        let deeper = fuzzy_score(&query, "crates/app/src/main.rs").unwrap();
+        let scattered = fuzzy_score(&query, "src/my_app_in.rs").unwrap();
+        let in_dir = fuzzy_score(&query, "main/lib.rs").unwrap();
+        assert!(name > deeper);
+        assert!(deeper > scattered);
+        assert!(name > in_dir);
+        assert!(fuzzy_score(&query, "src/lib.rs").is_none());
+        let (files, _) = with_dirs(vec!["a/b/c.rs".into()]);
+        let dirs: Vec<&str> = files
+            .iter()
+            .filter(|(_, kind)| *kind == EntryKind::Dir)
+            .map(|(path, _)| path.as_str())
+            .collect();
+        assert_eq!(dirs, vec!["a", "a/b"]);
     }
 
     #[test]
@@ -221,9 +428,6 @@ mod tests {
 
         let large = "a".repeat(MAX_READ_BYTES + 128);
         std::fs::write(root.join("large.txt"), &large).unwrap();
-        let listed = list(&root).unwrap();
-        let large_entry = listed.files.iter().find(|f| f.path == "large.txt").unwrap();
-        assert!(!large_entry.binary);
         let content = read(&root, "large.txt").unwrap();
         assert!(!content.binary);
         assert!(content.truncated);

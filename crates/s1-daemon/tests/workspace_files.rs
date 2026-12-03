@@ -8,9 +8,10 @@ use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceFileParams,
-    WorkspaceFileRead, WorkspaceFiles, WorkspaceFilesParams,
+    ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceEntriesList,
+    WorkspaceFileParams, WorkspaceFileRead,
 };
+use s1_protocol::workbench::WorkspaceEntriesParams;
 use s1_protocol::{ProjectSummary, ThreadSummary};
 use s1_transport::Connection;
 
@@ -62,8 +63,22 @@ async fn create_thread(h: &Harness) -> ThreadSummary {
         .unwrap()
 }
 
+async fn entries(
+    h: &Harness,
+    thread_id: &ThreadId,
+    dir: &str,
+) -> s1_protocol::workbench::WorkspaceEntries {
+    h.client
+        .request::<WorkspaceEntriesList>(&WorkspaceEntriesParams {
+            thread_id: thread_id.clone(),
+            dir: dir.into(),
+        })
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
-async fn workspace_files_and_read_serve_project_workspace_by_default() {
+async fn workspace_entries_and_read_serve_project_workspace_by_default() {
     let h = setup().await;
     let root = h.project_dir.path();
     std::fs::create_dir_all(root.join("src")).unwrap();
@@ -76,20 +91,13 @@ async fn workspace_files_and_read_serve_project_workspace_by_default() {
     std::fs::write(root.join("src/.DS_Store"), "noise").unwrap();
 
     let thread = create_thread(&h).await;
-    let listed = h
-        .client
-        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
-            thread_id: thread.thread_id.clone(),
-        })
-        .await
-        .unwrap();
+    let listed = entries(&h, &thread.thread_id, "").await;
     assert_eq!(listed.root, h.project.workspace_root);
-    let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
-    assert!(paths.contains(&"src/lib.rs"));
-    assert!(paths.contains(&".gitignore"));
-    assert!(paths.contains(&".agents/rule.md"));
-    assert!(!paths.iter().any(|p| p.starts_with(".git/")));
-    assert!(!paths.iter().any(|p| p.ends_with(".DS_Store")));
+    let paths: Vec<&str> = listed.entries.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, vec![".agents", "src", ".gitignore"]);
+    let src = entries(&h, &thread.thread_id, "src").await;
+    let paths: Vec<&str> = src.entries.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, vec!["src/lib.rs"]);
 
     let content = h
         .client
@@ -124,15 +132,9 @@ async fn thread_worktree_path_takes_precedence_over_project_workspace_root() {
         .set_worktree(&thread.thread_id, &worktree_root, Some("feat/wt"))
         .unwrap();
 
-    let listed = h
-        .client
-        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
-            thread_id: thread.thread_id.clone(),
-        })
-        .await
-        .unwrap();
+    let listed = entries(&h, &thread.thread_id, "").await;
     assert_eq!(listed.root, worktree_root);
-    let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+    let paths: Vec<&str> = listed.entries.iter().map(|f| f.path.as_str()).collect();
     assert!(paths.contains(&"worktree_only.txt"));
     assert!(paths.contains(&"shared.txt"));
     assert!(!paths.contains(&"project_only.txt"));
@@ -165,8 +167,9 @@ async fn unknown_thread_id_returns_not_found() {
 
     let files_err = h
         .client
-        .request::<WorkspaceFiles>(&WorkspaceFilesParams {
+        .request::<WorkspaceEntriesList>(&WorkspaceEntriesParams {
             thread_id: unknown.clone(),
+            dir: String::new(),
         })
         .await
         .unwrap_err();

@@ -13,6 +13,7 @@ pub mod settings;
 pub mod shell;
 pub mod task;
 pub mod version;
+pub mod workbench;
 
 pub use error::{ErrorCode, RpcError};
 pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};

@@ -237,7 +237,7 @@ mod tests {
             ActionCode::as_str,
         );
         round_trip(
-            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, Disconnected, Internal),
+            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, NotARepository, Disconnected, Internal),
             ErrorCode::as_str,
         );
         round_trip(

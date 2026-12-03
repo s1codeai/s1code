@@ -9,6 +9,11 @@ use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::task::InteractionMode;
 use crate::version::ProtocolVersion;
+use crate::workbench::{
+    EditorInfo, EditorOpenParams, GitCommit, GitCommitsParams, GitDiff, GitDiffParams, GitRefs,
+    GitSummary, ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
+    WorkspaceSearchParams,
+};
 
 macro_rules! op {
     ($ty:ident, $name:literal, $params:ty, $output:ty) => {
@@ -202,31 +207,9 @@ pub struct QuestionAnswerParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceFilesParams {
-    pub thread_id: ThreadId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceFileParams {
     pub thread_id: ThreadId,
     pub path: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceFile {
-    pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size_bytes: Option<u64>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub binary: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceFileList {
-    pub root: String,
-    pub files: Vec<WorkspaceFile>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub truncated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,11 +300,29 @@ op!(
 );
 op!(ProjectRemove, "project.remove", ProjectRef, Empty);
 op!(
-    WorkspaceFiles,
-    "workspace.files",
-    WorkspaceFilesParams,
-    WorkspaceFileList
+    WorkspaceEntriesList,
+    "workspace.entries",
+    WorkspaceEntriesParams,
+    WorkspaceEntries
 );
+op!(
+    WorkspaceSearchQuery,
+    "workspace.search",
+    WorkspaceSearchParams,
+    WorkspaceSearch
+);
+op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
+op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
+op!(GitRefsList, "git.refs", ThreadRef, GitRefs);
+op!(
+    GitCommitsList,
+    "git.commits",
+    GitCommitsParams,
+    Vec<GitCommit>
+);
+op!(EditorList, "editor.list", Empty, Vec<EditorInfo>);
+op!(EditorOpen, "editor.open", EditorOpenParams, Empty);
+op!(ThreadFork, "thread.fork", ThreadForkParams, ThreadSummary);
 op!(
     WorkspaceFileRead,
     "workspace.file.read",
