@@ -12,6 +12,7 @@ import { fileLineTarget } from "../shell/state";
 import { addToChat } from "./actions";
 import { openInEditor } from "./editors";
 import { formatBytes } from "./fileTree";
+import { PanelBar } from "../../ui/PanelBar";
 
 const wrap = signal(false);
 const rendered = signal(true);
@@ -42,7 +43,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
   const crumbs = () => props.path.split("/");
   return (
     <View testID="file-viewer" class="min-h-0 flex-1 flex-col">
-      <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-line-1 pl-3 pr-1.5">
+      <PanelBar>
         <View class="min-w-0 flex-1 flex-row items-center gap-1" testID="file-viewer-path">
           <Each of={crumbs()}>
             {(part, index) => (
@@ -67,7 +68,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         <If when={markdown()}>
           <IconButton
             icon={rendered() ? "code" : "file"}
-            size={26}
+            size={28}
             iconSize={14}
             label={rendered() ? t("files.showSource") : t("files.showPreview")}
             tooltip={<Tip label={rendered() ? t("files.showSource") : t("files.showPreview")} placement="bottom" />}
@@ -77,7 +78,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         </If>
         <IconButton
           icon="menu"
-          size={26}
+          size={28}
           iconSize={14}
           selected={wrap()}
           label={t("files.wrap")}
@@ -87,7 +88,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         />
         <IconButton
           icon="copy"
-          size={26}
+          size={28}
           iconSize={14}
           label={t("files.copyContents")}
           tooltip={<Tip label={t("files.copyContents")} placement="bottom" />}
@@ -97,7 +98,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         />
         <IconButton
           icon="chat"
-          size={26}
+          size={28}
           iconSize={14}
           label={t("files.addToChat")}
           tooltip={<Tip label={t("files.addToChat")} placement="bottom" />}
@@ -106,7 +107,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
         />
         <IconButton
           icon="code"
-          size={26}
+          size={28}
           iconSize={14}
           label={t("files.openInEditor")}
           tooltip={<Tip label={t("files.openInEditor")} placement="bottom" />}
@@ -116,7 +117,7 @@ export function FileView(props: { path: string; onEngaged: () => void }) {
           }}
           testID="file-open-editor"
         />
-      </View>
+      </PanelBar>
       <If
         when={loading() ? null : view()}
         else={

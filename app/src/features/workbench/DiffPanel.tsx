@@ -15,6 +15,7 @@ import { copyText } from "../shell/feedback";
 import { openFileInWorkbench, selectedFile } from "../shell/state";
 import { gitRevision, refreshGit } from "./git";
 import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
+import { PanelBar } from "../../ui/PanelBar";
 
 export type DiffScope = "base" | "uncommitted" | "turn" | "commit";
 
@@ -234,7 +235,7 @@ function BaseMenu(props: { thread: ThreadView }) {
 
 function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void; onRefresh: () => void }) {
   return (
-    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" size={26} iconSize={14} testID="diff-options-trigger" />}>
+    <Menu label={t("diff.options")} align="end" width="narrow" testID="diff-options" trigger={<MenuIconTrigger icon="more" size={28} iconSize={14} testID="diff-options-trigger" />}>
       <MenuNote text={t("diff.layout")} />
       <MenuItem label={t("diff.unified")} checkable checked={options().layout === "unified"} onSelect={() => setOptions({ layout: "unified" })} />
       <MenuItem label={t("diff.split")} checkable checked={options().layout === "split"} testID="diff-layout-split" onSelect={() => setOptions({ layout: "split" })} />
@@ -349,7 +350,7 @@ export function DiffPanel(props: { width: number }) {
     <View testID="diff-panel" class="min-h-0 flex-1 flex-col">
       <If when={currentThread()}>
         {(thread) => (
-          <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-line-1 pl-3 pr-1.5">
+          <PanelBar>
             <ScopeMenu thread={thread()} />
             <If when={scope() === "base"}>
               <BaseMenu thread={thread()} />
@@ -360,7 +361,7 @@ export function DiffPanel(props: { width: number }) {
                 <DiffCounts added={totals().added} removed={totals().removed} />
               </View>
             </If>
-            <IconButton icon="refresh" size={26} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
+            <IconButton icon="refresh" size={28} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
             <OptionsMenu
               onRefresh={refresh}
               onCollapseAll={() => files().forEach((file) => view?.collapseFile(file.path))}
@@ -368,7 +369,7 @@ export function DiffPanel(props: { width: number }) {
             />
             <IconButton
               icon="panel"
-              size={26}
+              size={28}
               iconSize={14}
               selected={options().tree}
               label={options().tree ? t("diff.hideTree") : t("diff.showTree")}
@@ -376,7 +377,7 @@ export function DiffPanel(props: { width: number }) {
               onPress={() => setOptions({ tree: !options().tree })}
               testID="diff-tree-toggle"
             />
-          </View>
+          </PanelBar>
         )}
       </If>
       <If

@@ -337,5 +337,10 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:thread-menu-fold");
   await app.waitFor("id:sidebar >> text:Sandbox approvals");
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 0);
+  await app.press("id:sidebar >> text:Sandbox approvals");
+  await app.waitFor("id:side-chat");
+  await app.waitFor("id:side-status-line");
+  expect(app.shows("id:side-env-menu")).toBe(false);
+  expect(app.shows("id:env-menu")).toBe(true);
   expect(missingKeys(app.texts())).toEqual([]);
 });

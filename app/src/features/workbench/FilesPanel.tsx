@@ -15,6 +15,7 @@ import { openFileInWorkbench, workbenchPanes } from "../shell/state";
 import { addToChat } from "./actions";
 import { gitRevision } from "./git";
 import { flattenTree, gitLetter, type DirState } from "./fileTree";
+import { PanelBar } from "../../ui/PanelBar";
 
 const dirs = signal<Map<string, DirState>>(new Map());
 const expanded = signal<Map<string, Set<string>>>(new Map());
@@ -292,10 +293,10 @@ export function FilesPanel() {
     <If when={currentThread()}>
       {(thread) => (
         <View testID="files-panel" class="min-h-0 flex-1 flex-col">
-          <View class="h-10 shrink-0 flex-row items-center gap-1 border-b border-line-1 px-1.5">
+          <PanelBar>
             <IconButton
               icon="refresh"
-              size={26}
+              size={28}
               iconSize={14}
               label={t("files.refresh")}
               tooltip={<Tip label={t("files.refresh")} placement="bottom" />}
@@ -305,14 +306,14 @@ export function FilesPanel() {
             <SearchField variant="plain" value={query()} placeholder={t("files.search")} testID="files-filter" onChange={(value) => runSearch(thread(), value)} />
             <IconButton
               icon="chevron-right"
-              size={26}
+              size={28}
               iconSize={14}
               label={t("files.collapseAll")}
               tooltip={<Tip label={t("files.collapseAll")} placement="bottom" />}
               testID="files-collapse"
               onPress={() => collapseAll(thread())}
             />
-          </View>
+          </PanelBar>
           <Scroll class="min-h-0 flex-1" contentClass="p-1.5">
             <If when={query().trim()} else={<Tree thread={thread()} />}>
               <Results thread={thread()} />

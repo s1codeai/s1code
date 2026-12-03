@@ -6,6 +6,7 @@ import cloud from "../../assets/icons/cloud.svg";
 import laptop from "../../assets/icons/laptop.svg";
 import info from "../../assets/icons/info.svg";
 import refresh from "../../assets/icons/refresh.svg";
+import reply from "../../assets/icons/reply.svg";
 import trash from "../../assets/icons/trash.svg";
 import external from "../../assets/icons/external.svg";
 import archive from "../../assets/icons/archive.svg";
@@ -84,6 +85,7 @@ export const icons = {
   cloud,
   info,
   refresh,
+  reply,
   trash,
   external,
   archive,

@@ -2207,6 +2207,18 @@ sideChat.untitled:
   en: "Side chat"
   zh-CN: "侧聊"
 
+sideChat.bringBack:
+  en: "Bring to main chat"
+  zh-CN: "带回主对话"
+
+sideChat.bringBackDetail:
+  en: "Quotes the latest answer in the main chat's input"
+  zh-CN: "把最新回答引用到主对话输入框"
+
+sideChat.fromSideChat:
+  en: "From side chat “%{title}”:"
+  zh-CN: "来自侧聊「%{title}」："
+
 sideChat.context:
   en: "Context from the main chat"
   zh-CN: "来自主对话的上下文"

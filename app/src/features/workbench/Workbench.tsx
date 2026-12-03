@@ -33,11 +33,12 @@ import {
 } from "../shell/state";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
-import { closePane, isSideChat, launch, launcherBlocked, launcherEntries } from "./actions";
+import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, sideChatAnswer } from "./actions";
 import { DiffPanel } from "./DiffPanel";
 import { FilesPanel } from "./FilesPanel";
 import { FileView } from "./FileView";
 import { TerminalPanel } from "./TerminalPanel";
+import { PanelBar } from "../../ui/PanelBar";
 
 function threadOf(pane: WorkbenchPane): ThreadView | undefined {
   if (pane.kind !== "chat") return undefined;
@@ -251,14 +252,26 @@ function SideChat(props: { pane: Extract<WorkbenchPane, { kind: "chat" }> }) {
         class="h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
         onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
       >
-        <View class="h-9 shrink-0 flex-row items-center gap-1 border-b border-line-1 pl-3 pr-1.5">
+        <PanelBar>
           <Txt size="small" tone="2" lines={1} grow testID="side-chat-title">
             {paneLabel(props.pane)}
           </Txt>
+          <If when={isSideChat(thread())}>
+            <IconButton
+              icon="reply"
+              size={28}
+              iconSize={14}
+              label={t("sideChat.bringBack")}
+              tooltip={<Tip label={t("sideChat.bringBack")} detail={t("sideChat.bringBackDetail")} placement="bottom" />}
+              disabled={sideChatAnswer().length === 0}
+              onPress={() => bringToMainChat(paneLabel(props.pane))}
+              testID="side-chat-bring-back"
+            />
+          </If>
           <If when={!isSideChat(thread())}>
             <IconButton
               icon="external"
-              size={24}
+              size={28}
               iconSize={14}
               label={t("workbench.openInMain")}
               tooltip={<Tip label={t("workbench.openInMain")} placement="bottom" />}
@@ -266,7 +279,7 @@ function SideChat(props: { pane: Extract<WorkbenchPane, { kind: "chat" }> }) {
               testID="side-chat-open-main"
             />
           </If>
-        </View>
+        </PanelBar>
         <If when={isSideChat(thread())}>
           <View class="shrink-0 flex-row items-center gap-2 px-4 pt-3" testID="side-chat-context">
             <View class="h-px flex-1 bg-line-1" />

@@ -102,15 +102,21 @@ export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; 
 
 export function EnvBar(props: { root?: string; project?: string }) {
   const scope = ThreadScopeContext();
+  const subagent = () => {
+    const thread = scope.thread();
+    return thread?.parentThreadId != null && thread.creationSource !== "sideChat";
+  };
   return (
     <View testID={scopedTestId(scope, "status-line")} class="h-6 flex-row items-center gap-2" style={{ paddingHorizontal: composerInset }}>
-      <EnvMenu
-        envId={scope.thread()?.envId}
-        git={scope.thread()?.gitStatus}
-        root={props.root}
-        project={props.project}
-        testID={scopedTestId(scope, "env-menu")}
-      />
+      <If when={!subagent()}>
+        <EnvMenu
+          envId={scope.thread()?.envId}
+          git={scope.thread()?.gitStatus}
+          root={props.root}
+          project={props.project}
+          testID={scopedTestId(scope, "env-menu")}
+        />
+      </If>
       <View class="flex-1" />
       <ContextRing />
     </View>

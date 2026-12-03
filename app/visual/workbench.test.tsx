@@ -47,6 +47,10 @@ for (const theme of ["light", "dark"]) {
     await app.keyboard.press("mod+j");
     await app.wait(1500);
     await capture(app, `${theme}-07-terminal`);
+    await app.keyboard.press("mod+shift+s");
+    await app.waitFor("id:side-chat-bring-back", { timeout: 10000 });
+    await app.wait(300);
+    await capture(app, `${theme}-08-side-chat`);
   }, 60000);
 }
 

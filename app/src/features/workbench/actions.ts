@@ -24,6 +24,7 @@ import {
   type WorkbenchPane,
 } from "../shell/state";
 import { openTerminal } from "./TerminalPanel";
+import { sideScope } from "../thread/scope";
 
 export type LauncherKind = "changes" | "files" | "terminal" | "pr" | "side";
 
@@ -148,4 +149,25 @@ export function addToChat(reference: string) {
   const draft = draftOf(threadId);
   const spacer = draft.length === 0 || draft.endsWith(" ") || draft.endsWith("\n") ? "" : " ";
   setDraft(threadId, `${draft}${spacer}${reference} `);
+}
+
+export function sideChatAnswer(): string {
+  const answer = sideScope
+    .itemIds()
+    .map((id) => sideScope.item(id))
+    .findLast((item) => item?.kind === "agentMsg" && item.text.trim().length > 0);
+  return answer?.text.trim() ?? "";
+}
+
+export function bringToMainChat(title: string) {
+  const threadId = currentThread()?.threadId ?? null;
+  const answer = sideChatAnswer();
+  if (!threadId || !answer) return;
+  const quoted = answer
+    .split("\n")
+    .map((line) => (line.length > 0 ? `> ${line}` : ">"))
+    .join("\n");
+  const draft = draftOf(threadId);
+  const lead = draft.length === 0 || draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
+  setDraft(threadId, `${draft}${lead}${t("sideChat.fromSideChat", { title })}\n${quoted}\n\n`);
 }
