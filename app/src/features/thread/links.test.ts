@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { fileTarget, threadTarget } from "./links";
+import { fileTarget, tagInternalLinks, threadTarget } from "./links";
 import { prettyStructured, stripAnsi } from "./ToolDetail";
 
 test("thread links open their thread", () => {
@@ -24,4 +24,21 @@ test("stripAnsi removes terminal escape codes and prettyStructured formats JSON"
   expect(stripAnsi("\u001b[32mok\u001b[0m line")).toBe("ok line");
   expect(prettyStructured('{"ok":true}')).toBe('{\n  "ok": true\n}');
   expect(prettyStructured("plain text")).toBe("plain text");
+});
+
+test("internal links become tagged nodes outside code while external links stay markdown", () => {
+  const text = [
+    "See [Gemini <test>](s1-thread://v2/local/thr_A) and [parser](./src/parser.rs#L4).",
+    "Docs at [site](https://example.com) and ![shot](./a.png) and `[x](./b.rs)`.",
+    "```",
+    "[y](./c.rs)",
+    "```",
+  ].join("\n");
+  expect(tagInternalLinks(text, "/repo").split("\n")).toEqual([
+    'See <s1link kind="thread" href="s1-thread%3A%2F%2Fv2%2Flocal%2Fthr_A">Gemini &lt;test&gt;</s1link> and <s1link kind="file" href=".%2Fsrc%2Fparser.rs%23L4">parser</s1link>.',
+    "Docs at [site](https://example.com) and ![shot](./a.png) and `[x](./b.rs)`.",
+    "```",
+    "[y](./c.rs)",
+    "```",
+  ]);
 });

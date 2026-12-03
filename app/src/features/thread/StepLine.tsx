@@ -1,4 +1,5 @@
 import { computed, createMotion, effect, reduceMotion, View } from "nsh";
+import { ToolMark } from "../../ui/AppMark";
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
 import { Icon } from "../../ui/Icon";
@@ -32,7 +33,13 @@ function Line(props: StepLineProps) {
       style={settle.style}
     >
       <If when={props.icon}>
-        {(icon) => <View class="h-[22px] w-6 shrink-0 items-center justify-center"><Icon name={icon()} size={16} tone="3" /></View>}
+        {(icon) => (
+          <View class="h-[22px] w-6 shrink-0 items-center justify-center">
+            <If when={props.text.mark === "s1"} else={<Icon name={icon()} size={16} tone="3" />}>
+              <ToolMark />
+            </If>
+          </View>
+        )}
       </If>
       <View class="min-w-0 shrink flex-row items-start gap-1.5">
         <Txt

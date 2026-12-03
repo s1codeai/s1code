@@ -194,7 +194,7 @@ Start the Web app with its isolated Fake daemon.
 
 The script points `AR_wasm32_unknown_unknown` at the toolchain's `llvm-ar`, reserves port 8790 for the user's NSH session, and serves on 8798 unless given another port. The first run in a worktree builds the wasm runtime. After that, TSX edits patch the open page in place.
 
-Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It uses a temporary data directory and Git sandbox, enables the Fake agent alongside installed Claude, Codex and Gemini (agy) providers, and seeds a completed `sidebar-development` replay. Select a scenario in the model picker and send any message. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
+Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It uses a temporary data directory and Git sandbox, enables the Fake agent alongside installed Claude, Codex and Gemini providers, and seeds a completed `sidebar-development` replay. Select a scenario in the model picker and send any message. Send `SIGUSR1` to the printed proxy PID to cut its daemon connections while the Web page and daemon continue running. Send it again to resume access. Stop the script with Ctrl+C to remove its temporary data and stop its processes.
 
 Run `./scripts/web.sh 8801 --fixture schema-v7` to inspect the migrated `Migration fixture` project in the browser. The script copies the checked-in version 7 baseline into its temporary data directory before starting the daemon.
 

@@ -20,16 +20,28 @@ test("the picker applies each model and reasoning choice in place and stays open
   await app.press("id:harness-agy-preview");
   expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
   await app.press("id:model-gemini-4-neon-low");
-  await app.waitFor("id:harness-menu >> text:Gemini 4 Neon (Low)");
+  await app.waitFor("id:harness-menu >> text:Low");
+  expect(app.shows("id:harness-menu >> text:Gemini 4 Neon")).toBe(true);
   expect(app.shows("id:picker-search")).toBe(true);
   expect(app.shows("id:effort-default")).toBe(false);
   expect(app.layout("id:effort-high")!.x > app.layout("id:model-gemini-4-neon-low")!.x).toBe(true);
   await app.press("id:effort-high");
-  await app.waitFor("id:harness-menu >> text:Gemini 4 Neon (High)");
+  await app.waitFor("id:harness-menu >> text:High");
   expect(app.shows("id:picker-search")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitFor("id:picker-search", { state: "gone" });
-  expect(app.shows("id:harness-menu >> text:Gemini 4 Neon (High)")).toBe(true);
+  expect(app.shows("id:harness-menu >> text:High")).toBe(true);
+});
+
+test("reasoning and speed are offered before any model is chosen", async () => {
+  const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
+  await app.press("id:harness-menu");
+  await app.press("id:harness-agy-preview");
+  expect(app.shows("id:effort-low")).toBe(true);
+  expect(app.shows("id:effort-high")).toBe(true);
+  await app.press("id:effort-high");
+  await app.waitFor("id:harness-menu >> text:High");
 });
 
 test("the permission menu keeps a child within its parent's tier", async () => {

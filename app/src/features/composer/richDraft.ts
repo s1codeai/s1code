@@ -4,7 +4,7 @@ export type MentionAttrs = { id: string; label: string };
 
 const THREAD_ID = "thread:";
 const CONTEXT_HREF = "s1-context://v1/thread/";
-const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]{1,128})\)/g;
+const TOKENS = /model:([^\s/]+)\/(\S+)|\[([^[\]\n]{0,512})\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]{1,128})\)|\[([^[\]\n]{1,512})\]\(\.\/([^)\s]{1,1024})\)/g;
 
 export function mentionId(token: string): string {
   const thread = /^\[[^[\]\n]*\]\(s1-context:\/\/v1\/thread\/([A-Za-z0-9_-]+)\)$/.exec(token);
@@ -41,7 +41,16 @@ export function docToDraft(doc: RichNodeJSON): string {
 export type MessageSegment =
   | { kind: "text"; text: string }
   | { kind: "model"; text: string; agentId: string; modelId: string }
-  | { kind: "thread"; text: string; threadId: string; title: string };
+  | { kind: "thread"; text: string; threadId: string; title: string }
+  | { kind: "file"; text: string; path: string; label: string };
+
+function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
 
 export function messageSegments(text: string): MessageSegment[] {
   const out: MessageSegment[] = [];
@@ -52,7 +61,9 @@ export function messageSegments(text: string): MessageSegment[] {
     out.push(
       match[1]
         ? { kind: "model", text: match[0], agentId: match[1], modelId: match[2] ?? "" }
-        : { kind: "thread", text: match[0], threadId: match[4] ?? "", title: match[3] ?? "" },
+        : match[6]
+          ? { kind: "file", text: match[0], path: decodePath(match[6]), label: match[5] ?? "" }
+          : { kind: "thread", text: match[0], threadId: match[4] ?? "", title: match[3] ?? "" },
     );
     cursor = start + match[0].length;
   }
@@ -62,7 +73,7 @@ export function messageSegments(text: string): MessageSegment[] {
 
 function lineNodes(line: string, modelLabel: (instanceId: string, model: string) => string): RichNodeJSON[] {
   return messageSegments(line).map((segment): RichNodeJSON => {
-    if (segment.kind === "text") return { type: "text", text: segment.text };
+    if (segment.kind === "text" || segment.kind === "file") return { type: "text", text: segment.text };
     const attrs: MentionAttrs =
       segment.kind === "model"
         ? { id: segment.text, label: modelLabel(segment.agentId, segment.modelId) }

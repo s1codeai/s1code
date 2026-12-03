@@ -57,7 +57,7 @@ impl AgentRegistry {
             specs: vec![
                 AgentSpec::new("claude", "Claude Code", AgentKind::Claude, "claude"),
                 AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"),
-                AgentSpec::new("agy", "Gemini (agy)", AgentKind::Agy, "agy"),
+                AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy"),
             ],
         }
     }

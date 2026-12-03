@@ -136,6 +136,7 @@ export type MenuTriggerProps = {
   detail?: string;
   detailTone?: "3" | "warning";
   detailTestID?: string;
+  detailIcon?: IconName;
   testID?: string;
 };
 
@@ -178,6 +179,7 @@ export function MenuTrigger(props: MenuTriggerProps) {
           </Txt>
         )}
       </If>
+      <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
       <Icon name="chevron-down" size={12} tone={clipped() ? "3" : "4"} hoverTone={variant() === "pill" ? "2" : undefined} />
     </View>
   );

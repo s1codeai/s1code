@@ -36,6 +36,7 @@ pub struct ModelView {
     pub efforts: Vec<String>,
     pub default_effort: Option<String>,
     pub service_tiers: Vec<TierView>,
+    pub is_default: bool,
     pub custom: bool,
     pub hidden: bool,
 }
@@ -358,6 +359,7 @@ fn model(m: &ModelInfo) -> ModelView {
                 name: t.name.clone(),
             })
             .collect(),
+        is_default: m.is_default,
         custom: m.custom,
         hidden: m.hidden,
     }
@@ -751,19 +753,62 @@ fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
         .unwrap_or_default()
 }
 
+fn pretty_json(value: &serde_json::Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+fn readable_text(text: &str) -> String {
+    let trimmed = text.trim();
+    let structured = (trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']'));
+    match structured
+        .then(|| serde_json::from_str::<serde_json::Value>(trimmed).ok())
+        .flatten()
+    {
+        Some(value) => readable_value(&value),
+        None => text.to_owned(),
+    }
+}
+
+fn readable_value(value: &serde_json::Value) -> String {
+    let wrapped = value.as_object().filter(|object| object.len() == 1).and_then(|object| {
+        let (key, inner) = object.iter().next()?;
+        matches!(key.as_str(), "text" | "output" | "message" | "result" | "content")
+            .then(|| inner.as_str())
+            .flatten()
+    });
+    match wrapped {
+        Some(text) => text.to_owned(),
+        None => pretty_json(value),
+    }
+}
+
 fn generic_preview(result: &serde_json::Value) -> String {
-    let pretty =
-        |value: &serde_json::Value| serde_json::to_string_pretty(value).unwrap_or_default();
     if let Some(text) = result.as_str() {
-        return text.to_owned();
+        return readable_text(text);
     }
     if let Some(blocks) = result.get("content").unwrap_or(result).as_array() {
-        let text = blocks
+        let texts: Vec<&str> = blocks
             .iter()
             .filter_map(|block| block.get("text")?.as_str())
+            .collect();
+        let structured = result
+            .get("structuredContent")
+            .filter(|value| !value.is_null());
+        let text_is_json = texts.iter().any(|text| {
+            serde_json::from_str::<serde_json::Value>(text.trim()).is_ok_and(|v| !v.is_string())
+        });
+        if let Some(structured) = structured
+            && (texts.is_empty() || text_is_json)
+        {
+            return readable_value(structured);
+        }
+        let text = texts
+            .iter()
+            .map(|text| readable_text(text))
             .collect::<Vec<_>>()
             .join("\n");
-        return [Some(text), result.get("structuredContent").map(pretty)]
+        return [Some(text), structured.map(readable_value)]
             .into_iter()
             .flatten()
             .filter(|part| !part.is_empty())
@@ -771,9 +816,9 @@ fn generic_preview(result: &serde_json::Value) -> String {
             .join("\n\n");
     }
     match result.get("text").and_then(serde_json::Value::as_str) {
-        Some(text) => text.to_owned(),
+        Some(text) => readable_text(text),
         None if result.is_null() => String::new(),
-        None => pretty(result),
+        None => readable_value(result),
     }
 }
 
@@ -854,6 +899,16 @@ mod trace_tests {
         assert_eq!(image.preview, "");
         let object = generic(serde_json::json!({"rows": 3}));
         assert!(object.preview.contains("\"rows\": 3"));
+        let mcp = generic(serde_json::json!({
+            "content": [{"type": "text", "text": "{\"taskId\":\"t1\",\"status\":\"running\"}"}],
+            "structuredContent": {"taskId": "t1", "status": "running"}
+        }));
+        assert_eq!(
+            mcp.preview,
+            "{\n  \"status\": \"running\",\n  \"taskId\": \"t1\"\n}"
+        );
+        let json_text = generic(serde_json::json!("{\"ok\":true,\"n\":2}"));
+        assert!(json_text.preview.contains("\"ok\": true"));
     }
 }
 

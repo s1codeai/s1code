@@ -1,4 +1,4 @@
-type Model = { modelId: string; name: string; efforts: string[] };
+type Model = { modelId: string; name: string; efforts?: string[]; isDefault?: boolean };
 type Variant = { level: string; modelId: string };
 export type ModelChoice = { modelId: string; name: string; variants: Variant[] };
 
@@ -10,7 +10,7 @@ export function modelChoices(models: Model[]): ModelChoice[] {
   for (const model of models) {
     const match = /^(.+) \((\w+)\)$/.exec(model.name);
     const level = match?.[2]?.toLowerCase() ?? "";
-    if (!match || model.efforts.length || !levels.includes(level) || !model.modelId.endsWith(`-${level}`)) {
+    if (!match || model.efforts?.length || !levels.includes(level) || !model.modelId.endsWith(`-${level}`)) {
       choices.push({ ...model, variants: [] });
       continue;
     }
@@ -27,4 +27,13 @@ export function modelChoices(models: Model[]): ModelChoice[] {
     choice.variants.sort((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level));
   }
   return choices;
+}
+
+export function defaultVariant(choice: ModelChoice, models: Model[]): string {
+  const preferred = choice.variants.find((variant) => models.some((model) => model.modelId === variant.modelId && model.isDefault));
+  return (preferred ?? choice.variants.find((variant) => variant.level === "medium") ?? choice.variants[0])?.modelId ?? choice.modelId;
+}
+
+export function familyName(models: Model[], modelId: string): string | undefined {
+  return modelChoices(models).find((choice) => choice.modelId === modelId || choice.variants.some((variant) => variant.modelId === modelId))?.name;
 }

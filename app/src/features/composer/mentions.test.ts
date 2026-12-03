@@ -29,6 +29,28 @@ test("model suggestions follow the T3 prefix rules", async () => {
   expect(modelSuggestions(agents, "claude").length).toBe(2);
 });
 
+test("model suggestions merge reasoning variants into one family entry", async () => {
+  const gemini = [{
+    agentId: "agy",
+    name: "Gemini",
+    kind: "agy",
+    enabled: true,
+    models: [
+      { modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", hidden: false },
+      { modelId: "gemini-4-neon-medium", name: "Gemini 4 Neon (Medium)", hidden: false },
+      { modelId: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)", hidden: false },
+    ],
+  }];
+  expect(modelSuggestions(gemini, "neon").map((entry) => [entry.label, entry.token])).toEqual([
+    ["Gemini 4 Neon", "model:agy/gemini-4-neon-medium"],
+  ]);
+});
+
+test("codex skills are listed without the dollar sigil but keep it in the token", async () => {
+  const [skill] = slashSuggestions({ query: "rev", atStart: true, builtins: [], commands: [], skills: [{ name: "review", invoke: "$review" }] });
+  expect([skill?.label, skill?.token]).toEqual(["review", "$review"]);
+});
+
 test("thread suggestions carry a clean context link", async () => {
   const [thread] = threadSuggestions([{ threadId: "thr_A", title: "Auth [fix]", workspace: "repo" }], "auth");
   expect(thread?.token).toBe("[Auth fix](s1-context://v1/thread/thr_A)");

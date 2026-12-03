@@ -35,6 +35,12 @@ test("sent messages split into text and mention segments that rejoin to the orig
     { kind: "model", text: "model:codex/gpt-6.2-sol", agentId: "codex", modelId: "gpt-6.2-sol" },
   ]);
   expect(segments.map((segment) => segment.text).join("")).toBe(text);
+  expect(messageSegments("see [a (b).ts](./src/a%20%28b%29.ts) now")[1]).toEqual({
+    kind: "file",
+    text: "[a (b).ts](./src/a%20%28b%29.ts)",
+    path: "src/a (b).ts",
+    label: "a (b).ts",
+  });
   expect(messageSegments("plain text")).toEqual([{ kind: "text", text: "plain text" }]);
   expect(messageSegments("")).toEqual([]);
 });

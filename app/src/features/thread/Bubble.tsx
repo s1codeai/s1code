@@ -1,20 +1,32 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, openThread } from "../../store/client";
+import { openThread } from "../../store/client";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
 import { Txt } from "../../ui/Txt";
 import { messageSegments, type MessageSegment } from "../composer/richDraft";
+import { openFileInWorkbench } from "../shell/state";
+import { fileHint, modelReference, threadHint } from "./references";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 function part(segment: MessageSegment): MessagePart {
   if (segment.kind === "thread") {
     const threadId = segment.threadId;
-    return { kind: "mention", mention: "thread", label: segment.title, copyText: segment.text, onPress: () => openThread(threadId) };
+    return {
+      kind: "mention",
+      mention: "thread",
+      label: segment.title,
+      copyText: segment.text,
+      hint: threadHint(threadId, segment.title),
+      onPress: () => openThread(threadId),
+    };
+  }
+  if (segment.kind === "file") {
+    const path = segment.path;
+    return { kind: "mention", mention: "file", label: segment.label, copyText: segment.text, hint: fileHint(path), onPress: () => openFileInWorkbench(path) };
   }
   if (segment.kind === "model") {
-    const agent = agents().find((candidate) => candidate.agentId === segment.agentId);
-    const model = agent?.models.find((candidate) => candidate.modelId === segment.modelId);
-    if (agent && model) return { kind: "mention", mention: "model", label: model.name, copyText: segment.text, agentKind: agent.kind };
+    const model = modelReference(segment.agentId, segment.modelId);
+    if (model) return { kind: "mention", mention: "model", label: model.label, copyText: segment.text, agentKind: model.agentKind, hint: model.hint };
   }
   return { kind: "text", text: segment.text };
 }

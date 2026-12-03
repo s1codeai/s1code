@@ -466,8 +466,18 @@ export async function ensureScratchProject(): Promise<ActionResult> {
   return result;
 }
 
+function readableTokens(text: string): string {
+  return text
+    .replace(/\[([^[\]\n]{0,512})\]\((?:s1-context:\/\/v1\/thread\/[A-Za-z0-9_-]+|\.\/[^)\s]+)\)/g, "$1")
+    .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
+      const name = agentsSignal().find((agent) => agent.agentId === agentId)?.models.find((model) => model.modelId === modelId)?.name;
+      return name ? name.replace(/ \((?:none|minimal|low|medium|high|xhigh|max|ultra)\)$/i, "") : token;
+    })
+    .replace(/\s+/g, " ");
+}
+
 function titleFrom(text: string): string {
-  const line = text.trim().split("\n")[0] ?? "";
+  const line = readableTokens(text.trim().split("\n")[0] ?? "").trim();
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 

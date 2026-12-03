@@ -167,7 +167,7 @@ impl<'session> Turn<'session> {
                 .unwrap_or_else(|| ItemBody::Generic {
                     action: ActionCode::Call,
                     tool: name.into(),
-                    target: None,
+                    target: (!server_name.is_empty()).then(|| server_name.to_owned()),
                     result,
                 })
         };

@@ -10,7 +10,7 @@ import { Bubble } from "./Bubble";
 import { FileList } from "./FileList";
 import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
-import { Footer } from "./Footer";
+import { subagentActive } from "./describe";
 import { buildRows, type Gap, type Row } from "./rows";
 import { scopedTestId, ThreadScopeContext, type ThreadScope } from "./scope";
 import { SubagentGroup, SubagentRow } from "./Subagents";
@@ -41,13 +41,11 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "explored":
       return <ExploredStep rowKey={as<"explored">().key} itemIds={as<"explored">().itemIds} open={as<"explored">().open} />;
     case "text":
-      return <AgentText itemId={as<"text">().itemId} />;
+      return <AgentText itemId={as<"text">().itemId} endedAt={as<"text">().endedAt} />;
     case "plan":
       return <PlanCard itemId={as<"plan">().itemId} />;
     case "thinking":
       return <ThinkingStep />;
-    case "footer":
-      return <Footer itemId={as<"footer">().itemId} endedAt={as<"footer">().endedAt} />;
     case "files":
       return <FileList files={as<"files">().files} />;
     case "rule":
@@ -81,6 +79,7 @@ export function Conversation(props: { gutter: number }) {
       turns,
       previousActive,
       isToggled: (key) => isExpanded(scope.threadId(), key),
+      delegationActive: subagentActive,
     });
   });
   const anchors = computed(() => anchorsOf(rows()));
