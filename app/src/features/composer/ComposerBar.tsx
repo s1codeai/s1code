@@ -70,6 +70,8 @@ export function ComposerBar(props: {
   busy?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
+  roomy?: boolean;
+  insertion?: { id: number; text: string };
   onChange: (text: string) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
@@ -79,6 +81,7 @@ export function ComposerBar(props: {
   const highlighted = signal(0);
   const width = signal(0);
   const pickerOpen = signal(false);
+  const tall = () => props.roomy === true || stacked();
   const editor = createComposerEditor({
     modelLabel: (id, model) => modelName(agents().find((agent) => agent.agentId === id), model),
     onChange: (text) => {
@@ -98,6 +101,14 @@ export function ComposerBar(props: {
     }
   });
   effect(() => editor.setSendKey(prefs().sendKey));
+  effect(() => {
+    const insertion = props.insertion;
+    if (!insertion) return;
+    untracked(() => {
+      editor.session.insertContent(insertion.text);
+      editor.session.focus();
+    });
+  });
   const trigger = computed(() => editor.mention()?.open ? editor.mention()?.key : undefined);
   const query = computed(() => editor.mention()?.query ?? "");
   const paths = signal<Suggestion[]>([]);
@@ -192,11 +203,11 @@ export function ComposerBar(props: {
           <MentionList width={width()} suggestions={suggestions()} highlighted={highlighted()} onChoose={choose} />
         </Popover>
       </View>
-      <Frame kind={stacked() ? "composer-stacked" : "composer"} testID={props.barID}>
+      <Frame kind={tall() ? "composer-stacked" : "composer"} testID={props.barID}>
         <View
           class="min-w-0"
-          classList={{ "flex-1": !stacked(), "mb-2 w-full pr-1": stacked() }}
-          style={stacked() ? undefined : { marginLeft: props.attachments ? 28 : 0 }}
+          classList={{ "flex-1": !tall(), "mb-2 w-full pr-1": tall() }}
+          style={tall() ? undefined : { marginLeft: props.attachments ? 28 : 0 }}
         >
           <RichEditor
             editor={editor.session}
@@ -204,9 +215,10 @@ export function ComposerBar(props: {
             placeholder={props.placeholder}
             autoFocus={props.autoFocus}
             hasAttachmentButton={props.attachments === true}
-            stacked={stacked()}
+            stacked={tall()}
+            roomy={props.roomy}
             onContentSizeChange={({ contentSize }) => {
-              if (contentSize.height > 32 && !stacked() && props.draft) {
+              if (contentSize.height > 32 && !tall() && props.draft) {
                 wrappedAt = props.draft.length;
                 stacked.set(true);
               }
@@ -224,10 +236,10 @@ export function ComposerBar(props: {
         <View
           class="min-w-0 shrink-0 flex-row items-center justify-end gap-1"
           classList={{
-            "max-w-[35%]": !stacked(),
-            "max-w-full self-end pr-2": stacked(),
-            "pl-10": stacked() && props.attachments === true,
-            "pl-2": stacked() && props.attachments !== true,
+            "max-w-[35%]": !tall(),
+            "max-w-full self-end pr-2": tall(),
+            "pl-10": tall() && props.attachments === true,
+            "pl-2": tall() && props.attachments !== true,
           }}
         >
           <View class="min-w-0 shrink">

@@ -921,6 +921,34 @@ new.placeholder:
   en: "Describe a task for the agent"
   zh-CN: "描述要交给 Agent 的任务"
 
+new.title:
+  en: "What should we work on?"
+  zh-CN: "这次要做什么？"
+
+new.starter.explain:
+  en: "Explain this codebase"
+  zh-CN: "讲解这个代码库"
+
+new.starter.explainPrompt:
+  en: "Give me a tour of this codebase: what it does, how it is structured, and where the main entry points are."
+  zh-CN: "带我了解这个代码库：它做什么、整体结构如何、主要入口在哪里。"
+
+new.starter.review:
+  en: "Review my uncommitted changes"
+  zh-CN: "审查未提交的改动"
+
+new.starter.reviewPrompt:
+  en: "Review my uncommitted changes. Point out bugs, risky edits, and anything that looks unfinished."
+  zh-CN: "审查我未提交的改动，指出其中的缺陷、有风险的修改和看起来没做完的地方。"
+
+new.starter.tests:
+  en: "Fix failing tests"
+  zh-CN: "修复失败的测试"
+
+new.starter.testsPrompt:
+  en: "Run the test suite, find what fails, and fix the cause."
+  zh-CN: "运行测试，找出失败的用例并修复根因。"
+
 new.noAgents:
   en: "No agent available"
   zh-CN: "没有可用的 Agent"

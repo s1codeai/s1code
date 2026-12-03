@@ -317,6 +317,28 @@ test("closing the window keeps the app running until it is reopened", async () =
 });
 
 for (const locale of ["en", "zh-CN"]) {
+  test(`a starter fills the roomy new chat composer in ${locale}`, async () => {
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitFor("id:file-list");
+    await app.press("id:nav-new");
+    await app.waitFor("id:new-starters");
+    expect(app.texts()).toContain(locale === "en" ? "What should we work on?" : "这次要做什么？");
+    expect(app.texts()).toContain(locale === "en" ? "Review my uncommitted changes" : "审查未提交的改动");
+    expect(missingKeys(app.texts())).toEqual([]);
+    expect(app.enabled("id:new-send")).toBe(false);
+    const bar = app.layout("id:new-composer-bar");
+    if (!bar) throw new Error("New chat composer missing");
+    expect(bar.height).toBeGreaterThan(100);
+    await app.press("id:new-starter-review");
+    await app.waitFor("id:new-starters", { state: "gone" });
+    expect(app.enabled("id:new-send")).toBe(true);
+    expect(app.layout("id:new-composer-bar")?.y).toBe(bar.y);
+    const prompt = locale === "en" ? "Review my uncommitted changes. Point out" : "审查我未提交的改动";
+    expect(app.texts().some((text) => text.includes(prompt))).toBe(true);
+  });
+}
+
+for (const locale of ["en", "zh-CN"]) {
   test(`a real fake turn accepts or denies an approval in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
     await app.waitFor("id:file-list");
