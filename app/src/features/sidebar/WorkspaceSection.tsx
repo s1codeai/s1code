@@ -1,6 +1,20 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, allThreads, allThreadsOf, currentThread, projects, setProjectAgent, settings, source, type ProjectView } from "../../store/client";
+import {
+  agents,
+  allThreads,
+  allThreadsOf,
+  currentThread,
+  isScratchThread,
+  NO_WORKSPACE,
+  scratchProject,
+  setProjectAgent,
+  settings,
+  source,
+  workspaces,
+  type ProjectView,
+  type ThreadView,
+} from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { InlineInput } from "../../ui/InlineInput";
 import { isNarrow } from "../../ui/layout";
@@ -91,17 +105,36 @@ function EmptyRow(props: { label: string; indent?: boolean }) {
   );
 }
 
-function Workspace(props: { project: ProjectView }) {
-  const id = () => props.project.projectId;
-  const open = () => !collapsed().has(id());
-  const all = () => allThreadsOf(props.project).filter((thread) => !thread.pinned && passesFilter(thread));
-  const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
+function Threads(props: { id: string; all: ThreadView[]; indent?: boolean }) {
+  const roots = () => sortThreads(props.all.filter((thread) => !thread.parentThreadId));
   const shownRoots = () => {
-    if (expanded().has(id())) return roots();
+    if (expanded().has(props.id)) return roots();
     const limit = visibleLimit();
     return roots().filter((thread, index) => index < limit || thread.threadId === currentRootId());
   };
   const overflow = () => roots().length > visibleLimit();
+  return (
+    <If when={props.all.length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent={props.indent} />}>
+      <Each of={withChildren(shownRoots(), props.all)} key={(thread) => thread.threadId}>
+        {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), props.all)} />}
+      </Each>
+      <If when={overflow()}>
+        <ListItem
+          testID={`workspace-more-${props.id}`}
+          label={expanded().has(props.id) ? t("sidebar.less") : t("sidebar.more")}
+          tone="3"
+          indent={props.indent}
+          onPress={() => expanded.update((current) => toggled(current, props.id))}
+        />
+      </If>
+    </If>
+  );
+}
+
+function Workspace(props: { project: ProjectView }) {
+  const id = () => props.project.projectId;
+  const open = () => !collapsed().has(id());
+  const all = () => allThreadsOf(props.project).filter((thread) => !thread.pinned && passesFilter(thread));
   const row = () => (
     <ListItem
       testID={`workspace-${id()}`}
@@ -150,27 +183,50 @@ function Workspace(props: { project: ProjectView }) {
         </ContextMenu>
       </If>
       <If when={open()}>
-        <If when={all().length > 0} else={<EmptyRow label={t("sidebar.noChats")} indent />}>
-          <Each of={withChildren(shownRoots(), all())} key={(thread) => thread.threadId}>
-            {(thread) => <ThreadRow thread={thread()} nested={thread().parentThreadId != null} subthreads={childrenOf(thread(), all())} />}
-          </Each>
-          <If when={overflow()}>
-            <ListItem
-              testID={`workspace-more-${id()}`}
-              label={expanded().has(id()) ? t("sidebar.less") : t("sidebar.more")}
-              tone="3"
-              indent
-              onPress={() => expanded.update((current) => toggled(current, id()))}
-            />
-          </If>
-        </If>
+        <Threads id={id()} all={all()} indent />
       </If>
     </View>
   );
 }
 
+const chatsOpen = signal(true);
+
+export function ChatsSection() {
+  const scratch = () => scratchProject();
+  const all = () => {
+    const project = scratch();
+    return project ? allThreadsOf(project).filter((thread) => !thread.pinned && passesFilter(thread)) : [];
+  };
+  return (
+    <If when={all().length > 0}>
+      <View testID="chats-section" class="gap-1">
+        <SectionHeader
+          label={t("sidebar.chats")}
+          open={chatsOpen()}
+          testID="chats-toggle"
+          onToggle={() => chatsOpen.set(!chatsOpen())}
+          trailing={
+            <IconButton
+              icon="plus"
+              size={24}
+              label={t("nav.newChat")}
+              tooltip={<Tip label={t("nav.newChat")} placement="top" />}
+              disabled={source() === "pending"}
+              onPress={() => newChat(scratch()?.projectId ?? NO_WORKSPACE)}
+              testID="chats-new"
+            />
+          }
+        />
+        <If when={chatsOpen()}>
+          <Threads id={NO_WORKSPACE} all={all()} />
+        </If>
+      </View>
+    </If>
+  );
+}
+
 function FlatList() {
-  const all = () => allThreads().filter((thread) => !thread.pinned && passesFilter(thread));
+  const all = () => allThreads().filter((thread) => !thread.pinned && !isScratchThread(thread) && passesFilter(thread));
   const roots = () => sortThreads(all().filter((thread) => !thread.parentThreadId));
   return (
     <If when={roots().length > 0} else={<EmptyRow label={t("sidebar.noChats")} />}>
@@ -206,10 +262,10 @@ export function WorkspaceSection() {
         }
       />
       <If when={sectionOpen()}>
-        <If when={projects().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} />}>
+        <If when={workspaces().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} />}>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View class="gap-2">
-              <Each of={projects()} key={(project) => project.projectId}>
+              <Each of={workspaces()} key={(project) => project.projectId}>
                 {(project) => <Workspace project={project()} />}
               </Each>
             </View>

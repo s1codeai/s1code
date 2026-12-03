@@ -6,13 +6,14 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingCard, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { persist } from "../../shell/feedback";
+import { workspaceName } from "../../shell/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const live = () => source() === "live";
   const meta = () => {
-    const name = projectOf(props.thread)?.name ?? "";
+    const name = workspaceName(projectOf(props.thread));
     const when = formatStamp(props.thread.updatedAt, prefs().timeFormat);
     return name ? t("settings.archived.meta", { workspace: name, when }) : when;
   };

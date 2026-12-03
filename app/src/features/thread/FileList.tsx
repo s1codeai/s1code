@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { projectOf } from "../../store/client";
+import { rootOf } from "../../store/client";
 import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
@@ -30,7 +30,7 @@ export function DiffCounts(props: { added: number; removed: number }) {
 
 export function FileRow(props: { file: FileChange; testID?: string }) {
   const scope = ThreadScopeContext();
-  const root = () => projectOf(scope.thread())?.workspaceRoot;
+  const root = () => rootOf(scope.thread());
   const selected = () => activeWorkbenchPane()?.kind === "changes" && selectedFile() === props.file.path;
   return (
     <Pressable

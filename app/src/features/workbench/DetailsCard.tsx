@@ -1,7 +1,7 @@
 import { locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { allThreads, approvals, currentThread, environmentOf, projectOf, type ThreadView } from "../../store/client";
+import { allThreads, approvals, currentThread, environmentOf, rootOf, type ThreadView } from "../../store/client";
 import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor } from "./editors";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -63,7 +63,7 @@ function Row(props: {
 }
 
 function LocationRow(props: { thread: ThreadView }) {
-  const root = () => projectOf(props.thread)?.workspaceRoot ?? "";
+  const root = () => rootOf(props.thread) ?? "";
   const label = () => (environmentOf(props.thread.envId)?.kind === "local" ? t("details.thisMac") : props.thread.envId);
   return (
     <ContextMenu trigger={<Row icon="laptop" label={label()} tooltip={root()} testID="details-location" />}>
