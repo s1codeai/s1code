@@ -161,7 +161,7 @@ function Compose() {
     if (existing) return existing;
     const ensured = await ensureScratchProject();
     if (!ensured.ok) report(ensured);
-    return ensured.ok ? ensured.id : undefined;
+    return ensured.ok ? (ensured.id ?? undefined) : undefined;
   };
   const submit = async () => {
     if (!ready()) return;
