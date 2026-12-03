@@ -20,7 +20,9 @@ oxc_span = "0.160.0"
 pulldown-cmark = { version = "0.13", default-features = false }
 ra-ap-rustc_lexer = "0.186.0"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+resvg = { version = "0.48.1", default-features = false, features = ["text", "system-fonts"] }
 rmcp.workspace = true
+roxmltree = "0.21.2"
 s1-daemon = { path = "../crates/s1-daemon" }
 s1-protocol.workspace = true
 s1-provider.workspace = true

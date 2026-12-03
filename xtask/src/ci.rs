@@ -4,13 +4,14 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::{check_deps, comments, dev_commands, doc_lang, i18n, lint_app, roadmap};
+use crate::{check_deps, comments, dev_commands, doc_lang, i18n, icons, lint_app, roadmap};
 
 enum Step {
     Cargo(&'static [&'static str]),
     DevCommands,
     DocLang,
     Roadmap,
+    Icons,
     Comments,
     I18n,
     Deps,
@@ -31,10 +32,11 @@ const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 7] = [
+const STATIC_STEPS: [Step; 8] = [
     Step::DevCommands,
     Step::DocLang,
     Step::Roadmap,
+    Step::Icons,
     Step::Comments,
     Step::I18n,
     Step::Deps,
@@ -48,6 +50,7 @@ impl Step {
             Step::DevCommands => "cargo xtask dev-commands".to_owned(),
             Step::DocLang => "cargo xtask check-doc-lang".to_owned(),
             Step::Roadmap => "cargo xtask roadmap check".to_owned(),
+            Step::Icons => "cargo xtask check-icons".to_owned(),
             Step::Comments => "cargo xtask check-comments".to_owned(),
             Step::I18n => "cargo xtask check-i18n".to_owned(),
             Step::Deps => "cargo xtask check-deps".to_owned(),
@@ -69,6 +72,7 @@ impl Step {
             Step::DevCommands => dev_commands::run(root),
             Step::DocLang => doc_lang::run(root),
             Step::Roadmap => roadmap::check_step(root),
+            Step::Icons => icons::check_step(root),
             Step::Comments => comments::run(root),
             Step::I18n => i18n::run(root),
             Step::Deps => check_deps::run(root),

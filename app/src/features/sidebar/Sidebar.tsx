@@ -44,7 +44,7 @@ export function Sidebar() {
       <View class="gap-0.5 pt-2">
         <ListItem
           testID="nav-new"
-          icon="compose"
+          icon="new-chat"
           label={t("nav.newChat")}
           selected={currentThreadId() === null}
           disabled={source() === "pending"}
@@ -68,7 +68,7 @@ export function Sidebar() {
       </Scroll>
       <ListItem
         testID="nav-settings"
-        icon="sliders"
+        icon="settings"
         label={t("nav.settings")}
         hint={<Kbd keys="mod+," />}
         onPress={() => {

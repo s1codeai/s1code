@@ -77,13 +77,15 @@ function items(): CommandItem[] {
 }
 
 function iconOf(id: string): IconName {
-  if (id.startsWith("thread:")) return "compose";
-  if (id.startsWith("workspace:")) return "folder";
-  if (id === "action:workbench" || id === "action:details" || id === "action:maximize") return "panel";
-  if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "panel";
-  if (id === "action:new") return "plus";
-  if (id === "action:open") return "folder-plus";
-  return "sliders";
+  if (id.startsWith("thread:")) return "chat";
+  if (id.startsWith("workspace:")) return "workspace";
+  if (id === "action:workbench") return "workbench";
+  if (id === "action:details") return "details";
+  if (id === "action:maximize") return "maximize";
+  if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "workbench";
+  if (id === "action:new") return "new-chat";
+  if (id === "action:open") return "workspace-add";
+  return "settings";
 }
 
 function run(id: string) {

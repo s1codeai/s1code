@@ -20,13 +20,13 @@ function stepIcon(value: ItemView): IconName {
   switch (value.kind) {
     case "execCommand": return "terminal";
     case "editDiff": return "diff";
-    case "readSearch": return value.action === "search" ? "search" : "folder-open";
-    case "plan": return "menu";
+    case "readSearch": return value.action === "search" ? "search" : value.action === "list" ? "folder" : "file";
+    case "plan": return "plan";
     case "thought":
     case "question":
     case "userMsg": return "chat";
     case "system": return "alert-circle";
-    default: return value.action === "fetch" ? "cloud" : "cube";
+    default: return value.action === "fetch" ? "cloud" : "tool";
   }
 }
 
@@ -41,7 +41,7 @@ function PlanList(props: { value: ItemView }) {
         {(entry) => (
           <View class="flex-row items-center gap-2">
             <Icon
-              name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "dashed-circle"}
+              name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "pending"}
               size={14}
               tone={entry().status === "pending" ? "4" : "2"}
             />
@@ -180,7 +180,7 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   return (
     <StepLine
       testID={scopedTestId(scope, "trace-segment")}
-      icon="menu"
+      icon="tool"
       text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : exploredSummary(values())}
       open={props.open}
       onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}

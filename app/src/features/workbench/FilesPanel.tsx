@@ -297,7 +297,7 @@ function TreePane(props: { thread: ThreadView; active: string | null }) {
               onPress={() => refreshFiles(true)}
             />
             <IconButton
-              icon="chevron-right"
+              icon="collapse-all"
               size={24}
               iconSize={14}
               label={t("files.collapseAll")}
@@ -451,7 +451,7 @@ export function FilesPanel(props: { path: string | null }) {
               testID="files-search"
             />
             <IconButton
-              icon="panel"
+              icon="file-tree"
               size={28}
               iconSize={14}
               selected={fileTreeOpen()}

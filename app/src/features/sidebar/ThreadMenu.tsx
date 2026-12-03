@@ -12,12 +12,12 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
     <>
       <MenuItem
         testID="thread-menu-pin"
-        icon={props.thread.pinned ? "pin-off" : "pin"}
+        icon={props.thread.pinned ? "unpin" : "pin"}
         label={props.thread.pinned ? t("thread.unpin") : t("thread.pin")}
         disabled={!live()}
         onSelect={() => togglePin(props.thread)}
       />
-      <MenuItem testID="thread-menu-rename" icon="pencil" label={t("more.rename")} disabled={!live()} onSelect={() => startRename(threadKey(props.thread), props.renameIn)} />
+      <MenuItem testID="thread-menu-rename" icon="rename" label={t("more.rename")} disabled={!live()} onSelect={() => startRename(threadKey(props.thread), props.renameIn)} />
       <MenuItem
         testID="thread-menu-unread"
         icon="bell"

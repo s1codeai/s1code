@@ -1,15 +1,15 @@
 import { Image } from "nsh";
-import { icons, type IconName } from "./icons";
+import { icons, microIcons, type IconName, type MicroIconName } from "./icons";
 
 export type Tone = "1" | "2" | "3" | "4" | "on-ink" | "warning" | "success" | "destructive";
 
-export type IconProps = {
-  name: IconName;
-  size?: 12 | 14 | 16 | 18;
+type IconLook = {
   tone?: Tone;
   hoverTone?: "1" | "2";
   testID?: string;
 };
+
+export type IconProps = IconLook & ({ name: IconName; size?: 14 | 16 | 18 } | { name: MicroIconName; size: 12 });
 
 export function Icon(props: IconProps) {
   const size = () => props.size ?? 16;
@@ -17,7 +17,7 @@ export function Icon(props: IconProps) {
   return (
     <Image
       testID={props.testID}
-      src={icons[props.name]}
+      src={props.size === 12 ? microIcons[props.name] : icons[props.name]}
       class="shrink-0"
       classList={{
         "size-3": size() === 12,
