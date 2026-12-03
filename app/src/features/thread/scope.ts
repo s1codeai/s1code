@@ -17,8 +17,6 @@ import {
   loadOlderSubagent,
   sendMessage,
   sendMessageTo,
-  setPlanMode,
-  setPlanModeFor,
   subagentEnvId,
   subagentItem,
   subagentItemForRowLayout,
@@ -51,7 +49,6 @@ export type ThreadScope = {
   cancelRun: () => Promise<ActionResult>;
   updateModel: (model: string, effort: string) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
-  setPlanMode: (plan: boolean) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
   loadOlder: () => Promise<void>;
@@ -70,7 +67,6 @@ export const mainScope: ThreadScope = {
   cancelRun,
   updateModel,
   updatePermission,
-  setPlanMode,
   implementPlan,
   answerQuestion,
   loadOlder,
@@ -108,11 +104,6 @@ export const sideScope: ThreadScope = {
     const envId = subagentEnvId();
     const threadId = subagentThreadId();
     return envId && threadId ? updatePermissionFor(envId, threadId, mode) : missing();
-  },
-  setPlanMode: (plan) => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? setPlanModeFor(envId, threadId, plan) : missing();
   },
   implementPlan: (text) => {
     const thread = subagentThread();

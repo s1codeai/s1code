@@ -44,6 +44,10 @@ for (const theme of ["light", "dark"]) {
     await app.waitFor("id:file-text");
     await app.wait(300);
     await capture(app, `${theme}-06-file`);
+    await app.keyboard.press("mod+alt+e");
+    await app.wait(300);
+    await capture(app, `${theme}-06-file-maximized`);
+    await app.keyboard.press("mod+alt+e");
     await app.keyboard.press("mod+j");
     await app.wait(1500);
     await capture(app, `${theme}-07-terminal`);

@@ -2,7 +2,6 @@ import { computed, keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
-import { Button } from "../../ui/Button";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
@@ -21,9 +20,6 @@ export type ModelPickerProps = {
   model: string;
   effort: string;
   permission: PermissionMode;
-  plan?: boolean;
-  onPlan?: (plan: boolean) => void;
-  planLocked?: boolean;
   permissionCeiling?: PermissionMode;
   agentLockReason?: string;
   switchingContext?: boolean;
@@ -150,19 +146,18 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
   );
 }
 
-function PickerBody(props: ModelPickerProps & { close: () => void }) {
+function PickerBody(props: ModelPickerProps) {
   const focus = signal<string | undefined>(props.agentId);
   const query = signal("");
   const agent = () => props.catalog.find((entry) => entry.agentId === focus());
   const sameAgent = () => focus() === props.agentId;
-  const pendingModelId = signal<string | undefined>(undefined);
-  const model = () => pendingModelId() ?? (sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
+  const model = () => (sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
   const choices = computed(() => modelChoices(visibleModels(agent())));
   const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
   const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
   const effort = () => {
     const variant = chosen()?.variants.find((variant) => variant.modelId === model());
-    if (variant) return pendingModelId() === undefined ? variant.level : "";
+    if (variant) return variant.level;
     return sameAgent() && model() === props.model ? props.effort : "";
   };
   const list = () => {
@@ -180,18 +175,23 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
   const showKeys = () => !isNarrow();
   const focusAgent = (id: string) => {
     focus.set(id);
-    pendingModelId.set(undefined);
     query.set("");
   };
   const commit = (model: string, effort: string) => {
     const id = focus();
     if (!id || (!sameAgent() && props.agentLockReason)) return;
     props.onChoose(id, model, effort);
-    props.close();
   };
   const pick = (choice: ModelChoice) => {
-    if (!choice.variants.length && !effortsFor(agent(), choice.modelId).length) commit(choice.modelId, "");
-    else pendingModelId.set(choice.modelId);
+    const current = effort();
+    if (choice.variants.length) {
+      const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0]!;
+      commit(variant.modelId, "");
+      return;
+    }
+    const supported = effortsFor(agent(), choice.modelId);
+    const fallback = agent()?.models.find((entry) => entry.modelId === choice.modelId)?.defaultEffort ?? "";
+    commit(choice.modelId, !supported.length ? "" : current === "" || supported.includes(current) ? current : fallback);
   };
   const levels = () => {
     const choice = chosen();
@@ -269,9 +269,6 @@ function PickerBody(props: ModelPickerProps & { close: () => void }) {
       <View class="h-11 shrink-0 flex-row items-center gap-2 border-t border-line-1 px-2">
         <If when={agent()}>{(current) => <SpeedToggle agent={current()} model={chosenModel()} />}</If>
         <View class="flex-1" />
-        <If when={sameAgent() && agent()?.capabilities.plan && props.onPlan}>
-          <Button testID="picker-plan" label={t("composer.planMode")} selected={props.plan} disabled={props.planLocked} onPress={() => props.onPlan?.(!props.plan)} />
-        </If>
         <If when={sameAgent()}>
           <PermissionMenu modes={agent()?.capabilities.permissionModes ?? []} mode={props.permission} ceiling={props.permissionCeiling} onChoose={props.onPermission} />
         </If>
@@ -302,7 +299,7 @@ export function ModelPicker(props: ModelPickerProps) {
         />
       }
     >
-      <PickerBody {...props} close={() => open.set(false)} />
+      <PickerBody {...props} />
     </Popover>
   );
 }

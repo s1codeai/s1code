@@ -36,7 +36,6 @@ import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, sideChatAnswer } from "./actions";
 import { DiffPanel } from "./DiffPanel";
 import { FilesPanel } from "./FilesPanel";
-import { FileView } from "./FileView";
 import { TerminalPanel } from "./TerminalPanel";
 import { PanelBar } from "../../ui/PanelBar";
 
@@ -312,11 +311,8 @@ export function Workbench() {
             <If when={pane().kind === "changes"}>
               <DiffPanel width={width()} />
             </If>
-            <If when={pane().kind === "files"}>
-              <FilesPanel />
-            </If>
-            <If when={pane().kind === "file" ? (pane() as Extract<WorkbenchPane, { kind: "file" }>) : null}>
-              {(file) => <FileView path={file().path} onEngaged={() => pinPane(file().id)} />}
+            <If when={pane().kind === "files" || pane().kind === "file"}>
+              <FilesPanel path={pane().kind === "file" ? (pane() as Extract<WorkbenchPane, { kind: "file" }>).path : null} />
             </If>
             <Each of={workbenchPanes().filter((candidate) => candidate.kind === "terminal")} key={(candidate) => candidate.id}>
               {(terminal) => (

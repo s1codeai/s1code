@@ -2,14 +2,14 @@ import { effect, keymap, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
-import { Split } from "../../ui/Split";
+import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { SettingsView } from "../settings/SettingsView";
 import { Sidebar } from "../sidebar/Sidebar";
-import { sidebarCollapsed } from "../sidebar/view";
+import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
@@ -192,11 +192,35 @@ function WideContent() {
 function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
-      <If when={!isNarrow() && !sidebarCollapsed()}>
-        <View class="h-full shrink-0" classList={{ "w-[260px]": isWide(), "w-[220px]": isCompact() }}>
-          <Sidebar />
-        </View>
+      <If when={!isNarrow()} else={<Content />}>
+        <LeadingSplit
+          testID="sidebar-split"
+          size={sidebarWidth()}
+          minSize={SIDEBAR_MIN_WIDTH}
+          maxSize={SIDEBAR_MAX_WIDTH}
+          label={t("sidebar.resize")}
+          visible={!sidebarCollapsed()}
+          onResize={setSidebarWidth}
+          lead={
+            <View class="h-full w-full">
+              <Sidebar />
+            </View>
+          }
+          rest={<Content />}
+        />
       </If>
+      <If when={isNarrow()}>
+        <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
+          <Sidebar />
+        </Sheet>
+      </If>
+    </View>
+  );
+}
+
+function Content() {
+  return (
+    <View class="h-full min-w-0 flex-1 flex-row">
       <If
         when={isWide()}
         else={
@@ -218,11 +242,6 @@ function Workspace() {
         }
       >
         <WideContent />
-      </If>
-      <If when={isNarrow()}>
-        <Sheet open={drawerOpen()} side="left" label={t("top.openSidebar")} testID="drawer" onOpenChange={setDrawerOpen}>
-          <Sidebar />
-        </Sheet>
       </If>
     </View>
   );

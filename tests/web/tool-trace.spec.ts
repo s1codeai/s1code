@@ -105,13 +105,12 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   if (await model.count()) {
     await model.click();
     const effort = page.getByTestId(/^effort-/).first();
-    if (await effort.isVisible()) {
-      await expect(picker).toHaveText(before ?? "");
-      await effort.click();
-    }
+    if (await effort.isVisible()) await effort.click();
   } else {
     await page.getByRole("button", { name: "Use Codex", exact: true }).click();
   }
+  await expect(page.getByTestId("picker-search")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("picker-search")).toHaveCount(0);
   await expect(picker).not.toHaveText(before ?? "");
   await expect(boundaries).toHaveCount(initialCount);

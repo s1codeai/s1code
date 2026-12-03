@@ -160,9 +160,6 @@ step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
 
-composer.planMode:
-  en: Plan mode
-  zh-CN: 计划模式
 step.plan:
   en: "Plan"
   zh-CN: "计划"
@@ -1801,6 +1798,10 @@ workspace.settings:
   en: "Workspace Settings"
   zh-CN: "工作区设置"
 
+sidebar.resize:
+  en: "Resize sidebar"
+  zh-CN: "调整侧栏宽度"
+
 sidebar.pinned:
   en: "Pinned"
   zh-CN: "置顶"
@@ -2506,6 +2507,30 @@ files.search:
 files.searching:
   en: "Searching…"
   zh-CN: "搜索中…"
+
+files.more:
+  en: "More actions"
+  zh-CN: "更多操作"
+
+files.searchHome:
+  en: "Files, folders…"
+  zh-CN: "文件、文件夹…"
+
+files.browse:
+  en: "Browse files"
+  zh-CN: "浏览文件"
+
+files.recents:
+  en: "Recent"
+  zh-CN: "最近打开"
+
+files.showTree:
+  en: "Show file tree"
+  zh-CN: "显示文件树"
+
+files.hideTree:
+  en: "Hide file tree"
+  zh-CN: "隐藏文件树"
 
 files.collapseAll:
   en: "Collapse all"

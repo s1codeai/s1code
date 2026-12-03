@@ -98,9 +98,6 @@ function ThreadPicker() {
       effort={thread()?.effort ?? ""}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
-      plan={thread()?.interactionMode === "plan"}
-      planLocked={parent()?.interactionMode === "plan"}
-      onPlan={(plan) => reportAsync(scope.setPlanMode(plan))}
       agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
       switchingContext
       onChoose={(id, model, effort) => {

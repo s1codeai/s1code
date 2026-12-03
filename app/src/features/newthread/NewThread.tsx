@@ -31,7 +31,6 @@ const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
 
-const planChoice = signal(false);
 
 function chosenMode(): PermissionMode {
   return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
@@ -108,7 +107,7 @@ function Compose() {
     sending.set(true);
     try {
       const { model, effort } = chosenModel(agent);
-      const result = await startThread({ plan: agent.capabilities.plan && planChoice(), projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
+      const result = await startThread({ projectId: project.projectId, agentId: agent.agentId, mode: chosenMode(), model, effort }, draft());
       if (result.ok) draft.set("");
       else report(result);
     } catch {
@@ -147,8 +146,6 @@ function Compose() {
             agentId={chosenAgent()?.agentId}
             model={chosenModel(chosenAgent()).model}
             effort={chosenModel(chosenAgent()).effort}
-            plan={planChoice()}
-            onPlan={(plan) => planChoice.set(plan)}
             permission={chosenMode()}
             onChoose={choose}
             onPermission={(mode) => modeChoice.set(mode)}
