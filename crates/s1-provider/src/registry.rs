@@ -57,6 +57,7 @@ impl AgentRegistry {
             specs: vec![
                 AgentSpec::new("claude", "Claude Code", AgentKind::Claude, "claude"),
                 AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"),
+                AgentSpec::new("agy", "Gemini (agy)", AgentKind::Agy, "agy"),
             ],
         }
     }
@@ -65,7 +66,7 @@ impl AgentRegistry {
         Self::default()
     }
 
-    pub fn load(config: &Path) -> Result<Self, RegistryError> {
+    pub fn load(config: &Path, include_fake: bool) -> Result<Self, RegistryError> {
         let mut registry = Self::builtin();
         if !config.exists() {
             return Ok(registry);
@@ -79,7 +80,9 @@ impl AgentRegistry {
             source,
         })?;
         for spec in file.agents {
-            registry.upsert(spec);
+            if include_fake || spec.kind != AgentKind::Fake {
+                registry.upsert(spec);
+            }
         }
         Ok(registry)
     }
@@ -118,7 +121,7 @@ mod tests {
             "[[agents]]\nid = \"claude\"\nname = \"Claude Code\"\nkind = \"claude\"\ncommand = \"/opt/bin/claude\"\n[agents.env]\nCLAUDE_CONFIG_DIR = \"/tmp/c\"\n",
         )
         .unwrap();
-        let registry = AgentRegistry::load(&config).unwrap();
+        let registry = AgentRegistry::load(&config, false).unwrap();
         let claude = registry.get("claude").unwrap();
         assert_eq!(claude.command, "/opt/bin/claude");
         assert_eq!(claude.env["CLAUDE_CONFIG_DIR"], "/tmp/c");
@@ -128,12 +131,12 @@ mod tests {
     #[test]
     fn missing_file_yields_builtins_and_bad_file_errors() {
         let dir = tempfile::tempdir().unwrap();
-        let registry = AgentRegistry::load(&dir.path().join("none.toml")).unwrap();
-        assert_eq!(registry.specs().len(), 2);
+        let registry = AgentRegistry::load(&dir.path().join("none.toml"), false).unwrap();
+        assert_eq!(registry.get("agy").unwrap().kind, AgentKind::Agy);
         let bad = dir.path().join("bad.toml");
         std::fs::write(&bad, "agents = 3").unwrap();
         assert!(matches!(
-            AgentRegistry::load(&bad),
+            AgentRegistry::load(&bad, false),
             Err(RegistryError::Parse { .. })
         ));
     }

@@ -12,6 +12,7 @@ name = "s1-daemon"
 path = "src/main.rs"
 
 [features]
+fake-agent = ["s1-provider/fake-agent"]
 dev-ws = ["dep:futures", "dep:tokio-tungstenite"]
 
 [dependencies]
@@ -50,6 +51,7 @@ portable-pty.workspace = true
 nix.workspace = true
 
 [dev-dependencies]
+s1-provider = { workspace = true, features = ["fake-agent"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

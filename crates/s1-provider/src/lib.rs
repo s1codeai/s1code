@@ -3,6 +3,7 @@ pub mod attachment;
 pub mod delegation;
 pub mod diff;
 pub mod driver;
+#[cfg(any(test, feature = "fake-agent"))]
 pub mod fake;
 pub mod output;
 pub mod registry;

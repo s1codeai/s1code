@@ -25,7 +25,7 @@ Run `cargo xtask lint` for fast static checks (comments, i18n, deps, `lint-app`,
 
 - Never touch `~/.s1code`; never run bare `nsh test`; never bind port `8790`.
 - Always use `cargo xtask test-app <file>...` for isolated tests and `./scripts/native.sh <port>` for the rare macOS-specific check (it creates a fresh short `S1_HOME`, clears inherited `S1_SOCKET`, and rejects `8790`).
-- When driving live turns for free, start the daemon with `S1_FAKE_AGENT=1` and select a scenario in its model picker before sending ordinary text. Reserve real-provider tests (`--ignored`) for driver changes that genuinely require a live CLI.
+- When driving live turns for free, build the daemon with `--features fake-agent`, start it with `S1_FAKE_AGENT=1`, and select a scenario in its model picker before sending ordinary text. Reserve real-provider tests (`--ignored`) for driver changes that genuinely require a live CLI.
 
 ## 3. Language, visual inspection, and cleanup
 

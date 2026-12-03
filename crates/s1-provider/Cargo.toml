@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+fake-agent = []
+
 [dependencies]
 http.workspace = true
 http-body-util.workspace = true
