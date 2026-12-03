@@ -311,3 +311,31 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts().some(line => line.includes(deny ? "denied" : "Fixed."))).toBe(true);
   });
 }
+
+test("a parent folds its subagents from the leading chevron without opening and keeps urgent children visible", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "delegate");
+  await app.press("id:model-delegate");
+  await app.type("id:new-input", "Delegate the review");
+  await app.press("id:new-send");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+  await app.waitFor("id:sidebar >> label:Needs Attention", { timeout: 15000 });
+  await app.press("id:sidebar >> text:fix parser");
+  await app.waitFor("id:thread-title >> text:fix parser");
+  expect(app.shows("label:Collapse subagents")).toBe(false);
+  await app.hover("id:sidebar >> text:Delegate the review");
+  await app.press("label:Collapse subagents");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals", { state: "gone" });
+  expect(app.shows("id:thread-title >> text:fix parser")).toBe(true);
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 1);
+  await app.hover("id:sidebar >> text:fix parser");
+  await app.waitFor("id:sidebar >> label:Needs Attention");
+  await app.rightClick("id:sidebar >> text:Delegate the review");
+  await app.press("id:thread-menu-fold");
+  await app.waitFor("id:sidebar >> text:Sandbox approvals");
+  await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 0);
+  expect(missingKeys(app.texts())).toEqual([]);
+});

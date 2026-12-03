@@ -15,7 +15,7 @@ export function MentionList(props: { suggestions: Suggestion[]; highlighted: num
       testID={`mention-${entry.key}`}
       label={entry.label}
       selected={props.suggestions.indexOf(entry) === props.highlighted}
-      leading={entry.kind === "model" ? <AgentLogo kind={entry.agentKind} size={14} /> : undefined}
+      leading={entry.kind === "model" ? <AgentLogo kind={entry.agentKind} /> : undefined}
       trailing={<Txt tone="3">{entry.detail}</Txt>}
       onPress={() => props.onChoose(entry)}
     />

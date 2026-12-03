@@ -180,7 +180,7 @@ function Strip() {
             label={t("workbench.openPanel")}
             width="narrow"
             testID="workbench-add"
-            trigger={<MenuIconTrigger icon="plus" size={26} iconSize={14} testID="workbench-add-trigger" />}
+            trigger={<MenuIconTrigger icon="plus" size={26} testID="workbench-add-trigger" />}
           >
             <LaunchItems testPrefix="add" />
           </Menu>
@@ -228,7 +228,7 @@ function Launcher() {
               testID={`launch-${entry().kind}`}
               onPress={() => launch(entry().kind)}
             >
-              <Icon name={entry().icon} size={14} tone="3" hoverTone="1" />
+              <Icon name={entry().icon} tone="3" hoverTone="1" />
               <Txt tone="2" hoverTone="1" grow>
                 {entry().label()}
               </Txt>

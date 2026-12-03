@@ -1,41 +1,66 @@
-import { Image, type ImageAsset } from "nsh";
+import { Image, reduceMotion, View, type ImageAsset } from "nsh";
 import claude from "../../assets/logos/claude.svg";
+import geminiMono from "../../assets/logos/gemini-mono.svg";
 import gemini from "../../assets/logos/gemini.png";
 import openai from "../../assets/logos/openai.svg";
 import { Icon } from "./Icon";
+import { breath } from "./Txt";
 
 export type LogoSize = 12 | 14 | 16 | 18;
 
-type Mark = { src: ImageAsset; tint?: "claude" | "ink" };
+export type LogoTone = "1" | "2" | "3" | "4" | "destructive";
+
+type Mark = { src: ImageAsset; mono: ImageAsset; tint?: "claude" | "ink" };
 
 const marks: Record<string, Mark> = {
-  claude: { src: claude, tint: "claude" },
-  codex: { src: openai, tint: "ink" },
-  agy: { src: gemini },
-  gemini: { src: gemini },
+  claude: { src: claude, mono: claude, tint: "claude" },
+  codex: { src: openai, mono: openai, tint: "ink" },
+  agy: { src: gemini, mono: geminiMono },
+  gemini: { src: gemini, mono: geminiMono },
 };
 
 export function hasLogo(kind: string): boolean {
   return kind in marks;
 }
 
-export function AgentLogo(props: { kind: string; size?: LogoSize; testID?: string }) {
+export type AgentLogoProps = {
+  kind: string;
+  size?: LogoSize;
+  mono?: LogoTone;
+  pulse?: boolean;
+  testID?: string;
+};
+
+export function AgentLogo(props: AgentLogoProps) {
   const size = () => props.size ?? 16;
   const mark = () => marks[props.kind];
+  const style = () => (props.pulse === true && !reduceMotion() ? breath : undefined);
   return (
-    <If when={mark()} else={<Icon name="cube" size={size()} tone="3" testID={props.testID} />}>
+    <If
+      when={mark()}
+      else={
+        <View style={style()}>
+          <Icon name="cube" size={size()} tone={props.mono ?? "3"} testID={props.testID} />
+        </View>
+      }
+    >
       {(found) => (
         <Image
           testID={props.testID}
-          src={found().src}
+          src={props.mono ? found().mono : found().src}
+          style={style()}
           class="shrink-0"
           classList={{
             "size-3": size() === 12,
             "size-3.5": size() === 14,
             "size-4": size() === 16,
             "size-[18px]": size() === 18,
-            "tint-brand-claude": found().tint === "claude",
-            "tint-fg-1": found().tint === "ink",
+            "tint-brand-claude": !props.mono && found().tint === "claude",
+            "tint-fg-1": props.mono === "1" || (!props.mono && found().tint === "ink"),
+            "tint-fg-2": props.mono === "2",
+            "tint-fg-3": props.mono === "3",
+            "tint-fg-4": props.mono === "4",
+            "tint-destructive": props.mono === "destructive",
           }}
         />
       )}

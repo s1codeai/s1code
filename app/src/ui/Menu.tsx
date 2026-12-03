@@ -236,11 +236,11 @@ export type MenuItemProps = {
 
 function Lead(props: MenuItemProps) {
   return (
-    <If when={props.leading === undefined} else={<View class="w-3.5 shrink-0 items-center justify-center pt-0.5">{props.leading}</View>}>
+    <If when={props.leading === undefined} else={<View class="w-4 shrink-0 items-center justify-center pt-px">{props.leading}</View>}>
       <If when={props.icon}>
         {(name) => (
-          <View class="shrink-0 pt-0.5">
-            <Icon name={name()} size={14} tone={props.destructive ? "destructive" : "2"} />
+          <View class="shrink-0 pt-px">
+            <Icon name={name()} tone={props.destructive ? "destructive" : "2"} />
           </View>
         )}
       </If>
@@ -345,7 +345,7 @@ function SubTrigger(props: SubMenuProps) {
       class="group flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-1.5 hover:bg-surface-2 focus:bg-surface-2 aria-expanded:bg-surface-2"
     >
       <If when={props.icon}>
-        {(name) => <Icon name={name()} size={14} tone="2" />}
+        {(name) => <Icon name={name()} tone="2" />}
       </If>
       <Txt grow lines={1}>
         {props.label}
