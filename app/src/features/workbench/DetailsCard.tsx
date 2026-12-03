@@ -132,7 +132,9 @@ function ChangesRow(props: { thread: ThreadView }) {
                   </Txt>
                 )}
               </If>
-              <DiffCounts added={value().againstBase.additions} removed={value().againstBase.deletions} />
+              <If when={value().againstBase.additions + value().againstBase.deletions > 0}>
+                <DiffCounts added={value().againstBase.additions} removed={value().againstBase.deletions} />
+              </If>
             </View>
           }
           onPress={() => {

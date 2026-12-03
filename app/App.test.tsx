@@ -225,7 +225,7 @@ test("the sidebar omits cross-thread approval inbox and the workbench resizes an
 });
 
 test("the right panel opens tabs from the launcher, previews files, and remembers its tabs", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:workbench")).toBe(false);
   await app.waitFor("id:details-card");

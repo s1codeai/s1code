@@ -43,6 +43,11 @@ seed() {
   mkdir -p "$work/$project/src"
   printf 'fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('\''='\'')?;\n    Some((k.trim(), v.trim()))\n}\n' >"$work/$project/src/parser.rs"
   printf '# %s\n\nSeed project for the fake agent.\n' "$project" >"$work/$project/README.md"
+  if [ "${SEED_GIT:-0}" = "1" ]; then
+    git -C "$work/$project" init -q -b main
+    git -C "$work/$project" add -A
+    git -C "$work/$project" -c user.name=s1 -c user.email=s1@example.invalid commit -q -m "Seed"
+  fi
   for prompt in "$@"; do
     if ! "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$work/$project" --approve once "$prompt" >"$work/seed.log" 2>&1; then
       echo "$(basename "$0"): seeding \"$prompt\" failed" >&2

@@ -101,7 +101,7 @@ test("the narrow drawer keeps every thread action on its row menu", async () => 
 });
 
 test("the title shows a static environment icon and the footer opens its details", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: {} });
+  const app = await open("./App.tsx", { ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
   expect(app.texts()).not.toContain("This Mac");
@@ -111,7 +111,7 @@ test("the title shows a static environment icon and the footer opens its details
 });
 
 test("the window chrome is translated", async () => {
-  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN" } });
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "0" } });
   await app.waitFor("text:fix parser", { timeout: 10000 });
   expect(app.texts()).not.toContain("本机");
   await app.rightClick("id:thread-title");

@@ -355,9 +355,11 @@ export function DiffPanel(props: { width: number }) {
               <BaseMenu thread={thread()} />
             </If>
             <View class="flex-1" />
-            <View testID="diff-totals">
-              <DiffCounts added={totals().added} removed={totals().removed} />
-            </View>
+            <If when={totals().added + totals().removed > 0}>
+              <View testID="diff-totals">
+                <DiffCounts added={totals().added} removed={totals().removed} />
+              </View>
+            </If>
             <IconButton icon="refresh" size={26} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
             <OptionsMenu
               onRefresh={refresh}

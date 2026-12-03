@@ -1,5 +1,6 @@
 import { signal, Storage, untracked, windowSize } from "nsh";
 import { currentThreadId, LOCAL } from "../../store/client";
+import { columnWidth } from "../../ui/layout";
 
 export type WorkbenchPane =
   | { id: "changes"; kind: "changes" }
@@ -84,7 +85,21 @@ export const workbenchMaxWidth = () =>
 export const workbenchIsMaximized = () => panelOpen() && workbenchMaximized();
 export const canReopenPane = () => closedPanes().some((entry) => entry.threadId === currentThreadId());
 
-export const detailsOpen = () => details();
+const mainWidthSignal = signal(0);
+const peek = signal(false);
+const CARD_SPACE = 296;
+const MIN_READING = 480;
+
+export const setMainWidth = (width: number) => mainWidthSignal.set(width);
+export const detailsFits = () => {
+  const width = mainWidthSignal();
+  return width - CARD_SPACE >= MIN_READING;
+};
+export const detailsInset = () => {
+  if (!details() || panelOpen() || !detailsFits()) return 0;
+  return (mainWidthSignal() - columnWidth) / 2 >= CARD_SPACE ? 0 : CARD_SPACE;
+};
+export const detailsOpen = () => (detailsFits() ? details() : peek());
 export const detailsRowVisible = (row: DetailsRow) => !hiddenRows().has(row);
 
 function snapshot(): ThreadWorkbenchState {
@@ -298,6 +313,11 @@ export function toggleWorkbenchMaximized() {
 }
 
 export function toggleDetails() {
+  if (!detailsFits()) {
+    peek.set(!peek());
+    return;
+  }
+  peek.set(false);
   const next = !details();
   details.set(next);
   Storage.setItem(detailsKey, next ? "1" : "0").catch(() => {});

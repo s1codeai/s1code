@@ -19,8 +19,10 @@ import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
+  detailsInset,
   detailsOpen,
   drawerOpen,
+  setMainWidth,
   openSettings,
   reopenClosedPane,
   restoreWorkbenchForThread,
@@ -44,12 +46,17 @@ import { trackGit } from "../workbench/git";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 function Main() {
-  const gutter = signal(24);
+  const width = signal(0);
+  const cardInset = () => (currentThreadId() === null ? 0 : detailsInset());
+  const gutter = () => readingGutter(width() - cardInset());
   return (
     <View
       testID={currentThreadId() === null ? "new-thread" : "main"}
       class="relative h-full min-w-0 flex-1 flex-col bg-background"
-      onLayout={({ bounds }) => gutter.set(readingGutter(bounds.size.width))}
+      onLayout={({ bounds }) => {
+        width.set(bounds.size.width);
+        setMainWidth(bounds.size.width);
+      }}
     >
       <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
         <Topbar />
@@ -58,13 +65,15 @@ function Main() {
             <DetailsCard />
           </View>
         </If>
-        <Conversation gutter={gutter()} />
-        <View
-          class="w-full shrink-0 self-center pb-3"
-          style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
-        >
-          <WaitingBanner />
-          <Composer />
+        <View class="min-h-0 flex-1 flex-col" style={{ paddingRight: cardInset() }}>
+          <Conversation gutter={gutter()} />
+          <View
+            class="w-full shrink-0 self-center pb-3"
+            style={{ maxWidth: columnWidth, paddingHorizontal: gutter() - composerOverhang }}
+          >
+            <WaitingBanner />
+            <Composer />
+          </View>
         </View>
       </If>
     </View>
