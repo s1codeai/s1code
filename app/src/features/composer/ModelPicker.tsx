@@ -29,7 +29,7 @@ export type ModelPickerProps = {
   onPermission: (mode: PermissionMode) => void;
 };
 
-const featuredScenarios = new Set(["parser-feature", "parser-recovery", "parser-docs", "parser-report", "sidebar-development", "delegate"]);
+const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
 
 export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
   return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));

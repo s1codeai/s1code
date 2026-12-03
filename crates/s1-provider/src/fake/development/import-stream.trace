@@ -1,0 +1,237 @@
+Trace the reader and its callers
+Add a streaming import contract
+Verify the collector and renderers
+@@ message
+I’ll trace the CLI’s current import path and add an incremental reader that can deliver records and rejected lines one at a time. The summary and HTML output should remain byte-for-byte compatible for the same input. I’ll pin that behavior before changing the interface.
+@@ message
+The entry point has two kinds of latency. The reader needs to block when no input is available, while consumers need a chance to handle already complete records before the next read. A buffered reader solves the byte-level part of that problem. The existing import function still waits for the end of the whole file before it returns. I’m tracing which layer is responsible for each kind of buffering so the new interface does not force every caller to become incremental.
+@@ list .
+
+@@ list src
+
+@@ scan pub mod|import|BufReader
+Cargo.toml src/lib.rs src/main.rs README.md
+@@ scan struct|fn read|line
+src/import.rs src/diagnostic.rs tests/import.rs docs/import.md
+@@ thought
+The buffering boundary is Import, not BufReader. A visitor should receive ownership of each event so callers can queue or discard it without borrowing the line buffer.
+@@ scan parse|trim|split_once
+src/parser.rs tests/parser.rs docs/formats.md
+@@ list fixture
+
+@@ scan name|species|stock
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ message
+## Where the reader buffers
+
+[The importer](src/import.rs) currently owns both iteration and accumulation. That works for a report, which needs all rejected lines, but it means the caller cannot observe a valid record while a slow reader is still producing input. Moving the loop into **visit** leaves the owning **Import** API in place as a small collector used by the existing CLI and report.
+
+| Input event | Callback | Existing summary |
+| --- | --- | --- |
+| Valid record | Owned key and value | Append to records |
+| Blank physical line | No event | Count it for later locations |
+| Rejected record | Original line and physical location | Append to diagnostics |
+| Reader error | Return the original I/O error | Fail the import |
+
+The public enum is also a clean test boundary. A test can collect just the event names and physical positions without parsing terminal output or inspecting the report template. It can check which events arrive before a reader error. That matters when a caller has already displayed a record and needs to explain why the import stopped midway.
+@@ message
+### Compatibility checks before editing
+
+The reader currently counts lines before it decides whether to skip them. As a result a reported position can jump from one to three when the source contains a blank physical line. That jump is part of the public output. Calling a filter before enumeration would make the visitor shorter, but it would also move the diagnostic to the wrong row.
+
+The fixture with an explicit empty value has another role. It assures us that the new visitor accepts the same normalized tokens as the collector. The streaming interface should never reinterpret a parsed value as a missing event. That distinction becomes especially visible in a terminal that shows accepted records as they arrive.
+@@ plan 1
+
+@@ create tests/stream.rs
+use grove::import::{visit, ImportEvent};
+
+#[test]
+fn events_arrive_in_input_order() {
+    let input = include_bytes!("../fixture/broken.env");
+    let mut events = Vec::new();
+    visit(&input[..], |event| events.push(event)).unwrap();
+    assert!(matches!(&events[0], ImportEvent::Record(key, _) if key == "name"));
+    assert!(matches!(&events[1], ImportEvent::Rejected(diagnostic) if diagnostic.line == 3));
+    assert!(matches!(&events[2], ImportEvent::Record(key, _) if key == "stock"));
+}
+@@ command 101 2800 cargo test --test stream
+   Compiling grove v0.1.0
+error[E0432]: unresolved imports grove::import::visit, grove::import::ImportEvent
+ --> tests/stream.rs:1:21
+  |
+1 | use grove::import::{visit, ImportEvent};
+  |                     ^^^^^  ^^^^^^^^^^^ no ImportEvent in import
+  |                     |
+  |                     no visit in import
+
+For more information about this error, try rustc --explain E0432.
+error: could not compile grove (test "stream") due to 1 previous error
+@@ scan lines|diagnostics|reader
+src/import.rs src/main.rs tests/stream.rs docs/import.md
+@@ message
+The first test reaches the intended red state. The compiler can find the crate and the old importer; the entry point and type are missing. I’m adding both at the reader boundary. The buffer and line number can stay local to the visitor. The collector and the HTML renderer have no cursor state to maintain.
+@@ message
+The first patch introduces the event enum before changing the collector. I can review the ownership of both variants at a glance. A record contains two owned strings, and a rejection carries the same owned source and line that the current importer returns. The caller does not need to borrow the visitor or keep the input buffer alive. The only state that crosses an iteration is the output target, in this case a mutable closure.
+
+A mutable callback is enough for the current API because the caller already owns the state it wants to update. It can push to a vector, increment counters, or forward into a channel. Callback cancellation would be an additional protocol with its own error semantics, so this pass keeps the underlying read failure as the only returned error.
+@@ edit src/import.rs
+pub fn read(input: impl BufRead) -> io::Result<Import> {
+    let mut result = Import::default();
+---
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImportEvent {
+    Record(String, String),
+    Rejected(Diagnostic),
+}
+
+pub fn visit(input: impl BufRead, mut emit: impl FnMut(ImportEvent)) -> io::Result<()> {
+@@ edit src/import.rs
+Some(entry) => result.records.push((entry.key.into(), entry.value.into())),
+            None => result
+                .diagnostics
+                .push(Diagnostic::invalid(index + 1, line)),
+---
+Some(entry) => emit(ImportEvent::Record(entry.key.into(), entry.value.into())),
+            None => emit(ImportEvent::Rejected(Diagnostic::invalid(index + 1, line))),
+@@ edit src/import.rs
+    Ok(result)
+---
+    Ok(())
+}
+
+pub fn read(input: impl BufRead) -> io::Result<Import> {
+    let mut result = Import::default();
+    visit(input, |event| match event {
+        ImportEvent::Record(key, value) => result.records.push((key, value)),
+        ImportEvent::Rejected(diagnostic) => result.diagnostics.push(diagnostic),
+    })?;
+    Ok(result)
+@@ edit docs/import.md
+collects rejected source text alongside its physical line number. The CLI
+chooses a text or HTML renderer after the import completes.
+---
+collects rejected source text alongside its physical line number. Callers
+that need live updates can use import::visit to receive each event as the
+reader advances. The text and HTML renderers continue to use the summary.
+@@ command 0 1900 cargo test --test stream
+   Compiling grove v0.1.0
+    Finished test profile [unoptimized + debuginfo]
+     Running tests/stream.rs (target/debug/deps/stream-2e07)
+
+running 1 test
+test events_arrive_in_input_order ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored
+@@ message
+The visitor emits records on either side of a rejected line in input order. I’m checking the formats, especially the blank line in the broken sample and the CRLF fixture. They exercise physical line numbers without making the renderer responsible for decoding delimiters.
+@@ scan emit|ImportEvent|read
+src/import.rs src/main.rs tests/stream.rs tests/import.rs docs/import.md
+@@ list tests
+
+@@ scan html|escape|diagnostics
+src/report.rs tests/report.rs docs/report.html
+@@ message
+### Review the two output paths separately
+
+Text output writes accepted records first and rejected records afterward. The importer can emit these events in physical order while the existing collector continues to build two lists. The wrapper preserves the output order readers already see. If we changed the CLI to print directly from the callback in this patch, accepted and rejected lines could interleave differently across pipes.
+
+HTML output uses exactly the same collection. It needs the rejected lines and the existing escaping rules. It also relies on an include at compile time, so a syntax failure there can surface when the importer is rebuilt. A focused parser test would not explain a change in generated markup. The report test remains the useful guard at that boundary.
+@@ plan 2
+
+@@ delegate grove-review-import Review import boundary
+Check how the incremental visitor preserves line numbers and record ordering.
+@@ scan value|stock|name|separator
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ message
+I’ve asked the import review to check the callback contract independently of the terminal presentation. The reviewer can read the fixture, the loop and the expected location without needing to run the UI. Its first observation is that numbering belongs before the blank-line check. That matches the integration test and rules out moving enumeration into the parser.
+
+The last pass compares the wrapper and visitor wherever the underlying source has an edge case. A CRLF delimiter should contribute one physical row. Unicode field content should stay intact as the parser trims surrounding whitespace. Input that looks like HTML should still travel as plain source text until the report escapes it. These are separate layers, even though a single fixture can exercise all of them.
+@@ matrix 0 3250 cargo test --workspace
+visitor::basic
+visitor::padded
+visitor::empty
+visitor::broken
+visitor::unicode
+visitor::crlf
+visitor::long
+visitor::multiple_equals
+parser::basic
+parser::padded
+parser::empty
+parser::broken
+parser::unicode
+parser::crlf
+parser::long
+parser::multiple_equals
+importer::basic
+importer::padded
+importer::empty
+importer::broken
+importer::unicode
+importer::crlf
+importer::long
+importer::multiple_equals
+html::basic
+html::padded
+html::empty
+html::broken
+html::unicode
+html::crlf
+html::long
+html::multiple_equals
+cli::basic
+cli::padded
+cli::empty
+cli::broken
+cli::unicode
+cli::crlf
+cli::long
+cli::multiple_equals
+@@ message
+### Handoff to a terminal consumer
+
+A terminal can translate an owned record into an append operation and a rejected record into a diagnostic row. Consumers can choose whether to display the original source immediately or store it under an expandable explanation. The import boundary does not need a terminal dependency, a rendering policy, or a background process. The event collector is plain synchronous code because it receives whichever reader the caller supplies. An event loop can choose how to schedule that reader independently.
+
+The test fixture also makes it straightforward to retry the same import in a fresh consumer. A retry starts with a new reader and a new event handler. It does not depend on a hidden cursor in the collector or on state stored globally by the renderer. The two events beginning with accepted values still surround the malformed record. That sequence is what a terminal or another client can rely on.
+
+When reviewing the diff, I checked the imports, the callback match, and the physical-line assertion as three separate points. The new code adds one public data type and one entry point at the importer. The existing wrapper keeps its original result shape. That leaves callers free to adopt incremental output separately from this change to the underlying library.
+@@ diff src/import.rs
+
+@@ diff docs/import.md
+
+@@ diff tests
+
+@@ scan usage|html|cargo
+README.md Cargo.toml src/main.rs docs/import.md tests/stream.rs
+@@ message
+The diff also shows why the tests use the public visitor. A test that only checked the length of the collected output could pass if both valid records were delivered after the rejection. The separate assertions constrain the order, including the name of each record and the line attached to the diagnostic.
+
+One compatibility question is what a consumer sees after a read failure. The callback API leaves any already delivered events with that consumer. It cannot undo terminal writes or retract a record handed to another subsystem. The collector can still return the original error without yielding a partial summary. That difference follows naturally from the two entry points and is worth spelling out in the import guide.
+@@ message
+I also checked that the new import API remains usable with a plain byte slice. That makes the ordering regression straightforward to reproduce without an interactive terminal.
+@@ command 0 620 git diff --check
+
+@@ plan 3
+
+@@ message
+## Incremental import is available
+
+[import::visit](src/import.rs) now hands each owned event to its callback when the reader reaches it. The CLI still calls **import::read**, which collects those events for the text summary or the HTML report. The rejected entry has the same physical line and source text in either route.
+
+~~~rust
+use grove::import::{self, ImportEvent};
+
+let source: &[u8] = b"name=oak\ninvalid\nstock=12\n";
+import::visit(source, |event| match event {
+    ImportEvent::Record(key, value) => println!("{key}={value}"),
+    ImportEvent::Rejected(problem) => eprintln!("{}", problem.label()),
+})?;
+~~~
+
+The regression lives in [the stream integration test](tests/stream.rs). Its initial run failed at the unresolved import, then passed with the visitor in place. It checks two valid records around a rejection on physical line three. The intervening blank line has no separate event. The fixture matrix exercised the collector and report with empty values, Unicode data, CRLF input, and source lines containing markup.
+
+### Caller behavior
+
+The callback owns the event, so an interactive caller can keep a record after the callback returns. If input fails later, the visitor returns the underlying reader error. Anything already delivered stays visible to a caller. The collector, in contrast, returns the error and drops any partially built summary. Each client can choose the interface that matches how it displays progress.
+
+The HTML report continues to take the completed summary. It neither consumes a stream directly nor accumulates another copy while reading. This keeps output ordering and the report’s escaping rules at their existing boundary. The [import guide](docs/import.md) explains where each entry point fits.

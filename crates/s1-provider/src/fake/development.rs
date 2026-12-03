@@ -1,353 +1,278 @@
 use super::*;
-use s1_protocol::ids::TaskId;
-use s1_protocol::item::{ContextResetReason, DelegationStatus, SystemCode};
+use serde_json::json;
 
 #[derive(Clone, Copy)]
-pub(super) enum Session {
-    Feature,
-    Recovery,
-    Docs,
-    Report,
-}
-
-struct Brief {
-    title: &'static str,
-    concern: &'static str,
-    review: &'static str,
-    finding: &'static str,
-    path: &'static str,
-    before: &'static str,
-    after: &'static str,
-    test: &'static str,
-    wrap_up: &'static str,
-}
-
-impl Session {
-    fn brief(self) -> Brief {
-        match self {
-            Self::Feature => Brief {
-                title: "Preserve source locations during normalization",
-                concern: "The CLI displays trimmed fields, but diagnostic columns must still refer to the original line.",
-                review: "Trace parser callers and check whether normalization shifts diagnostic offsets.",
-                finding: "Keep a separate original slice. Compute the column before trimming.",
-                path: "src/parser.rs",
-                before: "let value = raw.trim();\nlet column = 1;\n",
-                after: "let value = raw.trim();\nlet column = raw.len() - raw.trim_start().len() + 1;\n",
-                test: "cargo test --test parser",
-                wrap_up: "The parser keeps the original source slice beside the normalized fields. Callers can display the shorter value and still highlight the correct input column.",
-            },
-            Self::Recovery => Brief {
-                title: "Reproduce the empty-value regression",
-                concern: "The first test session lost its context. A fresh run should show whether a present but empty value still reaches the caller.",
-                review: "Compare absent and empty values across the parser and CLI boundary.",
-                finding: "Presence is determined by the separator. An empty string remains a valid value.",
-                path: "src/parser.rs",
-                before: "let (key, value) = line.split_once('=')?;\nif value.is_empty() { return None; }\n",
-                after: "let (key, value) = line.split_once('=')?;\n",
-                test: "cargo test --test parser",
-                wrap_up: "The resumed run reproduced the failure against the original fixture. Removing the empty-value check restored the distinction between an empty field and a missing separator.",
-            },
-            Self::Docs => Brief {
-                title: "Audit the parser reference against the tests",
-                concern: "The quickstart implies that whitespace and empty values are discarded. The reference needs examples derived from the actual parser cases.",
-                review: "Audit the quickstart and reference for examples that disagree with the parser.",
-                finding: "Describe missing separators and empty values independently, then show a padded key.",
-                path: "docs/parser.md",
-                before: "Empty values are ignored.\n",
-                after: "A missing separator rejects the record.\nAn empty value after the separator is valid.\n",
-                test: "cargo test --doc",
-                wrap_up: "The reference now leads with the common key-value example and follows it with the empty-value and missing-separator cases. The two latter examples explain the boundary without introducing extra syntax.",
-            },
-            Self::Report => Brief {
-                title: "Keep diagnostics readable at narrow widths",
-                concern: "Long input excerpts push the report status outside its card. The full input should remain available in the diagnostic detail.",
-                review: "Check the report with padded, empty and long input at desktop and narrow widths.",
-                finding: "Let the excerpt wrap. Keep the title and source location on separate lines.",
-                path: "docs/report.html",
-                before: "<pre class=\"excerpt\">name = oak</pre>\n",
-                after: "<pre class=\"excerpt\" style=\"white-space: pre-wrap; overflow-wrap: anywhere\">name = oak</pre>\n",
-                test: "cargo test --test report",
-                wrap_up: "Long excerpts can wrap inside the report card. The heading and source location remain visible at narrow widths, and the full source line stays available for copying.",
-            },
-        }
-    }
-}
+pub(super) struct Session(pub &'static str);
 
 impl Turn<'_> {
     pub(super) async fn development(&mut self, session: Session) -> Result<(), Stop> {
-        let brief = session.brief();
-        let plan = [
-            "Inspect the fixture and its callers",
-            brief.title,
-            "Run focused checks and review the result",
-        ];
-        let thought = self.key("thought");
-        self.development_text(&thought, DeltaChannel::Thought, brief.concern)
-            .await?;
+        if sandbox::sandbox_repo(self.cwd).await.is_none() {
+            return self
+                .message(
+                    "Open a repository created by scripts/sandbox-repo.sh to run this scenario.",
+                )
+                .await;
+        }
+        let mut blocks = session.0.trim().split("\n@@ ");
+        let plan: Vec<_> = blocks.next().unwrap_or_default().lines().collect();
         self.progress(&plan, 0);
-        if matches!(session, Session::Recovery) {
-            let key = self.key("resume");
+        if *self.interaction == InteractionMode::Plan {
+            let key = self.key("proposal");
             self.tool(
                 &key,
                 ItemStatus::Completed,
-                ItemBody::ContextReset {
-                    reason: ContextResetReason::ResumeFailed,
+                ItemBody::ProposedPlan {
+                    text: plan.iter().map(|step| format!("- {step}\n")).collect(),
                 },
                 true,
             );
-            let key = self.key("runner");
-            let mut body = ItemBody::system(SystemCode::AgentError);
-            if let ItemBody::System { params, .. } = &mut body {
-                params.insert(
-                    "detail".into(),
-                    "The previous test runner disconnected.".into(),
-                );
-            }
-            self.tool(&key, ItemStatus::Failed, body, true);
-        }
-        for (action, path, preview) in [
-            (
-                ActionCode::List,
-                ".",
-                "Cargo.toml\nREADME.md\ndocs/\nfixture/\nsrc/\ntests/",
-            ),
-            (
-                ActionCode::List,
-                "fixture",
-                "basic.env\nempty.env\npadded.env\nlong.env",
-            ),
-            (
-                ActionCode::Read,
-                "Cargo.toml",
-                "[package]\nname = \"parser-sandbox\"\nedition = \"2021\"",
-            ),
-            (
-                ActionCode::Read,
-                "README.md",
-                "# Parser sandbox\nParse one key=value pair per line.",
-            ),
-            (
-                ActionCode::Search,
-                "src",
-                "src/parser.rs:8: line.split_once('=')\nsrc/main.rs:17: parse_line(line)",
-            ),
-            (ActionCode::Read, "src/parser.rs", PARSER_AFTER),
-            (
-                ActionCode::Read,
-                "tests/parser.rs",
-                "assert_eq!(parse_line(\"  name = oak  \"), Some((\"name\", \"oak\")));",
-            ),
-            (ActionCode::Read, "fixture/basic.env", "name=oak"),
-            (ActionCode::Read, "fixture/padded.env", "  name = oak  "),
-            (ActionCode::Read, "fixture/empty.env", "name="),
-            (
-                ActionCode::Read,
-                "fixture/long.env",
-                "description=A field containing several words and enough text to wrap on a narrow display",
-            ),
-            (ActionCode::Read, brief.path, brief.before),
-        ] {
-            self.development_tool(
-                "inspect",
-                ItemBody::ReadSearch {
-                    action,
-                    target: self.path(path),
-                    locations: vec![Location {
-                        path: self.path(path),
-                        line: None,
-                    }],
-                    lines: (action == ActionCode::Read).then(|| preview.lines().count() as u32),
-                    matches: (action == ActionCode::Search).then_some(2),
-                    files: (action == ActionCode::Search).then_some(2),
-                    preview: Some(preview.into()),
-                },
-                150,
-            )
-            .await?;
-        }
-        let task = self.key("review");
-        let delegation = |task_status, conclusion| ItemBody::Delegation {
-            task_id: TaskId::from_raw(task.clone()),
-            child_thread_id: None,
-            agent_id: "fake".into(),
-            task: brief.review.into(),
-            task_status,
-            conclusion,
-        };
-        self.tool(
-            &task,
-            ItemStatus::Running,
-            delegation(DelegationStatus::Running, None),
-            true,
-        );
-        for (action, tool, target, result) in [
-            (
-                ActionCode::Search,
-                "web_search",
-                "Rust str split_once trim examples",
-                "Checked how split_once represents a present separator with an empty suffix.",
-            ),
-            (
-                ActionCode::Fetch,
-                "web_fetch",
-                "https://doc.rust-lang.org/std/primitive.str.html#method.split_once",
-                "Returns the prefix and suffix as slices of the original string.",
-            ),
-        ] {
-            self.development_tool(
-                "reference",
-                ItemBody::Generic {
-                    action,
-                    tool: tool.into(),
-                    target: Some(target.into()),
-                    result: Some(serde_json::json!({ "summary": result })),
-                },
-                320,
-            )
-            .await?;
-        }
-        self.development_message(brief.concern).await?;
-        self.tool(
-            &task,
-            ItemStatus::Completed,
-            delegation(DelegationStatus::Completed, Some(brief.finding.into())),
-            true,
-        );
-
-        self.progress(&plan, 1);
-        let proposal = self.key("proposal");
-        self.tool(&proposal, ItemStatus::Completed, ItemBody::ProposedPlan {
-            text: format!("## {}\n\n1. Capture the behavior in the fixture.\n2. Update `{}`.\n3. Run `{}` and review the adjacent cases.", brief.title, brief.path, brief.test),
-        }, true);
-        if *self.interaction == InteractionMode::Plan {
             return Ok(());
         }
-        if matches!(session, Session::Docs) {
-            self.ask("Should the guide include the empty-value example in the quickstart too?")
-                .await?;
-        }
-        let test_key = self.key("baseline");
-        if matches!(session, Session::Recovery) {
-            let pending = ItemBody::ExecCommand {
-                command: brief.test.into(),
-                cwd: Some(self.cwd.display().to_string()),
-                exit_code: None,
-                duration_ms: None,
-                output: CommandOutput::default(),
-            };
-            self.tool(&test_key, ItemStatus::Pending, pending.clone(), true);
-            if self
-                .approval(&test_key, ActionCode::Execute, brief.test, None, true)
-                .await?
-                == Decision::Deny
-            {
-                self.tool(&test_key, ItemStatus::Cancelled, pending, true);
-                return self
-                    .development_message(
-                        "The baseline command was denied. I stopped before making changes.",
+        for block in blocks {
+            let (header, body) = block.split_once('\n').unwrap_or((block, ""));
+            let (op, arg) = header.split_once(' ').unwrap_or((header, ""));
+            match op {
+                "message" => self.development_message(body.trim()).await?,
+                "thought" => {
+                    let key = self.key("thought");
+                    self.development_text(&key, DeltaChannel::Thought, body.trim())
+                        .await?;
+                }
+                "plan" => self.progress(&plan, arg.parse().expect("valid plan index")),
+                "scan" => {
+                    for path in body.split_whitespace() {
+                        self.development_scan(path, arg).await?;
+                    }
+                }
+                "list" => {
+                    let result = sandbox::development_list(self.cwd, arg).await;
+                    self.development_result(&format!("ls -la {arg}"), result, 260)
+                        .await?;
+                }
+                "command" => {
+                    let (code, ms, command) = command_spec(arg);
+                    let key = self.key("command");
+                    self.development_command(&key, command, body.trim(), code, ms)
+                        .await?;
+                }
+                "matrix" => {
+                    let (_, ms, command) = command_spec(arg);
+                    let cases: Vec<_> = body.lines().filter(|line| !line.is_empty()).collect();
+                    let mut log = format!(
+                        "   Compiling grove v0.1.0\n    Finished test profile [unoptimized + debuginfo]\n     Running fixture matrix\n\nrunning {} tests\n",
+                        cases.len()
+                    );
+                    for case in &cases {
+                        log.push_str(&format!("test {case} ... ok\n"));
+                    }
+                    log.push_str(&format!(
+                        "\ntest result: ok. {} passed; 0 failed\n",
+                        cases.len()
+                    ));
+                    let key = self.key("matrix");
+                    self.development_command(&key, command, &log, 0, ms).await?;
+                }
+                "edit" => {
+                    let (before, after) = body
+                        .trim_end_matches('\n')
+                        .split_once("\n---\n")
+                        .expect("valid edit");
+                    match sandbox::development_edit(self.cwd, arg, before, after, self.n).await {
+                        Ok((original, updated)) => {
+                            self.development_tool(
+                                "edit",
+                                self.edit(ActionCode::Edit, arg, None, &original, &updated),
+                                530,
+                            )
+                            .await?;
+                        }
+                        Err(error) => self.development_result(arg, Err(error), 290).await?,
+                    }
+                }
+                "create" => {
+                    let updated = if body.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}\n", body.trim_end_matches('\n'))
+                    };
+                    match sandbox::development_write(self.cwd, arg, updated.as_bytes(), self.n)
+                        .await
+                    {
+                        Ok(()) => {
+                            self.development_tool(
+                                "create",
+                                self.edit(ActionCode::Create, arg, None, "", &updated),
+                                760,
+                            )
+                            .await?
+                        }
+                        Err(error) => self.development_result(arg, Err(error), 290).await?,
+                    }
+                }
+                "diff" => {
+                    let result = sandbox::development_diff(self.cwd, arg).await;
+                    self.development_result(&format!("git diff -- {arg}"), result, 420)
+                        .await?;
+                }
+                "web" => {
+                    let (action, tool) = if arg.starts_with("https://") {
+                        (ActionCode::Fetch, "web_fetch")
+                    } else {
+                        (ActionCode::Search, "web_search")
+                    };
+                    self.development_tool(
+                        "reference",
+                        ItemBody::Generic {
+                            action,
+                            tool: tool.into(),
+                            target: Some(arg.into()),
+                            result: Some(
+                                json!({"text": body.trim(), "source": "recorded fixture"}),
+                            ),
+                        },
+                        1_350,
                     )
+                    .await?;
+                }
+                "delegate" => {
+                    let (model, title) = arg.split_once(' ').expect("valid delegation");
+                    self.development_review(model, title, body.trim()).await?;
+                }
+                "question" => self.ask(arg).await?,
+                "approval" => {
+                    let key = self.key("approval");
+                    let pending = ItemBody::ExecCommand {
+                        command: arg.into(),
+                        cwd: Some(self.cwd.display().to_string()),
+                        exit_code: None,
+                        duration_ms: None,
+                        output: Default::default(),
+                    };
+                    self.tool(&key, ItemStatus::Pending, pending.clone(), true);
+                    if self
+                        .approval(&key, ActionCode::Execute, arg, None, true)
+                        .await?
+                        == Decision::Deny
+                    {
+                        self.tool(&key, ItemStatus::Cancelled, pending, true);
+                        return self.development_message("The requested check was declined. I stopped at the approval boundary.").await;
+                    }
+                    self.development_command(&key, arg, body.trim(), 0, 1_200)
+                        .await?;
+                }
+                "compact" => {
+                    self.context = 72_000;
+                    self.development_context();
+                    self.pause_for(Duration::from_millis(850)).await?;
+                    self.context = 18_000;
+                    self.development_context();
+                    self.development_message(body.trim()).await?;
+                }
+                _ => unreachable!("unknown development step {op}"),
+            }
+        }
+        self.emit(DriverEvent::GitStatus(sandbox::git_status(self.cwd).await));
+        Ok(())
+    }
+
+    fn development_context(&self) {
+        self.emit(DriverEvent::Context(context_report(self.context)));
+    }
+
+    async fn development_scan(&mut self, path: &str, terms: &str) -> Result<(), Stop> {
+        let source = match sandbox::development_read(self.cwd, path).await {
+            Ok(source) => source,
+            Err(error) => {
+                return self
+                    .development_result(&format!("cat {path}"), Err(error), 240)
                     .await;
             }
-        }
-        let baseline = if matches!(session, Session::Recovery | Session::Feature) {
-            101
-        } else {
-            0
         };
-        self.development_command(&test_key, brief.test, brief.concern, baseline, 940)
+        let matches: Vec<_> = source
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| terms.split('|').any(|term| line.contains(term)))
+            .collect();
+        let key = self.key("thought");
+        let lens = if let Some((line, excerpt)) = matches.first() {
+            format!(
+                "Check {path} at line {} against this pass's search for {terms}. The first relevant line is `{}`.",
+                line + 1,
+                excerpt.trim()
+            )
+        } else {
+            format!(
+                "{path} has no direct reference to {terms}. Read the surrounding contract before deciding whether this is an indirect caller or merely fixture data."
+            )
+        };
+        self.development_text(&key, DeltaChannel::Thought, &lens)
             .await?;
-        if baseline != 0 {
-            self.development_message(&format!(
-                "The baseline reproduced the failure. {}",
-                brief.finding
-            ))
+        let key = self.key("search");
+        let count = source.lines().count();
+        let (command, output) = if matches.is_empty() {
+            (format!("wc -l {path}"), format!("{count:>8} {path}"))
+        } else {
+            let output = matches
+                .iter()
+                .map(|(line, text)| format!("{}:{text}", line + 1))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (format!("rg -n '{terms}' {path}"), output)
+        };
+        self.development_command(&key, &command, &output, 0, 240)
             .await?;
-        }
+        let key = self.key("read");
+        let (command, output) = if count <= 12 {
+            (format!("cat {path}"), source.clone())
+        } else if path.ends_with(".rs") {
+            let numbered = source
+                .lines()
+                .enumerate()
+                .map(|(line, text)| format!("{:>4}  {text}", line + 1))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (format!("nl -ba {path}"), numbered)
+        } else {
+            (
+                format!("sed -n '1,160p' {path}"),
+                source.lines().take(160).collect::<Vec<_>>().join("\n"),
+            )
+        };
+        self.development_command(&key, &command, &output, 0, 410)
+            .await?;
+        let location = self.path(path);
         self.development_tool(
-            "edit",
-            self.edit(
-                ActionCode::Edit,
-                brief.path,
-                None,
-                brief.before,
-                brief.after,
-            ),
-            340,
+            "inspect",
+            ItemBody::ReadSearch {
+                action: ActionCode::Read,
+                target: location.clone(),
+                locations: vec![Location {
+                    path: location,
+                    line: matches.first().map(|(line, _)| (*line + 1) as u32),
+                }],
+                lines: Some(source.lines().count() as u32),
+                matches: None,
+                files: Some(1),
+                preview: Some(source.chars().take(4000).collect()),
+            },
+            200,
         )
-        .await?;
+        .await
+    }
 
-        self.progress(&plan, 2);
-        let cases = [
-            "basic",
-            "padded_key",
-            "padded_value",
-            "empty_value",
-            "missing_separator",
-            "duplicate_key",
-            "utf8_key",
-            "utf8_value",
-            "whitespace_only",
-            "long_value",
-            "trailing_newline",
-            "crlf",
-        ];
-        let mut output = String::new();
-        output.push_str("running fixture matrix\n");
-        for group in [
-            "parser",
-            "cli",
-            "diagnostics",
-            "examples",
-            "report",
-            "integration",
-        ] {
-            for case in cases {
-                output.push_str(&format!("test {group}::{case} ... ok\n"));
-            }
-        }
-        output.push_str("\ntest result: ok. 72 passed; 0 failed\n");
-        let key = self.key("test");
-        self.development_command(&key, "cargo test --workspace", &output, 0, 2_450)
-            .await?;
-        let key = self.key("diff");
-        self.development_command(&key, "git diff --check", "", 0, 410)
-            .await?;
-        self.progress(&plan, 3);
-        self.development_message(&format!(r#"## {}
-
-Updated [`{}`]({}). {}
-
-### What the fixtures establish
-
-| Fixture | Expected behavior |
-| --- | --- |
-| `name=oak` | The parser returns one record and the CLI prints its value. |
-| `  name = oak  ` | Normalization trims the fields while the diagnostic excerpt preserves the original input. |
-| `name=` | The separator is present, so the value can be empty. |
-| `name` | The record is rejected and the diagnostic points to the input line. |
-
-The initial focused run isolated the behavior before the workspace run exercised it through the parser, CLI, diagnostic and report boundaries. The assertions compare the parsed fields separately from the excerpt shown to the reader. That distinction matters for padded input because a test that compares only the final value can pass even when the report points to the wrong source column.
-
-The [Rust string reference](https://doc.rust-lang.org/std/primitive.str.html#method.split_once) documents the underlying split. The local fixture matrix also checks CRLF input and Unicode fields, which are easy to miss when the only example is a short ASCII pair.
-
-### Report excerpt
-
-```html
-<section aria-labelledby="diagnostic-heading">
-  <h2 id="diagnostic-heading">Parser diagnostic</h2>
-  <p>fixture/padded.env · line 1</p>
-  <pre class="excerpt">  name = oak  </pre>
-</section>
-```
-
-The excerpt keeps the source spelling intact. It can wrap inside a narrow card while the heading and source location stay visible. The plain-text CLI still has a copyable representation of the same record, so a reader can paste the input back into a fixture without reconstructing the whitespace from the normalized fields.
-
-### Verification
-
-- `{}` established the baseline.
-- `cargo test --workspace` passed all 72 cases.
-- `git diff --check` passed.
-"#, brief.title, brief.path, brief.path, brief.wrap_up, brief.test)).await
+    async fn development_result(
+        &mut self,
+        command: &str,
+        result: std::io::Result<String>,
+        ms: u64,
+    ) -> Result<(), Stop> {
+        let (output, code) = match result {
+            Ok(output) => (output, 0),
+            Err(error) => (error.to_string(), 1),
+        };
+        let key = self.key("command");
+        self.development_command(&key, command, &output, code, ms)
+            .await
     }
 
     async fn development_text(
@@ -443,4 +368,17 @@ The excerpt keeps the source spelling intact. It can wrap inside a narrow card w
         self.tool(key, status, body(Some(code), from_text(output)), true);
         Ok(())
     }
+}
+
+fn command_spec(spec: &str) -> (i32, u64, &str) {
+    let mut parts = spec.splitn(3, ' ');
+    let code = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("valid exit code");
+    let ms = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("valid command duration");
+    (code, ms, parts.next().expect("command text"))
 }

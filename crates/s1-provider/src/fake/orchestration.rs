@@ -135,6 +135,22 @@ impl<'session> Turn<'session> {
             .await
     }
 
+    pub(super) async fn development_review(
+        &mut self,
+        model: &str,
+        title: &str,
+        task: &str,
+    ) -> Result<(), Stop> {
+        self.mcp_call(
+            "delegate_task",
+            json!({
+                "mode": "wait", "role": "review", "title": title, "task": task,
+                "target": { "model": model },
+            }),
+        )
+        .await
+    }
+
     pub(super) async fn attachment_demo(&mut self) -> Result<(), Stop> {
         if !self
             .capabilities
