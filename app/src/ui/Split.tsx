@@ -8,10 +8,16 @@ export type SplitProps = {
   label: string;
   first: JSX.Element;
   second: JSX.Element;
+  firstVisible?: boolean;
+  secondVisible?: boolean;
+  maximizeSecond?: boolean;
   onResize: (size: number) => void;
 };
 
 export function Split(props: SplitProps) {
+  const firstVisible = () => props.firstVisible ?? true;
+  const secondVisible = () => props.secondVisible ?? true;
+  const maximized = () => props.maximizeSecond === true;
   return (
     <BaseGroup
       axis="horizontal"
@@ -20,8 +26,15 @@ export function Split(props: SplitProps) {
       handleAccessibilityLabel={props.label}
       onResize={(event) => props.onResize(event.sizes[1] ?? props.size)}
     >
-      <BasePanel minSize={360}>{props.first}</BasePanel>
-      <BasePanel size={props.size} minSize={props.minSize} maxSize={props.maxSize}>
+      <BasePanel minSize={360} visible={firstVisible()}>
+        {props.first}
+      </BasePanel>
+      <BasePanel
+        size={maximized() ? null : props.size}
+        minSize={props.minSize}
+        maxSize={maximized() ? null : props.maxSize}
+        visible={secondVisible()}
+      >
         {props.second}
       </BasePanel>
     </BaseGroup>

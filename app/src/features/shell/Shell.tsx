@@ -68,7 +68,10 @@ export function Shell() {
       setDrawerOpen(false);
       openSettings();
     },
-    "mod+shift+b": cycleWorkbenchLayout,
+    "mod+shift+b": () => {
+      if (currentThreadId() === null || settingsOpen()) return;
+      cycleWorkbenchLayout();
+    },
   });
   return (
     <View class="flex-1 flex-row bg-background">
@@ -120,44 +123,28 @@ function Workspace() {
 }
 
 function SplitArea() {
-  return (
-    <If when={workbenchTab() !== null && isWide() && !workbenchIsMaximized()} else={<WorkbenchColumn />}>
-      <View class="h-full min-w-0 flex-1 flex-row" testID="split-area">
-        <Split
-          size={workbenchWidthValue()}
-          minSize={workbenchMinWidth}
-          maxSize={workbenchMaxWidth}
-          label={t("workbench.resize")}
-          first={<Main />}
-          onResize={setWorkbenchWidth}
-          second={
-            <View class="h-full w-full border-l border-line-1" testID="workbench-pane">
-              <Workbench />
-            </View>
-          }
-        />
-      </View>
-    </If>
-  );
-}
-
-function WorkbenchColumn() {
-  const maximized = () => workbenchIsMaximized();
+  const open = () => workbenchTab() !== null && isWide();
+  const maximized = () => open() && workbenchIsMaximized();
   return (
     <View class="h-full min-w-0 flex-1 flex-row" testID="split-area">
-      <If when={!maximized()}>
-        <Main />
-      </If>
-      <If when={workbenchTab() !== null && isWide()}>
-        <View
-          testID="workbench-pane"
-          class="h-full border-l border-line-1"
-          classList={{ "min-w-0 flex-1": maximized(), "shrink-0": !maximized() }}
-          style={maximized() ? { flexGrow: 1 } : { width: workbenchWidthValue() }}
-        >
-          <Workbench />
-        </View>
-      </If>
+      <Split
+        size={workbenchWidthValue()}
+        minSize={workbenchMinWidth}
+        maxSize={workbenchMaxWidth}
+        label={t("workbench.resize")}
+        firstVisible={!maximized()}
+        secondVisible={open()}
+        maximizeSecond={maximized()}
+        first={<Main />}
+        onResize={setWorkbenchWidth}
+        second={
+          <If when={open()}>
+            <View class="h-full w-full" classList={{ "border-l border-line-1": !maximized() || !sidebarCollapsed() }} testID="workbench-pane">
+              <Workbench />
+            </View>
+          </If>
+        }
+      />
     </View>
   );
 }

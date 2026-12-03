@@ -1,8 +1,9 @@
-import { View } from "nsh";
+import { locale, View } from "nsh";
 import { t } from "nsh/i18n";
 import { currentThread, currentTurns, type TurnView } from "../../store/client";
 import { Txt } from "../../ui/Txt";
 import { contextUsage } from "../composer/ContextRing";
+import { agentName } from "../shell/names";
 
 function latestTurn(): TurnView | undefined {
   return currentTurns().findLast((turn) => turn.contextTokens != null && turn.contextTokens > 0);
@@ -14,7 +15,7 @@ function percent(used: number, max: number | null): number | null {
 }
 
 function compact(value: number): string {
-  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 function Row(props: { label: string; value: string; testID?: string }) {
@@ -33,7 +34,14 @@ function Row(props: { label: string; value: string; testID?: string }) {
 
 export function ContextPanel() {
   const usage = () => contextUsage();
-  const turn = () => latestTurn();
+  const startedAt = () => {
+    const value = latestTurn()?.startedAt;
+    return value != null ? new Date(value).toLocaleTimeString(locale()) : "—";
+  };
+  const agent = () => {
+    const id = currentThread()?.agentId;
+    return id ? agentName(id) : "—";
+  };
   const share = () => {
     const current = usage();
     return current ? percent(current.used, current.max) : null;
@@ -71,11 +79,8 @@ export function ContextPanel() {
             </View>
             <View class="w-full">
               <Row label={t("context.turns")} value={String(currentTurns().length)} testID="context-turns" />
-              <Row
-                label={t("context.turnStarted")}
-                value={turn()?.startedAt != null ? new Date(turn()!.startedAt).toLocaleTimeString() : "—"}
-              />
-              <Row label={t("context.agent")} value={currentThread()?.agentId ?? "—"} />
+              <Row label={t("context.turnStarted")} value={startedAt()} />
+              <Row label={t("context.agent")} value={agent()} />
               <Row
                 label={t("context.mode")}
                 value={currentThread()?.interactionMode === "plan" ? t("context.planMode") : t("context.defaultMode")}

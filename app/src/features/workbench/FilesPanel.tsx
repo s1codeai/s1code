@@ -1,16 +1,19 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, workspaceFileRead, workspaceFiles, type FileEntryView, type FileTextView } from "../../store/client";
+import { currentThreadId, workspaceFileRead, workspaceFiles, type FileListView, type FileTextView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 
+type FileEntryView = FileListView["files"][number];
+
 const list = signal<FileEntryView[] | null>(null);
-const root = signal("");
 const truncated = signal(false);
 const text = signal<FileTextView | null>(null);
 const selected = signal<string | null>(null);
-const loading = signal(false);
+let activeThreadId: string | null = null;
+let filesRequest = 0;
+let fileRequest = 0;
 
 function baseName(path: string): string {
   const index = path.lastIndexOf("/");
@@ -22,35 +25,59 @@ function dirName(path: string): string {
   return index < 0 ? "" : path.slice(0, index);
 }
 
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes >= 10 * 1024 ? 0 : 1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
+}
+
 export function currentFilePath(): string | null {
   return selected();
 }
 
+export function resetFiles(threadId: string | null) {
+  if (threadId === activeThreadId) return;
+  activeThreadId = threadId;
+  filesRequest += 1;
+  fileRequest += 1;
+  list.set(null);
+  truncated.set(false);
+  selected.set(null);
+  text.set(null);
+}
+
 export function refreshFiles() {
-  const thread = currentThread();
-  if (!thread) {
-    list.set(null);
-    return;
-  }
-  loading.set(true);
-  workspaceFiles(thread.threadId)
+  const threadId = currentThreadId();
+  resetFiles(threadId);
+  if (!threadId) return;
+  const token = ++filesRequest;
+  workspaceFiles(threadId)
     .then((view) => {
-      loading.set(false);
-      if (!view) return;
-      root.set(view.root);
+      if (token !== filesRequest || currentThreadId() !== threadId) return;
+      if (!view) {
+        list.set(null);
+        truncated.set(false);
+        return;
+      }
       truncated.set(view.truncated);
       list.set(view.files);
     })
-    .catch(() => loading.set(false));
+    .catch(() => {
+      if (token !== filesRequest || currentThreadId() !== threadId) return;
+      list.set(null);
+      truncated.set(false);
+    });
 }
 
 export function openFile(path: string) {
-  const thread = currentThread();
-  if (!thread) return;
+  const threadId = currentThreadId();
+  if (!threadId) return;
+  const token = ++fileRequest;
   selected.set(path);
   text.set(null);
-  workspaceFileRead(thread.threadId, path)
+  workspaceFileRead(threadId, path)
     .then((view) => {
+      if (token !== fileRequest || currentThreadId() !== threadId || selected() !== path) return;
       if (view && view.path === path) text.set(view);
     })
     .catch(() => undefined);
@@ -66,13 +93,12 @@ function FileRow(props: { entry: FileEntryView }) {
       selected={active()}
       onPress={() => openFile(props.entry.path)}
     >
-      <View class="h-7 w-full flex-row items-center gap-1.5 px-[7px]">
-        <Icon name="folder" size={12} tone="4" />
+      <View class="h-7 w-full flex-row items-center gap-1.5 pl-5 pr-[7px]">
         <Txt size="small" tone={active() ? "1" : "2"} hoverTone="1" lines={1} grow>
           {baseName(props.entry.path)}
         </Txt>
         <Txt size="small" tone="4" tabular>
-          {props.entry.binary ? t("files.binary") : String(props.entry.sizeBytes)}
+          {props.entry.binary ? t("files.binary") : formatSize(props.entry.sizeBytes)}
         </Txt>
       </View>
     </Pressable>
@@ -82,7 +108,8 @@ function FileRow(props: { entry: FileEntryView }) {
 function Directory(props: { path: string; entries: FileEntryView[] }) {
   return (
     <View class="w-full">
-      <View class="h-6 flex-row items-center px-[7px]">
+      <View class="h-6 flex-row items-center gap-1.5 px-[7px]">
+        <Icon name="folder" size={12} tone="4" />
         <Txt size="small" tone="4" lines={1}>
           {props.path || "/"}
         </Txt>
@@ -95,9 +122,10 @@ function Directory(props: { path: string; entries: FileEntryView[] }) {
 }
 
 export function FilesPanel() {
+  const entries = () => list() ?? [];
   const folders = () => {
     const map = new Map<string, FileEntryView[]>();
-    for (const entry of list() ?? []) {
+    for (const entry of entries()) {
       const dir = dirName(entry.path);
       const bucket = map.get(dir);
       if (bucket) bucket.push(entry);
@@ -108,7 +136,7 @@ export function FilesPanel() {
   return (
     <View testID="files-panel" class="w-full">
       <If
-        when={list()}
+        when={entries().length > 0}
         else={
           <View class="p-3">
             <Txt tone="3" size="small" testID="files-empty">
@@ -137,7 +165,7 @@ export function FilesPanel() {
                   {view().path}
                 </Txt>
                 <Txt size="small" tone="4">
-                  {view().binary ? t("files.binary") : t("files.bytes", { size: view().sizeBytes })}
+                  {view().binary ? t("files.binary") : view().sizeBytes < 1024 ? t("files.bytes", { size: view().sizeBytes }) : formatSize(view().sizeBytes)}
                 </Txt>
               </View>
               <If

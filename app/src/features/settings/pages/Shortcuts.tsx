@@ -31,6 +31,9 @@ export function ShortcutsPage() {
         <SettingRow dense title={t("settings.key.toggleSidebar")}>
           <Keys keys={["mod+b"]} />
         </SettingRow>
+        <SettingRow dense title={t("search.layout")}>
+          <Keys keys={["mod+shift+b"]} />
+        </SettingRow>
         <SettingRow dense title={t("settings.key.back")}>
           <Keys keys={["mod+["]} />
         </SettingRow>

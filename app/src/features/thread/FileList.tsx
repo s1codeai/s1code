@@ -5,9 +5,18 @@ import { currentThread, projectOf } from "../../store/client";
 import { Frame } from "../../ui/Frame";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { openWorkbench, selectedFile, workbenchTab } from "../shell/state";
+import { chooseWorkbenchTab, openWorkbench, selectedFile, selectWorkbenchFile, workbenchTab } from "../shell/state";
 import { relativePath } from "./paths";
 import type { FileChange } from "./rows";
+
+function openChange(path?: string) {
+  if (workbenchTab() !== null) {
+    chooseWorkbenchTab("changes");
+    if (path !== undefined) selectWorkbenchFile(path);
+  } else {
+    openWorkbench("changes", path);
+  }
+}
 
 export function DiffCounts(props: { added: number; removed: number }) {
   return (
@@ -35,7 +44,7 @@ export function FileRow(props: { file: FileChange; testID?: string }) {
       testID={props.testID}
       label={relativePath(props.file.path, root())}
       selected={selected()}
-      onPress={() => openWorkbench("changes", props.file.path)}
+      onPress={() => openChange(props.file.path)}
     >
       <View class="h-7 flex-row items-center gap-2 px-[7px]">
         <Txt tone={selected() ? "1" : "2"} hoverTone="1" lines={1} grow>
@@ -54,7 +63,7 @@ export function FileList(props: { files: FileChange[] }) {
         <Txt tone="3" grow>
           {tn("thread.filesChanged", props.files.length)}
         </Txt>
-        <Pressable shape="inline" label={t("thread.review")} onPress={() => openWorkbench("changes", props.files[0]?.path)} testID="review-files">
+        <Pressable shape="inline" label={t("thread.review")} onPress={() => openChange(props.files[0]?.path)} testID="review-files">
           <Txt tone="2" hoverTone="1">
             {t("thread.review")}
           </Txt>

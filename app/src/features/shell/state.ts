@@ -1,5 +1,5 @@
-import { signal, Storage } from "nsh";
-import { currentThreadId, type ThreadView } from "../../store/client";
+import { signal, Storage, untracked } from "nsh";
+import { currentThreadId, threads, type ThreadView } from "../../store/client";
 
 export type WorkbenchSurface = "changes" | "files" | "subagents" | "tools" | "context" | "child";
 export type WorkbenchTab = WorkbenchSurface;
@@ -24,10 +24,12 @@ const drawer = signal(false);
 const workbench = signal<WorkbenchTab | null>(null);
 const workbenchFile = signal<string | null>(null);
 const workbenchTool = signal<string | null>(null);
-const pinned = signal<ThreadView | null>(null);
+const pinnedChildId = signal<string | null>(null);
 const workbenchWidth = signal(DEFAULT_WORKBENCH_WIDTH);
 const workbenchMaximized = signal(false);
-const workbenchMemory = signal<Map<string, WorkbenchTab>>(new Map());
+const workbenchMemory = signal<Map<string, WorkbenchTab | null>>(new Map());
+const lastWorkbenchTab = new Map<string, WorkbenchTab>();
+let activeWorkbenchThreadId: string | null = null;
 const searchDialog = signal(false);
 const inboxOpen = signal(false);
 const settingsDialog = signal(false);
@@ -63,33 +65,44 @@ export function openWorkbench(tab: WorkbenchTab, file?: string) {
   rememberWorkbench(tab);
 }
 
+export function selectWorkbenchFile(file: string | null) {
+  workbenchFile.set(file);
+}
+
 export function openToolInWorkbench(itemId: string) {
   workbenchTool.set(itemId);
+  if (workbench() === null) workbenchMaximized.set(false);
   workbench.set("tools");
-  workbenchMaximized.set(false);
   rememberWorkbench("tools");
 }
 
 export const closeToolInWorkbench = () => {
   workbenchTool.set(null);
-  if (workbenchTab() === "tools") workbench.set("changes");
+  if (workbenchTab() === "tools") chooseWorkbenchTab("changes");
 };
 
-export const pinnedChild = () => pinned();
+export function pinnedChild(): ThreadView | null {
+  const id = pinnedChildId();
+  if (!id) return null;
+  return threads().find((thread) => thread.threadId === id) ?? null;
+}
+
 export function pinChild(thread: ThreadView) {
-  pinned.set(thread);
+  pinnedChildId.set(thread.threadId);
+  if (workbench() === null) workbenchMaximized.set(false);
   workbench.set("child");
-  workbenchMaximized.set(false);
   rememberWorkbench("child");
 }
+
 export function unpinChild() {
-  pinned.set(null);
-  if (workbenchTab() === "child") workbench.set("subagents");
+  pinnedChildId.set(null);
+  if (workbenchTab() === "child") chooseWorkbenchTab("subagents");
 }
 
 export const closeWorkbench = () => {
   workbench.set(null);
   workbenchMaximized.set(false);
+  rememberWorkbench(null);
 };
 
 export function chooseWorkbenchTab(tab: WorkbenchTab) {
@@ -104,7 +117,8 @@ export function toggleWorkbench() {
 
 export function threadWorkbench(): WorkbenchTab {
   const threadId = currentThreadId();
-  return (threadId ? workbenchMemory().get(threadId) : undefined) ?? "changes";
+  if (!threadId) return "changes";
+  return workbenchMemory().get(threadId) ?? lastWorkbenchTab.get(threadId) ?? "changes";
 }
 
 export function setWorkbenchWidth(width: number) {
@@ -139,9 +153,10 @@ export function cycleWorkbenchLayout() {
   }
 }
 
-function rememberWorkbench(tab: WorkbenchTab) {
+function rememberWorkbench(tab: WorkbenchTab | null) {
   const threadId = currentThreadId();
   if (!threadId) return;
+  if (tab !== null) lastWorkbenchTab.set(threadId, tab);
   workbenchMemory.update((current) => {
     if (current.get(threadId) === tab) return current;
     return new Map(current).set(threadId, tab);
@@ -149,9 +164,19 @@ function rememberWorkbench(tab: WorkbenchTab) {
 }
 
 export function restoreWorkbenchForThread(threadId: string | null) {
-  const remembered = threadId ? workbenchMemory().get(threadId) : undefined;
-  if (remembered) workbench.set(remembered);
-  else closeWorkbench();
+  if (threadId !== activeWorkbenchThreadId) {
+    activeWorkbenchThreadId = threadId;
+    workbenchFile.set(null);
+    workbenchTool.set(null);
+    pinnedChildId.set(null);
+  }
+  const remembered = untracked(() => (threadId ? workbenchMemory().get(threadId) : undefined));
+  if (remembered) {
+    workbench.set(remembered);
+  } else {
+    workbench.set(null);
+    workbenchMaximized.set(false);
+  }
 }
 
 export async function restoreWorkbench() {

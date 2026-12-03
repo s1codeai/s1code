@@ -77,7 +77,7 @@ test("settings shows the logo without history controls", async () => {
   expect(app.shows("id:nav-back")).toBe(false);
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
-  for (const expected of ["Show or hide the sidebar", "Go back", "Go forward"]) {
+  for (const expected of ["Show or hide the sidebar", "Layout", "Go back", "Go forward"]) {
     expect(app.texts()).toContain(expected);
   }
 });
@@ -132,4 +132,88 @@ test("the window chrome is translated", async () => {
   await app.press("id:sidebar-options");
   await app.waitFor("id:sidebar-archived");
   expect(missingKeys(app.texts())).toEqual([]);
+});
+
+test("maximized workbench keeps window controls visible when sidebar is collapsed", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  const toggleX = app.layout("id:toggle-sidebar")?.x ?? 0;
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:sidebar", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench");
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:main", { state: "gone" });
+  expect(app.count("id:window-controls")).toBe(1);
+  expect(app.shows("id:workbench >> id:window-controls")).toBe(true);
+  expect(app.shows("id:toggle-sidebar")).toBe(true);
+  expect(app.shows("id:nav-back")).toBe(true);
+  expect(app.shows("id:nav-forward")).toBe(true);
+  expect(app.layout("id:toggle-sidebar")?.x).toBe(toggleX);
+  const forward = app.layout("id:nav-forward");
+  const tab = app.layout("id:tab-changes");
+  expect(forward).toBeTruthy();
+  expect(tab).toBeTruthy();
+  expect((tab?.x ?? 0)).toBeGreaterThanOrEqual((forward?.x ?? 0) + (forward?.width ?? 0));
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("id:sidebar");
+  expect(app.count("id:window-controls")).toBe(1);
+  expect(app.shows("id:sidebar >> id:window-controls")).toBe(true);
+  expect(app.shows("id:workbench >> id:window-controls")).toBe(false);
+  expect(app.shows("id:main")).toBe(false);
+});
+
+test("mod+shift+b is ignored on NewThread and in settings", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav");
+  await app.keyboard.press("mod+shift+b");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:settings-nav", { state: "gone" });
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-thread");
+  await app.keyboard.press("mod+shift+b");
+  expect(app.shows("id:workbench")).toBe(false);
+  await app.press("id:nav-back");
+  await app.waitFor("id:main");
+  expect(app.shows("id:workbench")).toBe(false);
+});
+
+test("closing workbench remembers closed state across navigation and preserves maximize on tab or file switch", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  await app.press("id:maximize-workbench");
+  await app.waitFor("id:main", { state: "gone" });
+  await app.press("id:tab-files");
+  await app.waitFor("id:files-panel");
+  expect(app.shows("id:main")).toBe(false);
+  await app.press("id:tab-changes");
+  await app.waitFor("id:workbench-diff");
+  await app.press("id:workbench-pane >> text:src/parser.rs");
+  expect(app.shows("id:main")).toBe(false);
+  await app.press("id:close-workbench");
+  await app.waitFor("id:workbench", { state: "gone" });
+  await app.waitFor("id:main");
+  await app.press("id:nav-new");
+  await app.waitFor("id:new-thread");
+  await app.press("id:nav-back");
+  await app.waitFor("id:main");
+  expect(app.shows("id:workbench")).toBe(false);
+});
+
+test("narrow workbench keeps maximize and close buttons pinned while tabs scroll", async () => {
+  const app = await open("./App.tsx", { width: 420, height: 820, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  const close = app.layout("id:close-workbench");
+  const maximize = app.layout("id:maximize-workbench");
+  expect(close).toBeTruthy();
+  expect(maximize).toBeTruthy();
+  expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(420);
+  expect((maximize?.x ?? 0) + (maximize?.width ?? 0)).toBeLessThanOrEqual(close?.x ?? 0);
 });

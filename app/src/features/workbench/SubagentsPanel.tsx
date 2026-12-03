@@ -91,6 +91,12 @@ export function SubagentsPanel() {
   );
 }
 
+function summaryText(thread: ThreadView): string {
+  const agent = agentName(thread.agentId);
+  const status = statusText(thread);
+  return status ? t("subagents.summary", { agent, status }) : agent;
+}
+
 export function PinnedChild() {
   const child = () => pinnedChild();
   return (
@@ -116,18 +122,30 @@ export function PinnedChild() {
               </Txt>
             </View>
             <Txt size="small" tone="4">
-              {t("subagents.summary", { agent: agentName(thread().agentId), status: statusText(thread()) })}
+              {summaryText(thread())}
             </Txt>
-            <Pressable
-              shape="inline"
-              label={t("subagents.open")}
-              testID="pinned-child-open"
-              onPress={() => openThread(thread().threadId, thread().envId)}
-            >
-              <Txt size="small" tone="3" hoverTone="1">
-                {t("subagents.open")}
-              </Txt>
-            </Pressable>
+            <View class="flex-row items-center gap-3">
+              <Pressable
+                shape="inline"
+                label={t("subagents.open")}
+                testID="pinned-child-open"
+                onPress={() => openThread(thread().threadId, thread().envId)}
+              >
+                <Txt size="small" tone="3" hoverTone="1">
+                  {t("subagents.open")}
+                </Txt>
+              </Pressable>
+              <Pressable
+                shape="inline"
+                label={t("subagents.unpin")}
+                testID="pinned-child-unpin"
+                onPress={unpinChild}
+              >
+                <Txt size="small" tone="3" hoverTone="1">
+                  {t("subagents.unpin")}
+                </Txt>
+              </Pressable>
+            </View>
           </View>
         )}
       </If>
