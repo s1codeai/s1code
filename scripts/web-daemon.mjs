@@ -106,7 +106,7 @@ async function launch() {
   if (stopping) return;
   proxy.listen(port, host);
   await once(proxy, "listening");
-  await command("cargo", ["build", "-q", "-p", "s1-daemon", "--features", "dev-ws"]);
+  await command("cargo", ["build", "-q", "-p", "s1-daemon", "--features", "dev-ws,fake-agent"]);
   if (fixture.length) {
     await copyFile(
       join(root, "crates/s1-daemon/tests/fixtures/schema-v7.sqlite3"),

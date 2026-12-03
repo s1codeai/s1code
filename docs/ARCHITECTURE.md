@@ -95,7 +95,7 @@ flowchart LR
 | `crates/s1-wire` | 帧格式与路由头。中继只依赖它，不随业务协议变化 |
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
 | `crates/s1-transport` | 帧连接与本机 Unix Socket 的监听与连接；§6 设计的 `Transport` 抽象、远程传输、配对与 Noise_IK 将落在这里 |
-| `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff，以及不联网的假驱动 `FakeProvider` |
+| `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff。Daemon 集成测试通过开发依赖启用 `fake-agent`，用 `FakeProvider` 离线验证会话 |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
@@ -277,7 +277,7 @@ Thread 流的订阅规则：
 
 ### 9.1 接入方式与注册表
 
-当前直连 Claude Code 与 Codex 两个本机已安装的 CLI，做法照 T3 Code v0.1.13（MIT 许可，`github.com/pingdotgg/t3code`）源码逐行实现（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现，不是推测）。开发环境另接入 Gemini（`agy acp`），通过 ACP 建立、恢复会话并处理审批。
+当前直连 Claude Code 与 Codex 两个本机已安装的 CLI，做法照 T3 Code v0.1.13（MIT 许可，`github.com/pingdotgg/t3code`）源码逐行实现（参数、环境变量、报文、超时、档位映射、审批应答都对照源码实现，不是推测）。正式版与开发环境也接入 Gemini（`agy acp`），通过 ACP 建立、恢复会话并处理审批。
 
 所有驱动的接入规则：
 
@@ -327,7 +327,7 @@ command = "/opt/homebrew/bin/claude"
 CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
 ```
 
-Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。设置 `S1_FAKE_AGENT=1` 时只注册一个完整能力的 `fake`，设置为 `mixed` 时一并注册真实驱动。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
+Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。正式包内置仅编译真实驱动的 Daemon。演示包显式启用 `fake-agent`，使用独立的应用标识和数据目录，默认同时注册真实驱动与 `fake`；设置 `S1_FAKE_AGENT=1` 可只注册 `fake`。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
 
 ### 9.2 归一化
 

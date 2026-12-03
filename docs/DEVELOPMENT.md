@@ -19,6 +19,7 @@ Day-to-day iteration runs only the narrowest command that covers the change; com
 | Headless NSH tests | `cargo xtask test-app app/App.test.tsx` | Yes (isolated) | Real `App.tsx` behavior in `en` and `zh-CN` |
 | Visual sweep (live Fake) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` |
 | Native macOS dev window (macOS-specific changes only) | `./scripts/native.sh <port>` | Yes (isolated) | Native window, focus, shortcuts, IME, and real local daemon (fresh `S1_HOME`, private `S1_SOCKET`, rejects `8790`) |
+| Local macOS release | `./scripts/package-macos.sh` | Builds the bundled daemon | Ad hoc signed `target/macos/s1code.app` for the current Mac |
 | Live client-daemon E2E | `./scripts/live-e2e.sh` | Yes (isolated) | Real daemon + fake agent across connect, approval, and daemon crash/restart recovery |
 | Live UI screenshots | `./scripts/shots.sh settings` or `polish` | Yes (isolated) | `LIVE_TESTS` visual regression captures in `app/shots/` |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | No (direct CLI) | Locally logged-in `claude` (or `s1-codex --test live_codex`) sanity check; uses quota, excluded from CI |
@@ -75,7 +76,7 @@ Recheck free space with `df -h .` and stop once there is enough headroom. A sche
 ## 3. Running the Daemon
 
 ```sh
-cargo build -p s1-daemon
+cargo build -p s1-daemon --features fake-agent
 export S1_HOME="$(mktemp -d /tmp/s1dev.XXXXXX)"
 S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ./target/debug/s1-daemon agents
@@ -84,9 +85,9 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 ```
 
 - `agents` prints id, status, version, and name on each line; see `crates/s1-daemon/src/launcher.rs` for status values.
-- The default data directory is `~/.s1code/`, so point `S1_HOME` (equivalent to `--home`) at a short temporary directory first (see AGENTS.md §2). Inside it, the database is `s1code.db` and the socket is `run/daemon.sock`. The daemon CLI does not read `S1_SOCKET`; pass `--socket` explicitly to both `serve` and `chat` if you need a custom socket path (see §6.2 for how the app bridge reads `S1_SOCKET`).
+- The production daemon defaults to `~/.s1code/`; one built with `fake-agent` defaults to `~/.s1code-demo/`. For tests, point `S1_HOME` (equivalent to `--home`) at a short temporary directory first (see AGENTS.md §2). Inside it, the database is `s1code.db` and the socket is `run/daemon.sock`. The daemon CLI does not read `S1_SOCKET`; pass `--socket` explicitly to both `serve` and `chat` if you need a custom socket path (see §6.2 for how the app bridge reads `S1_SOCKET`).
 - Control log levels with `S1_LOG`, for example `S1_LOG=s1_daemon=debug,s1_claude=debug,s1_codex=debug`.
-- Setting `S1_FAKE_AGENT=1` runs one full-capability Fake agent. Select a scenario such as `sidebar-development` or `approvals` in the model picker or with `chat --model`. Messages are ordinary user input. Set `S1_FAKE_START_FAILURE=1` when launching the daemon to exercise provider startup failure. The fake reports increasing context usage at the end of each turn, useful for verifying the composer's context ring.
+- In a daemon built with `fake-agent`, `S1_FAKE_AGENT=1` runs only the Fake agent and `mixed` includes the real agents. Select a scenario such as `sidebar-development` or `approvals` in the model picker or with `chat --model`. Messages are ordinary user input. Set `S1_FAKE_START_FAILURE=1` when launching the daemon to exercise provider startup failure. The fake reports increasing context usage at the end of each turn, useful for verifying the composer's context ring.
 - `chat` is a debug helper: it creates or reuses a project, creates a thread, sends one message, prints items line by line as `action code + target`, and exits when the turn ends. Approvals prompt in the terminal by default; `--approve once|session|deny` answers automatically.
 - On startup, the daemon reads `PATH` from the login shell to discover installed agent CLIs and checks their versions and login states (see ARCHITECTURE §9.1). Log in via each CLI directly (`/login` in `claude`, `codex login`).
 - If an executable is not on the login shell's `PATH`, configure its path under Settings › Agents (saved to `~/.s1code/settings.json`) or specify an absolute path in `~/.s1code/agents.toml`; see ARCHITECTURE §9.1 and [SETTINGS.md](./SETTINGS.md).
@@ -167,6 +168,8 @@ Root `Cargo.lock` triggers the `App` CI job (§2.1), but CI does not compare sha
 
 ### 6.2 Running
 
+For a standalone local macOS release, run `./scripts/package-macos.sh`. The script compiles the native runner and real-provider daemon, embeds the daemon beside the executable, and signs and verifies the resulting app. The production build excludes the Fake driver even when `S1_FAKE_AGENT` or old Fake entries in `agents.toml` are present. Use `./scripts/package-macos.sh --with-fake` to build `target/macos/s1code Demo.app` for testing. The Demo has its own bundle identifier, defaults to real agents plus Fake, and uses a separate data directory and socket. Both packages honor an explicit `S1_HOME` for isolated checks.
+
 macOS native window (build the daemon first; dev builds look for it in `target/debug/`):
 
 ```sh
@@ -178,7 +181,7 @@ cargo build -p s1-daemon
 
 | Environment Variable | Read by | Purpose |
 | :--- | :--- | :--- |
-| `S1_HOME` | App (`s1-native`) and `s1-daemon` CLI | Data directory, default `~/.s1code`; daemon derives `<S1_HOME>/run/daemon.sock` unless `--socket` is passed |
+| `S1_HOME` | App (`s1-native`) and `s1-daemon` CLI | Overrides the build's default data directory; daemon derives `<S1_HOME>/run/daemon.sock` unless `--socket` is passed |
 | `S1_SOCKET` | App (`s1-native`) only | Overrides the socket path the client connects to (takes precedence over `S1_HOME` in `app/ext/s1-native/src/live.rs`); ignored by manual `s1-daemon` CLI invocations |
 | `S1_DAEMON_BIN` | App (`s1-native`) | Explicit path to `s1-daemon`; if unset, searches beside the app executable, dev `target/debug` and `target/release`, then `PATH` |
 
@@ -194,7 +197,7 @@ Daemon mode prints the address to open, such as `http://127.0.0.1:8799/`. It use
 
 Run `./scripts/web.sh 8801 --fixture schema-v7` to inspect the migrated `Migration fixture` project in the browser. The script copies the checked-in version 7 baseline into its temporary data directory before starting the daemon.
 
-Run `cargo build -p s1-daemon --features dev-ws` and `node --test scripts/web-daemon.test.mjs` to check the development WebSocket's origin and ticket checks, cursor catch-up, and shutdown during startup.
+Run `cargo build -p s1-daemon --features dev-ws,fake-agent` and `node --test scripts/web-daemon.test.mjs` to check the development WebSocket's origin and ticket checks, cursor catch-up, and shutdown during startup.
 
 - Saving a TSX file hot-reloads immediately; Rust changes trigger a rebuild and restart, resetting UI state. Saving `locales/app.yml` does not trigger a reload—save any TSX file or restart (NSH 0.7.2 limitation).
 - Browser `console.log` output appears only in the browser console, not in the `nsh run` terminal.

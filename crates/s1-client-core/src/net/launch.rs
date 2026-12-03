@@ -16,11 +16,12 @@ impl DaemonLaunch {
     }
 }
 
-pub fn default_home() -> Option<PathBuf> {
+pub fn default_home(with_fake: bool) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(home));
     }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".s1code"))
+    let directory = if with_fake { ".s1code-demo" } else { ".s1code" };
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(directory))
 }
 
 pub fn find_program(candidates: &[PathBuf], name: &str) -> Option<PathBuf> {
