@@ -12,6 +12,7 @@ pub mod rpc;
 pub mod settings;
 pub mod shell;
 pub mod task;
+pub mod terminal;
 pub mod version;
 
 pub use error::{ErrorCode, RpcError};

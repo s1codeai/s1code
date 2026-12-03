@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::error::RpcError;
 use crate::event::{EnvEvent, ThreadEvent};
-use crate::ids::ThreadId;
+use crate::ids::{TerminalId, ThreadId};
+use crate::terminal::TerminalEvent;
 
 pub trait Op {
     const NAME: &'static str;
@@ -103,6 +104,7 @@ impl Response {
 pub enum StreamId {
     Env,
     Thread(ThreadId),
+    Terminal(TerminalId),
 }
 
 impl fmt::Display for StreamId {
@@ -110,6 +112,7 @@ impl fmt::Display for StreamId {
         match self {
             Self::Env => f.write_str("env"),
             Self::Thread(id) => write!(f, "thread:{id}"),
+            Self::Terminal(id) => write!(f, "terminal:{id}"),
         }
     }
 }
@@ -120,6 +123,9 @@ impl FromStr for StreamId {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == "env" {
             return Ok(Self::Env);
+        }
+        if let Some(id) = s.strip_prefix("terminal:").filter(|id| !id.is_empty()) {
+            return Ok(Self::Terminal(TerminalId::from_raw(id)));
         }
         match s.strip_prefix("thread:") {
             Some(id) if !id.is_empty() => Ok(Self::Thread(ThreadId::from_raw(id))),
@@ -165,10 +171,18 @@ impl EventFrame {
         }
     }
 
+    pub fn terminal(terminal_id: TerminalId, seq: u64, event: &TerminalEvent) -> Self {
+        Self {
+            stream: StreamId::Terminal(terminal_id),
+            seq,
+            event: serde_json::to_value(event).unwrap_or(Value::Null),
+        }
+    }
+
     pub fn env_event(&self) -> Option<EnvEvent> {
         match self.stream {
             StreamId::Env => serde_json::from_value(self.event.clone()).ok(),
-            StreamId::Thread(_) => None,
+            _ => None,
         }
     }
 
@@ -177,7 +191,16 @@ impl EventFrame {
             StreamId::Thread(id) => serde_json::from_value(self.event.clone())
                 .ok()
                 .map(|e| (id.clone(), e)),
-            StreamId::Env => None,
+            _ => None,
+        }
+    }
+
+    pub fn terminal_event(&self) -> Option<(TerminalId, TerminalEvent)> {
+        match &self.stream {
+            StreamId::Terminal(id) => serde_json::from_value(self.event.clone())
+                .ok()
+                .map(|e| (id.clone(), e)),
+            _ => None,
         }
     }
 }
@@ -255,6 +278,9 @@ mod tests {
         let t: StreamId = "thread:thr_9".parse().unwrap();
         assert_eq!(t.to_string(), "thread:thr_9");
         assert!("thread:".parse::<StreamId>().is_err());
+        let term: StreamId = "terminal:term_1".parse().unwrap();
+        assert_eq!(term.to_string(), "terminal:term_1");
+        assert!("terminal:".parse::<StreamId>().is_err());
         assert!("other".parse::<StreamId>().is_err());
     }
 }

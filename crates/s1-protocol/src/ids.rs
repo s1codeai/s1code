@@ -63,6 +63,7 @@ prefixed_id!(TurnId, "trn_");
 prefixed_id!(RequestId, "prq_");
 prefixed_id!(TaskId, "tsk_");
 prefixed_id!(ClientMsgId, "cm_");
+prefixed_id!(TerminalId, "term_");
 
 #[cfg(test)]
 mod tests {
