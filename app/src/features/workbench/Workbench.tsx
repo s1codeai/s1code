@@ -16,6 +16,7 @@ import {
   selectedFile,
   selectedTool,
   toggleWorkbenchMaximized,
+  unpinChild,
   workbenchIsMaximized,
   workbenchTab,
 } from "../shell/state";
@@ -120,6 +121,9 @@ export function Workbench() {
     if (workbenchTab() === "files") refreshFiles();
     else resetFiles(threadId);
   });
+  effect(() => {
+    if (workbenchTab() === "child" && !pinnedChild()) unpinChild();
+  });
   const showControls = () => !isNarrow() && sidebarCollapsed() && (!isWide() || workbenchIsMaximized());
   return (
     <View testID="workbench" class="h-full w-full flex-col bg-background">
@@ -179,12 +183,14 @@ export function Workbench() {
                 </If>
               </Tabs>
             </Scroll>
-            <IconButton
-              icon={workbenchIsMaximized() ? "sidebar" : "panel"}
-              label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
-              onPress={toggleWorkbenchMaximized}
-              testID="maximize-workbench"
-            />
+            <If when={isWide()}>
+              <IconButton
+                icon={workbenchIsMaximized() ? "sidebar" : "panel"}
+                label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
+                onPress={toggleWorkbenchMaximized}
+                testID="maximize-workbench"
+              />
+            </If>
             <IconButton icon="close" label={t("common.close")} onPress={closeWorkbench} testID="close-workbench" />
           </TitleBar>
         </View>

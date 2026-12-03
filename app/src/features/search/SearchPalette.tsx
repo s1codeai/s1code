@@ -6,10 +6,11 @@ import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/Co
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
+import { isWide } from "../../ui/layout";
 import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { agentName } from "../shell/names";
-import { searchOpen, setInboxOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout } from "../shell/state";
+import { searchOpen, setInboxOpen, setSearchOpen, setSettingsOpen, setWorkbenchLayout, workbenchLayout, workbenchTab } from "../shell/state";
 
 const query = signal("");
 
@@ -53,27 +54,44 @@ function items(): CommandItem[] {
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
-      : [
-          {
-            id: "action:layout-conversation",
-            label: t("layout.conversation"),
-            group: t("search.layout"),
-            disabled: workbenchLayout() === "conversation",
-          },
-          {
-            id: "action:layout-split",
-            label: t("layout.split"),
-            group: t("search.layout"),
-            shortcut: "mod+shift+b",
-            disabled: workbenchLayout() === "split",
-          },
-          {
-            id: "action:layout-workbench",
-            label: t("layout.workbench"),
-            group: t("search.layout"),
-            disabled: workbenchLayout() === "workbench",
-          },
-        ]),
+      : isWide()
+        ? [
+            {
+              id: "action:layout-conversation",
+              label: t("layout.conversation"),
+              group: t("search.layout"),
+              disabled: workbenchLayout() === "conversation",
+            },
+            {
+              id: "action:layout-split",
+              label: t("layout.split"),
+              group: t("search.layout"),
+              shortcut: "mod+shift+b",
+              disabled: workbenchLayout() === "split",
+            },
+            {
+              id: "action:layout-workbench",
+              label: t("layout.workbench"),
+              group: t("search.layout"),
+              disabled: workbenchLayout() === "workbench",
+            },
+          ]
+        : [
+            {
+              id: "action:layout-conversation",
+              label: t("layout.conversation"),
+              group: t("search.layout"),
+              shortcut: workbenchTab() !== null ? "mod+shift+b" : undefined,
+              disabled: workbenchTab() === null,
+            },
+            {
+              id: "action:layout-workbench",
+              label: t("layout.workbench"),
+              group: t("search.layout"),
+              shortcut: workbenchTab() === null ? "mod+shift+b" : undefined,
+              disabled: workbenchTab() !== null,
+            },
+          ]),
   ];
   return [...chats, ...workspaces, ...actions];
 }

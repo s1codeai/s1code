@@ -24,7 +24,11 @@ export function Split(props: SplitProps) {
       class="h-full min-w-0 flex-1"
       handleClass="w-px bg-line-1 group-hover:bg-line-2 group-active:bg-line-2"
       handleAccessibilityLabel={props.label}
-      onResize={(event) => props.onResize(event.sizes[1] ?? props.size)}
+      onResize={(event) => {
+        if (!firstVisible() || !secondVisible() || maximized()) return;
+        const width = event.sizes[1];
+        if (width != null) props.onResize(width);
+      }}
     >
       <BasePanel minSize={360} visible={firstVisible()}>
         {props.first}

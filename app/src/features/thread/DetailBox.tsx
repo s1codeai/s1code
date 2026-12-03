@@ -119,18 +119,27 @@ function ansiBlocks(text: string, baseTone: Tone): AnsiBlock[] {
   return blocks.length > 0 ? blocks : [{ plain: "" }];
 }
 
-export function DetailBox(props: { children: JSX.Element; follow?: string; flush?: boolean; testID?: string }) {
+export function DetailBox(props: { children: JSX.Element; follow?: string; flush?: boolean; full?: boolean; testID?: string }) {
   let scroll: ScrollRef | undefined;
   effect(() => {
-    if (props.follow === undefined) return;
+    if (props.full || props.follow === undefined) return;
     requestAnimationFrame(() => scroll?.scrollTo({ y: 1_000_000, animated: false }));
   });
   return (
-    <View class="w-full pt-[3px] pb-[7px]">
+    <View class="w-full" classList={{ "pt-[3px] pb-[7px]": !props.full }}>
       <Frame kind="detail" testID={props.testID}>
-        <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]" contentClass={props.flush ? "py-0" : "px-[11px] py-2"}>
-          {props.children}
-        </Scroll>
+        <If
+          when={!props.full}
+          else={
+            <View class="w-full" classList={{ "py-0": props.flush === true, "px-[11px] py-2": !props.flush }}>
+              {props.children}
+            </View>
+          }
+        >
+          <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]" contentClass={props.flush ? "py-0" : "px-[11px] py-2"}>
+            {props.children}
+          </Scroll>
+        </If>
       </Frame>
     </View>
   );

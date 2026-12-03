@@ -81,7 +81,7 @@ function TerminalView(props: { item: ItemView; inWorkbench?: boolean }) {
   const failed = () => props.item.exitCode != null && props.item.exitCode !== 0;
   const showHeader = () => props.item.exitCode != null || showWorkbenchLink(props.item, props.inWorkbench);
   return (
-    <DetailBox flush follow={props.item.status === "running" ? props.item.outputHead + props.item.outputTail : undefined} testID="tool-terminal">
+    <DetailBox flush full={props.inWorkbench} follow={props.item.status === "running" ? props.item.outputHead + props.item.outputTail : undefined} testID="tool-terminal">
       <View class="w-full pb-2">
         <If when={showHeader()}>
           <View class="flex-row items-center gap-2 px-3 pt-2">
@@ -115,7 +115,7 @@ function TerminalView(props: { item: ItemView; inWorkbench?: boolean }) {
 function DiffView(props: { item: ItemView; inWorkbench?: boolean }) {
   const root = () => projectOf(currentThread())?.workspaceRoot;
   return (
-    <DetailBox flush testID="tool-diff">
+    <DetailBox flush full={props.inWorkbench} testID="tool-diff">
       <Header item={props.item} inWorkbench={props.inWorkbench} note={relativePath(props.item.newPath ?? props.item.path, root())} />
       <DiffBlock hunks={props.item.hunks} />
     </DetailBox>
@@ -126,7 +126,7 @@ function SearchView(props: { item: ItemView; inWorkbench?: boolean }) {
   const root = () => projectOf(currentThread())?.workspaceRoot;
   const isRead = () => props.item.action === "read" && props.item.preview.length > 0;
   return (
-    <DetailBox testID="tool-search">
+    <DetailBox full={props.inWorkbench} testID="tool-search">
       <View class="gap-1">
         <If when={showWorkbenchLink(props.item, props.inWorkbench)}>
           <View class="flex-row justify-end">
@@ -160,7 +160,7 @@ function FetchView(props: { item: ItemView; inWorkbench?: boolean }) {
   };
   const statusTone = () => ((props.item.fetchStatus ?? 0) >= 400 ? "destructive" : "success");
   return (
-    <DetailBox testID="tool-fetch">
+    <DetailBox full={props.inWorkbench} testID="tool-fetch">
       <View class="gap-1">
         <If when={props.item.fetchStatus != null || showWorkbenchLink(props.item, props.inWorkbench)}>
           <View class="flex-row items-center gap-2">
@@ -206,17 +206,17 @@ export function PlanEntries(props: { entries: PlanEntryView[] }) {
   );
 }
 
-function PlanView(props: { item: ItemView }) {
+function PlanView(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox testID="tool-plan">
+    <DetailBox full={props.inWorkbench} testID="tool-plan">
       <PlanEntries entries={props.item.entries} />
     </DetailBox>
   );
 }
 
-function ImageResult(props: { item: ItemView }) {
+function ImageResult(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox testID="tool-image">
+    <DetailBox full={props.inWorkbench} testID="tool-image">
       <View class="gap-2">
         <Each of={props.item.images} key="index">
           {(image) => <Image src={image().src} class="max-h-[240px] w-full rounded-md" style={{ objectFit: "contain" }} />}
@@ -231,7 +231,7 @@ function ImageResult(props: { item: ItemView }) {
 
 function StructuredView(props: { item: ItemView; inWorkbench?: boolean }) {
   return (
-    <DetailBox testID="tool-structured">
+    <DetailBox full={props.inWorkbench} testID="tool-structured">
       <View class="gap-1.5">
         <Header item={props.item} inWorkbench={props.inWorkbench} note={props.item.tool} />
         <Txt size="code" tone="2">
@@ -242,14 +242,14 @@ function StructuredView(props: { item: ItemView; inWorkbench?: boolean }) {
   );
 }
 
-function DelegationView(props: { item: ItemView }) {
+function DelegationView(props: { item: ItemView; inWorkbench?: boolean }) {
   const child = () => (props.item.childThreadId ? threads().find((candidate) => candidate.threadId === props.item.childThreadId) : undefined);
   const pinned = () => {
     const found = child();
     return found ? pinnedChild()?.threadId === found.threadId : false;
   };
   return (
-    <DetailBox testID="tool-delegation">
+    <DetailBox full={props.inWorkbench} testID="tool-delegation">
       <View class="gap-1.5">
         <Txt size="small" tone="3">
           {props.item.conclusion ?? props.item.target}
@@ -302,13 +302,13 @@ export function ToolView(props: { item: ItemView; inWorkbench?: boolean }) {
         <FetchView item={props.item} inWorkbench={props.inWorkbench} />
       </If>
       <If when={kind() === "plan"}>
-        <PlanView item={props.item} />
+        <PlanView item={props.item} inWorkbench={props.inWorkbench} />
       </If>
       <If when={kind() === "image"}>
-        <ImageResult item={props.item} />
+        <ImageResult item={props.item} inWorkbench={props.inWorkbench} />
       </If>
       <If when={kind() === "delegation"}>
-        <DelegationView item={props.item} />
+        <DelegationView item={props.item} inWorkbench={props.inWorkbench} />
       </If>
       <If when={kind() === "structured"}>
         <StructuredView item={props.item} inWorkbench={props.inWorkbench} />

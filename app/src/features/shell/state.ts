@@ -1,5 +1,6 @@
 import { signal, Storage, untracked } from "nsh";
 import { currentThreadId, threads, type ThreadView } from "../../store/client";
+import { isWide } from "../../ui/layout";
 
 export type WorkbenchSurface = "changes" | "files" | "subagents" | "tools" | "context" | "child";
 export type WorkbenchTab = WorkbenchSurface;
@@ -55,6 +56,7 @@ export const workbenchWidthValue = () => workbenchWidth();
 export const workbenchIsMaximized = () => workbenchMaximized();
 export const workbenchLayout = (): WorkbenchLayout => {
   if (workbench() === null) return "conversation";
+  if (!isWide()) return "workbench";
   return workbenchMaximized() ? "workbench" : "split";
 };
 
@@ -143,10 +145,14 @@ export function setWorkbenchLayout(layout: WorkbenchLayout) {
     return;
   }
   if (workbench() === null) openWorkbench(threadWorkbench());
-  workbenchMaximized.set(layout === "workbench");
+  workbenchMaximized.set(isWide() && layout === "workbench");
 }
 
 export function cycleWorkbenchLayout() {
+  if (!isWide()) {
+    toggleWorkbench();
+    return;
+  }
   switch (workbenchLayout()) {
     case "conversation":
       setWorkbenchLayout("split");

@@ -205,8 +205,29 @@ test("closing workbench remembers closed state across navigation and preserves m
   expect(app.shows("id:workbench")).toBe(false);
 });
 
-test("narrow workbench keeps maximize and close buttons pinned while tabs scroll", async () => {
+test("narrow workbench hides maximize, toggles via mod+shift+b, and keeps close pinned while tabs scroll", async () => {
   const app = await open("./App.tsx", { width: 420, height: 820, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.press("id:chip-changes");
+  await app.waitFor("id:workbench");
+  expect(app.shows("id:maximize-workbench")).toBe(false);
+  const close = app.layout("id:close-workbench");
+  expect(close).toBeTruthy();
+  expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(420);
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog");
+  await app.type("id:search-command", "workbench");
+  await app.waitFor("text:Open Workspace", { state: "gone" });
+  expect(app.texts()).not.toContain("Conversation and workbench");
+  expect(app.texts()).toContain("Workbench only");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:search-dialog", { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:workbench", { state: "gone" });
+});
+
+test("narrow wide-mode workbench keeps maximize and close buttons pinned while tabs scroll", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "workbench-width": "280" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   await app.press("id:chip-changes");
   await app.waitFor("id:workbench");
@@ -214,7 +235,7 @@ test("narrow workbench keeps maximize and close buttons pinned while tabs scroll
   const maximize = app.layout("id:maximize-workbench");
   expect(close).toBeTruthy();
   expect(maximize).toBeTruthy();
-  expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(420);
+  expect((close?.x ?? 0) + (close?.width ?? 0)).toBeLessThanOrEqual(1280);
   expect((maximize?.x ?? 0) + (maximize?.width ?? 0)).toBeLessThanOrEqual(close?.x ?? 0);
 });
 

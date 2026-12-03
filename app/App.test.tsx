@@ -215,6 +215,7 @@ test("the workbench keeps its remembered width and can maximize", async () => {
   await app.press("id:maximize-workbench");
   await app.waitFor("id:main");
   expect(app.shows("id:workbench-pane")).toBe(true);
+  await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -393,6 +394,7 @@ test("tools-rich renders terminal ANSI, diff, search, fetch, image and structure
   await app.press("id:tool-terminal >> text:Open in workbench");
   await app.waitFor("id:workbench-body >> id:tool-terminal");
   expect(app.shows("id:workbench-body >> text:Open in workbench")).toBe(false);
+  expect(app.layout("id:workbench-body >> id:tool-terminal")?.height ?? 0).toBeGreaterThan(220);
   await app.press("id:maximize-workbench");
   await app.waitFor("id:tab-tools");
   expect(app.texts()).toContain("Tool output");
@@ -498,5 +500,8 @@ test("the subagents tab lists a running child and pins it read-only", async () =
   expect(app.shows("id:pinned-child >> text:Sandbox questions")).toBe(true);
   await app.press("id:maximize-workbench");
   await app.waitFor("id:tab-child");
+  await app.press("id:pinned-child-unpin");
+  await app.waitFor("id:subagents-panel");
+  expect(app.shows("id:tab-child")).toBe(false);
   expect(missingKeys(app.texts())).toEqual([]);
 });
