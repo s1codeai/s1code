@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use s1_protocol::RpcError;
 use s1_protocol::event::EnvEvent;
-use s1_protocol::model::{ProjectSummary, ThreadSummary, now_ms};
+use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
     ManagedWorktree, WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules,
     WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
@@ -41,7 +41,7 @@ struct Candidate {
 
 struct Inspection {
     worktree: ManagedWorktree,
-    unchanged: bool,
+    same_head: bool,
     identity: Option<CheckoutIdentity>,
 }
 
@@ -50,6 +50,7 @@ struct CheckoutIdentity {
     common: PathBuf,
     registration: Registration,
     head: String,
+    base: String,
 }
 
 #[derive(PartialEq, Eq)]
@@ -73,6 +74,38 @@ fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration>
         checkout_id: (checkout_metadata.dev(), checkout_metadata.ino()),
         owner: owner.to_owned(),
     })
+}
+
+fn lineage_owner(members: &[ThreadSummary]) -> Option<&ThreadSummary> {
+    let by_id: BTreeMap<_, _> = members
+        .iter()
+        .map(|thread| (&thread.thread_id, thread))
+        .collect();
+    let mut roots = members.iter().filter(|thread| {
+        thread
+            .parent_thread_id
+            .as_ref()
+            .is_none_or(|parent| !by_id.contains_key(parent))
+    });
+    let owner = roots.next()?;
+    if roots.next().is_some() {
+        return None;
+    }
+    for member in members {
+        let mut current = member;
+        let mut visited = BTreeSet::new();
+        while current.thread_id != owner.thread_id {
+            if !matches!(
+                current.creation_source,
+                CreationSource::SideChat | CreationSource::Mcp | CreationSource::Provider
+            ) || !visited.insert(&current.thread_id)
+            {
+                return None;
+            }
+            current = by_id.get(current.parent_thread_id.as_ref()?)?;
+        }
+    }
+    Some(owner)
 }
 
 fn path_key(path: &Path) -> PathBuf {
@@ -411,9 +444,10 @@ impl Engine {
             ahead: None,
             behind: None,
             unmerged: None,
+            checked_base_ref: None,
             protection: None,
         };
-        let mut unchanged = false;
+        let mut same_head = false;
         let mut identity = None;
         entry.protection = 'inspection: {
             if is_symlink(path) {
@@ -446,33 +480,6 @@ impl Engine {
             entry.dirty_files = Some(status.dirty_files);
             entry.ahead = Some(status.ahead);
             entry.behind = Some(status.behind);
-            let head = worktree::head(path).await.ok();
-            let base = self.git_at(root).default_branch(true).await;
-            if let (Some(head), Ok(base)) = (&head, &base)
-                && let Ok(base) = worktree::git(
-                    root,
-                    &[
-                        "rev-parse",
-                        "--verify",
-                        "--end-of-options",
-                        &base.reference(),
-                    ],
-                )
-                .await
-            {
-                unchanged = head == &base;
-                entry.unmerged = GitCommand::new(root)
-                    .args(["merge-base", "--is-ancestor", head, &base])
-                    .allow_non_zero_exit()
-                    .run()
-                    .await
-                    .ok()
-                    .and_then(|out| match out.code {
-                        0 => Some(false),
-                        1 => Some(true),
-                        _ => None,
-                    });
-            }
             if candidate.members.is_empty() && candidate.deleted.is_none() {
                 break 'inspection Some(Orphan);
             }
@@ -485,7 +492,7 @@ impl Engine {
             if registration.admin != admin {
                 break 'inspection Some(ChangedSinceCheck);
             }
-            if candidate.members.len() > 1 {
+            if candidate.members.len() > 1 && lineage_owner(&candidate.members).is_none() {
                 break 'inspection Some(Shared);
             }
             for thread in &candidate.members {
@@ -548,28 +555,52 @@ impl Engine {
             if let Some(reason) = inspect_files(path, &self.settings().worktree_cleanup).await {
                 break 'inspection Some(reason);
             }
-            if base.is_err() || entry.unmerged.is_none() && head.is_some() {
-                break 'inspection Some(DefaultBranchUnknown);
-            }
-            if entry.branch.is_none() || entry.unmerged.is_none() {
-                break 'inspection Some(InspectionFailed);
-            }
-            if entry.unmerged == Some(true) {
-                break 'inspection Some(Unmerged);
-            }
-            let Some(head) = head else {
+            let Ok(head) = worktree::head(path).await else {
                 break 'inspection Some(InspectionFailed);
             };
+            let Ok(default) = self.git_at(root).default_branch(true).await else {
+                break 'inspection Some(DefaultBranchUnknown);
+            };
+            let reference = default.reference();
+            entry.checked_base_ref = Some(reference.clone());
+            let base = if let Some(remote) = &default.remote {
+                worktree::fetch_remote_base(root, remote, &default.name)
+                    .await
+                    .map(|(oid, _)| oid)
+            } else {
+                worktree::resolve_commit(root, &reference).await
+            };
+            let Ok(base) = base else {
+                break 'inspection Some(DefaultBranchUnknown);
+            };
+            same_head = head == base;
+            entry.unmerged = GitCommand::new(root)
+                .args(["merge-base", "--is-ancestor", &head, &base])
+                .allow_non_zero_exit()
+                .run()
+                .await
+                .ok()
+                .and_then(|out| match out.code {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                });
+            match entry.unmerged {
+                Some(false) => {}
+                Some(true) => break 'inspection Some(Unmerged),
+                None => break 'inspection Some(InspectionFailed),
+            }
             identity = Some(CheckoutIdentity {
                 common,
                 registration,
                 head,
+                base,
             });
             None
         };
         Ok(Inspection {
             worktree: entry,
-            unchanged,
+            same_head,
             identity,
         })
     }
@@ -613,18 +644,18 @@ impl Engine {
         let initial = self.owned_worktree(&path)?;
         let checked = self.inspect_worktree(&path, &initial).await?;
         if let Some(reason) = checked.worktree.protection {
-            return Ok(kept(&path, Some(&initial), reason));
+            return Ok(inspected_removal(&path, &initial, &checked, reason));
         }
         let settings = self.settings();
         let before = rule_cause(&initial, &checked, &settings.worktree_cleanup, apply_rules);
         if before.is_none() {
-            return Ok(kept(&path, Some(&initial), NoRule));
+            return Ok(inspected_removal(&path, &initial, &checked, NoRule));
         }
 
         let current = self.owned_worktree(&path)?;
         let rechecked = self.inspect_worktree(&path, &current).await?;
         if let Some(reason) = rechecked.worktree.protection {
-            return Ok(kept(&path, Some(&current), reason));
+            return Ok(inspected_removal(&path, &current, &rechecked, reason));
         }
         let after = self.settings();
         let cause = rule_cause(&current, &rechecked, &after.worktree_cleanup, apply_rules);
@@ -633,16 +664,22 @@ impl Engine {
             || settings.worktrees_directory != after.worktrees_directory
             || settings.previous_worktrees_directories != after.previous_worktrees_directories
             || checked.identity != rechecked.identity
+            || checked.worktree.checked_base_ref != rechecked.worktree.checked_base_ref
             || checked.worktree.branch != rechecked.worktree.branch
             || checked.worktree.project_id != rechecked.worktree.project_id
             || checked.worktree.threads != rechecked.worktree.threads
         {
-            return Ok(kept(&path, Some(&current), ChangedSinceCheck));
+            return Ok(inspected_removal(
+                &path,
+                &current,
+                &rechecked,
+                ChangedSinceCheck,
+            ));
         }
         let Some(project) = &current.project else {
             return Ok(kept(&path, None, Orphan));
         };
-        let Some(identity) = rechecked.identity else {
+        let Some(identity) = &rechecked.identity else {
             return Ok(kept(&path, Some(&current), InspectionFailed));
         };
         let branch = worktree::current_branch(&path).await;
@@ -657,17 +694,24 @@ impl Engine {
             || registration.as_ref() != Some(&identity.registration)
             || exists_or_inaccessible(&identity.registration.admin.join("locked"))
         {
-            return Ok(kept(&path, Some(&current), ChangedSinceCheck));
+            return Ok(inspected_removal(
+                &path,
+                &current,
+                &rechecked,
+                ChangedSinceCheck,
+            ));
         }
         let as_str = path.to_string_lossy();
-        let mut result = kept(&path, Some(&current), InspectionFailed);
+        let mut result = inspected_removal(&path, &current, &rechecked, InspectionFailed);
         let mut args = vec![
             "-c",
             "status.showUntrackedFiles=normal",
             "worktree",
             "remove",
         ];
-        if after.worktree_cleanup.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
+        if apply_rules
+            && after.worktree_cleanup.worktree_keep_when == WorktreeKeepWhen::TrackedChanges
+        {
             args.push("--force");
         }
         args.extend(["--", &as_str]);
@@ -755,6 +799,17 @@ impl Engine {
     }
 }
 
+fn inspected_removal(
+    path: &Path,
+    candidate: &Candidate,
+    inspection: &Inspection,
+    reason: WorktreeProtection,
+) -> WorktreeRemoval {
+    let mut result = kept(path, Some(candidate), reason);
+    result.checked_base_ref = inspection.worktree.checked_base_ref.clone();
+    result
+}
+
 fn kept(path: &Path, candidate: Option<&Candidate>, reason: WorktreeProtection) -> WorktreeRemoval {
     WorktreeRemoval {
         path: path.display().to_string(),
@@ -777,6 +832,7 @@ fn kept(path: &Path, candidate: Option<&Candidate>, reason: WorktreeProtection) 
             }
         }),
         outcome: WorktreeRemovalOutcome::Kept,
+        checked_base_ref: None,
         reason: Some(reason),
         cause: None,
     }
@@ -792,13 +848,20 @@ fn rule_cause(
     if !automatic {
         return Some(Manual);
     }
-    let Some(thread) = candidate.members.first() else {
+    let Some(thread) = lineage_owner(&candidate.members) else {
         return (candidate.deleted.is_some() && rules.worktree_on_delete).then_some(ThreadDeleted);
     };
     let now = now_ms();
-    let activity = thread
-        .updated_at
-        .max(thread.organization.last_visited_at.unwrap_or(0));
+    let activity = candidate
+        .members
+        .iter()
+        .map(|member| {
+            member
+                .updated_at
+                .max(member.organization.last_visited_at.unwrap_or(0))
+        })
+        .max()
+        .unwrap_or(thread.updated_at);
     if rules
         .worktree_after_days
         .is_some_and(|days| now - activity >= i64::from(days) * DAY_MS)
@@ -812,12 +875,12 @@ fn rule_cause(
     {
         return Some(Settled);
     }
-    if rules.worktree_on_merge && !inspected.unchanged && inspected.worktree.unmerged == Some(false)
+    if rules.worktree_on_merge && !inspected.same_head && inspected.worktree.unmerged == Some(false)
     {
         return Some(Merged);
     }
     if rules.worktree_unchanged
-        && inspected.unchanged
+        && inspected.worktree.unmerged == Some(false)
         && (thread.archived || thread.organization.settled())
     {
         return Some(Unchanged);

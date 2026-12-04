@@ -133,6 +133,8 @@ pub struct ManagedWorktree {
     pub ahead: Option<u32>,
     pub behind: Option<u32>,
     pub unmerged: Option<bool>,
+    #[serde(default)]
+    pub checked_base_ref: Option<String>,
     pub protection: Option<WorktreeProtection>,
 }
 
@@ -166,6 +168,8 @@ pub struct WorktreeRemoval {
     pub project_name: Option<String>,
     pub outcome: WorktreeRemovalOutcome,
     pub thread_titles: Vec<String>,
+    #[serde(default)]
+    pub checked_base_ref: Option<String>,
     pub reason: Option<WorktreeProtection>,
     pub cause: Option<WorktreeCleanupCause>,
 }

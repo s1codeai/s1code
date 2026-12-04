@@ -307,7 +307,7 @@ flowchart LR
 | ✅ 已完成 | `M6.3` | **新对话页运行位置选择器**：新对话页运行位置选择器：本机检出或新建 worktree，配基准 ref 选择器；默认值与记忆规则照 T3（决策 6）<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M6.4` | **分支、领先落后与脏状态显示**：桥接 `worktree_path` 与 `branch`；状态行与线程详情显示分支、领先落后数与脏文件数；每轮结束与窗口聚焦时刷新<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | C、N、A |
 | ✅ 已完成 | `M6.5` | **移到新 worktree**：照 T3：线程菜单与 `⌘K` 增加「移到新 worktree」，复用现有 `handoff` 核心；只有本机检出到 worktree 的单向移交，不搬运未提交改动；运行中线程禁用；切换与建分支前照 T3 `assertCheckoutIdle` 做共享检出保护<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、N、A |
-| ✅ 已完成 | `M6.6` | **Worktree 清理规则、「Delete now」与管理列表**：照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、非链接 worktree、未提交改动、运行中或会话未关、多线程共享、有未合入提交、进行中的 rebase 或 merge、`locked`，移除前二次检查；孤儿只报告；清理不删分支；项目级规则覆盖延后<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M6.6` | **Worktree 清理规则、「Delete now」与管理列表**：照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、外部注册、非链接 worktree、嵌套仓库、未提交改动、运行中或会话及终端未关、独立线程共享、进行中的 rebase 或 merge、`locked`。同一脉络的所有线程空闲后才可清理。报告记录验证过的默认 ref，未变更和分离 HEAD 按可达性判定；移除前二次检查注册身份与提交 OID；孤儿只报告；清理不删分支；项目级规则覆盖延后<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M6.7` | **提交弹层与 `git.commit`**：提交弹层：从详情卡 Git 快捷操作进入，主按钮文案随仓库状态变化（提交、提交并推送、推送、拉取等，照 T3）；按文件勾选、提交信息输入与生成、`git.commit`；在默认分支上操作先确认<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M6.8` | **带 upstream 的推送**：带 upstream 设置的推送，覆盖无远端、被拒绝、鉴权失败等类型化错误<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | S | P、D、N、A |
 | ✅ 已完成 | `M6.9` | **临时分支命名**：照 T3：开线程时用临时分支 `s1code/<8hex>`，首条消息到达后由文本模型生成分支名并改名，20 秒超时则保留临时名并告知线程；共享该 worktree 的线程一并更新；只做 `static` 模式，移植 T3 分支名函数与测试<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | S | D |
@@ -672,6 +672,7 @@ flowchart LR
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
 | 调整范围 | `M6.6` | 开发者 2026-12-04 要求在设置里管理多个 worktree：在 T3 的清理规则与「Delete now」之外增加 Worktrees 管理列表与逐个移除，安全检查与清理共用；偏离 T3 |
+| 调整范围 | `M6.6` | 开发者 2026-12-04 要求对齐 T3 清理中的脉络分组、默认分支可达性与分离 HEAD 检查，逐条汇报参考分支 |
 
 #### r4「全面对齐 T3 实现路径」（2026-12-04，已采纳，自 r3 分叉）
 

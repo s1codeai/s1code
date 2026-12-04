@@ -13,6 +13,11 @@ kind = "rescoped"
 target = "M6.6"
 why = "开发者 2026-12-04 要求在设置里管理多个 worktree：在 T3 的清理规则与「Delete now」之外增加 Worktrees 管理列表与逐个移除，安全检查与清理共用；偏离 T3"
 
+[[changes]]
+kind = "rescoped"
+target = "M6.6"
+why = "开发者 2026-12-04 要求对齐 T3 清理中的脉络分组、默认分支可达性与分离 HEAD 检查，逐条汇报参考分支"
+
 [[tracks]]
 id = "critical"
 name = "关键路径"
@@ -468,7 +473,7 @@ layers = ["P", "D", "N", "A"]
 id = "M6.6"
 title = "Worktree 清理规则、「Delete now」与管理列表"
 detail = """
-照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、非链接 worktree、未提交改动、运行中或会话未关、多线程共享、有未合入提交、进行中的 rebase 或 merge、`locked`，移除前二次检查；孤儿只报告；清理不删分支；项目级规则覆盖延后"""
+照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、外部注册、非链接 worktree、嵌套仓库、未提交改动、运行中或会话及终端未关、独立线程共享、进行中的 rebase 或 merge、`locked`。同一脉络的所有线程空闲后才可清理。报告记录验证过的默认 ref，未变更和分离 HEAD 按可达性判定；移除前二次检查注册身份与提交 OID；孤儿只报告；清理不删分支；项目级规则覆盖延后"""
 effort = "M"
 layers = ["P", "D", "C", "N", "A"]
 

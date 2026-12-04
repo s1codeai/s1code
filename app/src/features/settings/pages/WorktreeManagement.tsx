@@ -169,9 +169,12 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
               outcome: outcomes[entry().outcome](),
               reason: protectionText(entry().reason) || causeText(entry().cause),
             })}
-            detail={<If when={entry().threadTitles.length > 0}>
-              <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>
-            </If>} />
+            detail={<View class="gap-1">
+              <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
+              <If when={entry().threadTitles.length > 0}>
+                <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>
+              </If>
+            </View>} />
         )}
       </Each>
       <If when={report().omittedCount > 0}>
@@ -191,6 +194,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
         <View class="items-start gap-1">
           <Txt size="small" tone={badge() ? "warning" : "3"}>{status()}</Txt>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
+          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
             {(thread) => <Button wrap label={thread().title || t("thread.untitled")} onPress={() => {

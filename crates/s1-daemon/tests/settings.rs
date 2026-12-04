@@ -1019,3 +1019,112 @@ async fn worktree_creation_uses_exact_refs_and_surfaces_fetch_failure() {
     request.params["workspace_strategy"]["startFromOrigin"] = false.into();
     assert!(h.engine.handle(&request).await.is_ok());
 }
+
+#[tokio::test]
+async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
+    use s1_protocol::ops::{WorkspaceStrategy, WorktreeCleanup};
+    use s1_protocol::worktree::{WorktreeCleanupCause, WorktreeCleanupRules, WorktreeProtection};
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let owned = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("cleanup/lineage".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = owned.worktree_path.as_deref().unwrap();
+    let child = h
+        .store
+        .create_thread(
+            s1_daemon::store::NewThread {
+                project_id: owned.project_id.clone(),
+                parent_thread_id: Some(owned.thread_id.clone()),
+                title: "Side chat".into(),
+                agent_id: owned.agent_id.clone(),
+                model_id: None,
+                effort: None,
+                permission_mode: owned.permission_mode,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: s1_protocol::model::CreationSource::SideChat,
+            },
+            0,
+        )
+        .unwrap();
+    h.store
+        .set_worktree(&child.thread_id, path, Some("cleanup/lineage"))
+        .unwrap();
+    for member in [&owned.thread_id, &child.thread_id] {
+        h.store
+            .set_organization(
+                member,
+                &s1_protocol::model::Organization {
+                    settled_override: Some(s1_protocol::model::SettledOverride::Settled),
+                    settled_at: Some(1),
+                    ..Default::default()
+                },
+                false,
+                1,
+            )
+            .unwrap();
+    }
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(&h.project.workspace_root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    git(&["commit", "--allow-empty", "-m", "Advance default"]);
+    git(&["-C", path, "switch", "--detach"]);
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(WorktreeCleanupRules {
+                worktree_unchanged: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    h.engine.mcp().rosters.open(&child.thread_id);
+    let report = h
+        .client
+        .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    assert_eq!(
+        report.entries[0].reason,
+        Some(WorktreeProtection::SessionOpen)
+    );
+    h.engine.mcp().rosters.close(&child.thread_id);
+    let report = h
+        .client
+        .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    assert_eq!(report.removed, 1);
+    assert_eq!(
+        report.entries[0].cause,
+        Some(WorktreeCleanupCause::Unchanged)
+    );
+    assert_eq!(
+        serde_json::to_value(&report.entries[0]).unwrap()["checked_base_ref"],
+        "refs/heads/main"
+    );
+    assert!(h.store.thread(&child.thread_id).unwrap().worktree_removed);
+    assert!(h.store.thread(&owned.thread_id).unwrap().worktree_removed);
+}

@@ -63,6 +63,7 @@ pub struct ManagedWorktreeView {
     pub ahead: Option<u32>,
     pub behind: Option<u32>,
     pub unmerged: Option<bool>,
+    pub checked_base_ref: Option<String>,
     pub protection: Option<WorktreeProtection>,
 }
 
@@ -84,6 +85,7 @@ impl From<ManagedWorktree> for ManagedWorktreeView {
             ahead: entry.ahead,
             behind: entry.behind,
             unmerged: entry.unmerged,
+            checked_base_ref: entry.checked_base_ref,
             protection: entry.protection.map(Into::into),
         }
     }
@@ -102,6 +104,7 @@ pub struct WorktreeRemovalView {
     pub project_name: Option<String>,
     pub outcome: WorktreeRemovalOutcome,
     pub thread_titles: Vec<String>,
+    pub checked_base_ref: Option<String>,
     pub reason: Option<WorktreeProtection>,
     pub cause: Option<WorktreeCleanupCause>,
 }
@@ -113,6 +116,7 @@ impl From<WorktreeRemoval> for WorktreeRemovalView {
             project_name: removal.project_name,
             outcome: removal.outcome.into(),
             thread_titles: removal.thread_titles,
+            checked_base_ref: removal.checked_base_ref,
             reason: removal.reason.map(Into::into),
             cause: removal.cause.map(Into::into),
         }
