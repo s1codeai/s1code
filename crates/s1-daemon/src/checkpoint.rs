@@ -165,6 +165,10 @@ impl Checkpoints {
             return Err(RestoreFailure::Unavailable);
         }
         let _guard = self.lock(cwd).await;
+        if !matches!(git::sparse(cwd).await, Ok(false)) {
+            tracing::warn!(thread = %thread, "sparse checkouts are not restored");
+            return Err(RestoreFailure::Unavailable);
+        }
         let index = git::SavedIndex::take(cwd).await.map_err(|err| {
             tracing::warn!(thread = %thread, "user index could not be saved: {err}");
             RestoreFailure::Unavailable
@@ -174,7 +178,7 @@ impl Checkpoints {
             thread.as_str(),
             uuid::Uuid::new_v4().simple()
         );
-        if let Err(err) = git::capture(cwd, &backup, None, None).await {
+        if let Err(err) = git::backup(cwd, &backup).await {
             tracing::warn!(thread = %thread, "rollback backup failed: {err}");
             return Err(RestoreFailure::Unavailable);
         }
@@ -1131,6 +1135,51 @@ mod tests {
             git::has_ref(cwd, &checkpoint_ref(&neighbour, 0))
                 .await
                 .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rewind_puts_back_a_force_added_ignored_file() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        std::fs::write(cwd.join("ignored.log"), "staged\n").unwrap();
+        git(cwd, &["add", "-f", "ignored.log"]).await;
+        std::fs::write(cwd.join("ignored.log"), "dirty\n").unwrap();
+
+        let restored = checkpoints.restore(&store, &thread, cwd, 0).await.unwrap();
+        assert!(!cwd.join("ignored.log").exists());
+        assert_eq!(
+            checkpoints.undo(cwd, &thread, restored).await,
+            RestoreFailure::PutBack
+        );
+        assert_eq!(
+            std::fs::read_to_string(cwd.join("ignored.log")).unwrap(),
+            "dirty\n"
+        );
+        assert_eq!(git(cwd, &["show", ":ignored.log"]).await, "staged\n");
+    }
+
+    #[tokio::test]
+    async fn a_sparse_checkout_is_refused_before_anything_changes() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        git(cwd, &["config", "core.sparseCheckout", "true"]).await;
+        std::fs::write(cwd.join("kept.txt"), "mine\n").unwrap();
+        assert_eq!(
+            checkpoints.restore(&store, &thread, cwd, 0).await.err(),
+            Some(RestoreFailure::Unavailable)
+        );
+        assert_eq!(
+            std::fs::read_to_string(cwd.join("kept.txt")).unwrap(),
+            "mine\n"
         );
     }
 }

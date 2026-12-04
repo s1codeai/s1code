@@ -396,6 +396,7 @@ async fn snapshot(
     cwd: &Path,
     reference: &str,
     turn: Option<&str>,
+    exact: bool,
 ) -> Result<Snapshot, CheckpointError> {
     let repo = resolve(cwd).await?;
     if let Some(head) = &repo.head
@@ -413,7 +414,11 @@ async fn snapshot(
         });
     }
     let index = TempIndex::new(&repo.common_dir);
-    prepare(cwd, &repo, &index).await?;
+    if exact && tokio::fs::try_exists(&repo.index).await? {
+        tokio::fs::copy(&repo.index, &index.0).await?;
+    } else {
+        prepare(cwd, &repo, &index).await?;
+    }
     stage(cwd, &index).await?;
     let tree = oid(
         &indexed(cwd, &index).arg("write-tree").run().await?,
@@ -431,7 +436,7 @@ pub async fn capture(
     previous: Option<&str>,
     turn: Option<&str>,
 ) -> Result<Range, CheckpointError> {
-    let to = snapshot(cwd, reference, turn).await?;
+    let to = snapshot(cwd, reference, turn, false).await?;
     GitCommand::new(cwd)
         .args(["update-ref", reference, &to.commit])
         .run()
@@ -441,6 +446,15 @@ pub async fn capture(
         None => None,
     };
     Ok(Range { from, to })
+}
+
+pub async fn backup(cwd: &Path, reference: &str) -> Result<(), CheckpointError> {
+    let to = snapshot(cwd, reference, None, true).await?;
+    GitCommand::new(cwd)
+        .args(["update-ref", reference, &to.commit])
+        .run()
+        .await?;
+    Ok(())
 }
 
 const CLEAN_PASSES: usize = 4;
@@ -499,16 +513,11 @@ async fn restore_tree(cwd: &Path, commit: &str) -> Result<(), CheckpointError> {
         .run()
         .await?;
     if !tracked.stdout.is_empty() {
+        let bits = (!sparse(cwd).await?).then_some("--ignore-skip-worktree-bits");
         GitCommand::new(cwd)
-            .args([
-                "restore",
-                "--source",
-                commit,
-                "--worktree",
-                "--staged",
-                "--",
-                ".",
-            ])
+            .args(["restore", "--source", commit, "--worktree", "--staged"])
+            .args(bits)
+            .args(["--", "."])
             .run()
             .await?;
     }
@@ -522,6 +531,15 @@ async fn restore_tree(cwd: &Path, commit: &str) -> Result<(), CheckpointError> {
         }
     }
     Ok(())
+}
+
+pub async fn sparse(cwd: &Path) -> Result<bool, CheckpointError> {
+    let output = GitCommand::new(cwd)
+        .args(["config", "--bool", "core.sparseCheckout"])
+        .allow_non_zero_exit()
+        .run()
+        .await?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim() == "true")
 }
 
 pub async fn refs_under(cwd: &Path, prefix: &str) -> Result<Vec<String>, CheckpointError> {
@@ -895,5 +913,49 @@ pub(crate) mod tests {
         assert!(!cwd.join("new.txt").exists());
         assert!(!cwd.join("nested").exists());
         assert_eq!(git(cwd, &["ls-files"]).await, "");
+    }
+
+    #[tokio::test]
+    async fn restoring_a_subfolder_overrides_skip_worktree_bits() {
+        let repo = repository(true).await;
+        let cwd = repo.path().join("sub");
+        std::fs::create_dir(&cwd).unwrap();
+        std::fs::write(cwd.join("keep.gitkeep"), "").unwrap();
+        git(repo.path(), &["add", "-A"]).await;
+        git(repo.path(), &["commit", "-q", "-m", "sub"]).await;
+        std::fs::remove_file(cwd.join("keep.gitkeep")).unwrap();
+        git(repo.path(), &["rm", "-q", "--cached", "sub/keep.gitkeep"]).await;
+        git(repo.path(), &["commit", "-q", "-m", "empty sub"]).await;
+        let reference = "refs/s1/checkpoints/t/ordinal/0";
+        capture(&cwd, reference, None, None).await.unwrap();
+
+        for names in [vec!["plain.txt", "hidden.txt"], vec!["hidden.txt"]] {
+            for name in &names {
+                std::fs::write(cwd.join(name), format!("{name}\n")).unwrap();
+            }
+            git(repo.path(), &["add", "-A"]).await;
+            git(repo.path(), &["commit", "-q", "-m", "files"]).await;
+            git(
+                repo.path(),
+                &["update-index", "--skip-worktree", "sub/hidden.txt"],
+            )
+            .await;
+
+            restore(&cwd, reference).await.unwrap();
+
+            for name in &names {
+                assert!(!cwd.join(name).exists(), "{name}");
+            }
+            assert!(repo.path().join("kept.txt").exists());
+            git(repo.path(), &["reset", "-q", "--hard"]).await;
+            git(
+                repo.path(),
+                &["update-index", "--no-skip-worktree", "sub/hidden.txt"],
+            )
+            .await;
+            git(repo.path(), &["rm", "-q", "-r", "sub"]).await;
+            git(repo.path(), &["commit", "-q", "-m", "clear"]).await;
+            std::fs::create_dir_all(&cwd).unwrap();
+        }
     }
 }
