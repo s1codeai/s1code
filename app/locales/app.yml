@@ -3008,3 +3008,63 @@ link.openFile:
 s1tool.sentence:
   en: "%{verb} %{object}"
   zh-CN: "%{verb}%{object}"
+
+rewind.entry:
+  en: "Edit from here"
+  zh-CN: "从这里编辑"
+
+rewind.inProgress:
+  en: "Rewinding conversation"
+  zh-CN: "正在回退对话"
+
+rewind.title:
+  en: "Edit from here?"
+  zh-CN: "从这里编辑？"
+
+rewind.body:
+  en: "Rewind chat to before this message. Your prompt returns to the composer. Files stay as they are."
+  zh-CN: "将对话回退到这条消息之前，你的提示词会回到输入框，文件保持不变。"
+
+rewind.bodyIsolated:
+  en: "Rewind chat to before this message. Your prompt returns to the composer. “Revert files too” also undoes your own edits."
+  zh-CN: "将对话回退到这条消息之前，你的提示词会回到输入框。选择“同时还原文件”也会撤销你自己的修改。"
+
+rewind.keep:
+  en: "Revert and keep changes"
+  zh-CN: "回退并保留改动"
+
+rewind.revertFiles:
+  en: "Revert files too"
+  zh-CN: "同时还原文件"
+
+rewind.unsupported:
+  en: "This agent does not support reverting conversation history. Start a new thread instead."
+  zh-CN: "此 Agent 不支持回退对话历史，请新建对话。"
+
+rewind.busy:
+  en: "Interrupt the current turn before reverting checkpoints."
+  zh-CN: "请先中断当前回合，再回退检查点。"
+
+rewind.failure.target:
+  en: "This message can no longer be rewound."
+  zh-CN: "这条消息已无法回退。"
+
+rewind.failure.agentChanged:
+  en: "The agent changed after this message. Start a new thread instead."
+  zh-CN: "这条消息之后更换过 Agent，请新建对话。"
+
+rewind.failure.turnUnavailable:
+  en: "The agent can no longer resume from this message. Start a new thread instead."
+  zh-CN: "Agent 已无法从这条消息继续，请新建对话。"
+
+rewind.failure.sharedWorkspace:
+  en: "Another thread works in this folder, so files were not reverted. Revert and keep changes instead."
+  zh-CN: "另一个对话也在使用这个文件夹，因此没有还原文件。请改用“回退并保留改动”。"
+
+rewind.failure.unexpected:
+  en: "Could not rewind the conversation."
+  zh-CN: "无法回退对话。"
+
+rewind.failure.stranded:
+  en: "Could not rewind, and your files could not be put back. They are saved at %{backup}."
+  zh-CN: "回退失败，文件也未能恢复，已保存在 %{backup}。"

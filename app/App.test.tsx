@@ -425,3 +425,28 @@ for (const locale of ["en", "zh-CN"]) {
     expect(missingKeys(app.texts())).toEqual([]);
   });
 }
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`rewinding to a message returns its prompt to the composer in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const prompt = zh ? "回退测试的问题" : "Question to rewind";
+    const entry = `label:${zh ? "从这里编辑" : "Edit from here"}`;
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    const ready = () => app.shows(entry) && app.enabled(entry);
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitUntil(() => app.shows("id:approval-dock") || ready(), { timeout: 15000 });
+    if (app.shows("id:approval-dock")) await app.press("id:approval-once");
+    await app.waitUntil(ready, { timeout: 15000 });
+    await app.press(entry);
+    await app.waitFor("id:confirm-dialog");
+    expect(app.shows("id:confirm-secondary")).toBe(false);
+    expect(app.texts()).toContain(zh ? "回退并保留改动" : "Revert and keep changes");
+    expect(missingKeys(app.texts())).toEqual([]);
+    await app.press("id:confirm-accept");
+    await app.waitFor(`id:composer >> text:${prompt}`, { timeout: 10000 });
+    await app.waitUntil(() => !app.shows(entry), { timeout: 10000 });
+  });
+}

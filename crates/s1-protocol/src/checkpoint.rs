@@ -56,6 +56,10 @@ impl RollbackFailure {
     pub fn as_str(self) -> &'static str {
         unit_name(&self)
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        from_unit_name(value)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

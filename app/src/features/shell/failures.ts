@@ -21,6 +21,7 @@ const texts: Record<FailureCode, () => string> = {
   notARepository: () => t("failure.notARepository"),
   agentDisabled: () => t("failure.agentDisabled"),
   restartFailed: () => t("failure.restartFailed"),
+  rollbackFailed: () => t("rewind.failure.unexpected"),
   invalidParams: generic,
   protocolMismatch: generic,
   handshakeRequired: generic,

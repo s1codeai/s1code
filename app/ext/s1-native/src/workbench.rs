@@ -1,9 +1,11 @@
 use s1_protocol::Op;
-use s1_protocol::ids::ThreadId;
+use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
+use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
-    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList,
-    GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
+    GitDiffGet, GitRefsList, GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList,
+    WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
@@ -16,9 +18,9 @@ use crate::session;
 use crate::views::{
     ContextFileView, ContextReportView, ContextSliceView, ContextToolView, DiffStatView,
     EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
-    GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, SearchHitView,
-    SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceEntryView,
-    WorkspaceSearchView,
+    GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, RollbackView,
+    SearchHitView, SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView,
+    WorkspaceEntryView, WorkspaceSearchView,
 };
 
 pub trait Fallible: Default {
@@ -37,6 +39,7 @@ macro_rules! fallible {
 
 fallible!(
     ContextReportView,
+    RollbackView,
     GitSummaryView,
     GitDiffView,
     GitRefsView,
@@ -116,6 +119,34 @@ pub async fn context(thread_id: String) -> ContextReportView {
         },
     })
     .await
+}
+
+pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -> RollbackView {
+    let Some(session) = session::current() else {
+        return failed(FailureCode::Disconnected);
+    };
+    let params = CheckpointRollbackParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        turn_id: TurnId::from_raw(turn_id),
+        restore_files,
+    };
+    match session.request::<CheckpointRollback>(&params).await {
+        Ok(output) => RollbackView {
+            prompt: output.prompt,
+            ..RollbackView::default()
+        },
+        Err(error) => {
+            let text = |key: &str| error.params.get(key).and_then(|v| v.as_str());
+            RollbackView {
+                reason: text("reason")
+                    .and_then(RollbackFailure::parse)
+                    .map(Into::into),
+                backup: text("backup").map(str::to_owned),
+                error: Some(error.code.into()),
+                ..RollbackView::default()
+            }
+        }
+    }
 }
 
 pub async fn summary(thread_id: String) -> GitSummaryView {

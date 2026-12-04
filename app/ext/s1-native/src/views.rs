@@ -47,6 +47,7 @@ pub struct CapabilityView {
     pub plan: bool,
     pub steer: bool,
     pub attachments: bool,
+    pub rollback: bool,
 }
 
 #[derive(Debug, Clone, JsObject)]
@@ -386,6 +387,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             plan: a.capabilities.plan,
             steer: a.capabilities.steer,
             attachments: !a.capabilities.attachments.is_empty(),
+            rollback: a.capabilities.rollback,
         },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
@@ -983,6 +985,14 @@ pub struct GitDiffView {
     pub files: Vec<GitDiffFileView>,
     pub patch: String,
     pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct RollbackView {
+    pub prompt: Option<String>,
+    pub reason: Option<crate::codes::RollbackReason>,
+    pub backup: Option<String>,
     pub error: Option<FailureCode>,
 }
 

@@ -1,12 +1,16 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { openThread } from "../../store/client";
+import { IconButton } from "../../ui/IconButton";
+import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
+import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { messageSegments, type MessageSegment } from "../composer/richDraft";
 import { agentName } from "../shell/names";
 import { openFileInWorkbench } from "../shell/state";
 import { fileHint, modelReference, threadHint } from "./references";
+import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
 function part(segment: MessageSegment): MessagePart {
@@ -40,8 +44,16 @@ export function Bubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
   const parts = () => messageParts(value()?.text ?? "");
+  const rewindable = () => canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
+  const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
+  const rewindLabel = () => (isRewinding(scope.threadId() ?? "") ? t("rewind.inProgress") : t("rewind.entry"));
+  const rewind = () => {
+    const thread = scope.thread();
+    const current = value();
+    if (thread && current) void rewindTo(thread, current.turnId, current.text);
+  };
   return (
-    <View class="w-full items-end gap-1">
+    <View class="group w-full items-end gap-1">
       <If when={value()?.delegatedBy}>
         {(agent) => (
           <Txt size="small" tone="4">
@@ -68,6 +80,20 @@ export function Bubble(props: { itemId: string }) {
               </View>
             )}
           </Each>
+        </View>
+      </If>
+      <If when={rewindable()}>
+        <View classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>
+          <IconButton
+            icon="rename"
+            iconSize={14}
+            size={24}
+            label={rewindLabel()}
+            disabled={busy()}
+            tooltip={<Tip label={rewindLabel()} placement="bottom" />}
+            onPress={rewind}
+            testID={scopedTestId(scope, `rewind-${props.itemId}`)}
+          />
         </View>
       </If>
     </View>

@@ -17,8 +17,8 @@ use crate::state::{SUBSCRIBERS, local};
 use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
-    ItemUpdate, ItemView, ProjectView, SettingsView, ThreadOptions, ThreadView, TurnView,
-    WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
+    ItemUpdate, ItemView, ProjectView, RollbackView, SettingsView, ThreadOptions, ThreadView,
+    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -535,6 +535,18 @@ impl Client {
         match remote(&env_id) {
             Some(view) => view,
             None => workbench::diff(thread_id, options).await,
+        }
+    }
+
+    pub async fn rollback_checkpoint(
+        env_id: String,
+        thread_id: String,
+        turn_id: String,
+        restore_files: bool,
+    ) -> RollbackView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => workbench::rollback(thread_id, turn_id, restore_files).await,
         }
     }
 

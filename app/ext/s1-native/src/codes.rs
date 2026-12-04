@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::{context, item, model, permission, settings, task, workbench};
+use s1_protocol::{checkpoint, context, item, model, permission, settings, task, workbench};
 
 macro_rules! mirror {
     ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
@@ -25,6 +25,16 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    RollbackReason = checkpoint::RollbackFailure {
+        RollbackTargetInvalid,
+        ActiveProviderChanged,
+        ProviderTurnUnavailable,
+        SharedWorkspace,
+        UnexpectedFailure,
+    }
+);
 
 mirror!(
     SkillScope = model::SkillScope {
