@@ -23,7 +23,6 @@ pub enum FailureCode {
     TargetRequired,
     ProjectNotFound,
     AlreadyInWorktree,
-    CheckoutBusy,
     WorktreeUnavailable,
     OperationFailed,
 }
@@ -84,12 +83,6 @@ impl From<StoreError> for ToolError {
 
 impl From<s1_protocol::RpcError> for ToolError {
     fn from(err: s1_protocol::RpcError) -> Self {
-        if err.code == s1_protocol::ErrorCode::CheckoutBusy {
-            return Self::new(
-                FailureCode::CheckoutBusy,
-                "A checkout operation is in progress. Wait for it to finish and retry.",
-            );
-        }
         if err.code == s1_protocol::ErrorCode::WorktreeUnavailable {
             let status = err
                 .params

@@ -28,12 +28,16 @@ struct Harness {
 
 impl Harness {
     async fn new(temp: tempfile::TempDir, workspace: &Path) -> Self {
+        Self::with_launcher(temp, workspace, common::fake_launcher(Duration::ZERO)).await
+    }
+
+    async fn with_launcher(
+        temp: tempfile::TempDir,
+        workspace: &Path,
+        launcher: Arc<s1_daemon::launcher::Launcher>,
+    ) -> Self {
         let store = Arc::new(Store::open_in_memory().unwrap());
-        let engine = Engine::new(
-            store.clone(),
-            common::fake_launcher(Duration::ZERO),
-            "fake-live",
-        );
+        let engine = Engine::new(store.clone(), launcher, "fake-live");
         engine.set_paths(DaemonPaths {
             home: temp.path().join("daemon"),
             ..Default::default()
@@ -2338,7 +2342,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
 }
 
 #[tokio::test]
-async fn a_push_keeps_its_checkout_reserved_until_the_hook_finishes() {
+async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     use std::fs::OpenOptions;
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -2389,6 +2393,18 @@ async fn a_push_keeps_its_checkout_reserved_until_the_hook_finishes() {
     )
     .unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let other = h.engine.handle(&Request {
+        id: "other".into(),
+        op: "thread.create".into(),
+        params: serde_json::json!({
+            "project_id": h.engine.store().thread(&h.thread).unwrap().project_id,
+            "agent_id": "fake",
+            "workspace_strategy": { "type": "worktree", "baseRef": "main", "branch": "other", "startFromOrigin": false },
+        }),
+    }).await.unwrap();
+    let other = ThreadId::from_raw(other["thread_id"].as_str().unwrap());
+    let mut local_events = h.engine.hub().subscribe_thread(&h.thread);
+    let mut other_events = h.engine.hub().subscribe_thread(&other);
     let request = Request {
         id: "push".into(),
         op: "git.push".into(),
@@ -2397,15 +2413,139 @@ async fn a_push_keeps_its_checkout_reserved_until_the_hook_finishes() {
     let engine = h.engine.clone();
     let push = tokio::spawn(async move { engine.handle(&request).await });
     let entered = tokio::time::timeout(Duration::from_secs(10), ready.next_line()).await;
-    let result = h.engine.send_message(
-        &h.thread,
-        &ClientMsgId::new(),
-        NewMessage::text("wait for Git"),
-    );
-    let queued = h.engine.store().queue_len(&h.thread).unwrap();
+    for thread in [&h.thread, &other] {
+        let result = h.engine.send_message(
+            thread,
+            &ClientMsgId::new(),
+            NewMessage::text("runs during push"),
+        );
+        assert!(result.is_ok(), "{result:?}");
+    }
+    let started = tokio::time::timeout(Duration::from_secs(5), async {
+        for events in [&mut local_events, &mut other_events] {
+            loop {
+                let event = events.recv().await.unwrap();
+                if matches!(
+                    event.thread_event(),
+                    Some((_, ThreadEvent::TurnStarted { .. }))
+                ) {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
     release.write_all(b"go\n").unwrap();
     assert_eq!(entered.unwrap().unwrap().as_deref(), Some("ready"));
-    assert_eq!(result.unwrap_err().code, ErrorCode::CheckoutBusy);
-    assert_eq!(queued, 0);
+    started.unwrap();
     assert_eq!(push.await.unwrap().unwrap()["status"], "pushed");
+}
+
+#[tokio::test]
+async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
+    use s1_daemon::launcher::Launcher;
+    use s1_protocol::model::{AgentKind, Capabilities};
+    use s1_protocol::rpc::Request;
+    use s1_provider::fake::FakeProvider;
+    use s1_provider::{
+        AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+        ProviderStatus, SessionConfig, StartError, TextError, TextRequest,
+    };
+    use tokio::sync::Notify;
+
+    struct GatedGenerator {
+        driver: FakeProvider,
+        generating: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    impl Provider for GatedGenerator {
+        fn capabilities(&self) -> Capabilities {
+            self.driver.capabilities()
+        }
+        fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+            self.driver.start(config)
+        }
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            self.driver.probe(command)
+        }
+        fn text_model(&self) -> Option<&'static str> {
+            self.driver.text_model()
+        }
+        fn generate(
+            &self,
+            request: TextRequest,
+        ) -> BoxFuture<Result<serde_json::Value, TextError>> {
+            let branch = request.schema["properties"]["branch"].is_object();
+            let generate = self.driver.generate(request);
+            let generating = self.generating.clone();
+            let release = self.release.clone();
+            Box::pin(async move {
+                if branch {
+                    generating.notify_one();
+                    release.notified().await;
+                }
+                generate.await
+            })
+        }
+    }
+
+    let driver = Arc::new(GatedGenerator {
+        driver: FakeProvider::new(Duration::ZERO),
+        generating: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+    });
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
+            Env::new(),
+        )
+        .with_provider(AgentKind::Fake, driver.clone()),
+    );
+    let (temp, repo) = sandbox();
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let parent = h.engine.store().thread(&h.thread).unwrap();
+    let mut checkouts = Vec::new();
+    for branch in [None, Some("other")] {
+        let thread = h.engine.handle(&Request {
+            id: "checkout".into(),
+            op: "thread.create".into(),
+            params: serde_json::json!({
+                "project_id": parent.project_id,
+                "agent_id": "fake",
+                "workspace_strategy": { "type": "worktree", "baseRef": "main", "branch": branch, "startFromOrigin": false },
+            }),
+        }).await.unwrap();
+        checkouts.push(ThreadId::from_raw(thread["thread_id"].as_str().unwrap()));
+    }
+    let mut other = h.engine.hub().subscribe_thread(&checkouts[1]);
+    h.engine
+        .send_message(
+            &checkouts[0],
+            &ClientMsgId::new(),
+            NewMessage::text("name the worktree"),
+        )
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), driver.generating.notified())
+        .await
+        .unwrap();
+    let accepted = h.engine.send_message(
+        &checkouts[1],
+        &ClientMsgId::new(),
+        NewMessage::text("independent turn"),
+    );
+    let started = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                other.recv().await.unwrap().thread_event(),
+                Some((_, ThreadEvent::TurnStarted { .. }))
+            ) {
+                break;
+            }
+        }
+    })
+    .await;
+    driver.release.notify_one();
+    assert!(!accepted.unwrap().queued);
+    started.unwrap();
 }
