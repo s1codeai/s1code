@@ -507,6 +507,18 @@ op!(
 );
 op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
 op!(
+    WorktreeBulkPreview,
+    "worktree.bulk_preview",
+    ProjectRef,
+    Vec<crate::worktree::WorktreeBulkEntry>
+);
+op!(
+    WorktreeBulkRemove,
+    "worktree.bulk_remove",
+    crate::worktree::WorktreeBulkParams,
+    Vec<crate::worktree::WorktreeRemoval>
+);
+op!(
     WorktreeClearCaches,
     "worktree.clear_caches",
     crate::worktree::WorktreeCacheTarget,

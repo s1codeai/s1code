@@ -605,6 +605,27 @@ impl Client {
         crate::worktree::remove(path).await
     }
 
+    pub async fn preview_bulk_worktrees(
+        env_id: String,
+        project_id: String,
+    ) -> Option<Vec<crate::worktree::WorktreeBulkEntryView>> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::bulk_preview(project_id).await
+    }
+
+    pub async fn remove_bulk_worktrees(
+        env_id: String,
+        project_id: String,
+        entries: Vec<crate::worktree::WorktreeBulkEntryView>,
+    ) -> Option<Vec<crate::worktree::WorktreeRemovalView>> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::bulk_remove(project_id, entries).await
+    }
+
     pub async fn clear_worktree_caches(
         env_id: String,
         path: Option<String>,

@@ -243,6 +243,20 @@ pub struct WorktreeList {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeBulkEntry {
+    pub path: String,
+    pub branch: Option<String>,
+    pub reason: Option<WorktreeProtection>,
+    pub ticket: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeBulkParams {
+    pub project_id: ProjectId,
+    pub entries: Vec<WorktreeBulkEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorktreeCacheTarget {
     Path { path: String },

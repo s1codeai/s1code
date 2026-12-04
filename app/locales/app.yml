@@ -3511,6 +3511,21 @@ worktree.storage.group:
 worktree.storage.reclaimable:
   en: "%{size} in reclaimable build caches"
   zh-CN: "构建缓存可释放 %{size}"
+worktree.bulk.open:
+  en: "Remove eligible worktrees…"
+  zh-CN: "移除符合条件的工作树…"
+worktree.bulk.title:
+  en: "Review worktrees before removal"
+  zh-CN: "移除前检查工作树"
+worktree.bulk.report:
+  en: "Worktree removal results"
+  zh-CN: "工作树移除结果"
+worktree.bulk.willRemove:
+  en: "Eligible for removal"
+  zh-CN: "符合移除条件"
+worktree.bulk.willKeep:
+  en: "Will be kept"
+  zh-CN: "将保留"
 worktree.cache.idleRule:
   en: "Clear build caches in idle worktrees after"
   zh-CN: "工作树空闲达到以下天数后清理构建缓存"

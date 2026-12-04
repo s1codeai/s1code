@@ -1,10 +1,12 @@
 use nsh_core::prelude::*;
 use s1_protocol::ops::{
-    Empty, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    Empty, WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches,
+    WorktreeList, WorktreeRefresh, WorktreeRemove,
 };
 use s1_protocol::worktree::{
-    ManagedWorktree, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport,
-    WorktreeCleanupRules, WorktreePathParams, WorktreeRemoval,
+    ManagedWorktree, WorktreeBulkEntry, WorktreeBulkParams, WorktreeCacheReport,
+    WorktreeCacheTarget, WorktreeCleanupReport, WorktreeCleanupRules, WorktreePathParams,
+    WorktreeRemoval,
 };
 
 use crate::codes::{
@@ -296,4 +298,55 @@ pub async fn clear_caches(
         .await
         .ok()
         .map(Into::into)
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeBulkEntryView {
+    pub path: String,
+    pub branch: Option<String>,
+    pub reason: Option<WorktreeProtection>,
+    pub ticket: Option<String>,
+}
+
+pub async fn bulk_preview(project_id: String) -> Option<Vec<WorktreeBulkEntryView>> {
+    let project_id = s1_protocol::ids::ProjectId::from_raw(project_id);
+    let listed = session::current()?
+        .request::<WorktreeBulkPreview>(&s1_protocol::ops::ProjectRef { project_id })
+        .await
+        .ok()?;
+    Some(
+        listed
+            .into_iter()
+            .map(|entry| WorktreeBulkEntryView {
+                path: entry.path,
+                branch: entry.branch,
+                reason: entry.reason.map(Into::into),
+                ticket: entry.ticket,
+            })
+            .collect(),
+    )
+}
+
+pub async fn bulk_remove(
+    project_id: String,
+    entries: Vec<WorktreeBulkEntryView>,
+) -> Option<Vec<WorktreeRemovalView>> {
+    let project_id = s1_protocol::ids::ProjectId::from_raw(project_id);
+    let entries = entries
+        .into_iter()
+        .map(|entry| WorktreeBulkEntry {
+            path: entry.path,
+            branch: entry.branch,
+            reason: entry.reason.map(Into::into),
+            ticket: entry.ticket,
+        })
+        .collect();
+    let removed = session::current()?
+        .request::<WorktreeBulkRemove>(&WorktreeBulkParams {
+            project_id,
+            entries,
+        })
+        .await
+        .ok()?;
+    Some(removed.into_iter().map(Into::into).collect())
 }

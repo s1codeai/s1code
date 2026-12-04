@@ -1270,3 +1270,76 @@ async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     assert!(path.join("build/content").is_file());
     assert!(external.join("keep").is_file());
 }
+
+#[tokio::test]
+async fn bulk_removal_keeps_untracked_files_and_rechecks_the_preview() {
+    use s1_protocol::ops::WorkspaceStrategy;
+    use s1_protocol::rpc::Request;
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let mut paths = Vec::new();
+    for branch in ["ready", "dirty"] {
+        paths.push(
+            h.client
+                .request::<ThreadCreate>(&ThreadCreateParams {
+                    workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                        base_ref: "main".into(),
+                        branch: Some(format!("bulk/{branch}")),
+                        start_from_origin: Some(false),
+                    }),
+                    ..create(&h)
+                })
+                .await
+                .unwrap()
+                .worktree_path
+                .unwrap(),
+        );
+    }
+    std::fs::write(std::path::Path::new(&paths[1]).join("keep"), "untracked").unwrap();
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
+                worktree_keep_when: s1_protocol::worktree::WorktreeKeepWhen::TrackedChanges,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let preview = Request {
+        id: "preview".into(),
+        op: "worktree.bulk_preview".into(),
+        params: serde_json::json!({ "project_id": h.project.project_id }),
+    };
+    let list = h.engine.handle(&preview).await.unwrap();
+    let rows = list.as_array().unwrap();
+    assert_eq!(
+        rows.iter().find(|row| row["path"] == paths[1]).unwrap()["reason"],
+        "dirty"
+    );
+    let confirm = Request {
+        id: "remove".into(),
+        op: "worktree.bulk_remove".into(),
+        params: serde_json::json!({ "project_id": h.project.project_id, "entries": list }),
+    };
+    std::fs::write(
+        std::path::Path::new(&paths[0]).join("added-after-preview"),
+        "keep",
+    )
+    .unwrap();
+    let report = h.engine.handle(&confirm).await.unwrap();
+    assert!(
+        report
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["outcome"] == "kept")
+    );
+    assert!(paths.iter().all(|path| std::path::Path::new(path).is_dir()));
+}

@@ -769,6 +769,14 @@ impl Engine {
                 self.restore_worktree(&params.thread_id).await?;
                 to_value(Ok(Empty {}))
             }
+            s1_protocol::ops::WorktreeBulkPreview::NAME => {
+                let params = request.params::<s1_protocol::ops::WorktreeBulkPreview>()?;
+                to_value(self.preview_bulk_worktree_removal(&params.project_id).await)
+            }
+            s1_protocol::ops::WorktreeBulkRemove::NAME => {
+                let params = request.params::<s1_protocol::ops::WorktreeBulkRemove>()?;
+                to_value(self.remove_previewed_worktrees(params).await)
+            }
             s1_protocol::ops::WorktreeClearCaches::NAME => {
                 let params = request.params::<s1_protocol::ops::WorktreeClearCaches>()?;
                 to_value(self.clear_worktree_caches(params).await)

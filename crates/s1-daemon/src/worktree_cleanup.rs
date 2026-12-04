@@ -12,14 +12,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::ProjectId;
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
-    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeCacheEntry, WorktreeCacheReport,
-    WorktreeCacheTarget, WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules,
-    WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
-    WorktreeRemoval, WorktreeRemovalOutcome,
+    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBulkEntry, WorktreeBulkParams,
+    WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupCause,
+    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeCleanupTrigger, WorktreeKeepWhen,
+    WorktreeList, WorktreeMember, WorktreeProtection, WorktreeRemoval, WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
+use sha2::{Digest, Sha256};
 
 use crate::engine::Engine;
 use crate::git::{process::GitCommand, worktree};
@@ -136,10 +138,48 @@ struct Candidate {
     interrupted_branch: Option<String>,
 }
 
+struct BulkSelection<'a> {
+    project: &'a ProjectId,
+    ticket: Option<&'a str>,
+}
+
 struct Inspection {
     worktree: ManagedWorktree,
     same_head: bool,
     identity: Option<CheckoutIdentity>,
+}
+
+impl Inspection {
+    fn ticket(&self) -> Option<String> {
+        let identity = self.identity.as_ref()?;
+        let mut hash = Sha256::new();
+        for part in [
+            self.worktree.path.as_str(),
+            self.worktree.branch.as_deref().unwrap_or_default(),
+            self.worktree
+                .checked_base_ref
+                .as_deref()
+                .unwrap_or_default(),
+            identity.head.as_str(),
+            identity.base.as_str(),
+            identity.registration.owner.as_str(),
+        ] {
+            hash.update(part.as_bytes());
+            hash.update([0]);
+        }
+        for member in &self.worktree.threads {
+            hash.update(member.thread_id.as_str().as_bytes());
+            hash.update([0]);
+        }
+        for (device, inode) in [
+            identity.registration.admin_id,
+            identity.registration.checkout_id,
+        ] {
+            hash.update(device.to_be_bytes());
+            hash.update(inode.to_be_bytes());
+        }
+        Some(format!("{:x}", hash.finalize()))
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -771,6 +811,7 @@ impl Engine {
         &self,
         path: &Path,
         candidate: &Candidate,
+        non_force: bool,
     ) -> Result<Inspection, RpcError> {
         use WorktreeProtection::*;
         let mut entry = ManagedWorktree {
@@ -911,7 +952,11 @@ impl Engine {
             if let Some(reason) = inspect_repositories(path).await {
                 break 'inspection Some(reason);
             }
-            if let Some(reason) = inspect_files(path, &self.settings().worktree_cleanup).await {
+            let mut rules = self.settings().worktree_cleanup;
+            if non_force && rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
+                rules.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
+            }
+            if let Some(reason) = inspect_files(path, &rules).await {
                 break 'inspection Some(reason);
             }
             let Ok(head) = worktree::head(path).await else {
@@ -967,7 +1012,10 @@ impl Engine {
     pub(crate) async fn managed_worktrees(&self) -> Result<WorktreeList, RpcError> {
         let mut worktrees = Vec::new();
         for (path, candidate) in self.worktree_candidates().await? {
-            let mut entry = self.inspect_worktree(&path, &candidate).await?.worktree;
+            let mut entry = self
+                .inspect_worktree(&path, &candidate, true)
+                .await?
+                .worktree;
             if let Some(usage) = self.worktree_sizes.get(&path, entry.provisioned).await {
                 entry.allocated_bytes = Some(usage.allocated);
                 entry.reclaimable_bytes = usage.reclaimable;
@@ -1010,13 +1058,14 @@ impl Engine {
         &self,
         path: &Path,
     ) -> Result<WorktreeRemoval, RpcError> {
-        self.try_worktree_removal(path, false).await
+        self.try_worktree_removal(path, false, None).await
     }
 
     async fn try_worktree_removal(
         &self,
         requested: &Path,
         apply_rules: bool,
+        bulk: Option<BulkSelection<'_>>,
     ) -> Result<WorktreeRemoval, RpcError> {
         use WorktreeProtection::*;
         let _guard = self.workspace_creation().lock().await;
@@ -1032,9 +1081,27 @@ impl Engine {
             return Ok(kept(requested, None, OutsideManaged));
         };
         let initial = self.owned_worktree(&path)?;
-        let checked = self.inspect_worktree(&path, &initial).await?;
+        if bulk.as_ref().is_some_and(|bulk| {
+            initial
+                .project
+                .as_ref()
+                .is_none_or(|project| &project.project_id != bulk.project)
+        }) {
+            return Ok(kept(&path, Some(&initial), ChangedSinceCheck));
+        }
+        let checked = self.inspect_worktree(&path, &initial, !apply_rules).await?;
         if let Some(reason) = checked.worktree.protection {
             return Ok(inspected_removal(&path, &initial, &checked, reason));
+        }
+        if bulk
+            .is_some_and(|bulk| bulk.ticket.is_none() || checked.ticket().as_deref() != bulk.ticket)
+        {
+            return Ok(inspected_removal(
+                &path,
+                &initial,
+                &checked,
+                ChangedSinceCheck,
+            ));
         }
         let settings = self.settings();
         let before = rule_cause(&initial, &checked, &settings.worktree_cleanup, apply_rules);
@@ -1049,7 +1116,7 @@ impl Engine {
             .await
             .map_or(0, |usage| usage.allocated);
         let current = self.owned_worktree(&path)?;
-        let rechecked = self.inspect_worktree(&path, &current).await?;
+        let rechecked = self.inspect_worktree(&path, &current, !apply_rules).await?;
         if let Some(reason) = rechecked.worktree.protection {
             return Ok(inspected_removal(&path, &current, &rechecked, reason));
         }
@@ -1137,6 +1204,52 @@ impl Engine {
         result.reason = None;
         result.cause = cause;
         Ok(result)
+    }
+
+    pub(crate) async fn preview_bulk_worktree_removal(
+        &self,
+        project: &ProjectId,
+    ) -> Result<Vec<WorktreeBulkEntry>, RpcError> {
+        let mut preview = Vec::new();
+        for (path, candidate) in self.worktree_candidates().await? {
+            if candidate
+                .project
+                .as_ref()
+                .is_some_and(|candidate| &candidate.project_id == project)
+            {
+                let checked = self.inspect_worktree(&path, &candidate, true).await?;
+                let ticket = checked.ticket();
+                preview.push(WorktreeBulkEntry {
+                    path: checked.worktree.path,
+                    branch: checked.worktree.branch,
+                    reason: checked.worktree.protection,
+                    ticket,
+                });
+            }
+        }
+        Ok(preview)
+    }
+
+    pub(crate) async fn remove_previewed_worktrees(
+        &self,
+        params: WorktreeBulkParams,
+    ) -> Result<Vec<WorktreeRemoval>, RpcError> {
+        let mut report = Vec::new();
+        let mut paths_seen = BTreeSet::new();
+        for entry in &params.entries {
+            if !paths_seen.insert(&entry.path) {
+                continue;
+            }
+            let selection = BulkSelection {
+                project: &params.project_id,
+                ticket: entry.ticket.as_deref(),
+            };
+            let removal = self
+                .try_worktree_removal(Path::new(&entry.path), false, Some(selection))
+                .await?;
+            report.push(removal);
+        }
+        Ok(report)
     }
 
     async fn cache_checkout_protection(
@@ -1365,7 +1478,7 @@ impl Engine {
                     self.clear_cache_path(&path, None).await?,
                 );
             }
-            let removal = self.try_worktree_removal(&path, true).await?;
+            let removal = self.try_worktree_removal(&path, true, None).await?;
             match removal.outcome {
                 WorktreeRemovalOutcome::Removed => report.removed += 1,
                 WorktreeRemovalOutcome::Kept => report.kept += 1,

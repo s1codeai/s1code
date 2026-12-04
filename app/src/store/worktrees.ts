@@ -1,11 +1,13 @@
 import { signal } from "nsh";
-import { Client, type WorktreeCleanupReportView, type WorktreeCleanupRulesView } from "s1-native";
+import { Client, type WorktreeBulkEntryView, type WorktreeCleanupReportView, type WorktreeCleanupRulesView } from "s1-native";
 import { LOCAL, settings, type ThreadView } from "./client";
 
 export type {
   ManagedWorktreeView,
   WorktreeCleanupCause,
   WorktreeCacheReportView,
+  WorktreeBulkEntryView,
+  WorktreeRemovalView,
   WorktreeCleanupReportView,
   WorktreeCleanupRulesView,
   WorktreeKeepWhen,
@@ -20,6 +22,8 @@ Client.onWorktreeCleanup(LOCAL, (report) => worktreeCleanupReport.set(report ?? 
 
 export const managedWorktrees = (refreshSizes = false) => Client.managedWorktrees(LOCAL, refreshSizes);
 export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, path);
+export const previewBulkWorktrees = (projectId: string) => Client.previewBulkWorktrees(LOCAL, projectId);
+export const removeBulkWorktrees = (projectId: string, entries: WorktreeBulkEntryView[]) => Client.removeBulkWorktrees(LOCAL, projectId, entries);
 export const clearWorktreeCaches = (path?: string, projectId?: string) => Client.clearWorktreeCaches(LOCAL, path, projectId);
 export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
 export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
