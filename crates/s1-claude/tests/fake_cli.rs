@@ -242,6 +242,7 @@ impl Harness {
             service_tier: None,
             mode: PermissionMode::ApprovalRequired,
             resume: resume.map(str::to_owned),
+            resume_at: None,
             model: None,
             title: Some("Fake thread".into()),
             client_name: "s1code".into(),
@@ -799,4 +800,25 @@ async fn a_subagent_tool_approval_is_asked_in_the_child_and_its_reply_closes_the
         .expect("child ended");
     assert!(reply < ended, "{child:?}");
     shutdown(handle).await;
+}
+
+#[tokio::test]
+async fn a_resume_point_pins_the_session_head_like_t3() {
+    let harness = Harness::new();
+    let mut config = harness.config(Some("11111111-2222-4333-8444-555555555555"));
+    config.resume_at = Some("assistant-uuid-1".into());
+    let mut handle = ClaudeProvider::new().start(config).await.expect("start");
+    let DriverEvent::Ready { .. } = next(&mut handle).await else {
+        panic!("first event is Ready");
+    };
+    let spawns = harness.log("spawns.jsonl");
+    let argv: Vec<String> = serde_json::from_value(spawns[0]["argv"].clone()).unwrap();
+    let resume = argv
+        .iter()
+        .position(|arg| arg == "--resume=11111111-2222-4333-8444-555555555555");
+    let at = argv
+        .iter()
+        .position(|arg| arg == "--resume-session-at=assistant-uuid-1");
+    assert!(resume.is_some());
+    assert_eq!(at, resume.map(|index| index + 1));
 }

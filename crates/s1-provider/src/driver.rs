@@ -23,6 +23,7 @@ pub struct SessionConfig {
     pub args: Vec<String>,
     pub mode: PermissionMode,
     pub resume: Option<String>,
+    pub resume_at: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub service_tier: Option<String>,
@@ -71,6 +72,9 @@ pub enum DriverEvent {
     },
     ResumeFailed {
         detail: String,
+    },
+    TurnCursor {
+        native_id: String,
     },
     Text {
         key: String,

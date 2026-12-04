@@ -34,7 +34,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 ## 4. 工程约定
 
-- **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、图标格式与注册表、应用测试隔离校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
+- **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向与 Daemon `git` 单一出口、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、图标格式与注册表、应用测试隔离校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
 - **状态与协议边界**：业务状态全在 Rust（`s1-client-core`），TSX 只管界面状态；复杂度留在适配层，编排保持纯逻辑，视图保持简单；Rust core 与 Daemon 只发类型化代码与参数，不发句子。
 - **Shell 分类与用户配置**：判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容 `rtk` 改写）；Agent 默认继承本机 `~/.claude`、`~/.codex` 配置（含 hooks），不靠禁用用户配置来「修」问题。
 - **Agent 接入**：走官方接口并严格遵守 ACP（共用 ACP 层不按厂商分支），诚实声明能力、只暴露原生权限档位（保留只读自动放行）、后台探测保持被动、行为靠真实录制回放验证；细则见 `docs/ARCHITECTURE.md` §9–10。
@@ -65,4 +65,5 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 - **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记；过时文档直接删除。
 - **路线图**：数据在 `docs/roadmap/`，`docs/ROADMAP.md` 的里程碑一节与 `docs/roadmap/index.html` 由 `cargo xtask roadmap` 生成，不手改。PR 完成某条目时跑 `cargo xtask roadmap status <条目> done --pr <url>`；调整计划先 `cargo xtask roadmap fork "<标题>"`，在新修订里改并写 `[[changes]]`，由开发者 `adopt`。已采纳修订带封印，lint 拦截改动。
+- **对照 T3**：每个阶段开工前先读 `docs/research/t3-reference.md` 列出的对照文档，照 T3 已验证的契约与行为实现；与 T3 不一致的设计先由开发者拍板，再改路线图。
 - **流程技能**：按需阅读 `.agents/skills/`（`verify-s1code`、`fix-bug`、`ship-pr`、`design-icon`）。

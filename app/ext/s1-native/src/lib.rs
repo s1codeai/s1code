@@ -23,7 +23,8 @@ pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextKind, ContextResetReason,
     CreationSource, Decision, DelegationStatus, DiffScope, EditorKind, EntryKind, EnvironmentKind,
     FollowUp, GitFileStatus, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason,
-    PermissionMode, PlanEntryStatus, SystemCode, TerminalChunkKind, ThreadStatus, Transport,
+    PermissionMode, PlanEntryStatus, RollbackReason, SystemCode, TerminalChunkKind, ThreadStatus,
+    Transport,
 };
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
@@ -31,9 +32,9 @@ pub use views::{
     ContextSliceView, ContextToolView, DaemonInfoView, DiffStatView, EditorView, EditorsView,
     EnvVarView, EnvironmentView, FileTextView, GitCommitView, GitCommitsView, GitDiffFileView,
     GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, HunkView, ImageView,
-    ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, SearchHitView,
-    SettingsView, TerminalChunk, TerminalListView, TerminalView, ThreadOptions, ThreadView,
-    TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
+    ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, RollbackView,
+    SearchHitView, SettingsView, TerminalChunk, TerminalListView, TerminalView, ThreadOptions,
+    ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
 };
 
 #[native_module("s1-native")]

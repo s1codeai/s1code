@@ -119,6 +119,7 @@ pub struct TailRequest {
 #[derive(Debug, Default)]
 pub struct Turn {
     pub prompt: Content,
+    last_assistant: Option<String>,
     pub interrupted: bool,
     pub steered: bool,
     pub pending_steers: HashSet<String>,
@@ -573,6 +574,9 @@ impl Turn {
             self.context_tokens = Some(tokens);
         }
         let uuid = str_field(frame, "uuid").unwrap_or_default().to_owned();
+        if !uuid.is_empty() && !self.sidechain {
+            self.last_assistant = Some(uuid.clone());
+        }
         let content: Vec<Value> = message
             .get("content")
             .and_then(Value::as_array)
@@ -1023,6 +1027,9 @@ impl Turn {
         if usage.context_tokens.is_none() {
             usage.context_tokens = self.context_tokens;
         }
+        if let Some(native_id) = self.last_assistant.take() {
+            out.push(DriverEvent::TurnCursor { native_id });
+        }
         out.push(DriverEvent::TurnEnded {
             stop,
             failure,
@@ -1143,16 +1150,21 @@ mod tests {
         assert!(ended);
         assert_eq!(
             f.take(),
-            vec![DriverEvent::TurnEnded {
-                stop: StopReason::EndTurn,
-                failure: None,
-                usage: Usage {
-                    input_tokens: Some(20),
-                    output_tokens: Some(185),
-                    context_tokens: Some(19203),
-                    context_window: Some(1_000_000),
+            vec![
+                DriverEvent::TurnCursor {
+                    native_id: "u2".into()
+                },
+                DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    failure: None,
+                    usage: Usage {
+                        input_tokens: Some(20),
+                        output_tokens: Some(185),
+                        context_tokens: Some(19203),
+                        context_window: Some(1_000_000),
+                    }
                 }
-            }]
+            ]
         );
     }
 

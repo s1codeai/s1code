@@ -21,6 +21,7 @@ pub enum ErrorCode {
     AgentAuthRequired,
     NotARepository,
     Disconnected,
+    RollbackFailed,
     Internal,
 }
 

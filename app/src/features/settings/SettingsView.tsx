@@ -27,7 +27,7 @@ const primary: Entry[] = [
   { page: "agents", icon: "agent" },
   { page: "models", icon: "model" },
   { page: "chat", icon: "chat" },
-  { page: "workspaces", icon: "workspace" },
+  { page: "workspaces", icon: "folder" },
   { page: "archived", icon: "archive" },
 ];
 

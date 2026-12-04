@@ -208,6 +208,52 @@ async fn resume_thread(
     })
 }
 
+async fn revert_after(server: &AppServer, thread_id: &str, kept: &str) -> Result<(), RpcError> {
+    let mut cursor: Option<String> = None;
+    let mut seen = std::collections::HashSet::new();
+    let mut newer: Option<String> = None;
+    loop {
+        if !seen.insert(cursor.clone()) {
+            return Err(RpcError::Remote {
+                code: 0,
+                message: "Codex repeated a thread history page.".into(),
+            });
+        }
+        let page = server
+            .request_deadline(
+                "thread/turns/list",
+                wire::thread_turns_page_params(thread_id, cursor.as_deref()),
+                None,
+            )
+            .await?;
+        for turn in page["data"].as_array().into_iter().flatten() {
+            let Some(id) = turn["id"].as_str() else {
+                continue;
+            };
+            if id == kept {
+                if let Some(before) = newer {
+                    server
+                        .request_deadline(
+                            "thread/revert",
+                            wire::thread_revert_params(thread_id, &before),
+                            None,
+                        )
+                        .await?;
+                }
+                return Ok(());
+            }
+            newer = Some(id.to_owned());
+        }
+        cursor = page["nextCursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            return Err(RpcError::Remote {
+                code: 0,
+                message: format!("Turn {kept} is not in Codex thread {thread_id}."),
+            });
+        }
+    }
+}
+
 impl Inner {
     fn new(idle_timeout: Duration) -> Self {
         Self {
@@ -472,15 +518,26 @@ impl Inner {
             .await
             {
                 Ok(native_id) => {
-                    events.push(DriverEvent::Ready {
-                        native_id: native_id.clone(),
-                    });
-                    return Ok(Opened {
-                        server,
-                        native_id,
-                        model,
-                        events,
-                    });
+                    let reverted = match &config.resume_at {
+                        Some(kept) => revert_after(&server, &native_id, kept).await,
+                        None => Ok(()),
+                    };
+                    match reverted {
+                        Ok(()) => {
+                            events.push(DriverEvent::Ready {
+                                native_id: native_id.clone(),
+                            });
+                            return Ok(Opened {
+                                server,
+                                native_id,
+                                model,
+                                events,
+                            });
+                        }
+                        Err(error) => events.push(DriverEvent::ResumeFailed {
+                            detail: error.message().to_owned(),
+                        }),
+                    }
                 }
                 Err(RpcError::Remote { code, message })
                     if wire::is_active_writer_error(code, &message) =>

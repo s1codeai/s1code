@@ -17,10 +17,10 @@ Rules and the reasoning behind them live in `docs/ICONS.md`. The registry `app/a
 ## 2. Draw on the grid
 
 - Start from the exact root tag in `docs/ICONS.md`; children are only `path`, `rect`, `circle`.
-- 1.5 stroke, round caps and joins, ink inside 1..15 (1..11 for a 12 grid micro master).
-- Pick the keyline (wide 14×11, square 12×12, circle ⌀13, tall 10×14) and put axis-aligned container edges on `.25` / `.75`.
-- Outline for structure, at most one solid element (or one group of identical shapes), `fill="black" stroke="none"`, dots r 1 to 1.75.
-- Reuse the one arrowhead (90°, arm offset 4.25; 3.25 on the 12 grid). Gaps between parts are at least 1.5.
+- 1 stroke, round caps and joins, ink inside 1..15 (1..11 for a 12 grid micro master), and the ink box centred on the grid within 0.25.
+- Pick the keyline (wide 14×12, square 12×12, circle ⌀13, tall 11×14) and put axis-aligned lines on whole or `.5` coordinates. Icons that sit side by side share a keyline so their top and bottom edges line up.
+- Pure outline. The only solids are one group of identical dots (r 1 to 1.25) or identical squares (the `agent` pixel mark), or a single solid shape that is the whole icon, written `fill="black" stroke="none"`.
+- Reuse the one soft head: chevrons 8 wide by 4 deep (6×3 on the 12 grid), arrowheads 4 back by 4.25 half-span (3×3.25), with Bézier tip controls at 0.26 of the arm. Gaps between parts are at least 1, ideally 1.5.
 - Draw a micro master in `app/assets/icons/micro/` only for marks that trail text.
 - Keep drafts outside `app/assets/icons/` until step 5, for example in your scratchpad.
 
@@ -32,7 +32,6 @@ cargo xtask icons sheet /abs/path/draft.svg <neighbour> <neighbour>
 
 - The command prints format and safe-margin problems for each file and the path of the PNG under `target/icons/`.
 - Open the PNG. Check the enlarged master on the pixel grid and the real-size row on the light and dark app backgrounds.
-- Where a solid shape meets a stroked outline, check the enlarged master for notches: the solid must run past the point where the rounded corner turns straight, so the two share one continuous edge.
 - Put it next to two or three registered icons of the same family and compare weight, size, and corner roundness.
 
 ## 4. Blind-read test

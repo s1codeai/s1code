@@ -42,6 +42,7 @@ pub struct Shared {
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub runtimes: Arc<Runtimes>,
+    pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -86,6 +87,10 @@ pub enum Command {
     },
     Shutdown {
         reply: oneshot::Sender<()>,
+    },
+    Rollback {
+        params: s1_protocol::checkpoint::CheckpointRollbackParams,
+        reply: oneshot::Sender<Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError>>,
     },
 }
 
@@ -138,6 +143,18 @@ impl RuntimeHandle {
     pub async fn switch_agent(&self, patch: ThreadUpdateParams) -> Result<ThreadSummary, RpcError> {
         let (reply, rx) = oneshot::channel();
         if !self.send(Command::SwitchAgent { patch, reply }) {
+            return Err(RpcError::new(ErrorCode::Internal));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(RpcError::new(ErrorCode::Internal)))
+    }
+
+    pub async fn roll_back(
+        &self,
+        params: s1_protocol::checkpoint::CheckpointRollbackParams,
+    ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
+        let (reply, rx) = oneshot::channel();
+        if !self.send(Command::Rollback { params, reply }) {
             return Err(RpcError::new(ErrorCode::Internal));
         }
         rx.await
@@ -262,6 +279,10 @@ impl Runtime {
                         self.shutdown();
                         let _ = reply.send(());
                         break;
+                    }
+                    Some(Command::Rollback { params, reply }) => {
+                        let result = self.roll_back(&params).await;
+                        let _ = reply.send(result);
                     }
                     Some(command) => self.on_command(command),
                 },
@@ -425,6 +446,7 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
+        self.checkpoint_baseline(&turn_id).await;
         if !self.driver(DriverCommand::Prompt {
             text,
             attachments,
@@ -476,6 +498,7 @@ impl Runtime {
             args: Vec::new(),
             mode: thread.permission_mode,
             resume: self.store().agent_session(&self.thread_id).ok().flatten(),
+            resume_at: self.store().resume_at(&self.thread_id).ok().flatten(),
             model: thread.model_id.clone(),
             effort: thread.effort.clone(),
             service_tier: None,
@@ -523,7 +546,7 @@ impl Runtime {
     fn on_command(&mut self, command: Command) {
         match command {
             Command::Wake => self.steer(),
-            Command::Shutdown { .. } => {}
+            Command::Shutdown { .. } | Command::Rollback { .. } => {}
             Command::Configure => {
                 if let Some(options) = self.turn_options() {
                     self.driver(DriverCommand::Configure(options));
@@ -724,8 +747,21 @@ impl Runtime {
                     tracing::error!(thread = %self.thread_id, "agent session save failed: {err}");
                 }
             }
+            DriverEvent::TurnCursor { native_id } => {
+                if let Some(turn) = self.turn_id()
+                    && let Err(err) = self.store().set_turn_cursor(&turn, &native_id)
+                {
+                    tracing::error!(thread = %self.thread_id, "turn cursor save failed: {err}");
+                }
+                if let Err(err) = self.store().set_resume_at(&self.thread_id, None) {
+                    tracing::error!(thread = %self.thread_id, "resume point clear failed: {err}");
+                }
+            }
             DriverEvent::ResumeFailed { detail } => {
                 tracing::warn!(thread = %self.thread_id, "resume failed: {detail}");
+                if let Err(err) = self.store().set_resume_at(&self.thread_id, None) {
+                    tracing::error!(thread = %self.thread_id, "resume point clear failed: {err}");
+                }
                 let turn = self.turn_id().unwrap_or_default();
                 let item = Item::new(
                     turn,
@@ -1354,6 +1390,7 @@ impl Runtime {
         if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
         }
+        self.capture_checkpoint(turn);
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -1390,6 +1427,28 @@ impl Runtime {
         self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
     }
 
+    async fn checkpoint_baseline(&self, turn: &TurnId) {
+        match self.store().turn_ordinal(turn) {
+            Ok((thread, ordinal)) => {
+                self.shared
+                    .checkpoints
+                    .baseline(self.store(), &thread, &self.cwd, ordinal.saturating_sub(1))
+                    .await;
+            }
+            Err(err) => {
+                tracing::warn!(thread = %self.thread_id, "checkpoint turn lookup failed: {err}")
+            }
+        }
+    }
+
+    fn capture_checkpoint(&self, turn: &TurnId) {
+        self.shared.checkpoints.spawn_capture(
+            self.shared.store.clone(),
+            turn.clone(),
+            self.cwd.clone(),
+        );
+    }
+
     fn cancel(&mut self) {
         if self.turn.is_none() {
             return;
@@ -1407,6 +1466,19 @@ impl Runtime {
         let thread = self.store().update_thread(patch, now_ms())?;
         self.reset_driver();
         Ok(thread)
+    }
+
+    async fn roll_back(
+        &mut self,
+        params: &s1_protocol::checkpoint::CheckpointRollbackParams,
+    ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
+        if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
+            return Err(RpcError::new(ErrorCode::ThreadBusy));
+        }
+        let shared = self.shared.clone();
+        let thread = self.thread_id.clone();
+        let cwd = self.cwd.clone();
+        crate::rollback::roll_back(&shared, &thread, &cwd, params, || self.reset_driver()).await
     }
 
     fn reset_driver(&mut self) {
@@ -1627,6 +1699,7 @@ impl Runtime {
                 DriverEvent::TurnEnded { .. } if self.turn.is_none() => {}
                 DriverEvent::Ready { .. }
                 | DriverEvent::ResumeFailed { .. }
+                | DriverEvent::TurnCursor { .. }
                 | DriverEvent::Exited { .. }
                 | DriverEvent::SteerRejected { .. }
                 | DriverEvent::BackgroundTasks(_)

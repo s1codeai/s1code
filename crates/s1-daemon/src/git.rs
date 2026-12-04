@@ -1,14 +1,18 @@
+pub mod checkpoint;
+pub mod process;
+
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::time::Duration;
 
 use s1_protocol::workbench::{
     DiffScope, DiffStat, GitCommit, GitDiff, GitDiffFile, GitDiffParams, GitFileStatus, GitRef,
     GitRefs, GitSummary,
 };
 use s1_protocol::{ErrorCode, RpcError};
-use tokio::process::Command;
+
+use process::{GitCommand, GitOutput};
 
 pub const TOO_LARGE_PATCH_BYTES: usize = 200 * 1024;
 pub const TOO_LARGE_LINES: u32 = 1_000;
@@ -17,6 +21,9 @@ const MAX_UNTRACKED: usize = 2_000;
 const MAX_COUNTED_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_COMMITS: usize = 100;
 const BINARY_SNIFF_BYTES: usize = 8_000;
+const LISTING_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+const LISTING_TIMEOUT: Duration = Duration::from_secs(20);
+const PATCH_MAX_OUTPUT_BYTES: usize = 10_000_000;
 
 pub struct Git {
     root: PathBuf,
@@ -68,6 +75,10 @@ fn git_failed(args: &[&str]) -> RpcError {
         .with("command", args.first().copied().unwrap_or_default())
 }
 
+pub fn missing_checkpoint() -> RpcError {
+    RpcError::new(ErrorCode::NotFound).with("kind", "checkpoint")
+}
+
 fn bad_ref(name: &str) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("ref", name)
 }
@@ -84,47 +95,48 @@ impl Git {
         }
     }
 
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new("git");
-        command
-            .arg("-c")
-            .arg("core.quotepath=false")
+    fn command(&self, args: &[&str]) -> GitCommand {
+        let command = GitCommand::new(&self.root)
+            .args(["-c", "core.quotepath=false"])
             .args(args)
-            .current_dir(&self.root)
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        if let Some(path) = &self.path_env {
-            command.env("PATH", path);
+            .env("LC_ALL", "C");
+        match &self.path_env {
+            Some(path) => command.env("PATH", path),
+            None => command,
         }
-        command
     }
 
-    async fn output(&self, args: &[&str]) -> Result<std::process::Output, RpcError> {
-        self.command(args)
-            .output()
-            .await
-            .map_err(|_| git_failed(args))
+    async fn run(&self, args: &[&str], command: GitCommand) -> Result<GitOutput, RpcError> {
+        command.run().await.map_err(|_| git_failed(args))
     }
 
     async fn stdout(&self, args: &[&str]) -> Result<Vec<u8>, RpcError> {
-        let output = self.output(args).await?;
-        if !output.status.success() {
-            return Err(git_failed(args));
+        Ok(self.run(args, self.command(args)).await?.stdout)
+    }
+
+    async fn listing(&self, args: &[&str], separator: u8) -> Result<Vec<u8>, RpcError> {
+        let command = self
+            .command(args)
+            .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
+            .timeout(LISTING_TIMEOUT);
+        Ok(whole_records(self.run(args, command).await?, separator))
+    }
+
+    async fn patch(&self, args: &[&str]) -> Result<(String, bool), RpcError> {
+        let command = self.command(args).max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
+        let output = self.run(args, command).await?;
+        let mut text = lossy(&output.stdout);
+        if output.stdout_truncated {
+            let end = text.rfind("\ndiff --git ").map_or(0, |at| at + 1);
+            text.truncate(end);
         }
-        Ok(output.stdout)
+        Ok((text, output.stdout_truncated))
     }
 
     async fn line(&self, args: &[&str]) -> Option<String> {
-        let output = self.output(args).await.ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = lossy(&output.stdout).trim().to_owned();
+        let text = lossy(&self.stdout(args).await.ok()?).trim().to_owned();
         (!text.is_empty()).then_some(text)
     }
 
@@ -213,7 +225,8 @@ impl Git {
         range: &[String],
         ignore_whitespace: bool,
         with_patch: bool,
-    ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>), RpcError> {
+        only: Option<&str>,
+    ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>, bool), RpcError> {
         let mut base: Vec<&str> = vec![
             "diff",
             "--relative",
@@ -233,15 +246,39 @@ impl Git {
             args.push("--");
             args
         };
-        let numstat = self.stdout(&with(&["--numstat", "-z"])).await?;
-        let statuses = self.stdout(&with(&["--name-status", "-z"])).await?;
-        let files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
-        let patches = if with_patch {
-            split_patch(&lossy(&self.stdout(&with(&[])).await?))
-        } else {
-            HashMap::new()
+        let numstat = self.listing(&with(&["--numstat", "-z"]), 0).await?;
+        let statuses = self.listing(&with(&["--name-status", "-z"]), 0).await?;
+        let mut files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
+        if !with_patch {
+            return Ok((files, HashMap::new(), false));
+        }
+        let mut patch_args = with(&[]);
+        let scoped: Vec<String> = match only {
+            Some(only) => files
+                .iter()
+                .filter(|file| file.path == only || file.old_path.as_deref() == Some(only))
+                .flat_map(|file| std::iter::once(&file.path).chain(&file.old_path))
+                .map(|path| format!(":(literal){path}"))
+                .collect(),
+            None => Vec::new(),
         };
-        Ok((files, patches))
+        if only.is_some() && scoped.is_empty() {
+            return Ok((files, HashMap::new(), false));
+        }
+        patch_args.extend(scoped.iter().map(String::as_str));
+        let (text, truncated) = self.patch(&patch_args).await?;
+        let patches = split_patch(&text);
+        if truncated {
+            for file in &mut files {
+                if !file.binary
+                    && file.additions + file.deletions > 0
+                    && !patches.contains_key(&header_for(file))
+                {
+                    file.too_large = true;
+                }
+            }
+        }
+        Ok((files, patches, truncated))
     }
 
     fn untracked_paths(&self, listed: &[u8]) -> Vec<String> {
@@ -255,7 +292,7 @@ impl Git {
 
     async fn untracked(&self, with_patch: bool) -> Result<Vec<Untracked>, RpcError> {
         let listed = self
-            .stdout(&["ls-files", "--others", "--exclude-standard", "-z"])
+            .listing(&["ls-files", "--others", "--exclude-standard", "-z"], 0)
             .await?;
         Ok(self
             .untracked_paths(&listed)
@@ -269,13 +306,16 @@ impl Git {
             return Ok(GitSummary::default());
         }
         let status = self
-            .stdout(&[
-                "status",
-                "--porcelain=v2",
-                "--branch",
-                "-z",
-                "--untracked-files=no",
-            ])
+            .listing(
+                &[
+                    "status",
+                    "--porcelain=v2",
+                    "--branch",
+                    "-z",
+                    "--untracked-files=no",
+                ],
+                0,
+            )
             .await?;
         let branch = parse_branch(&status);
         let untracked: Vec<GitDiffFile> = self
@@ -285,13 +325,13 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, _) = self.tracked(&[head], false, false).await?;
+        let (tracked, ..) = self.tracked(&[head], false, false, None).await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, _) = self.tracked(&[from], false, false).await?;
+                let (tracked, ..) = self.tracked(&[from], false, false, None).await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),
@@ -308,7 +348,11 @@ impl Git {
         })
     }
 
-    pub async fn diff(&self, params: &GitDiffParams) -> Result<GitDiff, RpcError> {
+    pub async fn diff(
+        &self,
+        params: &GitDiffParams,
+        checkpoints: Option<(String, String)>,
+    ) -> Result<GitDiff, RpcError> {
         if !self.is_repo().await {
             return Err(RpcError::new(ErrorCode::NotARepository));
         }
@@ -333,17 +377,43 @@ impl Git {
                 };
                 (vec![parent, sha], None, false)
             }
+            DiffScope::Turn | DiffScope::Thread => {
+                let (from, to) = checkpoints.ok_or_else(missing_checkpoint)?;
+                let mut range = Vec::new();
+                for reference in [from, to] {
+                    let commit = format!("{reference}^{{commit}}");
+                    if self
+                        .line(&["rev-parse", "--verify", "-q", &commit])
+                        .await
+                        .is_none()
+                    {
+                        return Err(missing_checkpoint());
+                    }
+                    range.push(commit);
+                }
+                (range, None, false)
+            }
         };
-        let (mut files, mut patches) = self.tracked(&range, params.ignore_whitespace, true).await?;
+        let (mut files, mut patches, truncated) = self
+            .tracked(
+                &range,
+                params.ignore_whitespace,
+                true,
+                params.path.as_deref(),
+            )
+            .await?;
         if include_untracked {
-            for untracked in self.untracked(true).await? {
+            for mut untracked in self.untracked(true).await? {
                 if let Some(patch) = untracked.patch {
                     patches.insert(header_for(&untracked.file), patch);
                 }
+                untracked.file.too_large = false;
                 files.push(untracked.file);
             }
         }
-        Ok(assemble(base_ref, files, &patches, params.path.as_deref()))
+        let mut diff = assemble(base_ref, files, &patches, params.path.as_deref());
+        diff.truncated |= truncated;
+        Ok(diff)
     }
 
     pub async fn refs(&self) -> Result<GitRefs, RpcError> {
@@ -351,12 +421,15 @@ impl Git {
             return Err(RpcError::new(ErrorCode::NotARepository));
         }
         let listed = self
-            .stdout(&[
-                "for-each-ref",
-                "--format=%(refname)",
-                "refs/heads",
-                "refs/remotes",
-            ])
+            .listing(
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    "refs/heads",
+                    "refs/remotes",
+                ],
+                b'\n',
+            )
             .await?;
         Ok(GitRefs {
             default_base: self.default_base().await,
@@ -397,14 +470,17 @@ impl Git {
         }
         let prefix = self.prefix().await;
         let out = self
-            .stdout(&[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--untracked-files=normal",
-                "--",
-                ".",
-            ])
+            .listing(
+                &[
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--untracked-files=normal",
+                    "--",
+                    ".",
+                ],
+                0,
+            )
             .await
             .ok()?;
         Some(parse_status(&out, &prefix))
@@ -414,45 +490,42 @@ impl Git {
         if paths.is_empty() {
             return HashSet::new();
         }
-        let mut child = match self
-            .command(&["check-ignore", "-z", "--stdin"])
-            .stdin(Stdio::piped())
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(_) => return HashSet::new(),
-        };
         let mut input = Vec::new();
         for path in paths {
             input.extend_from_slice(path.as_bytes());
             input.push(0);
         }
-        if let Some(mut stdin) = child.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            if stdin.write_all(&input).await.is_err() {
-                return HashSet::new();
-            }
-        }
-        match child.wait_with_output().await {
-            Ok(output) => output
-                .stdout
-                .split(|byte| *byte == 0)
-                .filter(|part| !part.is_empty())
-                .map(lossy)
-                .collect(),
-            Err(_) => HashSet::new(),
-        }
+        let output = match self
+            .command(&["check-ignore", "-z", "--stdin"])
+            .allow_non_zero_exit()
+            .stdin(input)
+            .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
+            .timeout(LISTING_TIMEOUT)
+            .run()
+            .await
+        {
+            Ok(output) => output,
+            Err(_) => return HashSet::new(),
+        };
+        whole_records(output, 0)
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(lossy)
+            .collect()
     }
 
     pub async fn listed_files(&self) -> Option<Vec<String>> {
         let out = self
-            .stdout(&[
-                "ls-files",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "-z",
-            ])
+            .listing(
+                &[
+                    "ls-files",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                ],
+                0,
+            )
             .await
             .ok()?;
         let mut seen = HashSet::new();
@@ -464,6 +537,18 @@ impl Git {
                 .collect(),
         )
     }
+}
+
+fn whole_records(output: GitOutput, separator: u8) -> Vec<u8> {
+    let mut bytes = output.stdout;
+    if output.stdout_truncated {
+        let end = bytes
+            .iter()
+            .rposition(|byte| *byte == separator)
+            .map_or(0, |at| at + 1);
+        bytes.truncate(end);
+    }
+    bytes
 }
 
 fn stat<'a>(files: impl Iterator<Item = &'a GitDiffFile>) -> DiffStat {
@@ -491,7 +576,8 @@ fn assemble(
         }
         let patch = patches.get(&header_for(&file));
         let lines = file.additions + file.deletions;
-        file.too_large = lines > TOO_LARGE_LINES
+        file.too_large = file.too_large
+            || lines > TOO_LARGE_LINES
             || patch.is_some_and(|patch| patch.len() > TOO_LARGE_PATCH_BYTES);
         if let Some(patch) = patch
             && (!file.too_large || only.is_some())
@@ -892,6 +978,20 @@ fn parse_log(out: &str) -> Vec<GitCommit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncated_listings_drop_the_partial_record() {
+        let output = |stdout: &[u8], truncated| GitOutput {
+            code: 0,
+            stdout: stdout.to_vec(),
+            stderr: Vec::new(),
+            stdout_truncated: truncated,
+            stderr_truncated: false,
+        };
+        assert_eq!(whole_records(output(b"a\0b\0par", true), 0), b"a\0b\0");
+        assert_eq!(whole_records(output(b"a\0b\0par", false), 0), b"a\0b\0par");
+        assert_eq!(whole_records(output(b"partial", true), b'\n'), b"");
+    }
 
     #[test]
     fn numstat_handles_renames_and_binary() {

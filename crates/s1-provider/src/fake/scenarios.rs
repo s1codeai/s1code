@@ -146,6 +146,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario("profile", "Show active capabilities", &[ShowProfile]),
     scenario("help", "List fake agent scenarios", &[Catalog]),
     scenario("edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario(
+        "checkpoint",
+        "Change sandbox files differently on each turn",
+        &[Sandbox],
+    ),
     scenario("commit", "Commit the sandbox edits", &[Sandbox]),
     scenario("push", "Push to the sandbox origin", &[Sandbox]),
     scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
@@ -802,7 +807,7 @@ impl Turn<'_> {
         )
         .await?;
         self.progress(&steps, 1);
-        self.workflow_edit(
+        self.sidebar_fix(
             "app/src/features/sidebar/ThreadRow.tsx",
             "open={hovered()}",
             "open={hovered() && !menuOpen()}",
@@ -927,6 +932,16 @@ impl Turn<'_> {
             self.command(&work, command, output, 0).await?;
         }
         Ok(())
+    }
+
+    async fn sidebar_fix(&mut self, path: &str, before: &str, after: &str) -> Result<(), Stop> {
+        if sandbox::sandbox_repo(self.cwd).await.is_none() {
+            return self.workflow_edit(path, before, after).await;
+        }
+        match sandbox::development_edit(self.cwd, path, before, after, self.n).await {
+            Ok((original, updated)) => self.workflow_edit(path, &original, &updated).await,
+            Err(error) => self.development_result(path, Err(error), 290).await,
+        }
     }
 
     async fn workflow_edit(&mut self, path: &str, before: &str, after: &str) -> Result<(), Stop> {

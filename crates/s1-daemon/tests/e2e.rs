@@ -334,6 +334,7 @@ async fn approval_flow_runs_end_to_end() {
     assert!(dup.duplicate);
     assert_eq!(dup.item_id, sent.item_id);
 
+    h.engine.checkpoints().settle(&thread.thread_id).await;
     let last_seq = h.store.thread(&thread.thread_id).unwrap().last_seq;
     let (client2_io, server2_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(

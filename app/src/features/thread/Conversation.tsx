@@ -47,7 +47,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "thinking":
       return <ThinkingStep />;
     case "files":
-      return <FileList files={as<"files">().files} />;
+      return <FileList files={as<"files">().files} turnId={as<"files">().turnId} />;
     case "rule":
       return <ContextRule itemId={as<"rule">().itemId} />;
   }

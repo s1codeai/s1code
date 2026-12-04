@@ -9,6 +9,7 @@ import {
   type GitDiffView,
   type GitRefsView,
   type GitSummaryView,
+  type RollbackView,
   type WorkspaceCatalogView,
   type WorkspaceEntriesView,
   type WorkspaceSearchView,
@@ -33,6 +34,8 @@ export type {
   GitRefView,
   GitRefsView,
   GitSummaryView,
+  RollbackReason,
+  RollbackView,
   SearchHitView,
   ProviderSkillView,
   SkillScope,
@@ -47,6 +50,7 @@ export type GitDiffRequest = {
   scope: DiffScope;
   base?: string;
   commit?: string;
+  turnId?: string;
   ignoreWhitespace: boolean;
   path?: string;
 };
@@ -60,6 +64,7 @@ export async function gitDiff(threadId: string, request: GitDiffRequest, envId: 
     scope: request.scope,
     base: request.base ?? null,
     commit: request.commit ?? null,
+    turnId: request.turnId ?? null,
     ignoreWhitespace: request.ignoreWhitespace,
     path: request.path ?? null,
   });
@@ -110,6 +115,10 @@ export async function editorOpen(
 
 export async function forkThread(parentThreadId: string, title?: string, envId: string = LOCAL): Promise<ActionResult> {
   return Client.forkThread(envId, parentThreadId, title ?? null);
+}
+
+export async function rollbackCheckpoint(threadId: string, turnId: string, restoreFiles: boolean, envId: string = LOCAL): Promise<RollbackView> {
+  return Client.rollbackCheckpoint(envId, threadId, turnId, restoreFiles);
 }
 
 export async function threadContext(threadId: string, envId: string = LOCAL): Promise<ContextReportView> {

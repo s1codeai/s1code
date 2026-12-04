@@ -338,7 +338,7 @@ impl Store {
         let mut items = Vec::new();
         if reset {
             items.push(Item::new(
-                TurnId::new(),
+                turn.clone(),
                 ItemStatus::Completed,
                 ItemBody::ContextReset {
                     reason: ContextResetReason::UserRequested,

@@ -280,6 +280,49 @@ async fn edit(cwd: &Path, turn: u32, variant: Option<&str>) -> io::Result<String
     Ok("Added, modified, removed, and renamed the sandbox fixtures.".into())
 }
 
+async fn checkpoint(cwd: &Path, turn: u32) -> io::Result<String> {
+    let fixture = cwd.join("fixture");
+    if !fs::symlink_metadata(&fixture).await?.is_dir() {
+        return Err(io::Error::other("Expected the sandbox fixture directory"));
+    }
+    replace_file(
+        &fixture,
+        "modify.txt",
+        format!("Checkpoint turn {turn}\n").as_bytes(),
+        turn,
+    )
+    .await?;
+    replace_file(
+        &fixture,
+        &format!("turn-{turn}.txt"),
+        format!("Written in turn {turn}\n").as_bytes(),
+        turn,
+    )
+    .await?;
+    let mut stale = vec![fixture.join("delete.txt")];
+    if let Some(previous) = turn.checked_sub(1) {
+        stale.push(fixture.join(format!("turn-{previous}.txt")));
+    }
+    for path in stale {
+        match fs::remove_file(path).await {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+    }
+    let ignored = cwd.join("target");
+    fs::create_dir_all(&ignored).await?;
+    replace_file(
+        &ignored,
+        "checkpoint.log",
+        format!("Ignored output from turn {turn}\n").as_bytes(),
+        turn,
+    )
+    .await?;
+    Ok(format!(
+        "Turn {turn}: modified modify.txt, added turn-{turn}.txt, removed stale files, and wrote ignored target/checkpoint.log."
+    ))
+}
+
 impl Turn<'_> {
     pub(super) async fn sandbox(&mut self, scenario: &str) -> Result<(), Stop> {
         let Some(repo) = sandbox_repo(self.cwd).await else {
@@ -295,6 +338,10 @@ impl Turn<'_> {
             "edit" => (
                 "Edit sandbox files",
                 edit(self.cwd, self.n, self.variant).await,
+            ),
+            "checkpoint" => (
+                "Write checkpoint fixtures",
+                checkpoint(self.cwd, self.n).await,
             ),
             "commit" => (
                 "git commit",

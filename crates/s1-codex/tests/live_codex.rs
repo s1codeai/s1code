@@ -34,6 +34,7 @@ async fn live_codex_turn_in_approval_required_mode() {
             service_tier: None,
             mode: PermissionMode::ApprovalRequired,
             resume: None,
+            resume_at: None,
             model: None,
             title: None,
             client_name: "s1code".into(),

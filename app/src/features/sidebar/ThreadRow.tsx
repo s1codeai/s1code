@@ -33,7 +33,7 @@ function ThreadCard(props: { thread: ThreadView }) {
       </Txt>
       <View class="flex-row items-start gap-2">
         <View class="pt-px">
-          <Icon name="workspace" size={14} tone="3" />
+          <Icon name="folder" size={14} tone="3" />
         </View>
         <View class="min-w-0 flex-1">
           <Txt size="small" tone="2" lines={2}>

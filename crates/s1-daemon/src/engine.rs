@@ -68,13 +68,15 @@ impl Engine {
         name: &str,
         clock: Clock,
     ) -> Arc<Self> {
+        let hub = Arc::new(Hub::new());
         Arc::new(Self {
             shared: Shared {
                 store,
-                hub: Arc::new(Hub::new()),
+                hub: hub.clone(),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
                 runtimes: Arc::default(),
+                checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
             },
             clock,
             name: name.to_owned(),
@@ -248,12 +250,65 @@ impl Engine {
 
     pub fn recover(&self) -> Result<RecoveryReport, RpcError> {
         let report = self.store().reconcile(now_ms())?;
+        self.resume_checkpoints()?;
         for thread in self.store().threads()? {
             if self.store().queue_len(&thread.thread_id)? > 0 {
                 self.runtime(&thread.thread_id).send(Command::Wake);
             }
         }
         Ok(report)
+    }
+
+    pub fn checkpoints(&self) -> &Arc<crate::checkpoint::Checkpoints> {
+        &self.shared.checkpoints
+    }
+
+    fn checkpoint_range(
+        &self,
+        params: &s1_protocol::workbench::GitDiffParams,
+    ) -> Result<Option<(String, String)>, RpcError> {
+        use s1_protocol::checkpoint::CheckpointStatus;
+        use s1_protocol::workbench::DiffScope;
+        if !matches!(params.scope, DiffScope::Turn | DiffScope::Thread) {
+            return Ok(None);
+        }
+        let saved = self.store().checkpoints(&params.thread_id)?;
+        let ready = |ordinal: u32| {
+            saved
+                .iter()
+                .any(|c| c.ordinal == ordinal && c.status == CheckpointStatus::Ready)
+        };
+        let target = match &params.turn_id {
+            Some(turn) => saved.iter().find(|c| c.turn_id.as_ref() == Some(turn)),
+            None => saved.iter().rfind(|c| c.turn_id.is_some()),
+        }
+        .filter(|c| c.status == CheckpointStatus::Ready)
+        .ok_or_else(crate::git::missing_checkpoint)?;
+        let from = match params.scope {
+            DiffScope::Turn => target.ordinal.saturating_sub(1),
+            _ => 0,
+        };
+        if target.ordinal == 0 || !ready(from) {
+            return Err(crate::git::missing_checkpoint());
+        }
+        Ok(Some((
+            crate::checkpoint::checkpoint_ref(&params.thread_id, from),
+            crate::checkpoint::checkpoint_ref(&params.thread_id, target.ordinal),
+        )))
+    }
+
+    fn resume_checkpoints(&self) -> Result<(), RpcError> {
+        self.clean_up_checkpoints();
+        for turn in self.store().turns_missing_checkpoints()? {
+            let (thread_id, _) = self.store().turn_ordinal(&turn)?;
+            let thread = self.store().thread(&thread_id)?;
+            let project = self.store().project(&thread.project_id)?;
+            let cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
+            self.shared
+                .checkpoints
+                .spawn_capture(self.shared.store.clone(), turn, cwd);
+        }
+        Ok(())
     }
 
     fn runtime(&self, thread: &ThreadId) -> RuntimeHandle {
@@ -416,6 +471,7 @@ impl Engine {
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
         let children = self.store().delete_thread(thread_id)?;
+        self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
         });
@@ -427,6 +483,12 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    fn clean_up_checkpoints(&self) {
+        let checkpoints = Arc::clone(&self.shared.checkpoints);
+        let store = Arc::clone(&self.shared.store);
+        tokio::spawn(async move { checkpoints.clean_up(&store).await });
     }
 
     pub fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
@@ -599,6 +661,7 @@ impl Engine {
                     self.terminals.close_thread(thread);
                 }
                 self.store().remove_project(&params.project_id)?;
+                self.clean_up_checkpoints();
                 self.hub().publish_env(&EnvEvent::ProjectRemoved {
                     project_id: params.project_id,
                 });
@@ -634,7 +697,16 @@ impl Engine {
             }
             GitDiffGet::NAME => {
                 let params = request.params::<GitDiffGet>()?;
-                to_value(self.thread_git(&params.thread_id)?.diff(&params).await)
+                let checkpoints = self.checkpoint_range(&params)?;
+                to_value(
+                    self.thread_git(&params.thread_id)?
+                        .diff(&params, checkpoints)
+                        .await,
+                )
+            }
+            s1_protocol::ops::CheckpointRollback::NAME => {
+                let params = request.params::<s1_protocol::ops::CheckpointRollback>()?;
+                to_value(self.runtime(&params.thread_id).roll_back(params).await)
             }
             GitRefsList::NAME => {
                 let params = request.params::<GitRefsList>()?;

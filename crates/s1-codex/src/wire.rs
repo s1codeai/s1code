@@ -542,6 +542,20 @@ fn phrase_with_token(text: &str, head: &str, tail: &str) -> bool {
     })
 }
 
+pub fn thread_turns_page_params(thread_id: &str, cursor: Option<&str>) -> Value {
+    json!({
+        "threadId": thread_id,
+        "cursor": cursor,
+        "limit": 100,
+        "sortDirection": "desc",
+        "itemsView": "summary",
+    })
+}
+
+pub fn thread_revert_params(thread_id: &str, before_turn_id: &str) -> Value {
+    json!({ "threadId": thread_id, "beforeTurnId": before_turn_id })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

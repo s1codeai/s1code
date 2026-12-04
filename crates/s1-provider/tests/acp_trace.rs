@@ -18,6 +18,7 @@ async fn local_agy_completes_a_turn_in_a_temporary_workspace() {
         args: vec![],
         mode: s1_protocol::permission::PermissionMode::ApprovalRequired,
         resume: None,
+        resume_at: None,
         model: None,
         effort: None,
         service_tier: None,
