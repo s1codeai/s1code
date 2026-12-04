@@ -18,6 +18,7 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use crate::db;
 
+mod checkpoints;
 mod queue;
 mod receipts;
 mod tasks;

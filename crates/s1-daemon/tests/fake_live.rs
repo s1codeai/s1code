@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::store::{NewMessage, NewThread, Store};
+use s1_protocol::checkpoint::CheckpointStatus;
 use s1_protocol::event::{EnvEvent, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{
@@ -218,6 +219,129 @@ async fn checkpoint_turns_change_tracked_untracked_deleted_and_ignored_files() {
         );
         assert_git_status(&h, 3);
     }
+}
+
+#[tokio::test]
+async fn checkpoint_turns_record_per_turn_files_from_hidden_refs() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let mut changes = h.engine.checkpoints().subscribe();
+    for _ in 0..2 {
+        h.run("checkpoint").await;
+    }
+    let saved = loop {
+        let saved = h.engine.store().checkpoints(&h.thread).unwrap();
+        if saved.len() == 3 {
+            break saved;
+        }
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    };
+    let files: Vec<(u32, Vec<&str>)> = saved
+        .iter()
+        .map(|checkpoint| {
+            assert_eq!(checkpoint.status, CheckpointStatus::Ready);
+            (
+                checkpoint.ordinal,
+                checkpoint
+                    .files
+                    .iter()
+                    .map(|file| file.path.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        files,
+        [
+            (0, vec![]),
+            (
+                1,
+                vec![
+                    "fixture/delete.txt",
+                    "fixture/modify.txt",
+                    "fixture/turn-1.txt"
+                ]
+            ),
+            (
+                2,
+                vec![
+                    "fixture/modify.txt",
+                    "fixture/turn-1.txt",
+                    "fixture/turn-2.txt"
+                ]
+            ),
+        ]
+    );
+    let refs = git(
+        &repo,
+        &["for-each-ref", "--format=%(refname)", "refs/s1/checkpoints"],
+    );
+    assert_eq!(refs.lines().count(), 3);
+    assert_eq!(
+        git(&repo, &["status", "--porcelain", "--untracked-files=all"]),
+        " D fixture/delete.txt\n M fixture/modify.txt\n?? fixture/turn-2.txt\n"
+    );
+    assert_eq!(git(&repo, &["stash", "list"]), "");
+}
+
+#[tokio::test]
+async fn recovery_captures_the_checkpoint_of_a_turn_cut_short_by_a_crash() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let mut changes = h.engine.checkpoints().subscribe();
+    h.run("checkpoint").await;
+    while h.engine.store().checkpoint(&h.thread, 1).unwrap().is_none() {
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let cut = s1_protocol::ids::TurnId::new();
+    h.engine
+        .store()
+        .start_turn(
+            &h.thread,
+            &cut,
+            s1_protocol::event::TurnTrigger::User,
+            now_ms(),
+        )
+        .unwrap();
+    h.engine
+        .store()
+        .set_status(
+            &h.thread,
+            s1_protocol::model::ThreadStatus::Running,
+            now_ms(),
+        )
+        .unwrap();
+    std::fs::write(
+        repo.join("fixture/modify.txt"),
+        "Written before the crash\n",
+    )
+    .unwrap();
+    h.engine.recover().unwrap();
+    let recovered = loop {
+        if let Some(checkpoint) = h.engine.store().checkpoint(&h.thread, 2).unwrap() {
+            break checkpoint;
+        }
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    };
+    assert_eq!(recovered.turn_id, Some(cut));
+    assert_eq!(recovered.status, CheckpointStatus::Ready);
+    assert_eq!(
+        recovered
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["fixture/modify.txt"]
+    );
 }
 
 #[tokio::test]

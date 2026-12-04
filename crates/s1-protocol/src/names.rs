@@ -192,6 +192,7 @@ mod tests {
 
     use super::*;
     use crate::ErrorCode;
+    use crate::checkpoint::CheckpointStatus;
     use crate::event::{PermissionOutcome, StopReason, TurnTrigger};
     use crate::item::ActionCode;
     use crate::model::{AgentKind, AgentStatus, ThreadStatus};
@@ -250,6 +251,10 @@ mod tests {
             PermissionOutcome::as_str,
         );
         round_trip(&every!(FollowUp: Queue, Steer), FollowUp::as_str);
+        round_trip(
+            &every!(CheckpointStatus: Ready, Missing, Error),
+            CheckpointStatus::as_str,
+        );
         round_trip(
             &every!(AgentKind: Claude, Codex, Agy, Fake),
             AgentKind::as_str,

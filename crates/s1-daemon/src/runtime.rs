@@ -42,6 +42,7 @@ pub struct Shared {
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub runtimes: Arc<Runtimes>,
+    pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -425,6 +426,7 @@ impl Runtime {
             Ok(None) => {}
             Err(err) => tracing::warn!(thread = %self.thread_id, "context transfer failed: {err}"),
         }
+        self.checkpoint_baseline(&turn_id).await;
         if !self.driver(DriverCommand::Prompt {
             text,
             attachments,
@@ -1354,6 +1356,7 @@ impl Runtime {
         if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
         }
+        self.capture_checkpoint(turn);
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -1388,6 +1391,28 @@ impl Runtime {
             _ => ThreadStatus::Completed,
         });
         self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
+    }
+
+    async fn checkpoint_baseline(&self, turn: &TurnId) {
+        match self.store().turn_ordinal(turn) {
+            Ok((thread, ordinal)) => {
+                self.shared
+                    .checkpoints
+                    .baseline(self.store(), &thread, &self.cwd, ordinal.saturating_sub(1))
+                    .await;
+            }
+            Err(err) => {
+                tracing::warn!(thread = %self.thread_id, "checkpoint turn lookup failed: {err}")
+            }
+        }
+    }
+
+    fn capture_checkpoint(&self, turn: &TurnId) {
+        let checkpoints = self.shared.checkpoints.clone();
+        let store = self.shared.store.clone();
+        let turn = turn.clone();
+        let cwd = self.cwd.clone();
+        tokio::spawn(async move { checkpoints.capture(&store, &turn, &cwd).await });
     }
 
     fn cancel(&mut self) {

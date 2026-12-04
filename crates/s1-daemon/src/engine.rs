@@ -75,6 +75,7 @@ impl Engine {
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
                 runtimes: Arc::default(),
+                checkpoints: Arc::default(),
             },
             clock,
             name: name.to_owned(),
@@ -248,12 +249,30 @@ impl Engine {
 
     pub fn recover(&self) -> Result<RecoveryReport, RpcError> {
         let report = self.store().reconcile(now_ms())?;
+        self.resume_checkpoints()?;
         for thread in self.store().threads()? {
             if self.store().queue_len(&thread.thread_id)? > 0 {
                 self.runtime(&thread.thread_id).send(Command::Wake);
             }
         }
         Ok(report)
+    }
+
+    pub fn checkpoints(&self) -> &Arc<crate::checkpoint::Checkpoints> {
+        &self.shared.checkpoints
+    }
+
+    fn resume_checkpoints(&self) -> Result<(), RpcError> {
+        for turn in self.store().turns_missing_checkpoints()? {
+            let (thread_id, _) = self.store().turn_ordinal(&turn)?;
+            let thread = self.store().thread(&thread_id)?;
+            let project = self.store().project(&thread.project_id)?;
+            let cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
+            let checkpoints = self.shared.checkpoints.clone();
+            let store = self.shared.store.clone();
+            tokio::spawn(async move { checkpoints.capture(&store, &turn, &cwd).await });
+        }
+        Ok(())
     }
 
     fn runtime(&self, thread: &ThreadId) -> RuntimeHandle {

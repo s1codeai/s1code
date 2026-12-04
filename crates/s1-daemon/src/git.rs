@@ -1,3 +1,4 @@
+pub mod checkpoint;
 pub mod process;
 
 use std::collections::{HashMap, HashSet};
