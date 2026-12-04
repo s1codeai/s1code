@@ -514,11 +514,10 @@ impl Engine {
                 if roots.iter().any(|root| {
                     worktrees_directory::managed_location(&tree.path, root).as_ref()
                         == Some(&tree.path)
-                }) {
-                    if !self.release_worktree_claim(&claim.repository, tree).await {
-                        self.store()
-                            .mark_worktree_claim_interrupted(tree, claim.rollback_failed)?;
-                    }
+                }) && !self.release_worktree_claim(&claim.repository, tree).await
+                {
+                    self.store()
+                        .mark_worktree_claim_interrupted(tree, claim.rollback_failed)?;
                 }
             } else {
                 self.store()

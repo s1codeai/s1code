@@ -345,6 +345,19 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
         .then_some(admin)
 }
 
+pub(crate) fn linked_branch_hint(path: &Path) -> Option<Option<String>> {
+    let pointer = read_pointer(&path.join(".git"))?;
+    let admin = path.join(pointer.trim().strip_prefix("gitdir: ")?);
+    let common = admin.parent()?.parent()?;
+    let admin = admin_directory(path, common)?;
+    let head = read_pointer(&admin.join("HEAD"))?;
+    Some(
+        head.trim()
+            .strip_prefix("ref: refs/heads/")
+            .map(str::to_owned),
+    )
+}
+
 const PROVISION_MARKER: &str = "s1code-provision";
 
 pub(crate) fn has_provision(admin: &Path, identity: &str) -> bool {

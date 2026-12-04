@@ -1760,6 +1760,44 @@ impl Engine {
         self.worktree_cleanup_requested.notify_one();
     }
 
+    async fn refresh_external_worktrees(&self) -> Result<(), RpcError> {
+        let mut visited = BTreeSet::new();
+        for thread in self.store().threads()? {
+            let Some(path) = thread.worktree_path.as_deref().map(Path::new) else {
+                continue;
+            };
+            if self.store().project(&thread.project_id)?.is_scratch()
+                || !visited.insert(path.to_owned())
+            {
+                continue;
+            }
+            let physical = worktree::linked_branch_hint(path);
+            if thread.worktree_removed && physical.is_some()
+                || !thread.worktree_removed && !path.is_dir()
+            {
+                if let Ok(reservation) = self.workspace_creation().try_lock()
+                    && let Err(error) = self
+                        .reconcile_worktree(&thread.thread_id, &reservation)
+                        .await
+                    && error.code != ErrorCode::WorktreeUnavailable
+                {
+                    return Err(error);
+                }
+            } else if let Some(branch) = physical
+                && branch.as_ref()
+                    != thread
+                        .git_status
+                        .as_ref()
+                        .map_or(thread.branch.as_ref(), |status| status.branch.as_ref())
+            {
+                let _ =
+                    crate::git::status::refresh_thread(self.runtime_shared(), &thread.thread_id)
+                        .await;
+            }
+        }
+        Ok(())
+    }
+
     async fn refresh_worktree_disk_pressure(&self) {
         let roots = self.managed_worktree_roots();
         let previous = self
@@ -1811,6 +1849,9 @@ impl Engine {
                     _ = pressure.tick() => {
                         let Some(engine) = weak.upgrade() else { break };
                         engine.refresh_worktree_disk_pressure().await;
+                        if let Err(error) = engine.refresh_external_worktrees().await {
+                            tracing::debug!(%error, "worktree status refresh failed");
+                        }
                         continue;
                     }
                 };
