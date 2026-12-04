@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 for (const locale of ["en", "zh-CN"]) {
   test(`model selection drives real tool results and follow-up scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -133,8 +133,7 @@ async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("new-send").click();
 }
 
-async function expandWorked(page: Page) {
-  const worked = page.getByTestId("worked");
+async function expandWorked(worked: Locator) {
   await expect(worked).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
   await worked.click();
 }
@@ -145,7 +144,7 @@ test("short delegated results are readable without a disclosure", async ({ page 
   const task = convo.getByTestId(/^subagent-itm/);
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
-  await expandWorked(page);
+  await expandWorked(convo.getByTestId("worked"));
   await expect(task).toContainText("Reviewed all three cases.");
   await task.scrollIntoViewIfNeeded();
   await expect(task).toBeInViewport();
@@ -156,10 +155,11 @@ test("short delegated results are readable without a disclosure", async ({ page 
 test("delegated results expand in place and keep their state when the right panel opens", async ({ page }, testInfo) => {
   await startScenario(page, "tools-rich", "Review parser cases");
   const transcript = page.getByTestId("conversation");
+  const worked = transcript.getByTestId("worked");
   const task = transcript.getByRole("button", { name: "Review parser cases, completed" });
   const title = task.getByText("Review parser cases", { exact: true });
   const result = task.getByTestId("subagent-result");
-  await expandWorked(page);
+  await expandWorked(worked);
   await expect(result).toHaveText("Reviewed all three cases.");
   await expect(task).not.toContainText("Whitespace around the");
   await expect(result).not.toContainText("**");
@@ -180,10 +180,10 @@ test("delegated results expand in place and keep their state when the right pane
   expect(expanded?.height).toBeGreaterThan(previewBefore.height);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath("subagent-full-result.png") });
-  await page.getByTestId("worked").click();
+  await worked.click();
   await expect(task).toHaveCount(0);
   await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
-  await expandWorked(page);
+  await expandWorked(worked);
   await expect(task).toHaveAttribute("aria-expanded", "true");
   await page.getByTestId("toggle-workbench").click();
   await expect(page.getByTestId("workbench-launcher")).toBeVisible();
@@ -196,7 +196,8 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const group = convo.getByTestId("subagent-group");
   const first = convo.getByRole("link", { name: "Sandbox worktree A, completed" });
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
-  await expandWorked(page);
+  await expect(convo.getByText("Received the delegated task update.", { exact: true }).first()).toBeVisible();
+  await expandWorked(convo.getByTestId("worked").first());
   await expect(first).toBeVisible({ timeout: 15000 });
   await expect(second).toBeVisible();
   await group.scrollIntoViewIfNeeded();
