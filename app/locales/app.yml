@@ -3499,6 +3499,12 @@ worktree.status.available:
 worktree.status.merged:
   en: "All commits are in the default branch"
   zh-CN: "所有提交均已合入默认分支"
+worktree.protection.removalIncomplete:
+  en: "Removal incomplete"
+  zh-CN: "移除未完成"
+worktree.retryRemoval:
+  en: "Retry removal"
+  zh-CN: "重试移除"
 worktree.protection.symlink:
   en: "Worktree is a symbolic link"
   zh-CN: "Worktree 是符号链接"
