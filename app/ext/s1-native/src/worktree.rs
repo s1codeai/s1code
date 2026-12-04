@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use s1_protocol::ops::{Empty, WorktreeCleanup, WorktreeList, WorktreeRemove};
+use s1_protocol::ops::{Empty, WorktreeCleanup, WorktreeList, WorktreeRefresh, WorktreeRemove};
 use s1_protocol::worktree::{
     ManagedWorktree, WorktreeCleanupReport, WorktreeCleanupRules, WorktreePathParams,
     WorktreeRemoval,
@@ -19,6 +19,7 @@ pub struct WorktreeCleanupRulesView {
     pub on_merge: bool,
     pub on_delete: bool,
     pub unchanged: bool,
+    pub enabled: bool,
 }
 
 impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
@@ -30,6 +31,7 @@ impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
             on_merge: rules.worktree_on_merge,
             on_delete: rules.worktree_on_delete,
             unchanged: rules.worktree_unchanged,
+            enabled: rules.enabled(),
         }
     }
 }
@@ -57,6 +59,8 @@ pub struct WorktreeMemberView {
 pub struct ManagedWorktreeView {
     pub path: String,
     pub branch: Option<String>,
+    pub branch_verified: bool,
+    pub allocated_bytes: Option<f64>,
     pub threads: Vec<WorktreeMemberView>,
     pub orphan: bool,
     pub dirty_files: Option<u32>,
@@ -72,6 +76,8 @@ impl From<ManagedWorktree> for ManagedWorktreeView {
         Self {
             path: entry.path,
             branch: entry.branch,
+            branch_verified: entry.branch_verified,
+            allocated_bytes: entry.allocated_bytes.map(|size| size as f64),
             threads: entry
                 .threads
                 .into_iter()
@@ -103,6 +109,8 @@ pub struct WorktreeRemovalView {
     pub path: String,
     pub project_name: Option<String>,
     pub outcome: WorktreeRemovalOutcome,
+    pub recovered_bytes: f64,
+    pub detail: Option<String>,
     pub thread_titles: Vec<String>,
     pub checked_base_ref: Option<String>,
     pub reason: Option<WorktreeProtection>,
@@ -115,6 +123,8 @@ impl From<WorktreeRemoval> for WorktreeRemovalView {
             path: removal.path,
             project_name: removal.project_name,
             outcome: removal.outcome.into(),
+            recovered_bytes: removal.recovered_bytes as f64,
+            detail: removal.detail,
             thread_titles: removal.thread_titles,
             checked_base_ref: removal.checked_base_ref,
             reason: removal.reason.map(Into::into),
@@ -131,6 +141,8 @@ pub struct WorktreeCleanupReportView {
     pub kept: u32,
     pub failed: u32,
     pub omitted_count: u32,
+    pub recovered_bytes: f64,
+    pub duration_ms: f64,
     pub entries: Vec<WorktreeRemovalView>,
 }
 
@@ -143,6 +155,8 @@ impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
             kept: report.kept,
             failed: report.failed,
             omitted_count: report.omitted_count,
+            recovered_bytes: report.recovered_bytes as f64,
+            duration_ms: report.duration_ms as f64,
             entries: report.entries.into_iter().map(Into::into).collect(),
         }
     }
@@ -154,11 +168,13 @@ pub struct WorktreeListView {
     pub last_run: Option<WorktreeCleanupReportView>,
 }
 
-pub async fn list() -> Option<WorktreeListView> {
-    let listed = session::current()?
-        .request::<WorktreeList>(&Empty {})
-        .await
-        .ok()?;
+pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
+    let session = session::current()?;
+    let listed = if refresh_sizes {
+        session.request::<WorktreeRefresh>(&Empty {}).await.ok()?
+    } else {
+        session.request::<WorktreeList>(&Empty {}).await.ok()?
+    };
     let groups = s1_client_core::workspace::group_worktrees(listed.worktrees);
     Some(WorktreeListView {
         groups: groups

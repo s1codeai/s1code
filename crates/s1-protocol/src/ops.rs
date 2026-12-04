@@ -59,6 +59,8 @@ pub struct EnvSnapshot {
     pub agents: Vec<AgentInfo>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupReport>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +485,12 @@ op!(
 op!(
     WorktreeList,
     "worktree.list",
+    Empty,
+    crate::worktree::WorktreeList
+);
+op!(
+    WorktreeRefresh,
+    "worktree.refresh",
     Empty,
     crate::worktree::WorktreeList
 );

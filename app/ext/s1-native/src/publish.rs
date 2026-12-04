@@ -185,6 +185,12 @@ pub fn publish(change: &FrameChange) {
         let settings = settings_view(LOCAL);
         SUBSCRIBERS.with(|s| s.borrow().settings.post(&env_key, &settings));
     }
+    if change.env.worktrees {
+        let report = crate::state::with_store(|store| store.env().worktree_cleanup().cloned())
+            .flatten()
+            .map(crate::worktree::WorktreeCleanupReportView::from);
+        SUBSCRIBERS.with(|s| s.borrow().worktrees.post(&env_key, &report));
+    }
     let permissions =
         change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed);
     if permissions {

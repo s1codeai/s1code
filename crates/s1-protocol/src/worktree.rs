@@ -127,6 +127,10 @@ pub struct ManagedWorktree {
     pub project_id: Option<ProjectId>,
     pub project_name: Option<String>,
     pub branch: Option<String>,
+    #[serde(default)]
+    pub branch_verified: bool,
+    #[serde(default)]
+    pub allocated_bytes: Option<u64>,
     pub threads: Vec<WorktreeMember>,
     pub orphan: bool,
     pub dirty_files: Option<u32>,
@@ -167,6 +171,10 @@ pub struct WorktreeRemoval {
     pub path: String,
     pub project_name: Option<String>,
     pub outcome: WorktreeRemovalOutcome,
+    #[serde(default)]
+    pub recovered_bytes: u64,
+    #[serde(default)]
+    pub detail: Option<String>,
     pub thread_titles: Vec<String>,
     #[serde(default)]
     pub checked_base_ref: Option<String>,
@@ -189,6 +197,10 @@ pub struct WorktreeCleanupReport {
     pub kept: u32,
     pub failed: u32,
     pub omitted_count: u32,
+    #[serde(default)]
+    pub recovered_bytes: u64,
+    #[serde(default)]
+    pub duration_ms: u64,
     pub entries: Vec<WorktreeRemoval>,
 }
 

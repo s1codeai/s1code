@@ -4,12 +4,11 @@ use std::os::unix::fs::MetadataExt;
 
 use nix::dir::{Dir, Type};
 use nix::fcntl::{AtFlags, OFlag, openat};
-use nix::sys::stat::{Mode, SFlag, fstatat};
+use nix::sys::stat::{Mode, SFlag, fstat, fstatat};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use s1_protocol::RpcError;
 use s1_protocol::event::EnvEvent;
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
@@ -17,6 +16,7 @@ use s1_protocol::worktree::{
     WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
     WorktreeRemoval, WorktreeRemovalOutcome,
 };
+use s1_protocol::{ErrorCode, RpcError};
 
 use crate::engine::Engine;
 use crate::git::{process::GitCommand, worktree};
@@ -30,6 +30,64 @@ const DIRECTORY_FLAGS: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_CLOEXEC)
     .union(OFlag::O_DIRECTORY)
     .union(OFlag::O_NOFOLLOW);
+
+pub(crate) type CleanupRequest =
+    tokio::sync::oneshot::Sender<Result<WorktreeCleanupReport, RpcError>>;
+
+#[derive(Default)]
+pub(crate) struct WorktreeSizes(Mutex<SizeCache>);
+
+#[derive(Default)]
+struct SizeCache {
+    generation: u64,
+    entries: BTreeMap<PathBuf, (Instant, Option<u64>)>,
+}
+
+impl WorktreeSizes {
+    pub(crate) fn clear(&self) {
+        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        cache.entries.clear();
+        cache.generation = cache.generation.wrapping_add(1);
+    }
+
+    pub(crate) fn invalidate(&self, path: &Path) {
+        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        cache.entries.remove(path);
+        cache.generation = cache.generation.wrapping_add(1);
+    }
+
+    async fn get(&self, path: &Path) -> Option<u64> {
+        let generation = {
+            let cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some((at, bytes)) = cache.entries.get(path)
+                && at.elapsed() < Duration::from_secs(60)
+            {
+                return *bytes;
+            }
+            cache.generation
+        };
+        let path = path.to_owned();
+        let root = path.clone();
+        let measured = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|scan| scan.bytes);
+        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if cache.generation == generation {
+            if cache.entries.len() >= 512 {
+                cache
+                    .entries
+                    .retain(|_, (at, _)| at.elapsed() < Duration::from_secs(60));
+                while cache.entries.len() >= 512 {
+                    cache.entries.pop_first();
+                }
+            }
+            cache.entries.insert(path, (Instant::now(), measured));
+        }
+        measured
+    }
+}
 
 #[derive(Default)]
 struct Candidate {
@@ -123,11 +181,19 @@ fn exists_or_inaccessible(path: &Path) -> bool {
     !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
-fn scan_repositories(
+#[derive(Default)]
+struct CheckoutScan {
+    bytes: u64,
+    nested: bool,
+}
+
+fn scan_directory(
     fd: &std::os::fd::OwnedFd,
     depth: usize,
     remaining: &mut usize,
-) -> Result<bool, WorktreeProtection> {
+    measure: bool,
+    result: &mut CheckoutScan,
+) -> Result<(), WorktreeProtection> {
     use WorktreeProtection::InspectionFailed;
     if depth > 256 {
         return Err(InspectionFailed);
@@ -144,52 +210,62 @@ fn scan_repositories(
         }
         *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
         if bytes.eq_ignore_ascii_case(b".git") {
-            if depth != 0 {
-                return Ok(true);
-            }
-            continue;
-        }
-        if bytes.eq_ignore_ascii_case(b"HEAD") {
+            result.nested |= depth != 0;
+        } else if bytes.eq_ignore_ascii_case(b"HEAD") {
             bare_markers |= 1;
         } else if bytes.eq_ignore_ascii_case(b"objects") {
             bare_markers |= 2;
         } else if bytes.eq_ignore_ascii_case(b"refs") {
             bare_markers |= 4;
         }
-        if bare_markers == 7 {
-            return Ok(true);
+        result.nested |= bare_markers == 7;
+        if !measure && result.nested {
+            return Ok(());
         }
-        let directory = match entry.file_type() {
-            Some(kind) => kind == Type::Directory,
-            None => {
-                let stat = fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW)
-                    .map_err(|_| InspectionFailed)?;
-                stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+        if !measure && depth == 0 && bytes.eq_ignore_ascii_case(b".git") {
+            continue;
+        }
+        let directory = if measure || entry.file_type().is_none() {
+            let stat =
+                fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|_| InspectionFailed)?;
+            if measure {
+                result.bytes = result
+                    .bytes
+                    .saturating_add((stat.st_blocks.max(0) as u64).saturating_mul(512));
             }
+            stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+        } else {
+            entry.file_type() == Some(Type::Directory)
         };
         if directory {
             let child =
                 openat(fd, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
-            if scan_repositories(&child, depth + 1, remaining)? {
-                return Ok(true);
+            scan_directory(&child, depth + 1, remaining, measure, result)?;
+            if !measure && result.nested {
+                return Ok(());
             }
         }
     }
-    Ok(false)
+    Ok(())
+}
+
+fn scan_checkout(path: &Path, measure: bool) -> Result<CheckoutScan, WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    let fd =
+        nix::fcntl::open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
+    let mut scan = CheckoutScan::default();
+    if measure {
+        scan.bytes = fstat(&fd).map_err(|_| InspectionFailed)?.st_blocks.max(0) as u64 * 512;
+    }
+    scan_directory(&fd, 0, &mut 1_000_000, measure, &mut scan)?;
+    Ok(scan)
 }
 
 pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
     let path = path.to_owned();
-    match tokio::task::spawn_blocking(move || {
-        let fd = nix::fcntl::open(path.as_path(), DIRECTORY_FLAGS, Mode::empty())
-            .map_err(|_| InspectionFailed)?;
-        scan_repositories(&fd, 0, &mut 1_000_000)
-    })
-    .await
-    {
-        Ok(Ok(false)) => None,
-        Ok(Ok(true)) => Some(NestedRepository),
+    match tokio::task::spawn_blocking(move || scan_checkout(&path, false)).await {
+        Ok(Ok(scan)) => scan.nested.then_some(NestedRepository),
         Ok(Err(reason)) => Some(reason),
         Err(_) => Some(InspectionFailed),
     }
@@ -431,6 +507,8 @@ impl Engine {
                 .as_ref()
                 .map(|project| project.name.clone()),
             branch: candidate.interrupted_branch.clone(),
+            branch_verified: false,
+            allocated_bytes: None,
             threads: candidate
                 .members
                 .iter()
@@ -477,6 +555,7 @@ impl Engine {
                 break 'inspection Some(InspectionFailed);
             };
             entry.branch = status.branch;
+            entry.branch_verified = true;
             entry.dirty_files = Some(status.dirty_files);
             entry.ahead = Some(status.ahead);
             entry.behind = Some(status.behind);
@@ -608,7 +687,9 @@ impl Engine {
     pub(crate) async fn managed_worktrees(&self) -> Result<WorktreeList, RpcError> {
         let mut worktrees = Vec::new();
         for (path, candidate) in self.worktree_candidates().await? {
-            worktrees.push(self.inspect_worktree(&path, &candidate).await?.worktree);
+            let mut entry = self.inspect_worktree(&path, &candidate).await?.worktree;
+            entry.allocated_bytes = self.worktree_sizes.get(&path).await;
+            worktrees.push(entry);
         }
         Ok(WorktreeList {
             worktrees,
@@ -652,6 +733,8 @@ impl Engine {
             return Ok(inspected_removal(&path, &initial, &checked, NoRule));
         }
 
+        self.worktree_sizes.invalidate(&path);
+        let bytes = self.worktree_sizes.get(&path).await.unwrap_or(0);
         let current = self.owned_worktree(&path)?;
         let rechecked = self.inspect_worktree(&path, &current).await?;
         if let Some(reason) = rechecked.worktree.protection {
@@ -719,6 +802,7 @@ impl Engine {
         if let Err(error) = remove {
             tracing::warn!(%error, path = %path.display(), "managed worktree removal failed");
             result.outcome = WorktreeRemovalOutcome::Failed;
+            result.detail = Some(error.to_string());
             return Ok(result);
         }
         let mut aliases = current
@@ -734,16 +818,42 @@ impl Engine {
                 thread: Box::new(thread),
             });
         }
+        self.worktree_sizes.invalidate(&path);
         result.outcome = WorktreeRemovalOutcome::Removed;
+        result.recovered_bytes = bytes;
         result.reason = None;
         result.cause = cause;
         Ok(result)
     }
 
-    pub(crate) async fn run_worktree_cleanup(
+    pub(crate) async fn run_manual_worktree_cleanup(
+        &self,
+    ) -> Result<WorktreeCleanupReport, RpcError> {
+        let sender = self
+            .manual_worktree_cleanup
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if let Some(sender) = sender {
+            let (reply, response) = tokio::sync::oneshot::channel();
+            sender
+                .send(reply)
+                .await
+                .map_err(|_| RpcError::new(ErrorCode::Internal))?;
+            return response
+                .await
+                .map_err(|_| RpcError::new(ErrorCode::Internal))?;
+        }
+        self.run_worktree_cleanup(WorktreeCleanupTrigger::Manual)
+            .await
+    }
+
+    async fn run_worktree_cleanup(
         &self,
         trigger: WorktreeCleanupTrigger,
     ) -> Result<WorktreeCleanupReport, RpcError> {
+        let _sweep = self.worktree_sweep.lock().await;
+        let started = Instant::now();
         let mut report = WorktreeCleanupReport {
             trigger,
             at: now_ms(),
@@ -751,6 +861,8 @@ impl Engine {
             kept: 0,
             failed: 0,
             omitted_count: 0,
+            recovered_bytes: 0,
+            duration_ms: 0,
             entries: Vec::new(),
         };
         for path in self.worktree_candidates().await?.into_keys() {
@@ -760,13 +872,24 @@ impl Engine {
                 WorktreeRemovalOutcome::Kept => report.kept += 1,
                 WorktreeRemovalOutcome::Failed => report.failed += 1,
             }
-            if report.entries.len() < REPORT_LIMIT {
-                report.entries.push(removal);
-            } else {
-                report.omitted_count += 1;
-            }
+            report.recovered_bytes = report
+                .recovered_bytes
+                .saturating_add(removal.recovered_bytes);
+            report.entries.push(removal);
         }
+        report.entries.sort_by_key(|entry| match entry.outcome {
+            WorktreeRemovalOutcome::Failed => 0,
+            WorktreeRemovalOutcome::Removed => 1,
+            WorktreeRemovalOutcome::Kept => 2,
+        });
+        report.omitted_count = report.entries.len().saturating_sub(REPORT_LIMIT) as u32;
+        report.entries.truncate(REPORT_LIMIT);
+        report.duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         self.store().save_worktree_cleanup(&report)?;
+        if let Some(retained) = self.store().last_worktree_cleanup()? {
+            self.hub()
+                .publish_env(&EnvEvent::WorktreeCleanupUpdated { report: retained });
+        }
         Ok(report)
     }
 
@@ -777,17 +900,37 @@ impl Engine {
     }
 
     pub fn start_worktree_cleanup(self: &Arc<Self>) {
+        let mut worker = self
+            .manual_worktree_cleanup
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if worker.is_some() {
+            return;
+        }
+        let (request, mut manual) = tokio::sync::mpsc::channel::<CleanupRequest>(8);
+        *worker = Some(request);
+        drop(worker);
         let weak = Arc::downgrade(self);
         let requested = self.worktree_cleanup_requested.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(3600));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::select! {
-                    _ = interval.tick() => {}
-                    _ = requested.notified() => {}
-                }
+                let reply = tokio::select! {
+                    reply = manual.recv() => match reply {
+                        Some(reply) => Some(reply),
+                        None => break,
+                    },
+                    _ = interval.tick() => None,
+                    _ = requested.notified() => None,
+                };
                 let Some(engine) = weak.upgrade() else { break };
-                if engine.settings().worktree_cleanup.enabled()
+                if let Some(reply) = reply {
+                    let result = engine
+                        .run_worktree_cleanup(WorktreeCleanupTrigger::Manual)
+                        .await;
+                    let _ = reply.send(result);
+                } else if engine.settings().worktree_cleanup.enabled()
                     && let Err(error) = engine
                         .run_worktree_cleanup(WorktreeCleanupTrigger::Automatic)
                         .await
@@ -832,6 +975,8 @@ fn kept(path: &Path, candidate: Option<&Candidate>, reason: WorktreeProtection) 
             }
         }),
         outcome: WorktreeRemovalOutcome::Kept,
+        recovered_bytes: 0,
+        detail: None,
         checked_base_ref: None,
         reason: Some(reason),
         cause: None,

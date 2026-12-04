@@ -133,7 +133,9 @@ impl Store {
         let payload = serde_json::to_string(report)?;
         self.lock().execute(
             "INSERT INTO worktree_cleanup_report(id, payload) VALUES (1, ?1)
-             ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+             ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
+             WHERE json_extract(worktree_cleanup_report.payload, '$.trigger') != 'manual'
+                OR json_extract(excluded.payload, '$.trigger') = 'manual'",
             [payload],
         )?;
         Ok(())
@@ -210,5 +212,34 @@ impl Store {
             rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason, rollback_failed],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use s1_protocol::worktree::WorktreeCleanupTrigger;
+
+    #[test]
+    fn an_automatic_pass_does_not_replace_a_manual_report() {
+        let store = Store::open_in_memory().unwrap();
+        let mut report = WorktreeCleanupReport {
+            trigger: WorktreeCleanupTrigger::Manual,
+            at: 1,
+            removed: 1,
+            kept: 0,
+            failed: 0,
+            omitted_count: 0,
+            recovered_bytes: 0,
+            duration_ms: 0,
+            entries: Vec::new(),
+        };
+        store.save_worktree_cleanup(&report).unwrap();
+        let manual = report.clone();
+        report.trigger = WorktreeCleanupTrigger::Automatic;
+        report.at = 2;
+        report.removed = 0;
+        store.save_worktree_cleanup(&report).unwrap();
+        assert_eq!(store.last_worktree_cleanup().unwrap(), Some(manual));
     }
 }

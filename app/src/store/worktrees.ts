@@ -1,4 +1,5 @@
-import { Client, type WorktreeCleanupRulesView } from "s1-native";
+import { signal } from "nsh";
+import { Client, type WorktreeCleanupReportView, type WorktreeCleanupRulesView } from "s1-native";
 import { LOCAL, settings, type ThreadView } from "./client";
 
 export type {
@@ -13,7 +14,10 @@ export type {
   WorktreeRecovery,
 } from "s1-native";
 
-export const managedWorktrees = () => Client.managedWorktrees(LOCAL);
+export const worktreeCleanupReport = signal<WorktreeCleanupReportView | null>(null);
+Client.onWorktreeCleanup(LOCAL, (report) => worktreeCleanupReport.set(report ?? null));
+
+export const managedWorktrees = (refreshSizes = false) => Client.managedWorktrees(LOCAL, refreshSizes);
 export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, path);
 export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
 export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>

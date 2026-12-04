@@ -5,6 +5,7 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::settings::Settings;
+use s1_protocol::worktree::WorktreeCleanupReport;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
@@ -14,6 +15,7 @@ pub struct EnvChange {
     pub permissions: bool,
     pub agents: bool,
     pub settings: bool,
+    pub worktrees: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -24,6 +26,7 @@ pub struct EnvState {
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
     settings: Settings,
+    worktree_cleanup: Option<WorktreeCleanupReport>,
 }
 
 impl EnvState {
@@ -47,6 +50,7 @@ impl EnvState {
                 .collect(),
             agents: snapshot.agents,
             settings: snapshot.settings,
+            worktree_cleanup: snapshot.worktree_cleanup,
         }
     }
 
@@ -103,6 +107,10 @@ impl EnvState {
         &self.settings
     }
 
+    pub fn worktree_cleanup(&self) -> Option<&WorktreeCleanupReport> {
+        self.worktree_cleanup.as_ref()
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if seq != 0 && seq <= self.env_seq {
@@ -148,6 +156,10 @@ impl EnvState {
             EnvEvent::AgentsChanged { agents } => {
                 self.agents = agents;
                 change.agents = true;
+            }
+            EnvEvent::WorktreeCleanupUpdated { report } => {
+                self.worktree_cleanup = Some(report);
+                change.worktrees = true;
             }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != settings;

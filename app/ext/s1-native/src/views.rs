@@ -78,14 +78,21 @@ impl From<WorkspaceRequest> for s1_protocol::ops::WorkspaceStrategy {
         match mode {
             WorkspaceMode::Root => Self::Root { branch },
             WorkspaceMode::Worktree => Self::Worktree {
-                base_ref: base_ref.map_or_else(|| "".into(), |base| {
-                    use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
-                    WorktreeBaseRef::Exact(if base.remote {
-                        ExactWorktreeBase::Remote { ref_name: format!("refs/remotes/{}", base.name) }
-                    } else {
-                        ExactWorktreeBase::Local { ref_name: format!("refs/heads/{}", base.name) }
-                    })
-                }),
+                base_ref: base_ref.map_or_else(
+                    || "".into(),
+                    |base| {
+                        use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
+                        WorktreeBaseRef::Exact(if base.remote {
+                            ExactWorktreeBase::Remote {
+                                ref_name: format!("refs/remotes/{}", base.name),
+                            }
+                        } else {
+                            ExactWorktreeBase::Local {
+                                ref_name: format!("refs/heads/{}", base.name),
+                            }
+                        })
+                    },
+                ),
                 branch,
                 start_from_origin,
             },

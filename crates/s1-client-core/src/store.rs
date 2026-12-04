@@ -98,6 +98,7 @@ impl ClientStore {
                 permissions: true,
                 agents: true,
                 settings: true,
+                worktrees: true,
             },
             ..FrameChange::default()
         }
@@ -396,6 +397,7 @@ mod tests {
             permissions: Vec::new(),
             agents: Vec::new(),
             settings: Default::default(),
+            worktree_cleanup: None,
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);

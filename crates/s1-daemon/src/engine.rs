@@ -57,6 +57,10 @@ pub struct Engine {
     refresh_now: tokio::sync::Notify,
     terminals: Arc<crate::terminal::Terminals>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
+    pub(crate) manual_worktree_cleanup:
+        Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree_cleanup::CleanupRequest>>>,
+    pub(crate) worktree_sizes: crate::worktree_cleanup::WorktreeSizes,
+    pub(crate) worktree_sweep: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -88,6 +92,9 @@ impl Engine {
             refresh_now: tokio::sync::Notify::new(),
             terminals: Arc::default(),
             worktree_cleanup_requested: Arc::default(),
+            manual_worktree_cleanup: Mutex::default(),
+            worktree_sizes: Default::default(),
+            worktree_sweep: tokio::sync::Mutex::default(),
         })
     }
 
@@ -368,6 +375,7 @@ impl Engine {
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),
+            worktree_cleanup: self.store().last_worktree_cleanup()?,
         })
     }
 
@@ -734,6 +742,11 @@ impl Engine {
                 request.params::<s1_protocol::ops::WorktreeList>()?;
                 to_value(self.managed_worktrees().await)
             }
+            s1_protocol::ops::WorktreeRefresh::NAME => {
+                request.params::<s1_protocol::ops::WorktreeRefresh>()?;
+                self.worktree_sizes.clear();
+                to_value(self.managed_worktrees().await)
+            }
             s1_protocol::ops::WorktreeRemove::NAME => {
                 let params = request.params::<s1_protocol::ops::WorktreeRemove>()?;
                 to_value(self.remove_managed_worktree(Path::new(&params.path)).await)
@@ -745,12 +758,7 @@ impl Engine {
             }
             s1_protocol::ops::WorktreeCleanup::NAME => {
                 request.params::<s1_protocol::ops::WorktreeCleanup>()?;
-                to_value(
-                    self.run_worktree_cleanup(
-                        s1_protocol::worktree::WorktreeCleanupTrigger::Manual,
-                    )
-                    .await,
-                )
+                to_value(self.run_manual_worktree_cleanup().await)
             }
             GitStatusRefresh::NAME => {
                 let params = request.params::<GitStatusRefresh>()?;

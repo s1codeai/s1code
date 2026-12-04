@@ -94,8 +94,15 @@ pub enum Action {
 
 pub fn failed(error: RpcError) -> ActionResult {
     let mut result = ActionResult::failed(error.code);
-    if matches!(error.code, s1_protocol::ErrorCode::WorktreeFetchFailed | s1_protocol::ErrorCode::WorktreeCreateFailed) {
-        result.detail = error.params.get("detail").and_then(serde_json::Value::as_str).map(str::to_owned);
+    if matches!(
+        error.code,
+        s1_protocol::ErrorCode::WorktreeFetchFailed | s1_protocol::ErrorCode::WorktreeCreateFailed
+    ) {
+        result.detail = error
+            .params
+            .get("detail")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
     }
     result
 }
@@ -161,9 +168,11 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                     .await,
             )
         }
-        Action::RestoreWorktree { thread_id } => {
-            done(session.request::<s1_protocol::ops::WorktreeRestore>(&thread_ref(thread_id)).await)
-        }
+        Action::RestoreWorktree { thread_id } => done(
+            session
+                .request::<s1_protocol::ops::WorktreeRestore>(&thread_ref(thread_id))
+                .await,
+        ),
         Action::UpdateThread { thread_id, patch } => {
             let params = ThreadUpdateParams {
                 thread_id: ThreadId::from_raw(thread_id),

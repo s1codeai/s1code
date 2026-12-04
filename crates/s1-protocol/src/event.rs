@@ -205,6 +205,9 @@ pub enum EnvEvent {
     SettingsChanged {
         settings: Settings,
     },
+    WorktreeCleanupUpdated {
+        report: crate::worktree::WorktreeCleanupReport,
+    },
 }
 
 #[cfg(test)]

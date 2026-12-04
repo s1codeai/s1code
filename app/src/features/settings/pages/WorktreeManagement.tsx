@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { formatAge, tn } from "../../../i18n/format";
 import { environmentOf, LOCAL, openThread, settings, source } from "../../../store/client";
 import {
-  managedWorktrees, removeWorktree, runWorktreeCleanup, saveWorktreeCleanup,
+  managedWorktrees, removeWorktree, runWorktreeCleanup, saveWorktreeCleanup, worktreeCleanupReport,
   type ManagedWorktreeView, type WorktreeCleanupCause, type WorktreeCleanupReportView,
   type WorktreeKeepWhen, type WorktreeListView, type WorktreeProtection, type WorktreeRemovalOutcome,
 } from "../../../store/worktrees";
@@ -149,11 +149,22 @@ function CleanupRules(props: { busy: boolean; run: () => void }) {
       </SettingRow>
       </If>
       <SettingRow title={t("worktree.cleanup.deleteNow")}>
-        <Button variant="outline" testID="worktree-cleanup-run" disabled={disabled()}
+        <Button variant="outline" testID="worktree-cleanup-run" disabled={disabled() || !rules().enabled}
           label={props.busy ? t("worktree.cleanup.deleting") : t("worktree.cleanup.deleteNow")} onPress={props.run} />
       </SettingRow>
     </SettingGroup>
   );
+}
+
+function storageSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
 function CleanupReport(props: { report: WorktreeCleanupReportView }) {
@@ -161,7 +172,10 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
   return (
     <SettingGroup label={t("worktree.cleanup.lastRun")} testID="worktree-cleanup-last-run">
       <SettingRow title={t("worktree.cleanup.summary", { removed: report().removed, kept: report().kept, failed: report().failed })}
-        description={formatAge(report().at, Date.now())} />
+        description={formatAge(report().at, Date.now())}
+        detail={<Txt size="small" tone="3">{t("worktree.cleanup.measurement", {
+          bytes: storageSize(report().recoveredBytes), seconds: (report().durationMs / 1000).toFixed(1),
+        })}</Txt>} />
       <Each of={report().entries} key={(entry) => entry.path}>
         {(entry) => (
           <SettingRow title={entry().path}
@@ -171,6 +185,7 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
             })}
             detail={<View class="gap-1">
               <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
+              <If when={entry().detail}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
               <If when={entry().threadTitles.length > 0}>
                 <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>
               </If>
@@ -189,11 +204,13 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
   const badge = () => entry().protection;
   const status = () => protectionText(badge()) || t("worktree.status.available");
   return (
-    <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? t("envbar.detached")} description={entry().path}
+    <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? (entry().branchVerified ? t("envbar.detached") : t("worktree.branchUnknown"))} description={entry().path}
       detail={
         <View class="items-start gap-1">
           <Txt size="small" tone={badge() ? "warning" : "3"}>{status()}</Txt>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
+          <Txt size="small" tone="3">{entry().allocatedBytes == null
+            ? t("worktree.sizeUnknown") : storageSize(entry().allocatedBytes ?? 0)}</Txt>
           <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
@@ -213,16 +230,31 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
 
 export function WorktreeManagement() {
   const listed = signal<WorktreeListView | null>(null);
+  const listStatus = signal<"loading" | "ready" | "error">("loading");
   const busy = signal(false);
   let request = 0;
-  const refresh = async () => {
+  const refresh = async (refreshSizes = false) => {
     const id = ++request;
-    const list = await managedWorktrees();
-    if (request === id) listed.set(list ?? null);
+    listStatus.set("loading");
+    try {
+      const list = await managedWorktrees(refreshSizes);
+      if (request !== id) return;
+      if (list) {
+        listed.set(list);
+        listStatus.set("ready");
+      } else listStatus.set("error");
+    } catch {
+      if (request === id) listStatus.set("error");
+    }
   };
   effect(() => {
+    worktreeCleanupReport();
     const directory = settings().worktreesDirectory;
     if (environmentOf(LOCAL)?.connection === "online" && typeof directory === "string") void refresh();
+    else {
+      request += 1;
+      listStatus.set("error");
+    }
   });
 
   const run = async () => {
@@ -250,6 +282,7 @@ export function WorktreeManagement() {
       if (!confirmed) return;
       const result = await removeWorktree(entry.path);
       if (!result) showToast(() => t("worktree.operationFailed"));
+      else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"));
       else if (result.reason) showToast(protections[result.reason]);
       await refresh();
     } finally {
@@ -260,8 +293,12 @@ export function WorktreeManagement() {
   return (
     <>
       <View testID="settings-managed-worktrees">
-        <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} onPress={() => void refresh()} />}>
-          <If when={!listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
+        <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} onPress={() => void refresh(true)} />}>
+          <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
+          <If when={listStatus() === "error"}>
+            <SettingRow title={t("worktree.listFailed")} description={listed() ? t("worktree.listStale") : undefined} />
+          </If>
+          <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
         </SettingGroup>
         <Each of={listed()?.groups ?? []} key={(group) => group.projectId ?? ""}>
           {(group) => (
@@ -274,7 +311,7 @@ export function WorktreeManagement() {
         </Each>
       </View>
       <CleanupRules busy={busy()} run={() => void run()} />
-      <If when={listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
+      <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
     </>
   );
 }

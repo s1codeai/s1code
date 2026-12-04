@@ -377,16 +377,24 @@ impl Client {
         run(&env_id, action).await
     }
 
-    pub async fn send_initial_message(env_id: String, thread_id: String, text: String) -> ActionResult {
+    pub async fn send_initial_message(
+        env_id: String,
+        thread_id: String,
+        text: String,
+    ) -> ActionResult {
         if text.trim().is_empty() {
             return ActionResult::failed(FailureCode::EmptyMessage);
         }
-        run(&env_id, Ok(Action::SendMessage {
-            thread_id,
-            text,
-            fresh_context: false,
-            initial: true,
-        })).await
+        run(
+            &env_id,
+            Ok(Action::SendMessage {
+                thread_id,
+                text,
+                fresh_context: false,
+                initial: true,
+            }),
+        )
+        .await
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -569,11 +577,22 @@ impl Client {
         workbench::project_worktree_options(project_id).await
     }
 
-    pub async fn managed_worktrees(env_id: String) -> Option<crate::worktree::WorktreeListView> {
+    pub fn on_worktree_cleanup(
+        env_id: String,
+        #[args(report)] listener: Callback<Option<crate::worktree::WorktreeCleanupReportView>>,
+    ) -> Stop {
+        let id = SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.add(env_id.clone(), listener));
+        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.remove(&env_id, id)))
+    }
+
+    pub async fn managed_worktrees(
+        env_id: String,
+        refresh_sizes: bool,
+    ) -> Option<crate::worktree::WorktreeListView> {
         if !local(&env_id) {
             return None;
         }
-        crate::worktree::list().await
+        crate::worktree::list(refresh_sizes).await
     }
 
     pub async fn remove_worktree(
