@@ -40,6 +40,8 @@ function errorText(result: GitActionView): string {
       return t("git.action.error.branchChanged");
     case "default_branch_unknown":
       return t("git.action.error.defaultBranchUnknown");
+    case "push_destination_differs":
+      return t("git.action.pushDestinationBody", { ref: result.remoteRef ?? "" });
     case "default_branch_confirmation":
       return t("git.action.error.defaultBranchConfirmation");
     case "invalid_commit_message":
@@ -179,8 +181,8 @@ export function GitActions(props: { thread: ThreadView }) {
     refreshGit(thread);
   };
 
-  const push = async (thread: ThreadView, branch: string | null | undefined, confirmed: boolean) => {
-    const outcome = await gitPush(thread, branch, confirmed);
+  const push = async (thread: ThreadView, branch: string | null | undefined, confirmed: boolean, destination?: string) => {
+    const outcome = await gitPush(thread, branch, confirmed, destination);
     lastPush.set({ threadId: thread.threadId, output: outcome });
     refreshAfterMutation(thread);
     return outcome;
@@ -193,15 +195,31 @@ export function GitActions(props: { thread: ThreadView }) {
     action: t("git.action.pushTo", { branch }),
   });
 
+  const confirmDestination = (thread: ThreadView, ref: string) => askConfirm({
+    title: t("git.action.pushDestinationTitle"),
+    target: { icon: "folder", name: shortPath(rootOf(thread) ?? "") },
+    body: t("git.action.pushDestinationBody", { ref }),
+    action: t("git.action.pushDestinationAction"),
+  });
+
+  const pushWithConfirmation = async (thread: ThreadView, branch: string | null | undefined, confirmed: boolean) => {
+    const outcome = await push(thread, branch, confirmed);
+    if (outcome.reason === "push_destination_differs" && outcome.remoteRef) {
+      if (!await confirmDestination(thread, outcome.remoteRef)) return outcome;
+      return push(thread, branch, confirmed, outcome.remoteRef);
+    }
+    return outcome;
+  };
+
   const pushOnly = async () => {
     const current = info();
     const thread = props.thread;
     if (!current) return;
     if (current.isDefaultBranch && !await confirmPush(thread, current.branch ?? "")) return;
-    let outcome = await push(thread, current.branch, current.isDefaultBranch);
+    let outcome = await pushWithConfirmation(thread, current.branch, current.isDefaultBranch);
     if (!current.isDefaultBranch && outcome.reason === "default_branch_confirmation" && outcome.branch) {
       if (!await confirmPush(thread, outcome.branch)) return;
-      outcome = await push(thread, current.branch, true);
+      outcome = await pushWithConfirmation(thread, current.branch, true);
     }
     if (!outcome.ok) showToast(() => errorText(outcome));
   };
@@ -229,7 +247,7 @@ export function GitActions(props: { thread: ThreadView }) {
       return;
     }
     if (dialog.push && outcome.branch) {
-      const pushed = await push(thread, outcome.branch, confirmation());
+      const pushed = await pushWithConfirmation(thread, outcome.branch, confirmation());
       if (!pushed.ok) {
         retryBranch.set(outcome.branch);
         result.set(pushed);
@@ -246,7 +264,7 @@ export function GitActions(props: { thread: ThreadView }) {
     const failedPush = output();
     const destination = failedPush?.reason === "default_branch_confirmation" ? failedPush.branch : null;
     if (destination && !await confirmPush(dialog.thread, destination)) return;
-    const outcome = await push(dialog.thread, branch, confirmation() || destination != null);
+    const outcome = await pushWithConfirmation(dialog.thread, branch, confirmation() || destination != null);
     if (outcome.ok) target.set(null);
     else result.set(outcome);
   });
@@ -278,7 +296,7 @@ export function GitActions(props: { thread: ThreadView }) {
           trigger={<MenuIconTrigger icon="more" size={24} testID="git-action-menu" />}>
           <MenuItem label={t("git.action.commit")} disabled={busy() || !info()?.canCommit}
             onSelect={() => void withBusy(() => loadFiles(false))} />
-          <MenuItem label={t("git.action.push")} disabled={busy() || !info()?.canPush}
+          <MenuItem testID="git-action-push-only" label={t("git.action.push")} disabled={busy() || !info()?.canPush}
             onSelect={() => void withBusy(pushOnly)} />
           <If when={output()}>
             <MenuItem testID="git-push-output" label={t("git.action.output")} onSelect={() => pushOutputOpen.set(true)} />
