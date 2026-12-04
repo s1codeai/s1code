@@ -93,6 +93,10 @@ impl Engine {
         &self.shared.worktree_creation
     }
 
+    pub(crate) fn runtime_shared(&self) -> &Shared {
+        &self.shared
+    }
+
     pub fn clock(&self) -> Clock {
         self.clock
     }
@@ -431,7 +435,7 @@ impl Engine {
         self.shared.launcher.registry().get(agent_id).is_some()
     }
 
-    fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
+    pub(crate) fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
         let thread = self.store().thread(thread_id)?;
         let project = self.store().project(&thread.project_id)?;
         match thread.worktree_path {
@@ -444,7 +448,7 @@ impl Engine {
         self.shared.launcher.env().get("PATH").map(String::as_str)
     }
 
-    fn git_at(&self, root: &Path) -> crate::git::Git {
+    pub(crate) fn git_at(&self, root: &Path) -> crate::git::Git {
         crate::git::Git::new(root, self.path_env())
     }
 
@@ -700,6 +704,23 @@ impl Engine {
             GitStatusRefresh::NAME => {
                 let params = request.params::<GitStatusRefresh>()?;
                 to_value(crate::git::status::refresh_thread(&self.shared, &params.thread_id).await)
+            }
+            s1_protocol::ops::GitActionInfoGet::NAME => {
+                let params = request.params::<s1_protocol::ops::GitActionInfoGet>()?;
+                to_value(self.git_action_info(&params.thread_id).await)
+            }
+            s1_protocol::ops::GitCommitCreate::NAME => {
+                let params = request.params::<s1_protocol::ops::GitCommitCreate>()?;
+                to_value(self.commit_checkout(params).await)
+            }
+            s1_protocol::ops::GitCommitMessageGenerate::NAME => {
+                let params = request.params::<s1_protocol::ops::GitCommitMessageGenerate>()?;
+                to_value(self.generate_commit_message(params).await)
+            }
+            s1_protocol::ops::GitPull::NAME => {
+                let params = request.params::<s1_protocol::ops::GitPull>()?;
+                self.pull_checkout(&params.thread_id).await?;
+                to_value(Ok(Empty {}))
             }
             GitSummaryGet::NAME => {
                 let params = request.params::<GitSummaryGet>()?;

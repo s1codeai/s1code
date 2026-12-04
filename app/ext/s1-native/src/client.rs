@@ -548,6 +548,54 @@ impl Client {
         workbench::project_worktree_options(project_id).await
     }
 
+    pub async fn git_action_info(
+        env_id: String,
+        thread_id: String,
+    ) -> Option<crate::views::GitActionInfoView> {
+        if !local(&env_id) {
+            return None;
+        }
+        workbench::git_action_info(thread_id).await
+    }
+
+    pub async fn git_commit(
+        env_id: String,
+        thread_id: String,
+        options: crate::views::GitCommitOptions,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_commit(thread_id, options).await
+    }
+
+    pub async fn git_commit_message(
+        env_id: String,
+        thread_id: String,
+        file_paths: Vec<String>,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_commit_message(thread_id, file_paths).await
+    }
+
+    pub async fn git_pull(env_id: String, thread_id: String) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_pull(thread_id).await
+    }
+
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         match remote(&env_id) {
             Some(view) => view,

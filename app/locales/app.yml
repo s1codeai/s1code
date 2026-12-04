@@ -3234,3 +3234,90 @@ settings.worktree.defaultWorkspaceHint:
 settings.worktree.startFromRemoteDefault:
   en: "Start new worktrees from remote by default"
   zh-CN: "默认从远端开始新建 Worktree"
+git.action.label:
+  en: "Git"
+  zh-CN: "Git"
+git.action.commit:
+  en: "Commit"
+  zh-CN: "提交"
+git.action.pull:
+  en: "Pull"
+  zh-CN: "拉取"
+git.action.busy:
+  en: "Git action in progress."
+  zh-CN: "Git 操作正在进行。"
+git.action.unavailable:
+  en: "Git status is unavailable."
+  zh-CN: "无法获取 Git 状态。"
+git.action.detached:
+  en: "Check out a branch before committing or pushing."
+  zh-CN: "提交或推送前请检出分支。"
+git.action.diverged:
+  en: "Branch has diverged from upstream. Rebase/merge first."
+  zh-CN: "分支已与上游分叉。请先变基或合并。"
+git.action.noRemote:
+  en: "Add an \"origin\" remote before pushing."
+  zh-CN: "请先添加 origin 远端再推送。"
+git.action.upToDate:
+  en: "Branch is up to date. No action needed."
+  zh-CN: "分支已是最新。"
+git.action.folder:
+  en: "Folder %{path}"
+  zh-CN: "文件夹 %{path}"
+git.action.branch:
+  en: "Branch %{branch}"
+  zh-CN: "分支 %{branch}"
+git.action.confirmDefault:
+  en: "Commit to the default branch?"
+  zh-CN: "提交到默认分支？"
+git.action.confirmBody:
+  en: "This will commit your selected files on \"%{branch}\". You can continue here or commit on a new branch."
+  zh-CN: "所选文件将提交到「%{branch}」。可以继续，也可以在新分支上提交。"
+git.action.commitTo:
+  en: "Commit to %{branch}"
+  zh-CN: "提交到 %{branch}"
+git.action.onNewBranch:
+  en: "Commit on new branch"
+  zh-CN: "在新分支上提交"
+git.action.includeAll:
+  en: "Include all files"
+  zh-CN: "包含所有文件"
+git.action.includeFile:
+  en: "Include %{path}"
+  zh-CN: "包含 %{path}"
+git.action.selected:
+  en: "(%{selected} of %{total})"
+  zh-CN: "（%{selected}/%{total}）"
+git.action.message:
+  en: "Commit message"
+  zh-CN: "提交信息"
+git.action.messageOptional:
+  en: "Commit message (optional)"
+  zh-CN: "提交信息（可选）"
+git.action.messagePlaceholder:
+  en: "Leave empty to auto-generate"
+  zh-CN: "留空则自动生成"
+git.action.generate:
+  en: "Generate"
+  zh-CN: "生成"
+git.action.error.indexLocked:
+  en: "Git's index is locked. Wait for other Git operations to finish, then try again."
+  zh-CN: "Git 索引已锁定。请在其他 Git 操作完成后重试。"
+git.action.error.noChanges:
+  en: "Staging found no changes."
+  zh-CN: "没有可提交的改动。"
+git.action.error.branchChanged:
+  en: "The checked-out branch changed. Review it before committing."
+  zh-CN: "当前分支已变更。请确认分支后再提交。"
+git.action.error.message:
+  en: "Enter a valid commit message."
+  zh-CN: "请输入有效的提交信息。"
+git.action.error.selection:
+  en: "The selected files changed. Reopen the commit dialog and select the files again."
+  zh-CN: "所选文件已变更。请重新打开提交窗口并选择文件。"
+git.action.error.generation:
+  en: "Could not generate a commit message."
+  zh-CN: "无法生成提交信息。"
+git.action.error.operation:
+  en: "Complete the Git operation in progress before committing selected files."
+  zh-CN: "请先完成当前 Git 操作，再提交所选文件。"

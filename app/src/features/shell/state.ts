@@ -18,7 +18,7 @@ export type SettingsPage =
   | "shortcuts"
   | "environment"
   | "about";
-export type DetailsRow = "location" | "editor" | "branch" | "changes" | "subagents" | "context";
+export type DetailsRow = "location" | "editor" | "branch" | "changes" | "git" | "subagents" | "context";
 
 export type FileStop = string | null;
 

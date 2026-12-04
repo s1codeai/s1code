@@ -382,6 +382,7 @@ impl Runtime {
     }
 
     async fn start_turn(&mut self, next: Next) {
+        let checkout = self.shared.worktree_creation.clone().lock_owned().await;
         let (turn_id, fresh, schema) = match &next {
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
@@ -427,6 +428,7 @@ impl Runtime {
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
+        drop(checkout);
         if !wake
             && let Some(branch) = crate::branch_generation::rename_first_branch(
                 &self.shared,

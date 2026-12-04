@@ -19,6 +19,7 @@ mod workspace;
 use nsh_core::prelude::*;
 
 pub use client::Client;
+pub use codes::GitQuickAction;
 pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextKind, ContextResetReason,
     CreationSource, Decision, DelegationStatus, DiffScope, EditorKind, EntryKind, EnvironmentKind,
@@ -37,6 +38,7 @@ pub use views::{
     ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceMode,
     WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
 };
+pub use views::{GitActionInfoView, GitActionView, GitCommitOptions};
 
 #[native_module("s1-native")]
 fn native(registry: &mut Registry) {

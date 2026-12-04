@@ -1741,3 +1741,39 @@ async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
     let stored = h.engine.store().thread(&h.thread).unwrap();
     assert_eq!(serde_json::to_value(stored.git_status).unwrap(), refreshed);
 }
+
+#[tokio::test]
+async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    std::fs::write(repo.join("selected.txt"), "selected\n").unwrap();
+    std::fs::write(repo.join("unselected.txt"), "keep staged\n").unwrap();
+    git(&repo, &["add", "--", "unselected.txt"]);
+    let mut request = Request {
+        id: "commit".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Commit the selected file",
+            "file_paths": ["selected.txt"],
+            "expected_branch": "main",
+            "confirm_default": false
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    request.params["confirm_default"] = true.into();
+    let result = h.engine.handle(&request).await.unwrap();
+    assert_eq!(result["branch"], "main");
+    assert!(result["commit_sha"].is_string());
+    let files = git(&repo, &["show", "--format=", "--name-only", "HEAD"]);
+    assert_eq!(files.trim(), "selected.txt");
+    assert_eq!(
+        git(&repo, &["diff", "--cached", "--name-only"]).trim(),
+        "unselected.txt"
+    );
+}

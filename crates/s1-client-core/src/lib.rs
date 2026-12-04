@@ -1,5 +1,6 @@
 pub mod change;
 pub mod env;
+pub mod git_actions;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod store;

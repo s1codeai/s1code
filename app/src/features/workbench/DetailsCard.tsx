@@ -29,6 +29,7 @@ import { isSideChat } from "./actions";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
 import { Crew } from "./AgentCrew";
+import { GitActions } from "./GitActions";
 
 function Row(props: {
   icon: IconName;
@@ -407,6 +408,8 @@ function rowLabel(row: DetailsRow): string {
       return t("details.row.branch");
     case "changes":
       return t("details.row.changes");
+    case "git":
+      return t("git.action.label");
     case "subagents":
       return t("details.row.subagents");
     default:
@@ -414,7 +417,7 @@ function rowLabel(row: DetailsRow): string {
   }
 }
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "git", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -457,6 +460,9 @@ export function DetailsCard() {
               </If>
               <If when={detailsRowVisible("changes")}>
                 <ChangesRow thread={thread()} />
+              </If>
+              <If when={detailsRowVisible("git")}>
+                <GitActions thread={thread()} />
               </If>
               <If when={detailsRowVisible("subagents")}>
                 <SubagentsRow thread={thread()} />

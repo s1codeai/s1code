@@ -1198,3 +1198,34 @@ pub struct EditorsView {
     pub editors: Vec<EditorView>,
     pub error: Option<FailureCode>,
 }
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitActionInfoView {
+    pub repo: bool,
+    pub action: crate::codes::GitQuickAction,
+    pub branch: Option<String>,
+    pub is_default_branch: bool,
+    pub can_generate: bool,
+    pub merging: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitCommitOptions {
+    pub message: String,
+    pub file_paths: Vec<String>,
+    pub expected_branch: Option<String>,
+    pub confirm_default: bool,
+    pub feature_branch: bool,
+}
+
+#[derive(Debug, Clone, Default, JsObject)]
+pub struct GitActionView {
+    pub ok: bool,
+    pub code: Option<FailureCode>,
+    pub reason: Option<String>,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub message: Option<String>,
+    pub stdout: String,
+    pub stderr: String,
+}

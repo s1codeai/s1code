@@ -453,3 +453,23 @@ mod tests {
         assert_eq!(snapshot.settings, Settings::default());
     }
 }
+
+op!(
+    GitActionInfoGet,
+    "git.action.info",
+    ThreadRef,
+    crate::workbench::GitActionInfo
+);
+op!(
+    GitCommitCreate,
+    "git.commit",
+    crate::workbench::GitCommitParams,
+    crate::workbench::GitCommitResult
+);
+op!(
+    GitCommitMessageGenerate,
+    "git.commit.message",
+    crate::workbench::GitCommitMessageParams,
+    crate::workbench::GitCommitMessage
+);
+op!(GitPull, "git.pull", ThreadRef, Empty);

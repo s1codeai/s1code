@@ -227,6 +227,11 @@ impl Provider for FakeProvider {
         if request.schema["properties"]["branch"].is_object() {
             return Box::pin(async { Ok(serde_json::json!({ "branch": "fix-parser" })) });
         }
+        if request.schema["properties"]["message"].is_object() {
+            return Box::pin(async {
+                Ok(serde_json::json!({ "message": "Update selected files" }))
+            });
+        }
         let title = if request.prompt.contains("The previous title was") {
             "Regenerated Title"
         } else {

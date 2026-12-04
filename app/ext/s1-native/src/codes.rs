@@ -1,4 +1,5 @@
 use nsh_core::prelude::*;
+use s1_client_core::git_actions;
 use s1_protocol::{checkpoint, context, item, model, permission, settings, task, workbench};
 
 macro_rules! mirror {
@@ -313,3 +314,18 @@ pub enum OfflineReason {
     Disconnected,
     Rejected,
 }
+
+mirror!(
+    GitQuickAction = git_actions::GitQuickAction {
+        Unavailable,
+        Busy,
+        Detached,
+        Commit,
+        CommitPush,
+        Push,
+        Pull,
+        Diverged,
+        NoRemote,
+        UpToDate,
+    }
+);

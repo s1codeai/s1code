@@ -6,6 +6,7 @@ import {
   type EditorKind,
   type EditorsView,
   type GitCommitsView,
+  type GitCommitOptions,
   type GitDiffView,
   type GitRefsView,
   type GitSummaryView,
@@ -14,7 +15,7 @@ import {
   type WorkspaceEntriesView,
   type WorkspaceSearchView,
 } from "s1-native";
-import { LOCAL, type ProjectView } from "./client";
+import { LOCAL, type ProjectView, type ThreadView } from "./client";
 
 export type {
   ContextKind,
@@ -26,7 +27,10 @@ export type {
   EditorView,
   EditorsView,
   EntryKind,
+  GitActionInfoView,
+  GitActionView,
   GitCommitView,
+  GitQuickAction,
   GitCommitsView,
   GitDiffFileView,
   GitDiffView,
@@ -124,3 +128,8 @@ export async function rollbackCheckpoint(threadId: string, turnId: string, resto
 export async function threadContext(threadId: string, envId: string = LOCAL): Promise<ContextReportView> {
   return Client.threadContext(envId, threadId);
 }
+
+export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
+export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
+export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
+export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
