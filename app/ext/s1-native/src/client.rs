@@ -605,6 +605,17 @@ impl Client {
         crate::worktree::remove(path).await
     }
 
+    pub async fn clear_worktree_caches(
+        env_id: String,
+        path: Option<String>,
+        project_id: Option<String>,
+    ) -> Option<crate::worktree::WorktreeCacheReportView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::clear_caches(path, project_id).await
+    }
+
     pub async fn run_worktree_cleanup(
         env_id: String,
     ) -> Option<crate::worktree::WorktreeCleanupReportView> {

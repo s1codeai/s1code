@@ -5,6 +5,7 @@ import { LOCAL, settings, type ThreadView } from "./client";
 export type {
   ManagedWorktreeView,
   WorktreeCleanupCause,
+  WorktreeCacheReportView,
   WorktreeCleanupReportView,
   WorktreeCleanupRulesView,
   WorktreeKeepWhen,
@@ -19,6 +20,7 @@ Client.onWorktreeCleanup(LOCAL, (report) => worktreeCleanupReport.set(report ?? 
 
 export const managedWorktrees = (refreshSizes = false) => Client.managedWorktrees(LOCAL, refreshSizes);
 export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, path);
+export const clearWorktreeCaches = (path?: string, projectId?: string) => Client.clearWorktreeCaches(LOCAL, path, projectId);
 export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
 export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
   Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });

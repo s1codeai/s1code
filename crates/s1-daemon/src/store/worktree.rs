@@ -232,6 +232,7 @@ mod tests {
             omitted_count: 0,
             recovered_bytes: 0,
             duration_ms: 0,
+            caches: Default::default(),
             entries: Vec::new(),
         };
         store.save_worktree_cleanup(&report).unwrap();

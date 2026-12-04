@@ -1504,15 +1504,37 @@ async fn worktree_tools_follow_t3() {
     )
     .await;
     assert_eq!(stop["message"], "This workflow is no longer running.");
-    tokio::time::timeout(Duration::from_secs(10), async {
+    let mut permissions = h.engine.hub().subscribe_env();
+    for permission in h.engine.store().pending_permissions().unwrap() {
+        h.engine
+            .resolve_permission(
+                permission.request_id,
+                s1_protocol::permission::Decision::AllowOnce,
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let frame = frames.recv().await.unwrap();
-            if let Some((_, s1_protocol::event::ThreadEvent::TurnEnded { turn_id, .. })) = frame.thread_event()
-                && h.engine.store().timeline(&h.thread.thread_id).unwrap().iter().any(|item| {
-                    item.turn_id == turn_id && matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text == "Continue there")
-                })
-            {
-                break;
+            tokio::select! {
+                event = permissions.recv() => {
+                    if let Some(s1_protocol::event::EnvEvent::PermissionPending { permission }) = event.unwrap().env_event() {
+                        let accepted = h.engine.resolve_permission(
+                            permission.request_id, s1_protocol::permission::Decision::AllowOnce, None,
+                        ).await;
+                        assert!(accepted.is_ok() || accepted.unwrap_err().code == s1_protocol::ErrorCode::AlreadyResolved);
+                    }
+                }
+                frame = frames.recv() => {
+                    if let Some((_, s1_protocol::event::ThreadEvent::TurnEnded { turn_id, .. })) = frame.unwrap().thread_event()
+                        && h.engine.store().timeline(&h.thread.thread_id).unwrap().iter().any(|item| {
+                            item.turn_id == turn_id && matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text == "Continue there")
+                        })
+                    {
+                        break;
+                    }
+                }
             }
         }
     }).await.unwrap();

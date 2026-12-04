@@ -3511,6 +3511,27 @@ worktree.storage.group:
 worktree.storage.reclaimable:
   en: "%{size} in reclaimable build caches"
   zh-CN: "构建缓存可释放 %{size}"
+worktree.cache.idleRule:
+  en: "Clear build caches in idle worktrees after"
+  zh-CN: "工作树空闲达到以下天数后清理构建缓存"
+worktree.cache.clear:
+  en: "Clear cache"
+  zh-CN: "清理缓存"
+worktree.cache.clearProject:
+  en: "Clear workspace caches"
+  zh-CN: "清理工作区缓存"
+worktree.cache.result:
+  en: "Build cache cleanup"
+  zh-CN: "构建缓存清理"
+worktree.cache.freed:
+  en: "%{size} freed from build caches"
+  zh-CN: "构建缓存已释放 %{size}"
+worktree.cache.directoryTitle:
+  en: "Build cache directories"
+  zh-CN: "构建缓存目录"
+worktree.cache.directories:
+  en: "Git must ignore these directories: %{directories}"
+  zh-CN: "只清理 Git 忽略的这些目录：%{directories}"
 worktree.loading:
   en: "Loading worktrees…"
   zh-CN: "正在加载工作树…"

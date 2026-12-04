@@ -136,3 +136,8 @@ s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、�
 Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`（见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4）。
 
 清理只移除能验证由 s1code 创建的工作树。附加已有工作树不会取得清理权限。即使 Git 忽略了目录，里面的嵌套仓库也会阻止移除。
+
+
+构建缓存可按工作树或工作区清理，也可启用按空闲天数清理的规则。规则默认关闭。只处理 s1code 创建且空闲的工作树，并要求 Git 忽略整个目录、索引内没有该目录的文件。所有扫描都不跟随符号链接，包含嵌套仓库的目录保留。
+
+固定名单为 `target`、`node_modules`、`.next`、`.nuxt`、`.svelte-kit`、`dist`、`build`、`out`、`.turbo`、`.parcel-cache`、`.gradle`、`.build`、`DerivedData`、`__pycache__`、`.pytest_cache`。

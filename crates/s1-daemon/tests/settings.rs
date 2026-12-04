@@ -1253,4 +1253,20 @@ async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
         .as_u64()
         .expect("build artifacts should be measured");
     assert!((8192..row["allocated_bytes"].as_u64().unwrap()).contains(&bytes));
+    let external = h._dir.path().join("external-cache");
+    std::fs::create_dir(&external).unwrap();
+    std::fs::write(external.join("keep"), "outside").unwrap();
+    std::os::unix::fs::symlink(&external, path.join("target/linked")).unwrap();
+    let request = s1_protocol::rpc::Request {
+        id: "clear".into(),
+        op: "worktree.clear_caches".into(),
+        params: serde_json::json!({ "type": "path", "path": path }),
+    };
+    let report = h.engine.handle(&request).await.unwrap();
+    assert!(report["recovered_bytes"].as_u64().unwrap() >= bytes);
+    assert!(!path.join("target").exists());
+    assert!(path.join("dist/content").is_file());
+    assert!(path.join(".next/.git").is_file());
+    assert!(path.join("build/content").is_file());
+    assert!(external.join("keep").is_file());
 }

@@ -95,6 +95,7 @@ pub struct WorktreeCleanupRules {
     pub worktree_on_merge: bool,
     pub worktree_on_delete: bool,
     pub worktree_unchanged: bool,
+    pub cache_after_days: Option<u32>,
 }
 
 impl WorktreeCleanupRules {
@@ -104,6 +105,7 @@ impl WorktreeCleanupRules {
             || self.worktree_on_merge
             || self.worktree_on_delete
             || self.worktree_unchanged
+            || self.cache_after_days.is_some()
     }
 }
 
@@ -229,6 +231,8 @@ pub struct WorktreeCleanupReport {
     pub recovered_bytes: u64,
     #[serde(default)]
     pub duration_ms: u64,
+    #[serde(default)]
+    pub caches: WorktreeCacheReport,
     pub entries: Vec<WorktreeRemoval>,
 }
 
@@ -236,6 +240,28 @@ pub struct WorktreeCleanupReport {
 pub struct WorktreeList {
     pub worktrees: Vec<ManagedWorktree>,
     pub last_run: Option<WorktreeCleanupReport>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WorktreeCacheTarget {
+    Path { path: String },
+    Project { project_id: ProjectId },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeCacheEntry {
+    pub path: String,
+    pub recovered_bytes: u64,
+    pub reason: Option<WorktreeProtection>,
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeCacheReport {
+    pub recovered_bytes: u64,
+    pub entries: Vec<WorktreeCacheEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

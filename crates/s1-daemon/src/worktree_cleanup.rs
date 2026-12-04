@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 use s1_protocol::event::EnvEvent;
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
-    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeCleanupCause, WorktreeCleanupReport,
-    WorktreeCleanupRules, WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember,
-    WorktreeProtection, WorktreeRemoval, WorktreeRemovalOutcome,
+    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeCacheEntry, WorktreeCacheReport,
+    WorktreeCacheTarget, WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules,
+    WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
+    WorktreeRemoval, WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
 
@@ -229,6 +230,7 @@ struct CheckoutScan {
 struct CacheDirectory {
     relative: PathBuf,
     bytes: u64,
+    identity: (nix::libc::dev_t, nix::libc::ino_t),
 }
 
 fn scan_directory(
@@ -253,9 +255,9 @@ fn scan_directory(
     }
     let mut bare_markers = 0;
     let mut local_nested = false;
-    let dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
+    let mut dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
         .map_err(|_| InspectionFailed)?;
-    for entry in dir {
+    for entry in dir.iter() {
         let entry = entry.map_err(|_| InspectionFailed)?;
         let name = entry.file_name();
         let bytes = name.to_bytes();
@@ -314,9 +316,11 @@ fn scan_directory(
                     .ok()
                     .is_some_and(|name| BUILD_CACHE_DIRECTORIES.contains(&name))
             {
+                let metadata = fstat(&child).map_err(|_| InspectionFailed)?;
                 result.caches.push(CacheDirectory {
                     relative: child_relative,
                     bytes: child_scan.bytes,
+                    identity: (metadata.st_dev, metadata.st_ino),
                 });
             }
             result.caches.append(&mut child_scan.caches);
@@ -352,14 +356,15 @@ async fn ignored_caches(
     let mut input = Vec::new();
     for directory in &candidates {
         let bytes = directory.relative.as_os_str().as_bytes();
-        if input.len().saturating_add(bytes.len()) >= MAX_LIST {
+        if input.len().saturating_add(bytes.len() + 3) >= MAX_LIST {
             return None;
         }
+        input.extend_from_slice(b"./");
         input.extend_from_slice(bytes);
         input.push(0);
     }
     let ignored = GitCommand::new(path)
-        .args(["--literal-pathspecs", "check-ignore", "-z", "--stdin"])
+        .args(["check-ignore", "-z", "--stdin"])
         .stdin(input)
         .allow_non_zero_exit()
         .max_output_bytes(MAX_LIST)
@@ -369,7 +374,11 @@ async fn ignored_caches(
     if ignored.stdout_truncated || !matches!(ignored.code, 0 | 1) {
         return None;
     }
-    let ignored: BTreeSet<_> = ignored.stdout.split(|byte| *byte == 0).collect();
+    let ignored: BTreeSet<_> = ignored
+        .stdout
+        .split(|byte| *byte == 0)
+        .map(|name| name.strip_prefix(b"./").unwrap_or(name))
+        .collect();
     let index = GitCommand::new(path)
         .args(["ls-files", "-z"])
         .max_output_bytes(MAX_LIST)
@@ -405,6 +414,121 @@ async fn ignored_caches(
         eligible.push(folder);
     }
     Some(eligible)
+}
+
+fn remove_cache_directory(
+    root: &std::os::fd::OwnedFd,
+    folder: &CacheDirectory,
+    recovered: &mut u64,
+) -> Result<(), WorktreeProtection> {
+    use WorktreeProtection::*;
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    let mut parent = root.try_clone().map_err(|_| InspectionFailed)?;
+    let relative_parent = folder.relative.parent().ok_or(InspectionFailed)?;
+    for component in relative_parent.iter() {
+        parent = openat(&parent, component, DIRECTORY_FLAGS, Mode::empty())
+            .map_err(|_| ChangedSinceCheck)?;
+        let metadata = fstat(&parent).map_err(|_| InspectionFailed)?;
+        let mut contents = Dir::from_fd(parent.try_clone().map_err(|_| InspectionFailed)?)
+            .map_err(|_| InspectionFailed)?;
+        let mut bare_markers = 0;
+        for (index, entry) in contents.iter().enumerate() {
+            if index > 1_000_000 {
+                return Err(InspectionFailed);
+            }
+            let entry = entry.map_err(|_| InspectionFailed)?;
+            let name = entry.file_name().to_bytes();
+            if name.eq_ignore_ascii_case(b".git") {
+                return Err(NestedRepository);
+            }
+            if name.eq_ignore_ascii_case(b"HEAD") {
+                bare_markers |= 1;
+            }
+            if name.eq_ignore_ascii_case(b"objects") {
+                bare_markers |= 2;
+            }
+            if name.eq_ignore_ascii_case(b"refs") {
+                bare_markers |= 4;
+            }
+        }
+        if bare_markers == 7 {
+            return Err(NestedRepository);
+        }
+        if metadata.st_dev != folder.identity.0 {
+            return Err(InspectionFailed);
+        }
+    }
+    let name = folder.relative.file_name().ok_or(InspectionFailed)?;
+    let directory =
+        openat(&parent, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| ChangedSinceCheck)?;
+    let metadata = fstat(&directory).map_err(|_| InspectionFailed)?;
+    if (metadata.st_dev, metadata.st_ino) != folder.identity {
+        return Err(ChangedSinceCheck);
+    }
+    let current = scan_directory(
+        &directory,
+        Path::new(""),
+        folder.identity.0,
+        1,
+        &mut 1_000_000,
+        true,
+    )?;
+    if current.nested {
+        return Err(NestedRepository);
+    }
+    let device = folder.identity.0;
+    if let Err(error) = unlink_cache_contents(&directory, device, 1, &mut 1_000_000, recovered) {
+        tracing::warn!(%error, path = %folder.relative.display(), "build cache removal incomplete");
+        return Err(InspectionFailed);
+    }
+    unlinkat(&parent, name, UnlinkatFlags::RemoveDir).map_err(|_| InspectionFailed)?;
+    *recovered = recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+    Ok(())
+}
+
+fn unlink_cache_contents(
+    directory: &std::os::fd::OwnedFd,
+    device: nix::libc::dev_t,
+    depth: usize,
+    limit: &mut usize,
+    recovered: &mut u64,
+) -> Result<(), nix::errno::Errno> {
+    use nix::errno::Errno;
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    if depth > 256 {
+        return Err(Errno::EOVERFLOW);
+    }
+    let mut entries = Dir::from_fd(directory.try_clone().map_err(|_| Errno::EBADF)?)?;
+    for entry in entries.iter() {
+        let entry = entry?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        *limit = limit.checked_sub(1).ok_or(Errno::EOVERFLOW)?;
+        let metadata = fstatat(directory, name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+        if metadata.st_dev != device || name.to_bytes().eq_ignore_ascii_case(b".git") {
+            return Err(Errno::EXDEV);
+        }
+        if metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits() {
+            let child = openat(directory, name, DIRECTORY_FLAGS, Mode::empty())?;
+            let opened = fstat(&child)?;
+            if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino) {
+                return Err(Errno::ESTALE);
+            }
+            unlink_cache_contents(&child, device, depth + 1, limit, recovered)?;
+            unlinkat(directory, name, UnlinkatFlags::RemoveDir)?;
+        } else {
+            unlinkat(directory, name, UnlinkatFlags::NoRemoveDir)?;
+        }
+        if metadata.st_nlink == 1
+            || metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+        {
+            *recovered =
+                recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
@@ -476,6 +600,13 @@ async fn inspect_files(path: &Path, rules: &WorktreeCleanupRules) -> Option<Work
             uncertain.then_some(InspectionFailed)
         }
         _ => Some(InspectionFailed),
+    }
+}
+
+fn push_cache_entry(report: &mut WorktreeCacheReport, entry: WorktreeCacheEntry) {
+    report.recovered_bytes = report.recovered_bytes.saturating_add(entry.recovered_bytes);
+    if report.entries.len() < REPORT_LIMIT {
+        report.entries.push(entry);
     }
 }
 
@@ -1008,6 +1139,181 @@ impl Engine {
         Ok(result)
     }
 
+    async fn cache_checkout_protection(
+        &self,
+        path: &Path,
+        candidate: &Candidate,
+    ) -> Result<Option<WorktreeProtection>, RpcError> {
+        use WorktreeProtection::*;
+        if is_symlink(path) {
+            return Ok(Some(Symlink));
+        }
+        if !self
+            .managed_worktree_roots()
+            .iter()
+            .any(|root| managed_location(path, root).as_deref() == Some(path))
+        {
+            return Ok(Some(OutsideManaged));
+        }
+        if candidate.interrupted_branch.is_some() {
+            return Ok(Some(CreationInterrupted));
+        }
+        let Some(project) = &candidate.project else {
+            return Ok(Some(Orphan));
+        };
+        let Some(owner) = self.store().worktree_provision(path)? else {
+            return Ok(Some(External));
+        };
+        let common = worktree::common_dir(Path::new(&project.workspace_root))
+            .await
+            .ok();
+        let Some(registration) = common
+            .as_deref()
+            .and_then(|common| registration(path, common, &owner.identity))
+        else {
+            return Ok(Some(NotLinked));
+        };
+        if exists_or_inaccessible(&registration.admin.join("locked")) {
+            return Ok(Some(Locked));
+        }
+        if self
+            .store()
+            .projects()?
+            .iter()
+            .any(|project| path_key(Path::new(&project.workspace_root)).starts_with(path))
+        {
+            return Ok(Some(ContainsProject));
+        }
+        for member in &candidate.members {
+            if member.status.is_busy() || self.store().queue_len(&member.thread_id)? != 0 {
+                return Ok(Some(Running));
+            }
+        }
+        let members = candidate
+            .members
+            .iter()
+            .map(|thread| &thread.thread_id)
+            .chain(candidate.deleted.iter().map(|thread| &thread.thread_id));
+        for id in members {
+            if self.mcp().rosters.get(id).is_some() {
+                return Ok(Some(SessionOpen));
+            }
+            if self
+                .terminals()
+                .list(id)
+                .iter()
+                .any(|terminal| terminal.exited.is_none())
+            {
+                return Ok(Some(TerminalOpen));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn clear_cache_path(
+        &self,
+        requested: &Path,
+        expected_project: Option<&s1_protocol::ids::ProjectId>,
+    ) -> Result<WorktreeCacheEntry, RpcError> {
+        use WorktreeProtection::*;
+        let _checkout = self.workspace_creation().lock().await;
+        let path = path_key(requested);
+        let candidate = self.owned_worktree(&path)?;
+        let mut entry = WorktreeCacheEntry {
+            path: path.display().to_string(),
+            recovered_bytes: 0,
+            reason: None,
+            detail: None,
+        };
+        if expected_project.is_some_and(|expected| {
+            candidate
+                .project
+                .as_ref()
+                .is_none_or(|project| &project.project_id != expected)
+        }) {
+            entry.reason = Some(ChangedSinceCheck);
+            return Ok(entry);
+        }
+        if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
+            entry.reason = Some(reason);
+            return Ok(entry);
+        }
+        let root = path.clone();
+        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        let folders = if let Some(scan) = scan {
+            ignored_caches(&path, scan.caches).await
+        } else {
+            None
+        };
+        let Some(folders) = folders else {
+            entry.reason = Some(InspectionFailed);
+            return Ok(entry);
+        };
+        if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
+            entry.reason = Some(reason);
+            return Ok(entry);
+        }
+        let root = path.clone();
+        let removed = tokio::task::spawn_blocking(
+            move || -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
+                let fd = nix::fcntl::open(root.as_path(), DIRECTORY_FLAGS, Mode::empty())
+                    .map_err(|_| InspectionFailed)?;
+                let mut contents = 0u64;
+                let mut failure = None;
+                for folder in folders {
+                    if let Err(reason) = remove_cache_directory(&fd, &folder, &mut contents) {
+                        failure = Some(reason);
+                    }
+                }
+                Ok((contents, failure))
+            },
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
+        if let Some((bytes, failure)) = removed {
+            entry.recovered_bytes = bytes;
+            entry.reason = failure;
+        } else {
+            entry.reason = Some(InspectionFailed);
+        }
+        self.worktree_sizes.invalidate(&path);
+        Ok(entry)
+    }
+
+    pub(crate) async fn clear_worktree_caches(
+        &self,
+        target: WorktreeCacheTarget,
+    ) -> Result<WorktreeCacheReport, RpcError> {
+        let mut result = WorktreeCacheReport::default();
+        match target {
+            WorktreeCacheTarget::Path { path } => {
+                push_cache_entry(
+                    &mut result,
+                    self.clear_cache_path(Path::new(&path), None).await?,
+                );
+            }
+            WorktreeCacheTarget::Project { project_id } => {
+                for (path, candidate) in self.worktree_candidates().await? {
+                    if candidate
+                        .project
+                        .as_ref()
+                        .is_some_and(|project| project.project_id == project_id)
+                    {
+                        push_cache_entry(
+                            &mut result,
+                            self.clear_cache_path(&path, Some(&project_id)).await?,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+
     pub(crate) async fn run_manual_worktree_cleanup(
         &self,
     ) -> Result<WorktreeCleanupReport, RpcError> {
@@ -1045,9 +1351,20 @@ impl Engine {
             omitted_count: 0,
             recovered_bytes: 0,
             duration_ms: 0,
+            caches: Default::default(),
             entries: Vec::new(),
         };
-        for path in self.worktree_candidates().await?.into_keys() {
+        let cache_after_days = self.settings().worktree_cleanup.cache_after_days;
+        for (path, candidate) in self.worktree_candidates().await? {
+            if let Some(days) = cache_after_days
+                && let Some(activity) = candidate_activity(&candidate)
+                && now_ms().saturating_sub(activity) >= i64::from(days) * DAY_MS
+            {
+                push_cache_entry(
+                    &mut report.caches,
+                    self.clear_cache_path(&path, None).await?,
+                );
+            }
             let removal = self.try_worktree_removal(&path, true).await?;
             match removal.outcome {
                 WorktreeRemovalOutcome::Removed => report.removed += 1,
@@ -1059,6 +1376,9 @@ impl Engine {
                 .saturating_add(removal.recovered_bytes);
             report.entries.push(removal);
         }
+        report.recovered_bytes = report
+            .recovered_bytes
+            .saturating_add(report.caches.recovered_bytes);
         report.entries.sort_by_key(|entry| match entry.outcome {
             WorktreeRemovalOutcome::Failed => 0,
             WorktreeRemovalOutcome::Removed => 1,
@@ -1165,6 +1485,18 @@ fn kept(path: &Path, candidate: Option<&Candidate>, reason: WorktreeProtection) 
     }
 }
 
+fn candidate_activity(candidate: &Candidate) -> Option<i64> {
+    candidate
+        .members
+        .iter()
+        .map(|member| {
+            member
+                .updated_at
+                .max(member.organization.last_visited_at.unwrap_or(0))
+        })
+        .max()
+}
+
 fn rule_cause(
     candidate: &Candidate,
     inspected: &Inspection,
@@ -1179,16 +1511,7 @@ fn rule_cause(
         return (candidate.deleted.is_some() && rules.worktree_on_delete).then_some(ThreadDeleted);
     };
     let now = now_ms();
-    let activity = candidate
-        .members
-        .iter()
-        .map(|member| {
-            member
-                .updated_at
-                .max(member.organization.last_visited_at.unwrap_or(0))
-        })
-        .max()
-        .unwrap_or(thread.updated_at);
+    let activity = candidate_activity(candidate).unwrap_or(thread.updated_at);
     if rules
         .worktree_after_days
         .is_some_and(|days| now - activity >= i64::from(days) * DAY_MS)

@@ -507,6 +507,12 @@ op!(
 );
 op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
 op!(
+    WorktreeClearCaches,
+    "worktree.clear_caches",
+    crate::worktree::WorktreeCacheTarget,
+    crate::worktree::WorktreeCacheReport
+);
+op!(
     WorktreeCleanup,
     "worktree.cleanup",
     Empty,

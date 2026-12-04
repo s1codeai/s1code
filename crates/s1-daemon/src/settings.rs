@@ -142,6 +142,12 @@ impl SettingsStore {
             {
                 return Err(invalid("worktree_settled_after_days"));
             }
+            if cleanup
+                .cache_after_days
+                .is_some_and(|days| !(1..=3650).contains(&days))
+            {
+                return Err(invalid("cache_after_days"));
+            }
             next.worktree_cleanup = cleanup;
         }
         if next != before {

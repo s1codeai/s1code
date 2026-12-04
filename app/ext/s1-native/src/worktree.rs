@@ -1,8 +1,10 @@
 use nsh_core::prelude::*;
-use s1_protocol::ops::{Empty, WorktreeCleanup, WorktreeList, WorktreeRefresh, WorktreeRemove};
+use s1_protocol::ops::{
+    Empty, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+};
 use s1_protocol::worktree::{
-    ManagedWorktree, WorktreeCleanupReport, WorktreeCleanupRules, WorktreePathParams,
-    WorktreeRemoval,
+    ManagedWorktree, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport,
+    WorktreeCleanupRules, WorktreePathParams, WorktreeRemoval,
 };
 
 use crate::codes::{
@@ -20,6 +22,7 @@ pub struct WorktreeCleanupRulesView {
     pub on_delete: bool,
     pub unchanged: bool,
     pub enabled: bool,
+    pub cache_after_days: Option<u32>,
 }
 
 impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
@@ -32,6 +35,7 @@ impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
             on_delete: rules.worktree_on_delete,
             unchanged: rules.worktree_unchanged,
             enabled: rules.enabled(),
+            cache_after_days: rules.cache_after_days,
         }
     }
 }
@@ -45,6 +49,7 @@ impl From<WorktreeCleanupRulesView> for WorktreeCleanupRules {
             worktree_on_merge: rules.on_merge,
             worktree_on_delete: rules.on_delete,
             worktree_unchanged: rules.unchanged,
+            cache_after_days: rules.cache_after_days,
         }
     }
 }
@@ -136,6 +141,38 @@ impl From<WorktreeRemoval> for WorktreeRemovalView {
 }
 
 #[derive(Debug, Clone, JsObject)]
+pub struct WorktreeCacheEntryView {
+    pub path: String,
+    pub recovered_bytes: f64,
+    pub reason: Option<WorktreeProtection>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeCacheReportView {
+    pub recovered_bytes: f64,
+    pub entries: Vec<WorktreeCacheEntryView>,
+}
+
+impl From<WorktreeCacheReport> for WorktreeCacheReportView {
+    fn from(report: WorktreeCacheReport) -> Self {
+        Self {
+            recovered_bytes: report.recovered_bytes as f64,
+            entries: report
+                .entries
+                .into_iter()
+                .map(|entry| WorktreeCacheEntryView {
+                    path: entry.path,
+                    recovered_bytes: entry.recovered_bytes as f64,
+                    reason: entry.reason.map(Into::into),
+                    detail: entry.detail,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
 pub struct WorktreeCleanupReportView {
     pub trigger: WorktreeCleanupTrigger,
     pub at: f64,
@@ -145,6 +182,7 @@ pub struct WorktreeCleanupReportView {
     pub omitted_count: u32,
     pub recovered_bytes: f64,
     pub duration_ms: f64,
+    pub caches: WorktreeCacheReportView,
     pub entries: Vec<WorktreeRemovalView>,
 }
 
@@ -159,6 +197,7 @@ impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
             omitted_count: report.omitted_count,
             recovered_bytes: report.recovered_bytes as f64,
             duration_ms: report.duration_ms as f64,
+            caches: report.caches.into(),
             entries: report.entries.into_iter().map(Into::into).collect(),
         }
     }
@@ -182,6 +221,7 @@ pub struct StorageOverviewView {
 pub struct WorktreeListView {
     pub groups: Vec<WorktreeGroupView>,
     pub storage: StorageOverviewView,
+    pub build_cache_directories: Vec<String>,
     pub last_run: Option<WorktreeCleanupReportView>,
 }
 
@@ -216,6 +256,10 @@ pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
                 })
                 .collect(),
         },
+        build_cache_directories: s1_protocol::worktree::BUILD_CACHE_DIRECTORIES
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect(),
         last_run: listed.last_run.map(Into::into),
     })
 }
@@ -231,6 +275,24 @@ pub async fn remove(path: String) -> Option<WorktreeRemovalView> {
 pub async fn cleanup() -> Option<WorktreeCleanupReportView> {
     session::current()?
         .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .ok()
+        .map(Into::into)
+}
+
+pub async fn clear_caches(
+    path: Option<String>,
+    project_id: Option<String>,
+) -> Option<WorktreeCacheReportView> {
+    let target = match (path, project_id) {
+        (Some(path), None) => WorktreeCacheTarget::Path { path },
+        (None, Some(project_id)) => WorktreeCacheTarget::Project {
+            project_id: s1_protocol::ids::ProjectId::from_raw(project_id),
+        },
+        _ => return None,
+    };
+    session::current()?
+        .request::<WorktreeClearCaches>(&target)
         .await
         .ok()
         .map(Into::into)

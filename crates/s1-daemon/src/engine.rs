@@ -769,6 +769,10 @@ impl Engine {
                 self.restore_worktree(&params.thread_id).await?;
                 to_value(Ok(Empty {}))
             }
+            s1_protocol::ops::WorktreeClearCaches::NAME => {
+                let params = request.params::<s1_protocol::ops::WorktreeClearCaches>()?;
+                to_value(self.clear_worktree_caches(params).await)
+            }
             s1_protocol::ops::WorktreeCleanup::NAME => {
                 request.params::<s1_protocol::ops::WorktreeCleanup>()?;
                 to_value(self.run_manual_worktree_cleanup().await)
