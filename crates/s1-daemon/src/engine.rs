@@ -1294,6 +1294,18 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn mutate_queue(
+        &self,
+        thread: &ThreadId,
+        mutation: crate::store::QueueMutation<'_>,
+    ) -> crate::store::StoreResult<usize> {
+        let (count, update) = self.store().mutate_queue(thread, mutation)?;
+        if let Some((seq, event)) = update {
+            self.hub().publish_thread(thread, seq, &event);
+        }
+        Ok(count)
+    }
+
     pub fn send_message(
         &self,
         thread_id: &ThreadId,

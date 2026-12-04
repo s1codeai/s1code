@@ -44,7 +44,8 @@ export function Bubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
   const parts = () => messageParts(value()?.text ?? "");
-  const rewindable = () => canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
+  const pending = () => value()?.status === "pending";
+  const rewindable = () => !pending() && canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
   const rewindLabel = () => (isRewinding(scope.threadId() ?? "") ? t("rewind.inProgress") : t("rewind.entry"));
   const rewind = () => {
@@ -81,6 +82,9 @@ export function Bubble(props: { itemId: string }) {
             )}
           </Each>
         </View>
+      </If>
+      <If when={pending()}>
+        <Txt testID={scopedTestId(scope, "pending-user-message")} size="small" tone="4">{t("delegation.queued")}</Txt>
       </If>
       <If when={rewindable()}>
         <View classList={{ "opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100": !isNarrow() }}>

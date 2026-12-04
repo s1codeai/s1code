@@ -271,7 +271,8 @@ impl Session {
             .map(|t| t.last_seq)
             .unwrap_or(0);
         let catchup = params.after_seq.filter(|after| {
-            *after <= last_seq
+            thread.worktree_setup.is_none()
+                && *after <= last_seq
                 && store
                     .event_count_after(&thread.thread_id, *after)
                     .is_ok_and(|n| n <= CATCHUP_LIMIT)

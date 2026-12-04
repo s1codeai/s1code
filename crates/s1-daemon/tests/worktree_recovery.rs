@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
 use s1_protocol::ops::{
-    Empty, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceStrategy,
-    WorktreeList,
+    Empty, ProjectCreate, ProjectCreateParams, ThreadCreateParams, ThreadProvision,
+    ThreadProvisionParams, ThreadSubscribe, ThreadSubscribeParams, ThreadSubscription,
+    WorkspaceStrategy, WorktreeList,
 };
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::unix::pipe::Receiver;
@@ -63,6 +64,34 @@ fn fifo(path: &Path) -> File {
         .unwrap()
 }
 
+async fn pending_message(
+    client: &DaemonClient,
+    id: &s1_protocol::ids::ThreadId,
+) -> s1_protocol::item::Item {
+    let snapshot = client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let ThreadSubscription::Snapshot { items, turns, .. } = snapshot else {
+        panic!("expected snapshot")
+    };
+    assert!(turns.is_empty());
+    assert_eq!(
+        items.len(),
+        1,
+        "the queued first prompt belongs in the timeline"
+    );
+    let item = items.into_iter().next().unwrap();
+    assert_eq!(item.status, s1_protocol::item::ItemStatus::Pending);
+    assert!(
+        matches!(&item.body, s1_protocol::item::ItemBody::UserMsg {text,..} if text=="First prompt survives setup")
+    );
+    item
+}
+
 #[tokio::test]
 async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
     let temp = tempfile::tempdir_in("/tmp").unwrap();
@@ -105,9 +134,10 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         })
         .await
         .unwrap();
-    let launch = tokio::spawn(async move {
-        client
-            .request::<ThreadCreate>(&ThreadCreateParams {
+    let created = client
+        .request::<ThreadProvision>(&ThreadProvisionParams {
+            initial_message: Some("First prompt survives setup".into()),
+            create: ThreadCreateParams {
                 project_id: project.project_id,
                 agent_id: "fake".into(),
                 title: Some("Interrupted checkout".into()),
@@ -120,9 +150,11 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
                     branch: Some("test/interrupted".into()),
                     start_from_origin: Some(false),
                 }),
-            })
-            .await
-    });
+            },
+        })
+        .await
+        .unwrap();
+    drop(client);
     let claimed = tokio::time::timeout(Duration::from_secs(15), signal_reader.next_line())
         .await
         .unwrap()
@@ -144,9 +176,10 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         "creating"
     );
     let pending_id = pending.thread_id.clone();
+    assert_eq!(pending_id, created.thread_id);
+    let first = pending_message(&observer, &pending_id).await;
     child.kill().await.unwrap();
     release_writer.write_all(b"continue\n").unwrap();
-    assert!(launch.await.unwrap().is_err());
 
     let mut restarted = daemon(&home, &socket, &root.join("claimed"), &release).await;
     let (client, mut events) = DaemonClient::connect(&socket).await.unwrap();
@@ -164,6 +197,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         serde_json::to_value(recovered).unwrap()["worktree_setup"],
         "failed"
     );
+    assert_eq!(pending_message(&client, &pending_id).await, first);
     let listed = client.request::<WorktreeList>(&Empty {}).await.unwrap();
     assert!(
         listed
@@ -214,6 +248,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         .output()
         .unwrap();
     assert!(branches.status.success() && branches.stdout.is_empty());
+    assert_eq!(pending_message(&client, &reference.thread_id).await, first);
     std::fs::remove_file(hook).unwrap();
     client
         .request::<WorktreeSetupRetry>(&reference)
@@ -237,5 +272,45 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
     })
     .await
     .unwrap();
+    let subscribe = ThreadSubscribeParams {
+        thread_id: reference.thread_id.clone(),
+        after_seq: None,
+    };
+    let ThreadSubscription::Snapshot { items, .. } =
+        client.request::<ThreadSubscribe>(&subscribe).await.unwrap()
+    else {
+        panic!("expected snapshot")
+    };
+    if !items.iter().any(|item| {
+        item.item_id == first.item_id && item.status == s1_protocol::item::ItemStatus::Completed
+    }) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while let Some(frame) = events.recv().await {
+                if let Some((_, s1_protocol::event::ThreadEvent::UserMsg { item })) =
+                    frame.thread_event()
+                    && item.item_id == first.item_id
+                    && item.status == s1_protocol::item::ItemStatus::Completed
+                {
+                    return;
+                }
+            }
+            panic!("disconnected before delivery");
+        })
+        .await
+        .unwrap();
+    }
+    let ThreadSubscription::Snapshot { items, .. } =
+        client.request::<ThreadSubscribe>(&subscribe).await.unwrap()
+    else {
+        panic!("expected snapshot")
+    };
+    let users: Vec<_> = items
+        .iter()
+        .filter(|item| matches!(item.body, s1_protocol::item::ItemBody::UserMsg { .. }))
+        .collect();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0].item_id, first.item_id);
+    assert_eq!(users[0].turn_id, first.turn_id);
+    assert_eq!(users[0].status, s1_protocol::item::ItemStatus::Completed);
     restarted.kill().await.unwrap();
 }

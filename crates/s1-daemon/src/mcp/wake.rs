@@ -170,7 +170,10 @@ fn withdraw_question(
             .as_ref()
             .is_some_and(|id| id.as_str() == wake)
         {
-            withdrawn |= engine.store().remove_queued(&entry.queue_id)?;
+            withdrawn |= engine.mutate_queue(
+                &entry.thread_id,
+                crate::store::QueueMutation::Remove(&entry.queue_id),
+            )? != 0;
         }
     }
     if withdrawn {

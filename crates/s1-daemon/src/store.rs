@@ -26,6 +26,7 @@ mod tasks;
 mod transfers;
 pub(crate) mod worktree;
 
+pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
 pub use transfers::ContextTransfer;
@@ -280,7 +281,7 @@ impl Store {
         setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
     ) -> StoreResult<ThreadSummary> {
         let (strategy, initial) = setup.unzip();
-        let thread = ThreadSummary {
+        let mut thread = ThreadSummary {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
             parent_thread_id: new.parent_thread_id,
@@ -338,7 +339,17 @@ impl Store {
         )?;
         if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
             let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
-            Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?;
+            if let Enqueued::New(entry) =
+                Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?
+            {
+                let event = ThreadEvent::UserMsg {
+                    item: entry.pending_item(),
+                };
+                let seq = next_seq(&tx, &thread.thread_id)?;
+                insert_event(&tx, &thread.thread_id, seq, &event, at)?;
+                bump_thread(&tx, &thread.thread_id, seq, at)?;
+                thread.last_seq = seq;
+            }
         }
         tx.commit()?;
         Ok(thread)
@@ -687,6 +698,9 @@ impl Store {
         let mut items = rows
             .map(|r| Ok(serde_json::from_str(&r?)?))
             .collect::<StoreResult<Vec<Item>>>()?;
+        if let Some(pending) = queue::pending_initial(&conn, thread)? {
+            items.insert(0, pending);
+        }
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
         items.reverse();
@@ -700,14 +714,22 @@ impl Store {
         limit: u32,
     ) -> StoreResult<(Vec<Item>, bool)> {
         let conn = self.lock();
-        let anchor: i64 = conn
+        let anchor: Option<i64> = conn
             .query_row(
                 "SELECT first_seq FROM thread_items WHERE thread_id = ?1 AND item_id = ?2",
                 params![thread.as_str(), before_item.as_str()],
                 |r| r.get(0),
             )
-            .optional()?
-            .ok_or(StoreError::NotFound("item"))?;
+            .optional()?;
+        let anchor = match anchor {
+            Some(seq) => seq,
+            None if queue::pending_initial(&conn, thread)?
+                .is_some_and(|item| &item.item_id == before_item) =>
+            {
+                i64::MAX
+            }
+            None => return Err(StoreError::NotFound("item")),
+        };
         let mut stmt = conn.prepare(
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2
              ORDER BY first_seq DESC LIMIT ?3",

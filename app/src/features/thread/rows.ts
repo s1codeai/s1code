@@ -5,6 +5,7 @@ export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;
 export type FileChange = { path: string; added: number; removed: number; itemIds: string[] };
 
 export type Row =
+  | { kind: "worktreeSetup"; key: string; gap: Gap }
   | { kind: "bubble"; key: string; gap: Gap; itemId: string }
   | { kind: "worked"; key: string; gap: Gap; turnId: string; durationMs: number; arriving: boolean; open: boolean }
   | { kind: "step"; key: string; gap: Gap; itemId: string; nested: boolean }

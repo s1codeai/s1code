@@ -588,7 +588,10 @@ pub fn interrupt(cx: &Context<'_>, args: InterruptArgs) -> ToolResult<InterruptR
         return Ok(requested(active.map(|run| run.turn_id)));
     };
     if let Some(entry) = cx.store().queued_run(&target.thread_id, &run_id)? {
-        cx.store().remove_queued(&entry.queue_id)?;
+        cx.engine.mutate_queue(
+            &entry.thread_id,
+            crate::store::QueueMutation::Remove(&entry.queue_id),
+        )?;
         cx.engine.notices().status_changed();
         return Ok(requested(Some(run_id)));
     }

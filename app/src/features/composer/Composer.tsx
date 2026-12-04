@@ -1,5 +1,5 @@
 import { Button } from "../../ui/Button";
-import { cancelSetup, retrySetup, useLocalCheckout, restoreWorktree, type WorktreeRecovery } from "../../store/worktrees";
+import { restoreWorktree, type WorktreeRecovery } from "../../store/worktrees";
 import { Txt } from "../../ui/Txt";
 import { signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
@@ -101,7 +101,6 @@ export function Composer() {
   const recovery = () => scope.thread()?.worktreeRecovery;
   const blocked = () => Boolean(recovery() && recovery() !== "restorable");
   const setup = () => scope.thread()?.worktreeSetup;
-  const stopped = () => setup() === "cancelled" || setup() === "failed";
   const restore = async () => {
     const thread = scope.thread();
     if (!thread || restoring()) return;
@@ -150,23 +149,6 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
-      <If when={setup()}>
-        {(stage) => <View class="flex-row flex-wrap items-center gap-2" testID={id("worktree-setup")}>
-          <Txt tone="2" testID={id("worktree-setup-stage")}>{{
-            fetchingBase: t("worktree.setup.fetching"),
-            creating: t("new.worktree.creating"),
-            naming: t("worktree.setup.naming"),
-            cancelling: t("worktree.setup.cancelling"),
-            cancelled: t("worktree.setup.cancelled"),
-            failed: t("worktree.setup.failed"),
-          }[stage()]}</Txt>
-          <If when={stopped()} else={<Button testID={id("setup-cancel")} variant="outline" label={t("common.cancel")}
-            disabled={stage() === "cancelling"} onPress={() => { const thread = scope.thread(); if (thread) reportAsync(cancelSetup(thread)); }} />}>
-            <Button testID={id("setup-retry")} label={t("new.worktree.retry")} variant="outline" onPress={() => { const thread = scope.thread(); if (thread) reportAsync(retrySetup(thread)); }} />
-            <Button testID={id("setup-local")} label={t("worktree.setup.local")} variant="outline" onPress={() => { const thread = scope.thread(); if (thread) reportAsync(useLocalCheckout(thread)); }} />
-          </If>
-        </View>}
-      </If>
       <If when={!setup() && recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">
           <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessage(status())}</Txt>

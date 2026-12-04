@@ -746,7 +746,7 @@ pub fn stop_task(
     let Some(child) = &task.child_thread_id else {
         return Ok(());
     };
-    engine.store().clear_queue(child)?;
+    engine.mutate_queue(child, crate::store::QueueMutation::Clear)?;
     engine.interrupt(child);
     stop_children(engine, child, DelegationStatus::Interrupted)?;
     let busy = engine.store().thread(child)?.status.is_busy();

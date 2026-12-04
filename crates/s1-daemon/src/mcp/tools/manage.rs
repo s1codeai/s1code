@@ -486,7 +486,8 @@ async fn archive(
                 "Thread {id} has running delegated tasks. Wait for them or cancel them before archiving."
             )));
         }
-        cx.store().clear_queue(id)?;
+        cx.engine
+            .mutate_queue(id, crate::store::QueueMutation::Clear)?;
         cx.engine.interrupt(id);
     } else if !target.archived {
         return Err(refused(format!("Thread {id} is not archived.")));

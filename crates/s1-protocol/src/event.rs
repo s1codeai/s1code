@@ -99,6 +99,9 @@ pub enum ThreadEvent {
     UserMsg {
         item: Item,
     },
+    QueuedMessageRemoved {
+        item_id: ItemId,
+    },
     AgentDelta {
         item_id: ItemId,
         turn_id: TurnId,
@@ -156,7 +159,9 @@ impl ThreadEvent {
 
     pub fn item_id(&self) -> Option<&ItemId> {
         match self {
-            Self::AgentDelta { item_id, .. } => Some(item_id),
+            Self::AgentDelta { item_id, .. } | Self::QueuedMessageRemoved { item_id } => {
+                Some(item_id)
+            }
             Self::Permission { permission, .. } => permission.item_id.as_ref(),
             other => other.item().map(|item| &item.item_id),
         }
