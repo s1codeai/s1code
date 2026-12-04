@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use s1_protocol::event::ThreadEvent;
+use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::item::Item;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
@@ -9,7 +9,7 @@ use s1_protocol::rpc::EventFrame;
 
 use crate::change::{FrameChange, ItemDelta};
 use crate::env::{EnvChange, EnvState};
-use crate::thread::ThreadState;
+use crate::thread::{ThreadChange, ThreadState};
 
 #[derive(Clone, Debug, Default)]
 pub struct ClientStore {
@@ -63,9 +63,33 @@ impl ClientStore {
         }
     }
 
+    fn forget_thread(&mut self, thread_id: ThreadId) -> Option<(ThreadId, ThreadChange)> {
+        let state = self.threads.remove(&thread_id)?;
+        Some((
+            thread_id,
+            ThreadChange {
+                list_changed: true,
+                items: state.item_ids().to_vec(),
+                turns_changed: true,
+                permissions_changed: false,
+            },
+        ))
+    }
+
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
         self.env = EnvState::from_snapshot(snapshot);
+        let gone: Vec<ThreadId> = self
+            .threads
+            .keys()
+            .filter(|id| self.env.thread(id).is_none())
+            .cloned()
+            .collect();
+        let threads = gone
+            .into_iter()
+            .filter_map(|id| self.forget_thread(id))
+            .collect();
         FrameChange {
+            threads,
             frames: 1,
             env: EnvChange {
                 projects: true,
@@ -85,7 +109,26 @@ impl ClientStore {
             ..FrameChange::default()
         };
         if let Some(env_event) = frame.env_event() {
+            let removed: Vec<ThreadId> = match &env_event {
+                EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
+                EnvEvent::ProjectRemoved { project_id } => self
+                    .env
+                    .threads()
+                    .filter(|t| &t.project_id == project_id)
+                    .map(|t| t.thread_id.clone())
+                    .collect(),
+                _ => Vec::new(),
+            };
             change.env = self.env.apply(frame.seq, env_event);
+            if change.env.thread_list {
+                for thread_id in removed {
+                    if self.env.thread(&thread_id).is_none()
+                        && let Some(forgotten) = self.forget_thread(thread_id)
+                    {
+                        change.threads.push(forgotten);
+                    }
+                }
+            }
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
             let before = self.status_of(&thread_id);
             let state = self
@@ -276,5 +319,85 @@ mod tests {
         let settled = store.apply_frame(&upserted(&thread, 3, ThreadStatus::Idle));
         assert_eq!(settled.env.threads, vec![thread.clone()]);
         assert_eq!(status(&store, &thread), ThreadStatus::Idle);
+    }
+
+    #[test]
+    fn a_thread_subscribed_before_its_summary_survives_other_list_changes() {
+        let mut store = ClientStore::default();
+        let early = ThreadId::from_raw("thr_early");
+        store.apply_frame(&turn(&early, 7, None));
+        store.apply_frame(&upserted(
+            &ThreadId::from_raw("thr_other"),
+            1,
+            ThreadStatus::Idle,
+        ));
+        assert!(store.thread(&early).is_some());
+        store.apply_frame(&upserted(&early, 2, ThreadStatus::Idle));
+        assert_eq!(store.thread(&early).unwrap().last_seq, 7);
+    }
+
+    #[test]
+    fn removing_a_thread_or_its_project_forgets_its_details_and_approvals() {
+        let mut store = ClientStore::default();
+        let kept = ThreadId::from_raw("thr_kept");
+        let gone = ThreadId::from_raw("thr_gone");
+        store.apply_frame(&upserted(&kept, 1, ThreadStatus::Idle));
+        store.apply_frame(&upserted(&gone, 2, ThreadStatus::Idle));
+        store.apply_frame(&turn(&kept, 1, None));
+        store.apply_frame(&turn(&gone, 1, None));
+        let removed = store.apply_frame(&EventFrame::env(
+            3,
+            &EnvEvent::ThreadRemoved {
+                thread_id: gone.clone(),
+            },
+        ));
+        let invalidated = removed.thread(&gone).unwrap();
+        assert!(invalidated.list_changed && invalidated.turns_changed);
+        assert!(store.thread(&gone).is_none());
+        assert!(store.thread(&kept).is_some());
+
+        store.apply_frame(&upserted(&gone, 4, ThreadStatus::Idle));
+        store.apply_frame(&turn(&gone, 2, None));
+        let change = store.apply_frame(&EventFrame::env(
+            5,
+            &EnvEvent::ProjectRemoved {
+                project_id: ProjectId::from_raw("prj_1"),
+            },
+        ));
+        assert!(change.env.permissions);
+        assert!(store.thread(&gone).is_none());
+        assert!(store.thread(&kept).is_none());
+    }
+
+    #[test]
+    fn a_reset_reports_pruned_threads_and_a_stale_removal_changes_nothing() {
+        let mut store = ClientStore::default();
+        let kept = ThreadId::from_raw("thr_kept");
+        let gone = ThreadId::from_raw("thr_gone");
+        store.apply_frame(&upserted(&kept, 5, ThreadStatus::Idle));
+        store.apply_frame(&turn(&kept, 1, None));
+        store.apply_frame(&turn(&gone, 1, None));
+        let stale = store.apply_frame(&EventFrame::env(
+            4,
+            &EnvEvent::ThreadRemoved {
+                thread_id: kept.clone(),
+            },
+        ));
+        assert!(stale.threads.is_empty());
+        assert!(store.thread(&kept).is_some());
+
+        let reset = store.reset_env(EnvSnapshot {
+            env_seq: 6,
+            projects: Vec::new(),
+            threads: store.env().thread(&kept).cloned().into_iter().collect(),
+            permissions: Vec::new(),
+            agents: Vec::new(),
+            settings: Default::default(),
+        });
+        let pruned = reset.thread(&gone).unwrap();
+        assert!(pruned.list_changed && pruned.turns_changed);
+        assert!(reset.thread(&kept).is_none());
+        assert!(store.thread(&gone).is_none());
+        assert!(store.thread(&kept).is_some());
     }
 }

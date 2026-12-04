@@ -81,6 +81,10 @@ export function fileChanges(items: ItemView[]): FileChange[] {
   return [...byPath.values()];
 }
 
+export function checkpointChanges(files: NonNullable<TurnView["checkpointFiles"]>): FileChange[] {
+  return files.map((file) => ({ path: file.path, added: file.additions, removed: file.deletions, itemIds: [] }));
+}
+
 type Group = { turnId: string; items: ItemView[] };
 
 function groupByTurn(input: RowInput, turns: Map<string, TurnView>): Group[] {
@@ -222,7 +226,7 @@ export function buildRows(input: RowInput): Row[] {
     for (const plan of plans) builder.add({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
     if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 });
     if (outcome) builder.add({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
-    const files = fileChanges(rest);
+    const files = turn?.checkpointFiles ? checkpointChanges(turn.checkpointFiles) : fileChanges(rest);
     if (ended && files.length > 0) builder.add({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files });
   }
   return builder.rows;

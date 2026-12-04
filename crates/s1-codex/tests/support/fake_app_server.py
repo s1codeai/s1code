@@ -233,6 +233,14 @@ def handle(message):
             fail(-32600, "session archived is archived; run `codex unarchive archived`")
         else:
             reply({"thread": thread_obj(thread_id), "model": params.get("model")})
+    elif method == "thread/turns/list":
+        turns = ["turn-3", "turn-2", "turn-1"]
+        start = int(params.get("cursor") or 0)
+        page = turns[start:start + 2]
+        more = start + 2 < len(turns)
+        reply({"data": [{"id": turn} for turn in page], "nextCursor": str(start + 2) if more else None})
+    elif method == "thread/revert":
+        reply({"thread": thread_obj(params.get("threadId"))})
     elif method == "thread/unarchive":
         state["archived_ok"] = True
         reply({})

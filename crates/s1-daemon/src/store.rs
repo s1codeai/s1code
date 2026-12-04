@@ -18,8 +18,10 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use crate::db;
 
+mod checkpoints;
 mod queue;
 mod receipts;
+mod rollback;
 mod tasks;
 mod transfers;
 
@@ -462,6 +464,7 @@ impl Store {
             rows.map(|r| r.map(ThreadId::from_raw))
                 .collect::<Result<_, _>>()?
         };
+        checkpoints::queue_cleanups(&tx, "t.thread_id = ?1", id.as_str())?;
         let changed = tx.execute("DELETE FROM threads WHERE thread_id = ?1", [id.as_str()])?;
         if changed == 0 {
             return Err(StoreError::NotFound("thread"));
@@ -500,6 +503,7 @@ impl Store {
             rows.map(|r| r.map(ThreadId::from_raw))
                 .collect::<Result<_, _>>()?
         };
+        checkpoints::queue_cleanups(&tx, "t.project_id = ?1", id.as_str())?;
         let changed = tx.execute("DELETE FROM projects WHERE project_id = ?1", [id.as_str()])?;
         if changed == 0 {
             return Err(StoreError::NotFound("project"));
@@ -677,7 +681,8 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO turns (turn_id, thread_id, trigger, started_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id)
+             VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2))",
             params![turn.as_str(), thread.as_str(), trigger.as_str(), at],
         )?;
         Ok(())
@@ -751,7 +756,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
                  output_json FROM turns
-             WHERE thread_id = ?1 ORDER BY started_at ASC, rowid ASC",
+             WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY started_at ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![thread.as_str()], |r| {
             Ok(RunRow {
@@ -776,8 +781,11 @@ impl Store {
         ids.dedup();
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT turn_id, trigger, started_at, ended_at, context_tokens, context_window FROM turns
-             WHERE thread_id = ?1 AND turn_id = ?2",
+            "SELECT t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
+                (SELECT c.files_json FROM checkpoints c
+                 WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id AND c.status = 'ready')
+             FROM turns t
+             WHERE t.thread_id = ?1 AND t.turn_id = ?2",
         )?;
         let mut out = Vec::new();
         for id in ids {
@@ -790,11 +798,19 @@ impl Store {
                         r.get::<_, Option<i64>>(3)?,
                         r.get::<_, Option<i64>>(4)?,
                         r.get::<_, Option<i64>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
                     ))
                 })
                 .optional()?;
-            if let Some((turn_id, trigger, started_at, ended_at, context_tokens, context_window)) =
-                row
+            if let Some((
+                turn_id,
+                trigger,
+                started_at,
+                ended_at,
+                context_tokens,
+                context_window,
+                files,
+            )) = row
             {
                 out.push(TurnSummary {
                     turn_id: TurnId::from_raw(turn_id),
@@ -803,6 +819,7 @@ impl Store {
                     ended_at,
                     context_tokens: context_tokens.map(|v| v.max(0) as u64),
                     context_window: context_window.map(|v| v.max(0) as u64),
+                    checkpoint_files: files.map(|json| serde_json::from_str(&json)).transpose()?,
                 });
             }
         }

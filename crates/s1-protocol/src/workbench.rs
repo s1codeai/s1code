@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{ProjectId, ThreadId};
+use crate::ids::{ProjectId, ThreadId, TurnId};
 use crate::macros::string_enum;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +34,8 @@ string_enum! {
         Base => "base",
         Uncommitted => "uncommitted",
         Commit => "commit",
+        Turn => "turn",
+        Thread => "thread",
     }
 }
 
@@ -56,6 +58,8 @@ pub struct GitDiffParams {
     pub base: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
     #[serde(default)]
     pub ignore_whitespace: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +248,7 @@ mod tests {
         assert_eq!(params.scope, DiffScope::Uncommitted);
         assert!(!params.ignore_whitespace);
         assert!(params.path.is_none());
+        assert!(params.turn_id.is_none());
     }
 
     #[test]

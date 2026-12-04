@@ -13,7 +13,7 @@ sandbox_git() {
 
 sandbox_git init --quiet --bare --initial-branch=main --template= "$root/origin.git"
 sandbox_git init --quiet --initial-branch=main --template= "$repo"
-cp -R "$fixtures"/{.gitignore,Cargo.toml,README.md,docs,fixture,src,tests,tools} "$repo/"
+cp -R "$fixtures"/{.gitignore,Cargo.toml,README.md,app,docs,fixture,src,tests,tools} "$repo/"
 printf 's1-fake-sandbox-v1\n' > "$repo/.s1-fake-sandbox"
 printf 'Original text\n' > "$repo/fixture/modify.txt"
 printf 'Delete this\n' > "$repo/fixture/delete.txt"

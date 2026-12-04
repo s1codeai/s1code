@@ -146,6 +146,7 @@ pub struct Session {
     internal_tx: mpsc::UnboundedSender<Internal>,
     internal_rx: mpsc::UnboundedReceiver<Internal>,
     session_id: String,
+    resume_at: Option<String>,
     has_turns: bool,
     desired_mode: PermissionMode,
     desired_interaction: InteractionMode,
@@ -318,6 +319,7 @@ impl Session {
             store: task_store_dir(&config.env, &config.cwd, &session_id),
         };
         Self {
+            resume_at: config.resume.as_ref().and(config.resume_at.clone()),
             has_turns: config.resume.is_some(),
             desired_mode: config.mode,
             desired_interaction: config.interaction_mode,
@@ -358,6 +360,9 @@ impl Session {
         for event in events {
             if matches!(event, DriverEvent::TurnEnded { .. }) {
                 ended = true;
+            }
+            if matches!(event, DriverEvent::TurnCursor { .. }) {
+                self.resume_at = None;
             }
             self.emit(event);
         }
@@ -415,6 +420,7 @@ impl Session {
             cwd: self.config.cwd.clone(),
             session_id: self.session_id.clone(),
             resume,
+            resume_at: self.resume_at.clone().filter(|_| resume),
             mode: self.desired_mode,
             interaction_mode: self.desired_interaction,
             model: self.desired.model.clone(),

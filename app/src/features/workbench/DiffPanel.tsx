@@ -1,7 +1,7 @@
 import { effect, signal, Storage, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, item, rootOf, type ItemView, type ThreadView } from "../../store/client";
-import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitRefsView } from "../../store/workbench";
+import { currentItemIds, currentThread, currentTurns, item, rootOf, type ItemView, type ThreadView } from "../../store/client";
+import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitDiffRequest, type GitRefsView } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { DiffCounts } from "../thread/FileList";
@@ -17,7 +17,7 @@ import { gitRevision, refreshGit } from "./git";
 import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 import { PanelBar } from "../../ui/PanelBar";
 
-export type DiffScope = "base" | "uncommitted" | "turn" | "commit";
+export type DiffScope = "base" | "uncommitted" | "turn" | "thread" | "commit";
 
 type Options = { layout: "unified" | "split"; ignoreWhitespace: boolean; wrap: boolean; tree: boolean };
 type Loaded = { patch: string; files: GitDiffFileView[]; baseRef: string | null; error: string | null };
@@ -72,32 +72,61 @@ function baseFor(thread: ThreadView): string | undefined {
   return bases().get(keyOf(thread));
 }
 
+function panelTurns(): string[] {
+  const edited = new Set(turnsWithEdits(edits()));
+  return currentTurns()
+    .filter((turn) => (turn.checkpointFiles ? turn.checkpointFiles.length > 0 : edited.has(turn.turnId)))
+    .map((turn) => turn.turnId);
+}
+
+function chosenTurn(): string | null {
+  return turnId() ?? currentTurns().at(-1)?.turnId ?? null;
+}
+
+function hunkSignature(turn: string | null): string {
+  return edits()
+    .filter((edit) => edit.turnId === turn)
+    .map((edit) => `${edit.path}:${JSON.stringify(edit.hunks)}`)
+    .join(",");
+}
+
+function hasCheckpoints(): boolean {
+  return currentTurns().some((turn) => turn.checkpointFiles != null);
+}
+
+function fromHunks(): boolean {
+  if (scope() !== "turn") return false;
+  const chosen = chosenTurn();
+  return chosen === null || currentTurns().find((turn) => turn.turnId === chosen)?.checkpointFiles == null;
+}
+
+function request(thread: ThreadView, path?: string): GitDiffRequest {
+  return {
+    scope: scope() as GitScope,
+    base: scope() === "base" ? baseFor(thread) : undefined,
+    commit: scope() === "commit" ? commit()?.sha : undefined,
+    turnId: scope() === "turn" ? chosenTurn() ?? undefined : undefined,
+    ignoreWhitespace: options().ignoreWhitespace,
+    path,
+  };
+}
+
 function load(thread: ThreadView) {
   const token = ++serial;
   extra.set(new Map());
-  if (scope() === "turn") {
-    const list = edits();
-    const turns = turnsWithEdits(list);
-    const chosen = turnId() ?? turns[turns.length - 1] ?? null;
-    loaded.set({ patch: chosen ? turnPatch(list, chosen, rootOf(thread)) : "", files: [], baseRef: null, error: null });
+  if (fromHunks()) {
+    const chosen = chosenTurn();
+    loaded.set({ patch: chosen ? turnPatch(edits(), chosen, rootOf(thread)) : "", files: [], baseRef: null, error: null });
     loading.set(false);
     return;
   }
   loading.set(true);
-  gitDiff(
-    thread.threadId,
-    {
-      scope: scope() as GitScope,
-      base: scope() === "base" ? baseFor(thread) : undefined,
-      commit: scope() === "commit" ? commit()?.sha : undefined,
-      ignoreWhitespace: options().ignoreWhitespace,
-    },
-    thread.envId,
-  )
+  gitDiff(thread.threadId, request(thread), thread.envId)
     .then((view) => {
       if (token !== serial) return;
       loading.set(false);
-      loaded.set({ patch: view.patch, files: view.files, baseRef: view.baseRef ?? null, error: view.error ?? null });
+      const missing = view.error === "notFound" && (scope() === "turn" || scope() === "thread");
+      loaded.set({ patch: missing ? "" : view.patch, files: missing ? [] : view.files, baseRef: view.baseRef ?? null, error: missing ? null : view.error ?? null });
     })
     .catch(() => {
       if (token !== serial) return;
@@ -107,19 +136,10 @@ function load(thread: ThreadView) {
 }
 
 function loadLarge(thread: ThreadView, path: string) {
-  gitDiff(
-    thread.threadId,
-    {
-      scope: scope() as GitScope,
-      base: scope() === "base" ? baseFor(thread) : undefined,
-      commit: scope() === "commit" ? commit()?.sha : undefined,
-      ignoreWhitespace: options().ignoreWhitespace,
-      path,
-    },
-    thread.envId,
-  )
+  const token = serial;
+  gitDiff(thread.threadId, request(thread, path), thread.envId)
     .then((view) => {
-      if (!view.error) extra.update((current) => new Map(current).set(path, view.patch));
+      if (token === serial && !view.error && view.patch.length > 0) extra.update((current) => new Map(current).set(path, view.patch));
     })
     .catch(() => {});
 }
@@ -138,6 +158,7 @@ function fullPatch(): string {
 function scopeLabel(): string {
   if (scope() === "uncommitted") return t("diff.scope.uncommitted");
   if (scope() === "turn") return turnId() ? t("diff.scope.turn") : t("diff.scope.latestTurn");
+  if (scope() === "thread") return t("diff.scope.thread");
   if (scope() === "commit") return commit()?.short ?? t("diff.scope.commit");
   return t("diff.scope.base");
 }
@@ -145,6 +166,7 @@ function scopeLabel(): string {
 function emptyText(): string {
   if (scope() === "uncommitted") return t("diff.empty.uncommitted");
   if (scope() === "turn") return t("diff.empty.turn");
+  if (scope() === "thread") return t("diff.empty.thread");
   if (scope() === "commit") return t("diff.empty.commit");
   return t("diff.empty.base", { base: loaded()?.baseRef ?? "base" });
 }
@@ -162,18 +184,21 @@ function totals(): { added: number; removed: number } {
 }
 
 function ScopeMenu(props: { thread: ThreadView }) {
-  const turns = () => turnsWithEdits(edits());
+  const turns = () => panelTurns();
   return (
     <Menu label={t("diff.scope.label")} width="narrow" testID="diff-scope" trigger={<MenuTrigger variant="inline" label={scopeLabel()} testID="diff-scope-trigger" />}>
       <MenuItem label={t("diff.scope.base")} checkable checked={scope() === "base"} testID="diff-scope-base" onSelect={() => requestDiffScope("base")} />
       <MenuItem label={t("diff.scope.uncommitted")} checkable checked={scope() === "uncommitted"} testID="diff-scope-uncommitted" onSelect={() => requestDiffScope("uncommitted")} />
       <MenuItem label={t("diff.scope.latestTurn")} checkable checked={scope() === "turn" && turnId() === null} testID="diff-scope-turn" onSelect={() => requestDiffScope("turn")} />
-      <If when={turns().length > 1}>
+      <If when={hasCheckpoints()}>
+        <MenuItem label={t("diff.scope.thread")} checkable checked={scope() === "thread"} testID="diff-scope-thread" onSelect={() => requestDiffScope("thread")} />
+      </If>
+      <If when={turns().some((id) => id !== currentTurns().at(-1)?.turnId)}>
         <SubMenu label={t("diff.scope.turns")}>
           <Each of={[...turns()].reverse()}>
-            {(id, index) => (
+            {(id) => (
               <MenuItem
-                label={t("diff.scope.turnNumber", { n: String(turns().length - index()) })}
+                label={t("diff.scope.turnNumber", { n: String(currentTurns().findIndex((turn) => turn.turnId === id()) + 1) })}
                 checkable
                 checked={scope() === "turn" && turnId() === id()}
                 onSelect={() => requestDiffScope("turn", id())}
@@ -200,7 +225,7 @@ function ScopeMenu(props: { thread: ThreadView }) {
           </Each>
         </SubMenu>
       </If>
-      <If when={props.thread && commits().length === 0 && scope() !== "turn"}>
+      <If when={props.thread && commits().length === 0 && scope() !== "turn" && scope() !== "thread"}>
         <MenuNote text={t("diff.scope.noCommits")} />
       </If>
     </Menu>
@@ -244,7 +269,7 @@ function OptionsMenu(props: { onCollapseAll: () => void; onExpandAll: () => void
         label={t("diff.ignoreWhitespace")}
         checkable
         checked={options().ignoreWhitespace}
-        disabled={scope() === "turn"}
+        disabled={fromHunks()}
         onSelect={() => setOptions({ ignoreWhitespace: !options().ignoreWhitespace })}
       />
       <MenuItem label={t("diff.wrap")} checkable checked={options().wrap} onSelect={() => setOptions({ wrap: !options().wrap })} />
@@ -317,7 +342,8 @@ export function DiffPanel(props: { width: number }) {
       thread ? baseFor(thread) : undefined,
       options().ignoreWhitespace,
       gitRevision(),
-      scope() === "turn" ? currentItemIds().length : 0,
+      fromHunks() ? hunkSignature(chosenTurn()) : "",
+      scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1).join(",") : "",
     ].join("|");
     if (!thread || key === lastKey) return;
     lastKey = key;
@@ -407,6 +433,11 @@ export function DiffPanel(props: { width: number }) {
                 <Txt size="small" tone="3" testID="diff-empty">
                   {emptyText()}
                 </Txt>
+                <If when={(scope() === "turn" || scope() === "thread") && !fromHunks()}>
+                  <Txt size="small" tone="4" testID="diff-checkpoint-note">
+                    {t("diff.checkpointNote")}
+                  </Txt>
+                </If>
               </View>
             }
           >

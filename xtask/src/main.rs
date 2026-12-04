@@ -6,6 +6,7 @@ mod comments;
 mod dev_commands;
 mod doc_lang;
 mod eval;
+mod git_gate;
 mod i18n;
 mod icons;
 mod item_pages;

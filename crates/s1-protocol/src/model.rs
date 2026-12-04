@@ -266,6 +266,7 @@ pub struct Capabilities {
     pub questions: bool,
     pub attachments: Vec<crate::attachment::AttachmentKind>,
     pub reports_usage: bool,
+    pub rollback: bool,
 }
 
 impl Capabilities {
@@ -279,6 +280,7 @@ impl Capabilities {
             questions: true,
             attachments: vec![File, Image],
             reports_usage: true,
+            rollback: true,
         }
     }
 

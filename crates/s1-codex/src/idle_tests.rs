@@ -50,6 +50,7 @@ async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
         service_tier: None,
         mode: PermissionMode::ApprovalRequired,
         resume: None,
+        resume_at: None,
         model: Some("gpt-6-astra".into()),
         title: None,
         client_name: "s1code".into(),

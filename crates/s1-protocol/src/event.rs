@@ -128,6 +128,12 @@ pub enum ThreadEvent {
     System {
         item: Item,
     },
+    Checkpoint {
+        checkpoint: crate::checkpoint::Checkpoint,
+    },
+    RolledBack {
+        turn_ids: Vec<TurnId>,
+    },
 }
 
 impl ThreadEvent {

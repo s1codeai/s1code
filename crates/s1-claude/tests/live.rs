@@ -17,6 +17,7 @@ fn live_config(cwd: &std::path::Path) -> SessionConfig {
         service_tier: None,
         mode: PermissionMode::ApprovalRequired,
         resume: None,
+        resume_at: None,
         model: None,
         title: Some("s1 live test".into()),
         client_name: "s1code".into(),

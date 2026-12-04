@@ -28,7 +28,7 @@ export function DiffCounts(props: { added: number; removed: number }) {
   );
 }
 
-export function FileRow(props: { file: FileChange; testID?: string }) {
+function FileRow(props: { file: FileChange; turnId: string; testID?: string }) {
   const scope = ThreadScopeContext();
   const root = () => rootOf(scope.thread());
   const selected = () => activeWorkbenchPane()?.kind === "changes" && selectedFile() === props.file.path;
@@ -39,7 +39,7 @@ export function FileRow(props: { file: FileChange; testID?: string }) {
       label={relativePath(props.file.path, root())}
       selected={selected()}
       onPress={() => {
-        requestDiffScope("turn");
+        requestDiffScope("turn", props.turnId);
         openWorkbench("changes", props.file.path);
       }}
     >
@@ -53,7 +53,7 @@ export function FileRow(props: { file: FileChange; testID?: string }) {
   );
 }
 
-export function FileList(props: { files: FileChange[] }) {
+export function FileList(props: { files: FileChange[]; turnId: string }) {
   const scope = ThreadScopeContext();
   return (
     <ReviewPanel
@@ -61,7 +61,7 @@ export function FileList(props: { files: FileChange[] }) {
       testID={scopedTestId(scope, "file-list")}
       trailing={
         <Pressable shape="inline" label={t("thread.review")} onPress={() => {
-          requestDiffScope("turn");
+          requestDiffScope("turn", props.turnId);
           openWorkbench("changes", props.files[0]?.path);
         }} testID={scopedTestId(scope, "review-files")}>
           <Txt tone="2" hoverTone="1">{t("thread.review")}</Txt>
@@ -69,7 +69,7 @@ export function FileList(props: { files: FileChange[] }) {
       }
     >
       <Each of={props.files} key={(file) => file.path}>
-        {(file) => <FileRow file={file()} testID={scopedTestId(scope, `file-${file().path}`)} />}
+        {(file) => <FileRow file={file()} turnId={props.turnId} testID={scopedTestId(scope, `file-${file().path}`)} />}
       </Each>
     </ReviewPanel>
   );

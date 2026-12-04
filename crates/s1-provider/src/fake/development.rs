@@ -260,7 +260,7 @@ impl Turn<'_> {
         .await
     }
 
-    async fn development_result(
+    pub(super) async fn development_result(
         &mut self,
         command: &str,
         result: std::io::Result<String>,

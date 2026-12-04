@@ -47,6 +47,7 @@ pub struct CapabilityView {
     pub plan: bool,
     pub steer: bool,
     pub attachments: bool,
+    pub rollback: bool,
 }
 
 #[derive(Debug, Clone, JsObject)]
@@ -191,6 +192,14 @@ pub struct TurnView {
     pub ended_at: Option<f64>,
     pub context_tokens: Option<f64>,
     pub context_window: Option<f64>,
+    pub checkpoint_files: Option<Vec<CheckpointFileView>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct CheckpointFileView {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -378,6 +387,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             plan: a.capabilities.plan,
             steer: a.capabilities.steer,
             attachments: !a.capabilities.attachments.is_empty(),
+            rollback: a.capabilities.rollback,
         },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
@@ -511,6 +521,16 @@ pub fn turn(t: &TurnState) -> TurnView {
         ended_at: t.ended_at.map(|at| at as f64),
         context_tokens: t.context_tokens.map(|v| v as f64),
         context_window: t.context_window.map(|v| v as f64),
+        checkpoint_files: t.checkpoint_files.as_ref().map(|files| {
+            files
+                .iter()
+                .map(|file| CheckpointFileView {
+                    path: file.path.clone(),
+                    additions: file.additions,
+                    deletions: file.deletions,
+                })
+                .collect()
+        }),
     }
 }
 
@@ -943,6 +963,7 @@ pub struct GitDiffOptions {
     pub scope: crate::codes::DiffScope,
     pub base: Option<String>,
     pub commit: Option<String>,
+    pub turn_id: Option<String>,
     pub ignore_whitespace: bool,
     pub path: Option<String>,
 }
@@ -964,6 +985,14 @@ pub struct GitDiffView {
     pub files: Vec<GitDiffFileView>,
     pub patch: String,
     pub truncated: bool,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct RollbackView {
+    pub prompt: Option<String>,
+    pub reason: Option<crate::codes::RollbackReason>,
+    pub backup: Option<String>,
     pub error: Option<FailureCode>,
 }
 

@@ -148,6 +148,7 @@ impl Profile {
                 caps.permission_modes = vec![PermissionMode::ApprovalRequired];
                 caps.attachments.clear();
                 caps.reports_usage = false;
+                caps.rollback = false;
             }
             Self::Pi | Self::Opencode => caps
                 .permission_modes
@@ -631,6 +632,8 @@ impl Turn<'_> {
     }
 }
 
+const FAKE_CURSOR: &str = "fake-turn-";
+
 fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> DriverHandle {
     let (commands, mut rx) = mpsc::unbounded_channel();
     let (tx, events) = mpsc::unbounded_channel();
@@ -644,7 +647,13 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
         let capabilities = profile.capabilities();
         let mut model = config.model;
         let mut proposed = false;
-        let mut n = 0u32;
+        let mut n = config
+            .resume
+            .as_ref()
+            .and(config.resume_at.as_deref())
+            .and_then(|cursor| cursor.strip_prefix(FAKE_CURSOR))
+            .and_then(|turn| turn.parse().ok())
+            .unwrap_or(0u32);
         let mut context = context_tokens(0);
         let mut interaction = config.interaction_mode;
         while let Some(command) = rx.recv().await {
@@ -718,6 +727,11 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                     context = turn.context;
                     if capabilities.reports_usage {
                         let _ = tx.send(DriverEvent::Context(context_report(turn.context)));
+                    }
+                    if capabilities.rollback {
+                        let _ = tx.send(DriverEvent::TurnCursor {
+                            native_id: format!("{FAKE_CURSOR}{n}"),
+                        });
                     }
                     let _ = tx.send(DriverEvent::TurnEnded {
                         stop,
@@ -824,6 +838,7 @@ mod tests {
             service_tier: None,
             mode: s1_protocol::permission::PermissionMode::ApprovalRequired,
             resume: None,
+            resume_at: None,
             model: None,
             title: None,
             client_name: "test".into(),
@@ -1065,6 +1080,10 @@ mod tests {
         assert!(matches!(
             handle.events.recv().await,
             Some(DriverEvent::Context(_))
+        ));
+        assert!(matches!(
+            handle.events.recv().await,
+            Some(DriverEvent::TurnCursor { native_id }) if native_id == "fake-turn-1"
         ));
         assert!(matches!(
             handle.events.recv().await,

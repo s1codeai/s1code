@@ -79,6 +79,8 @@ pub struct TurnSummary {
     pub context_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_files: Option<Vec<crate::checkpoint::CheckpointFile>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -332,6 +334,12 @@ op!(
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
 op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
+op!(
+    CheckpointRollback,
+    "checkpoint.rollback",
+    crate::checkpoint::CheckpointRollbackParams,
+    crate::checkpoint::CheckpointRollbackResult
+);
 op!(GitRefsList, "git.refs", ThreadRef, GitRefs);
 op!(
     GitCommitsList,

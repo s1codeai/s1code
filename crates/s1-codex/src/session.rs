@@ -541,6 +541,9 @@ impl Session {
                 turn.native_id = Some(turn_id.to_owned());
                 turn.started |= started;
                 self.usage.begin(turn_id, !turn.continuation);
+                self.emit(DriverEvent::TurnCursor {
+                    native_id: turn_id.to_owned(),
+                });
             }
         }
     }

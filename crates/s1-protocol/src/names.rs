@@ -192,6 +192,7 @@ mod tests {
 
     use super::*;
     use crate::ErrorCode;
+    use crate::checkpoint::{CheckpointStatus, RollbackFailure};
     use crate::event::{PermissionOutcome, StopReason, TurnTrigger};
     use crate::item::ActionCode;
     use crate::model::{AgentKind, AgentStatus, ThreadStatus};
@@ -237,7 +238,7 @@ mod tests {
             ActionCode::as_str,
         );
         round_trip(
-            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, NotARepository, Disconnected, Internal),
+            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, NotARepository, Disconnected, RollbackFailed, Internal),
             ErrorCode::as_str,
         );
         round_trip(
@@ -250,6 +251,18 @@ mod tests {
             PermissionOutcome::as_str,
         );
         round_trip(&every!(FollowUp: Queue, Steer), FollowUp::as_str);
+        round_trip(
+            &every!(CheckpointStatus: Ready, Missing, Error),
+            CheckpointStatus::as_str,
+        );
+        round_trip(
+            &every!(RollbackFailure: RollbackTargetInvalid, ActiveProviderChanged, ProviderTurnUnavailable, SharedWorkspace, UnexpectedFailure),
+            RollbackFailure::as_str,
+        );
+        assert_eq!(
+            RollbackFailure::SharedWorkspace.as_str(),
+            "shared-workspace"
+        );
         round_trip(
             &every!(AgentKind: Claude, Codex, Agy, Fake),
             AgentKind::as_str,

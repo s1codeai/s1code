@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod awake;
+pub mod checkpoint;
 pub mod clock;
 pub mod db;
 pub mod editors;
@@ -9,6 +10,7 @@ pub mod git;
 pub mod hub;
 pub mod launcher;
 pub mod mcp;
+pub mod rollback;
 pub mod runtime;
 pub mod scratch;
 pub mod server;
