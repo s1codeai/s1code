@@ -140,6 +140,11 @@ impl GitCommand {
         self
     }
 
+    #[cfg(test)]
+    pub(super) fn deadline(&self) -> Option<Duration> {
+        self.timeout
+    }
+
     pub fn unbounded(mut self) -> Self {
         self.timeout = None;
         self

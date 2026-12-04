@@ -2251,6 +2251,47 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
 }
 
 #[tokio::test]
+async fn git_pull_fast_forwards_to_the_configured_upstream() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let writer = repo.with_file_name("writer");
+    git(
+        &repo,
+        &["clone", origin.to_str().unwrap(), writer.to_str().unwrap()],
+    );
+    git(
+        &writer,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "From upstream",
+        ],
+    );
+    git(&writer, &["push", "origin", "main"]);
+    let h = Harness::new(temp, &repo).await;
+    h.engine
+        .handle(&Request {
+            id: "pull".into(),
+            op: "git.pull".into(),
+            params: serde_json::json!({ "thread_id": h.thread }),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&writer, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
+}
+
+#[tokio::test]
 async fn a_push_keeps_its_checkout_reserved_until_the_hook_finishes() {
     use std::fs::OpenOptions;
     use std::io::Write;

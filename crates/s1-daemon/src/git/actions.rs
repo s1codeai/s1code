@@ -11,7 +11,12 @@ use s1_provider::TextRequest;
 use serde_json::{Value, json};
 
 use crate::engine::Engine;
-use crate::git::{Git, branch_name, checkpoint::TempIndex, process::GitOutput, status, worktree};
+use crate::git::{
+    Git, branch_name,
+    checkpoint::TempIndex,
+    process::{GitCommand, GitOutput},
+    status, worktree,
+};
 
 fn failure(reason: &'static str) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", reason)
@@ -64,15 +69,23 @@ impl PushTarget {
 
 impl Git {
     async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
-        self.index_mutation(args, None).await
+        self.index_mutation(self.command(args), None).await
+    }
+
+    fn hook_command(&self, args: &[&str]) -> GitCommand {
+        self.command(args)
+            .env("GIT_ASKPASS", "")
+            .env("GCM_INTERACTIVE", "never")
+            .env("SSH_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .unbounded()
     }
 
     async fn index_mutation(
         &self,
-        args: &[&str],
+        mut command: GitCommand,
         index: Option<&TempIndex>,
     ) -> Result<GitOutput, RpcError> {
-        let mut command = self.command(args);
         if let Some(index) = index {
             command = command.env("GIT_INDEX_FILE", &index.0);
         }
@@ -227,7 +240,8 @@ impl Git {
             "--",
         ];
         stage.extend(paths.iter().map(String::as_str));
-        self.index_mutation(&stage, Some(&index)).await?;
+        self.index_mutation(self.command(&stage), Some(&index))
+            .await?;
         Ok(index)
     }
 
@@ -258,7 +272,7 @@ impl Git {
             args.extend(paths.iter().map(String::as_str));
         }
         self.require_branch(branch).await?;
-        let output = self.index_mutation(&args, index).await?;
+        let output = self.index_mutation(self.hook_command(&args), index).await?;
         let commit = commit_oid(&output)
             .map(str::to_owned)
             .or(self
@@ -450,10 +464,11 @@ impl Engine {
             } else {
                 ["read-tree", "--empty"]
             };
-            git.index_mutation(&read, Some(&index)).await?;
+            git.index_mutation(git.command(&read), Some(&index)).await?;
             let mut stage = vec!["--literal-pathspecs", "add", "-A", "--"];
             stage.extend(paths.iter().map(String::as_str));
-            git.index_mutation(&stage, Some(&index)).await?;
+            git.index_mutation(git.command(&stage), Some(&index))
+                .await?;
             Some(index)
         };
         let command = if let Some(index) = &index {
@@ -508,9 +523,21 @@ impl Engine {
         if message.is_empty() || message.len() > 10_000 || message.contains('\0') {
             return Err(failure("invalid_commit_message"));
         }
-        let (root, guard) = self.reserve_thread(&params.thread_id).await?;
-        self.thread_workspace(&params.thread_id)?;
+        let root = self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
+        let default = if !params.confirm_default && !params.feature_branch {
+            Some(
+                git.default_branch(true)
+                    .await
+                    .map_err(|_| failure("default_branch_unknown"))?,
+            )
+        } else {
+            None
+        };
+        let (current, guard) = self.reserve_thread(&params.thread_id).await?;
+        if current != root || self.thread_workspace(&params.thread_id)? != root {
+            return Err(failure("branch_changed"));
+        }
         self.assert_checkout_idle(&root, None).await?;
         let mut branch = worktree::current_branch(&root)
             .await
@@ -522,14 +549,8 @@ impl Engine {
         {
             return Err(failure("branch_changed"));
         }
-        if !params.confirm_default && !params.feature_branch {
-            let base = git
-                .default_branch(true)
-                .await
-                .map_err(|_| failure("default_branch_unknown"))?;
-            if base.name == branch {
-                return Err(failure("default_branch_confirmation"));
-            }
+        if default.is_some_and(|base| base.name == branch) {
+            return Err(failure("default_branch_confirmation"));
         }
         let merging = git.merge_in_progress().await;
         if git.unresolved_conflicts().await? {
@@ -609,14 +630,66 @@ impl Engine {
         self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
-        let info = self.git_action_info(thread_id).await?;
-        if info.branch.is_none() || !info.has_upstream || info.ahead > 0 || info.dirty_files > 0 {
-            return Err(failure("pull_unavailable"));
-        }
-        let result = git.mutation(&["pull", "--ff-only"]).await;
+        let status = git
+            .live_status()
+            .await?
+            .ok_or_else(|| failure("pull_unavailable"))?;
+        let branch = status
+            .branch
+            .filter(|_| status.ahead == 0 && status.dirty_files == 0)
+            .ok_or_else(|| failure("pull_unavailable"))?;
+        let head = git
+            .head()
+            .await
+            .ok_or_else(|| failure("pull_unavailable"))?;
+        let remote_key = format!("branch.{branch}.remote");
+        let merge_key = format!("branch.{branch}.merge");
+        let remote = git
+            .config(&remote_key)
+            .await
+            .ok_or_else(|| failure("pull_unavailable"))?;
+        let merge = git
+            .config(&merge_key)
+            .await
+            .filter(|merge| merge.starts_with("refs/heads/"))
+            .ok_or_else(|| failure("pull_unavailable"))?;
         drop(guard);
+
+        let fetched_ref = format!("refs/s1/pull/{}", uuid::Uuid::new_v4());
+        let refspec = format!("{merge}:{fetched_ref}");
+        let fetch = git.hook_command(&["fetch", "--no-write-fetch-head", "--", &remote, &refspec]);
+        let result = async {
+            git.index_mutation(fetch, None).await?;
+            let oid = worktree::resolve_commit(&root, &fetched_ref)
+                .await
+                .map_err(|_| failure("pull_unavailable"))?;
+            let (current, _guard) = self.reserve_thread(thread_id).await?;
+            if current != root
+                || self.thread_workspace(thread_id)? != root
+                || git.head().await.as_deref() != Some(&head)
+                || git.config(&remote_key).await.as_deref() != Some(&remote)
+                || git.config(&merge_key).await.as_deref() != Some(&merge)
+            {
+                return Err(failure("branch_changed"));
+            }
+            git.require_branch(&branch).await?;
+            self.assert_checkout_idle(&root, None).await?;
+            if git
+                .live_status()
+                .await?
+                .is_none_or(|status| status.dirty_files != 0)
+            {
+                return Err(failure("pull_unavailable"));
+            }
+            let integrate = git.hook_command(&["merge", "--ff-only", "--", &oid]);
+            git.index_mutation(integrate, None).await.map(|_| ())
+        }
+        .await;
+        if let Err(error) = git.mutation(&["update-ref", "-d", &fetched_ref]).await {
+            tracing::warn!(?error, "could not clear temporary pull ref");
+        }
         let _ = status::refresh_thread(self.runtime_shared(), thread_id).await;
-        result.map(|_| ())
+        result
     }
 }
 
@@ -779,6 +852,30 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_mutations_have_no_short_deadline() {
+        let git = Git::new(Path::new("."), None);
+        for args in [
+            &[
+                "--literal-pathspecs",
+                "-c",
+                "core.abbrev=no",
+                "commit",
+                "-m",
+                "subject",
+            ][..],
+            &["fetch", "origin", "refs/heads/main"],
+            &["merge", "--ff-only", "FETCH_HEAD"],
+        ] {
+            assert_eq!(git.hook_command(args).deadline(), None);
+        }
+        assert!(
+            git.command(&["reset", "--quiet", "HEAD"])
+                .deadline()
+                .is_some()
+        );
+    }
 
     #[test]
     fn push_reports_git_diagnostics_and_keeps_the_original_output() {
