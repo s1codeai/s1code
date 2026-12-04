@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
   const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "en" } });
@@ -20,6 +20,11 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.keyboard.press("enter");
   await app.waitFor("id:settings-managed-worktrees");
   await app.waitFor("text:Agent session is still open");
+  const checkout = app.texts().find((text) => text.includes("/worktrees/sandbox/"));
+  expect(checkout).toBeTruthy();
+  expect(app.shows(`id:worktree-row-size-${checkout}`)).toBe(true);
+  expect(app.enabled(`id:clear-worktree-cache-${checkout}`)).toBe(false);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("across 1 worktree") && !text.includes("1 worktrees")));
   await app.screenshot("app/shots/managed-worktrees.png");
   await app.press("text:Remove eligible worktrees…");
   await app.waitFor("id:worktree-bulk-dialog");
@@ -73,6 +78,10 @@ test("the Worktrees storage overview and workspace preview in zh-CN", async () =
   await app.press("id:sidebar-low-disk");
   await app.waitFor("id:worktree-storage-overview", { timeout: 20000 });
   await app.waitFor("text:Worktree 磁盘占用");
+  const checkout = app.texts().find((text) => text.includes("/worktrees/sandbox/"));
+  expect(checkout).toBeTruthy();
+  expect(app.shows(`id:worktree-row-size-${checkout}`)).toBe(true);
+  expect(app.enabled(`id:clear-worktree-cache-${checkout}`)).toBe(false);
   await app.screenshot("app/shots/worktree-management-zh-CN.png");
   await app.press("text:移除符合条件的 Worktree…");
   await app.waitFor("id:worktree-bulk-dialog");

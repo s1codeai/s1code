@@ -3517,12 +3517,24 @@ worktree.storage.title:
 worktree.storage.total:
   en: "%{size} used by worktrees"
   zh-CN: "Worktree 占用 %{size}"
-worktree.storage.incomplete:
-  en: "Worktrees not measured: %{count}"
+worktree.storage.incomplete.one:
+  en: "%{count} worktree not measured"
   zh-CN: "无法获取 %{count} 个 Worktree 的磁盘占用"
-worktree.storage.group:
-  en: "%{size} · Worktrees: %{count}"
+worktree.storage.incomplete.other:
+  en: "%{count} worktrees not measured"
+  zh-CN: "无法获取 %{count} 个 Worktree 的磁盘占用"
+worktree.storage.group.one:
+  en: "%{size} across %{count} worktree"
   zh-CN: "%{size} · %{count} 个 Worktree"
+worktree.storage.group.other:
+  en: "%{size} across %{count} worktrees"
+  zh-CN: "%{size} · %{count} 个 Worktree"
+worktree.storage.rowWithCache:
+  en: "%{total} · %{cache} build cache"
+  zh-CN: "%{total} · 构建缓存 %{cache}"
+worktree.cache.unavailable:
+  en: "Clear cache unavailable: %{reason}"
+  zh-CN: "无法清理缓存：%{reason}"
 worktree.storage.reclaimable:
   en: "%{size} in reclaimable build caches"
   zh-CN: "构建缓存可释放 %{size}"
