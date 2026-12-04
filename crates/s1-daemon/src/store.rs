@@ -943,6 +943,20 @@ impl Store {
         (changed != 0).then(|| self.thread(thread)).transpose()
     }
 
+    pub(crate) fn attach_local_worktree(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.lock().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3, git_status = NULL
+             WHERE thread_id = ?1 AND worktree_path IS NULL AND archived_at IS NULL AND worktree_removed = 0",
+            params![thread.as_str(), path, branch],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
     pub fn set_worktree(
         &self,
         thread: &ThreadId,

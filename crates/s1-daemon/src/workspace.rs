@@ -1,4 +1,10 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::worktree::{ThreadMoveToWorktreeParams, ThreadMovedToWorktree};
 
 use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp};
 use s1_protocol::ops::WorkspaceStrategy;
@@ -114,6 +120,38 @@ fn nonempty<'a>(value: &'a str, field: &'static str) -> Result<&'a str, Workspac
     Ok(value)
 }
 
+struct WorktreeBase {
+    common: PathBuf,
+    start: String,
+    remote: bool,
+}
+
+static HANDOFFS: LazyLock<Mutex<HashSet<ThreadId>>> = LazyLock::new(Mutex::default);
+
+struct HandoffGuard(ThreadId);
+
+impl HandoffGuard {
+    fn claim(thread: &ThreadId) -> Option<Self> {
+        let mut active = HANDOFFS.lock().unwrap_or_else(|error| error.into_inner());
+        active.insert(thread.clone()).then(|| Self(thread.clone()))
+    }
+}
+
+impl Drop for HandoffGuard {
+    fn drop(&mut self) {
+        HANDOFFS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.0);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MoveOrigin {
+    Client,
+    Agent,
+}
+
 impl Engine {
     pub(crate) fn worktree_start_from_origin(&self) -> bool {
         self.settings()
@@ -203,6 +241,17 @@ impl Engine {
         branch: Option<&str>,
         start_from_origin: bool,
     ) -> Result<(Worktree, bool), WorkspaceError> {
+        let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
+        let _checkout = self.workspace_creation().lock().await;
+        let tree = self.add_worktree(root, &base, branch).await?;
+        Ok((tree, base.remote))
+    }
+
+    async fn resolve_worktree_base(
+        root: &Path,
+        base_ref: &str,
+        start_from_origin: bool,
+    ) -> Result<WorktreeBase, WorkspaceError> {
         let common = worktree::common_dir(root)
             .await
             .map_err(|_| WorkspaceError::NotRepository)?;
@@ -221,7 +270,19 @@ impl Engine {
             None if lookup.starts_with(':') => lookup.to_owned(),
             None => return Err(WorkspaceError::BaseRef),
         };
-        let _checkout = self.workspace_creation().lock().await;
+        Ok(WorktreeBase {
+            common,
+            start,
+            remote: started_from_origin,
+        })
+    }
+
+    async fn add_worktree(
+        &self,
+        root: &Path,
+        base: &WorktreeBase,
+        branch: Option<&str>,
+    ) -> Result<Worktree, WorkspaceError> {
         let existing = worktree::local_branches(root).await;
         let branch = match branch {
             Some(branch) => {
@@ -251,13 +312,90 @@ impl Engine {
             &self.settings().worktrees_directory,
             &self.default_worktrees_root(),
         )?;
-        let candidate = worktree::managed_path(&directory, root, &common, &branch);
+        let candidate = worktree::managed_path(&directory, root, &base.common, &branch);
         let path = worktrees_directory::managed_location(&candidate, &directory)
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
-        worktree::add(root, &tree, &start)
+        worktree::add(root, &tree, &base.start)
             .await
             .map_err(WorkspaceError::Create)?;
-        Ok((tree, started_from_origin))
+        Ok(tree)
+    }
+
+    fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
+        let thread = self.store().thread(id)?;
+        if let Some(path) = &thread.worktree_path {
+            return Err(RpcError::new(ErrorCode::AlreadyExists)
+                .with("reason", "already_in_worktree")
+                .with("path", path.clone()));
+        }
+        if thread.archived {
+            return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "archived"));
+        }
+        Ok(thread)
+    }
+
+    pub(crate) async fn move_to_worktree(
+        &self,
+        params: ThreadMoveToWorktreeParams,
+        origin: MoveOrigin,
+    ) -> Result<ThreadMovedToWorktree, RpcError> {
+        let id = &params.thread_id;
+        let _operation = HandoffGuard::claim(id).ok_or_else(|| {
+            RpcError::new(ErrorCode::ThreadBusy).with("reason", "handoff_in_progress")
+        })?;
+        let thread = self.local_handoff_thread(id)?;
+        let project = self.store().project(&thread.project_id)?;
+        let root = Path::new(&project.workspace_root);
+        let exempt = (origin == MoveOrigin::Agent).then_some(id);
+        self.assert_checkout_idle(root, exempt).await?;
+        let base_ref = match params.base_ref {
+            Some(base) => nonempty(&base, "baseRef")?.to_owned(),
+            None => worktree::current_branch(root).await.ok_or_else(|| {
+                RpcError::new(ErrorCode::InvalidParams).with("reason", "detached_head")
+            })?,
+        };
+        let branch = params
+            .branch
+            .as_deref()
+            .map(|branch| nonempty(branch, "branch"))
+            .transpose()?;
+        let start_from_origin = params
+            .start_from_origin
+            .unwrap_or_else(|| self.worktree_start_from_origin());
+        let base = Self::resolve_worktree_base(root, &base_ref, start_from_origin).await?;
+        let _checkout = self.workspace_creation().lock().await;
+        self.local_handoff_thread(id)?;
+        self.assert_checkout_idle(root, exempt).await?;
+        let tree = self.add_worktree(root, &base, branch).await?;
+        let path = tree.path.to_string_lossy().into_owned();
+        let applied = async {
+            self.assert_checkout_idle(root, exempt).await?;
+            self.store()
+                .attach_local_worktree(id, &path, &tree.branch)?
+                .ok_or_else(|| {
+                    RpcError::new(ErrorCode::InvalidParams).with("reason", "workspace_changed")
+                })
+        }
+        .await;
+        let updated = match applied {
+            Ok(updated) => updated,
+            Err(error) => {
+                worktree::remove(root, &tree).await;
+                return Err(error);
+            }
+        };
+        worktree::unlock(root, &tree).await;
+        self.reload(id);
+        self.hub().publish_env(&EnvEvent::ThreadUpserted {
+            thread: Box::new(updated),
+        });
+        let _ = crate::git::status::refresh_thread(self.runtime_shared(), id).await;
+        Ok(ThreadMovedToWorktree {
+            worktree_path: path,
+            branch: tree.branch,
+            base_ref,
+            started_from_origin: base.remote,
+        })
     }
 }

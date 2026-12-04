@@ -498,3 +498,9 @@ op!(
     Empty,
     crate::worktree::WorktreeCleanupReport
 );
+op!(
+    ThreadMoveToWorktree,
+    "thread.move_to_worktree",
+    crate::worktree::ThreadMoveToWorktreeParams,
+    crate::worktree::ThreadMovedToWorktree
+);

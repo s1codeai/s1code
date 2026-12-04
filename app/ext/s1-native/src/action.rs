@@ -55,6 +55,9 @@ pub enum Action {
         project_id: String,
     },
     CreateThread(NewThread),
+    MoveToWorktree {
+        thread_id: String,
+    },
     UpdateThread {
         thread_id: String,
         patch: ThreadPatch,
@@ -137,6 +140,19 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             done(session.request::<ProjectRemove>(&params).await)
         }
         Action::CreateThread(new) => create_thread(session, new).await,
+        Action::MoveToWorktree { thread_id } => {
+            let params = s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: ThreadId::from_raw(thread_id),
+                branch: None,
+                base_ref: None,
+                start_from_origin: None,
+            };
+            done(
+                session
+                    .request::<s1_protocol::ops::ThreadMoveToWorktree>(&params)
+                    .await,
+            )
+        }
         Action::UpdateThread { thread_id, patch } => {
             let params = ThreadUpdateParams {
                 thread_id: ThreadId::from_raw(thread_id),

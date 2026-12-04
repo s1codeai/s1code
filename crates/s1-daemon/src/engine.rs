@@ -710,6 +710,13 @@ impl Engine {
                 let report = self.store().context_report(&params.thread_id)?;
                 to_value(Ok(s1_protocol::context::ThreadContext { report }))
             }
+            s1_protocol::ops::ThreadMoveToWorktree::NAME => {
+                let params = request.params::<s1_protocol::ops::ThreadMoveToWorktree>()?;
+                to_value(
+                    self.move_to_worktree(params, crate::workspace::MoveOrigin::Client)
+                        .await,
+                )
+            }
             s1_protocol::ops::WorktreeList::NAME => {
                 request.params::<s1_protocol::ops::WorktreeList>()?;
                 to_value(self.managed_worktrees().await)

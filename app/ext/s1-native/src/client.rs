@@ -513,6 +513,10 @@ impl Client {
         ActionResult::ok()
     }
 
+    pub async fn move_to_worktree(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::MoveToWorktree { thread_id })).await
+    }
+
     pub async fn fork_thread(
         env_id: String,
         parent_thread_id: String,

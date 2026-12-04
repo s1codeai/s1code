@@ -1,5 +1,5 @@
 import { Client, type WorktreeCleanupRulesView } from "s1-native";
-import { LOCAL, settings } from "./client";
+import { LOCAL, settings, type ThreadView } from "./client";
 
 export type {
   ManagedWorktreeView,
@@ -17,3 +17,5 @@ export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, pat
 export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
 export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
   Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });
+
+export const moveToWorktree = (thread: ThreadView) => Client.moveToWorktree(thread.envId, thread.threadId);

@@ -3549,3 +3549,12 @@ worktree.cleanup.unchanged:
 worktree.cleanup.trackedHint:
   en: "Cleanup can delete untracked files with this option."
   zh-CN: "使用此选项时，清理可以删除未跟踪文件。"
+worktree.move:
+  en: "Move to new worktree"
+  zh-CN: "移到新 Worktree"
+worktree.moveTitle:
+  en: "Move to a new worktree?"
+  zh-CN: "移到新 Worktree？"
+worktree.moveHint:
+  en: "The new worktree starts from the branch’s committed files."
+  zh-CN: "新 Worktree 从当前分支已提交的文件开始。"

@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::DelegatedFrom;
@@ -18,8 +17,6 @@ use crate::mcp::registry::Capability;
 use crate::store::NewMessage;
 
 const DEFAULT_LIST_LIMIT: usize = 100;
-
-static HANDOFFS: LazyLock<Mutex<HashSet<ThreadId>>> = LazyLock::new(Mutex::default);
 
 fn worktree_capability(cx: &Context<'_>) -> ToolResult<()> {
     if cx.scope.has(Capability::Worktree) {
@@ -446,24 +443,6 @@ pub struct HandoffResult {
     note: String,
 }
 
-struct HandoffGuard(ThreadId);
-
-impl HandoffGuard {
-    fn claim(thread: &ThreadId) -> Option<Self> {
-        let mut active = HANDOFFS.lock().unwrap_or_else(|e| e.into_inner());
-        active.insert(thread.clone()).then(|| Self(thread.clone()))
-    }
-}
-
-impl Drop for HandoffGuard {
-    fn drop(&mut self) {
-        HANDOFFS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.0);
-    }
-}
-
 fn operation_failed(message: impl Into<String>) -> ToolError {
     ToolError::worktree(FailureCode::OperationFailed, message)
 }
@@ -472,12 +451,6 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let caller = cx.live_caller()?;
     worktree_capability(cx)?;
     let id = caller.thread_id.clone();
-    let Some(_guard) = HandoffGuard::claim(&id) else {
-        return Err(ToolError::worktree(
-            FailureCode::HandoffInProgress,
-            format!("A worktree handoff is already in progress for thread '{id}'."),
-        ));
-    };
     let thread = own_thread(cx)?;
     if let Some(path) = &thread.worktree_path {
         return Err(ToolError::worktree(
@@ -533,51 +506,37 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let start_from_origin = args
         .start_from_origin
         .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
-    let (tree, started_from_origin) = cx
+    let moved = cx
         .engine
-        .prepare_worktree_from_base(&root, &base_ref, Some(&branch), start_from_origin)
+        .move_to_worktree(
+            s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: id.clone(),
+                branch: Some(branch),
+                base_ref: Some(base_ref),
+                start_from_origin: Some(start_from_origin),
+            },
+            crate::workspace::MoveOrigin::Agent,
+        )
         .await
-        .map_err(|err| operation_failed(format!("Unable to create the worktree: {err}")))?;
-    let branch = tree.branch.clone();
-    let fresh = match own_thread(cx) {
-        Ok(thread) => thread,
-        Err(err) => {
-            worktree::remove(&root, &tree).await;
-            return Err(err);
-        }
-    };
-    if fresh.worktree_path.is_some() || fresh.archived {
-        worktree::remove(&root, &tree).await;
-        return Err(match fresh.worktree_path {
-            Some(path) => ToolError::worktree(
-                FailureCode::AlreadyInWorktree,
-                format!("Thread '{id}' is already attached to worktree '{path}'."),
-            ),
-            None => ToolError::worktree(
-                FailureCode::InvalidRequest,
-                format!(
-                    "Thread '{id}' was archived while the worktree was being created; the handoff was rolled back."
-                ),
-            ),
-        });
-    }
-    let path = tree.path.to_string_lossy().into_owned();
-    let updated = match cx.store().set_worktree(&id, &path, Some(&branch)) {
-        Ok(updated) => updated,
-        Err(err) => {
-            worktree::remove(&root, &tree).await;
-            return Err(operation_failed(format!(
-                "Unable to re-point the thread at the worktree: {err}"
-            )));
-        }
-    };
-    worktree::unlock(&root, &tree).await;
-    cx.engine
-        .hub()
-        .publish_env(&s1_protocol::event::EnvEvent::ThreadUpserted {
-            thread: Box::new(updated),
-        });
-    cx.engine.reload(&id);
+        .map_err(|error| {
+            if error
+                .params
+                .get("reason")
+                .and_then(serde_json::Value::as_str)
+                == Some("handoff_in_progress")
+            {
+                ToolError::worktree(
+                    FailureCode::HandoffInProgress,
+                    format!("A worktree handoff is already in progress for thread '{id}'."),
+                )
+            } else {
+                operation_failed(format!("Unable to create the worktree: {error}"))
+            }
+        })?;
+    let path = moved.worktree_path;
+    let branch = moved.branch;
+    let base_ref = moved.base_ref;
+    let started_from_origin = moved.started_from_origin;
     let continuation = match args.continuation_prompt {
         Some(prompt) => {
             let accepted = cx.engine.send_message(

@@ -133,3 +133,22 @@ pub struct WorktreeList {
     pub worktrees: Vec<ManagedWorktree>,
     pub last_run: Option<WorktreeCleanupReport>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadMoveToWorktreeParams {
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub base_ref: Option<String>,
+    #[serde(default)]
+    pub start_from_origin: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadMovedToWorktree {
+    pub worktree_path: String,
+    pub branch: String,
+    pub base_ref: String,
+    pub started_from_origin: bool,
+}

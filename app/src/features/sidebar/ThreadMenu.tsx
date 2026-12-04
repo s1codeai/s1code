@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { source, startNewThreadOnBranch, type ThreadView } from "../../store/client";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
 import { copyText } from "../shell/feedback";
 import { startRename, type RenamePlace } from "../shell/state";
 import { deleteWithConfirm, threadKey, toggleArchive, togglePin } from "./actions";
@@ -27,6 +28,10 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
       <If when={live() && !props.thread.archived && (props.thread.gitStatus?.branch ?? props.thread.branch)}>
         <MenuItem testID="thread-menu-new-on-branch" icon="branch" label={t("new.worktree.newOnBranch")}
           onSelect={() => startNewThreadOnBranch(props.thread)} />
+      </If>
+      <If when={live() && hasLocalCheckout(props.thread)}>
+        <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
+          disabled={!canMoveToWorktree(props.thread)} onSelect={() => void moveThreadToWorktree(props.thread)} />
       </If>
       <MenuItem testID="thread-menu-copy" icon="copy" label={t("thread.copyTitle")} onSelect={() => copyText(props.thread.title)} />
       <If when={props.foldable === true}>

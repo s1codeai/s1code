@@ -1859,3 +1859,97 @@ async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
     let error = h.engine.handle(&request).await.unwrap_err();
     assert_eq!(error.params["reason"], "no_remote");
 }
+
+#[tokio::test]
+async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_edits() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let nested = h
+        .engine
+        .store()
+        .create_project(
+            repo.join("fixture").to_str().unwrap(),
+            "Nested project",
+            None,
+            now_ms(),
+        )
+        .unwrap();
+    let sibling = h
+        .engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: nested.project_id,
+                parent_thread_id: None,
+                title: "Busy in nested project".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::ApprovalRequired,
+                interaction_mode: InteractionMode::Default,
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let local = repo.join("fixture/modify.txt");
+    std::fs::write(&local, "Source checkout changes\n").unwrap();
+    let request = Request {
+        id: "move".into(),
+        op: "thread.move_to_worktree".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "branch": "move/parser",
+            "start_from_origin": false
+        }),
+    };
+    h.engine
+        .store()
+        .set_status(
+            &sibling.thread_id,
+            s1_protocol::model::ThreadStatus::Running,
+            now_ms(),
+        )
+        .unwrap();
+    let busy = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(busy.code, ErrorCode::ThreadBusy);
+    assert_eq!(busy.params["thread_id"], sibling.thread_id.to_string());
+    h.engine
+        .store()
+        .set_status(
+            &sibling.thread_id,
+            s1_protocol::model::ThreadStatus::Idle,
+            now_ms(),
+        )
+        .unwrap();
+
+    let moved = h.engine.handle(&request).await.unwrap();
+    let path = PathBuf::from(moved["worktree_path"].as_str().unwrap());
+    assert_eq!(moved["branch"], "move/parser");
+    assert_eq!(
+        std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+        "Original text\n"
+    );
+    assert_eq!(exit_code(&h.run("edit").await), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+        "Edited in turn 1\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local).unwrap(),
+        "Source checkout changes\n"
+    );
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&h.thread)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("move/parser")
+    );
+}

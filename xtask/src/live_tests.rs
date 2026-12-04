@@ -27,6 +27,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/workbench.test.tsx",
     "app/visual/worktree-location.test.tsx",
     "app/visual/worktree-management.test.tsx",
+    "app/visual/worktree-move.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
 #[derive(Debug)]
