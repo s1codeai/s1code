@@ -1314,6 +1314,18 @@ impl Engine {
         {
             args.push("--force");
         }
+        let mut keep = after.worktree_cleanup;
+        if intent.non_force() && keep.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
+            keep.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
+        }
+        if inspect_files(&path, &keep).await.is_some() {
+            return Ok(inspected_removal(
+                &path,
+                &current,
+                &rechecked,
+                ChangedSinceCheck,
+            ));
+        }
         args.extend(["--", &as_str]);
         let remove = worktree::git(Path::new(&project.workspace_root), &args).await;
         if let Err(error) = remove {

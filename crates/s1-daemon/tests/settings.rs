@@ -548,6 +548,109 @@ async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
 }
 
 #[tokio::test]
+async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
+    use s1_protocol::ops::WorkspaceStrategy;
+    use s1_protocol::rpc::Request;
+    use s1_protocol::worktree::{WorktreeCleanupRules, WorktreeKeepWhen};
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    let root = std::path::Path::new(&h.project.workspace_root);
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    std::fs::write(root.join("tracked"), "original").unwrap();
+    git(&["add", "tracked"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-m",
+        "tracked",
+    ]);
+    let remote = h._dir.path().join("origin.git");
+    git(&["clone", "--bare", ".", remote.to_str().unwrap()]);
+    git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&["fetch", "origin"]);
+    git(&["remote", "set-head", "origin", "main"]);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let thread = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("cleanup/race".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    h.engine
+        .handle(&Request {
+            id: "archive".into(),
+            op: "thread.update".into(),
+            params: serde_json::json!({ "thread_id": thread.thread_id, "archived": true }),
+        })
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(WorktreeCleanupRules {
+                worktree_keep_when: WorktreeKeepWhen::TrackedChanges,
+                worktree_unchanged: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let upload_pack = h._dir.path().join("upload-pack");
+    let fetched = h._dir.path().join("fetched");
+    std::fs::write(&upload_pack, format!(
+        "#!/bin/sh\nif test -e '{fetched}'; then printf edited > '{tracked}'; else touch '{fetched}'; fi\nexec git-upload-pack \"$@\"\n",
+        fetched = fetched.display(),
+        tracked = path.join("tracked").display(),
+    )).unwrap();
+    std::fs::set_permissions(&upload_pack, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(&[
+        "config",
+        "remote.origin.uploadpack",
+        upload_pack.to_str().unwrap(),
+    ]);
+    let result = h
+        .engine
+        .handle(&Request {
+            id: "sweep".into(),
+            op: "worktree.cleanup".into(),
+            params: serde_json::json!({}),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        result["entries"][0]["reason"], "changed_since_check",
+        "{result}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path.join("tracked")).unwrap(),
+        "edited"
+    );
+}
+
+#[tokio::test]
 async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     use s1_protocol::ops::WorkspaceStrategy;
     use s1_protocol::rpc::Request;
