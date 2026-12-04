@@ -130,6 +130,10 @@ pub struct Settings {
     pub agents: Vec<AgentSettings>,
     #[serde(default)]
     pub maintenance: Maintenance,
+    #[serde(default)]
+    pub worktrees_directory: String,
+    #[serde(default)]
+    pub previous_worktrees_directories: Vec<String>,
 }
 
 impl Settings {
@@ -175,6 +179,8 @@ pub struct SettingsUpdateParams {
     pub agents: Vec<AgentSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance: Option<Maintenance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees_directory: Option<String>,
 }
 
 #[cfg(test)]

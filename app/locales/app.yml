@@ -3168,3 +3168,21 @@ rewind.failure.unexpected:
 rewind.failure.stranded:
   en: "Could not rewind, and your files could not be put back. They are saved at %{backup}."
   zh-CN: "回退失败，文件也未能恢复，已保存在 %{backup}。"
+settings.worktree.location:
+  en: "Worktree location"
+  zh-CN: "Worktree 存放位置"
+settings.worktree.locationHint:
+  en: "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the s1code data folder."
+  zh-CN: "新建 worktree 存放的文件夹，例如 ~/worktrees。现有 worktree 保持原位置。留空时使用 s1code 数据目录。"
+settings.worktree.defaultLocation:
+  en: "Default"
+  zh-CN: "默认"
+settings.worktree.reset:
+  en: "Reset"
+  zh-CN: "重置"
+settings.worktree.resetLocation:
+  en: "Reset worktree location to default"
+  zh-CN: "恢复默认 Worktree 存放位置"
+settings.worktree.invalidLocation:
+  en: "Choose an absolute folder or a path starting with ~/ that is not a filesystem root."
+  zh-CN: "请输入绝对文件夹路径或以 ~/ 开头的路径，且不能指向文件系统根目录。"

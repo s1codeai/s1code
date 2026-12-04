@@ -19,3 +19,4 @@ pub mod store;
 pub mod terminal;
 pub mod titles;
 mod workspace;
+mod worktrees_directory;

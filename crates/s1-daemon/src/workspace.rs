@@ -7,6 +7,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use crate::engine::Engine;
 use crate::git::worktree::{self, GitError, Worktree};
 use crate::store::{NewThread, StoreError};
+use crate::worktrees_directory::{self, DirectoryError};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum WorkspaceError {
@@ -24,6 +25,8 @@ pub(crate) enum WorkspaceError {
     InvalidField(&'static str),
     #[error(transparent)]
     Create(GitError),
+    #[error(transparent)]
+    Directory(#[from] DirectoryError),
 }
 
 impl From<WorkspaceError> for RpcError {
@@ -47,6 +50,7 @@ impl From<WorkspaceError> for RpcError {
             WorkspaceError::InvalidField(field) => {
                 Self::new(ErrorCode::InvalidParams).with("field", field)
             }
+            WorkspaceError::Directory(error) => error.into(),
             WorkspaceError::Create(error) => {
                 tracing::warn!("worktree creation failed: {error}");
                 Self::new(ErrorCode::Internal).with("operation", "worktree_create")
@@ -109,7 +113,7 @@ fn nonempty<'a>(value: &'a str, field: &'static str) -> Result<&'a str, Workspac
 }
 
 impl Engine {
-    fn worktrees_root(&self) -> PathBuf {
+    fn default_worktrees_root(&self) -> PathBuf {
         let home = self.home();
         if home.as_os_str().is_empty() {
             std::env::temp_dir().join("s1code-worktrees")
@@ -227,7 +231,13 @@ impl Engine {
             }
             None => worktree::temporary_branch(),
         };
-        let path = worktree::managed_path(&self.worktrees_root(), root, &common, &branch);
+        let directory = worktrees_directory::resolve(
+            &self.settings().worktrees_directory,
+            &self.default_worktrees_root(),
+        )?;
+        let candidate = worktree::managed_path(&directory, root, &common, &branch);
+        let path = worktrees_directory::managed_location(&candidate, &directory)
+            .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
         worktree::add(root, &tree, &start)
             .await

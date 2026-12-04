@@ -103,6 +103,7 @@ pub struct SettingsView {
     pub follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
+    pub worktrees_directory: String,
     pub agents: Vec<AgentSettingsView>,
 }
 
@@ -438,6 +439,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         follow_up: s.follow_up().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
+        worktrees_directory: s.worktrees_directory.clone(),
         agents: s.agents.iter().map(agent_settings).collect(),
     }
 }

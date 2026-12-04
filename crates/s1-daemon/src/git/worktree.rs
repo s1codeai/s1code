@@ -224,7 +224,7 @@ pub fn managed_path(
         .join(format!("{}-{hash}", branch_prefix(branch)));
     let mut candidate = base.clone();
     let mut suffix = 2;
-    while candidate.exists() {
+    while std::fs::symlink_metadata(&candidate).is_ok() {
         candidate = PathBuf::from(format!("{}-{suffix}", base.display()));
         suffix += 1;
     }

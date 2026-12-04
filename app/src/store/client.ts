@@ -305,6 +305,8 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
   });
 }
 
+export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
+
 export const refreshAgents = () => Client.refreshAgents(LOCAL);
 export const daemonInfo = (): Promise<DaemonInfoView | null> => Client.daemonInfo(LOCAL).then((info) => info ?? null);
 export const restartDaemon = () => Client.restartDaemon(LOCAL);

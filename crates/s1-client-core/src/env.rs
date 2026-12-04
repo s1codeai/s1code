@@ -258,7 +258,11 @@ mod tests {
         assert_eq!(env.permissions().count(), 0);
         let stale = env.apply(5, EnvEvent::AgentsChanged { agents: vec![] });
         assert!(!stale.agents);
-        let mut settings = Settings::default();
+        let mut settings = Settings {
+            worktrees_directory: "/worktrees".into(),
+            previous_worktrees_directories: vec!["/old-worktrees".into()],
+            ..Settings::default()
+        };
         settings.maintenance.keep_awake = true;
         let changed = env.apply(
             6,
@@ -268,6 +272,11 @@ mod tests {
         );
         assert!(changed.settings);
         assert!(env.settings().maintenance.keep_awake);
+        assert_eq!(env.settings().worktrees_directory, "/worktrees");
+        assert_eq!(
+            env.settings().previous_worktrees_directories,
+            ["/old-worktrees"]
+        );
         let same = env.apply(7, EnvEvent::SettingsChanged { settings });
         assert!(!same.settings);
     }

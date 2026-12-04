@@ -7,6 +7,7 @@ export type TextFieldProps = {
   placeholder: string;
   label: string;
   mono?: boolean;
+  disabled?: boolean;
   width?: "full" | "medium" | "small";
   testID?: string;
   onCommit: (value: string) => void;
@@ -25,6 +26,7 @@ export function TextField(props: TextFieldProps) {
       value={draft() ?? props.value}
       placeholder={props.placeholder}
       accessibilityLabel={props.label}
+      readonly={props.disabled}
       autoCorrect={false}
       submitBehavior="blurAndSubmit"
       onChange={({ value }) => draft.set(value)}

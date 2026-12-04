@@ -137,7 +137,7 @@ async fn settings_round_trip_and_shape_new_threads() {
                 follow_up: None,
             }),
             agents: vec![fake],
-            maintenance: None,
+            ..SettingsUpdateParams::default()
         },
     )
     .await;
@@ -397,14 +397,8 @@ async fn follow_ups_queue_by_default_and_steer_when_asked() {
     );
 }
 
-#[tokio::test]
-async fn thread_create_prepares_and_registers_a_worktree() {
-    let h = harness(Duration::ZERO).await;
+fn seed_git(h: &Harness) {
     let root = std::path::Path::new(&h.project.workspace_root);
-    h.engine.set_paths(DaemonPaths {
-        home: h._dir.path().join("daemon"),
-        ..DaemonPaths::default()
-    });
     for args in [
         &["init", "-b", "main"][..],
         &[
@@ -425,6 +419,16 @@ async fn thread_create_prepares_and_registers_a_worktree() {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
     }
+}
+
+#[tokio::test]
+async fn thread_create_prepares_and_registers_a_worktree() {
+    let h = harness(Duration::ZERO).await;
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    seed_git(&h);
     let mut params = serde_json::to_value(create(&h)).unwrap();
     params["workspace_strategy"] = serde_json::json!({
         "type": "worktree",
@@ -441,4 +445,71 @@ async fn thread_create_prepares_and_registers_a_worktree() {
         Some("test/shared-workspace-strategy")
     );
     assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
+}
+
+#[tokio::test]
+async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    let locations = tempfile::tempdir().unwrap();
+    let a = locations.path().join("a").display().to_string();
+    let b = locations.path().join("b").display().to_string();
+    let alias = locations.path().join("root-link");
+    std::os::unix::fs::symlink("/", &alias).unwrap();
+    let set = |directory: &str| {
+        let params = serde_json::from_value(serde_json::json!({
+            "worktrees_directory": directory,
+            "previous_worktrees_directories": ["/ignored"]
+        }))
+        .unwrap();
+        let client = &h.client;
+        async move { client.request::<SettingsUpdate>(&params).await }
+    };
+    let mut created = Vec::new();
+    for (value, previous) in [
+        (a.as_str(), vec![]),
+        (b.as_str(), vec![a.as_str()]),
+        ("", vec![a.as_str(), b.as_str()]),
+        (a.as_str(), vec![b.as_str()]),
+    ] {
+        let settings = serde_json::to_value(set(value).await.unwrap()).unwrap();
+        assert_eq!(settings["worktrees_directory"], value);
+        assert_eq!(
+            settings["previous_worktrees_directories"],
+            serde_json::json!(previous)
+        );
+        if created.len() < 2 {
+            let thread = h
+                .client
+                .request::<ThreadCreate>(&ThreadCreateParams {
+                    workspace_strategy: Some(s1_protocol::ops::WorkspaceStrategy::Worktree {
+                        base_ref: "main".into(),
+                        branch: Some(format!("locations/{}", created.len())),
+                        start_from_origin: Some(false),
+                    }),
+                    ..create(&h)
+                })
+                .await
+                .unwrap();
+            let path = std::path::PathBuf::from(thread.worktree_path.unwrap());
+            assert!(path.starts_with(std::fs::canonicalize(value).unwrap()));
+            created.push(path);
+        }
+    }
+    assert!(created.iter().all(|path| path.join(".git").is_file()));
+    for (value, reason) in [
+        ("relative", "not_absolute"),
+        ("/", "filesystem_root"),
+        (alias.to_str().unwrap(), "filesystem_root"),
+    ] {
+        let error = set(value).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+        assert_eq!(error.params["field"], "worktreesDirectory");
+        assert_eq!(error.params["reason"], reason);
+    }
+    let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(settings).unwrap()["worktrees_directory"],
+        a
+    );
 }

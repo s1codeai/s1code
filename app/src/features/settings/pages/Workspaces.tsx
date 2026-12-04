@@ -1,13 +1,15 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
+import { agents, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
-import { persist, reveal } from "../../shell/feedback";
+import { persist, reportAsync, reveal } from "../../shell/feedback";
+import { failureText } from "../../shell/failures";
 import { shortPath } from "../../shell/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { isRenaming, startRename } from "../../shell/state";
@@ -68,6 +70,41 @@ function WorkspaceRow(props: { project: ProjectView }) {
   );
 }
 
+function WorktreeLocation() {
+  const live = () => source() === "live";
+  const save = (value: string) => {
+    if (!live()) return;
+    reportAsync(saveWorktreesDirectory(value), (code) =>
+      code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code),
+    );
+  };
+  return (
+    <SettingGroup>
+      <SettingRow title={t("settings.worktree.location")} description={t("settings.worktree.locationHint")}>
+        <TextField
+          testID="worktrees-location"
+          label={t("settings.worktree.location")}
+          placeholder={t("settings.worktree.defaultLocation")}
+          value={settings().worktreesDirectory}
+          width="small"
+          mono
+          disabled={!live()}
+          onCommit={save}
+        />
+        <If when={settings().worktreesDirectory !== ""}>
+          <Button
+            label={t("settings.worktree.reset")}
+            accessibilityLabel={t("settings.worktree.resetLocation")}
+            testID="worktrees-location-reset"
+            disabled={!live()}
+            onPress={() => save("")}
+          />
+        </If>
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
 export function WorkspacesPage() {
   return (
     <View testID="settings-page-workspaces">
@@ -83,6 +120,7 @@ export function WorkspacesPage() {
           </Each>
         </If>
       </SettingGroup>
+      <WorktreeLocation />
     </View>
   );
 }
