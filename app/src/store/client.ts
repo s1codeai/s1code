@@ -187,6 +187,7 @@ export function openThread(threadId: string, envId: string = LOCAL) {
     Client.onThreadItems(envId, threadId, (ids) => syncItems(envId, ids)),
     Client.onTurns(envId, threadId, (next) => turnsSignal.set(next)),
   ];
+  void Client.refreshGitStatus(envId, threadId);
 }
 
 export function startNewThread(projectId?: string) {
@@ -306,6 +307,11 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
 }
 
 export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
+
+export function refreshCurrentGitStatus() {
+  const thread = currentThread();
+  if (thread) void Client.refreshGitStatus(thread.envId, thread.threadId);
+}
 
 export const refreshAgents = () => Client.refreshAgents(LOCAL);
 export const daemonInfo = (): Promise<DaemonInfoView | null> => Client.daemonInfo(LOCAL).then((info) => info ?? null);

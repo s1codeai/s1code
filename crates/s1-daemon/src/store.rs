@@ -396,6 +396,24 @@ impl Store {
         self.thread(id).map(Some)
     }
 
+    pub(crate) fn record_git_status(
+        &self,
+        id: &ThreadId,
+        expected_path: Option<&str>,
+        expected_branch: Option<&str>,
+        branch: Option<&str>,
+        status: Option<&GitStatus>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = status.map(serde_json::to_string).transpose()?;
+        let changed = self.lock().execute(
+            "UPDATE threads SET git_status = ?4, branch = ?5
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3
+               AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
+            params![id.as_str(), expected_path, expected_branch, value, branch],
+        )?;
+        (changed != 0).then(|| self.thread(id)).transpose()
+    }
+
     pub fn set_context_report(
         &self,
         id: &ThreadId,

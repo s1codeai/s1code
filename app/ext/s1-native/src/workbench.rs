@@ -4,7 +4,7 @@ use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
-    GitDiffGet, GitRefsList, GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList,
+    GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList,
     WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
@@ -146,6 +146,12 @@ pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -
                 ..RollbackView::default()
             }
         }
+    }
+}
+
+pub async fn refresh_git_status(thread_id: String) {
+    if let Some(session) = session::current() {
+        let _ = session.request::<GitStatusRefresh>(&thread_ref(thread_id)).await;
     }
 }
 

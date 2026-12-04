@@ -135,6 +135,9 @@ pub struct ProjectView {
 pub struct GitStatusView {
     pub branch: Option<String>,
     pub dirty_files: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_upstream: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -160,6 +163,7 @@ pub struct ThreadView {
     pub status: ThreadStatus,
     pub busy: bool,
     pub worktree_path: Option<String>,
+    pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<crate::codes::PendingRequestKind>,
@@ -486,9 +490,13 @@ pub fn thread(
         status: status.into(),
         busy: status.is_busy(),
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
+        branch: t.branch.clone(),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
             dirty_files: git.dirty_files,
+            ahead: git.ahead,
+            behind: git.behind,
+            has_upstream: git.has_upstream,
         }),
         context_updated_at: t.context_updated_at.map(|at| at as f64),
         pending_request: t

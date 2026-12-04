@@ -15,7 +15,7 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegationStatus, Item, ItemBody, ItemStatus,
 };
-use s1_protocol::model::{GitStatus, PendingRequestKind, now_ms};
+use s1_protocol::model::{PendingRequestKind, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
 use tokio::sync::broadcast;
@@ -180,18 +180,16 @@ fn exit_code(items: &[Item]) -> Option<i32> {
 
 fn assert_git_status(h: &Harness, dirty_files: u32) {
     let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
-    assert_eq!(
-        snapshot
-            .threads
-            .iter()
-            .find(|thread| thread.thread_id == h.thread)
-            .unwrap()
-            .git_status,
-        Some(GitStatus {
-            branch: Some("main".into()),
-            dirty_files
-        })
-    );
+    let status = snapshot
+        .threads
+        .iter()
+        .find(|thread| thread.thread_id == h.thread)
+        .unwrap()
+        .git_status
+        .as_ref()
+        .unwrap();
+    assert_eq!(status.branch.as_deref(), Some("main"));
+    assert_eq!(status.dirty_files, dirty_files);
 }
 
 #[tokio::test]
@@ -1677,4 +1675,69 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
             Some("s1code/fix-parser")
         );
     }
+}
+
+#[tokio::test]
+async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
+    use s1_protocol::ops::{GitStatusRefresh, ThreadRef};
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Ahead",
+        ],
+    );
+    let mut events = h.engine.hub().subscribe_env();
+    let _ = h.run("edit").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let Some(EnvEvent::ThreadUpserted { thread }) =
+                events.recv().await.unwrap().env_event()
+            else {
+                continue;
+            };
+            if thread.thread_id == h.thread {
+                let status = serde_json::to_value(&thread.git_status).unwrap();
+                if status["has_upstream"] == true {
+                    assert_eq!(status["ahead"], 1);
+                    assert_eq!(status["behind"], 0);
+                    assert_eq!(status["branch"], "main");
+                    assert_eq!(status["dirty_files"], 7);
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("turn completion refreshes Git divergence");
+    let snapshot = h.engine.store().thread(&h.thread).unwrap();
+    let status = serde_json::to_value(snapshot.git_status).unwrap();
+    assert_eq!(status["ahead"], 1);
+    git(
+        &repo,
+        &["restore", "--worktree", "--", "fixture/modify.txt"],
+    );
+    let request = Request::new::<GitStatusRefresh>(
+        "refresh",
+        &ThreadRef {
+            thread_id: h.thread.clone(),
+        },
+    )
+    .unwrap();
+    let refreshed = h.engine.handle(&request).await.unwrap();
+    assert_eq!(refreshed["ahead"], 1);
+    assert_eq!(refreshed["dirty_files"], 6);
+    let stored = h.engine.store().thread(&h.thread).unwrap();
+    assert_eq!(serde_json::to_value(stored.git_status).unwrap(), refreshed);
 }

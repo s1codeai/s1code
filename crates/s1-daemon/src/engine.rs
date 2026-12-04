@@ -10,12 +10,12 @@ use s1_protocol::model::{
 };
 use s1_protocol::ops::{
     AgentList, AgentRefresh, AgentWorkspaceCatalog, DaemonInfo, DaemonInfoGet, EditorList,
-    EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitSummaryGet, Hello,
-    HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
-    ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
-    SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
-    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
-    WorkspaceStrategy,
+    EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitStatusRefresh,
+    GitSummaryGet, Hello, HelloParams, HelloResult, MessageAccepted, MessageSend,
+    PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
+    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
+    WorkspaceFileRead, WorkspaceSearchQuery, WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -696,6 +696,10 @@ impl Engine {
                 let params = request.params::<ThreadContextGet>()?;
                 let report = self.store().context_report(&params.thread_id)?;
                 to_value(Ok(s1_protocol::context::ThreadContext { report }))
+            }
+            GitStatusRefresh::NAME => {
+                let params = request.params::<GitStatusRefresh>()?;
+                to_value(crate::git::status::refresh_thread(&self.shared, &params.thread_id).await)
             }
             GitSummaryGet::NAME => {
                 let params = request.params::<GitSummaryGet>()?;

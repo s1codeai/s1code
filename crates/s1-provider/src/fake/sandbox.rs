@@ -84,6 +84,9 @@ fn parse_status(porcelain: &str) -> Option<GitStatus> {
     Some(GitStatus {
         branch: branch?,
         dirty_files,
+        ahead: 0,
+        behind: 0,
+        has_upstream: false,
     })
 }
 

@@ -1,3 +1,4 @@
+import { gitStatusDetail } from "../composer/EnvBar";
 import { locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
@@ -107,12 +108,16 @@ function EditorRow(props: { thread: ThreadView }) {
 }
 
 function BranchRow(props: { thread: ThreadView }) {
-  const summary = () => summaryOf(props.thread);
+  const status = () => props.thread.gitStatus;
+  const checkedOut = () => status() ? status()?.branch : summaryOf(props.thread)?.branch ?? props.thread.branch;
+  const label = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
   return (
-    <If when={summary()?.branch}>
+    <If when={label()}>
       {(branch) => (
-        <ContextMenu trigger={<Row icon="branch" label={branch()} testID="details-branch" tooltip={branch()} />}>
-          <MenuItem label={t("details.copyBranch")} onSelect={() => copyText(branch())} />
+        <ContextMenu trigger={<Row icon="branch" label={branch()} testID="details-branch" tooltip={branch()} detail={
+          <If when={status()}>{(git) => <Txt size="small" tone="3" lines={1}>{gitStatusDetail(git())}</Txt>}</If>
+        } />}>
+          <MenuItem label={t("details.copyBranch")} disabled={!checkedOut()} onSelect={() => copyText(checkedOut() ?? "")} />
         </ContextMenu>
       )}
     </If>

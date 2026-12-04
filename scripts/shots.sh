@@ -19,7 +19,7 @@ case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
-  app/visual/workbench.test.tsx)
+  app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     printf '\n#[test]\nfn trims_both_sides() {\n    assert_eq!(parse_line(" a = b "), Some(("a", "b")));\n}\n' >>"$work/sandbox/src/parser.rs" ;;
   *) seed sandbox "fix parser" ;;

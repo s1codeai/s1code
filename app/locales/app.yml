@@ -3189,3 +3189,9 @@ settings.worktree.invalidLocation:
 system.branchNotRenamed:
   en: "Branch not renamed"
   zh-CN: "分支未重命名"
+envbar.gitAhead:
+  en: "↑%{count}"
+  zh-CN: "↑%{count}"
+envbar.gitBehind:
+  en: "↓%{count}"
+  zh-CN: "↓%{count}"

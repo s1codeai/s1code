@@ -358,6 +358,12 @@ op!(
 );
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
+op!(
+    GitStatusRefresh,
+    "git.status.refresh",
+    ThreadRef,
+    Option<crate::model::GitStatus>
+);
 op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
 op!(
     CheckpointRollback,

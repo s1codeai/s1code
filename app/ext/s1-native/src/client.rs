@@ -529,6 +529,12 @@ impl Client {
         }
     }
 
+    pub async fn refresh_git_status(env_id: String, thread_id: String) {
+        if local(&env_id) {
+            workbench::refresh_git_status(thread_id).await;
+        }
+    }
+
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         match remote(&env_id) {
             Some(view) => view,

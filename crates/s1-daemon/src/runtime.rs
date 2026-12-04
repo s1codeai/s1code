@@ -1419,6 +1419,13 @@ impl Runtime {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
         }
         self.capture_checkpoint(turn);
+        let shared = self.shared.clone();
+        let thread = self.thread_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = crate::git::status::refresh_thread(&shared, &thread).await {
+                tracing::debug!(%thread, "unable to refresh Git status: {error}");
+            }
+        });
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,

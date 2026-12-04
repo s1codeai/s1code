@@ -1,6 +1,7 @@
 pub(crate) mod branch_name;
 pub mod checkpoint;
 pub mod process;
+pub(crate) mod status;
 pub(crate) mod worktree;
 
 use std::collections::{HashMap, HashSet};
@@ -301,6 +302,34 @@ impl Git {
             .into_iter()
             .filter_map(|path| untracked_file(&self.root, path, with_patch))
             .collect())
+    }
+
+    pub(crate) async fn live_status(
+        &self,
+    ) -> Result<Option<s1_protocol::model::GitStatus>, RpcError> {
+        if !self.is_repo().await {
+            return Ok(None);
+        }
+        let status = self
+            .listing(
+                &[
+                    "status",
+                    "--porcelain=v2",
+                    "--branch",
+                    "-z",
+                    "--untracked-files=all",
+                ],
+                0,
+            )
+            .await?;
+        let branch = parse_branch(&status);
+        Ok(Some(s1_protocol::model::GitStatus {
+            branch: branch.head,
+            dirty_files: u32::try_from(parse_status(&status, "").files.len()).unwrap_or(u32::MAX),
+            ahead: branch.ahead,
+            behind: branch.behind,
+            has_upstream: branch.upstream.is_some(),
+        }))
     }
 
     pub async fn summary(&self) -> Result<GitSummary, RpcError> {

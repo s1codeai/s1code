@@ -7,7 +7,7 @@ import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/
 import { Shell } from "./src/features/shell/Shell";
 import { restoreWorkbench } from "./src/features/shell/state";
 import { restoreLocale } from "./src/i18n/locale";
-import { boot } from "./src/store/client";
+import { boot, refreshCurrentGitStatus } from "./src/store/client";
 import { restoreTheme } from "./src/ui/appearance";
 
 const windowOpen = signal(true);
@@ -39,7 +39,10 @@ mount(() => (
       windowOpen.set(event.open);
       if (!event.open) setWindowFocused(false);
     }}
-    onFocusChange={(event) => setWindowFocused(event.focused)}
+    onFocusChange={(event) => {
+      setWindowFocused(event.focused);
+      if (event.focused) refreshCurrentGitStatus();
+    }}
   >
     {Shell}
   </Window>

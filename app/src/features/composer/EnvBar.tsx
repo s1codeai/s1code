@@ -35,6 +35,14 @@ export function connectionDetail(env: EnvironmentView | undefined): string {
   return env ? connectionDetails[env.connection](env) : t("transport.local");
 }
 
+export function gitStatusDetail(git: NonNullable<ThreadView["gitStatus"]>): string {
+  const parts = [];
+  if (git.ahead > 0) parts.push(t("envbar.gitAhead", { count: git.ahead }));
+  if (git.behind > 0) parts.push(t("envbar.gitBehind", { count: git.behind }));
+  parts.push(git.dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git.dirtyFiles));
+  return parts.join(" · ");
+}
+
 function EnvTrigger(props: { envId: string; branch?: string; project?: string; testID: string }) {
   const env = () => environmentOf(props.envId);
   return (
@@ -50,7 +58,7 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
       trailing={
         <If when={props.branch}>
           {(branch) => (
-            <View class="min-w-0 max-w-[45%] shrink-0 flex-row items-center gap-1.5 pl-1">
+            <View class="min-w-0 max-w-[260px] shrink flex-row items-center gap-1.5 pl-1">
               <Icon name="branch" size={14} tone="3" />
               <Txt testID="git-status" size="small" tone="3" lines={1} shrink>{branch()}</Txt>
             </View>
@@ -64,12 +72,15 @@ function EnvTrigger(props: { envId: string; branch?: string; project?: string; t
   );
 }
 
-export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
+export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; branch?: string | null; root?: string; project?: string; testID: string; placement?: "top" | "bottom" }) {
   const id = () => props.envId ?? LOCAL;
-  const branch = () => props.git ? props.git.branch || t("envbar.detached") : undefined;
+  const branch = () => props.git ? props.git.branch || t("envbar.detached") : props.branch ?? undefined;
+  const statusLine = () => props.git
+    ? t("envbar.gitStatus", { branch: branch() ?? "", status: gitStatusDetail(props.git) })
+    : branch();
   const env = () => environmentOf(id());
   return (
-    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger branch={branch()} envId={id()} project={props.project} testID={props.testID} />}>
+    <Menu label={t("envbar.runOn")} align="start" placement={props.placement ?? "top"} trigger={<EnvTrigger branch={statusLine()} envId={id()} project={props.project} testID={props.testID} />}>
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
         checkable
@@ -82,7 +93,7 @@ export function EnvMenu(props: { envId?: string; git?: ThreadView["gitStatus"]; 
         {(git) => (
           <MenuNote text={t("envbar.gitStatus", {
             branch: branch() ?? "",
-            status: git().dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git().dirtyFiles),
+            status: gitStatusDetail(git()),
           })} />
         )}
       </If>
@@ -112,6 +123,7 @@ export function EnvBar(props: { root?: string; project?: string }) {
         <EnvMenu
           envId={scope.thread()?.envId}
           git={scope.thread()?.gitStatus}
+          branch={scope.thread()?.branch}
           root={props.root}
           project={props.project}
           testID={scopedTestId(scope, "env-menu")}
