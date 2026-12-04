@@ -472,12 +472,9 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
         ("", vec![a.as_str(), b.as_str()]),
         (a.as_str(), vec![b.as_str()]),
     ] {
-        let settings = serde_json::to_value(set(value).await.unwrap()).unwrap();
-        assert_eq!(settings["worktrees_directory"], value);
-        assert_eq!(
-            settings["previous_worktrees_directories"],
-            serde_json::json!(previous)
-        );
+        let settings = set(value).await.unwrap();
+        assert_eq!(settings.worktrees_directory, value);
+        assert_eq!(settings.previous_worktrees_directories, previous);
         if created.len() < 2 {
             let thread = h
                 .client
