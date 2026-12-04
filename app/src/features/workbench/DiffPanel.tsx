@@ -86,7 +86,7 @@ function chosenTurn(): string | null {
 function hunkSignature(turn: string | null): string {
   return edits()
     .filter((edit) => edit.turnId === turn)
-    .map((edit) => `${edit.path}:${edit.hunks.length}`)
+    .map((edit) => `${edit.path}:${JSON.stringify(edit.hunks)}`)
     .join(",");
 }
 
@@ -193,12 +193,12 @@ function ScopeMenu(props: { thread: ThreadView }) {
       <If when={hasCheckpoints()}>
         <MenuItem label={t("diff.scope.thread")} checkable checked={scope() === "thread"} testID="diff-scope-thread" onSelect={() => requestDiffScope("thread")} />
       </If>
-      <If when={turns().length > 1}>
+      <If when={turns().some((id) => id !== currentTurns().at(-1)?.turnId)}>
         <SubMenu label={t("diff.scope.turns")}>
           <Each of={[...turns()].reverse()}>
-            {(id, index) => (
+            {(id) => (
               <MenuItem
-                label={t("diff.scope.turnNumber", { n: String(turns().length - index()) })}
+                label={t("diff.scope.turnNumber", { n: String(currentTurns().findIndex((turn) => turn.turnId === id()) + 1) })}
                 checkable
                 checked={scope() === "turn" && turnId() === id()}
                 onSelect={() => requestDiffScope("turn", id())}

@@ -303,8 +303,9 @@ async fn prepare(cwd: &Path, repo: &Repository, index: &TempIndex) -> Result<(),
 }
 
 fn unreadable(stderr: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(stderr);
-    text.contains("could not open directory") || text.contains("Permission denied")
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .any(|line| line.starts_with("warning: could not open directory "))
 }
 
 async fn add(cwd: &Path, index: &TempIndex, exclusions: &[String]) -> Result<(), CheckpointError> {

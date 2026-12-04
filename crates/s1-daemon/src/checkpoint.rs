@@ -24,7 +24,7 @@ pub struct Checkpoints {
     hub: Option<Arc<crate::hub::Hub>>,
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     timeouts: Mutex<HashMap<PathBuf, u32>>,
-    pending: Mutex<HashMap<ThreadId, (TurnId, JoinHandle<()>)>>,
+    pending: Mutex<HashMap<ThreadId, Pending>>,
     changes: watch::Sender<u64>,
 }
 
@@ -37,6 +37,16 @@ impl Default for Checkpoints {
             pending: Mutex::default(),
             changes: watch::Sender::new(0),
         }
+    }
+}
+
+type Pending = (Vec<TurnId>, JoinHandle<()>);
+
+struct Chained(JoinHandle<()>);
+
+impl Drop for Chained {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -174,16 +184,20 @@ impl Checkpoints {
         };
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         pending.retain(|_, (_, capture)| !capture.is_finished());
-        let previous = pending.remove(&thread);
+        let (mut turns, previous) = match pending.remove(&thread) {
+            Some((turns, previous)) => (turns, Some(Chained(previous))),
+            None => (Vec::new(), None),
+        };
         let checkpoints = Arc::clone(self);
         let captured = turn.clone();
         let capture = tokio::spawn(async move {
-            if let Some((_, previous)) = previous {
-                let _ = previous.await;
+            if let Some(mut previous) = previous {
+                let _ = (&mut previous.0).await;
             }
             checkpoints.capture(&store, &captured, &cwd).await;
         });
-        pending.insert(thread, (turn, capture));
+        turns.push(turn);
+        pending.insert(thread, (turns, capture));
     }
 
     pub async fn baseline(&self, store: &Store, thread: &ThreadId, cwd: &Path, ordinal: u32) {
@@ -193,13 +207,15 @@ impl Checkpoints {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(thread);
-        if let Some((turn, mut previous)) = previous
+        if let Some((turns, mut previous)) = previous
             && tokio::time::timeout_at(deadline, &mut previous).await.is_err()
         {
             previous.abort();
             if previous.await.is_err_and(|err| err.is_cancelled()) {
                 tracing::warn!(thread = %thread, "checkpoint capture abandoned before the next turn");
-                self.abandon(store, &turn);
+                for turn in &turns {
+                    self.abandon(store, turn);
+                }
             }
             return;
         }
@@ -209,20 +225,19 @@ impl Checkpoints {
         }
         let work = async {
             let _guard = self.lock(cwd).await;
-            match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
-                Ok(true) => return,
-                Ok(false) => {}
-                Err(CheckpointError::NotARepository) => {
-                    if store.checkpoint(thread, ordinal).ok().flatten().is_some() {
-                        return;
-                    }
+            let saved = store.checkpoint(thread, ordinal).ok().flatten();
+            let captured = match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
+                Ok(true) if saved.is_some() => return,
+                Ok(true) => self.adopt(cwd, thread, ordinal).await,
+                Err(CheckpointError::NotARepository) if saved.is_some() => return,
+                Ok(false) | Err(CheckpointError::NotARepository) => {
+                    self.snapshot(cwd, thread, ordinal, None).await
                 }
                 Err(err) => {
                     tracing::warn!(thread = %thread, "checkpoint baseline lookup failed: {err}");
                     return;
                 }
-            }
-            let captured = self.snapshot(cwd, thread, ordinal, None).await;
+            };
             self.record(
                 store,
                 Checkpoint {
@@ -245,6 +260,14 @@ impl Checkpoints {
         let Ok((thread, ordinal)) = store.turn_ordinal(turn) else {
             return;
         };
+        if store
+            .checkpoint(&thread, ordinal)
+            .ok()
+            .flatten()
+            .is_some_and(|saved| saved.turn_id.as_ref() == Some(turn) && saved.status == CheckpointStatus::Ready)
+        {
+            return;
+        }
         self.record(
             store,
             Checkpoint {
@@ -726,5 +749,59 @@ mod tests {
             s1_protocol::event::ThreadEvent::Checkpoint { checkpoint }
                 if checkpoint.turn_id == Some(first) && checkpoint.status == CheckpointStatus::Ready
         ));
+    }
+
+    #[tokio::test]
+    async fn a_baseline_ref_without_a_row_is_recorded_on_retry() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        git::capture(cwd, &checkpoint_ref(&thread, 0), None, None)
+            .await
+            .unwrap();
+        Checkpoints::default().baseline(&store, &thread, cwd, 0).await;
+        let saved = store.checkpoint(&thread, 0).unwrap().unwrap();
+        assert_eq!(saved.status, CheckpointStatus::Ready);
+        assert_eq!(store.events_after(&thread, 0, 10).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn abandoning_a_chain_cancels_every_queued_capture_but_keeps_ready_ones() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let thread = thread(&store, cwd);
+        let checkpoints = Arc::new(Checkpoints::default());
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        let first = turn(&store, &thread);
+        checkpoints.capture(&store, &first, cwd).await;
+        let second = turn(&store, &thread);
+        let third = turn(&store, &thread);
+        let held = checkpoints.lock(cwd).await;
+        checkpoints.spawn_capture(store.clone(), first.clone(), cwd.to_path_buf());
+        checkpoints.spawn_capture(store.clone(), second.clone(), cwd.to_path_buf());
+        checkpoints.spawn_capture(store.clone(), third.clone(), cwd.to_path_buf());
+        tokio::time::pause();
+        checkpoints.baseline(&store, &thread, cwd, 3).await;
+        tokio::time::resume();
+        drop(held);
+        tokio::task::yield_now().await;
+        let statuses: Vec<_> = store
+            .checkpoints(&thread)
+            .unwrap()
+            .iter()
+            .map(|checkpoint| (checkpoint.ordinal, checkpoint.status))
+            .collect();
+        assert_eq!(
+            statuses,
+            [
+                (0, CheckpointStatus::Ready),
+                (1, CheckpointStatus::Ready),
+                (2, CheckpointStatus::Error),
+                (3, CheckpointStatus::Error),
+            ]
+        );
+        assert!(!git::has_ref(cwd, &checkpoint_ref(&thread, 2)).await.unwrap());
     }
 }
