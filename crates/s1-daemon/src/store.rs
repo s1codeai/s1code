@@ -263,6 +263,16 @@ impl Store {
     }
 
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
+        self.create_thread_at(new, at, None, None)
+    }
+
+    pub(crate) fn create_thread_at(
+        &self,
+        new: NewThread,
+        at: Timestamp,
+        worktree_path: Option<String>,
+        branch: Option<String>,
+    ) -> StoreResult<ThreadSummary> {
         let thread = ThreadSummary {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
@@ -279,8 +289,8 @@ impl Store {
             organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
-            worktree_path: None,
-            branch: None,
+            worktree_path,
+            branch,
             git_status: None,
             context_updated_at: None,
             pending_request: None,
@@ -291,8 +301,8 @@ impl Store {
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
+                created_by, creation_source, worktree_path, branch)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -306,7 +316,9 @@ impl Store {
                 at,
                 thread.effort,
                 thread.created_by.as_str(),
-                thread.creation_source.as_str()
+                thread.creation_source.as_str(),
+                thread.worktree_path,
+                thread.branch
             ],
         )?;
         Ok(thread)

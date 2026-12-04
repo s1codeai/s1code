@@ -14,10 +14,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{Context, agent_ready, driver_kind, unavailable_reason};
 use crate::engine::Engine;
+use crate::git::worktree;
 use crate::mcp::args::{Name, Options, Prompt, RequestKey, Title, json_or_text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
-use crate::mcp::{thread_link, wake, worktree};
+use crate::mcp::{thread_link, wake};
 use crate::store::{DelegatedTask, NewMessage, NewThread, StoreResult, TaskUpdate};
+use crate::workspace::PreparedWorkspace;
 
 pub const RUNNING_TASK_NEXT: &str = "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
 const DEFAULT_WAIT: Duration = Duration::from_secs(30);
@@ -390,19 +392,10 @@ pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn worktrees_root(engine: &Engine) -> PathBuf {
-    let home = engine.home();
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-worktrees")
-    } else {
-        home.join("worktrees")
-    }
-}
-
 async fn prepare_worktree(
     engine: &Engine,
     parent: &ThreadSummary,
-) -> ToolResult<worktree::Worktree> {
+) -> ToolResult<PreparedWorkspace> {
     let project = engine.store().project(&parent.project_id)?;
     let root = PathBuf::from(&project.workspace_root);
     let parent_cwd = parent
@@ -412,21 +405,19 @@ async fn prepare_worktree(
     let base = worktree::head(&parent_cwd)
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
-    let branch = worktree::temporary_branch();
-    let common = worktree::common_dir(&root)
+    let (tree, _) = engine
+        .prepare_worktree_from_base(&root, &base, None, false)
         .await
-        .unwrap_or_else(|_| root.join(".git"));
-    let tree = worktree::Worktree {
-        path: worktree::managed_path(&worktrees_root(engine), &root, &common, &branch),
-        branch,
-    };
-    worktree::add(&root, &tree, &base).await.map_err(|err| {
-        ToolError::new(
-            FailureCode::OrchestrationError,
-            format!("Unable to prepare the child worktree: {err}"),
-        )
-    })?;
-    Ok(tree)
+        .map_err(|err| {
+            ToolError::new(
+                FailureCode::OrchestrationError,
+                format!("Unable to prepare the child worktree: {err}"),
+            )
+        })?;
+    Ok(PreparedWorkspace::New {
+        repository: root,
+        tree,
+    })
 }
 
 fn task_id_for(child: &ThreadId) -> TaskId {
@@ -493,7 +484,20 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         ordinal,
     );
     let at = now_ms();
-    let child = cx.store().create_thread(
+    let project = cx.store().project(&parent.project_id)?;
+    let workspace = match (isolation, project.is_scratch()) {
+        (_, true) => match &parent.worktree_path {
+            Some(path) => PreparedWorkspace::Existing {
+                path: PathBuf::from(path),
+                branch: None,
+            },
+            None => PreparedWorkspace::Root(None),
+        },
+        (Isolation::Shared, false) => PreparedWorkspace::Root(None),
+        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent).await?,
+    };
+    let child = match workspace.record(
+        cx.engine,
         NewThread {
             project_id: parent.project_id.clone(),
             parent_thread_id: Some(parent.thread_id.clone()),
@@ -507,30 +511,14 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             creation_source: CreationSource::Mcp,
         },
         at,
-    )?;
-    let scratch_folder = cx
-        .store()
-        .project(&parent.project_id)?
-        .is_scratch()
-        .then(|| parent.worktree_path.clone())
-        .flatten();
-    let child = match (isolation, scratch_folder) {
-        (_, Some(folder)) => cx.store().set_worktree(&child.thread_id, &folder, None)?,
-        (Isolation::Shared, None) => child,
-        (Isolation::Worktree, None) => match prepare_worktree(cx.engine, &parent).await {
-            Ok(tree) => cx.store().set_worktree(
-                &child.thread_id,
-                &tree.path.to_string_lossy(),
-                Some(&tree.branch),
-            )?,
-            Err(err) => {
-                if let Err(cleanup) = cx.store().delete_thread(&child.thread_id) {
-                    tracing::warn!("discarding the unprepared child thread failed: {cleanup}");
-                }
-                return Err(err);
-            }
-        },
+    ) {
+        Ok(child) => child,
+        Err(err) => {
+            workspace.rollback().await;
+            return Err(err.into());
+        }
     };
+    workspace.release().await;
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: Box::new(child.clone()),
     });

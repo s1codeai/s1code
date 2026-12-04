@@ -1,5 +1,6 @@
 pub mod checkpoint;
 pub mod process;
+pub(crate) mod worktree;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;

@@ -95,6 +95,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
         .unwrap();
     let thread = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id.clone(),
             agent_id: "fake".into(),
             title: Some("workbench".into()),

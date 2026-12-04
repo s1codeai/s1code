@@ -65,6 +65,7 @@ async fn harness(pace: Duration) -> Harness {
 
 fn create(h: &Harness) -> ThreadCreateParams {
     ThreadCreateParams {
+        workspace_strategy: None,
         project_id: h.project.project_id.clone(),
         agent_id: "fake".into(),
         title: Some("t".into()),
@@ -394,4 +395,50 @@ async fn follow_ups_queue_by_default_and_steer_when_asked() {
         second_message_turn(FollowUp::Steer).await,
         "steered message should join the running turn"
     );
+}
+
+#[tokio::test]
+async fn thread_create_prepares_and_registers_a_worktree() {
+    let h = harness(Duration::ZERO).await;
+    let root = std::path::Path::new(&h.project.workspace_root);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    for args in [
+        &["init", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+    ] {
+        let output = std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let mut params = serde_json::to_value(create(&h)).unwrap();
+    params["workspace_strategy"] = serde_json::json!({
+        "type": "worktree",
+        "baseRef": "main",
+        "branch": "test/shared-workspace-strategy",
+        "startFromOrigin": false
+    });
+    let params = serde_json::from_value(params).unwrap();
+    let thread = h.client.request::<ThreadCreate>(&params).await.unwrap();
+    let path = std::path::Path::new(thread.worktree_path.as_deref().unwrap());
+    assert!(path.join(".git").is_file());
+    assert_eq!(
+        thread.branch.as_deref(),
+        Some("test/shared-workspace-strategy")
+    );
+    assert_eq!(h.store.thread(&thread.thread_id).unwrap(), thread);
 }

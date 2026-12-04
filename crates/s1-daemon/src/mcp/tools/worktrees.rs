@@ -11,10 +11,10 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::Context;
+use crate::git::worktree;
 use crate::mcp::args::{Name, Prompt};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::registry::Capability;
-use crate::mcp::worktree;
 use crate::store::NewMessage;
 
 const DEFAULT_LIST_LIMIT: usize = 100;
@@ -531,32 +531,18 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
         })?,
     };
     let start_from_origin = args.start_from_origin.unwrap_or(true);
-    let fetched = if start_from_origin {
-        worktree::fetch_remote_base(&root, &base_ref).await
-    } else {
-        None
-    };
-    let (start, started_from_origin) = match &fetched {
-        Some((_, tracking)) => (tracking.clone(), true),
-        None => (base_ref.clone(), false),
-    };
-    let common = worktree::common_dir(&root)
-        .await
-        .unwrap_or_else(|_| root.join(".git"));
-    let home = cx.engine.home();
-    let worktrees = if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-worktrees")
-    } else {
-        home.join("worktrees")
-    };
-    let tree = worktree::Worktree {
-        path: worktree::managed_path(&worktrees, &root, &common, &branch),
-        branch: branch.clone(),
-    };
-    worktree::add(&root, &tree, &start)
+    let (tree, started_from_origin) = cx
+        .engine
+        .prepare_worktree_from_base(&root, &base_ref, Some(&branch), start_from_origin)
         .await
         .map_err(|err| operation_failed(format!("Unable to create the worktree: {err}")))?;
-    let fresh = own_thread(cx)?;
+    let fresh = match own_thread(cx) {
+        Ok(thread) => thread,
+        Err(err) => {
+            worktree::remove(&root, &tree).await;
+            return Err(err);
+        }
+    };
     if fresh.worktree_path.is_some() || fresh.archived {
         worktree::remove(&root, &tree).await;
         return Err(match fresh.worktree_path {
@@ -582,6 +568,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             )));
         }
     };
+    worktree::unlock(&root, &tree).await;
     cx.engine
         .hub()
         .publish_env(&s1_protocol::event::EnvEvent::ThreadUpserted {

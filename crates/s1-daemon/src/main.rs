@@ -337,6 +337,7 @@ async fn chat(
     let title: String = prompt.chars().take(60).collect();
     let thread = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id,
             agent_id: agent.to_owned(),
             title: Some(title),

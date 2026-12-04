@@ -156,6 +156,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     let thread = client
         .handle
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id.clone(),
             agent_id: "fake".into(),
             title: Some("fix parser".into()),
@@ -330,6 +331,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let thread = peer
         .handle
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: peer_project.project_id.clone(),
             agent_id: "fake".into(),
             title: Some("Peer approval".into()),

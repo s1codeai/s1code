@@ -128,6 +128,7 @@ async fn harness() -> Harness {
         .unwrap();
     let parent = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id,
             agent_id: "man".into(),
             title: Some("main".into()),

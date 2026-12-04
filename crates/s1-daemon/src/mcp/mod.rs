@@ -14,7 +14,6 @@ pub mod time;
 pub mod tools;
 pub mod upload;
 pub mod wake;
-pub mod worktree;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};

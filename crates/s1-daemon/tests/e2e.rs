@@ -68,6 +68,7 @@ async fn harness_with(pace: Duration) -> Harness {
 async fn new_thread(h: &Harness) -> ThreadSummary {
     h.client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: h.project.project_id.clone(),
             agent_id: "fake".into(),
             title: Some("fix parser".into()),
@@ -400,6 +401,7 @@ async fn messages_require_hello_and_unknown_ops_fail() {
     client.hello("t").await.unwrap();
     let err = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: "prj_missing".into(),
             agent_id: "nope".into(),
             title: None,

@@ -37,6 +37,17 @@ async fn succeeds(cwd: &Path, args: &[&str]) -> bool {
 pub struct Worktree {
     pub path: PathBuf,
     pub branch: String,
+    lock_reason: String,
+}
+
+impl Worktree {
+    pub fn new(path: PathBuf, branch: String) -> Self {
+        Self {
+            path,
+            branch,
+            lock_reason: format!("s1code-create-{}", uuid::Uuid::new_v4()),
+        }
+    }
 }
 
 pub async fn head(cwd: &Path) -> Result<String, GitError> {
@@ -238,20 +249,80 @@ pub async fn add(repository: &Path, worktree: &Worktree, base: &str) -> Result<(
     let path = worktree.path.to_string_lossy();
     if let Err(err) = git(
         repository,
-        &["worktree", "add", "--", &path, &worktree.branch],
+        &[
+            "worktree",
+            "add",
+            "--lock",
+            "--reason",
+            &worktree.lock_reason,
+            "--",
+            &path,
+            &worktree.branch,
+        ],
     )
     .await
     {
-        let _ = git(repository, &["branch", "-D", &worktree.branch]).await;
+        remove_owned_registration(repository, worktree).await;
+        let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
         return Err(err);
     }
     Ok(())
 }
 
+async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
+    let Ok(list) = git(repository, &["worktree", "list", "--porcelain", "-z"]).await else {
+        return false;
+    };
+    let want = std::fs::canonicalize(&worktree.path).unwrap_or_else(|_| worktree.path.clone());
+    let lock = format!("locked {}", worktree.lock_reason);
+    list.split("\0\0").any(|entry| {
+        let mut fields = entry.split('\0');
+        fields
+            .next()
+            .and_then(|path| path.strip_prefix("worktree "))
+            .is_some_and(|path| {
+                let path = Path::new(path);
+                path == worktree.path || std::fs::canonicalize(path).is_ok_and(|path| path == want)
+            })
+            && fields.any(|field| field == lock)
+    })
+}
+
+async fn remove_owned_registration(repository: &Path, worktree: &Worktree) -> bool {
+    if !owns_registration(repository, worktree).await {
+        return false;
+    }
+    git(
+        repository,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            "--force",
+            "--",
+            &worktree.path.to_string_lossy(),
+        ],
+    )
+    .await
+    .is_ok()
+}
+
 pub async fn remove(repository: &Path, worktree: &Worktree) {
-    let path = worktree.path.to_string_lossy();
-    let _ = git(repository, &["worktree", "remove", "--force", &path]).await;
-    let _ = git(repository, &["branch", "-D", &worktree.branch]).await;
+    if remove_owned_registration(repository, worktree).await {
+        let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
+    }
+}
+
+pub async fn unlock(repository: &Path, worktree: &Worktree) {
+    if owns_registration(repository, worktree).await
+        && let Err(error) = git(
+            repository,
+            &["worktree", "unlock", "--", &worktree.path.to_string_lossy()],
+        )
+        .await
+    {
+        tracing::warn!(path = %worktree.path.display(), "worktree unlock failed: {error}");
+    }
 }
 
 #[cfg(test)]
@@ -285,10 +356,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = repository(dir.path()).await;
         let base = head(&repo).await.unwrap();
-        let worktree = Worktree {
-            path: dir.path().join("child"),
-            branch: "s1code/child".into(),
-        };
+        let worktree = Worktree::new(dir.path().join("child"), "s1code/child".into());
         add(&repo, &worktree, &base).await.unwrap();
         assert_eq!(head(&worktree.path).await.unwrap(), base);
         assert_eq!(
@@ -304,6 +372,9 @@ pub(crate) mod tests {
                 .await
                 .contains(&"s1code/child".to_owned())
         );
+        assert!(owns_registration(&repo, &worktree).await);
+        unlock(&repo, &worktree).await;
+        assert!(!owns_registration(&repo, &worktree).await);
         assert!(has_commit(&repo, "main").await);
         assert!(!has_commit(&repo, "nope").await);
         assert_eq!(remote_base(&repo, "main").await, None);

@@ -127,7 +127,30 @@ pub struct ProjectCreateParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum WorkspaceStrategy {
+    Root {
+        branch: Option<String>,
+    },
+    ExistingWorktree {
+        worktree_path: String,
+        branch: Option<String>,
+    },
+    Worktree {
+        base_ref: String,
+        branch: Option<String>,
+        start_from_origin: Option<bool>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadCreateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_strategy: Option<WorkspaceStrategy>,
     pub project_id: ProjectId,
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,9 +1,8 @@
-use std::path::{Path, PathBuf};
-
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId, TurnId};
 use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::{Actor, AgentInfo, CreationSource, ProjectSummary, ThreadSummary, now_ms};
+use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
@@ -20,8 +19,9 @@ use super::threads::Status;
 use super::{Context, driver_kind, effective_model};
 use crate::mcp::args::{Name, Options, RequestKey, Text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
-use crate::mcp::{thread_link, worktree};
+use crate::mcp::thread_link;
 use crate::store::{NewMessage, NewThread};
+use crate::workspace::WorkspaceError;
 
 const MAX_BATCH_THREADS: usize = 20;
 const BATCH_TITLE_CHARS: usize = 80;
@@ -43,28 +43,6 @@ pub struct ModelSelection {
     pub model: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<ProviderOption>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(
-    tag = "type",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum WorkspaceStrategy {
-    Root {
-        branch: Option<Name>,
-    },
-    ExistingWorktree {
-        worktree_path: Name,
-        branch: Option<Name>,
-    },
-    Worktree {
-        base_ref: Name,
-        branch: Option<Name>,
-        start_from_origin: Option<bool>,
-        repositories: Option<Vec<Value>>,
-    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -281,17 +259,17 @@ pub(super) fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> M
     }
 }
 
-fn worktree_hint(error: &LaunchCheck, start_from_origin: bool) -> String {
+fn worktree_hint(error: &WorkspaceError, start_from_origin: bool) -> String {
     match error {
-        LaunchCheck::NotRepository => {
+        WorkspaceError::NotRepository => {
             "Use workspaceStrategy: {type: \"root\"}, or pass the projectId of a Git repository."
                 .to_owned()
         }
-        LaunchCheck::BranchExists => {
+        WorkspaceError::BranchExists => {
             "Pass a branch name that does not exist yet, or omit branch to get a generated name."
                 .to_owned()
         }
-        LaunchCheck::BranchConflict { branch, .. } => {
+        WorkspaceError::BranchConflict { branch, .. } => {
             let sibling = branch.replace('/', "-");
             if sibling == *branch {
                 "Use a name that does not nest under or contain an existing branch.".to_owned()
@@ -301,7 +279,7 @@ fn worktree_hint(error: &LaunchCheck, start_from_origin: bool) -> String {
                 )
             }
         }
-        LaunchCheck::BaseRef => {
+        WorkspaceError::BaseRef => {
             let tail = if start_from_origin {
                 "; no remote of the project has it either."
             } else {
@@ -309,92 +287,61 @@ fn worktree_hint(error: &LaunchCheck, start_from_origin: bool) -> String {
             };
             format!("Pass a branch, tag, or commit that exists there{tail}")
         }
+        _ => String::new(),
     }
 }
 
-enum LaunchCheck {
-    NotRepository,
-    BaseRef,
-    BranchExists,
-    BranchConflict { branch: String, conflicting: String },
-}
-
-impl LaunchCheck {
-    fn message(&self, project: &ProjectSummary, base_ref: &str, branch: &str) -> String {
-        match self {
-            Self::NotRepository => format!(
-                "Project \"{}\" ({}) is not a Git repository.",
-                project.name, project.workspace_root
+fn worktree_problem(
+    error: WorkspaceError,
+    project: &ProjectSummary,
+    strategy: &WorkspaceStrategy,
+) -> ToolError {
+    let WorkspaceStrategy::Worktree {
+        base_ref,
+        branch,
+        start_from_origin,
+    } = strategy
+    else {
+        return match error {
+            WorkspaceError::ExistingWorktree => ToolError::invalid(
+                "worktreePath must be one of the project's git worktrees. s1_worktree_list shows them.",
             ),
-            Self::BaseRef => format!(
-                "Base ref \"{base_ref}\" does not resolve to a commit in project \"{}\" ({}).",
-                project.name, project.workspace_root
-            ),
-            Self::BranchExists => format!(
-                "Branch \"{branch}\" already exists in project \"{}\".",
-                project.name
-            ),
-            Self::BranchConflict {
-                branch,
-                conflicting,
-            } => format!(
-                "Branch \"{branch}\" cannot be created in project \"{}\": branch \"{conflicting}\" exists.",
-                project.name
-            ),
-        }
-    }
-}
-
-struct PreparedBase {
-    start: String,
-}
-
-async fn check_worktree_base(
-    root: &Path,
-    base_ref: &str,
-    branch: Option<&str>,
-    start_from_origin: bool,
-) -> Result<PreparedBase, LaunchCheck> {
-    if !worktree::is_repository(root).await {
-        return Err(LaunchCheck::NotRepository);
-    }
-    let lookup = if base_ref == "-" { "@{-1}" } else { base_ref };
-    let fetched = if start_from_origin {
-        worktree::fetch_remote_base(root, base_ref)
-            .await
-            .map(|(_, tracking)| tracking)
-    } else {
-        None
+            _ => ToolError::invalid(error.to_string()),
+        };
     };
-    let start = match fetched {
-        Some(tracking) => tracking,
-        None if worktree::has_commit(root, lookup).await => lookup.to_owned(),
-        None => return Err(LaunchCheck::BaseRef),
+    let branch = branch.as_deref().unwrap_or_default().trim();
+    let message = match &error {
+        WorkspaceError::NotRepository => format!(
+            "Project \"{}\" ({}) is not a Git repository.",
+            project.name, project.workspace_root
+        ),
+        WorkspaceError::BaseRef => format!(
+            "Base ref \"{base_ref}\" does not resolve to a commit in project \"{}\" ({}).",
+            project.name, project.workspace_root
+        ),
+        WorkspaceError::BranchExists => format!(
+            "Branch \"{branch}\" already exists in project \"{}\".",
+            project.name
+        ),
+        WorkspaceError::BranchConflict {
+            branch,
+            conflicting,
+        } => format!(
+            "Branch \"{branch}\" cannot be created in project \"{}\": branch \"{conflicting}\" exists.",
+            project.name
+        ),
+        WorkspaceError::Create(err) => {
+            return ToolError::new(
+                FailureCode::OrchestrationError,
+                format!("Workspace preparation failed during worktree creation: {err}"),
+            );
+        }
+        _ => return ToolError::invalid(error.to_string()),
     };
-    if let Some(branch) = branch {
-        let existing = worktree::local_branches(root).await;
-        if existing.iter().any(|name| name == branch) {
-            return Err(LaunchCheck::BranchExists);
-        }
-        if let Some(conflicting) = existing.iter().find(|name| {
-            name.starts_with(&format!("{branch}/")) || branch.starts_with(&format!("{name}/"))
-        }) {
-            return Err(LaunchCheck::BranchConflict {
-                branch: branch.to_owned(),
-                conflicting: conflicting.clone(),
-            });
-        }
-    }
-    Ok(PreparedBase { start })
-}
-
-fn worktrees_root(cx: &Context<'_>) -> PathBuf {
-    let home = cx.engine.home();
-    if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-worktrees")
-    } else {
-        home.join("worktrees")
-    }
+    ToolError::invalid(format!(
+        "{message} No thread was created. {}",
+        worktree_hint(&error, start_from_origin.unwrap_or(true))
+    ))
 }
 
 pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResult> {
@@ -465,26 +412,9 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         }
         return Ok(replay);
     }
-    let root = PathBuf::from(&project.workspace_root);
-    let strategy = args.workspace_strategy.filter(|_| !scratch);
-    let existing = match &strategy {
-        Some(WorkspaceStrategy::ExistingWorktree { worktree_path, .. }) => {
-            let wanted = std::fs::canonicalize(worktree_path.as_str())
-                .unwrap_or_else(|_| PathBuf::from(worktree_path.as_str()));
-            let registered = worktree::worktree_paths(&root)
-                .await
-                .into_iter()
-                .find(|path| {
-                    std::fs::canonicalize(path).unwrap_or_else(|_| path.clone()) == wanted
-                });
-            Some(registered.ok_or_else(|| {
-                ToolError::invalid(
-                    "worktreePath must be one of the project's git worktrees. s1_worktree_list shows them.",
-                )
-            })?)
-        }
-        _ => None,
-    };
+    let strategy = args
+        .workspace_strategy
+        .unwrap_or(WorkspaceStrategy::Root { branch: None });
     let selection = match args.model_selection {
         Some(selection) => validate_selection(&cx.engine.agents(), selection)?,
         None => inherited_selection(cx, &caller),
@@ -510,28 +440,13 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             "The selected provider does not support this attachment type.",
         ));
     }
-    let prepared = match &strategy {
-        Some(WorkspaceStrategy::Worktree {
-            base_ref,
-            branch,
-            start_from_origin,
-            ..
-        }) => {
-            let start_from_origin = start_from_origin.unwrap_or(true);
-            let checked =
-                check_worktree_base(&root, base_ref, branch.as_deref(), start_from_origin).await;
-            Some(checked.map_err(|error| {
-                ToolError::invalid(format!(
-                    "{} No thread was created. {}",
-                    error.message(&project, base_ref, branch.as_deref().unwrap_or_default()),
-                    worktree_hint(&error, start_from_origin)
-                ))
-            })?)
-        }
-        _ => None,
-    };
-    let at = now_ms();
-    let thread = cx.store().create_thread(
+    let prepared = cx
+        .engine
+        .prepare_workspace(&project, &strategy)
+        .await
+        .map_err(|error| worktree_problem(error, &project, &strategy))?;
+    let thread = match prepared.record(
+        cx.engine,
         NewThread {
             project_id: project.project_id.clone(),
             parent_thread_id: None,
@@ -544,83 +459,35 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             created_by: Actor::Agent,
             creation_source: CreationSource::Mcp,
         },
-        at,
-    )?;
+        now_ms(),
+    ) {
+        Ok(thread) => thread,
+        Err(err) => {
+            prepared.rollback().await;
+            return Err(err.into());
+        }
+    };
     let claimed = match claim_pending(cx, &thread.thread_id, args.attachments.as_slice()) {
         Ok(claimed) => claimed,
         Err(err) => {
             discard(cx, &thread.thread_id);
+            prepared.rollback().await;
             return Err(err);
         }
     };
-    let workspace = match (&strategy, existing, prepared) {
-        (Some(WorkspaceStrategy::ExistingWorktree { branch, .. }), Some(path), _) => {
-            let branch = match branch {
-                Some(branch) => Some(branch.as_str().to_owned()),
-                None => worktree::current_branch(&path).await,
-            };
-            Some((path, branch))
-        }
-        (Some(WorkspaceStrategy::Worktree { branch, .. }), _, Some(prepared)) => {
-            let branch = branch
-                .as_ref()
-                .map_or_else(worktree::temporary_branch, |branch| {
-                    branch.as_str().to_owned()
-                });
-            let common = worktree::common_dir(&root)
-                .await
-                .unwrap_or_else(|_| root.join(".git"));
-            let tree = worktree::Worktree {
-                path: worktree::managed_path(&worktrees_root(cx), &root, &common, &branch),
-                branch,
-            };
-            if let Err(err) = worktree::add(&root, &tree, &prepared.start).await {
-                discard(cx, &thread.thread_id);
-                return Err(ToolError::new(
-                    FailureCode::OrchestrationError,
-                    format!("Workspace preparation failed during worktree creation: {err}"),
-                ));
-            }
-            Some((tree.path, Some(tree.branch)))
-        }
-        _ if scratch => {
-            let seed = if message.trim().is_empty() {
-                args.title.as_str()
-            } else {
-                message.as_str()
-            };
-            cx.engine
-                .place_in_scratch(&project, &thread.thread_id, seed)
-                .await
-                .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
-            None
-        }
-        (
-            Some(WorkspaceStrategy::Root {
-                branch: Some(branch),
-            }),
-            _,
-            _,
-        ) => {
-            cx.store()
-                .set_branch(&thread.thread_id, Some(branch.as_str()))?;
-            None
-        }
-        _ => {
-            cx.store().set_branch(
-                &thread.thread_id,
-                worktree::current_branch(&root).await.as_deref(),
-            )?;
-            None
-        }
-    };
-    let thread = match workspace {
-        Some((path, branch)) => cx.store().set_worktree(
-            &thread.thread_id,
-            &path.to_string_lossy(),
-            branch.as_deref(),
-        )?,
-        None => cx.store().thread(&thread.thread_id)?,
+    prepared.release().await;
+    let thread = if scratch {
+        let seed = if message.trim().is_empty() {
+            args.title.as_str()
+        } else {
+            message.as_str()
+        };
+        cx.engine
+            .place_in_scratch(&project, &thread.thread_id, seed)
+            .await
+            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?
+    } else {
+        thread
     };
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: Box::new(thread.clone()),
@@ -883,7 +750,7 @@ mod tests {
 
     #[test]
     fn worktree_hints_follow_t3() {
-        let conflict = LaunchCheck::BranchConflict {
+        let conflict = WorkspaceError::BranchConflict {
             branch: "feat/x".into(),
             conflicting: "feat".into(),
         };
@@ -892,7 +759,7 @@ mod tests {
             "Use a name that does not nest under or contain an existing branch, such as \"feat-x\"."
         );
         assert_eq!(
-            worktree_hint(&LaunchCheck::BaseRef, true),
+            worktree_hint(&WorkspaceError::BaseRef, true),
             "Pass a branch, tag, or commit that exists there; no remote of the project has it either."
         );
     }

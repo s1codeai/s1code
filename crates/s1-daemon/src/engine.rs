@@ -15,6 +15,7 @@ use s1_protocol::ops::{
     ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
     SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
     ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
+    WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -55,6 +56,7 @@ pub struct Engine {
     paths: Mutex<DaemonPaths>,
     refresh_now: tokio::sync::Notify,
     terminals: Arc<crate::terminal::Terminals>,
+    pub(crate) worktree_creation: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -84,6 +86,7 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
             terminals: Arc::default(),
+            worktree_creation: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -846,7 +849,12 @@ impl Engine {
                     .permission_mode
                     .unwrap_or_else(|| caps.narrow(settings.permission_mode()));
                 let blank = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
-                let thread = self.store().create_thread(
+                let strategy = params
+                    .workspace_strategy
+                    .unwrap_or(WorkspaceStrategy::Root { branch: None });
+                let prepared = self.prepare_workspace(&project, &strategy).await?;
+                let thread = match prepared.record(
+                    self,
                     NewThread {
                         project_id: params.project_id,
                         parent_thread_id: None,
@@ -860,7 +868,14 @@ impl Engine {
                         creation_source: Default::default(),
                     },
                     now_ms(),
-                )?;
+                ) {
+                    Ok(thread) => thread,
+                    Err(err) => {
+                        prepared.rollback().await;
+                        return Err(err.into());
+                    }
+                };
+                prepared.release().await;
                 let thread = if project.is_scratch() {
                     let seed = thread.title.clone();
                     self.place_in_scratch(&project, &thread.thread_id, &seed)

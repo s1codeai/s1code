@@ -210,6 +210,7 @@ async fn create_project(session: Session, workspace_root: String) -> ActionResul
 
 async fn create_thread(session: Session, new: NewThread) -> ActionResult {
     let params = ThreadCreateParams {
+        workspace_strategy: None,
         project_id: ProjectId::from_raw(new.project_id),
         agent_id: new.agent_id,
         title: optional(new.title),
