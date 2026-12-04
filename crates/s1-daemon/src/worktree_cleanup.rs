@@ -804,9 +804,7 @@ async fn inspect_files(path: &Path, rules: &WorktreeCleanupRules) -> Option<Work
         .filter(|record| !record.is_empty())
     {
         if let Some(name) = record.strip_prefix(b"!! ") {
-            ignored |= !name
-                .split(|byte| *byte == b'/')
-                .any(|part| part == b"node_modules");
+            ignored |= !(name == b"node_modules/" || name.ends_with(b"/node_modules/"));
         } else {
             return Some(Dirty);
         }

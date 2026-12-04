@@ -772,9 +772,26 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         assert!(result.status.success(), "{result:?}");
     };
     let cache = std::path::Path::new(path).join("node_modules");
-    std::fs::create_dir(&cache).unwrap();
     let common = std::path::Path::new(&h.project.workspace_root).join(".git");
     std::fs::write(common.join("info/exclude"), "node_modules\n").unwrap();
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
+                worktree_keep_when: s1_protocol::worktree::WorktreeKeepWhen::AnyLocalFiles,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    std::fs::write(&cache, "local file").unwrap();
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "ignored_files"
+    );
+    std::fs::remove_file(&cache).unwrap();
+    std::fs::create_dir(&cache).unwrap();
     git(&["init", "--bare", cache.to_str().unwrap()]);
     for mode in [
         s1_protocol::worktree::WorktreeKeepWhen::UncommittedChanges,
