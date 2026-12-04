@@ -12,6 +12,7 @@ pub enum GitQuickAction {
     Pull,
     Diverged,
     NoRemote,
+    NoCommitsToPush,
     UpToDate,
 }
 
@@ -49,13 +50,20 @@ pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     if !info.has_remote {
         return NoRemote;
     }
+    if !info.has_upstream {
+        return if info.ahead > 0 || info.ahead_of_default > 0 {
+            Push
+        } else {
+            NoCommitsToPush
+        };
+    }
     if info.behind > 0 && info.ahead > 0 {
         return Diverged;
     }
     if info.behind > 0 {
         return Pull;
     }
-    if info.ahead > 0 || (!info.has_upstream && info.ahead_of_default > 0) {
+    if info.ahead > 0 {
         return Push;
     }
     UpToDate
@@ -97,6 +105,13 @@ mod tests {
                 expected,
             );
         }
+        assert_eq!(
+            resolve_quick_action(&GitActionInfo {
+                has_upstream: false,
+                ..base.clone()
+            }),
+            NoCommitsToPush
+        );
         assert_eq!(
             resolve_quick_action(&GitActionInfo {
                 has_upstream: false,

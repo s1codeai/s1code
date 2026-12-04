@@ -3301,6 +3301,9 @@ git.action.diverged:
 git.action.noRemote:
   en: "Add an \"origin\" remote before pushing."
   zh-CN: "请先添加 origin 远端再推送。"
+git.action.noCommitsToPush:
+  en: "No local commits to push."
+  zh-CN: "没有可推送的本地提交。"
 git.action.upToDate:
   en: "Branch is up to date. No action needed."
   zh-CN: "分支已是最新，无需操作。"

@@ -84,6 +84,8 @@ function disabledHint(action: GitQuickAction): string | undefined {
       return t("git.action.diverged");
     case "noRemote":
       return t("git.action.noRemote");
+    case "noCommitsToPush":
+      return t("git.action.noCommitsToPush");
     case "upToDate":
       return t("git.action.upToDate");
     default:
@@ -121,6 +123,7 @@ export function GitActions(props: { thread: ThreadView }) {
   const primaryLabel = () => {
     switch (choice()) {
       case "pull": return t("git.action.pull");
+      case "noCommitsToPush":
       case "push": return t("git.action.push");
       case "commitPush": return t("git.action.commitPush");
       default: return t("git.action.commit");

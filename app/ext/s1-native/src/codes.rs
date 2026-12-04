@@ -326,6 +326,7 @@ mirror!(
         Pull,
         Diverged,
         NoRemote,
+        NoCommitsToPush,
         UpToDate,
     }
 );
