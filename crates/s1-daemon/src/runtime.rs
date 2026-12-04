@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -488,7 +488,12 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
-        if thread.worktree_removed {
+        if thread.worktree_removed
+            || thread
+                .worktree_path
+                .as_deref()
+                .is_some_and(|path| !Path::new(path).is_dir())
+        {
             return Err((
                 RpcError::not_found("worktree", &self.thread_id),
                 SystemCode::AgentError,

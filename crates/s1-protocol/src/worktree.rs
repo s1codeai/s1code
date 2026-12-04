@@ -53,6 +53,7 @@ pub enum WorktreeProtection {
     InspectionFailed,
     NoRule,
     ChangedSinceCheck,
+    CreationInterrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

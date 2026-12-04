@@ -39,7 +39,7 @@ pub fn worktree_options(
     let previous = env
         .threads_in(project_id)
         .into_iter()
-        .filter(|thread| !thread.archived)
+        .filter(|thread| !thread.archived && !thread.worktree_removed)
         .filter_map(|thread| {
             let path = thread.worktree_path.as_ref()?;
             refs.worktree_paths.contains(path).then_some((thread, path))

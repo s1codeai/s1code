@@ -3561,3 +3561,6 @@ worktree.moveHint:
 worktree.cleanup.advanced:
   en: "Advanced"
   zh-CN: "高级"
+worktree.protection.creationInterrupted:
+  en: "Worktree creation was interrupted"
+  zh-CN: "Worktree 创建已中断"

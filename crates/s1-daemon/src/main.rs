@@ -251,6 +251,10 @@ async fn serve(
         database,
         log: log.exists().then_some(log),
     });
+    engine
+        .recover_worktree_claims()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
     let report = engine
         .recover()
         .map_err(|e| anyhow::anyhow!("recovery failed: {e}"))?;

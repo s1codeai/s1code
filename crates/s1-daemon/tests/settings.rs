@@ -673,6 +673,19 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     git(&["show-ref", "--verify", "refs/heads/cleanup/owned"]);
     let state = serde_json::to_value(h.store.thread(&owned.thread_id).unwrap()).unwrap();
     assert_eq!(state["worktree_removed"], true);
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("worktree-reconnect").await.unwrap();
+    let snapshot = client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    assert!(snapshot.threads.iter().any(|thread| {
+        thread.thread_id == owned.thread_id
+            && thread.worktree_removed
+            && thread.worktree_path.as_deref() == Some(path)
+    }));
 }
 
 #[tokio::test]

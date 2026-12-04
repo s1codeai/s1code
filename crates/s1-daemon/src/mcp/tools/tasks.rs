@@ -514,11 +514,11 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     ) {
         Ok(child) => child,
         Err(err) => {
-            workspace.rollback().await;
+            workspace.rollback(cx.engine).await;
             return Err(err.into());
         }
     };
-    workspace.release().await;
+    workspace.release(cx.engine).await;
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: Box::new(child.clone()),
     });

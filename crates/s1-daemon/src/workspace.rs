@@ -33,6 +33,8 @@ pub(crate) enum WorkspaceError {
     #[error(transparent)]
     Create(GitError),
     #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
     Directory(#[from] DirectoryError),
 }
 
@@ -58,6 +60,7 @@ impl From<WorkspaceError> for RpcError {
                 Self::new(ErrorCode::InvalidParams).with("field", field)
             }
             WorkspaceError::Directory(error) => error.into(),
+            WorkspaceError::Store(error) => error.into(),
             WorkspaceError::Create(error) => {
                 tracing::warn!("worktree creation failed: {error}");
                 Self::new(ErrorCode::Internal).with("operation", "worktree_create")
@@ -99,15 +102,15 @@ impl PreparedWorkspace {
         )
     }
 
-    pub(crate) async fn release(self) {
+    pub(crate) async fn release(self, engine: &Engine) {
         if let Self::New { repository, tree } = self {
-            worktree::unlock(&repository, &tree).await;
+            engine.release_worktree_claim(&repository, &tree).await;
         }
     }
 
-    pub(crate) async fn rollback(self) {
+    pub(crate) async fn rollback(self, engine: &Engine) {
         if let Self::New { repository, tree } = self {
-            worktree::remove(&repository, &tree).await;
+            engine.rollback_worktree_claim(&repository, &tree).await;
         }
     }
 }
@@ -316,9 +319,11 @@ impl Engine {
         let path = worktrees_directory::managed_location(&candidate, &directory)
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
-        worktree::add(root, &tree, &base.start)
-            .await
-            .map_err(WorkspaceError::Create)?;
+        self.store().claim_worktree(root, &tree)?;
+        if let Err(error) = worktree::add(root, &tree, &base.start).await {
+            self.finish_worktree_claim(&tree);
+            return Err(WorkspaceError::Create(error));
+        }
         Ok(tree)
     }
 
@@ -381,11 +386,11 @@ impl Engine {
         let updated = match applied {
             Ok(updated) => updated,
             Err(error) => {
-                worktree::remove(root, &tree).await;
+                self.rollback_worktree_claim(root, &tree).await;
                 return Err(error);
             }
         };
-        worktree::unlock(root, &tree).await;
+        self.release_worktree_claim(root, &tree).await;
         self.reload(id);
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(updated),
@@ -397,5 +402,151 @@ impl Engine {
             base_ref,
             started_from_origin: base.remote,
         })
+    }
+}
+
+impl Engine {
+    fn finish_worktree_claim(&self, tree: &Worktree) {
+        if let Err(error) = self.store().finish_worktree_claim(tree) {
+            tracing::warn!(%error, path = %tree.path.display(), "failed to clear the worktree creation record");
+        }
+    }
+
+    async fn release_worktree_claim(&self, repository: &Path, tree: &Worktree) {
+        if worktree::unlock(repository, tree).await {
+            self.finish_worktree_claim(tree);
+        }
+    }
+
+    async fn rollback_worktree_claim(&self, repository: &Path, tree: &Worktree) {
+        if worktree::remove(repository, tree).await {
+            self.finish_worktree_claim(tree);
+        } else if let Err(error) = self.store().mark_worktree_claim_interrupted(tree) {
+            tracing::warn!(%error, path = %tree.path.display(), "failed to mark the interrupted worktree");
+        }
+    }
+
+    pub async fn recover_worktree_claims(&self) -> Result<(), RpcError> {
+        let _checkout = self.workspace_creation().lock().await;
+        let threads = self.store().threads()?;
+        let roots = self.managed_worktree_roots();
+        for claim in self.store().worktree_claims()? {
+            let tree = &claim.tree;
+            let associated = threads.iter().any(|thread| {
+                !thread.worktree_removed
+                    && thread
+                        .worktree_path
+                        .as_deref()
+                        .is_some_and(|path| Path::new(path) == tree.path)
+            });
+            if associated
+                && tree.path.join(".git").is_file()
+                && worktree::current_branch(&tree.path).await.is_some()
+            {
+                if roots.iter().any(|root| {
+                    worktrees_directory::managed_location(&tree.path, root).as_ref()
+                        == Some(&tree.path)
+                }) {
+                    self.release_worktree_claim(&claim.repository, tree).await;
+                }
+            } else {
+                self.store().mark_worktree_claim_interrupted(tree)?;
+                if associated {
+                    let path = tree.path.to_string_lossy().into_owned();
+                    for thread in self.store().worktree_removed(&[path])? {
+                        self.hub().publish_env(&EnvEvent::ThreadUpserted {
+                            thread: Box::new(thread),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use s1_protocol::model::now_ms;
+    use s1_provider::{AgentRegistry, Env};
+
+    use super::*;
+    use crate::engine::DaemonPaths;
+    use crate::launcher::Launcher;
+    use crate::store::Store;
+
+    #[tokio::test]
+    async fn recovery_unlocks_only_the_recorded_checkout_when_its_thread_was_saved() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = worktree::tests::repository(directory.path()).await;
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let launcher = Arc::new(Launcher::new(AgentRegistry::empty(), Env::new()));
+        let engine = Engine::new(store.clone(), launcher, "test");
+        engine.set_paths(DaemonPaths {
+            home: directory.path().join("daemon"),
+            ..Default::default()
+        });
+        let project = store
+            .create_project(repo.to_str().unwrap(), "test", None, now_ms())
+            .unwrap();
+        let prepared = engine
+            .prepare_workspace(
+                &project,
+                &WorkspaceStrategy::Worktree {
+                    base_ref: "main".into(),
+                    branch: Some("recovery/recorded".into()),
+                    start_from_origin: Some(false),
+                },
+            )
+            .await
+            .unwrap();
+        let thread = prepared
+            .record(
+                &engine,
+                NewThread {
+                    project_id: project.project_id,
+                    parent_thread_id: None,
+                    title: "Recorded before restart".into(),
+                    agent_id: "unused".into(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: s1_protocol::PermissionMode::ApprovalRequired,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                now_ms(),
+            )
+            .unwrap();
+        assert_eq!(store.worktree_claims().unwrap().len(), 1);
+        assert!(
+            worktree::git(&repo, &["worktree", "list", "--porcelain"])
+                .await
+                .unwrap()
+                .contains("locked s1code-create-")
+        );
+
+        engine.recover_worktree_claims().await.unwrap();
+        assert!(store.worktree_claims().unwrap().is_empty());
+        assert!(
+            !worktree::git(&repo, &["worktree", "list", "--porcelain"])
+                .await
+                .unwrap()
+                .contains("locked")
+        );
+        let restored = store.thread(&thread.thread_id).unwrap();
+        assert!(!restored.worktree_removed);
+        assert_eq!(restored.worktree_path, thread.worktree_path);
+        let path = Path::new(restored.worktree_path.as_deref().unwrap());
+        assert_eq!(
+            worktree::current_branch(path).await.as_deref(),
+            Some("recovery/recorded")
+        );
+        assert_eq!(
+            worktree::head(path).await.unwrap(),
+            worktree::head(&repo).await.unwrap()
+        );
     }
 }

@@ -1953,3 +1953,91 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         Some("move/parser")
     );
 }
+
+#[tokio::test]
+async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
+    use s1_protocol::ops::{
+        Empty, SettingsUpdate, ThreadCreate, ThreadCreateParams, WorkspaceStrategy, WorktreeList,
+    };
+    use s1_protocol::rpc::Request;
+    use s1_protocol::settings::SettingsUpdateParams;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let project_id = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let mut paths = Vec::new();
+
+    for (variant, directory, expected) in [
+        ("edit-alpha", "previous", "Edited in worktree A\n"),
+        ("edit-beta", "current", "Edited in worktree B\n"),
+    ] {
+        let directory = h.temp.path().join(directory);
+        let update = Request::new::<SettingsUpdate>(
+            "worktree-location",
+            &SettingsUpdateParams {
+                worktrees_directory: Some(directory.display().to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        h.engine.handle(&update).await.unwrap();
+        let create = Request::new::<ThreadCreate>(
+            "worktree",
+            &ThreadCreateParams {
+                project_id: project_id.clone(),
+                agent_id: "fake".into(),
+                model_id: Some(variant.into()),
+                title: Some(variant.into()),
+                permission_mode: None,
+                effort: None,
+                interaction_mode: None,
+                workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                    base_ref: "main".into(),
+                    branch: Some(format!("test/{variant}")),
+                    start_from_origin: Some(false),
+                }),
+            },
+        )
+        .unwrap();
+        let reply = h.engine.handle(&create).await.unwrap();
+        let created: s1_protocol::ThreadSummary = serde_json::from_value(reply).unwrap();
+        let path = PathBuf::from(created.worktree_path.unwrap());
+        assert!(path.starts_with(directory.canonicalize().unwrap()));
+        let mut events = h.engine.hub().subscribe_thread(&created.thread_id);
+        h.engine
+            .send_message(
+                &created.thread_id,
+                &ClientMsgId::new(),
+                NewMessage::text("Edit the sandbox"),
+            )
+            .unwrap();
+        loop {
+            if let Some((_, ThreadEvent::TurnEnded { stop_reason, .. })) =
+                next(&mut events).await.thread_event()
+            {
+                assert_eq!(stop_reason, s1_protocol::event::StopReason::EndTurn);
+                break;
+            }
+        }
+        paths.push((path, expected));
+    }
+    let listed = Request::new::<WorktreeList>("list", &Empty {}).unwrap();
+    let result: s1_protocol::worktree::WorktreeList =
+        serde_json::from_value(h.engine.handle(&listed).await.unwrap()).unwrap();
+    for (path, expected) in paths {
+        assert_eq!(
+            std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+            expected
+        );
+        assert!(
+            result
+                .worktrees
+                .iter()
+                .any(|entry| { Path::new(&entry.path) == path && entry.dirty_files == Some(7) })
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(repo.join("fixture/modify.txt")).unwrap(),
+        "Original text\n"
+    );
+}

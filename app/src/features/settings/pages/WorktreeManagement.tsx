@@ -37,6 +37,7 @@ const protections: Record<WorktreeProtection, () => string> = {
   inspectionFailed: () => t("worktree.protection.inspectionFailed"),
   noRule: () => t("worktree.protection.noRule"),
   changedSinceCheck: () => t("worktree.protection.changedSinceCheck"),
+  creationInterrupted: () => t("worktree.protection.creationInterrupted"),
 };
 
 const outcomes: Record<WorktreeRemovalOutcome, () => string> = {

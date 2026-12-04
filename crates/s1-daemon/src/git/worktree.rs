@@ -37,7 +37,7 @@ async fn succeeds(cwd: &Path, args: &[&str]) -> bool {
 pub struct Worktree {
     pub path: PathBuf,
     pub branch: String,
-    lock_reason: String,
+    pub(crate) lock_reason: String,
 }
 
 impl Worktree {
@@ -95,10 +95,10 @@ pub async fn local_branches(cwd: &Path) -> Vec<String> {
 }
 
 pub async fn worktree_paths(cwd: &Path) -> Vec<PathBuf> {
-    git(cwd, &["worktree", "list", "--porcelain"])
+    git(cwd, &["worktree", "list", "--porcelain", "-z"])
         .await
         .map(|out| {
-            out.lines()
+            out.split('\0')
                 .filter_map(|line| line.strip_prefix("worktree "))
                 .map(PathBuf::from)
                 .collect()
@@ -297,21 +297,29 @@ async fn remove_owned_registration(repository: &Path, worktree: &Worktree) -> bo
     .is_ok()
 }
 
-pub async fn remove(repository: &Path, worktree: &Worktree) {
-    if remove_owned_registration(repository, worktree).await {
-        let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
+pub async fn remove(repository: &Path, worktree: &Worktree) -> bool {
+    if !remove_owned_registration(repository, worktree).await {
+        return false;
     }
+    let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
+    true
 }
 
-pub async fn unlock(repository: &Path, worktree: &Worktree) {
-    if owns_registration(repository, worktree).await
-        && let Err(error) = git(
-            repository,
-            &["worktree", "unlock", "--", &worktree.path.to_string_lossy()],
-        )
-        .await
+pub async fn unlock(repository: &Path, worktree: &Worktree) -> bool {
+    if !owns_registration(repository, worktree).await {
+        return false;
+    }
+    match git(
+        repository,
+        &["worktree", "unlock", "--", &worktree.path.to_string_lossy()],
+    )
+    .await
     {
-        tracing::warn!(path = %worktree.path.display(), "worktree unlock failed: {error}");
+        Ok(_) => true,
+        Err(error) => {
+            tracing::warn!(path = %worktree.path.display(), "worktree unlock failed: {error}");
+            false
+        }
     }
 }
 

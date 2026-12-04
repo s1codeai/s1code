@@ -474,7 +474,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
     ) {
         Ok(thread) => thread,
         Err(err) => {
-            prepared.rollback().await;
+            prepared.rollback(cx.engine).await;
             return Err(err.into());
         }
     };
@@ -482,11 +482,11 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         Ok(claimed) => claimed,
         Err(err) => {
             discard(cx, &thread.thread_id);
-            prepared.rollback().await;
+            prepared.rollback(cx.engine).await;
             return Err(err);
         }
     };
-    prepared.release().await;
+    prepared.release(cx.engine).await;
     let thread = if scratch {
         let seed = if message.trim().is_empty() {
             args.title.as_str()

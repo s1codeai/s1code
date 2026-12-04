@@ -27,6 +27,7 @@ struct Candidate {
     project: Option<ProjectSummary>,
     members: Vec<ThreadSummary>,
     deleted: Option<DeletedWorktree>,
+    interrupted_branch: Option<String>,
 }
 
 struct Inspection {
@@ -185,7 +186,9 @@ impl Engine {
                 continue;
             }
             let candidate = candidates.entry(path_key(path)).or_default();
-            candidate.project.get_or_insert_with(|| project.clone());
+            if candidate.members.is_empty() {
+                candidate.project = Some(project.clone());
+            }
             candidate.members.push(thread);
         }
         for deleted in self.store().deleted_worktrees()? {
@@ -194,15 +197,33 @@ impl Engine {
                 continue;
             }
             let candidate = candidates.entry(key).or_default();
-            candidate.project = candidate.project.take().or_else(|| {
-                projects
-                    .iter()
-                    .find(|project| {
-                        project.project_id == deleted.project_id && !project.is_scratch()
-                    })
-                    .cloned()
-            });
+            if candidate.members.is_empty()
+                && let Some(project) = projects.iter().find(|project| {
+                    project.project_id == deleted.project_id && !project.is_scratch()
+                })
+            {
+                candidate.project = Some(project.clone());
+            }
             candidate.deleted = Some(deleted);
+        }
+        let claims = self.store().worktree_claims()?;
+        let pending: BTreeSet<_> = claims
+            .iter()
+            .filter(|claim| !claim.interrupted)
+            .map(|claim| claim.tree.path.clone())
+            .collect();
+        for claim in claims.into_iter().filter(|claim| claim.interrupted) {
+            if !managed(&claim.tree.path) {
+                continue;
+            }
+            let candidate = candidates.entry(claim.tree.path).or_default();
+            if candidate.project.is_none() {
+                candidate.project = projects
+                    .iter()
+                    .find(|project| Path::new(&project.workspace_root) == claim.repository)
+                    .cloned();
+            }
+            candidate.interrupted_branch = Some(claim.tree.branch);
         }
         for root in roots {
             let Ok(repositories) = std::fs::read_dir(root) else {
@@ -225,7 +246,11 @@ impl Engine {
                 }
             }
         }
-        candidates.retain(|path, _| exists_or_inaccessible(path) && path.to_str().is_some());
+        candidates.retain(|path, entry| {
+            (entry.interrupted_branch.is_some() || exists_or_inaccessible(path))
+                && (!pending.contains(path) || !entry.members.is_empty())
+                && path.to_str().is_some()
+        });
         Ok(candidates)
     }
 
@@ -254,10 +279,17 @@ impl Engine {
         let project = project_id
             .and_then(|id| self.store().project(id).ok())
             .filter(|project| !project.is_scratch());
+        let interrupted_branch = self
+            .store()
+            .worktree_claims()?
+            .into_iter()
+            .find(|claim| claim.interrupted && claim.tree.path == path)
+            .map(|claim| claim.tree.branch);
         Ok(Candidate {
             project,
             members,
             deleted,
+            interrupted_branch,
         })
     }
 
@@ -277,7 +309,7 @@ impl Engine {
                 .project
                 .as_ref()
                 .map(|project| project.name.clone()),
-            branch: None,
+            branch: candidate.interrupted_branch.clone(),
             threads: candidate
                 .members
                 .iter()
@@ -304,6 +336,9 @@ impl Engine {
                 .any(|root| managed_location(path, root).is_some())
             {
                 break 'inspection Some(OutsideManaged);
+            }
+            if candidate.interrupted_branch.is_some() {
+                break 'inspection Some(CreationInterrupted);
             }
             let Some(project) = &candidate.project else {
                 break 'inspection Some(Orphan);

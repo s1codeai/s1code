@@ -358,6 +358,7 @@ mirror!(
         InspectionFailed,
         NoRule,
         ChangedSinceCheck,
+        CreationInterrupted,
     }
 );
 mirror!(

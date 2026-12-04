@@ -949,11 +949,11 @@ impl Engine {
                 ) {
                     Ok(thread) => thread,
                     Err(err) => {
-                        prepared.rollback().await;
+                        prepared.rollback(self).await;
                         return Err(err.into());
                     }
                 };
-                prepared.release().await;
+                prepared.release(self).await;
                 let thread = if project.is_scratch() {
                     let seed = thread.title.clone();
                     self.place_in_scratch(&project, &thread.thread_id, &seed)
