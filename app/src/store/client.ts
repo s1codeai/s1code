@@ -53,6 +53,7 @@ export type {
   PlanEntryView,
   ProjectKind,
   ProjectView,
+  SelectionContextView,
   SettingsView,
   SystemCode,
   ThreadStatus,
@@ -410,8 +411,20 @@ export async function answerQuestion(requestId: string, answers: AnswerView[]): 
   return answerQuestionFor(selected.envId, selected.threadId, requestId, answers);
 }
 
-export async function sendMessageTo(envId: string, threadId: string, text: string, freshContext = false): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text, freshContext);
+export const composerDrafts = {
+  restore: (json: string) => Client.draftsRestore(json),
+  snapshot: () => Client.draftsSnapshot(),
+  text: (threadId: string) => Client.draftText(threadId),
+  setText: (threadId: string, text: string) => Client.draftSetText(threadId, text),
+  addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
+  referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
+  context: (threadId: string, text: string) => Client.draftContext(threadId, text),
+};
+
+export async function sendMessageTo(
+  envId: string, threadId: string, text: string, freshContext = false, context = composerDrafts.context(threadId, text),
+): Promise<ActionResult> {
+  return Client.sendMessage(envId, threadId, text, freshContext, context);
 }
 
 export async function sendMessage(text: string, freshContext = false): Promise<ActionResult> {

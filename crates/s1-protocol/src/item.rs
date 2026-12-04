@@ -87,6 +87,8 @@ pub enum ItemBody {
         delegated_from: Option<DelegatedFrom>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<crate::context::MessageContext>,
     },
     AgentMsg {
         text: String,

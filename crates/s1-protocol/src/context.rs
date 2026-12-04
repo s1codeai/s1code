@@ -151,3 +151,378 @@ mod tests {
         assert_eq!(report.used, 100);
     }
 }
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn unknown_and_invalid_records_are_dropped() {
+        let decoded: MessageContext = serde_json::from_value(json!({
+            "version": 1,
+            "records": [
+                {"kind":"mention","version":1,"contextId":"path","label":"Path","path":"src/lib.rs"},
+                {"kind":"future","version":1,"contextId":"future","label":"Future"},
+                {"kind":"mention","version":1,"contextId":"invalid","label":"Invalid","path":""}
+            ]
+        })).unwrap();
+        assert_eq!(decoded.records.len(), 1);
+        assert_eq!(decoded.records[0].context_id(), "path");
+    }
+
+    #[test]
+    fn duplicate_record_ids_are_invalid_on_the_wire() {
+        let record = json!({"kind":"mention", "version":1, "contextId":"path", "label":"Path", "path":"src/lib.rs"});
+        assert!(
+            serde_json::from_value::<MessageContext>(
+                json!({"version":1,"records":[record,record]})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn examples_in_inline_and_closed_fenced_code_are_literal() {
+        let chip = "[File](s1-context://v1/mention/file)";
+        let input = format!("`{chip}`\n\n> ```md\n> {chip}\n> ```\n\n{chip}");
+        let references = references(&input);
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].range.end, input.len());
+    }
+}
+
+pub const TERMINAL_TEXT_LIMIT: usize = 64_000;
+pub const REVIEW_DIFF_LIMIT: usize = 32_000;
+pub const CONTEXT_RECORD_LIMIT: usize = 200;
+const LABEL_LIMIT: usize = 200;
+const HREF_PREFIX: &str = "s1-context://v1/";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ContextRecord {
+    Terminal {
+        version: u8,
+        context_id: String,
+        label: String,
+        terminal_id: String,
+        terminal_label: String,
+        line_start: u32,
+        line_end: u32,
+        text: String,
+    },
+    ReviewComment {
+        version: u8,
+        context_id: String,
+        label: String,
+        section_id: String,
+        section_title: String,
+        file_path: String,
+        start_index: u32,
+        end_index: u32,
+        range_label: String,
+        text: String,
+        diff: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fence_language: Option<String>,
+    },
+    Mention {
+        version: u8,
+        context_id: String,
+        label: String,
+        path: String,
+    },
+}
+
+impl ContextRecord {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Terminal { .. } => "terminal",
+            Self::ReviewComment { .. } => "review-comment",
+            Self::Mention { .. } => "mention",
+        }
+    }
+
+    pub fn context_id(&self) -> &str {
+        match self {
+            Self::Terminal { context_id, .. }
+            | Self::ReviewComment { context_id, .. }
+            | Self::Mention { context_id, .. } => context_id,
+        }
+    }
+
+    pub fn reference(&self) -> String {
+        let label = match self {
+            Self::Terminal { label, .. }
+            | Self::ReviewComment { label, .. }
+            | Self::Mention { label, .. } => label,
+        };
+        let kind = self.kind();
+        let label = sanitize_label(label, kind);
+        format!("[{label}]({HREF_PREFIX}{kind}/{})", self.context_id())
+    }
+
+    pub fn valid(&self) -> bool {
+        let fits = |value: &str, len| value.encode_utf16().take(len + 1).count() <= len;
+        let nonempty = |value: &str, len| !value.is_empty() && fits(value, len);
+        if !valid_id(self.context_id()) {
+            return false;
+        }
+        match self {
+            Self::Terminal {
+                version,
+                label,
+                terminal_id,
+                terminal_label,
+                line_start,
+                line_end,
+                text,
+                ..
+            } => {
+                *version == 1
+                    && fits(label, LABEL_LIMIT)
+                    && nonempty(terminal_id.trim(), 255)
+                    && nonempty(terminal_label.trim(), 255)
+                    && line_start <= line_end
+                    && fits(text, TERMINAL_TEXT_LIMIT)
+            }
+            Self::ReviewComment {
+                version,
+                label,
+                section_id,
+                section_title,
+                file_path,
+                start_index,
+                end_index,
+                range_label,
+                text,
+                diff,
+                fence_language,
+                ..
+            } => {
+                *version == 1
+                    && fits(label, LABEL_LIMIT)
+                    && nonempty(section_id, 255)
+                    && fits(section_title, 2_048)
+                    && nonempty(file_path, 2_048)
+                    && start_index <= end_index
+                    && fits(range_label, 2_048)
+                    && fits(text, 16_000)
+                    && fits(diff, REVIEW_DIFF_LIMIT)
+                    && fence_language
+                        .as_ref()
+                        .is_none_or(|language| fits(language, 64))
+            }
+            Self::Mention {
+                version,
+                label,
+                path,
+                ..
+            } => *version == 1 && fits(label, LABEL_LIMIT) && nonempty(path, 2_048),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MessageContext {
+    pub version: u8,
+    pub records: Vec<ContextRecord>,
+}
+
+impl MessageContext {
+    pub fn new(records: Vec<ContextRecord>) -> Self {
+        Self {
+            version: 1,
+            records,
+        }
+    }
+
+    pub fn reference_offsets(&self, text: &str) -> Vec<(&ContextRecord, u32)> {
+        let mut at = 0;
+        let mut offset = 0;
+        references(text)
+            .into_iter()
+            .filter_map(|reference| {
+                offset += text[at..reference.range.start].encode_utf16().count() as u32;
+                at = reference.range.start;
+                let record = self
+                    .records
+                    .iter()
+                    .find(|record| record.context_id() == reference.context_id)?;
+                Some((record, offset + u32::from(text.as_bytes()[at] == b'!')))
+            })
+            .collect()
+    }
+}
+
+impl<'de> Deserialize<'de> for MessageContext {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(Deserialize)]
+        struct Wire {
+            version: u8,
+            records: Vec<serde_json::Value>,
+        }
+        let Wire { version, records } = Wire::deserialize(deserializer)?;
+        if version != 1 || records.len() > CONTEXT_RECORD_LIMIT {
+            return Err(D::Error::custom(
+                "invalid message context version or record count",
+            ));
+        }
+        let serialized = serde_json::to_string(&records).map_err(D::Error::custom)?;
+        if serialized.encode_utf16().take(16_000_001).count() > 16_000_000 {
+            return Err(D::Error::custom("message context exceeds size limit"));
+        }
+        let records: Vec<ContextRecord> = records
+            .into_iter()
+            .filter_map(|value| serde_json::from_value::<ContextRecord>(value).ok())
+            .filter(ContextRecord::valid)
+            .collect();
+        let mut ids = std::collections::HashSet::new();
+        if !records.iter().all(|record| ids.insert(record.context_id())) {
+            return Err(D::Error::custom("duplicate message context id"));
+        }
+        Ok(Self::new(records))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ContextReference<'a> {
+    pub kind: &'a str,
+    pub context_id: &'a str,
+    pub label: String,
+    pub range: std::ops::Range<usize>,
+}
+
+pub fn sanitize_label(label: &str, kind: &str) -> String {
+    let normalized = label.replace(['[', ']', '\\'], " ");
+    let cleaned = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        kind.to_owned()
+    } else {
+        truncate_utf16(&cleaned, LABEL_LIMIT).to_owned()
+    }
+}
+
+fn truncate_utf16(text: &str, max: usize) -> &str {
+    let mut units = 0;
+    for (at, ch) in text.char_indices() {
+        units += ch.len_utf16();
+        if units > max {
+            return &text[..at];
+        }
+    }
+    text
+}
+
+fn valid_kind(kind: &str) -> bool {
+    let mut bytes = kind.bytes();
+    kind.len() <= 40
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn valid_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn reference_at(text: &str, marker: usize) -> Option<ContextReference<'_>> {
+    let open = text[..marker].rfind(['[', ']', '\n'])?;
+    if text.as_bytes()[open] != b'[' {
+        return None;
+    }
+    let label = &text[open + 1..marker];
+    if label.encode_utf16().take(513).count() > 512 {
+        return None;
+    }
+    let start = if open > 0 && text.as_bytes()[open - 1] == b'!' {
+        open - 1
+    } else {
+        open
+    };
+    let href_start = marker + 2 + HREF_PREFIX.len();
+    let href_len = text[href_start..].find(|c: char| c == ')' || c.is_whitespace())?;
+    let end = href_start + href_len;
+    if text.as_bytes()[end] != b')' {
+        return None;
+    }
+    let (kind, context_id) = text[href_start..end].split_once('/')?;
+    (valid_kind(kind) && valid_id(context_id)).then(|| ContextReference {
+        kind,
+        context_id,
+        label: sanitize_label(label, kind),
+        range: start..end + 1,
+    })
+}
+
+fn code_ranges(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+    if !text.contains(['`', '~']) {
+        return Vec::new();
+    }
+    let markdown = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let offset = text.len() - markdown.len();
+    Parser::new(markdown)
+        .into_offset_iter()
+        .map(|(event, range)| (event, range.start + offset..range.end + offset))
+        .filter_map(|(event, range)| match event {
+            Event::Code(_) => Some((range, true)),
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => {
+                let source = &text[range.clone()];
+                let fence = source.trim_start().as_bytes().first().copied()?;
+                let opener = source
+                    .trim_start()
+                    .bytes()
+                    .take_while(|ch| *ch == fence)
+                    .count();
+                let (_, last) = source
+                    .trim_end_matches(['\r', '\n'])
+                    .rsplit_once(['\n', '\r'])?;
+                let last = last.trim_start_matches([' ', '\t', '>']).trim_end();
+                (last.len() >= opener && last.bytes().all(|ch| ch == fence))
+                    .then_some((range, false))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn references(text: &str) -> Vec<ContextReference<'_>> {
+    let needle = "](s1-context://v1/";
+    if !text.contains(needle) {
+        return Vec::new();
+    }
+    let ranges = code_ranges(text);
+    let mut code = ranges.iter().peekable();
+    let mut end = 0;
+    text.match_indices(needle)
+        .filter_map(|(marker, _)| {
+            let reference = reference_at(text, marker)?;
+            while code
+                .peek()
+                .is_some_and(|(range, _)| range.end <= reference.range.start)
+            {
+                code.next();
+            }
+            if reference.range.start < end
+                || code.peek().is_some_and(|(range, inline)| {
+                    if *inline {
+                        range.start <= reference.range.start && reference.range.end <= range.end
+                    } else {
+                        range.start < reference.range.end
+                    }
+                })
+            {
+                return None;
+            }
+            end = reference.range.end;
+            Some(reference)
+        })
+        .collect()
+}

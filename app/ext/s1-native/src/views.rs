@@ -158,6 +158,7 @@ pub struct ThreadView {
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
+    pub has_activity: bool,
     pub worktree_path: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
@@ -293,6 +294,62 @@ pub struct TerminalChunk {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SelectionContextView {
+    pub context_id: String,
+    pub title: String,
+    pub range: String,
+    pub excerpt: String,
+    pub offsets: Vec<u32>,
+    pub line_start: Option<u32>,
+    pub line_end: Option<u32>,
+}
+
+impl From<&s1_protocol::context::ContextRecord> for SelectionContextView {
+    fn from(record: &s1_protocol::context::ContextRecord) -> Self {
+        use s1_protocol::context::ContextRecord;
+        let (title, range, excerpt, line_start, line_end) = match record {
+            ContextRecord::Terminal {
+                terminal_label,
+                line_start,
+                line_end,
+                text,
+                ..
+            } => (
+                terminal_label.clone(),
+                String::new(),
+                text.clone(),
+                Some(*line_start),
+                Some(*line_end),
+            ),
+            ContextRecord::ReviewComment {
+                file_path,
+                range_label,
+                diff,
+                ..
+            } => (
+                file_path.clone(),
+                range_label.clone(),
+                diff.clone(),
+                None,
+                None,
+            ),
+            ContextRecord::Mention { path, .. } => {
+                (path.clone(), String::new(), String::new(), None, None)
+            }
+        };
+        Self {
+            context_id: record.context_id().to_owned(),
+            title,
+            range,
+            excerpt,
+            line_start,
+            line_end,
+            offsets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
     pub turn_id: String,
@@ -331,6 +388,7 @@ pub struct ItemView {
     pub questions: Vec<QuestionView>,
     pub answers: Vec<AnswerView>,
     pub attachments: Vec<AttachmentView>,
+    pub selection_context: Vec<SelectionContextView>,
     pub system_code: Option<SystemCode>,
     pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
@@ -483,6 +541,7 @@ pub fn thread(
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
+        has_activity: t.last_seq > 0,
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
@@ -584,6 +643,7 @@ pub fn item(i: &Item) -> ItemView {
         questions: Vec::new(),
         answers: Vec::new(),
         attachments: Vec::new(),
+        selection_context: Vec::new(),
         system_code: None,
         reset_reason: None,
         created_at: i.created_at as f64,
@@ -595,7 +655,24 @@ pub fn item(i: &Item) -> ItemView {
             delegated_from,
             client_msg_id,
             attachments,
+            context,
         } => {
+            if let Some(context) = context {
+                view.selection_context = context
+                    .records
+                    .iter()
+                    .map(SelectionContextView::from)
+                    .collect();
+                for (record, offset) in context.reference_offsets(text) {
+                    if let Some(view) = view
+                        .selection_context
+                        .iter_mut()
+                        .find(|view| view.context_id == record.context_id())
+                    {
+                        view.offsets.push(offset);
+                    }
+                }
+            }
             view.text = text.clone();
             view.attachments = attachments
                 .iter()

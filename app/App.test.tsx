@@ -570,3 +570,66 @@ test("a grandchild approval docks in the root thread and is approved there", asy
   await app.waitUntil(() => !app.shows("id:approval-dock") || app.enabled("id:approval-once"), { timeout: 10000 });
   expect(missingKeys(app.texts())).toEqual([]);
 });
+
+test("a file tree mention starts an unsent side draft and becomes a transcript chip", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:file-dir-src");
+  await app.press("id:file-dir-src");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.rightClick("id:file-tree-src/parser.rs");
+  expect(app.enabled("id:file-tree-add-to-chat")).toBe(true);
+  await app.press("id:file-tree-add-to-side-chat");
+  await app.waitFor("id:side-composer-input >> text:parser.rs");
+  expect(app.shows("id:composer-input >> text:parser.rs")).toBe(false);
+  expect(app.shows("id:side-chat >> id:selection-context-chip")).toBe(false);
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("src/parser.rs"));
+
+  await app.press("id:side-send");
+  await app.waitFor("id:side-chat >> id:selection-context-chip");
+  await app.press("id:side-chat >> id:selection-context-chip");
+  await app.waitFor("id:selection-context-preview >> text:src/parser.rs");
+});
+
+test("removing a file context chip drops its persisted payload", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:file-dir-src");
+  await app.press("id:file-dir-src");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.rightClick("id:file-tree-src/parser.rs");
+  await app.press("id:file-tree-add-to-chat");
+  await app.waitFor("id:composer-input >> text:parser.rs");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes("src/parser.rs"));
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("backspace");
+  await app.waitFor("id:composer-input >> text:parser.rs", { state: "gone" });
+  await app.waitUntil(() => !(app.storage()["composer-drafts"] ?? "").includes("src/parser.rs"));
+});
+
+test("the new side chat shortcut carries selected file lines and closing the unsent chat clears them", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "details-card": "1" } });
+  await app.waitFor("text:Worked for", { timeout: 10000 });
+  await app.keyboard.press("mod+shift+f");
+  await app.waitFor("id:file-dir-src");
+  await app.press("id:file-dir-src");
+  await app.waitFor("id:file-tree-src/parser.rs");
+  await app.press("id:file-tree-src/parser.rs");
+  await app.waitFor("id:file-text");
+  await app.type("id:file-text", "");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("id:side-chat");
+  await app.waitUntil(() => (app.storage()["composer-drafts"] ?? "").includes('"kind":"review-comment"'));
+  const drafts = JSON.parse(app.storage()["composer-drafts"] ?? "{}") as Record<string, { context?: { records: { kind: string }[] } }>;
+  const sideId = Object.keys(drafts).find((id) => drafts[id]?.context?.records.some((record) => record.kind === "review-comment"));
+  if (!sideId) throw new Error("Side chat draft missing");
+  const detailsRow = `id:details-session-${sideId}`;
+  await app.waitFor(detailsRow);
+  await app.keyboard.press("mod+w");
+  await app.waitFor("id:side-chat", { state: "gone" });
+  await app.waitFor(detailsRow, { state: "gone" });
+  await app.waitUntil(() => !(app.storage()["composer-drafts"] ?? "").includes('"kind":"review-comment"'));
+});

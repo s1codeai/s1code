@@ -38,7 +38,7 @@ import {
   workbenchOpen,
   workbenchWidthValue,
 } from "./state";
-import { closePane, newSideChat, toggleLauncherKind } from "../workbench/actions";
+import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
 import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
@@ -130,7 +130,7 @@ export function Shell() {
     },
     "mod+shift+s": () => {
       if (currentThreadId() === null || settingsOpen()) return;
-      void newSideChat();
+      newSideChatFromSelection();
     },
     "mod+w": () => {
       const pane = activeWorkbenchPane();

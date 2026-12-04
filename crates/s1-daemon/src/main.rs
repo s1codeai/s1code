@@ -361,6 +361,7 @@ async fn chat(
             client_msg_id: ClientMsgId::new(),
             text: prompt.to_owned(),
             fresh_context: false,
+            context: None,
         })
         .await
         .map_err(rpc)?;

@@ -14,7 +14,7 @@ use s1_protocol::model::{AgentKind, CreationSource, ThreadSummary};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
     ThreadCreateParams, ThreadDelete, ThreadFork, ThreadRef, ThreadSubscribe,
-    ThreadSubscribeParams, ThreadUpdate, ThreadUpdateParams,
+    ThreadSubscribeParams, ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -89,6 +89,7 @@ impl Provider for ManualProvider {
 }
 
 struct Harness {
+    engine: Arc<Engine>,
     store: Arc<Store>,
     client: DaemonClient,
     events: mpsc::UnboundedReceiver<EventFrame>,
@@ -114,7 +115,10 @@ async fn harness() -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
     let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("side-chat").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -139,6 +143,7 @@ async fn harness() -> Harness {
         .await
         .unwrap();
     Harness {
+        engine,
         store,
         client,
         events,
@@ -166,6 +171,7 @@ impl Harness {
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
                 fresh_context: false,
+                context: None,
             })
             .await
             .unwrap();
@@ -301,6 +307,67 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
 
     h.send(&side.thread_id, "And the tests?").await;
     assert_eq!(driver.prompt().await, "And the tests?");
+}
+
+#[tokio::test]
+async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_context() {
+    let mut h = harness().await;
+    let parent_id = h.answered_parent().await;
+    let side = h.fork(&parent_id).await.unwrap();
+    h.subscribe(&side.thread_id).await;
+    let text = "Explain [parser.rs](s1-context://v1/mention/mention_parser)";
+    let context = s1_protocol::context::MessageContext::new(vec![
+        s1_protocol::context::ContextRecord::Mention {
+            version: 1,
+            context_id: "mention_parser".into(),
+            label: "parser.rs".into(),
+            path: "src/parser.rs".into(),
+        },
+    ]);
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: side.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: text.into(),
+            fresh_context: false,
+            context: Some(context.clone()),
+        })
+        .await
+        .unwrap();
+    let mut driver = h.driver().await;
+    let prompt = driver.prompt().await;
+    assert!(
+        prompt.ends_with(concat!(
+            "Explain [Mention: parser.rs; ref=mention_parser]\n\n",
+            "<s1_context version=\"1\">\n",
+            "<context kind=\"mention\" id=\"mention_parser\">\n",
+            "path: src/parser.rs\n</context>\n</s1_context>"
+        )),
+        "{prompt}"
+    );
+    driver.reply("It parses each line.");
+    h.turn_ended(&side.thread_id).await;
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("side-chat-reconnect").await.unwrap();
+    let subscription = client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: side.thread_id,
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let ThreadSubscription::Snapshot { items, .. } = subscription else {
+        panic!("expected a snapshot after reconnect");
+    };
+    assert!(items.iter().any(|item| matches!(&item.body,
+        ItemBody::UserMsg { text: original, context: Some(saved), .. }
+        if original == text && saved == &context
+    )));
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
 use rusqlite::{OptionalExtension, params};
-use s1_protocol::attachment::Attachment;
+use s1_protocol::checkpoint::CheckpointRollbackResult;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody};
@@ -78,7 +78,7 @@ impl Store {
         &self,
         thread: &ThreadId,
         turn: &TurnId,
-    ) -> StoreResult<Option<(String, Vec<Attachment>)>> {
+    ) -> StoreResult<CheckpointRollbackResult> {
         let payload: Option<String> = self
             .lock()
             .query_row(
@@ -90,14 +90,21 @@ impl Store {
             )
             .optional()?;
         let Some(payload) = payload else {
-            return Ok(None);
+            return Ok(CheckpointRollbackResult::default());
         };
         let item: Item = serde_json::from_str(&payload)?;
         Ok(match item.body {
             ItemBody::UserMsg {
-                text, attachments, ..
-            } => Some((text, attachments)),
-            _ => None,
+                text,
+                attachments,
+                context,
+                ..
+            } => CheckpointRollbackResult {
+                prompt: Some(text),
+                attachments,
+                context,
+            },
+            _ => CheckpointRollbackResult::default(),
         })
     }
 

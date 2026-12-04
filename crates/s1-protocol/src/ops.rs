@@ -149,6 +149,8 @@ pub struct MessageSendParams {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh_context: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<crate::context::MessageContext>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

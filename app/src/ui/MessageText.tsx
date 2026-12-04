@@ -1,8 +1,10 @@
+import type { JSX } from "nsh";
 import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { isCompact } from "./layout";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
 export type MessagePart =
+  | { kind: "custom"; copyText: string; render: () => JSX.Element }
   | { kind: "text"; text: string }
   | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void };
 
@@ -25,7 +27,7 @@ export function messageDocument(parts: MessagePart[]): TextViewDocument {
 export function MessageText(props: { parts: MessagePart[]; testID?: string }) {
   const mention = (index: string | undefined) => {
     const part = props.parts[Number(index)];
-    return part?.kind === "mention" ? part : undefined;
+    return part?.kind === "text" ? undefined : part;
   };
   return (
     <TextView
@@ -37,17 +39,20 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string }) {
       classes={{ paragraph: "text-fg-1" }}
       renderCustom={(node) => (
         <If when={mention(node.attributes?.index)}>
-          {(part) => (
-            <Mention
-              kind={part().mention}
-              agentKind={part().agentKind}
-              label={part().label}
-              place="message"
-              copyText={part().copyText}
-              hint={part().hint}
-              onPress={part().onPress}
-            />
-          )}
+          {(part) => {
+            const value = part();
+            return value.kind === "custom" ? value.render() : (
+              <Mention
+                kind={value.mention}
+                agentKind={value.agentKind}
+                label={value.label}
+                place="message"
+                copyText={value.copyText}
+                hint={value.hint}
+                onPress={value.onPress}
+              />
+            );
+          }}
         </If>
       )}
     />

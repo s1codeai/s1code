@@ -5,7 +5,7 @@ import { isCompact } from "./layout";
 import { Tip } from "./Tip";
 
 export type MentionPlace = "composer" | "message";
-export type MentionKind = "model" | "thread" | "file";
+export type MentionKind = "model" | "thread" | "file" | "terminal";
 export type MentionHint = { label: string; detail?: string };
 
 export type MentionProps = {
@@ -42,7 +42,7 @@ export function Mention(props: MentionProps) {
       class="group mx-px flex-row items-center gap-1"
       classList={{ "cursor-pointer": props.onPress !== undefined }}
     >
-      <If when={props.kind === "model"} else={<Icon name={props.kind === "file" ? "file" : "chat"} size={14} tone="3" />}>
+      <If when={props.kind === "model"} else={<Icon name={props.kind === "terminal" ? "terminal" : props.kind === "file" ? "file" : "chat"} size={14} tone="3" />}>
         <If when={hasLogo(props.agentKind ?? "")}>
           <AgentLogo kind={props.agentKind ?? ""} size={small() ? 12 : 14} />
         </If>

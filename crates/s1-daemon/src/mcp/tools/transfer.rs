@@ -497,6 +497,7 @@ mod tests {
                 client_msg_id: None,
                 delegated_from: None,
                 attachments: Vec::new(),
+                context: None,
             })
         };
         let agent = |text: &str| message(ItemBody::AgentMsg { text: text.into() });

@@ -2,10 +2,13 @@ import { Clipboard, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { terminalAttach, terminalOpen, terminalResize, terminalWrite, type TerminalView } from "../../store/terminal";
 import { Button } from "../../ui/Button";
-import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Terminal, type TerminalRef } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
 import { copyText, report } from "../shell/feedback";
+import { SelectionMenu } from "./SelectionMenu";
+import { terminalRecord, type SelectionRecord } from "./selection";
+import { trackSelection } from "./selectionState";
 
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 30;
@@ -16,12 +19,24 @@ export async function openTerminal(threadId: string): Promise<TerminalView> {
 
 type Exit = { code: number | null };
 
-export function TerminalPanel(props: { threadId: string; terminalId: string; active: boolean; onReopen?: (terminal: TerminalView) => void }) {
+export function TerminalPanel(props: { threadId: string; terminalId: string; terminalNumber: number; active: boolean; onReopen?: (terminal: TerminalView) => void }) {
   const replaced = signal<{ from: string; to: string } | null>(null);
   const exit = signal<Exit | null>(null);
   const reopening = signal(false);
   const ready = signal(false);
   let view: TerminalRef | undefined;
+  const selection = signal<SelectionRecord | null>(null);
+  let selectionGeneration = 0;
+  trackSelection(() => `term:${props.terminalId}`, selection);
+
+  const select = (text: string, start?: number | null) => {
+    const generation = ++selectionGeneration;
+    selection.set(null);
+    if (!text) return;
+    view?.text().then((snapshot) => {
+      if (generation === selectionGeneration) selection.set(terminalRecord(terminalId(), props.terminalNumber, text, snapshot, start));
+    }).catch(() => {});
+  };
   let pending: string[] = [];
   let size: { cols: number; rows: number } | null = null;
 
@@ -36,7 +51,10 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; act
       pending.push(data);
       return;
     }
-    if (reset) view.reset();
+    if (reset) {
+      select("");
+      view.reset();
+    }
     if (data) view.write(data);
   };
 
@@ -82,6 +100,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; act
   };
 
   const clear = () => {
+    select("");
     view?.reset();
     send("\u000c");
   };
@@ -95,6 +114,7 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; act
         report({ ok: false, code: opened.error });
         return;
       }
+      select("");
       view?.reset();
       replaced.set({ from: props.terminalId, to: opened.terminalId });
       props.onReopen?.(opened);
@@ -107,16 +127,29 @@ export function TerminalPanel(props: { threadId: string; terminalId: string; act
     <View testID="terminal-panel" class="min-h-0 min-w-0 flex-1 flex-col bg-background">
       <ContextMenu
         trigger={
-          <View class="min-h-0 min-w-0 flex-1 flex-col">
+          <View
+            class="min-h-0 min-w-0 flex-1 flex-col"
+            selectable
+            onSelectionChange={({ text, start }) => select(text, start)}
+          >
             <Terminal label={t("terminal.label")} testID="terminal-view" terminalRef={attachView} onData={send} onResize={resize} />
           </View>
         }
       >
+        <SelectionMenu record={selection} testID="terminal" />
+        <MenuSeparator />
         <MenuItem label={t("terminal.copyAll")} testID="terminal-copy" onSelect={copyAll} />
         <MenuItem label={t("terminal.paste")} testID="terminal-paste" disabled={exit() !== null} onSelect={paste} />
         <MenuSeparator />
         <MenuItem label={t("terminal.clear")} testID="terminal-clear" onSelect={clear} />
       </ContextMenu>
+      <If when={selection()}>
+        <View class="absolute right-2 top-2 bg-raised rounded-md">
+          <Menu align="end" label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" testID="terminal-selection-actions" />}>
+            <SelectionMenu record={selection} testID="terminal-selection" />
+          </Menu>
+        </View>
+      </If>
       <If when={exit()}>
         {(ended) => (
           <View testID="terminal-exited" class="shrink-0 flex-row items-center gap-3 border-t border-line-1 px-3 py-2">

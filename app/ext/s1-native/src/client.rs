@@ -1,5 +1,9 @@
+use s1_client_core::draft::Draft;
+use std::{cell::RefCell, collections::BTreeMap};
+
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
+use s1_protocol::context::MessageContext;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
@@ -26,6 +30,16 @@ fn remote<V: Fallible>(env_id: &str) -> Option<V> {
     (!local(env_id)).then(|| workbench::failed(FailureCode::UnknownEnvironment))
 }
 
+pub fn replace_draft(thread_id: String, draft: Draft) {
+    DRAFTS.with_borrow_mut(|drafts| {
+        if draft.text().is_empty() {
+            drafts.remove(&thread_id);
+        } else {
+            drafts.insert(thread_id, draft);
+        }
+    });
+}
+
 async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
     if !local(env_id) {
         return ActionResult::failed(FailureCode::UnknownEnvironment);
@@ -38,6 +52,10 @@ async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult 
         Some(session) => action::perform(session, action).await,
         None => ActionResult::failed(FailureCode::Disconnected),
     }
+}
+
+thread_local! {
+    static DRAFTS: RefCell<BTreeMap<String, Draft>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 #[module]
@@ -355,19 +373,74 @@ impl Client {
         .await
     }
 
+    pub fn drafts_restore(saved: String) {
+        DRAFTS.with_borrow_mut(|drafts| *drafts = serde_json::from_str(&saved).unwrap_or_default());
+    }
+
+    pub fn drafts_snapshot() -> String {
+        DRAFTS.with_borrow(|drafts| serde_json::to_string(drafts).unwrap_or_default())
+    }
+
+    pub fn draft_text(thread_id: String) -> String {
+        DRAFTS.with_borrow(|drafts| {
+            drafts
+                .get(&thread_id)
+                .map(Draft::text)
+                .unwrap_or_default()
+                .to_owned()
+        })
+    }
+
+    pub fn draft_set_text(thread_id: String, text: String) {
+        DRAFTS.with_borrow_mut(|drafts| {
+            if text.is_empty() {
+                drafts.remove(&thread_id);
+            } else {
+                drafts.entry(thread_id).or_default().set_text(text);
+            }
+        });
+    }
+
+    pub fn draft_add_context(thread_id: String, json: String) -> Option<String> {
+        let record = serde_json::from_str(&json).ok()?;
+        DRAFTS.with_borrow_mut(|drafts| drafts.entry(thread_id).or_default().add_context(record))
+    }
+
+    pub fn draft_reference_offsets(thread_id: String, text: String) -> Vec<u32> {
+        DRAFTS.with_borrow(|drafts| {
+            drafts
+                .get(&thread_id)
+                .map_or_else(Vec::new, |draft| draft.reference_offsets(&text))
+        })
+    }
+
+    pub fn draft_context(thread_id: String, text: String) -> Option<String> {
+        let context = DRAFTS.with_borrow(|drafts| drafts.get(&thread_id)?.context_for(&text))?;
+        serde_json::to_string(&context).ok()
+    }
+
     pub async fn send_message(
         env_id: String,
         thread_id: String,
         text: String,
         fresh_context: bool,
+        draft_context: Option<String>,
     ) -> ActionResult {
         let action = if text.trim().is_empty() {
             Err(FailureCode::EmptyMessage)
         } else {
+            let context = match draft_context {
+                Some(json) => match serde_json::from_str::<MessageContext>(&json) {
+                    Ok(context) => Some(context),
+                    Err(_) => return ActionResult::failed(FailureCode::InvalidParams),
+                },
+                None => None,
+            };
             Ok(Action::SendMessage {
                 thread_id,
                 text,
                 fresh_context,
+                context,
             })
         };
         run(&env_id, action).await

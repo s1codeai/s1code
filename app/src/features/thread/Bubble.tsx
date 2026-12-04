@@ -1,6 +1,9 @@
-import { View } from "nsh";
+import { Mention } from "../../ui/Mention";
+import { Popover } from "../../ui/Popover";
+import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
+import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { openThread } from "../../store/client";
+import { openThread, type SelectionContextView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
@@ -13,7 +16,44 @@ import { fileHint, modelReference, threadHint } from "./references";
 import { canRewind, isRewinding, rewindTo } from "./rewind";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-function part(segment: MessageSegment): MessagePart {
+function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "context" }>; record: SelectionContextView }) {
+  const open = signal(false);
+  const terminal = () => props.segment.contextKind === "terminal";
+  const review = () => props.segment.contextKind === "review-comment";
+  const start = () => props.record.lineStart;
+  const end = () => props.record.lineEnd;
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(value) => open.set(value)}
+      trigger={<Mention
+        kind={terminal() ? "terminal" : "file"}
+        label={terminal() ? terminalContextLabel(props.segment.label) : review() ? reviewContextLabel(props.segment.label) : props.segment.label}
+        copyText={props.segment.text}
+        place="message"
+        testID="selection-context-chip"
+      />}
+    >
+      <View class="w-[260px] gap-2 p-3" testID="selection-context-preview">
+        <Txt tone="1" size="small">{terminal() ? terminalTitle(props.record.title) : props.record.title}</Txt>
+        <If when={props.record.range || (start() != null && end() != null ? terminalRange(start()!, end()!) : "")}>
+          {(range) => <Txt tone="3" size="small">{review() ? reviewContextLabel(range()) : range()}</Txt>}
+        </If>
+        <If when={props.record.excerpt}>
+          <Scroll class="max-h-[240px]">
+            <View selectable><Txt tone="2" size="code">{props.record.excerpt}</Txt></View>
+          </Scroll>
+        </If>
+      </View>
+    </Popover>
+  );
+}
+
+function part(segment: MessageSegment, records: SelectionContextView[]): MessagePart {
+  if (segment.kind === "context") {
+    const record = records.find((entry) => entry.contextId === segment.contextId);
+    if (record) return { kind: "custom", copyText: segment.text, render: () => <SelectionChip segment={segment} record={record} /> };
+  }
   if (segment.kind === "thread") {
     const threadId = segment.threadId;
     return {
@@ -36,14 +76,15 @@ function part(segment: MessageSegment): MessagePart {
   return { kind: "text", text: segment.text };
 }
 
-export function messageParts(text: string): MessagePart[] {
-  return messageSegments(text).map(part);
+export function messageParts(text: string, records: SelectionContextView[] = []): MessagePart[] {
+  const offsets = new Set(records.flatMap((record) => record.offsets));
+  return messageSegments(text, offsets).map((segment) => part(segment, records));
 }
 
 export function Bubble(props: { itemId: string }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
-  const parts = () => messageParts(value()?.text ?? "");
+  const parts = () => messageParts(value()?.text ?? "", value()?.selectionContext);
   const rewindable = () => canRewind(scope.thread()) && (value()?.turnId ?? "") !== "";
   const busy = () => scope.thread()?.busy === true || isRewinding(scope.threadId() ?? "");
   const rewindLabel = () => (isRewinding(scope.threadId() ?? "") ? t("rewind.inProgress") : t("rewind.entry"));

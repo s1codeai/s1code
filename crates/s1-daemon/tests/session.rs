@@ -128,6 +128,7 @@ impl Client {
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
                 fresh_context: false,
+                context: None,
             })
             .await
             .unwrap()

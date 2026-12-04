@@ -1,13 +1,14 @@
 import { type JSX } from "nsh";
-import { DiffView as BaseDiffView, type DiffFile, type DiffSeparator, type DiffViewRef } from "nsh/base";
+import { DiffView as BaseDiffView, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 
-export type { DiffFile, DiffSeparator, DiffViewRef };
+export type { DiffFile, DiffLineRange, DiffSeparator, DiffViewRef };
 
 export type PatchViewProps = {
   patch: string;
   layout: "split" | "unified";
   softWrap: boolean;
   testID?: string;
+  onSelectionChange?: (range: DiffLineRange | null) => void;
   viewRef?: (ref: DiffViewRef) => void;
   renderFileHeader?: (file: DiffFile) => JSX.Element;
   renderSeparator?: (separator: DiffSeparator) => JSX.Element;
@@ -19,6 +20,7 @@ export function PatchView(props: PatchViewProps) {
       testID={props.testID}
       ref={props.viewRef}
       patch={props.patch}
+      onLineSelectionChange={({ range }) => props.onSelectionChange?.(range ?? null)}
       layout={props.layout}
       softWrap={props.softWrap}
       indicators="bars"

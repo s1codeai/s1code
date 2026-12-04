@@ -5,7 +5,7 @@ import { restorePrefs } from "./src/features/settings/prefs";
 import { restoreSidebar } from "./src/features/sidebar/view";
 import { setWindowFocused, watchApprovals, watchFinished } from "./src/features/shell/notify";
 import { Shell } from "./src/features/shell/Shell";
-import { restoreWorkbench } from "./src/features/shell/state";
+import { restoreDrafts, restoreWorkbench } from "./src/features/shell/state";
 import { restoreLocale } from "./src/i18n/locale";
 import { boot } from "./src/store/client";
 import { restoreTheme } from "./src/ui/appearance";
@@ -17,7 +17,7 @@ restoreTheme();
 void restorePrefs();
 void restoreSidebar();
 void restoreWorkbench();
-void boot();
+void restoreDrafts().then(boot);
 
 if (isAvailable) {
   Application.setQuitMode("explicit");

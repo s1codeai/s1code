@@ -3168,3 +3168,35 @@ rewind.failure.unexpected:
 rewind.failure.stranded:
   en: "Could not rewind, and your files could not be put back. They are saved at %{backup}."
   zh-CN: "回退失败，文件也未能恢复，已保存在 %{backup}。"
+
+context.addToSideChat:
+  en: Add to side chat
+  zh-CN: 加入侧聊
+
+context.selectionActions:
+  en: Selection actions
+  zh-CN: 选区操作
+
+context.addFailed:
+  en: Could not add this selection to the draft.
+  zh-CN: 无法将此选区加入草稿。
+
+context.terminalSelection:
+  en: "%{terminal} %{range}"
+  zh-CN: "%{terminal} %{range}"
+
+context.terminalLine:
+  en: "line %{start}"
+  zh-CN: "第 %{start} 行"
+
+context.terminalLines:
+  en: "lines %{start}–%{end}"
+  zh-CN: "第 %{start}–%{end} 行"
+
+context.reviewRange:
+  en: "%{start} to %{end}"
+  zh-CN: "%{start} 至 %{end}"
+
+context.reviewLineCount:
+  en: "%{count} lines"
+  zh-CN: "%{count} 行"

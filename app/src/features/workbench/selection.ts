@@ -1,0 +1,139 @@
+type ReviewRecord = {
+  kind: "review-comment";
+  label: string;
+  sectionId: string;
+  sectionTitle: string;
+  filePath: string;
+  startIndex: number;
+  endIndex: number;
+  rangeLabel: string;
+  text: string;
+  diff: string;
+  fenceLanguage: string;
+};
+
+export type SelectionRecord =
+  | ReviewRecord
+  | { kind: "mention"; label: string; path: string }
+  | { kind: "terminal"; label: string; terminalId: string; terminalLabel: string; lineStart: number; lineEnd: number; text: string };
+
+function basename(path: string) {
+  return path.split("/").at(-1) || path;
+}
+
+function truncate(text: string, limit: number) {
+  const tail = text.charCodeAt(limit - 1);
+  return text.slice(0, tail >= 0xd800 && tail <= 0xdbff ? limit - 1 : limit);
+}
+
+export function mentionRecord(path: string): SelectionRecord {
+  return { kind: "mention", path, label: basename(path) };
+}
+
+function reviewRecord(path: string, fields: Omit<ReviewRecord, "kind" | "filePath" | "label" | "text">): ReviewRecord {
+  return {
+    ...fields,
+    kind: "review-comment",
+    filePath: path,
+    label: `${basename(path)} ${fields.rangeLabel}`,
+    sectionId: truncate(fields.sectionId, 255),
+    text: "",
+    diff: truncate(fields.diff, 32_000),
+    fenceLanguage: truncate(fields.fenceLanguage, 64),
+  };
+}
+
+export function fileRecord(path: string, contents: string, startIndex: number, endIndex: number): SelectionRecord {
+  const rangeLabel = startIndex === endIndex ? `L${startIndex + 1}` : `L${startIndex + 1} to L${endIndex + 1}`;
+  const extension = /\.([^.]+)$/.exec(basename(path))?.[1];
+  return reviewRecord(path, {
+    sectionId: `file:${path}`,
+    sectionTitle: "File comment",
+    startIndex,
+    endIndex,
+    rangeLabel,
+    diff: contents.split("\n").slice(startIndex, endIndex + 1).join("\n"),
+    fenceLanguage: extension?.toLowerCase() ?? "text",
+  });
+}
+
+export function terminalRecord(terminalId: string, terminalNumber: number, text: string, snapshot: string, offset?: number | null): SelectionRecord | null {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const excerpt = normalized.replace(/^\n+|\n+$/g, "");
+  if (!excerpt) return null;
+  const at = offset != null && snapshot.slice(offset, offset + normalized.length) === normalized
+    ? offset
+    : snapshot.lastIndexOf(normalized);
+  if (at < 0) return null;
+  const skipped = normalized.length - normalized.replace(/^\n+/, "").length;
+  const lineStart = snapshot.slice(0, at + skipped).split("\n").length;
+  const lineEnd = lineStart + excerpt.split("\n").length - 1;
+  const terminalLabel = `Terminal ${terminalNumber}`;
+  const label = lineStart === lineEnd ? `${terminalLabel} line ${lineStart}` : `${terminalLabel} lines ${lineStart}-${lineEnd}`;
+  return { kind: "terminal", label, terminalId, terminalLabel, lineStart, lineEnd, text: truncate(excerpt, 64_000) };
+}
+
+type DiffRow = { text: string; old: number | null; new: number | null };
+type DiffRange = { side: "old" | "new"; start: number; end: number };
+
+function diffRows(patch: string): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let old = 0;
+  let next = 0;
+  let oldRemaining = 0;
+  let newRemaining = 0;
+  for (const line of patch.split("\n")) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (header) {
+      old = Number(header[1]);
+      next = Number(header[3]);
+      oldRemaining = Number(header[2] ?? 1);
+      newRemaining = Number(header[4] ?? 1);
+    } else if (oldRemaining || newRemaining) {
+      const marker = line[0];
+      if (marker !== "+" && marker !== "-" && marker !== " ") continue;
+      rows.push({ text: line, old: marker === "+" ? null : old++, new: marker === "-" ? null : next++ });
+      if (marker !== "+") oldRemaining -= 1;
+      if (marker !== "-") newRemaining -= 1;
+    }
+  }
+  return rows;
+}
+
+export function diffRecord(patch: string, paths: readonly string[], range: DiffRange): SelectionRecord | null {
+  const sections = patch.split(/(?=^diff --git )/m).filter((part) => part.trim());
+  if (sections.length !== paths.length) return null;
+  let offset = 0;
+  for (const [index, section] of sections.entries()) {
+    const rows = diffRows(section);
+    const side = rows.flatMap((row, i) => row[range.side] === null ? [] : [i]);
+    if (range.start < offset + side.length) {
+      const startIndex = side[range.start - offset];
+      const endIndex = side[range.end - offset];
+      if (startIndex === undefined || endIndex === undefined) return null;
+      const path = paths[index]!;
+      const excerpt = rows.slice(startIndex, endIndex + 1);
+      const old = excerpt.flatMap((row) => row.old === null ? [] : [row.old]);
+      const next = excerpt.flatMap((row) => row.new === null ? [] : [row.new]);
+      const first = excerpt[0]!;
+      const last = excerpt.at(-1)!;
+      const firstNumber = first.new ?? first.old!;
+      const lastNumber = last.new ?? last.old!;
+      const prefix = excerpt.every((row) => row.text[0] === first.text[0]) ? first.text[0]?.trim() : "";
+      const start = `${prefix ?? ""}${firstNumber}`;
+      const end = `${prefix ?? ""}${lastNumber}`;
+      const rangeLabel = firstNumber > lastNumber ? `${excerpt.length} lines` : start === end ? start : `${start} to ${end}`;
+      return reviewRecord(path, {
+        sectionId: `diff:${path}`,
+        sectionTitle: "Diff comment",
+        startIndex,
+        endIndex,
+        rangeLabel,
+        diff: [`@@ -${old[0] ?? 0},${old.length} +${next[0] ?? 0},${next.length} @@`, ...excerpt.map((row) => row.text)].join("\n"),
+        fenceLanguage: "diff",
+      });
+    }
+    offset += side.length;
+  }
+  return null;
+}

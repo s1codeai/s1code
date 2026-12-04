@@ -243,6 +243,8 @@ Thread 流的订阅规则：
 
 侧聊由 `thread.fork { parent_thread_id }` 创建：新线程设 `parent_thread_id` 与 `creation_source: side_chat`，继承父线程的项目、worktree、Agent、模型、强度、权限档位与交互模式；侧聊里不能再开侧聊，父线程没有用户消息时也拒绝。前言不按厂商分支，也暂不使用原生会话 fork：创建时登记一条 `side_chat` 类型的待消费上下文转交，首轮在 provider 连接就绪后把固定框定语与父线程用户和 Agent 文本的摘要（保留最新，至多 8000 字符）拼到提示词前面，因此 Claude Code、Codex、agy 与 Fake 走同一条路径。用户可见的时间线里只多一条 `side_chat_context` 系统项，不复制父线程历史。删除或归档（含取消归档）父线程时级联到它的侧聊；侧聊仍在 `EnvSnapshot.threads` 中，客户端按 `creation_source` 把它们从左栏隐藏。
 
+差异、文件、终端选区与文件提及以结构化 `context` 随 `message.send` 进入队列，并随用户消息写入时间线。Daemon 保留正文里的胶囊引用，发送和转向时由各 Agent 共用的投影生成 `<s1_context>`，已发送的胶囊可随快照或事件重放恢复。
+
 ### 7.3 事件与条目
 
 - `thread_events` 是只追加的日志，每个 Thread 内 `seq` 严格递增。

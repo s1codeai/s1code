@@ -69,6 +69,7 @@ pub enum Action {
         thread_id: String,
         text: String,
         fresh_context: bool,
+        context: Option<s1_protocol::context::MessageContext>,
     },
     CancelRun {
         thread_id: String,
@@ -163,7 +164,8 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             thread_id,
             text,
             fresh_context,
-        } => send_message(session, thread_id, text, fresh_context).await,
+            context,
+        } => send_message(session, thread_id, text, fresh_context, context).await,
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
         }
@@ -244,12 +246,14 @@ async fn send_message(
     thread_id: String,
     text: String,
     fresh_context: bool,
+    context: Option<s1_protocol::context::MessageContext>,
 ) -> ActionResult {
     let params = MessageSendParams {
         thread_id: ThreadId::from_raw(thread_id),
         client_msg_id: session::client_msg_id(&session),
         text,
         fresh_context,
+        context,
     };
     match session.request::<MessageSend>(&params).await {
         Ok(accepted) => ActionResult::with_id(accepted.item_id.to_string()),

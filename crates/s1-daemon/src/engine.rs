@@ -893,6 +893,7 @@ impl Engine {
                     &params.client_msg_id,
                     NewMessage {
                         fresh_context: params.fresh_context,
+                        context: params.context,
                         ..NewMessage::text(params.text)
                     },
                 ))
