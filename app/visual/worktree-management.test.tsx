@@ -17,7 +17,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.waitFor("text:Worktrees");
   await app.keyboard.press("enter");
   await app.waitFor("id:settings-managed-worktrees");
-  await app.waitFor("text:Provider session is still open");
+  await app.waitFor("text:Agent session is still open");
   await app.screenshot("app/shots/managed-worktrees.png");
   await app.scroll("id:settings-page-scroll", 650);
   await app.press("id:worktree-cleanup-enable-inactive");
