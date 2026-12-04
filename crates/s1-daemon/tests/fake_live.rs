@@ -437,6 +437,30 @@ async fn rolling_back_rewinds_the_conversation_and_restores_an_isolated_worktree
     }
     settled_checkpoints(&h, 4).await;
     let turns = h.engine.store().live_turns(&h.thread).unwrap();
+    let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let neighbour = h
+        .engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: project,
+                parent_thread_id: None,
+                title: "Neighbour".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::ApprovalRequired,
+                interaction_mode: Default::default(),
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap()
+        .thread_id;
+    let shared = roll_back(&h, &turns[1].turn_id, true).await.unwrap_err();
+    assert_eq!(shared.params["reason"], "shared-workspace");
+    h.engine.store().delete_thread(&neighbour).unwrap();
     let cursors: Vec<_> = turns
         .iter()
         .map(|turn| turn.native_turn_id.clone().unwrap())
@@ -511,13 +535,16 @@ async fn rolling_back_to_the_first_message_starts_a_fresh_session_and_keeps_shar
         .await
         .unwrap_err();
     assert_eq!(invalid.params["reason"], "rollback-target-invalid");
+    h.run("checkpoint").await;
+    let live = h.engine.store().live_turns(&h.thread).unwrap();
+    assert_eq!(live[2].native_turn_id.as_deref(), Some("fake-turn-3"));
 
     roll_back(&h, &turns[0].turn_id, false).await.unwrap();
     assert!(h.engine.store().live_turns(&h.thread).unwrap().is_empty());
     assert_eq!(h.engine.store().agent_session(&h.thread).unwrap(), None);
     assert_eq!(
         std::fs::read_to_string(repo.join("fixture/modify.txt")).unwrap(),
-        "Checkpoint turn 2\n"
+        "Checkpoint turn 3\n"
     );
     h.run("checkpoint").await;
     assert_eq!(

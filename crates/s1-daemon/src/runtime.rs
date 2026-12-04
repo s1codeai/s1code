@@ -1475,8 +1475,10 @@ impl Runtime {
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
-        self.reset_driver();
-        crate::rollback::roll_back(&self.shared, &self.thread_id, &self.cwd, params).await
+        let shared = self.shared.clone();
+        let thread = self.thread_id.clone();
+        let cwd = self.cwd.clone();
+        crate::rollback::roll_back(&shared, &thread, &cwd, params, || self.reset_driver()).await
     }
 
     fn reset_driver(&mut self) {

@@ -63,13 +63,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn worktree_shared(&self, path: &str, thread: &ThreadId) -> StoreResult<bool> {
-        Ok(self.lock().query_row(
-            "SELECT EXISTS (SELECT 1 FROM threads
-             WHERE worktree_path = ?1 AND thread_id != ?2 AND archived_at IS NULL)",
-            params![path, thread.as_str()],
-            |r| r.get(0),
-        )?)
+    pub fn other_workspaces(&self, thread: &ThreadId) -> StoreResult<Vec<String>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(t.worktree_path, p.workspace_root)
+             FROM threads t JOIN projects p ON p.project_id = t.project_id
+             WHERE t.thread_id != ?1 AND t.archived_at IS NULL",
+        )?;
+        let rows = stmt.query_map([thread.as_str()], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn turn_prompt(
@@ -103,10 +105,21 @@ impl Store {
         &self,
         thread: &ThreadId,
         keep: u32,
+        cursor: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<(Vec<TurnId>, u64, ThreadEvent)> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        match cursor {
+            Some(cursor) => tx.execute(
+                "UPDATE threads SET resume_at = ?2 WHERE thread_id = ?1",
+                params![thread.as_str(), cursor],
+            )?,
+            None => tx.execute(
+                "UPDATE threads SET resume_at = NULL, agent_session_id = NULL WHERE thread_id = ?1",
+                [thread.as_str()],
+            )?,
+        };
         let dropped: Vec<TurnId> = {
             let mut stmt = tx.prepare(
                 "SELECT turn_id FROM turns WHERE thread_id = ?1 AND rolled_back_at IS NULL

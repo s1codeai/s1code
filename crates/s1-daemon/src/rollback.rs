@@ -5,10 +5,23 @@ use s1_protocol::ids::ThreadId;
 use s1_protocol::model::now_ms;
 use s1_protocol::{ErrorCode, RpcError};
 
+use crate::checkpoint::RestoreFailure;
 use crate::runtime::Shared;
+
+fn restore_failure(failed: RestoreFailure) -> RpcError {
+    let error = failure(RollbackFailure::UnexpectedFailure);
+    match failed {
+        RestoreFailure::Stranded(backup) => error.with("backup", backup),
+        RestoreFailure::Unavailable | RestoreFailure::PutBack => error,
+    }
+}
 
 pub fn failure(reason: RollbackFailure) -> RpcError {
     RpcError::new(ErrorCode::RollbackFailed).with("reason", reason.as_str())
+}
+
+fn overlaps(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
 }
 
 pub async fn roll_back(
@@ -16,6 +29,7 @@ pub async fn roll_back(
     thread_id: &ThreadId,
     cwd: &Path,
     params: &CheckpointRollbackParams,
+    reset_driver: impl FnOnce(),
 ) -> Result<CheckpointRollbackResult, RpcError> {
     let store = &shared.store;
     let thread = store.thread(thread_id)?;
@@ -56,34 +70,45 @@ pub async fn roll_back(
             )
         }
     };
-    shared.checkpoints.settle(thread_id).await;
     if params.restore_files {
-        let isolated = match &thread.worktree_path {
-            Some(path) => !store.worktree_shared(path, thread_id)?,
-            None => false,
-        };
+        let isolated = thread.worktree_path.is_some()
+            && !store
+                .other_workspaces(thread_id)?
+                .iter()
+                .any(|other| overlaps(Path::new(other), cwd));
         if !isolated {
             return Err(failure(RollbackFailure::SharedWorkspace));
         }
-        shared
-            .checkpoints
-            .restore(store, thread_id, cwd, keep)
-            .await
-            .map_err(|err| {
-                tracing::warn!(thread = %thread_id, "checkpoint restore failed: {err}");
-                failure(RollbackFailure::UnexpectedFailure)
-            })?;
     }
     let prompt = store.turn_prompt(thread_id, &params.turn_id)?;
-    match &cursor {
-        None => {
-            store.set_agent_session(thread_id, None)?;
-            store.set_resume_at(thread_id, None)?;
+    shared.checkpoints.settle(thread_id).await;
+    let restored = if params.restore_files {
+        Some(
+            shared
+                .checkpoints
+                .restore(store, thread_id, cwd, keep)
+                .await
+                .map_err(restore_failure)?,
+        )
+    } else {
+        None
+    };
+    reset_driver();
+    match store.roll_back(thread_id, keep, cursor.as_deref(), now_ms()) {
+        Ok((_, seq, event)) => {
+            if let Some(restored) = restored {
+                shared.checkpoints.finish(cwd, thread_id, restored).await;
+            }
+            shared.hub.publish_thread(thread_id, seq, &event);
         }
-        Some(cursor) => store.set_resume_at(thread_id, Some(cursor))?,
+        Err(err) => {
+            if let Some(restored) = restored {
+                let undone = shared.checkpoints.undo(cwd, thread_id, restored).await;
+                return Err(restore_failure(undone));
+            }
+            return Err(err.into());
+        }
     }
-    let (_, seq, event) = store.roll_back(thread_id, keep, now_ms())?;
-    shared.hub.publish_thread(thread_id, seq, &event);
     shared.checkpoints.forget_after(cwd, thread_id, keep).await;
     let (prompt, attachments) = prompt.map_or((None, Vec::new()), |(text, attachments)| {
         (Some(text), attachments)

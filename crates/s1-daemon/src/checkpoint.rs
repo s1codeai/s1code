@@ -42,6 +42,18 @@ impl Default for Checkpoints {
 
 type Pending = (Vec<TurnId>, JoinHandle<()>);
 
+pub struct Restored {
+    backup: String,
+    index: git::SavedIndex,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RestoreFailure {
+    Unavailable,
+    PutBack,
+    Stranded(String),
+}
+
 struct Chained(JoinHandle<()>);
 
 impl Drop for Chained {
@@ -127,29 +139,62 @@ impl Checkpoints {
         thread: &ThreadId,
         cwd: &Path,
         ordinal: u32,
-    ) -> Result<(), CheckpointError> {
+    ) -> Result<Restored, RestoreFailure> {
         let ready = store
             .checkpoint(thread, ordinal)
             .ok()
             .flatten()
             .is_some_and(|checkpoint| checkpoint.status == CheckpointStatus::Ready);
         let target = checkpoint_ref(thread, ordinal);
-        if !ready || !git::has_ref(cwd, &target).await? {
-            return Err(CheckpointError::Unexpected("checkpoint ref"));
+        if !ready || !matches!(git::has_ref(cwd, &target).await, Ok(true)) {
+            return Err(RestoreFailure::Unavailable);
         }
         let _guard = self.lock(cwd).await;
+        let index = git::SavedIndex::take(cwd).await.map_err(|err| {
+            tracing::warn!(thread = %thread, "user index could not be saved: {err}");
+            RestoreFailure::Unavailable
+        })?;
         let backup = format!("{REF_PREFIX}/{}/rollback", thread.as_str());
-        git::capture(cwd, &backup, None, None).await?;
-        let restored = git::restore(cwd, &target).await;
-        if restored.is_err()
-            && let Err(err) = git::restore(cwd, &backup).await
-        {
-            tracing::error!(thread = %thread, "workspace could not be put back after a failed restore: {err}");
+        if let Err(err) = git::capture(cwd, &backup, None, None).await {
+            tracing::warn!(thread = %thread, "rollback backup failed: {err}");
+            return Err(RestoreFailure::Unavailable);
         }
-        if let Err(err) = git::delete_refs(cwd, &[backup]).await {
+        let restored = Restored { backup, index };
+        match git::restore(cwd, &target).await {
+            Ok(()) => Ok(restored),
+            Err(err) => {
+                tracing::warn!(thread = %thread, "checkpoint restore failed: {err}");
+                Err(self.put_back(cwd, thread, restored).await)
+            }
+        }
+    }
+
+    pub async fn undo(&self, cwd: &Path, thread: &ThreadId, restored: Restored) -> RestoreFailure {
+        let _guard = self.lock(cwd).await;
+        self.put_back(cwd, thread, restored).await
+    }
+
+    async fn put_back(&self, cwd: &Path, thread: &ThreadId, restored: Restored) -> RestoreFailure {
+        match restored.index.put_back(cwd, &restored.backup).await {
+            Ok(()) => {
+                self.drop_backup(cwd, thread, &restored.backup).await;
+                RestoreFailure::PutBack
+            }
+            Err(err) => {
+                tracing::error!(thread = %thread, backup = %restored.backup, "workspace could not be put back: {err}");
+                RestoreFailure::Stranded(restored.backup)
+            }
+        }
+    }
+
+    pub async fn finish(&self, cwd: &Path, thread: &ThreadId, restored: Restored) {
+        self.drop_backup(cwd, thread, &restored.backup).await;
+    }
+
+    async fn drop_backup(&self, cwd: &Path, thread: &ThreadId, backup: &str) {
+        if let Err(err) = git::delete_refs(cwd, &[backup.to_owned()]).await {
             tracing::warn!(thread = %thread, "rollback backup ref was not removed: {err}");
         }
-        restored
     }
 
     pub async fn forget_after(&self, cwd: &Path, thread: &ThreadId, ordinal: u32) {
@@ -228,7 +273,10 @@ impl Checkpoints {
             let saved = store.checkpoint(thread, ordinal).ok().flatten();
             let captured = match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
                 Ok(true) if saved.is_some() => return,
-                Ok(true) => self.adopt(cwd, thread, ordinal).await,
+                Ok(true) if matches!(git::ref_turn(cwd, &checkpoint_ref(thread, ordinal)).await, Ok(None)) => {
+                    self.adopt(cwd, thread, ordinal).await
+                }
+                Ok(true) => self.snapshot(cwd, thread, ordinal, None).await,
                 Err(CheckpointError::NotARepository) if saved.is_some() => return,
                 Ok(false) | Err(CheckpointError::NotARepository) => {
                     self.snapshot(cwd, thread, ordinal, None).await

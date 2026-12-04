@@ -441,11 +441,45 @@ pub async fn capture(
 
 const CLEAN_PASSES: usize = 4;
 
+pub struct SavedIndex {
+    saved: PathBuf,
+    index: PathBuf,
+}
+
+impl SavedIndex {
+    pub async fn take(cwd: &Path) -> Result<Self, CheckpointError> {
+        let repo = resolve(cwd).await?;
+        let saved = repo
+            .common_dir
+            .join(format!("s1-rollback-index-{}", uuid::Uuid::new_v4()));
+        if tokio::fs::try_exists(&repo.index).await? {
+            tokio::fs::copy(&repo.index, &saved).await?;
+        }
+        Ok(Self {
+            saved,
+            index: repo.index,
+        })
+    }
+
+    pub async fn put_back(&self, cwd: &Path, backup: &str) -> Result<(), CheckpointError> {
+        restore_tree(cwd, &format!("{backup}^{{commit}}")).await?;
+        if tokio::fs::try_exists(&self.saved).await? {
+            tokio::fs::copy(&self.saved, &self.index).await?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for SavedIndex {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.saved);
+    }
+}
+
 pub async fn restore(cwd: &Path, reference: &str) -> Result<(), CheckpointError> {
     let result = restore_tree(cwd, &format!("{reference}^{{commit}}")).await;
     let reset = GitCommand::new(cwd)
         .args(["reset", "--quiet", "--", "."])
-        .allow_non_zero_exit()
         .run()
         .await;
     result?;
