@@ -2097,7 +2097,51 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
         "Original text\n"
     );
-    assert_eq!(exit_code(&h.run("edit").await), Some(0));
+    use s1_client_core::net::DaemonClient;
+    use s1_daemon::server::handle_connection;
+    use s1_protocol::ops::{MessageSend, MessageSendParams};
+    use s1_transport::Connection;
+
+    h.select("edit").await;
+    let mut events = h.engine.hub().subscribe_thread(&h.thread);
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("before-worktree-reconnect").await.unwrap();
+    let params = MessageSendParams {
+        thread_id: h.thread.clone(),
+        client_msg_id: ClientMsgId::new(),
+        text: "Continue after moving the workspace.".into(),
+        fresh_context: false,
+    };
+    client.request::<MessageSend>(&params).await.unwrap();
+    drop(client);
+    loop {
+        if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event() {
+            break;
+        }
+    }
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("after-worktree-reconnect").await.unwrap();
+    assert!(
+        client
+            .request::<MessageSend>(&params)
+            .await
+            .unwrap()
+            .duplicate
+    );
+    assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 1);
+    let items = h.engine.store().timeline(&h.thread).unwrap();
+    assert_eq!(exit_code(&items), Some(0));
+
     assert_eq!(
         std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
         "Edited in turn 1\n"

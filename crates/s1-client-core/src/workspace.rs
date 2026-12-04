@@ -50,7 +50,10 @@ pub fn worktree_options(
         .filter(|thread| !thread.archived && worktree_recovery(thread).is_none())
         .filter_map(|thread| {
             let path = thread.worktree_path.as_ref()?;
-            refs.worktree_paths.contains(path).then_some((thread, path))
+            let physical = refs.worktree_aliases.get(path).unwrap_or(path);
+            refs.worktree_paths
+                .contains(physical)
+                .then_some((thread, physical))
         })
         .max_by_key(|(thread, _)| thread.updated_at)
         .map(|(thread, path)| WorktreeSeed {

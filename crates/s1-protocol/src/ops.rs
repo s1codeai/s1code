@@ -60,7 +60,7 @@ pub struct EnvSnapshot {
     #[serde(default)]
     pub settings: Settings,
     #[serde(default)]
-    pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupReport>,
+    pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

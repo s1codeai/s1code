@@ -375,7 +375,7 @@ impl Engine {
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),
-            worktree_cleanup: self.store().last_worktree_cleanup()?,
+            worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
         })
     }
 
@@ -828,13 +828,31 @@ impl Engine {
             ProjectWorktreeRefsGet::NAME => {
                 let params = request.params::<ProjectWorktreeRefsGet>()?;
                 let project = self.store().project(&params.project_id)?;
-                let refs = if project.is_scratch() {
+                let mut refs = if project.is_scratch() {
                     Default::default()
                 } else {
                     self.git_at(Path::new(&project.workspace_root))
                         .project_worktree_refs()
                         .await?
                 };
+                for thread in self
+                    .store()
+                    .threads()?
+                    .into_iter()
+                    .filter(|thread| thread.project_id == project.project_id)
+                {
+                    if let Some(path) = thread.worktree_path
+                        && let Ok(real) = Path::new(&path).canonicalize()
+                        && let Some(real) = real.to_str()
+                        && path != real
+                        && refs
+                            .worktree_paths
+                            .iter()
+                            .any(|registered| registered == real)
+                    {
+                        refs.worktree_aliases.insert(path, real.to_owned());
+                    }
+                }
                 to_value(Ok(refs))
             }
             GitRefsList::NAME => {

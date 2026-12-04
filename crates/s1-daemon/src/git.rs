@@ -555,6 +555,7 @@ impl Git {
                 .filter_map(|path| path.canonicalize().ok())
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
+            worktree_aliases: Default::default(),
             refs,
         })
     }

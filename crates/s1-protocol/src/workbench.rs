@@ -112,6 +112,8 @@ pub struct ProjectWorktreeRefs {
     pub default_remote: bool,
     pub current_branch: Option<String>,
     pub worktree_paths: Vec<String>,
+    #[serde(default)]
+    pub worktree_aliases: std::collections::BTreeMap<String, String>,
     pub refs: GitRefs,
 }
 

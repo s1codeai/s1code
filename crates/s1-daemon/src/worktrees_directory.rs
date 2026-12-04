@@ -68,11 +68,7 @@ fn checked_root(path: PathBuf) -> Result<PathBuf, DirectoryError> {
     if !path.is_absolute() {
         return Err(DirectoryError::NotAbsolute);
     }
-    let normalized = normalize(&path);
-    if normalized.parent().is_none() {
-        return Err(DirectoryError::FilesystemRoot);
-    }
-    let real = real_location(&normalized).ok_or(DirectoryError::Unavailable)?;
+    let real = real_location(&path).ok_or(DirectoryError::Unavailable)?;
     if real.parent().is_none() {
         return Err(DirectoryError::FilesystemRoot);
     }
@@ -106,6 +102,25 @@ pub(crate) fn managed_location(path: &Path, root: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parent_component_uses_the_symlink_target_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("remote/child");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, temp.path().join("link")).unwrap();
+        let value = temp.path().join("link/../worktrees");
+        let expected = temp
+            .path()
+            .join("remote")
+            .canonicalize()
+            .unwrap()
+            .join("worktrees");
+        assert_eq!(
+            resolve(value.to_str().unwrap(), Path::new("")).unwrap(),
+            expected
+        );
+    }
 
     #[test]
     fn validates_managed_paths_after_resolving_the_nearest_existing_ancestor() {

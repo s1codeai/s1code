@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::ThreadSummary;
-use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::InteractionMode;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -411,23 +409,21 @@ pub struct HandoffArgs {
     branch: Name,
     base_ref: Option<Name>,
     start_from_origin: Option<bool>,
-    run_setup_script: Option<bool>,
     continuation_prompt: Option<Prompt>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "status")]
-pub enum SetupScript {
-    #[serde(rename = "no-script")]
-    NoScript,
-    #[serde(rename = "skipped")]
-    Skipped,
+#[serde(rename_all = "snake_case")]
+pub enum HandoffRetention {
+    DeleteWithThread,
+    KeepAfterThreadDeletion,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Continuation {
     Scheduled { delivery: &'static str },
+    Failed { code: s1_protocol::ErrorCode },
     Skipped,
 }
 
@@ -438,7 +434,7 @@ pub struct HandoffResult {
     branch: String,
     base_ref: String,
     started_from_origin: bool,
-    setup_script: SetupScript,
+    retention: HandoffRetention,
     continuation: Continuation,
     note: String,
 }
@@ -529,7 +525,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
         Some(prompt) => {
             let accepted = cx.engine.send_reserved(
                 &id,
-                &ClientMsgId::from_raw(format!("s1-handoff:{}", uuid::Uuid::new_v4())),
+                &ClientMsgId::from_raw(format!("s1-handoff:{id}")),
                 NewMessage {
                     own_turn: true,
                     delegated_from: Some(DelegatedFrom {
@@ -539,35 +535,44 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                     ..NewMessage::text(prompt.as_str())
                 },
                 &reservation,
-            )?;
-            Continuation::Scheduled {
-                delivery: if accepted.queued { "queued" } else { "started" },
+            );
+            match accepted {
+                Ok(accepted) => Continuation::Scheduled {
+                    delivery: if accepted.queued { "queued" } else { "started" },
+                },
+                Err(error) => Continuation::Failed { code: error.code },
             }
         }
         None => Continuation::Skipped,
     };
-    let full_access = thread.permission_mode == PermissionMode::FullAccess
-        && thread.interaction_mode == InteractionMode::Default;
-    let setup_script = if args.run_setup_script.unwrap_or(true) && full_access {
-        SetupScript::NoScript
+    let (retention, retention_note) = if cx.engine.settings().worktree_cleanup.worktree_on_delete {
+        (
+            HandoffRetention::DeleteWithThread,
+            "Delete-with-thread is enabled. Cleanup may remove this worktree when the last thread is deleted and the safety checks pass.",
+        )
     } else {
-        SetupScript::Skipped
+        (
+            HandoffRetention::KeepAfterThreadDeletion,
+            "Delete-with-thread is off. Deleting the thread keeps its worktree unless removal is confirmed separately. Other enabled cleanup rules still apply.",
+        )
     };
-    let mut note = match continuation {
-        Continuation::Scheduled { .. } => "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the queued continuation prompt then starts the next turn inside the worktree with the conversation preserved. The worktree is not removed automatically when the thread is deleted.".to_owned(),
-        Continuation::Skipped => "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted.".to_owned(),
+    let continuation_note = match continuation {
+        Continuation::Scheduled { delivery: "queued" } => {
+            "The continuation is queued. It can start in the new worktree after the current turn settles."
+        }
+        Continuation::Scheduled { .. } => "The continuation was accepted in the new worktree.",
+        Continuation::Failed { .. } => {
+            "The handoff was saved, but the continuation could not be queued. Send the next message to continue in the new worktree."
+        }
+        Continuation::Skipped => "The next message continues the conversation in the new worktree.",
     };
-    if args.run_setup_script.unwrap_or(true) && !full_access {
-        note.push_str(
-            " Project setup scripts do not run for a handoff from a thread below Full access.",
-        );
-    }
+    let note = format!("Handoff saved. {continuation_note} {retention_note}");
     Ok(HandoffResult {
         worktree_path: path,
         branch,
         base_ref,
         started_from_origin,
-        setup_script,
+        retention,
         continuation,
         note,
     })
@@ -600,8 +605,8 @@ mod tests {
             serde_json::json!({ "status": "scheduled", "delivery": "queued" })
         );
         assert_eq!(
-            serde_json::to_value(SetupScript::NoScript).unwrap(),
-            serde_json::json!({ "status": "no-script" })
+            serde_json::to_value(HandoffRetention::DeleteWithThread).unwrap(),
+            serde_json::json!("delete_with_thread")
         );
     }
 }

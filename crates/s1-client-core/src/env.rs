@@ -50,7 +50,7 @@ impl EnvState {
                 .collect(),
             agents: snapshot.agents,
             settings: snapshot.settings,
-            worktree_cleanup: snapshot.worktree_cleanup,
+            worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
         }
     }
 
@@ -329,7 +329,7 @@ mod tests {
         );
         for (seq, id, path, archived) in [
             (2, "older", "/tree/older", false),
-            (3, "valid", "/tree/valid", false),
+            (3, "valid", "/tree/alias", false),
             (4, "missing", "/tree/missing", false),
             (5, "archived", "/tree/archived", true),
         ] {
@@ -350,6 +350,7 @@ mod tests {
             has_remote: true,
             default_remote: true,
             current_branch: Some("main".into()),
+            worktree_aliases: BTreeMap::from([("/tree/alias".into(), "/tree/valid".into())]),
             worktree_paths: vec![
                 "/tree/older".into(),
                 "/tree/valid".into(),
@@ -371,7 +372,9 @@ mod tests {
             options.base_ref.as_ref().map(|branch| branch.name.as_str()),
             Some("main")
         );
-        assert_eq!(options.previous.unwrap().branch.as_deref(), Some("valid"));
+        let previous = options.previous.unwrap();
+        assert_eq!(previous.branch.as_deref(), Some("valid"));
+        assert_eq!(previous.path, "/tree/valid");
         refs.refs.branches.push(GitRef {
             name: "origin/main".into(),
             remote: true,
