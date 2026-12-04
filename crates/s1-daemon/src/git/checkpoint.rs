@@ -41,6 +41,8 @@ pub enum CheckpointError {
     Io(#[from] std::io::Error),
     #[error("git returned unexpected output for {0}")]
     Unexpected(&'static str),
+    #[error("part of the workspace could not be read")]
+    Unreadable,
 }
 
 impl CheckpointError {
@@ -175,7 +177,7 @@ pub async fn clean_head(cwd: &Path) -> Result<Option<String>, CheckpointError> {
         .max_output_bytes(CLEAN_STATUS_MAX_OUTPUT_BYTES)
         .run()
         .await?;
-    if output.stdout_truncated {
+    if output.stdout_truncated || unreadable(&output.stderr) {
         return Ok(None);
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -300,12 +302,20 @@ async fn prepare(cwd: &Path, repo: &Repository, index: &TempIndex) -> Result<(),
     Ok(())
 }
 
+fn unreadable(stderr: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stderr);
+    text.contains("could not open directory") || text.contains("Permission denied")
+}
+
 async fn add(cwd: &Path, index: &TempIndex, exclusions: &[String]) -> Result<(), CheckpointError> {
-    indexed(cwd, index)
+    let output = indexed(cwd, index)
         .args(["-c", "core.safecrlf=false", "add", "-A", "--", "."])
         .args(exclusions)
         .run()
         .await?;
+    if unreadable(&output.stderr) {
+        return Err(CheckpointError::Unreadable);
+    }
     Ok(())
 }
 
@@ -363,6 +373,7 @@ async fn commit_tree(
     tree: &str,
     head: Option<&str>,
     reference: &str,
+    turn: Option<&str>,
 ) -> Result<String, CheckpointError> {
     let mut command = identified(GitCommand::new(cwd)).args(["commit-tree", tree]);
     if let Some(head) = head {
@@ -370,18 +381,23 @@ async fn commit_tree(
     }
     let output = command
         .args(["-m", &format!("s1 checkpoint ref={reference}")])
+        .args(turn.map(|turn| ["-m".to_owned(), format!("{TURN_TRAILER}{turn}")]).into_iter().flatten())
         .run()
         .await?;
     oid(&output, "commit-tree")
 }
 
-async fn snapshot(cwd: &Path, reference: &str) -> Result<Snapshot, CheckpointError> {
+async fn snapshot(
+    cwd: &Path,
+    reference: &str,
+    turn: Option<&str>,
+) -> Result<Snapshot, CheckpointError> {
     let repo = resolve(cwd).await?;
     if let Some(head) = &repo.head
         && clean_head(cwd).await?.as_deref() == Some(head.as_str())
     {
         let tree = format!("{head}^{{tree}}");
-        let commit = commit_tree(cwd, &tree, Some(head), reference).await?;
+        let commit = commit_tree(cwd, &tree, Some(head), reference, turn).await?;
         let tree = GitCommand::new(cwd)
             .args(["rev-parse", &tree])
             .run()
@@ -398,16 +414,19 @@ async fn snapshot(cwd: &Path, reference: &str) -> Result<Snapshot, CheckpointErr
         &indexed(cwd, &index).arg("write-tree").run().await?,
         "write-tree",
     )?;
-    let commit = commit_tree(cwd, &tree, repo.head.as_deref(), reference).await?;
+    let commit = commit_tree(cwd, &tree, repo.head.as_deref(), reference, turn).await?;
     Ok(Snapshot { commit, tree })
 }
+
+const TURN_TRAILER: &str = "s1-turn: ";
 
 pub async fn capture(
     cwd: &Path,
     reference: &str,
     previous: Option<&str>,
+    turn: Option<&str>,
 ) -> Result<Range, CheckpointError> {
-    let to = snapshot(cwd, reference).await?;
+    let to = snapshot(cwd, reference, turn).await?;
     GitCommand::new(cwd)
         .args(["update-ref", reference, &to.commit])
         .run()
@@ -417,6 +436,17 @@ pub async fn capture(
         None => None,
     };
     Ok(Range { from, to })
+}
+
+pub async fn ref_turn(cwd: &Path, reference: &str) -> Result<Option<String>, CheckpointError> {
+    let output = GitCommand::new(cwd)
+        .args(["log", "-1", "--format=%B", &format!("{reference}^{{commit}}")])
+        .run()
+        .await?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix(TURN_TRAILER))
+        .map(str::to_owned))
 }
 
 pub async fn changed_files(
@@ -546,7 +576,7 @@ pub(crate) mod tests {
     async fn captures_the_workspace_without_changing_the_user_index() {
         let repo = repository(true).await;
         let cwd = repo.path();
-        let baseline = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None)
+        let baseline = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None, None)
             .await
             .unwrap();
         assert_eq!(baseline.from, None);
@@ -562,9 +592,18 @@ pub(crate) mod tests {
             cwd,
             "refs/s1/checkpoints/t/ordinal/1",
             Some("refs/s1/checkpoints/t/ordinal/0"),
+            Some("trn_1"),
         )
         .await
         .unwrap();
+        assert_eq!(
+            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/1").await.unwrap().as_deref(),
+            Some("trn_1")
+        );
+        assert_eq!(
+            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/0").await.unwrap(),
+            None
+        );
 
         assert_eq!(git(cwd, &["ls-files", "--stage"]).await, index_before);
         assert_eq!(
@@ -621,7 +660,7 @@ pub(crate) mod tests {
     async fn clean_folders_reuse_the_head_tree() {
         let repo = repository(true).await;
         let cwd = repo.path();
-        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None)
+        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None, None)
             .await
             .unwrap();
         let head_tree = git(cwd, &["rev-parse", "HEAD^{tree}"]).await;
@@ -630,6 +669,7 @@ pub(crate) mod tests {
             cwd,
             "refs/s1/checkpoints/t/ordinal/1",
             Some("refs/s1/checkpoints/t/ordinal/0"),
+            None,
         )
         .await
         .unwrap();
@@ -640,7 +680,7 @@ pub(crate) mod tests {
     async fn captures_before_the_first_commit_without_staging_files() {
         let repo = repository(false).await;
         let cwd = repo.path();
-        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None)
+        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None, None)
             .await
             .unwrap();
         let tree = git(cwd, &["ls-tree", "-r", "--name-only", &range.to.commit]).await;
@@ -660,7 +700,7 @@ pub(crate) mod tests {
         git(&nested, &["init", "-q"]).await;
         std::fs::write(nested.join("inner.txt"), "inner\n").unwrap();
         std::fs::write(cwd.join("outer.txt"), "outer\n").unwrap();
-        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None)
+        let range = capture(cwd, "refs/s1/checkpoints/t/ordinal/0", None, None)
             .await
             .unwrap();
         let tree = git(cwd, &["ls-tree", "-r", "--name-only", &range.to.commit]).await;
@@ -677,11 +717,27 @@ pub(crate) mod tests {
         std::fs::write(&locked, "secret\n").unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
         let reference = "refs/s1/checkpoints/t/ordinal/0";
-        let outcome = capture(cwd, reference, None).await;
+        let outcome = capture(cwd, reference, None, None).await;
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert!(matches!(outcome, Err(CheckpointError::Git(_))));
         assert!(!has_ref(cwd, reference).await.unwrap());
         assert!(leftover_indexes(cwd).is_empty());
+    }
+
+    #[tokio::test]
+    async fn unreadable_folders_fail_the_capture_even_when_git_only_warns() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let locked = cwd.join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("inside.txt"), "inside\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
+        let reference = "refs/s1/checkpoints/t/ordinal/0";
+        let outcome = capture(cwd, reference, None, None).await;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(matches!(outcome, Err(CheckpointError::Unreadable)));
+        assert!(!has_ref(cwd, reference).await.unwrap());
     }
 
     #[tokio::test]
@@ -694,7 +750,7 @@ pub(crate) mod tests {
         );
         let plain = tempfile::tempdir().unwrap();
         assert!(matches!(
-            capture(plain.path(), "refs/s1/checkpoints/t/ordinal/0", None).await,
+            capture(plain.path(), "refs/s1/checkpoints/t/ordinal/0", None, None).await,
             Err(CheckpointError::NotARepository)
         ));
     }

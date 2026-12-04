@@ -63,8 +63,13 @@ impl Store {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         upsert(&tx, checkpoint)?;
+        let saved = tx.query_row(
+            &format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2"),
+            params![checkpoint.thread_id.as_str(), checkpoint.ordinal],
+            checkpoint_from_row,
+        )?;
         let event = ThreadEvent::Checkpoint {
-            checkpoint: checkpoint.clone(),
+            checkpoint: with_files(saved)?,
         };
         let seq = next_seq(&tx, &checkpoint.thread_id)?;
         insert_event(&tx, &checkpoint.thread_id, seq, &event, at)?;

@@ -225,6 +225,7 @@ impl Git {
         range: &[String],
         ignore_whitespace: bool,
         with_patch: bool,
+        only: Option<&str>,
     ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>, bool), RpcError> {
         let mut base: Vec<&str> = vec![
             "diff",
@@ -251,7 +252,21 @@ impl Git {
         if !with_patch {
             return Ok((files, HashMap::new(), false));
         }
-        let (text, truncated) = self.patch(&with(&[])).await?;
+        let mut patch_args = with(&[]);
+        let scoped: Vec<String> = match only {
+            Some(only) => files
+                .iter()
+                .filter(|file| file.path == only || file.old_path.as_deref() == Some(only))
+                .flat_map(|file| std::iter::once(&file.path).chain(&file.old_path))
+                .map(|path| format!(":(literal){path}"))
+                .collect(),
+            None => Vec::new(),
+        };
+        if only.is_some() && scoped.is_empty() {
+            return Ok((files, HashMap::new(), false));
+        }
+        patch_args.extend(scoped.iter().map(String::as_str));
+        let (text, truncated) = self.patch(&patch_args).await?;
         let patches = split_patch(&text);
         if truncated {
             for file in &mut files {
@@ -310,13 +325,13 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, ..) = self.tracked(&[head], false, false).await?;
+        let (tracked, ..) = self.tracked(&[head], false, false, None).await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, ..) = self.tracked(&[from], false, false).await?;
+                let (tracked, ..) = self.tracked(&[from], false, false, None).await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),
@@ -379,13 +394,20 @@ impl Git {
                 (range, None, false)
             }
         };
-        let (mut files, mut patches, truncated) =
-            self.tracked(&range, params.ignore_whitespace, true).await?;
+        let (mut files, mut patches, truncated) = self
+            .tracked(
+                &range,
+                params.ignore_whitespace,
+                true,
+                params.path.as_deref(),
+            )
+            .await?;
         if include_untracked {
-            for untracked in self.untracked(true).await? {
+            for mut untracked in self.untracked(true).await? {
                 if let Some(patch) = untracked.patch {
                     patches.insert(header_for(&untracked.file), patch);
                 }
+                untracked.file.too_large = false;
                 files.push(untracked.file);
             }
         }

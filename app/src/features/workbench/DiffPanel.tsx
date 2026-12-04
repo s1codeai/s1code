@@ -139,7 +139,7 @@ function loadLarge(thread: ThreadView, path: string) {
   const token = serial;
   gitDiff(thread.threadId, request(thread, path), thread.envId)
     .then((view) => {
-      if (token === serial && !view.error) extra.update((current) => new Map(current).set(path, view.patch));
+      if (token === serial && !view.error && view.patch.length > 0) extra.update((current) => new Map(current).set(path, view.patch));
     })
     .catch(() => {});
 }
