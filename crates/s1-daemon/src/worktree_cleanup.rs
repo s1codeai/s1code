@@ -628,7 +628,7 @@ fn remove_cache_directory(
         folder.identity.0,
         1,
         &mut 1_000_000,
-        true,
+        false,
     )?;
     if current.nested {
         return Err(NestedRepository);

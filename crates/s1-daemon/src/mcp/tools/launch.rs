@@ -411,12 +411,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         .as_ref()
         .map(|key| launch_command(cx, key));
     let _request = match &command {
-        Some(command) => Some(
-            cx.engine
-                .checkout_lock(std::path::Path::new(command))
-                .lock_owned()
-                .await,
-        ),
+        Some(command) => Some(cx.engine.reserve_request(command).await),
         None => None,
     };
     if let Some(command) = &command
@@ -662,11 +657,7 @@ pub async fn create_threads(
             "command:mcp:{}:create-thread:{key}:{index}",
             cx.scope.provider_session_id
         );
-        let _request = cx
-            .engine
-            .checkout_lock(std::path::Path::new(&command))
-            .lock_owned()
-            .await;
+        let _request = cx.engine.reserve_request(&command).await;
         if let Some(stored) = cx.store().receipt(&command)? {
             created.push(serde_json::from_value(stored)?);
             continue;

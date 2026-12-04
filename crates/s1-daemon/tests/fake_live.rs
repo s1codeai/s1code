@@ -2349,7 +2349,11 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+    use s1_client_core::net::DaemonClient;
+    use s1_protocol::ops::{GitPush, MessageSend, MessageSendParams};
     use s1_protocol::rpc::Request;
+    use s1_protocol::workbench::GitPushParams;
+    use s1_transport::Connection;
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::net::unix::pipe::Receiver;
 
@@ -2407,22 +2411,37 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     let other = ThreadId::from_raw(other["thread_id"].as_str().unwrap());
     let mut local_events = h.engine.hub().subscribe_thread(&h.thread);
     let mut other_events = h.engine.hub().subscribe_thread(&other);
-    let request = Request {
-        id: "push".into(),
-        op: "git.push".into(),
-        params: serde_json::json!({ "thread_id": h.thread, "expected_branch": "hook-gate" }),
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(s1_daemon::server::handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _) = DaemonClient::over(Connection::new(client_io));
+    client.hello("push-with-sends").await.unwrap();
+    let params = GitPushParams {
+        thread_id: h.thread.clone(),
+        expected_branch: Some("hook-gate".into()),
+        confirm_default: false,
+        confirm_destination: None,
     };
-    let engine = h.engine.clone();
-    let push = tokio::spawn(async move { engine.handle(&request).await });
+    let client = Arc::new(client);
+    let push_client = client.clone();
+    let push = tokio::spawn(async move { push_client.request::<GitPush>(&params).await });
     let entered = tokio::time::timeout(Duration::from_secs(10), ready.next_line()).await;
-    for thread in [&h.thread, &other] {
-        let result = h.engine.send_message(
-            thread,
-            &ClientMsgId::new(),
-            NewMessage::text("runs during push"),
-        );
-        assert!(result.is_ok(), "{result:?}");
-    }
+    let sends = tokio::time::timeout(Duration::from_secs(5), async {
+        for thread in [&h.thread, &other] {
+            client
+                .request::<MessageSend>(&MessageSendParams {
+                    thread_id: thread.clone(),
+                    client_msg_id: ClientMsgId::new(),
+                    text: "runs during push".into(),
+                    fresh_context: false,
+                })
+                .await
+                .unwrap();
+        }
+    })
+    .await;
     let started = tokio::time::timeout(Duration::from_secs(5), async {
         for events in [&mut local_events, &mut other_events] {
             loop {
@@ -2439,8 +2458,12 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     .await;
     release.write_all(b"go\n").unwrap();
     assert_eq!(entered.unwrap().unwrap().as_deref(), Some("ready"));
+    sends.unwrap();
     started.unwrap();
-    assert_eq!(push.await.unwrap().unwrap()["status"], "pushed");
+    assert_eq!(
+        push.await.unwrap().unwrap().status,
+        s1_protocol::workbench::GitPushStatus::Pushed
+    );
 }
 
 #[tokio::test]

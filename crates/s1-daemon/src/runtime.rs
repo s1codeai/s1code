@@ -49,18 +49,20 @@ pub struct Shared {
     pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
 }
 
-#[derive(Default)]
-pub(crate) struct CheckoutReservations(Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>);
+#[derive(PartialEq, Eq, Hash)]
+enum ReservationKey {
+    Checkout(PathBuf),
+    Request(String),
+}
 
-impl Shared {
-    pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
-        let key =
-            crate::worktrees_directory::real_location(path).unwrap_or_else(|| path.to_owned());
-        let mut locks = self
-            .checkout_reservations
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+#[derive(Default)]
+pub(crate) struct CheckoutReservations(
+    Mutex<HashMap<ReservationKey, Weak<tokio::sync::Mutex<()>>>>,
+);
+
+impl CheckoutReservations {
+    fn lock_for(&self, key: ReservationKey) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.0.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
             return lock;
         }
@@ -68,6 +70,22 @@ impl Shared {
         let lock = Arc::new(tokio::sync::Mutex::new(()));
         locks.insert(key, Arc::downgrade(&lock));
         lock
+    }
+}
+
+impl Shared {
+    pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let path =
+            crate::worktrees_directory::real_location(path).unwrap_or_else(|| path.to_owned());
+        self.checkout_reservations
+            .lock_for(ReservationKey::Checkout(path))
+    }
+
+    pub(crate) async fn reserve_request(&self, command: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        self.checkout_reservations
+            .lock_for(ReservationKey::Request(command.to_owned()))
+            .lock_owned()
+            .await
     }
 
     pub(crate) fn checkout_path(&self, id: &ThreadId) -> crate::store::StoreResult<PathBuf> {

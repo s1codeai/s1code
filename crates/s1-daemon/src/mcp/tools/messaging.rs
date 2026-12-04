@@ -153,6 +153,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     )?;
     cx.within_limits(&caller, &target)?;
     let command = command_id(cx, "thread-send", args.client_request_id.as_ref());
+    let _request = cx.engine.reserve_request(&command).await;
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }

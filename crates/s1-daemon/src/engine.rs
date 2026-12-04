@@ -116,6 +116,10 @@ impl Engine {
         self.shared.reserve_thread(thread).await
     }
 
+    pub(crate) async fn reserve_request(&self, command: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        self.shared.reserve_request(command).await
+    }
+
     pub(crate) fn runtime_shared(&self) -> &Shared {
         &self.shared
     }
