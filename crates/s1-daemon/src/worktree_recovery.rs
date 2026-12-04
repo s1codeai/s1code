@@ -115,7 +115,7 @@ async fn plan(
 }
 
 impl Engine {
-    fn publish_worktree_recovery(
+    pub(crate) fn publish_worktree_recovery(
         &self,
         path: &str,
         status: Option<WorktreeRecovery>,
@@ -167,6 +167,12 @@ impl Engine {
         let path = Path::new(raw);
         let repository = Path::new(&project.workspace_root);
         let provision = self.store().worktree_provision(path)?;
+        if provision
+            .as_ref()
+            .is_some_and(|owner| owner.removal_incomplete)
+        {
+            return Ok(Some(Err(WorktreeRecovery::Failed)));
+        }
         if provision.is_none() && path == repository && worktree::is_repository(path).await {
             return Ok(None);
         }

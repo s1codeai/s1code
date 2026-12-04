@@ -20,6 +20,7 @@ pub(crate) struct WorktreeProvision {
     pub identity: String,
     pub base_oid: Option<String>,
     pub published_ref: Option<String>,
+    pub removal_incomplete: bool,
 }
 
 impl Store {
@@ -37,15 +38,24 @@ impl Store {
         Ok(self
             .lock()
             .query_row(
-                "SELECT identity, base_oid, published_ref FROM provisioned_worktrees WHERE path = ?1",
+                "SELECT identity, base_oid, published_ref, removal_incomplete FROM provisioned_worktrees WHERE path = ?1",
                 [path.to_string_lossy()],
                 |row| Ok(WorktreeProvision {
                     identity: row.get(0)?,
                     base_oid: row.get(1)?,
                     published_ref: row.get(2)?,
+                    removal_incomplete: row.get(3)?,
                 }),
             )
             .optional()?)
+    }
+
+    pub(crate) fn begin_worktree_removal(&self, path: &Path) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE provisioned_worktrees SET removal_incomplete = 1 WHERE path = ?1",
+            [path.to_string_lossy()],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn record_worktree_publish(&self, path: &Path, reference: &str) -> StoreResult<()> {
@@ -104,13 +114,18 @@ impl Store {
             let mut statement = tx.prepare(
                 "UPDATE threads SET worktree_removed = 1, git_status = NULL, name_worktree_branch = 0,
                     worktree_recovery = '\"restorable\"'
-                 WHERE worktree_path = ?1 AND worktree_removed = 0 RETURNING thread_id",
+                 WHERE worktree_path = ?1 AND (worktree_removed = 0 OR worktree_recovery IS NOT '\"restorable\"')
+                 RETURNING thread_id",
             )?;
             let rows = statement.query_map([path], |row| {
                 row.get::<_, String>(0).map(ThreadId::from_raw)
             })?;
             ids.extend(rows.collect::<Result<Vec<_>, _>>()?);
             tx.execute("DELETE FROM deleted_worktrees WHERE path = ?1", [path])?;
+            tx.execute(
+                "UPDATE provisioned_worktrees SET removal_incomplete = 0 WHERE path = ?1",
+                [path],
+            )?;
         }
         tx.commit()?;
         drop(conn);

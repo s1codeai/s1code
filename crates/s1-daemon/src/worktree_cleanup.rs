@@ -150,6 +150,7 @@ struct Candidate {
     members: Vec<ThreadSummary>,
     deleted: Option<DeletedWorktree>,
     interrupted_branch: Option<String>,
+    removal_incomplete: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -633,7 +634,7 @@ fn remove_cache_directory(
         return Err(NestedRepository);
     }
     let device = folder.identity.0;
-    if let Err(error) = unlink_cache_contents(&directory, device, 1, &mut 1_000_000, recovered) {
+    if let Err(error) = unlink_contents(&directory, device, 1, &mut 1_000_000, recovered) {
         tracing::warn!(%error, path = %folder.relative.display(), "build cache removal incomplete");
         return Err(InspectionFailed);
     }
@@ -642,7 +643,7 @@ fn remove_cache_directory(
     Ok(())
 }
 
-fn unlink_cache_contents(
+fn unlink_contents(
     directory: &std::os::fd::OwnedFd,
     device: nix::libc::dev_t,
     depth: usize,
@@ -654,11 +655,22 @@ fn unlink_cache_contents(
     if depth > 256 {
         return Err(Errno::EOVERFLOW);
     }
+    if ["HEAD", "objects", "refs"].iter().all(|name| {
+        !matches!(
+            fstatat(directory, *name, AtFlags::AT_SYMLINK_NOFOLLOW),
+            Err(Errno::ENOENT)
+        )
+    }) {
+        return Err(Errno::EXDEV);
+    }
     let mut entries = Dir::from_fd(directory.try_clone().map_err(|_| Errno::EBADF)?)?;
     for entry in entries.iter() {
         let entry = entry?;
         let name = entry.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        if depth == 0 && name.to_bytes() == b".git" {
             continue;
         }
         *limit = limit.checked_sub(1).ok_or(Errno::EOVERFLOW)?;
@@ -672,7 +684,7 @@ fn unlink_cache_contents(
             if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino) {
                 return Err(Errno::ESTALE);
             }
-            unlink_cache_contents(&child, device, depth + 1, limit, recovered)?;
+            unlink_contents(&child, device, depth + 1, limit, recovered)?;
             unlinkat(directory, name, UnlinkatFlags::RemoveDir)?;
         } else {
             unlinkat(directory, name, UnlinkatFlags::NoRemoveDir)?;
@@ -695,6 +707,62 @@ pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtecti
         Ok(Err(reason)) => Some(reason),
         Err(_) => Some(InspectionFailed),
     }
+}
+
+fn erase_worktree(path: &Path, expected: (u64, u64)) -> std::io::Result<()> {
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    use std::io::Write;
+    let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    let parent = nix::fcntl::open(parent, DIRECTORY_FLAGS, Mode::empty())?;
+    let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+    let checkout = openat(&parent, name, DIRECTORY_FLAGS, Mode::empty())?;
+    let metadata = std::fs::File::from(checkout.try_clone()?).metadata()?;
+    if (metadata.dev(), metadata.ino()) != expected {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let identity = fstat(&checkout)?;
+    let gitfile = {
+        let gitfile = openat(
+            &checkout,
+            ".git",
+            OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::from(gitfile)
+            .take(8193)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 8192 || !bytes.starts_with(b"gitdir: ") {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        bytes
+    };
+    unlink_contents(&checkout, identity.st_dev, 0, &mut 1_000_000, &mut 0)?;
+    let current = fstatat(&parent, name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+    if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    unlinkat(&checkout, ".git", UnlinkatFlags::NoRemoveDir)?;
+    if let Err(error) = unlinkat(&parent, name, UnlinkatFlags::RemoveDir) {
+        let file = openat(
+            &checkout,
+            ".git",
+            OFlag::O_WRONLY | OFlag::O_NOFOLLOW | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_CLOEXEC,
+            Mode::S_IRUSR | Mode::S_IWUSR,
+        )?;
+        std::fs::File::from(file).write_all(&gitfile)?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+async fn repair_deleted_files(path: &Path) {
+    let _ = GitCommand::new(path)
+        .args(["checkout-index", "--all", "--quiet"])
+        .allow_non_zero_exit()
+        .run()
+        .await;
 }
 
 async fn inspect_files(path: &Path, rules: &WorktreeCleanupRules) -> Option<WorktreeProtection> {
@@ -803,7 +871,12 @@ impl Engine {
             let Some(path) = thread.worktree_path.as_deref().map(Path::new) else {
                 continue;
             };
-            if thread.worktree_removed || !managed(&path_key(path)) {
+            let key = path_key(path);
+            let incomplete = self
+                .store()
+                .worktree_provision(&key)?
+                .is_some_and(|owner| owner.removal_incomplete);
+            if (thread.worktree_removed && !incomplete) || !managed(&key) {
                 continue;
             }
             let Some(project) = projects
@@ -815,7 +888,8 @@ impl Engine {
             if project.is_scratch() {
                 continue;
             }
-            let candidate = candidates.entry(path_key(path)).or_default();
+            let candidate = candidates.entry(key).or_default();
+            candidate.removal_incomplete = incomplete;
             if candidate.members.is_empty() {
                 candidate.project = Some(project.clone());
             }
@@ -826,7 +900,12 @@ impl Engine {
             if !managed(&key) {
                 continue;
             }
+            let incomplete = self
+                .store()
+                .worktree_provision(&key)?
+                .is_some_and(|owner| owner.removal_incomplete);
             let candidate = candidates.entry(key).or_default();
+            candidate.removal_incomplete = incomplete;
             if candidate.members.is_empty()
                 && let Some(project) = projects.iter().find(|project| {
                     project.project_id == deleted.project_id && !project.is_scratch()
@@ -877,7 +956,9 @@ impl Engine {
             }
         }
         candidates.retain(|path, entry| {
-            (entry.interrupted_branch.is_some() || exists_or_inaccessible(path))
+            (entry.removal_incomplete
+                || entry.interrupted_branch.is_some()
+                || exists_or_inaccessible(path))
                 && (!pending.contains(path) || !entry.members.is_empty())
                 && path.to_str().is_some()
         });
@@ -885,12 +966,16 @@ impl Engine {
     }
 
     fn owned_worktree(&self, path: &Path) -> Result<Candidate, RpcError> {
+        let removal_incomplete = self
+            .store()
+            .worktree_provision(path)?
+            .is_some_and(|owner| owner.removal_incomplete);
         let members: Vec<_> = self
             .store()
             .threads()?
             .into_iter()
             .filter(|thread| {
-                !thread.worktree_removed
+                (!thread.worktree_removed || removal_incomplete)
                     && thread
                         .worktree_path
                         .as_deref()
@@ -920,6 +1005,7 @@ impl Engine {
             members,
             deleted,
             interrupted_branch,
+            removal_incomplete,
         })
     }
 
@@ -942,6 +1028,7 @@ impl Engine {
                 .map(|project| project.name.clone()),
             branch: candidate.interrupted_branch.clone(),
             branch_verified: false,
+            removal_incomplete: candidate.removal_incomplete,
             allocated_bytes: None,
             reclaimable_bytes: None,
             provisioned: false,
@@ -976,6 +1063,9 @@ impl Engine {
             }
             if candidate.interrupted_branch.is_some() {
                 break 'inspection Some(CreationInterrupted);
+            }
+            if candidate.removal_incomplete && !exists_or_inaccessible(path) {
+                break 'inspection Some(RemovalIncomplete);
             }
             let Some(project) = &candidate.project else {
                 break 'inspection Some(Orphan);
@@ -1175,7 +1265,99 @@ impl Engine {
         &self,
         path: &Path,
     ) -> Result<WorktreeRemoval, RpcError> {
-        self.try_worktree_removal(path, RemovalIntent::Manual).await
+        let path = path_key(path);
+        let owner = self.store().worktree_provision(&path)?;
+        if owner.as_ref().is_some_and(|owner| owner.removal_incomplete) {
+            if !exists_or_inaccessible(&path) {
+                return self.finish_missing_removal(&path).await;
+            }
+            {
+                let _checkout = self.checkout_lock(&path).lock_owned().await;
+                let candidate = self.owned_worktree(&path)?;
+                if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
+                    return Ok(kept(&path, Some(&candidate), reason));
+                }
+                if let Some(reason) = inspect_repositories(&path).await {
+                    return Ok(kept(&path, Some(&candidate), reason));
+                }
+                repair_deleted_files(&path).await;
+            }
+        }
+        self.try_worktree_removal(&path, RemovalIntent::Manual)
+            .await
+    }
+
+    async fn finish_missing_removal(&self, path: &Path) -> Result<WorktreeRemoval, RpcError> {
+        use WorktreeProtection::*;
+        let _checkout = self.checkout_lock(path).lock_owned().await;
+        let candidate = self.owned_worktree(path)?;
+        let mut result = kept(path, Some(&candidate), RemovalIncomplete);
+        if exists_or_inaccessible(path)
+            || !candidate.removal_incomplete
+            || !self
+                .managed_worktree_roots()
+                .iter()
+                .any(|root| managed_location(path, root).as_deref() == Some(path))
+        {
+            return Ok(kept(path, Some(&candidate), ChangedSinceCheck));
+        }
+        let Some(project) = &candidate.project else {
+            return Ok(result);
+        };
+        let root = Path::new(&project.workspace_root);
+        let Ok(common) = worktree::common_dir(root).await else {
+            return Ok(result);
+        };
+        let _repo = self.checkout_lock(&common).lock_owned().await;
+        let Ok(listing) = worktree::git(root, &["worktree", "list", "--porcelain", "-z"]).await
+        else {
+            return Ok(result);
+        };
+        let registered = listing
+            .split('\0')
+            .filter_map(|field| field.strip_prefix("worktree "))
+            .any(|entry| real_location(Path::new(entry)).as_deref() == Some(path));
+        if registered {
+            let Some(admin) = worktree::stale_admin_directory(path, &common) else {
+                return Ok(result);
+            };
+            if self
+                .store()
+                .worktree_provision(path)?
+                .is_none_or(|owner| !worktree::has_provision(&admin, &owner.identity))
+            {
+                return Ok(result);
+            }
+            if let Err(error) = worktree::remove_registration(root, &path.to_string_lossy()).await {
+                result.outcome = WorktreeRemovalOutcome::Failed;
+                result.detail = Some(error.to_string());
+                return Ok(result);
+            }
+        }
+        self.complete_worktree_removal(path, candidate)?;
+        result.reason = None;
+        result.outcome = WorktreeRemovalOutcome::Removed;
+        result.cause = Some(WorktreeCleanupCause::Manual);
+        Ok(result)
+    }
+
+    fn complete_worktree_removal(&self, path: &Path, candidate: Candidate) -> Result<(), RpcError> {
+        let mut aliases = candidate
+            .members
+            .iter()
+            .filter_map(|thread| thread.worktree_path.clone())
+            .collect::<Vec<_>>();
+        if let Some(deleted) = candidate.deleted {
+            aliases.push(deleted.path);
+        }
+        aliases.push(path.to_string_lossy().into_owned());
+        for thread in self.store().worktree_removed(&aliases)? {
+            self.hub().publish_env(&EnvEvent::ThreadUpserted {
+                thread: Box::new(thread),
+            });
+        }
+        self.worktree_sizes.invalidate(path);
+        Ok(())
     }
 
     async fn try_worktree_removal(
@@ -1301,24 +1483,14 @@ impl Engine {
                 ChangedSinceCheck,
             ));
         }
-        let as_str = path.to_string_lossy();
-        let mut result = inspected_removal(&path, &current, &rechecked, InspectionFailed);
-        let mut args = vec![
-            "-c",
-            "status.showUntrackedFiles=normal",
-            "worktree",
-            "remove",
-        ];
-        if !intent.non_force()
-            && after.worktree_cleanup.worktree_keep_when == WorktreeKeepWhen::TrackedChanges
-        {
-            args.push("--force");
-        }
+        let mut result = inspected_removal(&path, &current, &rechecked, RemovalIncomplete);
         let mut keep = after.worktree_cleanup;
         if intent.non_force() && keep.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
             keep.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
         }
-        if inspect_files(&path, &keep).await.is_some() {
+        if inspect_repositories(&path).await.is_some()
+            || inspect_files(&path, &keep).await.is_some()
+        {
             return Ok(inspected_removal(
                 &path,
                 &current,
@@ -1326,28 +1498,41 @@ impl Engine {
                 ChangedSinceCheck,
             ));
         }
-        args.extend(["--", &as_str]);
-        let remove = worktree::git(Path::new(&project.workspace_root), &args).await;
+        self.store().begin_worktree_removal(&path)?;
+        let directory = path.clone();
+        let expected = identity.registration.checkout_id;
+        let remove = async {
+            tokio::task::spawn_blocking(move || erase_worktree(&directory, expected))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
+            worktree::remove_registration(
+                Path::new(&project.workspace_root),
+                &path.to_string_lossy(),
+            )
+            .await
+            .map_err(|error| error.to_string())
+        }
+        .await;
         if let Err(error) = remove {
-            tracing::warn!(%error, path = %path.display(), "managed worktree removal failed");
+            self.worktree_sizes.invalidate(&path);
+            tracing::warn!(%error, path = %path.display(), "managed worktree removal incomplete");
+            if path.join(".git").is_file() {
+                repair_deleted_files(&path).await;
+            }
+            for member in &current.members {
+                if let Some(alias) = &member.worktree_path {
+                    self.publish_worktree_recovery(
+                        alias,
+                        Some(s1_protocol::worktree::WorktreeRecovery::Failed),
+                    )?;
+                }
+            }
             result.outcome = WorktreeRemovalOutcome::Failed;
-            result.detail = Some(error.to_string());
+            result.detail = Some(error);
             return Ok(result);
         }
-        let mut aliases = current
-            .members
-            .iter()
-            .filter_map(|thread| thread.worktree_path.clone())
-            .collect::<Vec<_>>();
-        if let Some(deleted) = current.deleted {
-            aliases.push(deleted.path);
-        }
-        for thread in self.store().worktree_removed(&aliases)? {
-            self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                thread: Box::new(thread),
-            });
-        }
-        self.worktree_sizes.invalidate(&path);
+        self.complete_worktree_removal(&path, current)?;
         result.outcome = WorktreeRemovalOutcome::Removed;
         result.recovered_bytes = bytes;
         result.reason = None;

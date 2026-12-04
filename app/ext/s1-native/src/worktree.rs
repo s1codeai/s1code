@@ -70,6 +70,7 @@ pub struct ManagedWorktreeView {
     pub path: String,
     pub branch: Option<String>,
     pub branch_verified: bool,
+    pub removal_incomplete: bool,
     pub allocated_bytes: Option<f64>,
     pub reclaimable_bytes: Option<f64>,
     pub threads: Vec<WorktreeMemberView>,
@@ -88,6 +89,7 @@ impl From<ManagedWorktree> for ManagedWorktreeView {
             path: entry.path,
             branch: entry.branch,
             branch_verified: entry.branch_verified,
+            removal_incomplete: entry.removal_incomplete,
             allocated_bytes: entry.allocated_bytes.map(|size| size as f64),
             reclaimable_bytes: entry.reclaimable_bytes.map(|size| size as f64),
             threads: entry

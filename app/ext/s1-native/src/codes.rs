@@ -370,6 +370,7 @@ mirror!(
         NoRule,
         ChangedSinceCheck,
         CreationInterrupted,
+        RemovalIncomplete,
     }
 );
 mirror!(

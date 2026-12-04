@@ -651,6 +651,73 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
 }
 
 #[tokio::test]
+async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
+    use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
+    use s1_protocol::rpc::Request;
+    use std::os::unix::fs::PermissionsExt;
+
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let checkout = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("cleanup/retry".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(checkout.worktree_path.unwrap());
+    let blocked = path.join("blocked");
+    std::fs::create_dir(&blocked).unwrap();
+    std::fs::write(blocked.join("artifact"), "cache").unwrap();
+    let root = std::path::Path::new(&h.project.workspace_root);
+    std::fs::write(root.join(".git/info/exclude"), "blocked/\n").unwrap();
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let remove = Request {
+        id: "remove".into(),
+        op: "worktree.remove".into(),
+        params: serde_json::json!({ "path": path }),
+    };
+    let failure = h.engine.handle(&remove).await;
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(failure.unwrap()["reason"], "removal_incomplete");
+    assert!(path.join(".git").is_file());
+    let list = h.client.request::<WorktreeList>(&Empty {}).await.unwrap();
+    let listed = list
+        .worktrees
+        .iter()
+        .find(|entry| std::path::Path::new(&entry.path) == path)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(listed).unwrap()["removal_incomplete"],
+        true
+    );
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["outcome"],
+        "removed"
+    );
+    assert!(!path.exists());
+    assert_eq!(
+        h.store
+            .thread(&checkout.thread_id)
+            .unwrap()
+            .worktree_recovery,
+        Some(s1_protocol::worktree::WorktreeRecovery::Restorable)
+    );
+}
+
+#[tokio::test]
 async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     use s1_protocol::ops::WorkspaceStrategy;
     use s1_protocol::rpc::Request;

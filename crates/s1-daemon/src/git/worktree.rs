@@ -17,8 +17,31 @@ pub enum GitError {
 }
 
 pub async fn git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = GitCommand::new(cwd)
-        .args(args)
+    git_with_deadline(cwd, args, None).await
+}
+
+pub(crate) async fn remove_registration(cwd: &Path, path: &str) -> Result<String, GitError> {
+    let args = [
+        "-c",
+        "status.showUntrackedFiles=normal",
+        "worktree",
+        "remove",
+        "--",
+        path,
+    ];
+    git_with_deadline(cwd, &args, Some(std::time::Duration::from_secs(5 * 60))).await
+}
+
+async fn git_with_deadline(
+    cwd: &Path,
+    args: &[&str],
+    timeout: Option<std::time::Duration>,
+) -> Result<String, GitError> {
+    let mut command = GitCommand::new(cwd).args(args);
+    if let Some(timeout) = timeout {
+        command = command.timeout(timeout);
+    }
+    let output = command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "")
@@ -345,50 +368,53 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
         .then_some(admin)
 }
 
+pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
+    let registrations = common.join("worktrees");
+    if !registrations.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let gitfile = path.join(".git");
+    if !matches!(gitfile.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return None;
+    }
+    let mut matching = None;
+    for entry in registrations.read_dir().ok()? {
+        let entry = entry.ok()?;
+        if !entry.file_type().ok()?.is_dir() {
+            continue;
+        }
+        let admin = entry.path();
+        let Some(backlink) = read_pointer(&admin.join("gitdir")) else {
+            continue;
+        };
+        let target = admin.join(backlink.trim());
+        if target.file_name().is_some_and(|name| name == ".git")
+            && target
+                .parent()
+                .and_then(crate::worktrees_directory::real_location)
+                .as_deref()
+                == Some(path)
+        {
+            if matching.is_some() {
+                return None;
+            }
+            matching = Some(admin);
+        }
+    }
+    let admin = matching?;
+    if !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return None;
+    }
+    Some(admin)
+}
+
 pub(crate) fn clear_stale_registration(path: &Path, common: &Path) -> Result<(), GitError> {
-    let clear = || -> Option<()> {
-        let registrations = common.join("worktrees");
-        if !registrations.symlink_metadata().ok()?.is_dir() {
-            return None;
-        }
-        let gitfile = path.join(".git");
-        if !matches!(gitfile.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-        {
-            return None;
-        }
-        let mut matching = None;
-        for entry in registrations.read_dir().ok()? {
-            let entry = entry.ok()?;
-            if !entry.file_type().ok()?.is_dir() {
-                continue;
-            }
-            let admin = entry.path();
-            let Some(backlink) = read_pointer(&admin.join("gitdir")) else {
-                continue;
-            };
-            let target = admin.join(backlink.trim());
-            if target.file_name().is_some_and(|name| name == ".git")
-                && target
-                    .parent()
-                    .and_then(crate::worktrees_directory::real_location)
-                    .as_deref()
-                    == Some(path)
-            {
-                if matching.is_some() {
-                    return None;
-                }
-                matching = Some(admin);
-            }
-        }
-        let admin = matching?;
-        if !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-        {
-            return None;
-        }
-        std::fs::remove_dir_all(admin).ok()
-    };
-    clear()
-        .ok_or_else(|| GitError::Failed("Could not clear the stale worktree registration".into()))
+    let admin = stale_admin_directory(path, common).ok_or_else(|| {
+        GitError::Failed("Could not verify the stale worktree registration".into())
+    })?;
+    std::fs::remove_dir_all(admin).map_err(|error| GitError::Failed(error.to_string()))
 }
 
 pub(crate) fn linked_branch_hint(path: &Path) -> Option<Option<String>> {
@@ -433,19 +459,9 @@ pub(crate) async fn rollback(repository: &Path, worktree: &Worktree, oid: &str) 
     {
         return false;
     }
-    git(
-        repository,
-        &[
-            "-c",
-            "status.showUntrackedFiles=normal",
-            "worktree",
-            "remove",
-            "--",
-            &worktree.path.to_string_lossy(),
-        ],
-    )
-    .await
-    .is_ok()
+    remove_registration(repository, &worktree.path.to_string_lossy())
+        .await
+        .is_ok()
 }
 
 pub async fn unlock(repository: &Path, worktree: &Worktree) -> bool {

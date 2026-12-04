@@ -141,6 +141,7 @@ pub enum WorktreeProtection {
     NoRule,
     ChangedSinceCheck,
     CreationInterrupted,
+    RemovalIncomplete,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +158,8 @@ pub struct ManagedWorktree {
     pub branch: Option<String>,
     #[serde(default)]
     pub branch_verified: bool,
+    #[serde(default)]
+    pub removal_incomplete: bool,
     #[serde(default)]
     pub allocated_bytes: Option<u64>,
     #[serde(default)]
