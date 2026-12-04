@@ -56,9 +56,7 @@ import trash from "../../assets/icons/trash.svg";
 import unarchive from "../../assets/icons/unarchive.svg";
 import unpin from "../../assets/icons/unpin.svg";
 import workbench from "../../assets/icons/workbench.svg";
-import workspace from "../../assets/icons/workspace.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
-import workspaceOpen from "../../assets/icons/workspace-open.svg";
 import zap from "../../assets/icons/zap.svg";
 import microArrowRight from "../../assets/icons/micro/arrow-right.svg";
 import microCheck from "../../assets/icons/micro/check.svg";
@@ -126,9 +124,7 @@ export const icons = {
   unarchive,
   unpin,
   workbench,
-  workspace,
   "workspace-add": workspaceAdd,
-  "workspace-open": workspaceOpen,
   zap,
 };
 

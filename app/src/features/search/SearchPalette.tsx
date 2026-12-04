@@ -78,7 +78,7 @@ function items(): CommandItem[] {
 
 function iconOf(id: string): IconName {
   if (id.startsWith("thread:")) return "chat";
-  if (id.startsWith("workspace:")) return "workspace";
+  if (id.startsWith("workspace:")) return "folder";
   if (id === "action:workbench") return "workbench";
   if (id === "action:details") return "details";
   if (id === "action:maximize") return "maximize";

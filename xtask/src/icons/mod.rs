@@ -272,7 +272,10 @@ pub fn file_problems(name: &str, grid: Grid, source: &str) -> Vec<String> {
     let path = file_path(grid, name);
     let mut found = svg::validate(source, grid);
     match svg::ink_bounds(source, grid) {
-        Ok(bounds) => found.extend(svg::bounds_finding(bounds, grid)),
+        Ok(bounds) => {
+            found.extend(svg::bounds_finding(bounds, grid));
+            found.extend(svg::center_finding(bounds, grid));
+        }
         Err(error) => found.push(svg::Finding {
             rule: svg::Rule::Parse,
             detail: error,

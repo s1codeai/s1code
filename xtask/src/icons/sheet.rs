@@ -79,8 +79,10 @@ fn glyph(out: &mut String, cell: &Cell, x: f32, y: f32, size: f32, paint: (Strin
     let body = svg::inner(&cell.source).replace("\"black\"", &format!("\"{}\"", paint.0));
     let _ = write!(
         out,
-        "<g transform=\"translate({x} {y}) scale({scale})\" opacity=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{body}</g>",
-        paint.1, paint.0
+        "<g transform=\"translate({x} {y}) scale({scale})\" opacity=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{body}</g>",
+        paint.1,
+        paint.0,
+        svg::STROKE
     );
 }
 

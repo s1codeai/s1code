@@ -139,7 +139,7 @@ function Workspace(props: { project: ProjectView }) {
     <ListItem
       testID={`workspace-${id()}`}
       label={props.project.name}
-      icon={open() ? "workspace-open" : "workspace"}
+      icon={open() ? "folder-open" : "folder"}
       hoverIcon={open() ? "chevron-down" : "chevron-right"}
       editor={
         isRenaming(id(), "row") ? (
