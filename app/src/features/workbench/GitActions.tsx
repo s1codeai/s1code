@@ -186,17 +186,23 @@ export function GitActions(props: { thread: ThreadView }) {
     return outcome;
   };
 
+  const confirmPush = (thread: ThreadView, branch: string) => askConfirm({
+    title: t("git.action.confirmPush"),
+    target: { icon: "folder", name: shortPath(rootOf(thread) ?? "") },
+    body: t("git.action.confirmPushBody", { branch }),
+    action: t("git.action.pushTo", { branch }),
+  });
+
   const pushOnly = async () => {
     const current = info();
     const thread = props.thread;
     if (!current) return;
-    if (current.isDefaultBranch && !await askConfirm({
-      title: t("git.action.confirmPush"),
-      target: { icon: "folder", name: shortPath(rootOf(thread) ?? "") },
-      body: t("git.action.confirmPushBody", { branch: current.branch ?? "" }),
-      action: t("git.action.pushTo", { branch: current.branch ?? "" }),
-    })) return;
-    const outcome = await push(thread, current.branch, current.isDefaultBranch);
+    if (current.isDefaultBranch && !await confirmPush(thread, current.branch ?? "")) return;
+    let outcome = await push(thread, current.branch, current.isDefaultBranch);
+    if (!current.isDefaultBranch && outcome.reason === "default_branch_confirmation" && outcome.branch) {
+      if (!await confirmPush(thread, outcome.branch)) return;
+      outcome = await push(thread, current.branch, true);
+    }
     if (!outcome.ok) showToast(() => errorText(outcome));
   };
 
@@ -237,7 +243,10 @@ export function GitActions(props: { thread: ThreadView }) {
     const dialog = target();
     const branch = retryBranch();
     if (!dialog || !branch) return;
-    const outcome = await push(dialog.thread, branch, confirmation());
+    const failedPush = output();
+    const destination = failedPush?.reason === "default_branch_confirmation" ? failedPush.branch : null;
+    if (destination && !await confirmPush(dialog.thread, destination)) return;
+    const outcome = await push(dialog.thread, branch, confirmation() || destination != null);
     if (outcome.ok) target.set(null);
     else result.set(outcome);
   });
