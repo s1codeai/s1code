@@ -10,8 +10,11 @@ const TEST: &str = "use cargo xtask test-app <file>";
 const NATIVE: &str = "use scripts/native.sh <port> with a port other than 8790";
 const STOP: &str = "stop the recorded child PID or the listener on your isolated socket";
 const HOME: &str = "use a fresh temporary S1_HOME and unset S1_SOCKET";
+const PREVIEW: &str = "use scripts/dev.sh for previews; only scripts/native.sh may call nsh run";
+const PACKAGE: &str = "only scripts/package-macos.sh may call nsh package";
 
-fn rule(command: &str, shots: bool, pgrep_pipe: &mut bool, pipe: bool) -> Option<&'static str> {
+fn rule(command: &str, path: &str, pgrep_pipe: &mut bool, pipe: bool) -> Option<&'static str> {
+    let shots = path == "scripts/shots.sh";
     let command = command.trim_start();
     let command = ["if ", "then ", "elif ", "do ", "{ ", "! "]
         .iter()
@@ -63,7 +66,13 @@ fn rule(command: &str, shots: bool, pgrep_pipe: &mut bool, pipe: bool) -> Option
                 return Some(TEST);
             }
         }
+        (Some("nsh"), Some("package")) if path != "scripts/package-macos.sh" => {
+            return Some(PACKAGE);
+        }
         (Some("nsh"), Some("run")) => {
+            if path != "scripts/native.sh" {
+                return Some(PREVIEW);
+            }
             let ports: Vec<_> = args
                 .iter()
                 .enumerate()
@@ -113,7 +122,7 @@ fn scan(path: &str, source: &str) -> Vec<String> {
     for (range, pipe) in shell::commands(source) {
         let line = index.position(range.start).0;
         let command = source[range].replace("\\\n", "");
-        if let Some(hint) = rule(&command, path == "scripts/shots.sh", &mut pgrep_pipe, pipe) {
+        if let Some(hint) = rule(&command, path, &mut pgrep_pipe, pipe) {
             problems.push(format!("{path}:{line}: {hint}"));
         }
     }
@@ -193,8 +202,8 @@ mod tests {
             ("nsh test", TEST),
             ("env A=b rtk bypass nsh test --target web", TEST),
             ("nsh test --target \"$platform\"", TEST),
-            ("exec /bin/nsh run --port=8790", NATIVE),
-            ("nsh run", NATIVE),
+            ("nsh run --port 8797", PREVIEW),
+            ("nsh package app --target macos", PACKAGE),
             ("pkill -f foo", STOP),
             ("pgrep foo | sort | xargs kill", STOP),
             ("kill -9 $(pgrep foo)", STOP),
@@ -209,6 +218,23 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    #[test]
+    fn native_runner_keeps_its_port_rules() {
+        for (command, hint) in [
+            ("exec /bin/nsh run --port=8790", NATIVE),
+            ("nsh run", NATIVE),
+        ] {
+            assert!(
+                scan("scripts/native.sh", command)
+                    .iter()
+                    .any(|s| s.contains(hint)),
+                "{command}"
+            );
+        }
+        assert!(scan("scripts/native.sh", "nsh run --port \"$1\"").is_empty());
+        assert!(scan("scripts/package-macos.sh", "nsh package app --out x").is_empty());
     }
 
     #[test]

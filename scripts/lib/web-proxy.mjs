@@ -4,9 +4,10 @@ import { createServer, request } from "node:http";
 const loopback = "127.0.0.1";
 const socketPath = "/s1-dev/socket";
 const ticketPath = "/s1-dev/ticket";
+const healthPath = "/s1-dev/health";
 const ticketLifetime = 30_000;
 
-export function createProxy(secret, upstream) {
+export function createProxy(secret, upstream, health = async () => ({})) {
   const listenHost = () => `${loopback}:${proxy.address().port}`;
   const tickets = new Map();
   const daemonSockets = new Set();
@@ -44,6 +45,15 @@ export function createProxy(secret, upstream) {
         "cache-control": "no-store",
         "content-type": "text/plain; charset=utf-8",
       }).end(ticket);
+      return;
+    }
+    if (url.pathname === healthPath && incoming.method === "GET" && incoming.headers.origin === undefined) {
+      health().then((body) => {
+        response.writeHead(200, {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+        }).end(JSON.stringify(body));
+      }, () => response.writeHead(500).end());
       return;
     }
     if (url.pathname.startsWith("/s1-dev/")) {

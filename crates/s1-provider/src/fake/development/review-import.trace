@@ -1,0 +1,14 @@
+Read relevant code and fixtures
+Return findings
+@@ message
+I’ll compare the implementation and the checked-in fixture before returning the review.
+@@ scan line|read|diagnostics
+src/import.rs src/diagnostic.rs tests/import.rs docs/import.md fixture/empty.env fixture/broken.env
+@@ plan 1
+
+@@ command 0 620 git status --short
+
+@@ message
+The importer assigns a physical line before parsing. Both the valid record and the rejection can retain their ordering.
+@@ plan 2
+

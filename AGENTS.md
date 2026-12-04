@@ -2,7 +2,7 @@
 
 本文件用中文。语言规范按读者划分，`cargo xtask check-doc-lang` 强制拦截：
 
-- **中文（给开发者读）**：本文件、`docs/` 下的架构、界面、设置、编排、路线图、评审、`research/`、`spikes/` 文档，`evals/` 与 `app/assets/` 的 README。评审与讨论也用中文。
+- **中文（给开发者读）**：本文件、`docs/` 下的架构、界面、设置、编排、路线图、开发流程、`research/` 文档，`evals/` 与 `app/assets/` 的 README。评审与讨论也用中文。
 - **英文（给 Agent 读或进入代码）**：`docs/DEVELOPMENT.md` 运行手册、`.agents/skills/` 技能、`CLAUDE.md`、PR 模板；代码、标识符、日志、测试名、默认界面文案（`zh-CN` 走 i18n）、提交信息、PR 标题与正文。
 - 中文文档里的代码、路径、命令、标识符与产品名保持原文并放进反引号；新增文档先按上面归类。
 
@@ -15,9 +15,9 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 ## 2. 危险操作
 
-1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 Daemon 也连着它（此前未设 `scene` 的测试曾归档用户真实对话）。原生窗口用 `./scripts/native.sh <port>`，真实截图用 `./scripts/shots.sh <name>`；手动起 Daemon 用短临时 `S1_HOME`（macOS socket 路径上限约 104 字节），不要共用固定 `S1_SOCKET`。
+1. **绝不碰 `~/.s1code`**：那是用户正在使用的真实数据，打包版应用 Daemon 也连着它（此前未设 `scene` 的测试曾归档用户真实对话）。debug 构建默认用 `~/.s1code-dev`，只有发布包用 `~/.s1code`。日常预览只用 `./scripts/dev.sh`（数据在本 worktree 的 `.s1dev/`）；手动起 Daemon 用短临时 `S1_HOME`（macOS socket 路径上限约 104 字节），不要共用固定 `S1_SOCKET`。
 2. **绝不按名字或路径匹配杀进程**：禁用 `pkill -f`、`pgrep | kill` 等（会误杀其他会话或用户进程）。只停自己启动并记下 PID 的进程，或自己创建的 socket 的监听进程（`lsof -t -- "$socket"`）。
-3. **绝不占 `8790` 端口**：NSH 开发会话按端口加锁，用户常在 `8790` 运行 `nsh run`。Web 预览用 `./scripts/web.sh [port]`，原生用 `./scripts/native.sh <port>`。
+3. **绝不自己挑端口、绝不占 `8790`**：用户常在 `8790` 运行 `nsh run`。预览端口由 `./scripts/dev.sh` 按 worktree 固定分配，不要手传端口，也不要直接跑 `nsh run`。
 4. **绝不跑不带参数的 `nsh test`**：应用测试用 `cargo xtask test-app <file>...`；打开应用的测试登记在 `LIVE_TESTS`，由运行器转交 `scripts/shots.sh`，连接临时的 Fake Daemon。
 
 ## 3. 改全每个面
@@ -44,7 +44,8 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
 - **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`、`check-icons`）。
-- **日常用 Web**：日常开发在浏览器里做，允许构建 Web WASM，不构建或安装 macOS 原生 app。`./scripts/web.sh [port]` 启动隔离的开发 Daemon 与 Git 沙盒，注册一个 Fake Agent 及本机的 Claude、Codex、agy。在模型框选择场景后发送任意消息。仅 macOS 专属改动（原生窗口、焦点、快捷键、IME）才用 `./scripts/native.sh <port>`。
+- **日常预览只有一条命令**：`./scripts/dev.sh`。它在本 worktree 启动（或复用）唯一的 Web 预览并打印固定 URL；TSX 保存即热更新，Daemon 的 Rust 改动由它自动重编并重启。重复运行不会开新端口。用完 `./scripts/dev.sh stop`。子 Agent 不开预览，只跑定向测试。
+- **不构建 macOS app**：不跑 `./scripts/native.sh`、`./scripts/package-macos.sh`、`nsh run --target macos`，除非开发者在当前任务里明确要求。`./scripts/web.sh <port>` 只给自动化测试用。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
 - **CI 等价**：`cargo xtask ci`、`cargo xtask check-app`（检查 `nsh build` 警告，两项豁免见 `docs/DEVELOPMENT.md` §2）；只在复现 CI 失败或开发者要求时本地跑。
 - **测试原则**：在最低层测会坏的行为，优先扩展已有用例；修逻辑、状态、协议 bug 先写失败复现再修；纯视觉问题用前后截图验证；不用真实 `sleep`/轮询/retry，改等具体事件或信号。
@@ -57,11 +58,11 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 | 断线重连与传输 | `crates/s1-client-core/src/net/session.rs`、`crates/s1-daemon/tests/session.rs` | `docs/ARCHITECTURE.md` §6–7 |
 | Agent 驱动、探测与权限 | `crates/s1-daemon/src/launcher.rs` + provider 探测与 fixture | `docs/ARCHITECTURE.md` §9–10 |
 | 多 Agent 编排与 `/mcp` | `crates/s1-daemon/src/mcp/{catalog.rs,tools/}`、`tests/mcp.rs` | `docs/ARCHITECTURE.md` §8、`docs/ORCHESTRATION.md` |
-| 界面与开发场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/web.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
+| 界面与开发场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/dev.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
 | 图标 | `app/assets/icons/icons.toml`、`xtask/src/icons/` | `docs/ICONS.md`、`.agents/skills/design-icon` |
 | 设置与热更新 | `crates/s1-protocol/src/settings.rs`、`app/src/features/settings/` | `docs/SETTINGS.md` |
-| 构建、测试矩阵与 CI | `xtask/src/main.rs`、`scripts/` | `docs/DEVELOPMENT.md` |
+| 开发流程、构建、测试矩阵与 CI | `scripts/dev.sh`、`xtask/src/main.rs`、`scripts/` | `docs/DEV-WORKFLOW.md`、`docs/DEVELOPMENT.md` |
 
-- **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记，保留 `docs/research/`、`docs/spikes/`、`docs/REVIEW.md`、`docs/ROADMAP.md`。
+- **写文档**：多数改动不需改文档，不抄代码里能直接看出的字段、常量或流程；只记跨边界决策与理由，变了直接改写原文；不提交实现计划与临时笔记；过时文档直接删除。
 - **路线图**：数据在 `docs/roadmap/`，`docs/ROADMAP.md` 的里程碑一节与 `docs/roadmap/index.html` 由 `cargo xtask roadmap` 生成，不手改。PR 完成某条目时跑 `cargo xtask roadmap status <条目> done --pr <url>`；调整计划先 `cargo xtask roadmap fork "<标题>"`，在新修订里改并写 `[[changes]]`，由开发者 `adopt`。已采纳修订带封印，lint 拦截改动。
 - **流程技能**：按需阅读 `.agents/skills/`（`verify-s1code`、`fix-bug`、`ship-pr`、`design-icon`）。

@@ -1,0 +1,14 @@
+Read relevant code and fixtures
+Return findings
+@@ message
+I’ll compare the implementation and the checked-in fixture before returning the review.
+@@ scan Profile|separator|record
+src/profiles.rs tests/profiles.rs docs/nursery.md docs/field.md docs/greenhouse.md docs/formats.md
+@@ plan 1
+
+@@ command 0 620 git status --short
+
+@@ message
+All three display profiles currently share one separator and input contract. The matrix should vary input fixtures independently of profile labels.
+@@ plan 2
+

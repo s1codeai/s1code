@@ -49,7 +49,7 @@ async fn git(cwd: &Path, args: &[&str]) -> io::Result<String> {
     }
 }
 
-async fn git_status(cwd: &Path) -> Option<GitStatus> {
+pub(super) async fn git_status(cwd: &Path) -> Option<GitStatus> {
     let porcelain = git(
         cwd,
         &[
@@ -149,6 +149,106 @@ async fn replace_file(path: &Path, stem: &str, data: &[u8], turn: u32) -> io::Re
         let _ = fs::remove_file(temporary).await;
     }
     result
+}
+
+async fn development_path(cwd: &Path, path: &str) -> io::Result<PathBuf> {
+    let mut resolved = fs::canonicalize(cwd).await?;
+    let relative = Path::new(path);
+    for part in relative.parent().into_iter().flat_map(Path::components) {
+        let std::path::Component::Normal(name) = part else {
+            return Err(io::Error::other("Expected a relative sandbox path"));
+        };
+        resolved.push(name);
+        if !fs::symlink_metadata(&resolved).await?.is_dir() {
+            return Err(io::Error::other("Expected a sandbox directory"));
+        }
+    }
+    let name = relative
+        .file_name()
+        .ok_or_else(|| io::Error::other("Expected a sandbox file"))?;
+    Ok(resolved.join(name))
+}
+
+pub(super) async fn development_read(cwd: &Path, path: &str) -> io::Result<String> {
+    let path = development_path(cwd, path).await?;
+    let metadata = fs::symlink_metadata(&path).await?;
+    if !metadata.is_file() || metadata.len() > 128 * 1024 {
+        return Err(io::Error::other("Expected a small regular sandbox file"));
+    }
+    fs::read_to_string(path).await
+}
+
+pub(super) async fn development_write(
+    cwd: &Path,
+    path: &str,
+    bytes: &[u8],
+    turn: u32,
+) -> io::Result<()> {
+    let path = development_path(cwd, path).await?;
+    let directory = path
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing sandbox directory"))?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| io::Error::other("Invalid sandbox file name"))?;
+    replace_file(directory, name, bytes, turn).await
+}
+
+pub(super) async fn development_edit(
+    cwd: &Path,
+    path: &str,
+    before: &str,
+    after: &str,
+    turn: u32,
+) -> io::Result<(String, String)> {
+    let source = development_read(cwd, path).await?;
+    if source.contains(after) {
+        return Ok((source.clone(), source));
+    }
+    if !source.contains(before) {
+        return Err(io::Error::other("The baseline no longer matches this edit"));
+    }
+    let updated = source.replacen(before, after, 1);
+    development_write(cwd, path, updated.as_bytes(), turn).await?;
+    Ok((source, updated))
+}
+
+pub(super) async fn development_list(cwd: &Path, path: &str) -> io::Result<String> {
+    let directory = if path == "." {
+        cwd.to_path_buf()
+    } else {
+        development_path(cwd, path).await?
+    };
+    if !fs::symlink_metadata(&directory).await?.is_dir() {
+        return Err(io::Error::other("Expected a sandbox directory"));
+    }
+    let mut entries = fs::read_dir(directory).await?;
+    let mut lines = Vec::new();
+    while let Some(entry) = entries.next_entry().await? {
+        let kind = entry.file_type().await?;
+        let size = entry.metadata().await?.len();
+        let name = entry.file_name();
+        let suffix = if kind.is_dir() { "/" } else { "" };
+        lines.push(format!("{size:>8}  {}{suffix}", name.to_string_lossy()));
+    }
+    lines.sort_unstable();
+    Ok(lines.join("\n"))
+}
+
+pub(super) async fn development_diff(cwd: &Path, path: &str) -> io::Result<String> {
+    git(
+        cwd,
+        &[
+            "--no-pager",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--",
+            path,
+        ],
+    )
+    .await
 }
 
 async fn edit(cwd: &Path, turn: u32, variant: Option<&str>) -> io::Result<String> {

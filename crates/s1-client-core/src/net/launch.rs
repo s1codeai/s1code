@@ -20,8 +20,17 @@ pub fn default_home(with_fake: bool) -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("S1_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(home));
     }
-    let directory = if with_fake { ".s1code-demo" } else { ".s1code" };
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(directory))
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(home_directory(with_fake)))
+}
+
+fn home_directory(with_fake: bool) -> &'static str {
+    if cfg!(debug_assertions) {
+        ".s1code-dev"
+    } else if with_fake {
+        ".s1code-demo"
+    } else {
+        ".s1code"
+    }
 }
 
 pub fn find_program(candidates: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -87,6 +96,12 @@ mod tests {
                 Some(present)
             );
         }
+    }
+
+    #[test]
+    fn debug_builds_never_default_to_release_data() {
+        assert_eq!(home_directory(false), ".s1code-dev");
+        assert_eq!(home_directory(true), ".s1code-dev");
     }
 
     #[test]

@@ -1,0 +1,15 @@
+export PATH="$HOME/.nsh/bin:$PATH"
+host="$(rustc -vV | sed -n 's/^host: //p')"
+export AR_wasm32_unknown_unknown="$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-ar"
+if [ ! -x "$AR_wasm32_unknown_unknown" ]; then
+  echo "llvm-ar is missing: rustup component add llvm-tools" >&2
+  exit 1
+fi
+if ! rustup target list --installed | grep -qx wasm32-unknown-unknown; then
+  echo "the wasm target is missing: rustup target add wasm32-unknown-unknown" >&2
+  exit 1
+fi
+if ! command -v nsh >/dev/null; then
+  echo "nsh is missing: install the version pinned in xtask/src/check_app.rs (see docs/DEVELOPMENT.md)" >&2
+  exit 1
+fi

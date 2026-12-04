@@ -1,0 +1,21 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Dev",
+      "command": "./scripts/dev.sh",
+      "icon": "play"
+    },
+    {
+      "name": "Stop Dev",
+      "command": "./scripts/dev.sh stop",
+      "icon": "debug"
+    },
+    {
+      "name": "Setup Worktree",
+      "command": "./scripts/setup-worktree.sh",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    }
+  ]
+}
