@@ -356,13 +356,17 @@ function Compose() {
           {(available) => <WorktreePickers options={available()} workspace={workspace()} onChange={chooseWorkspace} />}
         </If>
       </View>
-      <If when={optionsExpected() && options() === undefined}>
-        <Txt size="small" tone="3">{t("new.worktree.loading")}</Txt>
-      </If>
-      <If when={optionsExpected() && options() === null}>
+      <If when={optionsExpected() && options() == null}>
         <View class="flex-row flex-wrap items-center gap-2">
-          <Txt size="small" tone="warning" shrink>{t("new.worktree.optionsFailed")}</Txt>
-          <Button label={t("new.worktree.retry")} onPress={() => reloadOptions.update((n) => n + 1)} />
+          <Txt size="small" tone={options() === null ? "warning" : "3"} shrink>
+            {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
+          </Txt>
+          <If when={options() === null}>
+            <Button label={t("new.worktree.retry")} onPress={() => reloadOptions.update((n) => n + 1)} />
+          </If>
+          <If when={workspace().mode !== "root"}>
+            <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
+          </If>
         </View>
       </If>
       <If when={options()?.repository && options()?.branches.length === 0}>
