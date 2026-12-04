@@ -10,7 +10,9 @@ use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::task::JoinHandle;
 
 use crate::git::checkpoint::{self as git, CheckpointError};
-use crate::store::Store;
+use s1_protocol::event::ThreadEvent;
+
+use crate::store::{Store, StoreResult};
 
 pub const REF_PREFIX: &str = "refs/s1/checkpoints";
 const BASELINE_BUDGET: Duration = Duration::from_secs(5);
@@ -108,18 +110,21 @@ impl Checkpoints {
     }
 
     fn record(&self, store: &Store, checkpoint: Checkpoint) {
-        match store.record_checkpoint_event(&checkpoint, now_ms()) {
-            Ok((seq, event)) => {
+        let saved = store.record_checkpoint_event(&checkpoint, now_ms());
+        self.publish(&checkpoint.thread_id, saved);
+    }
+
+    fn publish(&self, thread: &ThreadId, saved: StoreResult<Option<(u64, ThreadEvent)>>) {
+        match saved {
+            Ok(Some((seq, event))) => {
                 if let Some(hub) = &self.hub {
-                    hub.publish_thread(&checkpoint.thread_id, seq, &event);
+                    hub.publish_thread(thread, seq, &event);
                 }
+                self.changes.send_modify(|count| *count += 1);
             }
-            Err(err) => {
-                tracing::warn!(thread = %checkpoint.thread_id, "checkpoint save failed: {err}");
-                return;
-            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(thread = %thread, "checkpoint save failed: {err}"),
         }
-        self.changes.send_modify(|count| *count += 1);
     }
 
     pub async fn settle(&self, thread: &ThreadId) {
@@ -273,17 +278,18 @@ impl Checkpoints {
         let work = async {
             let _guard = self.lock(cwd).await;
             let saved = store.checkpoint(thread, ordinal).ok().flatten();
-            let captured = match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
-                Ok(true) if saved.is_some() => return,
-                Ok(true)
-                    if matches!(
-                        git::ref_turn(cwd, &checkpoint_ref(thread, ordinal)).await,
-                        Ok(None)
-                    ) =>
-                {
-                    self.adopt(cwd, thread, ordinal).await
-                }
-                Ok(true) => self.snapshot(cwd, thread, ordinal, None).await,
+            let reference = checkpoint_ref(thread, ordinal);
+            let captured = match git::has_ref(cwd, &reference).await {
+                Ok(true) => match git::ref_turn(cwd, &reference).await {
+                    Ok(owner) if owner.is_none() || owner == self.owner(store, thread, ordinal) => {
+                        if saved.is_some() {
+                            return;
+                        }
+                        self.adopt(cwd, thread, ordinal).await
+                    }
+                    Err(_) if saved.is_some() => return,
+                    _ => self.snapshot(cwd, thread, ordinal, None).await,
+                },
                 Err(CheckpointError::NotARepository) if saved.is_some() => return,
                 Ok(false) | Err(CheckpointError::NotARepository) => {
                     self.snapshot(cwd, thread, ordinal, None).await
@@ -311,31 +317,29 @@ impl Checkpoints {
         }
     }
 
+    fn owner(&self, store: &Store, thread: &ThreadId, ordinal: u32) -> Option<String> {
+        let index = usize::try_from(ordinal.checked_sub(1)?).ok()?;
+        let turns = store.live_turns(thread).ok()?;
+        turns
+            .into_iter()
+            .nth(index)
+            .map(|turn| turn.turn_id.as_str().to_owned())
+    }
+
     fn abandon(&self, store: &Store, turn: &TurnId) {
         let Ok((thread, ordinal)) = store.turn_ordinal(turn) else {
             return;
         };
-        if store
-            .checkpoint(&thread, ordinal)
-            .ok()
-            .flatten()
-            .is_some_and(|saved| {
-                saved.turn_id.as_ref() == Some(turn) && saved.status == CheckpointStatus::Ready
-            })
-        {
-            return;
-        }
-        self.record(
-            store,
-            Checkpoint {
-                thread_id: thread,
-                ordinal,
-                turn_id: Some(turn.clone()),
-                status: CheckpointStatus::Error,
-                files: Vec::new(),
-                captured_at: now_ms(),
-            },
-        );
+        let checkpoint = Checkpoint {
+            thread_id: thread,
+            ordinal,
+            turn_id: Some(turn.clone()),
+            status: CheckpointStatus::Error,
+            files: Vec::new(),
+            captured_at: now_ms(),
+        };
+        let saved = store.abandon_checkpoint(&checkpoint, now_ms());
+        self.publish(&checkpoint.thread_id, saved);
     }
 
     pub async fn capture(&self, store: &Store, turn: &TurnId, cwd: &Path) {
@@ -820,6 +824,7 @@ mod tests {
             .unwrap();
         let (_, event) = store
             .record_checkpoint_event(&checkpoint(None, CheckpointStatus::Ready), now_ms())
+            .unwrap()
             .unwrap();
         assert!(matches!(
             event,
@@ -885,6 +890,92 @@ mod tests {
             !git::has_ref(cwd, &checkpoint_ref(&thread, 2))
                 .await
                 .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_baseline_snapshots_again_over_a_ref_left_by_a_forgotten_turn() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        let reference = checkpoint_ref(&thread, 1);
+        std::fs::write(cwd.join("kept.txt"), "old turn\n").unwrap();
+        git::capture(
+            cwd,
+            &reference,
+            Some(&checkpoint_ref(&thread, 0)),
+            Some("tu_old"),
+        )
+        .await
+        .unwrap();
+        let current = turn(&store, &thread);
+
+        std::fs::write(cwd.join("kept.txt"), "new layout\n").unwrap();
+        checkpoints.baseline(&store, &thread, cwd, 1).await;
+        assert_eq!(git::ref_turn(cwd, &reference).await.unwrap(), None);
+        assert_eq!(
+            store.checkpoint(&thread, 1).unwrap().unwrap().status,
+            CheckpointStatus::Ready
+        );
+
+        git::capture(
+            cwd,
+            &reference,
+            Some(&checkpoint_ref(&thread, 0)),
+            Some("tu_old"),
+        )
+        .await
+        .unwrap();
+        std::fs::write(cwd.join("kept.txt"), "newer layout\n").unwrap();
+        checkpoints.baseline(&store, &thread, cwd, 1).await;
+        assert_eq!(git::ref_turn(cwd, &reference).await.unwrap(), None);
+
+        git::capture(
+            cwd,
+            &reference,
+            Some(&checkpoint_ref(&thread, 0)),
+            Some(current.as_str()),
+        )
+        .await
+        .unwrap();
+        checkpoints.baseline(&store, &thread, cwd, 1).await;
+        assert_eq!(
+            git::ref_turn(cwd, &reference).await.unwrap().as_deref(),
+            Some(current.as_str())
+        );
+    }
+
+    #[test]
+    fn abandoning_never_replaces_a_ready_checkpoint_of_the_same_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, dir.path());
+        let first = turn(&store, &thread);
+        let checkpoint = |status| Checkpoint {
+            thread_id: thread.clone(),
+            ordinal: 1,
+            turn_id: Some(first.clone()),
+            status,
+            files: Vec::new(),
+            captured_at: now_ms(),
+        };
+        store
+            .record_checkpoint_event(&checkpoint(CheckpointStatus::Ready), now_ms())
+            .unwrap();
+        let events = store.events_after(&thread, 0, 100).unwrap().len();
+        assert!(
+            store
+                .abandon_checkpoint(&checkpoint(CheckpointStatus::Error), now_ms())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(store.events_after(&thread, 0, 100).unwrap().len(), events);
+        assert_eq!(
+            store.checkpoint(&thread, 1).unwrap().unwrap().status,
+            CheckpointStatus::Ready
         );
     }
 }

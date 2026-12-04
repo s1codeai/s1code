@@ -59,15 +59,40 @@ impl Store {
         &self,
         checkpoint: &Checkpoint,
         at: s1_protocol::model::Timestamp,
-    ) -> StoreResult<(u64, ThreadEvent)> {
+    ) -> StoreResult<Option<(u64, ThreadEvent)>> {
+        self.save_checkpoint_event(checkpoint, at, false)
+    }
+
+    pub fn abandon_checkpoint(
+        &self,
+        checkpoint: &Checkpoint,
+        at: s1_protocol::model::Timestamp,
+    ) -> StoreResult<Option<(u64, ThreadEvent)>> {
+        self.save_checkpoint_event(checkpoint, at, true)
+    }
+
+    fn save_checkpoint_event(
+        &self,
+        checkpoint: &Checkpoint,
+        at: s1_protocol::model::Timestamp,
+        keep_ready: bool,
+    ) -> StoreResult<Option<(u64, ThreadEvent)>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        let query = format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2");
+        let key = params![checkpoint.thread_id.as_str(), checkpoint.ordinal];
+        if keep_ready
+            && tx
+                .query_row(&query, key, checkpoint_from_row)
+                .optional()?
+                .is_some_and(|(saved, _)| {
+                    saved.status == CheckpointStatus::Ready && saved.turn_id == checkpoint.turn_id
+                })
+        {
+            return Ok(None);
+        }
         upsert(&tx, checkpoint)?;
-        let saved = tx.query_row(
-            &format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2"),
-            params![checkpoint.thread_id.as_str(), checkpoint.ordinal],
-            checkpoint_from_row,
-        )?;
+        let saved = tx.query_row(&query, key, checkpoint_from_row)?;
         let event = ThreadEvent::Checkpoint {
             checkpoint: with_files(saved)?,
         };
@@ -75,7 +100,7 @@ impl Store {
         insert_event(&tx, &checkpoint.thread_id, seq, &event, at)?;
         bump_thread(&tx, &checkpoint.thread_id, seq, at)?;
         tx.commit()?;
-        Ok((seq, event))
+        Ok(Some((seq, event)))
     }
 
     pub fn checkpoint(&self, thread: &ThreadId, ordinal: u32) -> StoreResult<Option<Checkpoint>> {
