@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 use crate::git::worktree::Worktree;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::ThreadSummary;
-use s1_protocol::worktree::WorktreeCleanupReport;
+use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeRecovery};
 
 use super::{Store, StoreResult, json_column};
 
@@ -16,25 +16,68 @@ pub(crate) struct DeletedWorktree {
     pub title: String,
 }
 
+pub(crate) struct WorktreeProvision {
+    pub identity: String,
+    pub base_oid: Option<String>,
+    pub published_ref: Option<String>,
+}
+
 impl Store {
     pub(crate) fn record_worktree_provision(&self, tree: &Worktree) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO provisioned_worktrees(path, identity) VALUES (?1, ?2)
-             ON CONFLICT(path) DO UPDATE SET identity = excluded.identity",
+            "INSERT INTO provisioned_worktrees(path, identity, base_oid)
+             SELECT path, lock_reason, base_oid FROM worktree_claims WHERE path = ?1 AND lock_reason = ?2
+             ON CONFLICT(path) DO UPDATE SET identity = excluded.identity, base_oid = excluded.base_oid",
             rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason],
         )?;
         Ok(())
     }
 
-    pub(crate) fn worktree_provision(&self, path: &Path) -> StoreResult<Option<String>> {
+    pub(crate) fn worktree_provision(&self, path: &Path) -> StoreResult<Option<WorktreeProvision>> {
         Ok(self
             .lock()
             .query_row(
-                "SELECT identity FROM provisioned_worktrees WHERE path = ?1",
+                "SELECT identity, base_oid, published_ref FROM provisioned_worktrees WHERE path = ?1",
                 [path.to_string_lossy()],
-                |row| row.get(0),
+                |row| Ok(WorktreeProvision {
+                    identity: row.get(0)?,
+                    base_oid: row.get(1)?,
+                    published_ref: row.get(2)?,
+                }),
             )
             .optional()?)
+    }
+
+    pub(crate) fn record_worktree_publish(&self, path: &Path, reference: &str) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE provisioned_worktrees SET published_ref = ?2 WHERE path = ?1",
+            rusqlite::params![path.to_string_lossy(), reference],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn set_worktree_recovery(
+        &self,
+        path: &str,
+        status: Option<WorktreeRecovery>,
+    ) -> StoreResult<Vec<ThreadSummary>> {
+        let value = status
+            .map(|status| serde_json::to_string(&status))
+            .transpose()?;
+        let conn = self.lock();
+        let mut statement = conn.prepare(
+            "UPDATE threads SET worktree_recovery = ?2, worktree_removed = ?3, git_status = NULL
+             WHERE worktree_path = ?1 AND (worktree_recovery IS NOT ?2 OR worktree_removed IS NOT ?3)
+             RETURNING thread_id",
+        )?;
+        let ids = statement
+            .query_map(rusqlite::params![path, value, status.is_some()], |row| {
+                row.get::<_, String>(0).map(ThreadId::from_raw)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(statement);
+        drop(conn);
+        ids.iter().map(|id| self.thread(id)).collect()
     }
 
     pub(crate) fn deleted_worktrees(&self) -> StoreResult<Vec<DeletedWorktree>> {
@@ -59,7 +102,8 @@ impl Store {
         let mut ids = Vec::new();
         for path in paths {
             let mut statement = tx.prepare(
-                "UPDATE threads SET worktree_removed = 1, git_status = NULL, name_worktree_branch = 0
+                "UPDATE threads SET worktree_removed = 1, git_status = NULL, name_worktree_branch = 0,
+                    worktree_recovery = '\"restorable\"'
                  WHERE worktree_path = ?1 AND worktree_removed = 0 RETURNING thread_id",
             )?;
             let rows = statement.query_map([path], |row| {
@@ -100,16 +144,29 @@ pub(crate) struct WorktreeClaim {
     pub repository: PathBuf,
     pub tree: Worktree,
     pub interrupted: bool,
+    pub branch_oid: Option<String>,
+    pub rollback_failed: bool,
 }
 
 impl Store {
-    pub(crate) fn claim_worktree(&self, repository: &Path, tree: &Worktree) -> StoreResult<()> {
+    pub(crate) fn claim_worktree(
+        &self,
+        repository: &Path,
+        tree: &Worktree,
+        base_oid: &str,
+        branch_oid: &str,
+    ) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO worktree_claims(path, repository, branch, lock_reason, interrupted)
-             VALUES (?1, ?2, ?3, ?4, 0)
-             ON CONFLICT(path) DO UPDATE SET repository = excluded.repository, branch = excluded.branch,
-                 lock_reason = excluded.lock_reason, interrupted = 0",
-            rusqlite::params![tree.path.to_string_lossy(), repository.to_string_lossy(), tree.branch, tree.lock_reason],
+            "INSERT INTO worktree_claims(path, repository, branch, lock_reason, base_oid, branch_oid)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                tree.path.to_string_lossy(),
+                repository.to_string_lossy(),
+                tree.branch,
+                tree.lock_reason,
+                base_oid,
+                branch_oid
+            ],
         )?;
         Ok(())
     }
@@ -117,7 +174,7 @@ impl Store {
     pub(crate) fn worktree_claims(&self) -> StoreResult<Vec<WorktreeClaim>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
-            "SELECT path, repository, branch, lock_reason, interrupted FROM worktree_claims ORDER BY path",
+            "SELECT path, repository, branch, lock_reason, interrupted, branch_oid, rollback_failed FROM worktree_claims ORDER BY path",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(WorktreeClaim {
@@ -128,6 +185,8 @@ impl Store {
                     lock_reason: row.get(3)?,
                 },
                 interrupted: row.get(4)?,
+                branch_oid: row.get(5)?,
+                rollback_failed: row.get(6)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -141,10 +200,14 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn mark_worktree_claim_interrupted(&self, tree: &Worktree) -> StoreResult<()> {
+    pub(crate) fn mark_worktree_claim_interrupted(
+        &self,
+        tree: &Worktree,
+        rollback_failed: bool,
+    ) -> StoreResult<()> {
         self.lock().execute(
-            "UPDATE worktree_claims SET interrupted = 1 WHERE path = ?1 AND lock_reason = ?2",
-            rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason],
+            "UPDATE worktree_claims SET interrupted = 1, rollback_failed = ?3 WHERE path = ?1 AND lock_reason = ?2",
+            rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason, rollback_failed],
         )?;
         Ok(())
     }

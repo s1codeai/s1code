@@ -1,8 +1,16 @@
 use s1_protocol::ids::ProjectId;
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::settings::ThreadEnvMode;
 use s1_protocol::workbench::ProjectWorktreeRefs;
+use s1_protocol::worktree::WorktreeRecovery;
 
 use crate::EnvState;
+
+pub fn worktree_recovery(thread: &ThreadSummary) -> Option<WorktreeRecovery> {
+    thread
+        .worktree_recovery
+        .or_else(|| thread.worktree_removed.then_some(WorktreeRecovery::Missing))
+}
 
 pub struct WorktreeSeed {
     pub path: String,
@@ -39,7 +47,7 @@ pub fn worktree_options(
     let previous = env
         .threads_in(project_id)
         .into_iter()
-        .filter(|thread| !thread.archived && !thread.worktree_removed)
+        .filter(|thread| !thread.archived && worktree_recovery(thread).is_none())
         .filter_map(|thread| {
             let path = thread.worktree_path.as_ref()?;
             refs.worktree_paths.contains(path).then_some((thread, path))

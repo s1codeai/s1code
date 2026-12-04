@@ -14,6 +14,7 @@ pub enum ErrorCode {
     AlreadyExists,
     ThreadBusy,
     CheckoutBusy,
+    WorktreeUnavailable,
     AlreadyResolved,
     PermissionExpired,
     AgentNotFound,

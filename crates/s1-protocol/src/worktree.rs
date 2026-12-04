@@ -3,6 +3,15 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ProjectId, ThreadId};
 use crate::model::Timestamp;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeRecovery {
+    Missing,
+    Restorable,
+    BranchInUse,
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorktreeKeepWhen {

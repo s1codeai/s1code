@@ -145,7 +145,7 @@ fn scan_repositories(
     Ok(false)
 }
 
-async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
+pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
     let path = path.to_owned();
     match tokio::task::spawn_blocking(move || {
@@ -479,7 +479,7 @@ impl Engine {
             let Some(owner) = self.store().worktree_provision(path)? else {
                 break 'inspection Some(External);
             };
-            let Some(registration) = registration(path, &common, &owner) else {
+            let Some(registration) = registration(path, &common, &owner.identity) else {
                 break 'inspection Some(External);
             };
             if registration.admin != admin {
@@ -650,7 +650,7 @@ impl Engine {
         let registration = self
             .store()
             .worktree_provision(&path)?
-            .and_then(|owner| registration(&path, &identity.common, &owner));
+            .and_then(|owner| registration(&path, &identity.common, &owner.identity));
         if is_symlink(&path)
             || branch != rechecked.worktree.branch
             || head.as_ref() != Some(&identity.head)

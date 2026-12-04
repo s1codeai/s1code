@@ -219,6 +219,7 @@ pub struct ThreadView {
     pub busy: bool,
     pub worktree_path: Option<String>,
     pub worktree_removed: bool,
+    pub worktree_recovery: Option<crate::codes::WorktreeRecovery>,
     pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
@@ -551,6 +552,7 @@ pub fn thread(
         busy: status.is_busy(),
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
         worktree_removed: t.worktree_removed,
+        worktree_recovery: s1_client_core::workspace::worktree_recovery(t).map(Into::into),
         branch: t.branch.clone(),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),

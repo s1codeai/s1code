@@ -492,6 +492,7 @@ op!(
     crate::worktree::WorktreePathParams,
     crate::worktree::WorktreeRemoval
 );
+op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
 op!(
     WorktreeCleanup,
     "worktree.cleanup",

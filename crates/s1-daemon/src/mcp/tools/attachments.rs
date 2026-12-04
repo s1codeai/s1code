@@ -307,7 +307,7 @@ fn resolve(
     Ok((resolved, pending))
 }
 
-pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
+pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
     let reservation = cx.engine.try_reserve_checkout()?;
     let caller = cx.live_caller()?;
     if args.attachments.is_empty() {
@@ -323,6 +323,9 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
             "Unarchive the target thread before sending attachments.",
         ));
     }
+    cx.engine
+        .reconcile_worktree(&target.thread_id, &reservation)
+        .await?;
     let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
     if let Some(problem) = limit_error(&resolved) {
         return Err(ToolError::new(FailureCode::OrchestrationError, problem));

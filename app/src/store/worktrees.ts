@@ -10,6 +10,7 @@ export type {
   WorktreeListView,
   WorktreeProtection,
   WorktreeRemovalOutcome,
+  WorktreeRecovery,
 } from "s1-native";
 
 export const managedWorktrees = () => Client.managedWorktrees(LOCAL);
@@ -19,3 +20,5 @@ export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
   Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });
 
 export const moveToWorktree = (thread: ThreadView) => Client.moveToWorktree(thread.envId, thread.threadId);
+
+export const restoreWorktree = (thread: ThreadView) => Client.restoreWorktree(thread.envId, thread.threadId);

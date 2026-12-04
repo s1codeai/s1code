@@ -28,6 +28,9 @@ pub async fn git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
             GitProcessError::Exit { stderr, .. } => GitError::Failed(stderr),
             other => GitError::Process(other),
         })?;
+    if output.stdout_truncated {
+        return Err(GitError::Failed("Git output was truncated".into()));
+    }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
@@ -76,9 +79,23 @@ pub async fn common_dir(cwd: &Path) -> Result<PathBuf, GitError> {
     .map(PathBuf::from)
 }
 
-pub async fn has_commit(cwd: &Path, reference: &str) -> bool {
+pub async fn resolve_commit(cwd: &Path, reference: &str) -> Result<String, GitError> {
     let target = format!("{reference}^{{commit}}");
-    succeeds(cwd, &["rev-parse", "--verify", "--quiet", &target]).await
+    git(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &target,
+        ],
+    )
+    .await
+}
+
+pub async fn has_commit(cwd: &Path, reference: &str) -> bool {
+    resolve_commit(cwd, reference).await.is_ok()
 }
 
 pub async fn local_branches(cwd: &Path) -> Vec<String> {
@@ -223,18 +240,23 @@ pub fn managed_path(
     candidate
 }
 
-pub async fn add(repository: &Path, worktree: &Worktree, base: &str) -> Result<(), GitError> {
-    if worktree.branch.starts_with('-') || base.starts_with('-') {
+pub async fn add(
+    repository: &Path,
+    worktree: &Worktree,
+    oid: &str,
+    track: Option<&str>,
+) -> Result<(), GitError> {
+    if worktree.branch.starts_with('-') || oid.starts_with('-') {
         return Err(GitError::Failed(
             "Ref names cannot start with '-'.".to_owned(),
         ));
     }
     git(
         repository,
-        &["branch", "--no-track", "--", &worktree.branch, base],
+        &["branch", "--no-track", "--", &worktree.branch, oid],
     )
     .await?;
-    if base.starts_with("refs/remotes/") {
+    if let Some(base) = track.filter(|base| base.starts_with("refs/remotes/")) {
         let base_key = format!("branch.{}.s1codeBaseUpstream", worktree.branch);
         if git(repository, &["config", "--local", &base_key, base])
             .await
@@ -244,8 +266,12 @@ pub async fn add(repository: &Path, worktree: &Worktree, base: &str) -> Result<(
             let _ = git(repository, &["branch", &upstream, "--", &worktree.branch]).await;
         }
     }
+    add_registered(repository, worktree).await
+}
+
+pub(crate) async fn add_registered(repository: &Path, worktree: &Worktree) -> Result<(), GitError> {
     let path = worktree.path.to_string_lossy();
-    if let Err(err) = git(
+    git(
         repository,
         &[
             "worktree",
@@ -259,12 +285,7 @@ pub async fn add(repository: &Path, worktree: &Worktree, base: &str) -> Result<(
         ],
     )
     .await
-    {
-        remove_owned_registration(repository, worktree).await;
-        let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
-        return Err(err);
-    }
-    Ok(())
+    .map(|_| ())
 }
 
 async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
@@ -339,31 +360,26 @@ pub(crate) async fn mark_provision(repository: &Path, worktree: &Worktree) -> bo
     }
 }
 
-async fn remove_owned_registration(repository: &Path, worktree: &Worktree) -> bool {
-    if !owns_registration(repository, worktree).await {
+pub(crate) async fn rollback(repository: &Path, worktree: &Worktree, oid: &str) -> bool {
+    if head(&worktree.path).await.as_deref().ok() != Some(oid)
+        || current_branch(&worktree.path).await.as_deref() != Some(&worktree.branch)
+        || !unlock(repository, worktree).await
+    {
         return false;
     }
     git(
         repository,
         &[
+            "-c",
+            "status.showUntrackedFiles=normal",
             "worktree",
             "remove",
-            "--force",
-            "--force",
             "--",
             &worktree.path.to_string_lossy(),
         ],
     )
     .await
     .is_ok()
-}
-
-pub async fn remove(repository: &Path, worktree: &Worktree) -> bool {
-    if !remove_owned_registration(repository, worktree).await {
-        return false;
-    }
-    let _ = git(repository, &["branch", "-D", "--", &worktree.branch]).await;
-    true
 }
 
 pub async fn unlock(repository: &Path, worktree: &Worktree) -> bool {
@@ -416,14 +432,14 @@ pub(crate) mod tests {
         let repo = repository(dir.path()).await;
         let base = head(&repo).await.unwrap();
         let worktree = Worktree::new(dir.path().join("child"), "s1code/child".into());
-        add(&repo, &worktree, &base).await.unwrap();
+        add(&repo, &worktree, &base, None).await.unwrap();
         assert_eq!(head(&worktree.path).await.unwrap(), base);
         assert_eq!(
             current_branch(&worktree.path).await.as_deref(),
             Some("s1code/child")
         );
         assert!(matches!(
-            add(&repo, &worktree, &base).await,
+            add(&repo, &worktree, &base, None).await,
             Err(GitError::Failed(_))
         ));
         assert!(

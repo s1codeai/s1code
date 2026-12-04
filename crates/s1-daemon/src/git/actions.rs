@@ -551,6 +551,12 @@ impl Engine {
             return Err(classify_push_failure(output));
         }
         let upstream_branch = format!("{}/{}", target.remote, target.branch);
+        if let Err(error) = self
+            .store()
+            .record_worktree_publish(&root, &format!("refs/remotes/{upstream_branch}"))
+        {
+            tracing::warn!(%error, "could not record the published worktree branch");
+        }
         let set_upstream = !target.configured
             && git
                 .mutation(&[

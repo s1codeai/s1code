@@ -263,7 +263,9 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),
         ToolName::AttachmentPrepareUpload => encode(attachments::prepare_upload(cx, decode(args)?)),
         ToolName::AttachmentDiscard => encode(attachments::discard(cx, decode(args)?)),
-        ToolName::ThreadSendAttachments => encode(attachments::send_attachments(cx, decode(args)?)),
+        ToolName::ThreadSendAttachments => {
+            encode(attachments::send_attachments(cx, decode(args)?).await)
+        }
         ToolName::BackgroundWait => encode(background::background_wait(cx, decode(args)?)),
         ToolName::WorkflowStop => encode(background::workflow_stop(cx, decode(args)?)),
     }

@@ -340,6 +340,14 @@ mirror!(
     }
 );
 mirror!(
+    WorktreeRecovery = worktree::WorktreeRecovery {
+        Missing,
+        Restorable,
+        BranchInUse,
+        Failed
+    }
+);
+mirror!(
     WorktreeProtection = worktree::WorktreeProtection {
         Symlink,
         OutsideManaged,

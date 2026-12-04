@@ -298,9 +298,12 @@ impl Engine {
         let path = worktrees_directory::managed_location(&candidate, &directory)
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
-        self.store().claim_worktree(root, &tree)?;
-        if let Err(error) = worktree::add(root, &tree, &base.start).await {
-            self.finish_worktree_claim(&tree);
+        let oid = worktree::resolve_commit(root, &base.start)
+            .await
+            .map_err(WorkspaceError::Create)?;
+        self.store().claim_worktree(root, &tree, &oid, &oid)?;
+        if let Err(error) = worktree::add(root, &tree, &oid, Some(&base.start)).await {
+            self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
         Ok(tree)
@@ -386,23 +389,56 @@ impl Engine {
         }
     }
 
-    async fn release_worktree_claim(&self, repository: &Path, tree: &Worktree) {
-        if !worktree::mark_provision(repository, tree).await {
-            return;
+    pub(crate) async fn release_worktree_claim(&self, repository: &Path, tree: &Worktree) -> bool {
+        if worktree::mark_provision(repository, tree).await {
+            if let Err(error) = self.store().record_worktree_provision(tree) {
+                tracing::warn!(%error, path = %tree.path.display(), "failed to persist worktree ownership");
+                return false;
+            }
+            if !worktree::unlock(repository, tree).await {
+                return false;
+            }
+        } else {
+            let completed = self
+                .store()
+                .worktree_provision(&tree.path)
+                .ok()
+                .flatten()
+                .is_some_and(|record| record.identity == tree.lock_reason);
+            let admin = if let Ok(common) = worktree::common_dir(repository).await {
+                worktree::admin_directory(&tree.path, &common)
+            } else {
+                None
+            };
+            if !completed || !admin.is_some_and(|admin| {
+                worktree::has_provision(&admin, &tree.lock_reason)
+                    && matches!(std::fs::symlink_metadata(admin.join("locked")), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+            }) {
+                return false;
+            }
         }
-        if let Err(error) = self.store().record_worktree_provision(tree) {
-            tracing::warn!(%error, path = %tree.path.display(), "failed to persist worktree ownership");
-            return;
-        }
-        if worktree::unlock(repository, tree).await {
-            self.finish_worktree_claim(tree);
-        }
+        self.finish_worktree_claim(tree);
+        true
     }
 
     async fn rollback_worktree_claim(&self, repository: &Path, tree: &Worktree) {
-        if worktree::remove(repository, tree).await {
+        let oid = self.store().worktree_claims().ok().and_then(|claims| {
+            claims
+                .into_iter()
+                .find(|claim| claim.tree == *tree)?
+                .branch_oid
+        });
+        let cleaned = if let Some(oid) = oid {
+            crate::worktree_cleanup::inspect_repositories(&tree.path)
+                .await
+                .is_none()
+                && worktree::rollback(repository, tree, &oid).await
+        } else {
+            false
+        };
+        if cleaned {
             self.finish_worktree_claim(tree);
-        } else if let Err(error) = self.store().mark_worktree_claim_interrupted(tree) {
+        } else if let Err(error) = self.store().mark_worktree_claim_interrupted(tree, true) {
             tracing::warn!(%error, path = %tree.path.display(), "failed to mark the interrupted worktree");
         }
     }
@@ -428,13 +464,20 @@ impl Engine {
                     worktrees_directory::managed_location(&tree.path, root).as_ref()
                         == Some(&tree.path)
                 }) {
-                    self.release_worktree_claim(&claim.repository, tree).await;
+                    if !self.release_worktree_claim(&claim.repository, tree).await {
+                        self.store()
+                            .mark_worktree_claim_interrupted(tree, claim.rollback_failed)?;
+                    }
                 }
             } else {
-                self.store().mark_worktree_claim_interrupted(tree)?;
+                self.store()
+                    .mark_worktree_claim_interrupted(tree, claim.rollback_failed)?;
                 if associated {
                     let path = tree.path.to_string_lossy().into_owned();
-                    for thread in self.store().worktree_removed(&[path])? {
+                    for thread in self.store().set_worktree_recovery(
+                        &path,
+                        Some(s1_protocol::worktree::WorktreeRecovery::Failed),
+                    )? {
                         self.hub().publish_env(&EnvEvent::ThreadUpserted {
                             thread: Box::new(thread),
                         });
@@ -541,7 +584,7 @@ mod tests {
             &message,
             crate::store::NewMessage::text("reserved"),
         );
-        assert_eq!(sent.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(sent.unwrap_err().code, ErrorCode::WorktreeUnavailable);
         assert!(!restored.worktree_removed);
         assert_eq!(restored.worktree_path, thread.worktree_path);
         let path = Path::new(restored.worktree_path.as_deref().unwrap());

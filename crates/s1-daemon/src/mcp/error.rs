@@ -24,6 +24,7 @@ pub enum FailureCode {
     ProjectNotFound,
     AlreadyInWorktree,
     CheckoutBusy,
+    WorktreeUnavailable,
     OperationFailed,
 }
 
@@ -87,6 +88,17 @@ impl From<s1_protocol::RpcError> for ToolError {
             return Self::new(
                 FailureCode::CheckoutBusy,
                 "A checkout operation is in progress. Wait for it to finish and retry.",
+            );
+        }
+        if err.code == s1_protocol::ErrorCode::WorktreeUnavailable {
+            let status = err
+                .params
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("missing");
+            return Self::new(
+                FailureCode::WorktreeUnavailable,
+                format!("The target worktree is unavailable ({status})."),
             );
         }
         Self::new(FailureCode::OrchestrationError, err.to_string())

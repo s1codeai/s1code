@@ -855,3 +855,98 @@ async fn cleanup_rules_keep_orphans_and_record_removed_deleted_threads() {
     let list = h.client.request::<WorktreeList>(&Empty {}).await.unwrap();
     assert_eq!(list.last_run, Some(report));
 }
+
+#[tokio::test]
+async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
+    use s1_protocol::ops::WorkspaceStrategy;
+    use s1_protocol::rpc::Request;
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let owned = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("managed/restore".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(owned.worktree_path.unwrap());
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(&h.project.workspace_root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let commit = git(&["rev-parse", "refs/heads/managed/restore"]);
+    std::fs::remove_dir_all(&path).unwrap();
+    h.engine.reconcile_worktrees_on_startup().await.unwrap();
+    assert_eq!(
+        h.store.thread(&owned.thread_id).unwrap().worktree_recovery,
+        Some(s1_protocol::worktree::WorktreeRecovery::Restorable)
+    );
+    let terminal = Request {
+        id: "terminal".into(),
+        op: "terminal.open".into(),
+        params: serde_json::json!({
+            "thread_id": owned.thread_id,
+            "cols": 80,
+            "rows": 24,
+        }),
+    };
+    assert_eq!(
+        h.engine.handle(&terminal).await.unwrap_err().params["status"],
+        "restorable"
+    );
+    let send = Request {
+        id: "send".into(),
+        op: "message.send".into(),
+        params: serde_json::json!({
+            "thread_id": owned.thread_id,
+            "client_msg_id": "cm_restore",
+            "text": "Keep this draft",
+        }),
+    };
+    let error = h.engine.handle(&send).await.unwrap_err();
+    assert_eq!(error.code.as_str(), "worktree_unavailable");
+    assert_eq!(error.params["status"], "restorable");
+    assert_eq!(h.store.queue_len(&owned.thread_id).unwrap(), 0);
+    git(&["worktree", "prune", "--expire", "now"]);
+    git(&["switch", "managed/restore"]);
+    let restore = Request {
+        id: "restore".into(),
+        op: "worktree.restore".into(),
+        params: serde_json::json!({ "thread_id": owned.thread_id }),
+    };
+    let error = h.engine.handle(&restore).await.unwrap_err();
+    assert_eq!(error.params["status"], "branch_in_use");
+    assert!(!path.exists());
+    git(&["switch", "main"]);
+    h.engine.handle(&restore).await.unwrap();
+    let summary = h.store.thread(&owned.thread_id).unwrap();
+    assert!(!summary.worktree_removed);
+    assert_eq!(
+        git(&["-C", path.to_str().unwrap(), "rev-parse", "HEAD"]),
+        commit
+    );
+    assert!(path.join(".git").is_file());
+
+    git(&["worktree", "remove", path.to_str().unwrap()]);
+    git(&["branch", "-D", "managed/restore"]);
+    h.engine.handle(&restore).await.unwrap();
+    assert_eq!(
+        git(&["-C", path.to_str().unwrap(), "rev-parse", "HEAD"]),
+        commit
+    );
+}

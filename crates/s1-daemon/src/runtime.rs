@@ -368,6 +368,13 @@ impl Runtime {
             return;
         }
         let checkout = self.shared.worktree_creation.clone().lock_owned().await;
+        if self
+            .store()
+            .thread(&self.thread_id)
+            .is_ok_and(|thread| thread.worktree_removed)
+        {
+            return;
+        }
         if !self.rejected.is_empty() {
             let (texts, attachments): (Vec<_>, Vec<_>) =
                 std::mem::take(&mut self.rejected).into_iter().unzip();

@@ -293,6 +293,7 @@ impl Store {
             last_seq: 0,
             worktree_path,
             worktree_removed: false,
+            worktree_recovery: None,
             branch,
             git_status: None,
             context_updated_at: None,
@@ -967,7 +968,8 @@ impl Store {
             "UPDATE threads SET worktree_path = ?2, branch = ?3,
                 git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END,
                 name_worktree_branch = CASE WHEN worktree_path IS ?2 THEN name_worktree_branch ELSE 0 END,
-                worktree_removed = CASE WHEN worktree_path IS ?2 THEN worktree_removed ELSE 0 END
+                worktree_removed = CASE WHEN worktree_path IS ?2 THEN worktree_removed ELSE 0 END,
+                worktree_recovery = CASE WHEN worktree_path IS ?2 THEN worktree_recovery ELSE NULL END
              WHERE thread_id = ?1",
             params![thread.as_str(), worktree_path, branch],
         )?;
@@ -1175,7 +1177,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1218,6 +1220,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
+        worktree_recovery: json_column(32, r.get(32)?)?,
         branch: r.get(11)?,
         git_status: json_column(27, r.get(27)?)?,
         delegation_result: json_column(28, r.get(28)?)?,

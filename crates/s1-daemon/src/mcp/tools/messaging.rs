@@ -157,6 +157,9 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }
+    cx.engine
+        .reconcile_worktree(&target.thread_id, &reservation)
+        .await?;
     let output_schema = args.output_schema.map(Value::Object);
     if let Some(problem) = output_schema
         .as_ref()

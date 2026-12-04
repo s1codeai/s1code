@@ -14,6 +14,7 @@ const texts: Record<FailureCode, () => string> = {
   unknownThread,
   notFound: unknownThread,
   disconnected: () => t("failure.disconnected"),
+  worktreeUnavailable: () => t("thread.worktreeUnavailable"),
   checkoutBusy: () => t("failure.checkoutBusy"),
   threadBusy: () => t("failure.threadBusy"),
   agentNotFound: () => t("failure.agentNotFound"),

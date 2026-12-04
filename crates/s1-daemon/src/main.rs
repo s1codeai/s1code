@@ -258,6 +258,10 @@ async fn serve(
     let report = engine
         .recover()
         .map_err(|e| anyhow::anyhow!("recovery failed: {e}"))?;
+    engine
+        .reconcile_worktrees_on_startup()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree reconciliation failed: {error}"))?;
     tracing::info!(
         interrupted = report.interrupted_threads.len(),
         expired = report.expired_permissions.len(),

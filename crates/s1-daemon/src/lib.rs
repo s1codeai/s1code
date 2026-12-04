@@ -21,4 +21,5 @@ pub mod terminal;
 pub mod titles;
 mod workspace;
 mod worktree_cleanup;
+mod worktree_recovery;
 mod worktrees_directory;

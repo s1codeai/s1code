@@ -738,6 +738,11 @@ impl Engine {
                 let params = request.params::<s1_protocol::ops::WorktreeRemove>()?;
                 to_value(self.remove_managed_worktree(Path::new(&params.path)).await)
             }
+            s1_protocol::ops::WorktreeRestore::NAME => {
+                let params = request.params::<s1_protocol::ops::WorktreeRestore>()?;
+                self.restore_worktree(&params.thread_id).await?;
+                to_value(Ok(Empty {}))
+            }
             s1_protocol::ops::WorktreeCleanup::NAME => {
                 request.params::<s1_protocol::ops::WorktreeCleanup>()?;
                 to_value(
@@ -845,7 +850,9 @@ impl Engine {
             }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;
-                let _workspace = self.workspace_creation().lock().await;
+                let reservation = self.workspace_creation().lock().await;
+                self.reconcile_worktree(&params.thread_id, &reservation)
+                    .await?;
                 let cwd = self.thread_workspace(&params.thread_id)?;
                 to_value(self.terminals.open(
                     params.thread_id,
@@ -988,6 +995,9 @@ impl Engine {
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
+                let reservation = self.try_reserve_checkout()?;
+                self.reconcile_worktree(&params.thread_id, &reservation)
+                    .await?;
                 if params.fresh_context
                     && !self
                         .store()
@@ -997,13 +1007,14 @@ impl Engine {
                     return Err(RpcError::new(ErrorCode::ContextTransferPending)
                         .with("thread_id", params.thread_id.to_string()));
                 }
-                to_value(self.send_message(
+                to_value(self.send_reserved(
                     &params.thread_id,
                     &params.client_msg_id,
                     NewMessage {
                         fresh_context: params.fresh_context,
                         ..NewMessage::text(params.text)
                     },
+                    &reservation,
                 ))
             }
             RunCancel::NAME => {
@@ -1166,9 +1177,7 @@ impl Engine {
         _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<MessageAccepted, RpcError> {
         let thread = self.store().thread(thread_id)?;
-        if thread.worktree_removed {
-            return Err(RpcError::not_found("worktree", thread_id));
-        }
+        self.verify_worktree_present(&thread)?;
         let busy = thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
         let accepted = match self
             .store()

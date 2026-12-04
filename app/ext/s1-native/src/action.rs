@@ -58,6 +58,9 @@ pub enum Action {
     MoveToWorktree {
         thread_id: String,
     },
+    RestoreWorktree {
+        thread_id: String,
+    },
     UpdateThread {
         thread_id: String,
         patch: ThreadPatch,
@@ -152,6 +155,9 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                     .request::<s1_protocol::ops::ThreadMoveToWorktree>(&params)
                     .await,
             )
+        }
+        Action::RestoreWorktree { thread_id } => {
+            done(session.request::<s1_protocol::ops::WorktreeRestore>(&thread_ref(thread_id)).await)
         }
         Action::UpdateThread { thread_id, patch } => {
             let params = ThreadUpdateParams {

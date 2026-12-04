@@ -3388,9 +3388,21 @@ git.action.error.remote:
 settings.worktree.manage:
   en: "Worktrees"
   zh-CN: "Worktree"
-thread.worktreeRemoved:
-  en: "This thread's worktree was removed."
-  zh-CN: "此对话的 Worktree 已移除。"
+thread.worktreeUnavailable:
+  en: "This thread’s worktree is missing."
+  zh-CN: "找不到此对话的工作树。"
+thread.worktreeRestorable:
+  en: "Restore the missing worktree to continue this thread."
+  zh-CN: "恢复缺失的工作树后即可继续对话。"
+thread.worktreeBranchInUse:
+  en: "This branch is checked out elsewhere. Switch that checkout to another branch, then retry."
+  zh-CN: "此分支已在别处检出。请在那里切换到其他分支，然后重试。"
+thread.worktreeRestoreFailed:
+  en: "The worktree couldn’t be restored. Check its path and Git registration, then retry."
+  zh-CN: "无法恢复工作树。请检查路径和 Git 注册，再重试。"
+thread.restoreWorktree:
+  en: "Restore worktree"
+  zh-CN: "恢复工作树"
 worktree.remove:
   en: "Remove"
   zh-CN: "移除"
