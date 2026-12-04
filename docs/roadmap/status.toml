@@ -260,3 +260,33 @@ pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "133908d"
 note = "Fake /checkpoint 沙盒场景（crates/s1-provider/src/fake/sandbox.rs），fake_live 检查点与回退测试都用它。"
 date = "2026-12-04"
+
+[items."M9.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"
+
+[items."M9.11"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"
+
+[items."M9.12"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"
+
+[items."M9.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"
+
+[items."M9.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"
+
+[items."M9.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/32"
+date = "2026-12-04"

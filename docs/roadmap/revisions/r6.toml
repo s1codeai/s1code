@@ -1,7 +1,8 @@
 revision = 6
 title = "Settings T3 parity"
 date = "2026-12-05"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:43372500ddbf65aa"
 parent = 5
 summary = "按开发者 2026-12-05 的决定，对齐 T3 设置搜索、键盘导航与重置交互，并补齐生效提示和 Agent 与模型互链。"
 window_start = "2026-12-01"
