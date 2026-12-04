@@ -17,3 +17,54 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.texts()).toContain(locale === "en" ? "New Chat" : "新对话");
   });
 }
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`rich tool details in ${locale}`, async () => {
+    const app = await open("./App.tsx", { width: 1200, height: 1000, storage: { locale, theme: "light" } });
+    const capture = async (name: string) => {
+      try {
+        await app.screenshot(`app/shots/tools-rich-${locale}-${name}.png`);
+      } catch (error) {
+        if (!String(error).includes("a screenshot needs a real platform")) throw error;
+      }
+    };
+
+    await app.waitFor("id:agent-menu");
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "tools-rich");
+    await app.press("id:model-tools-rich");
+    await app.type("id:new-input", "Please inspect the parser");
+    await app.press("id:new-send");
+    await app.waitFor("text:Tool inspection complete. One command failed.", { timeout: 15000 });
+    await app.waitFor("id:worked");
+    await app.waitFor("id:viewed-image-thumbnail");
+    await capture("thumbnail");
+    await app.press("id:worked");
+
+    const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
+    const views = [
+      [tasks, "Inspect results", "tasks"],
+      ["parser-flow.svg", "id:viewed-image", "workspace-image"],
+      ["https://example.com/parser", "Parser reference", "web-fetch"],
+      ["parser documentation", "id:tool-web-results", "web-search"],
+      ["parser preview", "id:tool-image", "mcp-image"],
+      ["parser references", "text:/Two matches/", "mcp-structured"],
+    ] as const;
+    for (const [row, content, shot] of views) {
+      const locator = content.includes(":") ? content : `text:${content}`;
+      expect(app.shows(locator)).toBe(false);
+      await app.press(`text:${row}`);
+      await app.waitFor(locator);
+      if (shot === "web-search") {
+        expect(app.texts()).toContain("Convert a source line into a key and value.");
+        expect(app.texts()).toContain(locale === "en" ? "Search result" : "搜索结果");
+        await app.press("role:button[Parser documentation]");
+        await app.waitUntil(() => app.openedUrls().includes("https://example.com/parser"));
+      }
+      await capture(shot);
+      await app.press(`text:${row}`);
+      await app.waitFor(locator, { state: "gone" });
+    }
+  });
+}

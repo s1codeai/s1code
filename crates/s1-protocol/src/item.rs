@@ -121,6 +121,8 @@ pub enum ItemBody {
         files: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preview: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        viewed_image_path: Option<String>,
     },
     EditDiff {
         action: ActionCode,
@@ -160,6 +162,8 @@ pub enum ItemBody {
         target: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         result: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        viewed_image_path: Option<String>,
     },
     ContextReset {
         reason: ContextResetReason,
@@ -171,7 +175,56 @@ pub enum ItemBody {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+}
+
+impl WebResult {
+    pub fn from_array(value: &Value) -> Vec<Self> {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let field = |name| {
+                    entry
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|text| !text.is_empty())
+                        .map(str::to_owned)
+                };
+                let result = Self {
+                    title: field("title"),
+                    url: field("url"),
+                    snippet: field("snippet"),
+                };
+                (result.title.is_some() || result.url.is_some() || result.snippet.is_some())
+                    .then_some(result)
+            })
+            .collect()
+    }
+}
+
 impl ItemBody {
+    pub fn viewed_image_path(&self) -> Option<&str> {
+        match self {
+            Self::ReadSearch {
+                viewed_image_path, ..
+            }
+            | Self::Generic {
+                viewed_image_path, ..
+            } => viewed_image_path.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> String {
         tag_name(self)
     }

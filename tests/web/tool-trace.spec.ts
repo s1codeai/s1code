@@ -21,9 +21,43 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
     if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
     const worked = page.getByTestId("worked");
+    const thumbnail = page.getByTestId("viewed-image-thumbnail");
+    await expect(thumbnail).toBeVisible();
+    expect((await thumbnail.boundingBox())?.height).toBeLessThanOrEqual(160);
+    await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
     await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
+    const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
+    const searchRow = page.getByRole("button", { name: /parser documentation/ });
+    const imageRow = page.getByRole("button", { name: /parser-flow\.svg/ });
+    for (const [row, detail, image] of [
+      [tasks, page.getByText("Inspect results", { exact: true }), "tasks"],
+      [searchRow, page.getByTestId("tool-web-results"), "web-search"],
+      [imageRow, page.getByTestId("viewed-image"), "workspace-image"],
+      [page.getByRole("button", { name: /https:\/\/example.com\/parser/ }), page.getByText("Parser reference", { exact: true }), "web-fetch"],
+      [page.getByRole("button", { name: /images\/preview/ }), page.getByTestId("tool-image"), "mcp-image"],
+    ] as const) {
+      await expect(detail).toHaveCount(0);
+      await row.click();
+      await expect(detail).toBeVisible();
+      if (row === searchRow) {
+        await expect(detail.getByText("Convert a source line into a key and value.")).toBeVisible();
+        await expect(detail.getByText(locale === "en" ? "Search result" : "搜索结果", { exact: true })).toBeVisible();
+        const url = "https://example.com/parser";
+        await page.context().route(url, route => route.fulfill({ body: "Parser reference" }));
+        const popup = page.context().waitForEvent("page");
+        await detail.getByRole("button", { name: "Parser documentation" }).click();
+        const result = await popup;
+        await result.waitForURL(url);
+        await result.close();
+      }
+      if (row === imageRow) expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
+      await detail.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`${image}.png`) });
+      await row.click();
+      await expect(detail).toHaveCount(0);
+    }
     const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
     await expect(lookup).toBeVisible();
     await lookup.click();

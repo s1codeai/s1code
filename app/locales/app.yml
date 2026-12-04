@@ -164,18 +164,13 @@ step.thinking:
   en: "Thinking"
   zh-CN: "思考中"
 
-step.plan:
-  en: "Plan"
-  zh-CN: "计划"
+step.tasks:
+  en: "Tasks %{done}/%{total}"
+  zh-CN: "任务 %{done}/%{total}"
 
-step.planItems.one:
-  en: "%{count} item, %{done} done"
-  zh-CN: "已完成 %{done} / %{count} 项"
-
-step.planItems.other:
-  en: "%{count} items, %{done} done"
-  zh-CN: "已完成 %{done} / %{count} 项"
-
+step.tasksCurrent:
+  en: "Tasks %{done}/%{total} · %{current}"
+  zh-CN: "任务 %{done}/%{total} · %{current}"
 
 step.read:
   en: "Read"
@@ -2184,6 +2179,14 @@ files.readFailed:
 detail.image:
   en: "Image"
   zh-CN: "图片"
+
+detail.imageUnavailable:
+  en: "Image unavailable"
+  zh-CN: "无法显示图片"
+
+detail.searchResult:
+  en: "Search result"
+  zh-CN: "搜索结果"
 
 workbench.diff:
   en: "Diff"

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use s1_protocol::attachment::{MAX_IMAGE_BYTES, MAX_TOOL_OUTPUT_IMAGES, tool_output_image};
 use s1_protocol::event::{
     DeltaChannel, EnvEvent, PermissionOutcome, StopReason, ThreadEvent, TurnTrigger, Usage,
 };
@@ -30,6 +31,33 @@ use tokio::time::Instant;
 use crate::hub::Hub;
 use crate::launcher::Launcher;
 use crate::store::{ContextTransfer, NewThread, PermissionStatus, QueuedMessage, Store};
+
+fn limit_tool_images(result: &mut Value) {
+    let blocks = match result {
+        Value::Object(object) => object.get_mut("content").and_then(Value::as_array_mut),
+        other => other.as_array_mut(),
+    };
+    if let Some(blocks) = blocks {
+        let mut count = 0;
+        let mut remaining = (MAX_IMAGE_BYTES as usize).div_ceil(3) * 4;
+        blocks.retain(|block| {
+            if block["type"] != "image"
+                && (block["type"] != "content" || block["content"]["type"] != "image")
+            {
+                return true;
+            }
+            let Some((_, data)) = tool_output_image(block) else {
+                return false;
+            };
+            if count == MAX_TOOL_OUTPUT_IMAGES || data.len() > remaining {
+                return false;
+            }
+            count += 1;
+            remaining -= data.len();
+            true
+        });
+    }
+}
 
 const DELTA_FLUSH: Duration = Duration::from_millis(75);
 const TOOL_FLUSH: Duration = Duration::from_millis(250);
@@ -1010,9 +1038,16 @@ impl Runtime {
         self.permissions.values().any(|p| p.tool_key == tool_key)
     }
 
-    fn on_tool(&mut self, key: String, status: ItemStatus, body: ItemBody, urgent: bool) {
+    fn on_tool(&mut self, key: String, status: ItemStatus, mut body: ItemBody, urgent: bool) {
         if self.turn.is_none() {
             return;
+        }
+        if let ItemBody::Generic {
+            result: Some(result),
+            ..
+        } = &mut body
+        {
+            limit_tool_images(result);
         }
         let known = self.tools.contains_key(&key);
         if !known {

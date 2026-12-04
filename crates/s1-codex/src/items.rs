@@ -194,6 +194,7 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
                 result.as_ref(),
             )
             .unwrap_or_else(|| ItemBody::Generic {
+                viewed_image_path: None,
                 action: ActionCode::Call,
                 tool: tool.to_owned(),
                 target: trimmed(server),
@@ -220,6 +221,7 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
                 )
             };
             ItemBody::Generic {
+                viewed_image_path: None,
                 action,
                 tool: tool.to_owned(),
                 target: trimmed(str_of(item, "prompt")),
@@ -230,12 +232,18 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
             text: str_of(item, "text").unwrap_or_default().to_owned(),
         },
         "webSearch" => ItemBody::Generic {
+            viewed_image_path: None,
             action: ActionCode::Fetch,
             tool: "web_search".into(),
             target: web_search_target(item),
-            result: None,
+            result: {
+                let results = s1_protocol::item::WebResult::from_array(&item["results"]);
+                (!results.is_empty()).then(|| json!({"web_results": results}))
+            },
         },
         "imageView" => ItemBody::Generic {
+            viewed_image_path: trimmed(str_of(item, "path"))
+                .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some()),
             action: ActionCode::Read,
             tool: "view_image".into(),
             target: trimmed(str_of(item, "path")),
@@ -250,6 +258,7 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
             };
             return Some((
                 ItemBody::Generic {
+                    viewed_image_path: None,
                     action: ActionCode::Call,
                     tool: "image_generation".into(),
                     target: trimmed(str_of(item, "revisedPrompt")),
@@ -259,6 +268,7 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
             ));
         }
         "contextCompaction" => ItemBody::Generic {
+            viewed_image_path: None,
             action: ActionCode::Call,
             tool: "context_compaction".into(),
             target: None,
@@ -570,6 +580,7 @@ impl Items {
             status,
             pending: false,
             kind: Kind::Other(ItemBody::Generic {
+                viewed_image_path: None,
                 action: ActionCode::Delegate,
                 tool: "subAgent".into(),
                 target: None,
@@ -1209,6 +1220,7 @@ mod tests {
                 key: "m1".into(),
                 status: ItemStatus::Failed,
                 body: ItemBody::Generic {
+                    viewed_image_path: None,
                     action: ActionCode::Call,
                     tool: "list_issues".into(),
                     target: Some("linear".into()),
@@ -1239,6 +1251,52 @@ mod tests {
                 status: ItemStatus::Completed,
                 ..
             }]
+        ));
+    }
+
+    #[test]
+    fn completed_tool_items_keep_workspace_images_and_search_results() {
+        let mut items = Items::new(PathBuf::from("/w"));
+        for (item, field, expected) in [
+            (
+                json!({"type":"imageView","id":"im","path":"/w/mockup.png"}),
+                "viewed_image_path",
+                json!("/w/mockup.png"),
+            ),
+            (
+                json!({"type":"webSearch","id":"ws","query":"parser","results":[{"title":"Parser docs","url":"https://example.com/","snippet":"API reference"}]}),
+                "result",
+                json!({"web_results":[{"title":"Parser docs","url":"https://example.com/","snippet":"API reference"}]}),
+            ),
+        ] {
+            let events = run(
+                &mut items,
+                "item/completed",
+                json!({"item":item,"threadId":"t","turnId":"u"}),
+            );
+            assert!(
+                matches!(events.as_slice(), [DriverEvent::Tool { body, status: ItemStatus::Completed, .. }]
+                if serde_json::to_value(body).unwrap()[field] == expected)
+            );
+        }
+    }
+
+    #[test]
+    fn recorded_web_search_keeps_result_title_url_and_snippet() {
+        let frame: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/web-search-completed.json"))
+                .unwrap();
+        let mut items = Items::new(PathBuf::from("/w"));
+        let events = run(
+            &mut items,
+            frame["method"].as_str().unwrap(),
+            frame["params"].clone(),
+        );
+        let native = &frame["params"]["item"]["results"][0];
+        assert!(matches!(
+            events.as_slice(),
+            [DriverEvent::Tool { status: ItemStatus::Completed, body: ItemBody::Generic { result: Some(result), .. }, .. }]
+                if result["web_results"] == json!([{"title": native["title"], "url": native["url"], "snippet": native["snippet"]}])
         ));
     }
 

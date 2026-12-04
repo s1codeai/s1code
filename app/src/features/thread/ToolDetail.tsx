@@ -21,7 +21,7 @@ export function prettyStructured(text: string): string {
   return text;
 }
 
-export function ToolDetail(props: { children: JSX.Element; follow?: string }) {
+export function ToolDetail(props: { children: JSX.Element; follow?: string; media?: boolean }) {
   let scroll: ScrollRef | undefined;
   effect(() => {
     if (props.follow === undefined) return;
@@ -30,7 +30,7 @@ export function ToolDetail(props: { children: JSX.Element; follow?: string }) {
   return (
     <View class="w-full pl-[11px] pt-1">
       <View class="border-l-2 border-line-1 pl-[19px]">
-        <Scroll ref={(ref: ScrollRef) => (scroll = ref)} class="max-h-[204px]">
+        <Scroll ref={(ref: ScrollRef) => (scroll = ref)} classList={{ "max-h-[288px]": props.media === true, "max-h-[204px]": !props.media }}>
           {props.children}
         </Scroll>
       </View>

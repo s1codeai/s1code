@@ -14,7 +14,8 @@ use s1_protocol::ops::{
     HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
     ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
     SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
-    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery,
+    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -749,6 +750,11 @@ impl Engine {
                 let params = request.params::<WorkspaceFileRead>()?;
                 let root = self.thread_workspace(&params.thread_id)?;
                 to_value(crate::files::read(&root, &params.path))
+            }
+            WorkspaceImageRead::NAME => {
+                let params = request.params::<WorkspaceImageRead>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::read_image(&root, &params.path))
             }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;

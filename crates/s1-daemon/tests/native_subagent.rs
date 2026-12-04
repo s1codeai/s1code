@@ -62,6 +62,7 @@ fn exec(status_output: &str, exit: Option<i32>) -> ItemBody {
 
 fn delegate(result: Option<&str>) -> ItemBody {
     ItemBody::Generic {
+        viewed_image_path: None,
         action: ActionCode::Delegate,
         tool: "subAgent".into(),
         target: Some("Reviewer".into()),

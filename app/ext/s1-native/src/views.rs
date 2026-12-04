@@ -260,6 +260,13 @@ pub struct ImageView {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WebResultView {
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub snippet: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct FileTextView {
     pub path: String,
     pub text: String,
@@ -310,6 +317,8 @@ pub struct ItemView {
     pub preview: String,
     pub tool: String,
     pub images: Vec<ImageView>,
+    pub viewed_image: Option<String>,
+    pub web_results: Vec<WebResultView>,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -563,6 +572,12 @@ pub fn item(i: &Item) -> ItemView {
         preview: String::new(),
         tool: String::new(),
         images: Vec::new(),
+        viewed_image: (i.status == s1_protocol::item::ItemStatus::Completed)
+            .then_some(i.body.viewed_image_path())
+            .flatten()
+            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
+            .map(str::to_owned),
+        web_results: Vec::new(),
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -739,7 +754,17 @@ pub fn item(i: &Item) -> ItemView {
             ..
         } => {
             if let Some(result) = result {
-                view.preview = generic_preview(result);
+                view.web_results = s1_protocol::item::WebResult::from_array(&result["web_results"])
+                    .into_iter()
+                    .map(|result| WebResultView {
+                        title: result.title,
+                        url: result.url,
+                        snippet: result.snippet,
+                    })
+                    .collect();
+                if view.web_results.is_empty() {
+                    view.preview = generic_preview(result);
+                }
                 view.images = result_images(result);
             }
             view.tool = tool.clone();
@@ -752,30 +777,24 @@ pub fn item(i: &Item) -> ItemView {
 }
 
 fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
+    use s1_protocol::attachment::{MAX_TOOL_OUTPUT_IMAGES, tool_output_image};
+
     result
         .get("content")
         .unwrap_or(result)
         .as_array()
-        .map(|blocks| {
-            blocks
-                .iter()
-                .filter_map(|block| {
-                    if block.get("type")?.as_str()? != "image" {
-                        return None;
-                    }
-                    let mime_type = block
-                        .get("mimeType")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("image/png");
-                    let data = block.get("data")?.as_str()?;
-                    Some(ImageView {
-                        mime_type: mime_type.to_owned(),
-                        src: format!("data:{mime_type};base64,{data}"),
-                    })
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .filter_map(tool_output_image)
+        .take(MAX_TOOL_OUTPUT_IMAGES)
+        .map(|(mime_type, data)| {
+            let mime_type = mime_type.to_ascii_lowercase();
+            ImageView {
+                src: format!("data:{mime_type};base64,{data}"),
+                mime_type,
+            }
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 fn pretty_json(value: &serde_json::Value) -> String {
@@ -905,6 +924,43 @@ mod trace_tests {
         }))
         .unwrap();
         super::item(&item)
+    }
+
+    #[test]
+    fn image_and_web_tool_details_use_bounded_structured_views() {
+        let mut blocks =
+            vec![serde_json::json!({"type":"image","mimeType":"image/svg+xml","data":"AAAA"})];
+        blocks.extend(std::iter::repeat_n(
+            serde_json::json!({"type":"image","mimeType":"image/png","data":"AAAA"}),
+            10,
+        ));
+        let images = generic(serde_json::json!({"content":blocks}));
+        assert_eq!(images.images.len(), 8);
+        assert!(
+            images
+                .images
+                .iter()
+                .all(|image| image.mime_type == "image/png")
+        );
+
+        let search = generic(serde_json::json!({"web_results":[
+            {"title":"Parser", "url":"https://example.com", "snippet":"Convert a line"},
+            {"title":44}
+        ]}));
+        assert_eq!(search.web_results.len(), 1);
+        assert_eq!(search.web_results[0].title.as_deref(), Some("Parser"));
+        assert!(search.preview.is_empty());
+
+        let mut result: Item = serde_json::from_value(serde_json::json!({
+            "item_id":"image","turn_id":"turn","status":"running","kind":"generic",
+            "action":"read","tool":"view_image","target":"mockup.png","viewed_image_path":"mockup.png",
+            "created_at":0,"updated_at":0
+        })).unwrap();
+        assert_eq!(item(&result).viewed_image, None);
+        result.status = s1_protocol::item::ItemStatus::Completed;
+        assert_eq!(item(&result).viewed_image.as_deref(), Some("mockup.png"));
+        result.status = s1_protocol::item::ItemStatus::Failed;
+        assert_eq!(item(&result).viewed_image, None);
     }
 
     #[test]
