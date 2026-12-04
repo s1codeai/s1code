@@ -79,12 +79,14 @@ note = "PTY 加连接时重放；原生窗口未单独核对；输出中的链�
 date = "2026-12-04"
 
 [items."M12.11"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/31"
 note = "侧聊已在 PR 18 落地；真实 Claude Code、Codex、agy 侧聊录制未做。"
 date = "2026-12-04"
 
 [items."M12.12"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/31"
 note = "PR 18 只插入 @path 引用；行号范围与片段未随消息发送。"
 date = "2026-12-04"
 
@@ -103,7 +105,8 @@ note = "PR 行与 Git 快捷操作行按计划随 M7、M6 接入。"
 date = "2026-12-04"
 
 [items."M12.4"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/31"
 note = "已做：命令输出头尾截断与去 ANSI、结构化 JSON、diff、子任务结论。未做：图片、待办、网页抓取视图与「在工作台打开」。"
 date = "2026-12-04"
 
