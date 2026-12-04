@@ -64,6 +64,102 @@ pr = "https://github.com/s1codeai/s1code/pull/13"
 commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
 date = "2026-12-02"
 
+[items."M12.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "FRONTEND.md 已按新面板清单改写；docs/prototype 已在 PR 24 删除。"
+date = "2026-12-04"
+
+[items."M12.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "PTY 加连接时重放；原生窗口未单独核对；输出中的链接不可点击。"
+date = "2026-12-04"
+
+[items."M12.11"]
+status = "doing"
+note = "侧聊已在 PR 18 落地；真实 Claude Code、Codex、agy 侧聊录制未做。"
+date = "2026-12-04"
+
+[items."M12.12"]
+status = "doing"
+note = "PR 18 只插入 @path 引用；行号范围与片段未随消息发送。"
+date = "2026-12-04"
+
+[items."M12.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "NSH 无相应 API，未做中键关闭与拖拽重排；原生窗口未单独核对。"
+date = "2026-12-04"
+
+[items."M12.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "PR 行与 Git 快捷操作行按计划随 M7、M6 接入。"
+date = "2026-12-04"
+
+[items."M12.4"]
+status = "doing"
+note = "已做：命令输出头尾截断与去 ANSI、结构化 JSON、diff、子任务结论。未做：图片、待办、网页抓取视图与「在工作台打开」。"
+date = "2026-12-04"
+
+[items."M12.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/19"
+commit = "87ea87c0c1f9ea6eb8fd3a0ad3aa95de1e86ad9f"
+note = "PR 18 落地懒加载树、搜索、git 状态与右键菜单；PR 19 加历史、面包屑与可收起树列。"
+date = "2026-12-04"
+
+[items."M12.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+date = "2026-12-04"
+
+[items."M12.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "基于补丁，未改动行无法展开到 hunk 之外；最新一轮由客户端从对话 hunk 拼出。"
+date = "2026-12-04"
+
+[items."M2.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/16"
+commit = "a53675163056a4833b550e38718b0026b4e7004c"
+note = "对话内子任务行可点击打开子线程；PR 18 加详情卡子任务行与左栏子线程折叠，PR 25 补齐三家原生子任务对话。"
+date = "2026-12-04"
+
+[items."M2.2"]
+status = "doing"
+note = "已做：直接子线程审批停靠在父线程并有等待横幅（PR 18）。未做：子线程提问上浮、全后代聚合。"
+date = "2026-12-04"
+
+[items."M2.3"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/22"
+commit = "2f02efa97749ac57491c50a61f51d4732c2cc8ad"
+note = "输入框与新对话页的 plan 胶囊及 /plan、/default 命令；不支持 plan 的 Agent 隐藏。"
+date = "2026-12-04"
+
+[items."M2.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/13"
+commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
+note = "fake_plan_then_implement_restores_default_mode_and_runs_the_turn 覆盖。"
+date = "2026-12-04"
+
+[items."M2.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/14"
+commit = "a26a1fa110513e78cd593c69074f22297d668dd3"
+note = "空闲且非委派的线程可切换 Agent，下一条消息开启新上下文并出现分隔线。"
+date = "2026-12-04"
+
 [items."M2.H0"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/13"
@@ -81,3 +177,22 @@ status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/13"
 commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
 date = "2026-12-02"
+
+[items."M2.T9"]
+status = "dropped"
+note = "未单独写 spike 报告；M2.H0 与 M2.T10 已直接落地 Web 开发链路（PR 13）。"
+date = "2026-12-04"
+
+[items."M5.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "git.rs 提供摘要与 diff（基准、未提交、单个提交），带补丁与文件体积上限；tests/workbench.rs 覆盖。"
+date = "2026-12-04"
+
+[items."M5.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/18"
+commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
+note = "文件链接与文件面板以预览标签打开只读查看器；PR 19 改为 IDE 式视图。"
+date = "2026-12-04"
