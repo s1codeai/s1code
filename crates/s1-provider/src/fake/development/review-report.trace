@@ -1,0 +1,14 @@
+Read relevant code and fixtures
+Return findings
+@@ message
+I’ll compare the implementation and the checked-in fixture before returning the review.
+@@ scan html|pre|escape
+src/report.rs tests/report.rs docs/report.html fixture/long.env fixture/html.env
+@@ plan 1
+
+@@ command 0 620 git status --short
+
+@@ message
+The HTML renderer escapes source text. Wrapping belongs in CSS, which leaves the copied source intact.
+@@ plan 2
+

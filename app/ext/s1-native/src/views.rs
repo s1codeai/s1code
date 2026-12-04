@@ -771,12 +771,18 @@ fn readable_text(text: &str) -> String {
 }
 
 fn readable_value(value: &serde_json::Value) -> String {
-    let wrapped = value.as_object().filter(|object| object.len() == 1).and_then(|object| {
-        let (key, inner) = object.iter().next()?;
-        matches!(key.as_str(), "text" | "output" | "message" | "result" | "content")
+    let wrapped = value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| {
+            let (key, inner) = object.iter().next()?;
+            matches!(
+                key.as_str(),
+                "text" | "output" | "message" | "result" | "content"
+            )
             .then(|| inner.as_str())
             .flatten()
-    });
+        });
     match wrapped {
         Some(text) => text.to_owned(),
         None => pretty_json(value),

@@ -12,7 +12,7 @@ for (const locale of ["en", "zh-CN"]) {
     await page.getByTestId("new-agent-menu").click();
     const search = () => page.getByPlaceholder(locale === "en" ? "Search test scenarios…" : "搜索测试场景…");
     await page.getByTestId("new-agent-fake").click();
-    await expect(page.getByTestId("model-sidebar-development")).toBeVisible();
+    await expect(page.getByTestId("model-import-stream")).toBeVisible();
     await search().fill("tools-rich");
     await page.getByTestId("model-tools-rich").click();
     const prompt = "Review these changes";
@@ -116,6 +116,7 @@ test("an idle root can switch to an installed provider and return to Fake", asyn
   await expect(boundaries).toHaveCount(initialCount);
   await picker.click();
   await page.getByTestId("agent-fake").click();
+  await page.getByPlaceholder("Search test scenarios…").fill("delegate");
   await page.getByTestId("model-delegate").click();
   await expect(picker).toContainText("delegate");
   await expect(boundaries).toHaveCount(initialCount);

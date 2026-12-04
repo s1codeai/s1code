@@ -4,7 +4,7 @@
 > 当前采纳第 2 版（第二轮评审，2026-12-02），覆盖 2026-12-01 至 2027-02-22 的 12 周窗口，基于集成分支 `t3/harness-upgrade`（`49282fe`）。
 > 配套文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[FRONTEND.md](./FRONTEND.md)、[ORCHESTRATION.md](./ORCHESTRATION.md)、[SETTINGS.md](./SETTINGS.md)、[AGENTS.md](../AGENTS.md)。
 
-已交付的 `M11` 后续改为在模型框选择 Fake 场景。第 2 版中的录制与回放描述记录了当时的验收方式。当前开发和测试命令见 [开发手册 §6](./DEVELOPMENT.md)。
+已交付的 `M11` 后续改为在模型框选择 Fake 场景。第 2 版中的录制与回放描述记录了当时的验收方式。当前开发和测试命令见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
 
 ## 怎么读与怎么改
 
@@ -23,24 +23,6 @@
 - **里程碑编号只是名称，不代表执行顺序。** M2 至 M10 保留草案含义；本次新增 **M11**（Fake Agent 验证底座）、**M12**（右侧工作台与工具视图）、**M13**（用量监控），并把旧路线图的 M4 拆成 **M4a**（S1 Connect 中继，窗口之后整块交付）与 **M4b**（打包）。执行顺序见下方生成区块。
 - **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 在 `89ba0007`（2026-12-01）的源码树，不在本仓库内。
 - **日历**：第 1 周始于 2026-12-01，第 12 周止于 2027-02-22。日期仅供参考。吞吐瓶颈在评审与验证，而不在代码量。
-
-## 评审意见与处理
-
-| 评审意见 | 定稿处理 |
-| :--- | :--- |
-| Provider 要做全，且比 T3 兼容更多 | M8 重写：窗口内内置 Claude Code、Codex、agy、DeepSeek Harness、pi、opencode 六个 Agent，外加任意 ACP 命令；注册表浏览与其余专用驱动放窗口之后 |
-| 工具卡片、跨线程审批收件箱、多套侧栏布局都要做，右侧栏要规划好 | 新增 M12；第一个 PR 先改写 `FRONTEND.md` §1、§3、§5 |
-| 要有受管的 worktree 根目录，并允许自定义存放路径 | 并入 M6：`worktreesDirectory` 设置与旧目录清理，照 T3 |
-| 用量要做，监控所有 Agent 的剩余额度 | 新增 M13，只做额度与限额，不做计费 |
-| 完全复刻 T3 Connect，自建中继于 `s1code.dev` | 新增 M4a，取代旧路线图里自研密文透传中继的方案。第二轮评审：整块放到窗口之后一次交付，窗口内只在 M3a 预留接缝 |
-| 检查点服务要有 | M5 明确即为检查点服务，契约对齐 T3 |
-| Fake Agent 场景要大幅增强且提前 | 新增 M11，排在第 1 周最前 |
-| 首批多 Agent：pi、antigravity、opencode、deepseek harness | M8 逐个给出协议结论与依据 |
-| 九项决策的答复 | 决策部分改为「已拍板的决策」 |
-| 第二轮评审：`dsh`、Clerk、中继数据库、账号归属、Connect 放最后、保留 Noise、原生行内渲染 | 「已拍板的决策」第 10 至 16 项；M4a 移入窗口之后并改写数据库方案；M3a 增加预留接缝；M9 原生渲染改为必须尝试支持 |
-| 第三轮评审：右侧栏对照 T3 Code 与 Cursor 重做，侧聊、终端、PR 一起放进来；移除左栏审批入口 | r3 改写 M12：收起态为线程详情卡，展开态为差异、文件、终端、PR、侧聊五类面板；终端与侧聊提前进窗口；收件箱与独立上下文面板移除；证据见 `docs/research/workbench-panels.md` |
-
-范围扩大后 12 周放不下全部内容。定时任务（M10）降为有余量才做，关联环境（M3b）、打包（M4b）与一批次要项移入「窗口之后」。
 
 ## 产品主张与范围
 
@@ -76,39 +58,6 @@
 | 绑定代码回退的对话回溯与 provider 回滚 | T3 `apps/server/src/orchestration-v2/CheckpointRollbackService.ts` 把 provider 会话回滚与仓库状态耦合，是其复杂度的主要来源。M5 的检查点服务只做代码侧的捕获、diff 与回退（决策 3）。 |
 | T3 Connect 里的移动推送、Live Activity、移动端遥测、T3 Chat 套餐关联 | s1code 尚无移动端也没有 T3 Chat，这些在出现对应客户端前没有使用方；其余 Connect 能力随 M4a 一次交付。 |
 | 贡献分诊、担保、发布视频与发布博客技能 | 面向高流量公开仓库的流程。 |
-
-## 基线：当前端到端已可用的部分
-
-| 领域 | 当前可用 | 依据 |
-| :--- | :--- | :--- |
-| 本机闭环 | macOS 客户端拉起并托管本机 Daemon，流式输出轮次，三种方式处理审批，回答提问，排队与插话，断线重连补齐，强杀 Daemon 后恢复 | `crates/s1-daemon/tests/{session,steer,e2e}.rs`、`scripts/live-e2e.sh`、`app/src/features/composer/{ApprovalDock,QuestionDock}.tsx` |
-| Provider | Claude Code（stream-json）与 Codex（app-server），支持被动探测、四档权限、模型、推理强度、快速模式与速度档 | `crates/s1-claude/src/{session,probe,launch}.rs`、`crates/s1-codex/src/{session,probe,wire}.rs` |
-| 编排后端 | 29 个工具经本机回环 `/mcp` 派发，`async` 与 `wait` 委派、唤醒批次、worktree 准备、上下文转移、队列、搜索、附件上传、标题生成、评测执行器 | `crates/s1-daemon/src/mcp/{tools/mod.rs,wake.rs,worktree.rs,registry.rs}`、`crates/s1-daemon/tests/mcp.rs` |
-| Worktree 路径 | 受管路径已照 T3 的「根目录 / 仓库名 / 分支名加哈希」生成，但根目录不可配置 | `crates/s1-daemon/src/mcp/worktree.rs:199` |
-| 客户端 | 左栏、`⌘K` 命令面板、9 个设置页、线程与模型提及、委派行、嵌套子线程、计划卡片、上下文环、系统通知、`en` 与 `zh-CN` | `app/src/features/{sidebar,search,settings/pages,thread,shell/notify.ts}` |
-| Fake Agent | 21 个提示词场景：`/help`、`/tour`、`/parser`、`/markdown`、`/tools`、`/approvals`、`/question`、`/withdraw`、`/steer`、`/plan`、`/workflow`、`/stream`、`/stress`、`/reset`、`/exit`、`/error`、`/auth`、`/rate-limit`、`/max-tokens`、`/max-requests`、`/refusal` | `crates/s1-provider/src/fake.rs`、`crates/s1-provider/src/fake/scenarios.rs` |
-| 测试与护栏 | `cargo xtask ci`、`check-app`、`check-doc-lang`、危险命令拦截、单个固定场景、Python 假 CLI、Linux CI、上下文预算棘轮 | `xtask/src`、`crates/s1-client-core/fixtures/approval.jsonl`、`.github/workflows` |
-
-**本计划要补齐的缺口**（均逐条核对自代码）：
-
-| 缺口 | 依据 |
-| :--- | :--- |
-| 工作台只有变更与子任务两个标签，子任务标签还是空态，宽度与布局固定 | `app/src/features/workbench/Workbench.tsx:40-70` |
-| 委派行展开后只有结论说明，无法打开子线程 | `app/src/features/thread/Steps.tsx:124-130` |
-| 子线程提问传不到父线程停靠区；环境流只推送待审批 | `app/src/features/composer/Composer.tsx:41`、`crates/s1-protocol/src/event.rs:175-202` |
-| 审批聚合只到直接子线程，也没有跨线程的汇总入口 | `app/src/store/client.ts:326-334`、`docs/FRONTEND.md` §5 第 6 条 |
-| 用户无法进入 plan 模式，桥接始终发送 `interaction_mode: None` | `app/ext/s1-native/src/action.rs:152,215` |
-| 捕获的计划缺少「执行（Implement）」操作 | `app/src/features/thread/PlanCard.tsx` |
-| 用户无法主动开启新上下文，已有线程上 Agent 栏被锁定 | `docs/FRONTEND.md` §4.3、`app/src/features/composer/Composer.tsx:101` |
-| 变更标签页只展示 provider 上报的 diff 块，从不读取真实检出目录 | `app/src/features/workbench/Workbench.tsx:12-20` |
-| `thread.create` 不能请求 worktree；`worktree_path` 与 `branch` 未被桥接与前端读取 | `crates/s1-protocol/src/ops.rs:117-130`、`crates/s1-protocol/src/model.rs:139-141` |
-| 没有任何检查点、提交、推送、PR、CI 或 Issue 实现 | 仅 `crates/s1-daemon/src/mcp/worktree.rs` 调用了 `git` |
-| 用户附件与文件引用是禁用菜单项 | `app/src/features/composer/Composer.tsx:57-58` |
-| `Provider` trait 没有能力声明；只有 Claude 与 Codex 两个驱动，没有 ACP 驱动 | `crates/s1-provider/src/driver.rs:214-234`，`crates/` 下无 ACP crate |
-| 协议里的 `Usage` 只有每轮 token 与上下文占用，没有额度窗口 | `crates/s1-protocol/src/event.rs:53` |
-| 只有本机 Unix Socket 一种传输；Web 目标连不上 Daemon | `crates/s1-transport/src/local.rs`、`AGENTS.md` §5 |
-| 只有一个按名字写死的固定场景 | `app/ext/s1-native/src/scene.rs:13` |
-| Fake Agent 不写文件、不调 MCP 工具、不声明能力差异 | `crates/s1-provider/src/fake.rs` 无文件系统调用；未使用 `SessionConfig.mcp` |
 
 ## 适用于每个里程碑的规则
 
@@ -899,94 +848,9 @@ S1 Connect（M4a）整块移到窗口之后，M3a 只预留接缝，关卡 4 改
 
 ---
 
-## 附录：已完成阶段与远期
+## 附录：远期阶段
 
-旧路线图的 M2、M3、M4 章节已由上方计划取代（M2 收口、M3 拆为 M3a 与 M3b、M4 拆为 M4a 与 M4b），不再保留。以下为前置 Spike、M0、M1 的历史记录与远期阶段；M0、M1 验收记录反映 2026-11-30 节点状态，当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准，开发与运行方式见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
-
-> 前后端从 M0 起并行：后端按 M0 → M4 推进，前端先用固定场景数据在 NSH 的 Web 目标上开发，到 M1 接入真实 Daemon。
->
-> **进度（2026-11-30）**：三个 Spike 完成，`mixed` 方案继续；M0 前后端完成并通过验收；M1 链路已打通，客户端接入本机 Daemon，验收项除需人工确认的几处外都已自动化验证（见 M1 验收）。
-
-### 前置 Spike
-
-先用最小 Demo 确认三个外部依赖的真实边界，再动手搭骨架。
-
-#### Spike A：NSH `mixed` 验证（2–3 天）　✅ [报告](./spikes/spike-a.md)（第 5、6 项与手感待人工确认，步骤见报告 §6）
-
-建一个 `nsh init --template mixed` 工程，做一屏：流式 Markdown、一个 Diff、多行输入框、500 条变高列表。逐项记录结果。
-
-| # | 验证项 | 通过标准 |
-| :--- | :--- | :--- |
-| 1 | Rust 后台线程每秒 60 批更新写入界面 | 滚动与输入不掉帧 |
-| 2 | 能否从自有线程直接回推界面 | 记录结论；不可行则按 `background` + `spawn` 的模型 |
-| 3 | `List` 500 条变高行，贴底跟随，向上加载更早内容 | 位置不跳动 |
-| 4 | `TextView` 流式 Markdown，含代码块 | 逐段出现，不整段重排 |
-| 5 | `DiffView` 2000 行 | 滚动流畅 |
-| 6 | `Input` 多行，macOS 中文输入法 | 候选词与组合态正常 |
-| 7 | `ext/` 下的 nshm 依赖根 workspace 里的 crate；能否成为 workspace 成员 | 能构建；记录锁文件方案 |
-| 8 | 同一工程 `--target web` 运行，联网代码按 `cfg` 裁剪 | 固定场景在浏览器里可用，TSX 热更新生效 |
-| 9 | `locales/app.yml` 热更新、运行时切换语言、缺键的显示 | 与 ARCHITECTURE §13.7 一致 |
-| 10 | 自建 `ui/Button`、`ui/Menu`、`ui/Dialog` | 状态变体与各部件的类名入口够用 |
-| 11 | 文字渐隐遮罩、透明度脉动 | 记录各目标的支持情况 |
-| 12 | 改一行 TSX 到看见结果、改一行 Rust 到看见结果 | 记录两个时间 |
-
-**不通过的处理**：1、3、4、6 任一项无法达标且没有绕法，改用 NSH 的纯 Rust 模板重测同一屏；仍不行则评估 GPUI。因为业务状态全在 `s1-client-core`，更换的只是视图层。
-
-#### Spike B：ACP 兼容矩阵（1–2 天）　✅ [报告](./spikes/spike-b.md)
-
-对本机可装的 2–3 个 ACP CLI，实测 `initialize`、`session/new`（带 stdio `mcpServers`）、`session/prompt`、`session/update`、`session/request_permission`、`session/set_mode`、`session/load`。
-
-- 产出一：每个 Agent 一行的兼容矩阵（哪些操作会询问、命令是否走客户端终端、支持哪些方法）。
-- 产出二：原始报文存为测试 Fixture，供 `s1-fake-agent` 回放。
-
-#### Spike C：`rmcp` stdio 连通（半天）　✅ [报告](./spikes/spike-c.md)
-
-用 `rmcp` 写一个 50 行的 stdio 工具服务，通过 `session/new` 的 `mcpServers` 注入，确认 Agent 能识别并调用；确认 token 可以经环境变量传入。
-
-### Phase 1：MVP
-
-#### M0：骨架、协议内核、无头单 Agent
-
-**后端**
-
-- [x] Cargo workspace 与各 crate 目录，统一 lint 与日志。
-- [x] `xtask`：无注释检查、文案键完整性检查，接入 CI。
-- [x] `s1-protocol`：RPC 信封、错误码、归一化条目（含动作代码）、3 档权限枚举、版本协商。
-- [x] `s1-acp`：单 Agent 子进程启动、握手、新建会话、流式接收、取消；Tool Normalizer；无头终端。（之后已整体移除，改为照 T3 Code 直连 Claude Code 与 Codex。）
-- [x] `s1-fake-agent`：按脚本回放 Spike B 的报文。（已由 `s1-provider` 的 `FakeProvider` 取代。）
-- [x] `s1-daemon`：SQLite 初始化与迁移；事件落盘、增量合并、物化条目；`LocalTransport`；调试用的命令行对话。
-- [x] 提前完成（原属 M1）：快照加尾随与补帧、历史分页、消息幂等、持久化队列、3 档权限裁决与本会话白名单、`pending_permissions`、重启对账。
-
-**前端（并行）**
-
-- [x] `app/` 工程、`theme.json` 令牌、`locales/app.yml`、语言设置。
-- [x] `ui/` 通用组件：`Icon`、`Button`、`IconButton`、`Input`、`Menu`、`Dialog`、`Sheet`、`Tabs`、`Toast`、`ListItem`。
-- [x] `s1-client-core` 的固定场景数据源与 `s1-native` 的访问器接口。
-- [x] 对话页：步骤行与三层展开、细节框、文件列表、输入区；两种语言、深浅主题、三个宽度档位。
-
-**验收**
-
-- ✅（2026-11-30 快照；按上文 M0 说明，`s1-acp` 后已移除，改为直连 Claude / Codex 驱动）命令行向 Daemon 发一条指令，拉起真实 ACP CLI（Claude、Codex 均已实测），流式打印归一化条目，SQLite 中 `seq` 严格递增且增量已合并（压缩会留下空洞，见 ARCHITECTURE §11）。
-- ✅ 假 Agent 跑通同一流程，测试不依赖真实 CLI（`s1-daemon` 的端到端测试）。
-- ✅ 浏览器里用固定场景看到与原型一致的对话页，英文与中文都完整，没有未翻译的键（ego-browser 实测，`nsh test` 无头与 Web 各 15 个用例通过）。
-- ✅（2026-11-30 快照；`nsh test` 现已通过 `cargo xtask check-app` 在条件触发的 `App` CI 任务中运行）CI 的无注释检查与文案键检查通过。`nsh test` 暂未进 CI（CI 机器上没有 NSH）。
-
-#### M1：客户端接入本机 Daemon，权限与审批
-
-- [x] `s1-native`：拉起并托管本机 Daemon，`LocalTransport`，按批合并（替代定时的 16 ms 合并）。
-- [x] 环境流与 Thread 流：快照加尾随、断线重连补齐、历史向上分页、消息幂等（每次发送带新的 `client_msg_id`）、持久化队列。
-- [x] 3 档权限引擎：`session/set_mode` 映射、权限请求裁决、`terminal/create` 关口、本会话允许的范围键、`pending_permissions`（M0 已完成）。
-- [x] 界面：左栏（新建 Thread、添加项目）、新建页、审批停靠与审批列表、状态行（连接中 / 在线 / 离线及原因）。设置页沿用 M0（语言、主题），环境与 Agents 两节留到 M2。
-- [x] 重启与崩溃恢复的对账；中断那一轮里未结束的条目标为已取消。
-- [x] 审批系统通知；关窗不退出。
-
-**验收**
-
-- ✅ `nsh run` 启动 macOS 客户端，自动连上本机 Daemon（没在运行就拉起），可新建多个 Thread。添加项目走系统文件夹选择框，需人工确认一次。
-- ✅ `approval-required` 下触发 Shell 命令，审批出现在输入框上方；允许后看到执行与结果（假 Agent 与真实 Claude 均已实测）。
-- ✅ 运行中强杀 Daemon：客户端自动重新拉起它，Thread 显示已中断，待审批过期，队列里的消息在恢复后照常执行（`tests/session.rs` 与 `scripts/live-e2e.sh`）。
-- ✅ 关闭再打开客户端，对话从快照恢复，不重放全部历史。
-- ✅ 关窗不退出，`reopen` 后窗口回来（`App.test.tsx`）。系统通知需在打包后的应用里人工确认。
+旧路线图的 M2、M3、M4 章节已由上方计划取代（M2 收口、M3 拆为 M3a 与 M3b、M4 拆为 M4a 与 M4b），不再保留。当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准，开发与运行方式见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
 
 ### Phase 2：多端与深度工作流
 

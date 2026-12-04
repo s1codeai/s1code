@@ -362,6 +362,72 @@ async fn complete_requests(h: &Harness, threads: usize) {
 }
 
 #[tokio::test]
+async fn development_sessions_complete_with_real_diffs_and_review_traces() {
+    for (model, children, expected_file, min_changed) in [
+        ("import-stream", 1, "tests/stream.rs", 3),
+        ("parser-guardrails", 1, "src/parser.rs", 4),
+        ("report-polish", 1, "docs/report-preview.html", 3),
+        ("diagnostic-refactor", 3, "tests/diagnostics.rs", 16),
+        ("compatibility-spike", 1, "docs/compatibility.md", 3),
+    ] {
+        let (temp, repo) = sandbox();
+        let h = Harness::new(temp, &repo).await;
+        h.select(model).await;
+        h.send("Work through the Grove development scenario.");
+        complete_requests(&h, 1).await;
+        let store = h.engine.store();
+        let items = store.timeline(&h.thread).unwrap();
+        let changed: BTreeSet<_> = items
+            .iter()
+            .filter_map(|item| match &item.body {
+                ItemBody::EditDiff { path, .. } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            (120..=300).contains(&items.len()),
+            "{model}: {}",
+            items.len()
+        );
+        assert!(changed.len() >= min_changed, "{model}: {changed:?}");
+        assert!(repo.join(expected_file).is_file(), "{model}");
+        assert!(
+            items.iter().any(|item| matches!(
+                item.body,
+                ItemBody::ExecCommand {
+                    exit_code: Some(1..),
+                    ..
+                }
+            )),
+            "{model}"
+        );
+        assert!(
+            items.iter().any(|item| matches!(
+                item.body,
+                ItemBody::ExecCommand {
+                    exit_code: Some(0),
+                    ..
+                }
+            )),
+            "{model}"
+        );
+        let tasks = store.tasks_for_parent(&h.thread).unwrap();
+        assert_eq!(tasks.len(), children, "{model}");
+        for task in tasks {
+            assert_eq!(task.status, DelegationStatus::Completed);
+            let child = store
+                .timeline(task.child_thread_id.as_ref().unwrap())
+                .unwrap();
+            assert!(
+                child
+                    .iter()
+                    .any(|item| matches!(item.body, ItemBody::ReadSearch { .. }))
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn sidebar_replay_finishes_a_real_review_child_and_shows_the_fix() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;

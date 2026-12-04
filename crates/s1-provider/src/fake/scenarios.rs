@@ -9,6 +9,7 @@ use Step::*;
 
 #[derive(Clone, Copy)]
 enum Step {
+    Development(development::Session),
     Display,
     SidebarDevelopment,
     SidebarReview,
@@ -60,6 +61,62 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
 }
 
 pub(super) const SCENARIOS: &[Scenario] = &[
+    scenario(
+        "import-stream",
+        "Build a streaming inventory importer",
+        &[Development(development::Session(include_str!(
+            "development/import-stream.trace"
+        )))],
+    ),
+    scenario(
+        "parser-guardrails",
+        "Reproduce and fix invalid inventory keys",
+        &[Development(development::Session(include_str!(
+            "development/parser-guardrails.trace"
+        )))],
+    ),
+    scenario(
+        "report-polish",
+        "Polish and verify the HTML diagnostics report",
+        &[Development(development::Session(include_str!(
+            "development/report-polish.trace"
+        )))],
+    ),
+    scenario(
+        "diagnostic-refactor",
+        "Review and simplify diagnostic boundaries",
+        &[Development(development::Session(include_str!(
+            "development/diagnostic-refactor.trace"
+        )))],
+    ),
+    scenario(
+        "compatibility-spike",
+        "Compare fixture behavior across Rust and Node",
+        &[Development(development::Session(include_str!(
+            "development/compatibility-spike.trace"
+        )))],
+    ),
+    scenario(
+        "grove-review-import",
+        "Review import fixtures and ownership",
+        &[Development(development::Session(include_str!(
+            "development/review-import.trace"
+        )))],
+    ),
+    scenario(
+        "grove-review-report",
+        "Review report markup and escaping",
+        &[Development(development::Session(include_str!(
+            "development/review-report.trace"
+        )))],
+    ),
+    scenario(
+        "grove-review-profiles",
+        "Review profile compatibility",
+        &[Development(development::Session(include_str!(
+            "development/review-profiles.trace"
+        )))],
+    ),
     scenario(
         "sidebar-development",
         "Reproduce and repair overlapping sidebar menus",
@@ -258,6 +315,7 @@ impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
             match *step {
+                Development(session) => self.development(session).await?,
                 Display => self.display(scenario.name).await?,
                 SidebarReview => {
                     let cwd = self.cwd.display().to_string();
@@ -422,7 +480,7 @@ impl Turn<'_> {
         Ok(())
     }
 
-    fn edit(
+    pub(super) fn edit(
         &self,
         action: ActionCode,
         path: &str,

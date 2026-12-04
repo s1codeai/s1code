@@ -1,3 +1,4 @@
+mod development;
 mod display;
 mod orchestration;
 mod sandbox;
@@ -307,7 +308,15 @@ impl Turn<'_> {
     }
 
     async fn pause(&mut self) -> Result<(), Stop> {
-        let pace = self.pace;
+        self.pause_for(self.pace).await
+    }
+
+    async fn pause_for(&mut self, duration: Duration) -> Result<(), Stop> {
+        let pace = if self.pace.is_zero() {
+            Duration::ZERO
+        } else {
+            duration
+        };
         let delay = async move {
             if pace.is_zero() {
                 tokio::task::yield_now().await;

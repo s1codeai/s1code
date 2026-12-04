@@ -6,3 +6,4 @@ node_modules/
 *.db-wal
 *.db-shm
 /docs/research/shots/
+/.s1dev/

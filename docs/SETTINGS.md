@@ -1,8 +1,5 @@
 # s1code 设置
 
-> 样式稿：[prototype/settings.html](./prototype/settings.html)，浏览器直接打开，可交互，含全部页面与状态。
-> 调研依据：[research/cursor-settings.md](./research/cursor-settings.md)（界面）、[research/t3code-settings.md](./research/t3code-settings.md)（设置项）。
-
 ## 1. 结论
 
 - **界面照 Cursor 的 Agent Window**：设置不是弹窗，打开后左栏换成设置导航，右侧是最宽 680 px 的内容列；Back 或 Esc 回到原来的对话。每页是「页标题 + 说明」，下面是若干组；组标题在卡片外，卡片是浅灰圆角底、没有描边，行内左边标题加灰色说明，右边控件，行与行之间是内缩的 1px 分隔线。

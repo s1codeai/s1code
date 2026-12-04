@@ -1,7 +1,7 @@
 # s1code 架构设计文档
 
 > **定位**：极简、轻量的多 Agent 编程工作台。无头 Daemon 跑在任意开发机上驱动本机 coding agent，原生客户端在桌面与手机上看进度、点审批、发指令。
-> Agent 开发护栏与接入红线见 [AGENTS.md](../AGENTS.md)，构建与测试见 [DEVELOPMENT.md](./DEVELOPMENT.md)，界面规格见 [FRONTEND.md](./FRONTEND.md)，设置规格见 [SETTINGS.md](./SETTINGS.md)，取舍过程见 [REVIEW.md](./REVIEW.md)，实施顺序见 [ROADMAP.md](./ROADMAP.md)。
+> Agent 开发护栏与接入红线见 [AGENTS.md](../AGENTS.md)，构建与测试见 [DEVELOPMENT.md](./DEVELOPMENT.md)，界面规格见 [FRONTEND.md](./FRONTEND.md)，设置规格见 [SETTINGS.md](./SETTINGS.md)，开发流程见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)，实施顺序见 [ROADMAP.md](./ROADMAP.md)。
 
 ---
 
@@ -99,7 +99,6 @@ flowchart LR
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
-| `crates/s1-relay` | 零知识中继 |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
 | `app/src/ui` | 自建样式层：在 `nsh/base` 的行为上给外观，见 §13.6 |
@@ -155,7 +154,7 @@ Tailscale 与 Relay 之上都再跑一层 **`Noise_IK_25519_ChaChaPoly_BLAKE2s`*
 
 Phase 2 新增直连 HTTPS 或局域网传输时，只在 `s1-transport` 增加实现，业务协议与客户端不变。
 
-**仅供 Web 目标开发使用的本机 WebSocket**：`./scripts/web.sh` 通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。脚本使用独立数据目录、Git 沙盒与 Fake Agent。
+**仅供 Web 目标开发使用的本机 WebSocket**：`scripts/dev.sh`（日常预览）与 `scripts/web.sh`（自动化测试）通过同一个回环地址提供 NSH 页面与 Daemon 连接，参考 [T3 Code 的同源开发代理](https://github.com/pingdotgg/t3code/blob/main/apps/web/vite.config.ts#L1740-L1767)。代理校验 `Host` 和 WebSocket 的 `Origin`，消费短时一次性 ticket，再用进程内共享的独立凭证访问 Daemon 自己的回环端口。Daemon 的 `--dev-ws` 通过脚本在 debug 构建启用，验证凭证和 `Origin` 后按文本帧收发 JSON，复用原生客户端的 RPC 处理和状态归约。`dev.sh` 的数据目录与沙盒按 worktree 常驻在 `.s1dev/`，`web.sh` 每次用临时目录。
 
 ### 6.2 身份与配对
 
@@ -461,7 +460,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 ### 13.5 开发内环
 
-- Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），所以每个功能完成前必须在 macOS 原生目标上过一遍。命令与环境见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6。
+- Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），日常开发停在 Web；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。命令见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
 - 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 开发环境连接隔离 Daemon，走 §6.1 的开发用 WebSocket。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid` 在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，客户端侧以 `default-features = false` 引用。
 
@@ -510,11 +509,11 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 | 风险 | 影响 | 应对 |
 | :--- | :--- | :--- |
-| NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | 已通过 Spike A 验证；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
+| NSH 很新（v0.7） | 桥接、虚拟列表、输入法、Diff 等可能有未知问题 | 关键组件已在 0.7.2 实测；状态全在 Rust，视图层可整体更换；备选依次为 NSH 纯 Rust 模板、GPUI |
 | Claude / Codex CLI 协议变化 | 字段改名、新增请求类型 | 照 T3 Code 跟进；未知请求按 T3 的方式回 `-32601` 或取消；探测版本，T3 标记为不可用的版本拒绝启动 |
-| 子 Agent 失控 | 资源与账单 | 并发与深度上限；一键全部取消；轮询限流 |
-| 并行写入冲突 | 文件互相覆盖 | 共享工作区内可写子任务串行；Worktree 隔离 |
+| 子 Agent 失控 | 资源与账单 | 一键全部取消；轮询限流 |
+| 并行写入冲突 | 文件互相覆盖 | 需要隔离时用 Worktree |
 | 私钥泄露 | 远程机器被冒充接入 | 私钥不出 Rust；Keychain；设备可吊销 |
 | 中继滥用 | 内存与带宽被打满 | 帧上限、有界队列、注册鉴权、可选准入密钥 |
 | 文案键漂移 | 界面出现未翻译的键 | `xtask` 校验；测试覆盖两种语言 |
-| Web 与原生表现不一致 | 只在一端出现的问题被晚发现 | macOS 每日回归；验收以原生目标为准 |
+| Web 与原生表现不一致 | 只在一端出现的问题被晚发现 | macOS 专属改动做原生核对；视觉回归走 `walk.test.tsx` |

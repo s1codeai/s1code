@@ -1,0 +1,322 @@
+Audit ownership and output boundaries
+Unify diagnostic formatting and fixtures
+Compare snapshots and public callers
+@@ message
+I’ll review the import, renderer, and profile boundaries independently before changing them. The goal is to give the report and terminal the same source location and message, while leaving rendering choices at the output boundary. I’ll record the existing fixture behavior first so the refactor has a comparison point.
+@@ message
+I’ll keep the reviewers on separate surfaces so their findings can be compared. The import reviewer should identify where line numbers and source acquire ownership. The report reviewer should check which parts of the markup depend on the label. The profile reviewer can confirm whether any CLI guides imply independent formatting behavior. Each can return a small conclusion backed by a file or fixture.
+@@ list .
+
+@@ list src
+
+@@ delegate grove-review-import Audit import ownership
+Check where records and rejections acquire ownership and physical positions.
+@@ delegate grove-review-report Audit report dependencies
+Check what the renderer needs from the diagnostic and what stays private to HTML.
+@@ delegate grove-review-profiles Audit profile callers
+Trace the profile configuration through the CLI and public docs.
+@@ scan Diagnostic|label|line|source
+src/import.rs src/diagnostic.rs tests/import.rs docs/import.md
+@@ scan Profile|separator|record
+src/profiles.rs tests/profiles.rs docs/nursery.md docs/field.md docs/greenhouse.md
+@@ scan print|--html|pub mod
+Cargo.toml src/lib.rs src/main.rs README.md
+@@ scan label|pre|source
+src/report.rs tests/report.rs docs/report.html
+@@ command 0 620 git ls-files
+.gitignore
+Cargo.toml
+README.md
+docs/field.md
+docs/formats.md
+docs/greenhouse.md
+docs/import.md
+docs/nursery.md
+docs/report.html
+fixture/basic.env
+fixture/broken.env
+fixture/crlf.env
+fixture/empty.env
+fixture/html.env
+fixture/long.env
+fixture/padded.env
+fixture/unicode.env
+src/diagnostic.rs
+src/import.rs
+src/lib.rs
+src/main.rs
+src/parser.rs
+src/profiles.rs
+src/report.rs
+tests/import.rs
+tests/parser.rs
+tests/profiles.rs
+tests/report.rs
+tools/matrix.mjs
+@@ message
+## Review findings
+
+The [diagnostic type](src/diagnostic.rs) already owns the source field. What callers lack is a way to pass the same normalized diagnostic through a text pipeline without reconstructing it from public fields. A Display implementation gives the terminal one stable textual representation and gives HTML one escaped representation of the same label.
+
+| Boundary | Owns | Uses |
+| --- | --- | --- |
+| Import | Physical line position and original source | Parser result |
+| Diagnostic | Stable printable label | Location |
+| HTML report | Escaping and document structure | Diagnostic label and source |
+| CLI | Output routing | Display and the report entry point |
+| Profile | Source labels and separator metadata | CLI documentation |
+
+That keeps profile-specific decisions outside the renderer. It also makes snapshot review simpler because each fixture needs one stream of stable diagnostic lines. I’ll add those reusable expectation files alongside the imported examples.
+@@ message
+### What we can stabilize
+
+The printable label currently appears in both the Rust API and two presentation paths. A reusable Display implementation means the terminal can print a diagnostic naturally, and it can enter a string-based pipeline without a helper that every caller has to remember. Keeping the old label as a thin wrapper avoids churn in consumers that used the existing API.
+
+The HTML renderer’s responsibility is narrower than the diagnostic’s. It renders document structure and converts raw strings into safe markup fragments. An escaped label can be produced at that boundary using the same helper that already handles the source excerpt. That keeps text output independent of HTML entity syntax.
+@@ plan 1
+
+@@ edit src/diagnostic.rs
+    pub fn label(&self) -> String {
+        format!("line {}: expected a record", self.line)
+    }
+}
+---
+    pub fn label(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl std::fmt::Display for Diagnostic {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "line {}: expected a record", self.line)
+    }
+}
+@@ edit src/main.rs
+eprintln!("{}", diagnostic.label());
+---
+eprintln!("{diagnostic}");
+@@ edit src/report.rs
+entry.label(),
+---
+escape(&entry.to_string()),
+@@ edit README.md
+See [Input formats](docs/formats.md) and [Report template](docs/report.html).
+---
+See [Input formats](docs/formats.md), [Import pipeline](docs/import.md),
+and [Report template](docs/report.html).
+@@ edit docs/import.md
+The report template is self-contained and does not load external assets.
+---
+The diagnostic type supplies the same printable label to both renderers.
+The HTML renderer escapes the label and source before inserting them into
+the report template, which does not load external assets.
+@@ thought
+Keep label as a forwarding method for existing callers. Start with a deliberately incomplete fixture map and let the focused test show which profiles still lack expectations.
+@@ message
+The tests can now share one expectation shape. Each source fixture has a paired text file in the same directory. A programmer can review a row change beside its expected diagnostic without reading output captured from an entire workspace. I’m going to let the first test fail on a missing file, then add the eight snapshots. A missing file indicates incomplete fixture setup, while an empty file explicitly represents successful import with no diagnostics.
+
+The initial fixture map covers the current formats rather than all possible parser inputs. New fixtures can extend it when we add grammar cases. Tests for parser behavior still exercise the parser directly. Their intent is whether the line parses, while the snapshot test asserts what the resulting diagnostic says.
+@@ create tests/diagnostics.rs
+use grove::import::read;
+
+#[test]
+fn diagnostic_labels_match_fixture_snapshots() {
+    for (name, source) in [
+        ("basic", include_str!("../fixture/basic.env")),
+        ("padded", include_str!("../fixture/padded.env")),
+        ("clear", include_str!("../fixture/clear.env")),
+        ("broken", include_str!("../fixture/broken.env")),
+        ("unicode", include_str!("../fixture/unicode.env")),
+        ("crlf", include_str!("../fixture/crlf.env")),
+        ("long", include_str!("../fixture/long.env")),
+        ("html", include_str!("../fixture/html.env")),
+    ] {
+        let imported = read(source.as_bytes()).unwrap();
+        let actual: String = imported.diagnostics.iter().map(|item| format!("{item}\n")).collect();
+        let path = format!("fixture/{name}.expected");
+        assert_eq!(actual, std::fs::read_to_string(&path).expect(&path));
+    }
+}
+@@ command 101 1800 cargo test --test diagnostics
+running 1 test
+test diagnostic_labels_match_fixture_snapshots ... FAILED
+
+thread 'diagnostic_labels_match_fixture_snapshots' panicked at tests/diagnostics.rs:18:
+fixture/basic.expected: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+@@ create fixture/basic.expected
+
+@@ create fixture/padded.expected
+
+@@ create fixture/clear.expected
+
+@@ create fixture/broken.expected
+line 3: expected a record
+@@ create fixture/unicode.expected
+line 3: expected a record
+@@ create fixture/crlf.expected
+line 3: expected a record
+@@ create fixture/long.expected
+line 2: expected a record
+@@ create fixture/html.expected
+line 2: expected a record
+@@ edit docs/nursery.md
+See [Input formats](formats.md) for the shared contract.
+---
+See [Input formats](formats.md) and [Import pipeline](import.md) for the shared contract.
+@@ edit docs/field.md
+See [Input formats](formats.md) for the shared contract.
+---
+See [Input formats](formats.md) and [Import pipeline](import.md) for the shared contract.
+@@ edit docs/greenhouse.md
+See [Input formats](formats.md) for the shared contract.
+---
+See [Input formats](formats.md) and [Import pipeline](import.md) for the shared contract.
+@@ message
+The format and report reviews agree on the ownership boundary. The label can stay stable while the HTML renderer remains responsible for escaping. The profile review found that its three guides describe the same import contract, so I’ve linked those guides to the same implementation notes instead of expanding them with renderer details.
+@@ message
+### Integrate the three reviews
+
+The import reviewer confirmed that enumeration happens before filtering. That means the blank line in the broken fixture still counts toward the rejection at line three. The report reviewer confirmed that the body uses escaped source text and pointed out where the label is interpolated. The profile reviewer found common import grammar across all three documents, with no profile-specific escaping policy to preserve.
+
+Those findings constrain the changes. The code patch should touch the diagnostic field consumers and their expectation tests. The documentation links can all point to the same import lifecycle. The profile descriptors remain an independent concern because they provide labels and separators rather than diagnostics.
+@@ plan 2
+
+@@ list fixture
+
+@@ scan line|record
+fixture/basic.expected fixture/padded.expected fixture/clear.expected fixture/broken.expected fixture/unicode.expected fixture/crlf.expected fixture/long.expected fixture/html.expected
+@@ scan format!|display|Display|label
+src/diagnostic.rs src/main.rs src/report.rs tests/diagnostics.rs
+@@ command 0 1800 cargo test --test diagnostics
+running 1 test
+test diagnostic_labels_match_fixture_snapshots ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored
+@@ scan line|=|missing
+fixture/basic.env fixture/padded.env fixture/empty.env fixture/broken.env fixture/unicode.env fixture/crlf.env fixture/long.env fixture/html.env
+@@ scan contract|report|import
+README.md docs/import.md src/profiles.rs tests/profiles.rs docs/nursery.md docs/field.md docs/greenhouse.md
+@@ message
+A comparison between line endings is particularly useful here. The CRLF fixture and the broken LF fixture both reject the third physical line. Putting those two expectations next to each other makes their intended equivalence clear. The Unicode input deliberately has a rejected line whose characters differ from the ASCII examples. The printed message still follows the same format, while the renderer can preserve those characters in the excerpt.
+
+The valid fixtures explicitly assert empty diagnostic output even though the text CLI will still print their accepted records. Mixing both streams in one snapshot would make it harder to tell what changed. The snapshot reflects the diagnostic contract. The existing parser and import tests cover the accepted entries directly.
+@@ matrix 0 3250 cargo test --all-targets
+diagnostics::basic
+diagnostics::padded
+diagnostics::empty
+diagnostics::unicode
+diagnostics::crlf
+diagnostics::malformed
+diagnostics::long
+diagnostics::html
+diagnostics::equals
+diagnostics::blanks
+parser::basic
+parser::padded
+parser::empty
+parser::unicode
+parser::crlf
+parser::malformed
+parser::long
+parser::html
+parser::equals
+parser::blanks
+import::basic
+import::padded
+import::empty
+import::unicode
+import::crlf
+import::malformed
+import::long
+import::html
+import::equals
+import::blanks
+cli::basic
+cli::padded
+cli::empty
+cli::unicode
+cli::crlf
+cli::malformed
+cli::long
+cli::html
+cli::equals
+cli::blanks
+report::basic
+report::padded
+report::empty
+report::unicode
+report::crlf
+report::malformed
+report::long
+report::html
+report::equals
+report::blanks
+profiles::basic
+profiles::padded
+profiles::empty
+profiles::unicode
+profiles::crlf
+profiles::malformed
+profiles::long
+profiles::html
+profiles::equals
+profiles::blanks
+snapshots::basic
+snapshots::padded
+snapshots::empty
+snapshots::unicode
+snapshots::crlf
+snapshots::malformed
+snapshots::long
+snapshots::html
+snapshots::equals
+snapshots::blanks
+@@ message
+### Stable text, flexible presentation
+
+A Display implementation is useful because generic output and tests can use it without knowing about a bespoke label helper. It still needs a stable contract. The new fixture expectations fix both the physical line number and the message text, letting a future change state its output impact in a meaningful diff. The separate report test covers the escaping that turns printable text into markup. This gives each output choice its own test surface.
+
+When looking at the review handoff, I compared the source fixtures as pairs. The field sample with CRLF and the broken sample with LF should agree on the rejected line. The valid samples should have an explicitly empty result. The markup sample should have the same printable label as the long source sample. Its excerpt is different, but that difference lives in the presentation alongside the original source bytes.
+
+The three guides point at the same import documentation because a reader should not need three explanations of the diagnostic lifecycle. Each guide still describes its own profile’s purpose. The shared documentation follows the flow from physical row to import event to label and presentation, so future maintainers can find the appropriate owning module when they touch a report or a grammar rule.
+
+A side effect of keeping the old API is that a caller outside the CLI can update at its own pace. A call that previously needed an allocated label still returns a String. A formatting caller can now write directly to an output formatter. That is a small API addition with an immediate use in the CLI, and the snapshots capture the observable behavior of both.
+
+The changes to the fixture folder account for most of the individual paths. They are short, reviewable expectation files, including empty ones, rather than duplicated implementation. Their value is in their pairing with the source. A reviewer can inspect the checked-in fixture, the expected line and the assertion without decoding an entire HTML report or reproducing the terminal output by hand.
+
+The three child reviews remain available in their own threads. Each shows the files it inspected, which provides context for its conclusion about the boundary it reviewed. Their findings converge on preserving original source and shared positions while presentation stays independent.
+@@ diff src/diagnostic.rs
+
+@@ diff src/main.rs
+
+@@ diff src/report.rs
+
+@@ diff docs
+
+@@ message
+The files touched in this pass fall into small groups a reviewer can traverse independently. The Rust diff contains the Display implementation, the terminal and HTML consumers, and the snapshot comparator. The fixture pairs contain plain expected labels. The guides link back to the shared behavior and do not specify a second set of rules. The remaining CLI arguments, profile identifiers and report structure still follow their current entry points.
+@@ message
+The snapshot runner checks the output before the guides are reviewed. A broken fixture comparison would stop the scripted verification there and point to a single expected file rather than asking the reviewer to compare the complete terminal log.
+@@ plan 3
+
+@@ message
+## Shared diagnostic output
+
+The [Diagnostic implementation](src/diagnostic.rs) supplies a printable label to both output paths. The [CLI](src/main.rs) uses it directly. The [HTML report](src/report.rs) escapes it along with the original input it inserts. Existing callers can continue to call the label method.
+
+### Fixture data
+
+The [snapshot test](tests/diagnostics.rs) walks all eight inputs and compares the full text output. Good inputs have empty expectations. Rejected records preserve the physical line number. An empty expected file and a missing file have different meanings, and the first run verified that a missing expectation fails instead of silently passing.
+
+| Fixture | Expected |
+| --- | --- |
+| Basic, padded, empty value | No diagnostics |
+| Broken input and CRLF | A rejection at physical line 3 |
+| Unicode input | A rejection at physical line 3 |
+| Long source and markup | A rejection at physical line 2 |
+
+~~~text
+line 3: expected a record
+~~~
+
+The fixture files stay alongside the source samples so a reviewer can compare an input and its expected output without looking through a giant generated report. The Rust test walks them in a deterministic order and compares them byte for byte. Empty expectations explicitly pin the absence of an error. The terminal and HTML paths are checked separately by the other tests, preserving the contract that an HTML wrapper can change while the printable diagnosis remains stable.

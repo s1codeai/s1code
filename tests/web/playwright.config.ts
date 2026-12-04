@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { preferredSlot } from "../../scripts/lib/dev-instance.mjs";
 
-const port = 18836;
+const port = 19000 + preferredSlot(new URL("../..", import.meta.url).pathname);
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
