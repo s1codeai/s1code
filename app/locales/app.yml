@@ -2341,10 +2341,6 @@ details.openSideChat:
   en: "Open side chat"
   zh-CN: "打开侧聊"
 
-details.openSubagent:
-  en: "Open subagent"
-  zh-CN: "打开子任务"
-
 details.moreSessions.one:
   en: "%{count} more"
   zh-CN: "还有 %{count} 个"
@@ -2352,6 +2348,74 @@ details.moreSessions.one:
 details.moreSessions.other:
   en: "%{count} more"
   zh-CN: "还有 %{count} 个"
+
+crew.lead:
+  en: "Lead"
+  zh-CN: "主 Agent"
+
+crew.openHint:
+  en: "Click to open its chat"
+  zh-CN: "点击打开它的对话"
+
+crew.took:
+  en: "took %{duration}"
+  zh-CN: "用时 %{duration}"
+
+crew.state.running:
+  en: "Running"
+  zh-CN: "运行中"
+
+crew.state.waiting:
+  en: "Needs you"
+  zh-CN: "待你处理"
+
+crew.state.failed:
+  en: "Failed"
+  zh-CN: "失败"
+
+crew.state.done:
+  en: "Done"
+  zh-CN: "已完成"
+
+crew.state.stopped:
+  en: "Stopped"
+  zh-CN: "已停止"
+
+crew.state.idle:
+  en: "Idle"
+  zh-CN: "空闲"
+
+crew.count.running:
+  en: "%{count} running"
+  zh-CN: "%{count} 个运行中"
+
+crew.count.waiting:
+  en: "%{count} need you"
+  zh-CN: "%{count} 个待你处理"
+
+crew.count.failed:
+  en: "%{count} failed"
+  zh-CN: "%{count} 个失败"
+
+crew.count.done:
+  en: "%{count} done"
+  zh-CN: "%{count} 个已完成"
+
+crew.count.stopped:
+  en: "%{count} stopped"
+  zh-CN: "%{count} 个已停止"
+
+crew.count.idle:
+  en: "%{count} idle"
+  zh-CN: "%{count} 个空闲"
+
+crew.approvals.one:
+  en: "%{count} approval waiting"
+  zh-CN: "%{count} 个审批待处理"
+
+crew.approvals.other:
+  en: "%{count} approvals waiting"
+  zh-CN: "%{count} 个审批待处理"
 
 details.context:
   en: "Context"

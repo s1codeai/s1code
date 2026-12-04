@@ -402,6 +402,38 @@ test("a parent folds its subagents from the leading chevron without opening and 
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
+test("the details card summarizes the agent crew and expands it into a tree in both locales", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "details-card": "1" } });
+  await app.waitFor("id:details-card", { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "delegate");
+  await app.press("id:model-delegate");
+  await app.type("id:new-input", "Coordinate the crew");
+  await app.press("id:new-send");
+  await app.waitFor("id:crew-headline", { timeout: 15000 });
+  await app.waitUntil(() => app.texts().some((line) => line.includes("need you")), { timeout: 15000 });
+  expect(app.shows("id:crew-bar")).toBe(true);
+  expect(app.shows("id:crew-tree")).toBe(false);
+  await app.press("id:details-crew-toggle");
+  await app.waitFor("id:crew-tree");
+  expect(app.storage()["details-crew-open"]).toBe("1");
+  expect(app.shows("id:crew-lead")).toBe(true);
+  expect(app.texts()).toContain("Needs you");
+  await app.hover("id:crew-tree >> text:Sandbox approvals");
+  await app.waitFor("text:Click to open its chat");
+  await app.press("id:crew-tree >> text:Sandbox approvals");
+  await app.waitFor("id:side-chat");
+  expect(missingKeys(app.texts())).toEqual([]);
+
+  const zh = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale: "zh-CN", "details-card": "1", "details-crew-open": "1" } });
+  await zh.waitFor("id:crew-tree", { timeout: 10000 });
+  await zh.waitUntil(() => zh.texts().some((line) => line.includes("个待你处理")), { timeout: 15000 });
+  expect(zh.texts()).toContain("待你处理");
+  expect(zh.texts()).toContain("主 Agent");
+  expect(missingKeys(zh.texts())).toEqual([]);
+});
+
 for (const locale of ["en", "zh-CN"]) {
   test(`a chat with no workspace lands under Chats in ${locale}`, async () => {
     const app = await open("./App.tsx", { ...wide, storage: { locale } });
