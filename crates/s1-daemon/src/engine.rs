@@ -927,7 +927,15 @@ impl Engine {
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;
                 let (_, _reservation) = self.reserve_thread(&params.thread_id).await?;
-                self.reconcile_worktree(&params.thread_id).await?;
+                if self
+                    .store()
+                    .thread(&params.thread_id)?
+                    .worktree_path
+                    .is_some()
+                {
+                    self.restore_reserved_worktree(&params.thread_id, false)
+                        .await?;
+                }
                 let cwd = self.thread_workspace(&params.thread_id)?;
                 to_value(self.terminals.open(
                     params.thread_id,

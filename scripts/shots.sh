@@ -35,7 +35,7 @@ case "$file" in
     git -C "$work/sandbox" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m Local ;;
   app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
     if [ "$file" = "app/visual/worktree-recovery.test.tsx" ]; then
-      SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN"
+      SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN" "Terminal en" "Terminal zh-CN"
     else
       SEED_GIT=1 seed sandbox "fix parser"
     fi

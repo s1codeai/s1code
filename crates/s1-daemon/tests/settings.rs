@@ -1133,10 +1133,17 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
             "rows": 24,
         }),
     };
-    assert_eq!(
-        h.engine.handle(&terminal).await.unwrap_err().params["status"],
-        "restorable"
-    );
+    let opened = h.engine.handle(&terminal).await.unwrap();
+    assert!(path.join(".git").is_file());
+    h.engine
+        .handle(&Request {
+            id: "close".into(),
+            op: "terminal.close".into(),
+            params: serde_json::json!({ "terminal_id": opened["terminal_id"] }),
+        })
+        .await
+        .unwrap();
+    git(&["worktree", "remove", path.to_str().unwrap()]);
     let send = Request {
         id: "send".into(),
         op: "message.send".into(),

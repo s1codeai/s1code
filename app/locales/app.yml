@@ -3470,8 +3470,8 @@ thread.worktreeRestoring:
   en: "Restoring worktree…"
   zh-CN: "正在恢复 Worktree…"
 thread.worktreeRestorable:
-  en: "Sending a message restores this worktree."
-  zh-CN: "发送消息时会恢复此 Worktree。"
+  en: "Send a message or open a terminal to restore this worktree."
+  zh-CN: "发送消息或打开终端时会恢复此 Worktree。"
 thread.worktreeBranchInUse:
   en: "This branch is checked out elsewhere. Switch that checkout to another branch, then retry."
   zh-CN: "此分支已在别处检出。请先在那里切换到其他分支，再重试。"
