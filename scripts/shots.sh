@@ -17,12 +17,15 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [ "$file" = "app/visual/worktree-busy.test.tsx" ]; then
+  export S1_FAKE_CHECKOUT_BUSY=1
+fi
 start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
-  app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-recovery.test.tsx)
+  app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-busy.test.tsx|app/visual/worktree-recovery.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git -C "$work/sandbox" branch alternate
     git -C "$work/sandbox" config user.name "S1 Fake Agent"

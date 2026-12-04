@@ -1068,6 +1068,12 @@ impl Engine {
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
+                #[cfg(all(debug_assertions, feature = "fake-agent"))]
+                let _fixture = (std::env::var_os("S1_FAKE_AGENT").is_some()
+                    && std::env::var_os("S1_FAKE_CHECKOUT_BUSY").is_some()
+                    && params.text == "Check the checkout reservation")
+                    .then(|| self.workspace_creation().try_lock().ok())
+                    .flatten();
                 let reservation = self.try_reserve_checkout()?;
                 self.reconcile_worktree(&params.thread_id, &reservation)
                     .await?;
