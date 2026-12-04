@@ -268,7 +268,7 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
     h.send(&side.thread_id, "Why two helpers?").await;
     let mut driver = h.driver().await;
     let prompt = driver.prompt().await;
-    assert!(prompt.starts_with("You are in a side chat"), "{prompt}");
+    assert!(prompt.starts_with("You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task."), "{prompt}");
     assert!(prompt.contains("do not continue"));
     assert!(prompt.contains("User: Refactor the parser module"));
     assert!(prompt.contains("Assistant: I split parse_line into two helpers."));
@@ -301,6 +301,102 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
 
     h.send(&side.thread_id, "And the tests?").await;
     assert_eq!(driver.prompt().await, "And the tests?");
+}
+
+#[derive(serde::Deserialize)]
+struct SideChatRecording {
+    agent: String,
+    parent_prompt: String,
+    parent_reply: String,
+    side_prompt: String,
+    side_reply: String,
+    forwarded_prompt: String,
+}
+
+#[tokio::test]
+async fn recorded_side_chats_replay_in_separate_threads() {
+    let recordings: Vec<SideChatRecording> =
+        serde_json::from_str(include_str!("fixtures/side-chat-recordings.json")).unwrap();
+    assert_eq!(
+        recordings
+            .iter()
+            .map(|trace| trace.agent.as_str())
+            .collect::<Vec<_>>(),
+        ["claude", "codex", "agy"]
+    );
+    for trace in recordings {
+        let mut h = harness().await;
+        let parent = h.parent.thread_id.clone();
+        h.subscribe(&parent).await;
+        h.send(&parent, &trace.parent_prompt).await;
+        let mut main = h.driver().await;
+        assert_eq!(main.prompt().await, trace.parent_prompt);
+        main.reply(&trace.parent_reply);
+        h.turn_ended(&parent).await;
+
+        let side = h.fork(&parent).await.unwrap();
+        h.subscribe(&side.thread_id).await;
+        h.send(&side.thread_id, &trace.side_prompt).await;
+        let mut child = h.driver().await;
+        assert_eq!(
+            child.prompt().await,
+            trace
+                .forwarded_prompt
+                .replace("<parent_id>", parent.as_str()),
+            "{}",
+            trace.agent
+        );
+        child.reply(&trace.side_reply);
+        h.turn_ended(&side.thread_id).await;
+
+        let runs = h.store.runs(&parent).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].ended_at.is_some());
+        assert!(matches!(
+            main.commands.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        let side_items = h.store.timeline(&side.thread_id).unwrap();
+        assert!(side_items.iter().any(
+            |item| matches!(&item.body, ItemBody::AgentMsg { text } if text == &trace.side_reply)
+        ));
+        assert!(side_items.iter().any(|item| matches!(&item.body, ItemBody::UserMsg { text, .. } if text == &trace.side_prompt)));
+    }
+}
+
+#[tokio::test]
+async fn a_side_chat_answer_does_not_interrupt_an_active_parent_turn() {
+    let mut h = harness().await;
+    let parent = h.parent.thread_id.clone();
+    h.subscribe(&parent).await;
+    h.send(&parent, "Review the parser").await;
+    let mut main = h.driver().await;
+    assert_eq!(main.prompt().await, "Review the parser");
+    main.reply("The parser handles key-value pairs.");
+    h.turn_ended(&parent).await;
+
+    h.send(&parent, "Now inspect the tests").await;
+    assert_eq!(main.prompt().await, "Now inspect the tests");
+    let side = h.fork(&parent).await.unwrap();
+    h.subscribe(&side.thread_id).await;
+    h.send(&side.thread_id, "What does the parser handle?")
+        .await;
+    let mut separate = h.driver().await;
+    let prompt = separate.prompt().await;
+    assert!(prompt.contains("Assistant: The parser handles key-value pairs."));
+    separate.reply("Key-value pairs.");
+    h.turn_ended(&side.thread_id).await;
+
+    assert_eq!(
+        h.store.thread(&parent).unwrap().status,
+        s1_protocol::model::ThreadStatus::Running
+    );
+    assert!(matches!(
+        main.commands.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    main.reply("The tests cover empty values.");
+    h.turn_ended(&parent).await;
 }
 
 #[tokio::test]
