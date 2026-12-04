@@ -40,6 +40,8 @@ pub enum StoreError {
     NotFound(&'static str),
     #[error("already exists")]
     AlreadyExists,
+    #[error("thread busy")]
+    ThreadBusy,
     #[error("already resolved")]
     AlreadyResolved,
 }
@@ -49,6 +51,7 @@ impl From<StoreError> for RpcError {
         match err {
             StoreError::NotFound(kind) => RpcError::new(ErrorCode::NotFound).with("kind", kind),
             StoreError::AlreadyExists => RpcError::new(ErrorCode::AlreadyExists),
+            StoreError::ThreadBusy => RpcError::new(ErrorCode::ThreadBusy),
             StoreError::AlreadyResolved => RpcError::new(ErrorCode::AlreadyResolved),
             other => RpcError::internal(other),
         }
@@ -264,7 +267,7 @@ impl Store {
     }
 
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        self.create_thread_at(new, at, None, None, false)
+        self.create_thread_at(new, at, None, None, false, None)
     }
 
     pub(crate) fn create_thread_at(
@@ -274,7 +277,9 @@ impl Store {
         worktree_path: Option<String>,
         branch: Option<String>,
         name_worktree_branch: bool,
+        setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
     ) -> StoreResult<ThreadSummary> {
+        let (strategy, initial) = setup.unzip();
         let thread = ThreadSummary {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
@@ -294,6 +299,7 @@ impl Store {
             worktree_path,
             worktree_removed: false,
             worktree_recovery: None,
+            worktree_setup: strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase),
             branch,
             git_status: None,
             context_updated_at: None,
@@ -302,11 +308,13 @@ impl Store {
             created_at: at,
             updated_at: at,
         };
-        self.lock().execute(
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -323,9 +331,16 @@ impl Store {
                 thread.creation_source.as_str(),
                 thread.worktree_path,
                 thread.branch,
-                name_worktree_branch
+                name_worktree_branch,
+                thread.worktree_setup.map(|stage| stage.as_str()),
+                strategy.map(serde_json::to_string).transpose()?,
             ],
         )?;
+        if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
+            let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
+            Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?;
+        }
+        tx.commit()?;
         Ok(thread)
     }
 
@@ -493,6 +508,9 @@ impl Store {
     pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM threads WHERE thread_id=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled')))", [id.as_str()], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::ThreadBusy);
+        }
         let children: Vec<ThreadId> = {
             let mut stmt =
                 tx.prepare("SELECT thread_id FROM threads WHERE parent_thread_id = ?1")?;
@@ -539,6 +557,9 @@ impl Store {
     pub fn remove_project(&self, id: &ProjectId) -> StoreResult<Vec<ThreadId>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM threads WHERE project_id=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled')))", [id.as_str()], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::ThreadBusy);
+        }
         let threads: Vec<ThreadId> = {
             let mut stmt = tx.prepare("SELECT thread_id FROM threads WHERE project_id = ?1")?;
             let rows = stmt.query_map([id.as_str()], |r| r.get::<_, String>(0))?;
@@ -1177,7 +1198,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1221,6 +1242,10 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         worktree_path: r.get(10)?,
         worktree_removed: r.get(31)?,
         worktree_recovery: json_column(32, r.get(32)?)?,
+        worktree_setup: r
+            .get::<_, Option<String>>(33)?
+            .map(|value| parse_column(33, &value, s1_protocol::worktree::WorktreeSetup::parse))
+            .transpose()?,
         branch: r.get(11)?,
         git_status: json_column(27, r.get(27)?)?,
         delegation_result: json_column(28, r.get(28)?)?,

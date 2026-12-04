@@ -3817,3 +3817,21 @@ worktree.cleanup.advanced:
 worktree.protection.creationInterrupted:
   en: "Worktree creation was interrupted"
   zh-CN: "Worktree 创建已中断"
+worktree.setup.fetching:
+  en: "Fetching worktree base…"
+  zh-CN: "正在获取 Worktree 基准…"
+worktree.setup.naming:
+  en: "Naming branch…"
+  zh-CN: "正在命名分支…"
+worktree.setup.cancelling:
+  en: "Cancelling worktree setup…"
+  zh-CN: "正在取消创建 Worktree…"
+worktree.setup.cancelled:
+  en: "Worktree setup cancelled."
+  zh-CN: "已取消创建 Worktree。"
+worktree.setup.failed:
+  en: "Worktree setup failed."
+  zh-CN: "未能完成 Worktree 设置。"
+worktree.setup.local:
+  en: "Use local checkout"
+  zh-CN: "使用本机检出"

@@ -187,6 +187,10 @@ impl Session {
             | GitPush::NAME
             | GitStatusRefresh::NAME
             | TerminalOpen::NAME
+            | s1_protocol::ops::ThreadProvision::NAME
+            | s1_protocol::ops::WorktreeSetupRetry::NAME
+            | s1_protocol::ops::WorktreeSetupLocal::NAME
+            | s1_protocol::ops::MessageSend::NAME
             | ThreadCreate::NAME
             | ThreadDelete::NAME
             | ThreadFork::NAME

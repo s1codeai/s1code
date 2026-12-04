@@ -276,6 +276,34 @@ pub async fn add(
     oid: &str,
     track: Option<&str>,
 ) -> Result<(), GitError> {
+    create_branch(repository, worktree, oid).await?;
+    checkout_branch(repository, worktree, track).await
+}
+
+pub(crate) fn setup_ref(tree: &Worktree) -> String {
+    format!("refs/s1code/setup/{}", tree.lock_reason)
+}
+
+pub(crate) async fn create_claimed_branch(
+    repository: &Path,
+    tree: &Worktree,
+    oid: &str,
+) -> Result<(), GitError> {
+    let reference = format!("refs/heads/{}", tree.branch);
+    git(repository, &["check-ref-format", "--branch", &tree.branch]).await?;
+    let marker = setup_ref(tree);
+    let transaction =
+        format!("start\ncreate {reference} {oid}\ncreate {marker} {oid}\nprepare\ncommit\n");
+    GitCommand::new(repository)
+        .args(["update-ref", "--stdin"])
+        .stdin(transaction.into_bytes())
+        .run()
+        .await
+        .map_err(GitError::Process)?;
+    Ok(())
+}
+
+async fn create_branch(repository: &Path, worktree: &Worktree, oid: &str) -> Result<(), GitError> {
     if worktree.branch.starts_with('-') || oid.starts_with('-') {
         return Err(GitError::Failed(
             "Ref names cannot start with '-'.".to_owned(),
@@ -286,6 +314,14 @@ pub async fn add(
         &["branch", "--no-track", "--", &worktree.branch, oid],
     )
     .await?;
+    Ok(())
+}
+
+pub(crate) async fn checkout_branch(
+    repository: &Path,
+    worktree: &Worktree,
+    track: Option<&str>,
+) -> Result<(), GitError> {
     if let Some(base) = track.filter(|base| base.starts_with("refs/remotes/")) {
         let base_key = format!("branch.{}.s1codeBaseUpstream", worktree.branch);
         if git(repository, &["config", "--local", &base_key, base])
@@ -455,9 +491,25 @@ pub(crate) async fn mark_provision(repository: &Path, worktree: &Worktree) -> bo
 pub(crate) async fn rollback(repository: &Path, worktree: &Worktree, oid: &str) -> bool {
     if head(&worktree.path).await.as_deref().ok() != Some(oid)
         || current_branch(&worktree.path).await.as_deref() != Some(&worktree.branch)
-        || !unlock(repository, worktree).await
     {
         return false;
+    }
+    if owns_registration(repository, worktree).await {
+        if !mark_provision(repository, worktree).await || !unlock(repository, worktree).await {
+            return false;
+        }
+    } else {
+        let Ok(common) = common_dir(repository).await else {
+            return false;
+        };
+        let Some(admin) = admin_directory(&worktree.path, &common) else {
+            return false;
+        };
+        if !has_provision(&admin, &worktree.lock_reason)
+            || !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return false;
+        }
     }
     remove_registration(repository, &worktree.path.to_string_lossy())
         .await

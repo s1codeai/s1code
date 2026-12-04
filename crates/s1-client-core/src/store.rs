@@ -268,6 +268,7 @@ mod tests {
                     worktree_path: None,
                     worktree_removed: false,
                     worktree_recovery: None,
+                    worktree_setup: None,
                     branch: None,
                     git_status: None,
                     context_updated_at: None,

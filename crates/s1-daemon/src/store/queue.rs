@@ -180,7 +180,19 @@ impl Store {
     ) -> StoreResult<Enqueued> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        if let Some(item) = accepted_item(&tx, thread, client_msg_id)? {
+        let result = Self::enqueue_in(&tx, thread, client_msg_id, message, at)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub(super) fn enqueue_in(
+        tx: &rusqlite::Transaction<'_>,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+        at: Timestamp,
+    ) -> StoreResult<Enqueued> {
+        if let Some(item) = accepted_item(tx, thread, client_msg_id)? {
             return Ok(Enqueued::Duplicate(item));
         }
         let entry = QueuedMessage {
@@ -225,7 +237,6 @@ impl Store {
                 position
             ],
         )?;
-        tx.commit()?;
         Ok(Enqueued::New(Box::new(entry)))
     }
 

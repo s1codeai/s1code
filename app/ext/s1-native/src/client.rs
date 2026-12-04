@@ -290,7 +290,7 @@ impl Client {
             project_id,
             agent_id,
             ThreadOptions {
-                workspace: None,
+                initial_message: None,                workspace: None,
                 permission_mode,
                 interaction_mode: InteractionMode::Default,
                 model,
@@ -308,6 +308,7 @@ impl Client {
         options: ThreadOptions,
     ) -> ActionResult {
         let ThreadOptions {
+            initial_message,
             workspace,
             permission_mode,
             interaction_mode,
@@ -316,6 +317,7 @@ impl Client {
             title,
         } = options;
         let action = Action::CreateThread(NewThread {
+            initial_message,
             workspace_strategy: workspace.map(Into::into),
             interaction_mode: interaction_mode.into(),
             project_id,
@@ -536,6 +538,18 @@ impl Client {
 
     pub async fn move_to_worktree(env_id: String, thread_id: String) -> ActionResult {
         run(&env_id, Ok(Action::MoveToWorktree { thread_id })).await
+    }
+
+    pub async fn cancel_setup(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::CancelSetup(thread_id))).await
+    }
+
+    pub async fn retry_setup(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::RetrySetup(thread_id))).await
+    }
+
+    pub async fn use_local_checkout(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::UseLocal(thread_id))).await
     }
 
     pub async fn restore_worktree(env_id: String, thread_id: String) -> ActionResult {

@@ -5,6 +5,8 @@ use rusqlite::OptionalExtension;
 use crate::git::worktree::Worktree;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::ThreadSummary;
+use s1_protocol::ops::WorkspaceStrategy;
+use s1_protocol::worktree::WorktreeSetup;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeCleanupTrigger, WorktreeRecovery};
 
 use super::{Store, StoreResult, json_column};
@@ -187,6 +189,7 @@ pub(crate) struct WorktreeClaim {
     pub interrupted: bool,
     pub branch_oid: Option<String>,
     pub rollback_failed: bool,
+    pub rename_to: Option<String>,
 }
 
 impl Store {
@@ -197,7 +200,85 @@ impl Store {
         base_oid: &str,
         branch_oid: &str,
     ) -> StoreResult<()> {
+        self.claim_setup_checkout(None, repository, tree, base_oid, branch_oid)
+    }
+
+    pub(crate) fn setup_strategy(&self, id: &ThreadId) -> StoreResult<WorkspaceStrategy> {
+        let raw: String = self.lock().query_row(
+            "SELECT worktree_strategy FROM threads WHERE thread_id=?1",
+            [id.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+
+    pub(crate) fn set_setup(
+        &self,
+        id: &ThreadId,
+        stage: Option<WorktreeSetup>,
+        detach: bool,
+    ) -> StoreResult<()> {
         self.lock().execute(
+            "UPDATE threads SET worktree_setup=?2, worktree_strategy=CASE WHEN ?2 IS NULL THEN NULL ELSE worktree_strategy END,
+                worktree_path=CASE WHEN ?3 THEN NULL ELSE worktree_path END, branch=CASE WHEN ?3 THEN NULL ELSE branch END,
+                worktree_removed=CASE WHEN ?3 THEN 0 ELSE worktree_removed END, worktree_recovery=CASE WHEN ?3 THEN NULL ELSE worktree_recovery END,
+                git_status=CASE WHEN ?3 THEN NULL ELSE git_status END WHERE thread_id=?1",
+            rusqlite::params![id.as_str(), stage.map(|stage| stage.as_str()), detach])?;
+        Ok(())
+    }
+
+    pub(crate) fn note_setup_naming_failure(&self, id: &ThreadId) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE threads SET name_worktree_branch=-1 WHERE thread_id=?1",
+            [id.as_str()],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn take_setup_naming_failure(&self, id: &ThreadId) -> StoreResult<bool> {
+        Ok(self.lock().execute("UPDATE threads SET name_worktree_branch=0 WHERE thread_id=?1 AND name_worktree_branch=-1", [id.as_str()])? != 0)
+    }
+
+    pub(crate) fn plan_setup_rename(&self, tree: &Worktree, name: &str) -> StoreResult<()> {
+        self.lock().execute(
+            "UPDATE worktree_claims SET rename_to=?2 WHERE lock_reason=?1",
+            [&tree.lock_reason, name],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn detach_setup_checkout(&self, id: &ThreadId, tree: &Worktree) -> StoreResult<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM worktree_claims WHERE path=?1 AND lock_reason=?2",
+            rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason],
+        )?;
+        tx.execute("UPDATE threads SET worktree_path=NULL, branch=NULL, git_status=NULL, worktree_removed=0, worktree_recovery=NULL WHERE thread_id=?1 AND worktree_path=?2", rusqlite::params![id.as_str(), tree.path.to_string_lossy()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn claim_setup_checkout(
+        &self,
+        thread: Option<&ThreadId>,
+        repository: &Path,
+        tree: &Worktree,
+        base_oid: &str,
+        branch_oid: &str,
+    ) -> StoreResult<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        if let Some(id) = thread {
+            let changed = tx.execute(
+                "UPDATE threads SET worktree_setup = 'creating', worktree_path = ?2, branch = ?3, name_worktree_branch = ?4 WHERE thread_id = ?1 AND worktree_setup = 'fetching_base'",
+                rusqlite::params![id.as_str(), tree.path.to_string_lossy(), tree.branch, crate::git::branch_name::is_temporary(&tree.branch)],
+            )?;
+            if changed == 0 {
+                return Err(super::StoreError::AlreadyResolved);
+            }
+        }
+        tx.execute(
             "INSERT INTO worktree_claims(path, repository, branch, lock_reason, base_oid, branch_oid)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
@@ -209,13 +290,14 @@ impl Store {
                 branch_oid
             ],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
     pub(crate) fn worktree_claims(&self) -> StoreResult<Vec<WorktreeClaim>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
-            "SELECT path, repository, branch, lock_reason, interrupted, branch_oid, rollback_failed FROM worktree_claims ORDER BY path",
+            "SELECT path, repository, branch, lock_reason, interrupted, branch_oid, rollback_failed, rename_to FROM worktree_claims ORDER BY path",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(WorktreeClaim {
@@ -228,6 +310,7 @@ impl Store {
                 interrupted: row.get(4)?,
                 branch_oid: row.get(5)?,
                 rollback_failed: row.get(6)?,
+                rename_to: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

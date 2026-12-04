@@ -546,7 +546,7 @@ export type ThreadChoice = { projectId: string; agentId: string; mode: Permissio
 export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
   const { projectId, agentId, mode, model, effort, plan, workspace } = choice;
-  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text), workspace });
+  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text), initialMessage: text, workspace });
   if (created.ok && created.id) preferredProjectSignal.set(projectId);
   return created;
 }

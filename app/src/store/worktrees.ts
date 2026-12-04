@@ -35,3 +35,7 @@ export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
 export const moveToWorktree = (thread: ThreadView) => Client.moveToWorktree(thread.envId, thread.threadId);
 
 export const restoreWorktree = (thread: ThreadView) => Client.restoreWorktree(thread.envId, thread.threadId);
+
+export const cancelSetup = (thread: ThreadView) => Client.cancelSetup(thread.envId, thread.threadId);
+export const retrySetup = (thread: ThreadView) => Client.retrySetup(thread.envId, thread.threadId);
+export const useLocalCheckout = (thread: ThreadView) => Client.useLocalCheckout(thread.envId, thread.threadId);

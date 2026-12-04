@@ -22,6 +22,13 @@ case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
+  app/visual/worktree-setup.test.tsx)
+    SEED_GIT=1 seed sandbox "setup"
+    mkdir -p "$work/sandbox/.git/hooks"
+    mkfifo "$work/gate"
+    git -C "$work/sandbox" config core.hooksPath "$work/sandbox/.git/hooks"
+    printf '#!/bin/sh\nexec cat "%s"\n' "$work/gate" > "$work/sandbox/.git/hooks/post-checkout"
+    chmod +x "$work/sandbox/.git/hooks/post-checkout" ;;
   app/visual/git-diverged.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
     git init -q --bare --initial-branch=main "$work/origin.git"

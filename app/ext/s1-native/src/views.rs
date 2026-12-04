@@ -118,6 +118,7 @@ pub struct WorktreeOptionsView {
 
 #[derive(Debug, Clone, JsObject)]
 pub struct ThreadOptions {
+    pub initial_message: Option<String>,
     pub workspace: Option<WorkspaceRequest>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: crate::codes::InteractionMode,
@@ -235,6 +236,7 @@ pub struct ThreadView {
     pub worktree_path: Option<String>,
     pub worktree_members: u32,
     pub worktree_removed: bool,
+    pub worktree_setup: Option<crate::codes::WorktreeSetup>,
     pub worktree_recovery: Option<crate::codes::WorktreeRecovery>,
     pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
@@ -570,6 +572,7 @@ pub fn thread(
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
         worktree_members,
         worktree_removed: t.worktree_removed,
+        worktree_setup: t.worktree_setup.map(Into::into),
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).map(Into::into),
         branch: t.branch.clone(),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {

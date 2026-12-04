@@ -439,6 +439,9 @@ impl Runtime {
         let Ok(thread) = self.store().thread(&self.thread_id) else {
             return;
         };
+        if thread.worktree_setup.is_some() {
+            return;
+        }
         if thread.worktree_path.is_some()
             && (thread.worktree_removed || !path.join(".git").exists())
             && let Some(engine) = self.shared.engine.upgrade()

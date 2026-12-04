@@ -218,6 +218,9 @@ impl Engine {
 
     pub async fn reconcile_worktrees_on_startup(&self) -> Result<(), RpcError> {
         for thread in self.store().threads()? {
+            if thread.worktree_setup.is_some() {
+                continue;
+            }
             let (_, _reservation) = self.reserve_thread(&thread.thread_id).await?;
             if let Err(error) = self.reconcile_worktree(&thread.thread_id).await
                 && error.code != ErrorCode::WorktreeUnavailable
@@ -239,6 +242,9 @@ impl Engine {
         explicit: bool,
     ) -> Result<(), RpcError> {
         let thread = self.store().thread(id)?;
+        if thread.worktree_setup.is_some() {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
         if !explicit
             && let Some(status @ (WorktreeRecovery::Failed | WorktreeRecovery::BranchInUse)) =
                 thread.worktree_recovery

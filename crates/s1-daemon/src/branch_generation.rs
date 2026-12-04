@@ -28,14 +28,20 @@ pub(crate) async fn rename_first_branch(
         .branch
         .filter(|branch| branch_name::is_temporary(branch))?;
     let path = thread.worktree_path?;
+    if shared.store.take_setup_naming_failure(thread_id).ok()? {
+        return Some(expected);
+    }
     let cwd = Path::new(&path);
     if !cwd.join(".git").is_file()
         || worktree::current_branch(cwd).await.as_deref() != Some(expected.as_str())
     {
         return None;
     }
-    let (provider, effective) = shared.launcher.text_generator(&thread.agent_id)?;
-    let model = provider.text_model()?;
+    shared
+        .launcher
+        .text_generator(&thread.agent_id)?
+        .0
+        .text_model()?;
     if !shared
         .store
         .claim_branch_naming(thread_id, &path, &expected)
@@ -46,26 +52,10 @@ pub(crate) async fn rename_first_branch(
     let names = attachments
         .iter()
         .map(|item| item.attachment.name.as_str())
-        .collect::<Vec<_>>();
-    let message = crate::titles::limit_message(text, 8_000);
-    let request = TextRequest {
-        program: effective.program,
-        env: effective.env,
-        cwd: cwd.to_owned(),
-        prompt: format!(
-            "Generate a short git branch name for the task in the user message. Return only a concise topic, without a prefix.\n\nUser message:\n{message}\nAttachments: {}",
-            names.join(", ")
-        ),
-        schema: json!({
-            "type": "object",
-            "properties": { "branch": { "type": "string" } },
-            "required": ["branch"],
-            "additionalProperties": false
-        }),
-        model: model.to_owned(),
-        effort: None,
-    };
-    let Some(branch) = generated_branch(provider.generate(request)).await else {
+        .collect::<Vec<_>>()
+        .join(", ");
+    let branch = suggest(shared, &thread.agent_id, cwd, text, &names).await;
+    let Some(branch) = branch else {
         return Some(expected);
     };
     let common = worktree::common_dir(cwd).await.ok()?;
@@ -123,6 +113,36 @@ pub(crate) async fn rename_first_branch(
         }
     }
     None
+}
+
+pub(crate) async fn suggest(
+    shared: &Shared,
+    agent_id: &str,
+    cwd: &Path,
+    text: &str,
+    names: &str,
+) -> Option<String> {
+    let (provider, effective) = shared.launcher.text_generator(agent_id)?;
+    let model = provider.text_model()?;
+    let message = crate::titles::limit_message(text, 8_000);
+    let request = TextRequest {
+        program: effective.program,
+        env: effective.env,
+        cwd: cwd.to_owned(),
+        prompt: format!(
+            "Generate a short git branch name for the task in the user message. Return only a concise topic, without a prefix.\n\nUser message:\n{message}\nAttachments: {}",
+            names
+        ),
+        schema: json!({
+            "type": "object",
+            "properties": { "branch": { "type": "string" } },
+            "required": ["branch"],
+            "additionalProperties": false
+        }),
+        model: model.to_owned(),
+        effort: None,
+    };
+    generated_branch(provider.generate(request)).await
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

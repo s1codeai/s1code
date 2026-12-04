@@ -196,6 +196,8 @@ pub struct ThreadSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_recovery: Option<crate::worktree::WorktreeRecovery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_setup: Option<crate::worktree::WorktreeSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_status: Option<GitStatus>,

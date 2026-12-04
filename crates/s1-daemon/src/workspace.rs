@@ -1,3 +1,4 @@
+mod provision;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::event::EnvEvent;
@@ -18,6 +19,8 @@ use crate::worktrees_directory::{self, DirectoryError};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum WorkspaceError {
+    #[error("{0:?}")]
+    Setup(#[from] RpcError),
     #[error("not a Git repository")]
     NotRepository,
     #[error("base ref does not resolve to a commit")]
@@ -47,6 +50,7 @@ pub(crate) enum WorkspaceError {
 impl From<WorkspaceError> for RpcError {
     fn from(error: WorkspaceError) -> Self {
         match error {
+            WorkspaceError::Setup(error) => error,
             WorkspaceError::NotRepository => ErrorCode::NotARepository.into(),
             WorkspaceError::BaseRef => Self::new(ErrorCode::InvalidParams).with("field", "baseRef"),
             WorkspaceError::NoCommits => ErrorCode::WorktreeNoCommits.into(),
@@ -113,6 +117,7 @@ impl PreparedWorkspace {
             path.map(|path| path.to_string_lossy().into_owned()),
             branch.map(str::to_owned),
             matches!(self, Self::New { tree, .. } if branch_name::is_temporary(&tree.branch)),
+            None,
         )
     }
 
@@ -198,6 +203,14 @@ impl Engine {
                 let wanted =
                     std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
                 let reservation = self.checkout_lock(&wanted).lock_owned().await;
+                if self
+                    .store()
+                    .worktree_claims()?
+                    .iter()
+                    .any(|claim| claim.tree.path == wanted)
+                {
+                    return Err(WorkspaceError::ExistingWorktree);
+                }
                 let registered = worktree::worktree_paths(root)
                     .await
                     .into_iter()
@@ -244,7 +257,7 @@ impl Engine {
         start_from_origin: bool,
     ) -> Result<(Worktree, bool), WorkspaceError> {
         let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
-        let tree = self.add_worktree(root, &base, branch).await?;
+        let tree = self.add_worktree(root, &base, branch, None).await?;
         Ok((tree, base.remote))
     }
 
@@ -316,6 +329,7 @@ impl Engine {
         root: &Path,
         base: &WorktreeBase,
         branch: Option<&str>,
+        setup: Option<&ThreadId>,
     ) -> Result<Worktree, WorkspaceError> {
         let _repo = self.checkout_lock(&base.common).lock_owned().await;
         let existing = worktree::local_branches(root).await;
@@ -352,7 +366,17 @@ impl Engine {
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
         self.store()
-            .claim_worktree(root, &tree, &base.oid, &base.oid)?;
+            .claim_setup_checkout(setup, root, &tree, &base.oid, &base.oid)?;
+        if let Some(id) = setup {
+            self.publish_setup(id)?;
+            worktree::create_claimed_branch(root, &tree, &base.oid)
+                .await
+                .map_err(WorkspaceError::Create)?;
+            worktree::checkout_branch(root, &tree, base.tracking.as_deref())
+                .await
+                .map_err(WorkspaceError::Create)?;
+            return Ok(tree);
+        }
         if let Err(error) = worktree::add(root, &tree, &base.oid, base.tracking.as_deref()).await {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
@@ -362,6 +386,9 @@ impl Engine {
 
     fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
         let thread = self.store().thread(id)?;
+        if thread.worktree_setup.is_some() {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
         if let Some(path) = &thread.worktree_path {
             return Err(RpcError::new(ErrorCode::AlreadyExists)
                 .with("reason", "already_in_worktree")
@@ -407,7 +434,7 @@ impl Engine {
         let (_, reservation) = self.reserve_thread(id).await?;
         self.local_handoff_thread(id)?;
         self.assert_checkout_idle(root, exempt).await?;
-        let tree = self.add_worktree(root, &base, branch).await?;
+        let tree = self.add_worktree(root, &base, branch, None).await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {
             self.assert_checkout_idle(root, exempt).await?;
@@ -504,17 +531,25 @@ impl Engine {
     }
 
     pub async fn recover_worktree_claims(&self) -> Result<(), RpcError> {
+        self.recover_setups().await?;
         let threads = self.store().threads()?;
         let roots = self.managed_worktree_roots();
         for claim in self.store().worktree_claims()? {
             let tree = &claim.tree;
             let associated = threads.iter().any(|thread| {
-                !thread.worktree_removed
+                (!thread.worktree_removed
+                    || thread.worktree_recovery
+                        == Some(s1_protocol::worktree::WorktreeRecovery::Restoring))
                     && thread
                         .worktree_path
                         .as_deref()
                         .is_some_and(|path| Path::new(path) == tree.path)
             });
+            if threads.iter().any(|t| {
+                t.worktree_setup.is_some() && t.worktree_path.as_deref() == tree.path.to_str()
+            }) {
+                continue;
+            }
             if associated
                 && tree.path.join(".git").is_file()
                 && worktree::current_branch(&tree.path).await.is_some()

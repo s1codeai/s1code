@@ -16,6 +16,7 @@ use crate::session::{self, Session};
 use crate::views::{self, DaemonInfoView};
 
 pub struct NewThread {
+    pub initial_message: Option<String>,
     pub workspace_strategy: Option<s1_protocol::ops::WorkspaceStrategy>,
     pub interaction_mode: s1_protocol::task::InteractionMode,
     pub project_id: String,
@@ -58,6 +59,9 @@ pub enum Action {
     MoveToWorktree {
         thread_id: String,
     },
+    CancelSetup(String),
+    RetrySetup(String),
+    UseLocal(String),
     RestoreWorktree {
         thread_id: String,
     },
@@ -168,6 +172,9 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                     .await,
             )
         }
+        Action::CancelSetup(id) => done(session.request::<s1_protocol::ops::WorktreeSetupCancel>(&thread_ref(id)).await),
+        Action::RetrySetup(id) => done(session.request::<s1_protocol::ops::WorktreeSetupRetry>(&thread_ref(id)).await),
+        Action::UseLocal(id) => done(session.request::<s1_protocol::ops::WorktreeSetupLocal>(&thread_ref(id)).await),
         Action::RestoreWorktree { thread_id } => done(
             session
                 .request::<s1_protocol::ops::WorktreeRestore>(&thread_ref(thread_id))
@@ -263,7 +270,12 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         effort: optional(new.effort),
         interaction_mode: Some(new.interaction_mode),
     };
-    match session.request::<ThreadCreate>(&params).await {
+    let result = if matches!(params.workspace_strategy, Some(s1_protocol::ops::WorkspaceStrategy::Worktree { .. })) {
+        session.request::<s1_protocol::ops::ThreadProvision>(&s1_protocol::ops::ThreadProvisionParams {create: params, initial_message: new.initial_message}).await
+    } else {
+        session.request::<ThreadCreate>(&params).await
+    };
+    match result {
         Ok(thread) => ActionResult::with_id(thread.thread_id.to_string()),
         Err(error) => failed(error),
     }
@@ -291,13 +303,14 @@ async fn send_message(
     fresh_context: bool,
     initial: bool,
 ) -> ActionResult {
+    let thread_id = ThreadId::from_raw(thread_id);
     let client_msg_id = if initial {
-        s1_protocol::ids::ClientMsgId::from_raw(format!("cm_initial_{thread_id}"))
+        s1_protocol::ids::ClientMsgId::initial(&thread_id)
     } else {
         session::client_msg_id(&session)
     };
     let params = MessageSendParams {
-        thread_id: ThreadId::from_raw(thread_id),
+        thread_id,
         client_msg_id,
         text,
         fresh_context,

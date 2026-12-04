@@ -99,7 +99,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
     client.hello("worktree-crash").await.unwrap();
     let project = client
         .request::<ProjectCreate>(&ProjectCreateParams {
-            workspace_root: repo,
+            workspace_root: repo.clone(),
             name: None,
             default_agent_id: None,
         })
@@ -128,18 +128,114 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
         .unwrap()
         .unwrap();
     assert_eq!(claimed.as_deref(), Some("claimed"));
+    let (observer, _events) = DaemonClient::connect(&socket).await.unwrap();
+    observer.hello("observe-create").await.unwrap();
+    let snapshot = observer
+        .request::<s1_protocol::ops::EnvSubscribe>(&Empty {})
+        .await
+        .unwrap();
+    let pending = snapshot
+        .threads
+        .iter()
+        .find(|thread| thread.title == "Interrupted checkout")
+        .expect("provisioning must be visible before Git finishes");
+    assert_eq!(
+        serde_json::to_value(pending).unwrap()["worktree_setup"],
+        "creating"
+    );
+    let pending_id = pending.thread_id.clone();
     child.kill().await.unwrap();
     release_writer.write_all(b"continue\n").unwrap();
     assert!(launch.await.unwrap().is_err());
 
     let mut restarted = daemon(&home, &socket, &root.join("claimed"), &release).await;
-    let (client, _events) = DaemonClient::connect(&socket).await.unwrap();
+    let (client, mut events) = DaemonClient::connect(&socket).await.unwrap();
     client.hello("worktree-restarted").await.unwrap();
+    let snapshot = client
+        .request::<s1_protocol::ops::EnvSubscribe>(&Empty {})
+        .await
+        .unwrap();
+    let recovered = snapshot
+        .threads
+        .iter()
+        .find(|thread| thread.thread_id == pending_id)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(recovered).unwrap()["worktree_setup"],
+        "failed"
+    );
     let listed = client.request::<WorktreeList>(&Empty {}).await.unwrap();
-    assert!(listed.worktrees.iter().any(|entry| {
-        entry.branch.as_deref() == Some("test/interrupted")
-            && serde_json::to_value(entry.protection).unwrap() == "creation_interrupted"
-            && entry.threads.is_empty()
-    }));
+    assert!(
+        listed
+            .worktrees
+            .iter()
+            .all(|entry| !entry.threads.is_empty())
+    );
+    use s1_protocol::event::EnvEvent;
+    use s1_protocol::ops::{ThreadRef, WorktreeSetupCancel, WorktreeSetupRetry};
+    use s1_protocol::worktree::WorktreeSetup;
+    let reference = ThreadRef {
+        thread_id: pending_id,
+    };
+    client
+        .request::<WorktreeSetupRetry>(&reference)
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(15), signal_reader.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .as_deref(),
+        Some("claimed")
+    );
+    client
+        .request::<WorktreeSetupCancel>(&reference)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while let Some(event) = events.recv().await {
+            if let Some(EnvEvent::ThreadUpserted { thread }) = event.env_event()
+                && thread.thread_id == reference.thread_id
+                && thread.worktree_setup == Some(WorktreeSetup::Cancelled)
+            {
+                assert!(thread.worktree_path.is_none());
+                return;
+            }
+        }
+        panic!("disconnected before cancellation");
+    })
+    .await
+    .unwrap();
+    assert!(!Path::new(pending.worktree_path.as_deref().unwrap()).exists());
+    let branches = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["branch", "--list", "test/interrupted"])
+        .output()
+        .unwrap();
+    assert!(branches.status.success() && branches.stdout.is_empty());
+    std::fs::remove_file(hook).unwrap();
+    client
+        .request::<WorktreeSetupRetry>(&reference)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while let Some(event) = events.recv().await {
+            if let Some(EnvEvent::ThreadUpserted { thread }) = event.env_event()
+                && thread.thread_id == reference.thread_id
+                && thread.worktree_setup.is_none()
+            {
+                assert!(
+                    Path::new(thread.worktree_path.as_deref().unwrap())
+                        .join(".git")
+                        .is_file()
+                );
+                return;
+            }
+        }
+        panic!("disconnected before retry finished");
+    })
+    .await
+    .unwrap();
     restarted.kill().await.unwrap();
 }

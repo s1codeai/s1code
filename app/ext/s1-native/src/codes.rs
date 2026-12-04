@@ -341,6 +341,9 @@ mirror!(
     }
 );
 mirror!(
+    WorktreeSetup = worktree::WorktreeSetup { FetchingBase, Creating, Naming, Cancelling, Cancelled, Failed }
+);
+mirror!(
     WorktreeRecovery = worktree::WorktreeRecovery {
         Missing,
         Restorable,

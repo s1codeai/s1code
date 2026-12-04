@@ -507,6 +507,28 @@ op!(
     crate::worktree::WorktreePathParams,
     crate::worktree::WorktreeRemoval
 );
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadProvisionParams {
+    #[serde(flatten)]
+    pub create: ThreadCreateParams,
+    #[serde(default)]
+    pub initial_message: Option<String>,
+}
+
+op!(
+    ThreadProvision,
+    "thread.provision",
+    ThreadProvisionParams,
+    ThreadSummary
+);
+op!(
+    WorktreeSetupCancel,
+    "worktree.setup.cancel",
+    ThreadRef,
+    Empty
+);
+op!(WorktreeSetupRetry, "worktree.setup.retry", ThreadRef, Empty);
+op!(WorktreeSetupLocal, "worktree.setup.local", ThreadRef, Empty);
 op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
 op!(
     WorktreeBulkPreview,

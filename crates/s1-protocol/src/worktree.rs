@@ -9,6 +9,17 @@ pub struct WorktreeDiskPressure {
     pub free_bytes: u64,
 }
 
+crate::macros::string_enum! {
+    pub enum WorktreeSetup {
+        FetchingBase => "fetching_base",
+        Creating => "creating",
+        Naming => "naming",
+        Cancelling => "cancelling",
+        Cancelled => "cancelled",
+        Failed => "failed",
+    }
+}
+
 pub const BUILD_CACHE_DIRECTORIES: &[&str] = &[
     "target",
     "node_modules",

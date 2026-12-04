@@ -1036,7 +1036,10 @@ impl Engine {
             return Ok(Some(Shared));
         }
         for thread in &candidate.members {
-            if thread.status.is_busy() || self.store().queue_len(&thread.thread_id)? > 0 {
+            if thread.worktree_setup.is_some()
+                || thread.status.is_busy()
+                || self.store().queue_len(&thread.thread_id)? > 0
+            {
                 return Ok(Some(Running));
             }
         }
@@ -1700,7 +1703,10 @@ impl Engine {
             return Ok(Some(ContainsProject));
         }
         for member in &candidate.members {
-            if member.status.is_busy() || self.store().queue_len(&member.thread_id)? != 0 {
+            if member.worktree_setup.is_some()
+                || member.status.is_busy()
+                || self.store().queue_len(&member.thread_id)? != 0
+            {
                 return Ok(Some(Running));
             }
         }
@@ -2058,6 +2064,9 @@ impl Engine {
     async fn refresh_external_worktrees(&self) -> Result<(), RpcError> {
         let mut visited = BTreeSet::new();
         for thread in self.store().threads()? {
+            if thread.worktree_setup.is_some() {
+                continue;
+            }
             let Some(path) = thread.worktree_path.as_deref().map(Path::new) else {
                 continue;
             };

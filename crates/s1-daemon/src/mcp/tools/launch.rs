@@ -453,49 +453,62 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             "The selected provider does not support this attachment type.",
         ));
     }
-    let prepared = cx
-        .engine
-        .prepare_workspace(&project, &strategy)
-        .await
-        .map_err(|error| {
-            worktree_problem(
-                error,
-                &project,
-                &strategy,
-                cx.engine.worktree_start_from_origin(),
-            )
-        })?;
-    let thread = match prepared.record(
-        cx.engine,
-        NewThread {
-            project_id: project.project_id.clone(),
-            parent_thread_id: None,
-            title: first_line_title(&args.title).unwrap_or_else(|| args.title.as_str().to_owned()),
-            agent_id: selection.instance_id.clone(),
-            model_id: Some(selection.model.clone()).filter(|model| !model.is_empty()),
-            effort: effort_of(&selection.options),
-            permission_mode: runtime_mode,
-            interaction_mode,
-            created_by: Actor::Agent,
-            creation_source: CreationSource::Mcp,
-        },
-        now_ms(),
-    ) {
-        Ok(thread) => thread,
-        Err(err) => {
-            prepared.rollback(cx.engine).await;
-            return Err(err.into());
-        }
+    let new = NewThread {
+        project_id: project.project_id.clone(),
+        parent_thread_id: None,
+        title: first_line_title(&args.title).unwrap_or_else(|| args.title.as_str().to_owned()),
+        agent_id: selection.instance_id.clone(),
+        model_id: Some(selection.model.clone()).filter(|model| !model.is_empty()),
+        effort: effort_of(&selection.options),
+        permission_mode: runtime_mode,
+        interaction_mode,
+        created_by: Actor::Agent,
+        creation_source: CreationSource::Mcp,
     };
+    let (thread, prepared) =
+        if matches!(strategy, WorkspaceStrategy::Worktree { .. }) && !project.is_scratch() {
+            let (_, task) = cx.engine.begin_provision(new, strategy.clone(), None)?;
+            let thread = task
+                .await
+                .map_err(|error| ToolError::invalid(error.to_string()))?
+                .map_err(|error| {
+                    worktree_problem(
+                        error,
+                        &project,
+                        &strategy,
+                        cx.engine.worktree_start_from_origin(),
+                    )
+                })?;
+            (thread, None)
+        } else {
+            let prepared = cx
+                .engine
+                .prepare_workspace(&project, &strategy)
+                .await
+                .map_err(|error| {
+                    worktree_problem(
+                        error,
+                        &project,
+                        &strategy,
+                        cx.engine.worktree_start_from_origin(),
+                    )
+                })?;
+            let thread = prepared.record(cx.engine, new, now_ms())?;
+            (thread, Some(prepared))
+        };
     let claimed = match claim_pending(cx, &thread.thread_id, args.attachments.as_slice()) {
         Ok(claimed) => claimed,
         Err(err) => {
-            discard(cx, &thread.thread_id);
-            prepared.rollback(cx.engine).await;
+            if let Some(prepared) = prepared {
+                discard(cx, &thread.thread_id);
+                prepared.rollback(cx.engine).await;
+            }
             return Err(err);
         }
     };
-    prepared.release(cx.engine).await;
+    if let Some(prepared) = prepared {
+        prepared.release(cx.engine).await;
+    }
     let thread = if scratch {
         let seed = if message.trim().is_empty() {
             args.title.as_str()

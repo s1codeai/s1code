@@ -392,10 +392,10 @@ pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
         .map(str::to_owned)
 }
 
-async fn prepare_worktree(
+async fn child_worktree_strategy(
     engine: &Engine,
     parent: &ThreadSummary,
-) -> ToolResult<PreparedWorkspace> {
+) -> ToolResult<s1_protocol::ops::WorkspaceStrategy> {
     let project = engine.store().project(&parent.project_id)?;
     let root = PathBuf::from(&project.workspace_root);
     let parent_cwd = parent
@@ -405,18 +405,10 @@ async fn prepare_worktree(
     let base = worktree::head(&parent_cwd)
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
-    let (tree, _) = engine
-        .prepare_worktree_from_base(&root, &base.into(), None, false)
-        .await
-        .map_err(|err| {
-            ToolError::new(
-                FailureCode::OrchestrationError,
-                format!("Unable to prepare the child worktree: {err}"),
-            )
-        })?;
-    Ok(PreparedWorkspace::New {
-        repository: root,
-        tree,
+    Ok(s1_protocol::ops::WorkspaceStrategy::Worktree {
+        base_ref: base.into(),
+        branch: None,
+        start_from_origin: Some(false),
     })
 }
 
@@ -489,41 +481,39 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     let project = cx.store().project(&parent.project_id)?;
     let reservation =
         (isolation == Isolation::Shared || project.is_scratch()).then_some(reservation);
-    let workspace = match (isolation, project.is_scratch()) {
-        (_, true) => match &parent.worktree_path {
+    let new = NewThread {
+        project_id: parent.project_id.clone(),
+        parent_thread_id: Some(parent.thread_id.clone()),
+        title: title.clone(),
+        agent_id: agent.agent_id.clone(),
+        model_id: model.clone(),
+        effort: effort_of(&options),
+        permission_mode: runtime_mode,
+        interaction_mode,
+        created_by: Actor::Agent,
+        creation_source: CreationSource::Mcp,
+    };
+    let child = if isolation == Isolation::Worktree && !project.is_scratch() {
+        let strategy = child_worktree_strategy(cx.engine, &parent).await?;
+        let (_, task) = cx.engine.begin_provision(new, strategy, None)?;
+        task.await
+            .map_err(|error| ToolError::invalid(error.to_string()))?
+            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?
+    } else {
+        let workspace = match parent
+            .worktree_path
+            .as_ref()
+            .filter(|_| project.is_scratch())
+        {
             Some(path) => PreparedWorkspace::Existing {
                 path: PathBuf::from(path),
                 branch: None,
                 _reservation: None,
             },
             None => PreparedWorkspace::Root(None),
-        },
-        (Isolation::Shared, false) => PreparedWorkspace::Root(None),
-        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent).await?,
+        };
+        workspace.record(cx.engine, new, at)?
     };
-    let child = match workspace.record(
-        cx.engine,
-        NewThread {
-            project_id: parent.project_id.clone(),
-            parent_thread_id: Some(parent.thread_id.clone()),
-            title: title.clone(),
-            agent_id: agent.agent_id.clone(),
-            model_id: model.clone(),
-            effort: effort_of(&options),
-            permission_mode: runtime_mode,
-            interaction_mode,
-            created_by: Actor::Agent,
-            creation_source: CreationSource::Mcp,
-        },
-        at,
-    ) {
-        Ok(child) => child,
-        Err(err) => {
-            workspace.rollback(cx.engine).await;
-            return Err(err.into());
-        }
-    };
-    workspace.release(cx.engine).await;
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: Box::new(child.clone()),
     });
