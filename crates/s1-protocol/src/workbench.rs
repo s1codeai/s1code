@@ -353,6 +353,8 @@ pub struct GitPushParams {
     pub expected_branch: Option<String>,
     #[serde(default)]
     pub confirm_default: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_destination: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

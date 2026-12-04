@@ -1247,6 +1247,7 @@ pub struct GitCommitOptions {
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
     pub ok: bool,
     pub code: Option<FailureCode>,

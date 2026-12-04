@@ -411,6 +411,7 @@ fn git_action_error(error: s1_protocol::RpcError) -> crate::views::GitActionView
     crate::views::GitActionView {
         code: Some(error.code.into()),
         reason: text("reason"),
+        remote_ref: text("remote_ref"),
         branch: text("branch"),
         commit_sha: text("commit_sha"),
         stdout: text("stdout").unwrap_or_default(),
@@ -505,11 +506,13 @@ pub async fn git_push(
     thread_id: String,
     expected_branch: Option<String>,
     confirm_default: bool,
+        confirm_destination: Option<String>,
 ) -> crate::views::GitActionView {
     let params = s1_protocol::workbench::GitPushParams {
         thread_id: ThreadId::from_raw(thread_id),
         expected_branch,
         confirm_default,
+        confirm_destination,
     };
     git_action::<s1_protocol::ops::GitPush>(params, |result| crate::views::GitActionView {
         ok: true,

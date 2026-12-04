@@ -721,6 +721,7 @@ impl Client {
         thread_id: String,
         expected_branch: Option<String>,
         confirm_default: bool,
+        confirm_destination: Option<String>,
     ) -> crate::views::GitActionView {
         if !local(&env_id) {
             return crate::views::GitActionView {
@@ -728,7 +729,7 @@ impl Client {
                 ..Default::default()
             };
         }
-        workbench::git_push(thread_id, expected_branch, confirm_default).await
+        workbench::git_push(thread_id, expected_branch, confirm_default, confirm_destination).await
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

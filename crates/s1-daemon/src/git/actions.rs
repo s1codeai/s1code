@@ -57,6 +57,7 @@ struct PushTarget {
     branch: String,
     default: Option<String>,
     configured: bool,
+    set_tracking: bool,
 }
 
 impl PushTarget {
@@ -148,10 +149,11 @@ impl Git {
             "remote.pushDefault".to_owned(),
             format!("branch.{branch}.remote"),
         ] {
-            if let Some(remote) = self.config(&key).await
-                && remotes.contains(&remote)
-            {
-                return Some(remote);
+            if let Some(remote) = self.config(&key).await {
+                if remote == "." && key == format!("branch.{branch}.remote") {
+                    continue;
+                }
+                return remotes.contains(&remote).then_some(remote);
             }
         }
         remotes
@@ -174,11 +176,9 @@ impl Git {
         let tracked_branch = merge
             .as_deref()
             .and_then(|reference| reference.strip_prefix("refs/heads/"));
+        let set_tracking = tracked_remote.is_none() || tracked_branch.is_none();
         if let (Some(tracked_remote), Some(tracked_branch)) = (tracked_remote, tracked_branch)
-            && tracked_remote != "."
-            && worktree::remotes(&self.root)
-                .await
-                .contains(&tracked_remote)
+            && tracked_remote == remote
         {
             let upstream = format!("refs/remotes/{tracked_remote}/{tracked_branch}");
             let default = self.remote_default(&tracked_remote, true).await;
@@ -191,16 +191,16 @@ impl Git {
                     branch: tracked_branch.to_owned(),
                     default,
                     configured: true,
+                    set_tracking: false,
                 });
             }
-            if remote == tracked_remote {
-                return Ok(PushTarget {
-                    remote,
-                    branch: branch.to_owned(),
-                    default,
-                    configured: false,
-                });
-            }
+            return Ok(PushTarget {
+                remote,
+                branch: branch.to_owned(),
+                default,
+                configured: false,
+                set_tracking: true,
+            });
         }
         let default = self.remote_default(&remote, true).await;
         Ok(PushTarget {
@@ -208,6 +208,7 @@ impl Git {
             branch: branch.to_owned(),
             default,
             configured: false,
+            set_tracking,
         })
     }
 
@@ -762,7 +763,23 @@ impl Engine {
         }
         drop(guard);
         let target = git.push_target(&branch).await?;
-        if !params.confirm_default && target.needs_confirmation(&branch) {
+        let destination = format!("refs/heads/{}", target.branch);
+        let remote_ref = format!("{}:{destination}", target.remote);
+        let publish_key = format!("branch.{branch}.s1codePublishTarget");
+        let confirmed_destination = params.confirm_destination.as_deref() == Some(&remote_ref);
+        if target.branch != branch
+            && !confirmed_destination
+            && git.config(&publish_key).await.as_deref() != Some(&remote_ref)
+            && self
+                .store()
+                .worktree_provision(&root)?
+                .and_then(|provision| provision.published_ref)
+                .as_deref()
+                != Some(&format!("refs/remotes/{}/{}", target.remote, target.branch))
+        {
+            return Err(failure("push_destination_differs").with("remote_ref", remote_ref));
+        }
+        if !params.confirm_default && !confirmed_destination && target.needs_confirmation(&branch) {
             let reason = if target.default.is_none() {
                 "default_branch_unknown"
             } else {
@@ -779,7 +796,6 @@ impl Engine {
         let oid = worktree::resolve_commit(&root, &reference)
             .await
             .map_err(|_| failure("branch_changed"))?;
-        let destination = format!("refs/heads/{}", target.branch);
         let refspec = format!("{oid}:{destination}");
         drop(guard);
         let args = ["push", "--porcelain", "--", &target.remote, &refspec];
@@ -815,8 +831,20 @@ impl Engine {
             Some(common) => Some(self.checkout_lock(common).lock_owned().await),
             None => None,
         };
-        let set_upstream = !target.configured
-            && worktree::current_branch(&root).await.as_deref() == Some(&branch)
+        let same_branch = worktree::current_branch(&root).await.as_deref() == Some(&branch)
+            && worktree::resolve_commit(&root, &reference)
+                .await
+                .as_deref()
+                .ok()
+                == Some(&oid);
+        if same_branch
+            && target.branch != branch
+            && let Err(error) = git.mutation(&["config", &publish_key, &remote_ref]).await
+        {
+            tracing::warn!(?error, "could not persist the confirmed push destination");
+        }
+        let set_upstream = target.set_tracking
+            && same_branch
             && git
                 .mutation(&[
                     "branch",

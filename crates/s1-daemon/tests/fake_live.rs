@@ -1946,7 +1946,7 @@ async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
 }
 
 #[tokio::test]
-async fn git_push_preserves_an_explicitly_configured_publish_branch() {
+async fn git_push_confirms_a_renamed_upstream_and_honors_push_remote_precedence() {
     use s1_protocol::rpc::Request;
 
     let (temp, repo) = sandbox();
@@ -1972,11 +1972,17 @@ async fn git_push_preserves_an_explicitly_configured_publish_branch() {
             "Update release",
         ],
     );
-    let request = Request {
+    let mut request = Request {
         id: "push".into(),
         op: "git.push".into(),
         params: serde_json::json!({ "thread_id": h.thread, "expected_branch": "trunk" }),
     };
+    request.params["confirm_default"] = true.into();
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "push_destination_differs");
+    assert_eq!(error.params["remote_ref"], "origin:refs/heads/release");
+    assert_eq!(git(&origin, &["rev-parse", "release"]), main);
+    request.params["confirm_destination"] = "origin:refs/heads/release".into();
     let result = h.engine.handle(&request).await.unwrap();
     assert_eq!(result["upstream_branch"], "origin/release");
     assert_eq!(result["set_upstream"], false);
@@ -1985,6 +1991,46 @@ async fn git_push_preserves_an_explicitly_configured_publish_branch() {
         git(&repo, &["rev-parse", "HEAD"])
     );
     assert_eq!(git(&origin, &["branch", "--list", "trunk"]).trim(), "");
+    request
+        .params
+        .as_object_mut()
+        .unwrap()
+        .remove("confirm_destination");
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap()["status"],
+        "skipped_up_to_date"
+    );
+
+    let mirror = repo.with_file_name("mirror.git");
+    let fork = repo.with_file_name("fork.git");
+    for (name, remote) in [("mirror", &mirror), ("fork", &fork)] {
+        git(
+            &repo,
+            &[
+                "clone",
+                "--bare",
+                origin.to_str().unwrap(),
+                remote.to_str().unwrap(),
+            ],
+        );
+        git(&repo, &["remote", "add", name, remote.to_str().unwrap()]);
+        git(&repo, &["fetch", name]);
+        git(&repo, &["remote", "set-head", name, "main"]);
+    }
+    git(&repo, &["config", "remote.pushDefault", "mirror"]);
+    git(&repo, &["config", "branch.trunk.pushRemote", "fork"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+    assert_eq!(
+        git(&fork, &["rev-parse", "trunk"]),
+        git(&repo, &["rev-parse", "trunk"])
+    );
+    assert_eq!(git(&mirror, &["branch", "--list", "trunk"]).trim(), "");
+    git(&repo, &["config", "--unset", "branch.trunk.pushRemote"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+    assert_eq!(
+        git(&mirror, &["rev-parse", "trunk"]),
+        git(&repo, &["rev-parse", "trunk"])
+    );
 }
 
 #[tokio::test]
