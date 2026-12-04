@@ -51,10 +51,18 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.keyboard.press("mod+a");
   await app.type("id:worktree-cleanup-after-days", "90");
   await app.keyboard.press("enter");
+  await app.press("id:worktree-budget");
+  await app.waitFor("id:worktree-budget-days");
+  await app.keyboard.press("mod+a");
+  await app.type("id:worktree-budget-days", "20");
+  await app.keyboard.press("enter");
   await app.press("id:worktree-cleanup-run");
   await app.scroll("id:settings-page-scroll", 700);
   await app.waitFor("text:0 removed, 1 kept, 0 failed");
   await app.screenshot("app/shots/worktree-cleanup-report.png");
+  await app.scroll("id:settings-page-scroll", 700);
+  await app.waitFor("text:Within budget");
+  await app.screenshot("app/shots/worktree-budget-en.png");
 });
 
 
@@ -69,4 +77,8 @@ test("the Worktrees storage overview and workspace preview in zh-CN", async () =
   await app.press("text:移除符合条件的工作树…");
   await app.waitFor("id:worktree-bulk-dialog");
   await app.screenshot("app/shots/worktree-bulk-zh-CN.png");
+  await app.press("id:worktree-bulk-dialog >> text:取消");
+  await app.scroll("id:settings-page-scroll", 1000);
+  await app.waitFor("text:在预算内");
+  await app.screenshot("app/shots/worktree-budget-zh-CN.png");
 });
