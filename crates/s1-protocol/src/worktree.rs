@@ -96,6 +96,7 @@ pub struct WorktreeCleanupRules {
     pub worktree_on_delete: bool,
     pub worktree_unchanged: bool,
     pub cache_after_days: Option<u32>,
+    pub storage_budget_gb: Option<u32>,
 }
 
 impl WorktreeCleanupRules {
@@ -106,6 +107,7 @@ impl WorktreeCleanupRules {
             || self.worktree_on_delete
             || self.worktree_unchanged
             || self.cache_after_days.is_some()
+            || self.storage_budget_gb.is_some()
     }
 }
 
@@ -191,6 +193,7 @@ pub enum WorktreeCleanupCause {
     Manual,
     ThreadDeleted,
     Inactive,
+    Budget,
     Settled,
     Merged,
     Unchanged,
@@ -233,13 +236,26 @@ pub struct WorktreeCleanupReport {
     pub duration_ms: u64,
     #[serde(default)]
     pub caches: WorktreeCacheReport,
+    #[serde(default)]
+    pub budget: Option<WorktreeBudgetReport>,
     pub entries: Vec<WorktreeRemoval>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeBudgetReport {
+    pub limit_bytes: u64,
+    pub remaining_bytes: u64,
+    pub unknown_entries: u32,
+    pub met: bool,
+    pub blocked: Vec<WorktreeProtection>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeList {
     pub worktrees: Vec<ManagedWorktree>,
     pub last_run: Option<WorktreeCleanupReport>,
+    #[serde(default)]
+    pub last_automatic_run: Option<WorktreeCleanupReport>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

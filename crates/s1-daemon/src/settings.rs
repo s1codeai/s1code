@@ -148,6 +148,12 @@ impl SettingsStore {
             {
                 return Err(invalid("cache_after_days"));
             }
+            if cleanup
+                .storage_budget_gb
+                .is_some_and(|gb| !(1..=1_000_000).contains(&gb))
+            {
+                return Err(invalid("storage_budget_gb"));
+            }
             next.worktree_cleanup = cleanup;
         }
         if next != before {

@@ -15,10 +15,11 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ProjectId;
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
-    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBulkEntry, WorktreeBulkParams,
-    WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupCause,
-    WorktreeCleanupReport, WorktreeCleanupRules, WorktreeCleanupTrigger, WorktreeKeepWhen,
-    WorktreeList, WorktreeMember, WorktreeProtection, WorktreeRemoval, WorktreeRemovalOutcome,
+    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
+    WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
+    WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules, WorktreeCleanupTrigger,
+    WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection, WorktreeRemoval,
+    WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use sha2::{Digest, Sha256};
@@ -58,6 +59,19 @@ struct SizeEntry {
 struct DiskUsage {
     allocated: u64,
     reclaimable: Option<u64>,
+}
+
+struct BudgetCheckout {
+    path: PathBuf,
+    activity: i64,
+    usage: Option<DiskUsage>,
+}
+
+fn budget_bytes(entries: &[BudgetCheckout]) -> u64 {
+    entries
+        .iter()
+        .filter_map(|entry| entry.usage)
+        .fold(0, |total, usage| total.saturating_add(usage.allocated))
 }
 
 impl WorktreeSizes {
@@ -138,9 +152,39 @@ struct Candidate {
     interrupted_branch: Option<String>,
 }
 
+#[derive(Clone, Copy)]
 struct BulkSelection<'a> {
     project: &'a ProjectId,
     ticket: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+enum RemovalIntent<'a> {
+    Manual,
+    Sweep,
+    Bulk(BulkSelection<'a>),
+    Budget(u32),
+}
+
+impl RemovalIntent<'_> {
+    fn non_force(self) -> bool {
+        matches!(self, Self::Manual | Self::Bulk(_))
+    }
+
+    fn cause(
+        self,
+        candidate: &Candidate,
+        inspection: &Inspection,
+        rules: &WorktreeCleanupRules,
+    ) -> Option<WorktreeCleanupCause> {
+        match self {
+            Self::Manual | Self::Bulk(_) => Some(WorktreeCleanupCause::Manual),
+            Self::Sweep => rule_cause(candidate, inspection, rules),
+            Self::Budget(expected) => {
+                (rules.storage_budget_gb == Some(expected)).then_some(WorktreeCleanupCause::Budget)
+            }
+        }
+    }
 }
 
 struct Inspection {
@@ -1025,6 +1069,7 @@ impl Engine {
         Ok(WorktreeList {
             worktrees,
             last_run: self.store().last_worktree_cleanup()?,
+            last_automatic_run: self.store().last_automatic_worktree_cleanup()?,
         })
     }
 
@@ -1058,14 +1103,13 @@ impl Engine {
         &self,
         path: &Path,
     ) -> Result<WorktreeRemoval, RpcError> {
-        self.try_worktree_removal(path, false, None).await
+        self.try_worktree_removal(path, RemovalIntent::Manual).await
     }
 
     async fn try_worktree_removal(
         &self,
         requested: &Path,
-        apply_rules: bool,
-        bulk: Option<BulkSelection<'_>>,
+        intent: RemovalIntent<'_>,
     ) -> Result<WorktreeRemoval, RpcError> {
         use WorktreeProtection::*;
         let _guard = self.workspace_creation().lock().await;
@@ -1081,20 +1125,22 @@ impl Engine {
             return Ok(kept(requested, None, OutsideManaged));
         };
         let initial = self.owned_worktree(&path)?;
-        if bulk.as_ref().is_some_and(|bulk| {
-            initial
+        if let RemovalIntent::Bulk(bulk) = intent
+            && initial
                 .project
                 .as_ref()
                 .is_none_or(|project| &project.project_id != bulk.project)
-        }) {
+        {
             return Ok(kept(&path, Some(&initial), ChangedSinceCheck));
         }
-        let checked = self.inspect_worktree(&path, &initial, !apply_rules).await?;
+        let checked = self
+            .inspect_worktree(&path, &initial, intent.non_force())
+            .await?;
         if let Some(reason) = checked.worktree.protection {
             return Ok(inspected_removal(&path, &initial, &checked, reason));
         }
-        if bulk
-            .is_some_and(|bulk| bulk.ticket.is_none() || checked.ticket().as_deref() != bulk.ticket)
+        if let RemovalIntent::Bulk(bulk) = intent
+            && (bulk.ticket.is_none() || checked.ticket().as_deref() != bulk.ticket)
         {
             return Ok(inspected_removal(
                 &path,
@@ -1104,7 +1150,7 @@ impl Engine {
             ));
         }
         let settings = self.settings();
-        let before = rule_cause(&initial, &checked, &settings.worktree_cleanup, apply_rules);
+        let before = intent.cause(&initial, &checked, &settings.worktree_cleanup);
         if before.is_none() {
             return Ok(inspected_removal(&path, &initial, &checked, NoRule));
         }
@@ -1116,12 +1162,14 @@ impl Engine {
             .await
             .map_or(0, |usage| usage.allocated);
         let current = self.owned_worktree(&path)?;
-        let rechecked = self.inspect_worktree(&path, &current, !apply_rules).await?;
+        let rechecked = self
+            .inspect_worktree(&path, &current, intent.non_force())
+            .await?;
         if let Some(reason) = rechecked.worktree.protection {
             return Ok(inspected_removal(&path, &current, &rechecked, reason));
         }
         let after = self.settings();
-        let cause = rule_cause(&current, &rechecked, &after.worktree_cleanup, apply_rules);
+        let cause = intent.cause(&current, &rechecked, &after.worktree_cleanup);
         if cause != before
             || settings.worktree_cleanup != after.worktree_cleanup
             || settings.worktrees_directory != after.worktrees_directory
@@ -1172,7 +1220,7 @@ impl Engine {
             "worktree",
             "remove",
         ];
-        if apply_rules
+        if !intent.non_force()
             && after.worktree_cleanup.worktree_keep_when == WorktreeKeepWhen::TrackedChanges
         {
             args.push("--force");
@@ -1245,7 +1293,7 @@ impl Engine {
                 ticket: entry.ticket.as_deref(),
             };
             let removal = self
-                .try_worktree_removal(Path::new(&entry.path), false, Some(selection))
+                .try_worktree_removal(Path::new(&entry.path), RemovalIntent::Bulk(selection))
                 .await?;
             report.push(removal);
         }
@@ -1427,6 +1475,103 @@ impl Engine {
         Ok(result)
     }
 
+    async fn budget_inventory(&self) -> Result<Vec<BudgetCheckout>, RpcError> {
+        let mut checkouts = Vec::new();
+        for (path, candidate) in self.worktree_candidates().await? {
+            let Some(project) = candidate.project.as_ref() else {
+                continue;
+            };
+            let Some(provision) = self.store().worktree_provision(&path)? else {
+                continue;
+            };
+            let Ok(common) = worktree::common_dir(Path::new(&project.workspace_root)).await else {
+                continue;
+            };
+            if registration(&path, &common, &provision.identity).is_none() {
+                continue;
+            }
+            let usage = self.worktree_sizes.get(&path, true).await;
+            checkouts.push(BudgetCheckout {
+                path,
+                activity: candidate_activity(&candidate).unwrap_or(0),
+                usage,
+            });
+        }
+        checkouts.sort_by_key(|entry| entry.activity);
+        Ok(checkouts)
+    }
+
+    async fn enforce_storage_budget(
+        &self,
+        limit_gb: u32,
+        report: &mut WorktreeCleanupReport,
+    ) -> Result<BTreeSet<PathBuf>, RpcError> {
+        let limit = u64::from(limit_gb) * 1_000_000_000;
+        let initial = self.budget_inventory().await?;
+        let mut total = budget_bytes(&initial);
+        let mut attempted = BTreeSet::new();
+        let mut blocked = Vec::new();
+        if total > limit {
+            for entry in &initial {
+                if total <= limit
+                    || self.settings().worktree_cleanup.storage_budget_gb != Some(limit_gb)
+                {
+                    break;
+                }
+                if entry
+                    .usage
+                    .is_none_or(|usage| usage.reclaimable.unwrap_or(0) == 0)
+                {
+                    continue;
+                }
+                let cache = self.clear_cache_path(&entry.path, None).await?;
+                total = total.saturating_sub(cache.recovered_bytes);
+                if let Some(reason) = cache.reason
+                    && !blocked.contains(&reason)
+                {
+                    blocked.push(reason);
+                }
+                push_cache_entry(&mut report.caches, cache);
+            }
+            let remaining = self.budget_inventory().await?;
+            total = budget_bytes(&remaining);
+            for entry in remaining {
+                if total <= limit
+                    || self.settings().worktree_cleanup.storage_budget_gb != Some(limit_gb)
+                {
+                    break;
+                }
+                let Some(usage) = entry.usage else {
+                    continue;
+                };
+                if usage.allocated == 0 {
+                    continue;
+                }
+                let outcome = self
+                    .try_worktree_removal(&entry.path, RemovalIntent::Budget(limit_gb))
+                    .await?;
+                if outcome.outcome == WorktreeRemovalOutcome::Removed {
+                    total = total.saturating_sub(usage.allocated);
+                }
+                if let Some(reason) = outcome.reason
+                    && !blocked.contains(&reason)
+                {
+                    blocked.push(reason);
+                }
+                attempted.insert(entry.path);
+                report.entries.push(outcome);
+            }
+        }
+        report.budget = Some(WorktreeBudgetReport {
+            limit_bytes: limit,
+            remaining_bytes: total,
+            unknown_entries: 0,
+            met: false,
+            blocked,
+        });
+        Ok(attempted)
+    }
+
     pub(crate) async fn run_manual_worktree_cleanup(
         &self,
     ) -> Result<WorktreeCleanupReport, RpcError> {
@@ -1465,10 +1610,20 @@ impl Engine {
             recovered_bytes: 0,
             duration_ms: 0,
             caches: Default::default(),
+            budget: None,
             entries: Vec::new(),
+        };
+        let limit = self.settings().worktree_cleanup.storage_budget_gb;
+        let attempted = if let Some(limit) = limit {
+            self.enforce_storage_budget(limit, &mut report).await?
+        } else {
+            BTreeSet::new()
         };
         let cache_after_days = self.settings().worktree_cleanup.cache_after_days;
         for (path, candidate) in self.worktree_candidates().await? {
+            if attempted.contains(&path) {
+                continue;
+            }
             if let Some(days) = cache_after_days
                 && let Some(activity) = candidate_activity(&candidate)
                 && now_ms().saturating_sub(activity) >= i64::from(days) * DAY_MS
@@ -1478,7 +1633,22 @@ impl Engine {
                     self.clear_cache_path(&path, None).await?,
                 );
             }
-            let removal = self.try_worktree_removal(&path, true, None).await?;
+            let removal = self
+                .try_worktree_removal(&path, RemovalIntent::Sweep)
+                .await?;
+            report.entries.push(removal);
+        }
+        if let Some(budget) = &mut report.budget {
+            let remaining = self.budget_inventory().await?;
+            budget.remaining_bytes = budget_bytes(&remaining);
+            budget.unknown_entries = remaining
+                .iter()
+                .filter(|checkout| checkout.usage.is_none())
+                .count() as u32;
+            budget.met =
+                budget.remaining_bytes <= budget.limit_bytes && budget.unknown_entries == 0;
+        }
+        for removal in &report.entries {
             match removal.outcome {
                 WorktreeRemovalOutcome::Removed => report.removed += 1,
                 WorktreeRemovalOutcome::Kept => report.kept += 1,
@@ -1487,7 +1657,6 @@ impl Engine {
             report.recovered_bytes = report
                 .recovered_bytes
                 .saturating_add(removal.recovered_bytes);
-            report.entries.push(removal);
         }
         report.recovered_bytes = report
             .recovered_bytes
@@ -1614,12 +1783,8 @@ fn rule_cause(
     candidate: &Candidate,
     inspected: &Inspection,
     rules: &WorktreeCleanupRules,
-    automatic: bool,
 ) -> Option<WorktreeCleanupCause> {
     use WorktreeCleanupCause::*;
-    if !automatic {
-        return Some(Manual);
-    }
     let Some(thread) = lineage_owner(&candidate.members) else {
         return (candidate.deleted.is_some() && rules.worktree_on_delete).then_some(ThreadDeleted);
     };

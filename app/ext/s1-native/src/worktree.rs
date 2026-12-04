@@ -4,9 +4,9 @@ use s1_protocol::ops::{
     WorktreeList, WorktreeRefresh, WorktreeRemove,
 };
 use s1_protocol::worktree::{
-    ManagedWorktree, WorktreeBulkEntry, WorktreeBulkParams, WorktreeCacheReport,
-    WorktreeCacheTarget, WorktreeCleanupReport, WorktreeCleanupRules, WorktreePathParams,
-    WorktreeRemoval,
+    ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry, WorktreeBulkParams,
+    WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport, WorktreeCleanupRules,
+    WorktreePathParams, WorktreeRemoval,
 };
 
 use crate::codes::{
@@ -25,6 +25,7 @@ pub struct WorktreeCleanupRulesView {
     pub unchanged: bool,
     pub enabled: bool,
     pub cache_after_days: Option<u32>,
+    pub storage_budget_gb: Option<u32>,
 }
 
 impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
@@ -38,6 +39,7 @@ impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
             unchanged: rules.worktree_unchanged,
             enabled: rules.enabled(),
             cache_after_days: rules.cache_after_days,
+            storage_budget_gb: rules.storage_budget_gb,
         }
     }
 }
@@ -52,6 +54,7 @@ impl From<WorktreeCleanupRulesView> for WorktreeCleanupRules {
             worktree_on_delete: rules.on_delete,
             worktree_unchanged: rules.unchanged,
             cache_after_days: rules.cache_after_days,
+            storage_budget_gb: rules.storage_budget_gb,
         }
     }
 }
@@ -175,6 +178,27 @@ impl From<WorktreeCacheReport> for WorktreeCacheReportView {
 }
 
 #[derive(Debug, Clone, JsObject)]
+pub struct WorktreeBudgetReportView {
+    pub limit_bytes: f64,
+    pub remaining_bytes: f64,
+    pub unknown_entries: u32,
+    pub met: bool,
+    pub blocked: Vec<WorktreeProtection>,
+}
+
+impl From<WorktreeBudgetReport> for WorktreeBudgetReportView {
+    fn from(report: WorktreeBudgetReport) -> Self {
+        Self {
+            limit_bytes: report.limit_bytes as f64,
+            remaining_bytes: report.remaining_bytes as f64,
+            unknown_entries: report.unknown_entries,
+            met: report.met,
+            blocked: report.blocked.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
 pub struct WorktreeCleanupReportView {
     pub trigger: WorktreeCleanupTrigger,
     pub at: f64,
@@ -185,6 +209,7 @@ pub struct WorktreeCleanupReportView {
     pub recovered_bytes: f64,
     pub duration_ms: f64,
     pub caches: WorktreeCacheReportView,
+    pub budget: Option<WorktreeBudgetReportView>,
     pub entries: Vec<WorktreeRemovalView>,
 }
 
@@ -200,6 +225,7 @@ impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
             recovered_bytes: report.recovered_bytes as f64,
             duration_ms: report.duration_ms as f64,
             caches: report.caches.into(),
+            budget: report.budget.map(Into::into),
             entries: report.entries.into_iter().map(Into::into).collect(),
         }
     }
@@ -225,6 +251,7 @@ pub struct WorktreeListView {
     pub storage: StorageOverviewView,
     pub build_cache_directories: Vec<String>,
     pub last_run: Option<WorktreeCleanupReportView>,
+    pub last_automatic_run: Option<WorktreeCleanupReportView>,
 }
 
 pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
@@ -263,6 +290,7 @@ pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
             .map(|name| (*name).to_owned())
             .collect(),
         last_run: listed.last_run.map(Into::into),
+        last_automatic_run: listed.last_automatic_run.map(Into::into),
     })
 }
 

@@ -384,6 +384,7 @@ mirror!(
         Manual,
         ThreadDeleted,
         Inactive,
+        Budget,
         Settled,
         Merged,
         Unchanged

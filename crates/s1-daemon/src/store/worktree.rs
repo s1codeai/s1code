@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 use crate::git::worktree::Worktree;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::ThreadSummary;
-use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeRecovery};
+use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeCleanupTrigger, WorktreeRecovery};
 
 use super::{Store, StoreResult, json_column};
 
@@ -129,15 +129,39 @@ impl Store {
         Ok(json_column(0, payload)?)
     }
 
+    pub(crate) fn last_automatic_worktree_cleanup(
+        &self,
+    ) -> StoreResult<Option<WorktreeCleanupReport>> {
+        let payload = self
+            .lock()
+            .query_row(
+                "SELECT payload FROM worktree_automatic_report WHERE id = 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(json_column(0, payload)?)
+    }
+
     pub(crate) fn save_worktree_cleanup(&self, report: &WorktreeCleanupReport) -> StoreResult<()> {
         let payload = serde_json::to_string(report)?;
-        self.lock().execute(
+        let mut connection = self.lock();
+        let tx = connection.transaction()?;
+        if report.trigger == WorktreeCleanupTrigger::Automatic {
+            tx.execute(
+                "INSERT INTO worktree_automatic_report(id, payload) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET payload = excluded.payload",
+                [&payload],
+            )?;
+        }
+        tx.execute(
             "INSERT INTO worktree_cleanup_report(id, payload) VALUES (1, ?1)
              ON CONFLICT(id) DO UPDATE SET payload = excluded.payload
              WHERE json_extract(worktree_cleanup_report.payload, '$.trigger') != 'manual'
                 OR json_extract(excluded.payload, '$.trigger') = 'manual'",
             [payload],
         )?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -218,7 +242,6 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::worktree::WorktreeCleanupTrigger;
 
     #[test]
     fn an_automatic_pass_does_not_replace_a_manual_report() {
@@ -233,6 +256,7 @@ mod tests {
             recovered_bytes: 0,
             duration_ms: 0,
             caches: Default::default(),
+            budget: None,
             entries: Vec::new(),
         };
         store.save_worktree_cleanup(&report).unwrap();

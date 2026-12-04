@@ -1342,4 +1342,25 @@ async fn bulk_removal_keeps_untracked_files_and_rechecks_the_preview() {
             .all(|entry| entry["outcome"] == "kept")
     );
     assert!(paths.iter().all(|path| std::path::Path::new(path).is_dir()));
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
+                storage_budget_gb: Some(1),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let report = h
+        .client
+        .request::<s1_protocol::ops::WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    let budget = report.budget.unwrap();
+    assert!(budget.met);
+    assert_eq!(budget.limit_bytes, 1_000_000_000);
+    assert!(budget.remaining_bytes > 0);
+    assert_eq!(report.removed, 0);
 }

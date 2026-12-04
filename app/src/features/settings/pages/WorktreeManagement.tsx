@@ -32,6 +32,7 @@ const causes: Record<WorktreeCleanupCause, () => string> = {
   manual: () => t("worktree.cleanup.manual"),
   threadDeleted: () => t("worktree.cleanup.threadDeleted"),
   inactive: () => t("worktree.cleanup.inactive"),
+  budget: () => t("worktree.budget.cause"),
   settled: () => t("worktree.cleanup.settled"),
   merged: () => t("worktree.cleanup.merged"),
   unchanged: () => t("worktree.cleanup.unchanged"),
@@ -58,6 +59,7 @@ function RetentionRule(props: {
   label: string;
   minimum: number;
   testPrefix?: string;
+  storageBudget?: boolean;
   value?: number | null;
   disabled: boolean;
   save: (value: number | null) => void;
@@ -67,17 +69,18 @@ function RetentionRule(props: {
   effect(() => { if (props.value != null) draft.set(false); });
   const save = (value: string) => {
     const days = Number(value.trim());
-    if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > 3650) {
-      showToast(() => t("worktree.cleanup.invalidDays"));
+    const max = props.storageBudget ? 1_000_000 : 3650;
+    if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > max) {
+      showToast(() => props.storageBudget ? t("worktree.budget.invalid") : t("worktree.cleanup.invalidDays"));
       return;
     }
     props.save(days);
   };
   return (
-    <SettingRow title={props.label} description={enabled() ? t("worktree.cleanup.daysHint") : undefined}>
+    <SettingRow title={props.label} description={enabled() ? props.storageBudget ? t("worktree.budget.hint") : t("worktree.cleanup.daysHint") : undefined}>
       <If when={enabled()} else={<Txt size="small" tone="3">{t("worktree.cleanup.off")}</Txt>}>
         <TextField testID={props.testPrefix ? `${props.testPrefix}-days` : "worktree-cleanup-settled-days"}
-          width="small" label={props.label} value={String(props.value ?? 8)} placeholder=""
+          width="small" label={props.label} value={String(props.value ?? (props.storageBudget ? 20 : 8))} placeholder=""
           disabled={props.disabled} autoFocus={draft()} submitOnly onCommit={save} />
       </If>
       <Switch testID={props.testPrefix === "worktree-cleanup-after" ? "worktree-cleanup-enable-inactive" : props.testPrefix} label={props.label} checked={enabled()} disabled={props.disabled} onChange={(on) => {
@@ -107,6 +110,9 @@ function CleanupRules(props: { busy: boolean; run: () => void }) {
       <RetentionRule label={t("worktree.cache.idleRule")} testPrefix="worktree-cache-idle" minimum={1}
         value={rules().cacheAfterDays} disabled={disabled()}
         save={(cacheAfterDays) => persist(saveWorktreeCleanup({ cacheAfterDays }))} />
+      <RetentionRule label={t("worktree.budget.rule")} testPrefix="worktree-budget" minimum={1} storageBudget
+        value={rules().storageBudgetGb} disabled={disabled()}
+        save={(storageBudgetGb) => persist(saveWorktreeCleanup({ storageBudgetGb }))} />
       <SettingRow title={t("worktree.cleanup.advanced")}>
         <IconButton icon={advanced() ? "chevron-down" : "chevron-right"} testID="worktree-cleanup-advanced"
           label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => advanced.update((open) => !open)} />
@@ -158,6 +164,22 @@ function CacheReport(props: { report: WorktreeCacheReportView }) {
     <Each of={props.report.entries.filter((entry) => entry.reason != null)} key={(entry) => entry.path}>
       {(entry) => <SettingRow title={entry().path} description={entry().detail || protectionText(entry().reason)} />}
     </Each>
+  </SettingGroup>;
+}
+
+function BudgetReport(props: { budget: NonNullable<WorktreeCleanupReportView["budget"]> }) {
+  const budget = () => props.budget;
+  return <SettingGroup label={t("worktree.budget.report")}>
+    <SettingRow title={budget().met ? t("worktree.budget.met") : t("worktree.budget.unmet")}
+      description={t("worktree.budget.remaining", { used: storageSize(budget().remainingBytes), limit: storageSize(budget().limitBytes) })} />
+    <If when={budget().unknownEntries > 0}>
+      <SettingRow title={t("worktree.storage.incomplete", { count: budget().unknownEntries })} />
+    </If>
+    <If when={!budget().met}>
+      <Each of={budget().blocked} key={(reason) => reason}>
+        {(reason) => <SettingRow title={protectionText(reason())} />}
+      </Each>
+    </If>
   </SettingGroup>;
 }
 
@@ -416,6 +438,12 @@ export function WorktreeManagement() {
       </If>
       <CleanupRules busy={busy()} run={() => void run()} />
       <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
+      <If when={settings().worktreeCleanup.storageBudgetGb != null
+        ? (listed()?.lastAutomaticRun?.at ?? 0) > (listed()?.lastRun?.at ?? 0)
+          ? listed()?.lastAutomaticRun?.budget : (worktreeCleanupReport() ?? listed()?.lastRun)?.budget
+        : null}>
+        {(budget) => <BudgetReport budget={budget()} />}
+      </If>
     </>
   );
 }
