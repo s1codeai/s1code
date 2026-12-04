@@ -27,6 +27,7 @@ import { contextOf, orderedSlices, sectionOf, toneOf, type ContextSection } from
 import { isSideChat } from "./actions";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
+import { Crew } from "./AgentCrew";
 
 function Row(props: {
   icon: IconName;
@@ -151,23 +152,25 @@ function ChangesRow(props: { thread: ThreadView }) {
   );
 }
 
-function ThreadList(props: { title: string; threads: ThreadView[]; side: boolean; testID: string }) {
+function SideChats(props: { thread: ThreadView }) {
+  const chats = () =>
+    allThreads().filter((candidate) => candidate.parentThreadId === props.thread.threadId && candidate.envId === props.thread.envId && !candidate.archived && isSideChat(candidate));
   const waiting = (child: ThreadView) => approvals().some((approval) => approval.threadId === child.threadId && approval.envId === child.envId);
   return (
-    <If when={props.threads.length > 0}>
+    <If when={chats().length > 0}>
       <View class="mx-1 my-1 h-px bg-line-1" />
-      <View class="px-2.5 pb-0.5 pt-1" testID={props.testID}>
+      <View class="px-2.5 pb-0.5 pt-1" testID="details-side-chats">
         <Txt size="small" tone="4">
-          {props.title}
+          {t("details.sideChats")}
         </Txt>
       </View>
-      <Each of={props.threads.slice(0, 6)} key={(child) => child.threadId}>
+      <Each of={chats().slice(0, 6)} key={(child) => child.threadId}>
         {(child) => (
           <Row
-            icon={props.side ? "chat" : "agent"}
-            label={child().title || (props.side ? t("sideChat.untitled") : t("chip.subagent"))}
+            icon="chat"
+            label={child().title || t("sideChat.untitled")}
             testID={`details-session-${child().threadId}`}
-            tooltip={props.side ? t("details.openSideChat") : t("details.openSubagent")}
+            tooltip={t("details.openSideChat")}
             detail={
               <If when={waiting(child()) || child().busy}>
                 <View class="size-1.5 shrink-0 rounded-full" classList={{ "bg-focus": waiting(child()), "bg-fg-3": !waiting(child()) }} />
@@ -177,10 +180,10 @@ function ThreadList(props: { title: string; threads: ThreadView[]; side: boolean
           />
         )}
       </Each>
-      <If when={props.threads.length > 6}>
+      <If when={chats().length > 6}>
         <View class="px-2.5 py-1">
           <Txt size="small" tone="4">
-            {tn("details.moreSessions", props.threads.length - 6)}
+            {tn("details.moreSessions", chats().length - 6)}
           </Txt>
         </View>
       </If>
@@ -189,12 +192,10 @@ function ThreadList(props: { title: string; threads: ThreadView[]; side: boolean
 }
 
 function SubagentsRow(props: { thread: ThreadView }) {
-  const children = () =>
-    allThreads().filter((candidate) => candidate.parentThreadId === props.thread.threadId && candidate.envId === props.thread.envId && !candidate.archived);
   return (
     <>
-      <ThreadList title={t("details.subagents")} threads={children().filter((child) => !isSideChat(child))} side={false} testID="details-subagents" />
-      <ThreadList title={t("details.sideChats")} threads={children().filter(isSideChat)} side testID="details-side-chats" />
+      <Crew thread={props.thread} />
+      <SideChats thread={props.thread} />
     </>
   );
 }
@@ -436,7 +437,7 @@ export function DetailsCard() {
       {(thread) => (
         <ContextMenu
           trigger={
-            <View testID="details-card" class="w-[272px] rounded-(--radius-dock) border border-line-1 bg-raised p-1.5 shadow-lg">
+            <View testID="details-card" class="w-[296px] rounded-(--radius-dock) border border-line-1 bg-raised p-1.5 shadow-lg">
               <If when={detailsRowVisible("location")}>
                 <LocationRow thread={thread()} />
               </If>

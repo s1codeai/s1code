@@ -1,0 +1,72 @@
+import type { ThreadView } from "../../store/client";
+
+export type CrewState = "running" | "waiting" | "failed" | "done" | "stopped" | "idle";
+
+const CREW_ORDER: CrewState[] = ["waiting", "running", "failed", "done", "stopped", "idle"];
+
+export type CrewRow = { thread: ThreadView; depth: number; rails: boolean[]; last: boolean };
+
+export function crewState(thread: ThreadView, waiting: boolean): CrewState {
+  if (waiting || thread.status === "waitingApproval") return "waiting";
+  if (thread.busy || thread.status === "running") return "running";
+  switch (thread.delegationResult?.status) {
+    case "completed":
+      return "done";
+    case "failed":
+    case "interrupted":
+      return "failed";
+    case "cancelled":
+      return "stopped";
+    case "waiting":
+      return "waiting";
+    case "queued":
+    case "starting":
+    case "running":
+      return "running";
+    default:
+      break;
+  }
+  switch (thread.status) {
+    case "completed":
+      return "done";
+    case "failed":
+    case "interrupted":
+      return "failed";
+    case "cancelled":
+      return "stopped";
+    default:
+      return "idle";
+  }
+}
+
+export function isCrewMember(thread: ThreadView, parent: ThreadView): boolean {
+  return thread.parentThreadId === parent.threadId && thread.envId === parent.envId && !thread.archived && thread.creationSource !== "sideChat";
+}
+
+export function crewRows(root: ThreadView, all: ThreadView[]): CrewRow[] {
+  const rows: CrewRow[] = [];
+  const seen = new Set<string>([root.threadId]);
+  const walk = (parent: ThreadView, depth: number, rails: boolean[]) => {
+    const children = all
+      .filter((candidate) => isCrewMember(candidate, parent) && !seen.has(candidate.threadId))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    children.forEach((child, index) => {
+      seen.add(child.threadId);
+      const last = index === children.length - 1;
+      rows.push({ thread: child, depth, rails, last });
+      walk(child, depth + 1, [...rails, !last]);
+    });
+  };
+  walk(root, 0, []);
+  return rows;
+}
+
+export function crewCounts(states: CrewState[]): { state: CrewState; count: number }[] {
+  return CREW_ORDER.map((state) => ({ state, count: states.filter((value) => value === state).length })).filter((entry) => entry.count > 0);
+}
+
+export function crewDuration(thread: ThreadView): number | undefined {
+  const result = thread.delegationResult;
+  if (!result) return undefined;
+  return Math.max(0, result.completedAt - thread.createdAt);
+}

@@ -98,6 +98,7 @@ export type HoverCardProps = {
   trigger: JSX.Element;
   children: JSX.Element;
   compact?: boolean;
+  placement?: "left" | "right";
   onOpenChange: (open: boolean) => void;
 };
 
@@ -106,7 +107,7 @@ export function HoverCard(props: HoverCardProps) {
     <BaseHoverCard
       open={props.open}
       onOpenChange={(event) => props.onOpenChange(event.open)}
-      placement="right"
+      placement={props.placement ?? "right"}
       align={props.compact ? "center" : "start"}
       offset={props.compact ? 6 : 10}
       openDelay={props.compact ? 0 : 550}

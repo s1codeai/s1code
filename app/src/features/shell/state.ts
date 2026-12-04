@@ -36,6 +36,7 @@ const widthKey = "workbench-width";
 const detailsKey = "details-card";
 const detailsRowsKey = "details-card-rows";
 const contextOpenKey = "details-context-open";
+const crewOpenKey = "details-crew-open";
 const fileTreeKey = "files-tree-open";
 const MAX_FILE_HISTORY = 50;
 const MAX_RECENT_FILES = 8;
@@ -62,6 +63,7 @@ const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 const details = signal(false);
 const hiddenRows = signal<Set<DetailsRow>>(new Set(DEFAULT_HIDDEN_ROWS));
 const contextOpen = signal(false);
+const crewOpen = signal(false);
 const searchDialog = signal(false);
 const settingsDialog = signal(false);
 const settingsSection = signal<SettingsPage>("general");
@@ -109,6 +111,13 @@ export const canReopenPane = () => closedPanes().some((entry) => entry.threadId 
 export const detailsOpen = () => details();
 export const detailsRowVisible = (row: DetailsRow) => !hiddenRows().has(row);
 export const contextExpanded = () => contextOpen();
+export const crewExpanded = () => crewOpen();
+
+export function toggleCrewExpanded() {
+  const next = !crewOpen();
+  crewOpen.set(next);
+  Storage.setItem(crewOpenKey, next ? "1" : "0").catch(() => {});
+}
 
 export function toggleContextExpanded() {
   const next = !contextOpen();
@@ -447,14 +456,16 @@ export function forgetThreadWorkbench(threadId: string) {
 }
 
 export async function restoreWorkbench() {
-  const [savedWidth, savedDetails, savedRows, savedContext, savedTree] = await Promise.all([
+  const [savedWidth, savedDetails, savedRows, savedContext, savedTree, savedCrew] = await Promise.all([
     Storage.getItem(widthKey).catch(() => null),
     Storage.getItem(detailsKey).catch(() => null),
     Storage.getItem(detailsRowsKey).catch(() => null),
     Storage.getItem(contextOpenKey).catch(() => null),
     Storage.getItem(fileTreeKey).catch(() => null),
+    Storage.getItem(crewOpenKey).catch(() => null),
   ]);
   contextOpen.set(savedContext === "1");
+  crewOpen.set(savedCrew === "1");
   if (savedTree !== null) fileTree.set(savedTree === "1");
   const width = savedWidth === null ? Number.NaN : Number(savedWidth);
   if (Number.isFinite(width)) workbenchWidth.set(Math.max(MIN_WORKBENCH_WIDTH, Math.round(width)));
