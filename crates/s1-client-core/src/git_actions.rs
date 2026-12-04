@@ -106,4 +106,33 @@ mod tests {
             Push
         );
     }
+
+    #[test]
+    fn checkout_state_gates_the_primary_action_and_menu() {
+        let mut info = GitActionInfo {
+            repo: true,
+            has_remote: true,
+            branch: Some("topic".into()),
+            dirty_files: 1,
+            ahead: 1,
+            ..Default::default()
+        };
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::CommitPush);
+        assert!(can_commit(&info));
+        assert!(can_push(&info));
+        info.behind = 2;
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::Commit);
+        assert!(can_commit(&info));
+        assert!(!can_push(&info));
+        info.branch = None;
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::Detached);
+        assert!(!can_commit(&info));
+        assert!(!can_push(&info));
+        info.repo = false;
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::Unavailable);
+        info.busy = true;
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::Busy);
+        assert!(!can_commit(&info));
+        assert!(!can_push(&info));
+    }
 }
