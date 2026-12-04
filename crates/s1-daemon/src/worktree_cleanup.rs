@@ -697,6 +697,32 @@ impl Engine {
         })
     }
 
+    pub(crate) async fn offer_worktree_after_delete(&self, path: &Path) -> Result<bool, RpcError> {
+        if self.settings().worktree_cleanup.worktree_on_delete
+            || is_symlink(path)
+            || !self
+                .managed_worktree_roots()
+                .iter()
+                .any(|root| managed_location(path, root).as_deref() == Some(path))
+        {
+            return Ok(false);
+        }
+        let candidate = self.owned_worktree(path)?;
+        if !candidate.members.is_empty() || candidate.deleted.is_none() {
+            return Ok(false);
+        }
+        let Some(project) = candidate.project else {
+            return Ok(false);
+        };
+        let Some(owner) = self.store().worktree_provision(path)? else {
+            return Ok(false);
+        };
+        let Ok(common) = worktree::common_dir(Path::new(&project.workspace_root)).await else {
+            return Ok(false);
+        };
+        Ok(registration(path, &common, &owner.identity).is_some())
+    }
+
     pub(crate) async fn remove_managed_worktree(
         &self,
         path: &Path,

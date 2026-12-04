@@ -25,6 +25,19 @@ function agentSource(thread: ThreadView): string {
   return thread.modelId ? t("sidebar.agentModel", { agent: name, model: modelName(agent, thread.modelId) }) : name;
 }
 
+function checkoutLabel(thread: ThreadView): string {
+  if (thread.worktreeRecovery) return t("thread.worktreeUnavailable");
+  const verified = thread.gitStatus;
+  const expected = thread.branch;
+  if (verified && expected && verified.branch !== expected) {
+    return t("sidebar.checkoutMismatch", { expected, actual: verified.branch ?? t("envbar.detached") });
+  }
+  const branch = verified?.branch ?? expected ?? t("worktree.branchUnknown");
+  return thread.worktreeMembers > 1
+    ? t("sidebar.checkoutShared", { branch, count: thread.worktreeMembers })
+    : branch;
+}
+
 function ThreadCard(props: { thread: ThreadView }) {
   return (
     <>
@@ -44,6 +57,12 @@ function ThreadCard(props: { thread: ThreadView }) {
           </Txt>
         </View>
       </View>
+      <If when={props.thread.worktreePath}>
+        <View class="flex-row items-center gap-2">
+          <Icon name="branch" size={14} tone="3" />
+          <Txt size="small" lines={2}>{checkoutLabel(props.thread)}</Txt>
+        </View>
+      </If>
     </>
   );
 }
@@ -151,9 +170,14 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
       }
       actions={isNarrow() ? <NarrowActions thread={props.thread} foldable={foldable()} /> : live() ? <HoverActions thread={props.thread} /> : undefined}
       trailing={
-        <Txt size="small" tone="4" tabular>
-          {formatAge(props.thread.updatedAt, Date.now(), true)}
-        </Txt>
+        <View class="flex-row items-center gap-1.5">
+          <If when={props.thread.worktreePath}>
+            {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} tooltip={<Tip label={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })} placement="right" />}>
+              <Icon name="branch" size={13} tone={props.thread.worktreeRecovery ? "2" : "4"} />
+            </View>}
+          </If>
+          <Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>
+        </View>
       }
       onPress={() => {
         cardOpen.set(false);

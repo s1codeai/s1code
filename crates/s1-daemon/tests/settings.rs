@@ -1128,3 +1128,84 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
     assert!(h.store.thread(&child.thread_id).unwrap().worktree_removed);
     assert!(h.store.thread(&owned.thread_id).unwrap().worktree_removed);
 }
+
+#[tokio::test]
+async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() {
+    use s1_protocol::ops::{GitStatusRefresh, WorkspaceStrategy};
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let owner = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("managed/before".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = owner.worktree_path.as_deref().unwrap();
+    let other = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::ExistingWorktree {
+                worktree_path: path.to_owned(),
+                branch: None,
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let rename = std::process::Command::new("git")
+        .current_dir(path)
+        .args(["branch", "-m", "managed/after"])
+        .output()
+        .unwrap();
+    assert!(rename.status.success(), "{rename:?}");
+    h.client
+        .request::<GitStatusRefresh>(&ThreadRef {
+            thread_id: owner.thread_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        h.store.thread(&other.thread_id).unwrap().branch.as_deref(),
+        Some("managed/after")
+    );
+    let result = h
+        .engine
+        .handle(
+            &s1_protocol::rpc::Request::new::<ThreadDelete>(
+                "other",
+                &ThreadRef {
+                    thread_id: other.thread_id,
+                },
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(result.get("worktree_path").is_none());
+    let result = h
+        .engine
+        .handle(
+            &s1_protocol::rpc::Request::new::<ThreadDelete>(
+                "owner",
+                &ThreadRef {
+                    thread_id: owner.thread_id,
+                },
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["worktree_path"], path);
+    assert!(std::path::Path::new(path).is_dir());
+}

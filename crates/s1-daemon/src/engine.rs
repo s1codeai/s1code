@@ -490,7 +490,10 @@ impl Engine {
             .collect())
     }
 
-    async fn delete_thread(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+    async fn delete_thread(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<s1_protocol::worktree::ThreadDeleted, RpcError> {
         self.store().thread(thread_id)?;
         for side in self.side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
@@ -502,6 +505,8 @@ impl Engine {
         }
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
+        let _reservation = self.workspace_creation().lock().await;
+        let thread = self.store().thread(thread_id)?;
         let children = self.store().delete_thread(thread_id)?;
         self.request_worktree_cleanup();
         self.clean_up_checkpoints();
@@ -515,7 +520,16 @@ impl Engine {
                 });
             }
         }
-        Ok(())
+        let worktree_path = match thread.worktree_path {
+            Some(path)
+                if !thread.worktree_removed
+                    && self.offer_worktree_after_delete(Path::new(&path)).await? =>
+            {
+                Some(path)
+            }
+            _ => None,
+        };
+        Ok(s1_protocol::worktree::ThreadDeleted { worktree_path })
     }
 
     fn clean_up_checkpoints(&self) {
@@ -651,8 +665,7 @@ impl Engine {
             DaemonInfoGet::NAME => to_value(Ok(self.daemon_info())),
             ThreadDelete::NAME => {
                 let params = request.params::<ThreadDelete>()?;
-                self.delete_thread(&params.thread_id).await?;
-                to_value(Ok(Empty {}))
+                to_value(self.delete_thread(&params.thread_id).await)
             }
             ProjectUpdate::NAME => {
                 let params = request.params::<ProjectUpdate>()?;
@@ -762,6 +775,16 @@ impl Engine {
             }
             GitStatusRefresh::NAME => {
                 let params = request.params::<GitStatusRefresh>()?;
+                let reservation = self.workspace_creation().lock().await;
+                if let Err(error) = self
+                    .reconcile_worktree(&params.thread_id, &reservation)
+                    .await
+                {
+                    if error.code == ErrorCode::WorktreeUnavailable {
+                        return to_value(Ok(Option::<s1_protocol::model::GitStatus>::None));
+                    }
+                    return Err(error);
+                }
                 to_value(crate::git::status::refresh_thread(&self.shared, &params.thread_id).await)
             }
             s1_protocol::ops::GitActionInfoGet::NAME => {

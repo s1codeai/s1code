@@ -483,7 +483,16 @@ export async function restoreWorkbench() {
 export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
-export const setSettingsOpen = (open: boolean) => settingsDialog.set(open);
+const worktreeFocus = signal<string | null>(null);
+export const focusedWorktree = () => worktreeFocus();
+export const setSettingsOpen = (open: boolean) => {
+  if (!open) worktreeFocus.set(null);
+  settingsDialog.set(open);
+};
+export function focusWorktreeSettings(path: string) {
+  openSettings("workspaces");
+  worktreeFocus.set(path);
+}
 export const settingsPage = () => settingsSection();
 export function openSettings(page?: SettingsPage) {
   if (page) settingsSection.set(page);

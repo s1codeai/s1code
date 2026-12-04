@@ -187,11 +187,17 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             };
             done(session.request::<ThreadUpdate>(&params).await)
         }
-        Action::DeleteThread { thread_id } => done(
-            session
+        Action::DeleteThread { thread_id } => {
+            match session
                 .request::<ThreadDelete>(&thread_ref(thread_id))
-                .await,
-        ),
+                .await
+            {
+                Ok(deleted) => deleted
+                    .worktree_path
+                    .map_or_else(ActionResult::ok, ActionResult::with_id),
+                Err(error) => failed(error),
+            }
+        }
         Action::ForkThread {
             parent_thread_id,
             title,

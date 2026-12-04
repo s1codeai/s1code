@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use s1_protocol::RpcError;
 use s1_protocol::event::EnvEvent;
@@ -7,7 +7,7 @@ use s1_protocol::model::GitStatus;
 
 use crate::runtime::Shared;
 
-use super::{Git, branch_name};
+use super::{Git, branch_name, worktree};
 
 pub(crate) async fn refresh_thread(
     shared: &Shared,
@@ -36,17 +36,60 @@ pub(crate) async fn refresh_thread(
         return Ok(thread.git_status);
     }
     let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
-    let branch = resolved_branch(thread.branch.as_deref(), live_branch);
-    if let Some(updated) = shared.store.record_git_status(
-        id,
-        thread.worktree_path.as_deref(),
-        thread.branch.as_deref(),
-        branch,
-        status.as_ref(),
-    )? {
-        shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(updated),
-        });
+    let members = if thread.worktree_path.is_some() {
+        let common = worktree::common_dir(Path::new(&project.workspace_root))
+            .await
+            .ok();
+        let admin = common
+            .as_deref()
+            .and_then(|common| worktree::admin_directory(&root, common));
+        let provision = shared.store.worktree_provision(&root)?;
+        if root != Path::new(&project.workspace_root)
+            && !admin.is_some_and(|admin| {
+                provision
+                    .as_ref()
+                    .is_none_or(|owner| worktree::has_provision(&admin, &owner.identity))
+            })
+        {
+            return Ok(None);
+        }
+        shared
+            .store
+            .threads()?
+            .into_iter()
+            .filter(|member| {
+                !member.worktree_removed
+                    && member.worktree_path.as_deref().is_some_and(|path| {
+                        Path::new(path) == root
+                            || Path::new(path).canonicalize().ok().as_deref() == Some(&root)
+                    })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        vec![thread]
+    };
+    for member in members {
+        let recorded = member.branch.as_deref();
+        let branch = if member.worktree_path.is_some()
+            && let (Some(recorded), Some(live)) = (recorded, live_branch)
+            && recorded != live
+            && worktree::has_commit(&root, &format!("refs/heads/{recorded}")).await
+        {
+            Some(recorded)
+        } else {
+            resolved_branch(recorded, live_branch)
+        };
+        if let Some(updated) = shared.store.record_git_status(
+            &member.thread_id,
+            member.worktree_path.as_deref(),
+            recorded,
+            branch,
+            status.as_ref(),
+        )? {
+            shared.hub.publish_env(&EnvEvent::ThreadUpserted {
+                thread: Box::new(updated),
+            });
+        }
     }
     Ok(status)
 }

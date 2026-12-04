@@ -39,10 +39,19 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
         return Vec::new();
     }
     with_store(|s| {
+        let counts = s.env().worktree_member_counts();
         let mut list: Vec<ThreadView> = s
             .env()
             .threads()
-            .map(|t| views::thread(env_id, t, s.status(t)))
+            .map(|t| {
+                let members = t
+                    .worktree_path
+                    .as_deref()
+                    .and_then(|path| counts.get(path))
+                    .copied()
+                    .unwrap_or_default();
+                views::thread(env_id, t, s.status(t), members)
+            })
             .collect();
         list.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
         list

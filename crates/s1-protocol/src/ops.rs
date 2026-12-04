@@ -332,7 +332,12 @@ op!(
     Settings
 );
 op!(DaemonInfoGet, "daemon.info", Empty, DaemonInfo);
-op!(ThreadDelete, "thread.delete", ThreadRef, Empty);
+op!(
+    ThreadDelete,
+    "thread.delete",
+    ThreadRef,
+    crate::worktree::ThreadDeleted
+);
 op!(
     ProjectUpdate,
     "project.update",

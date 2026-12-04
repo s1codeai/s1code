@@ -3514,6 +3514,33 @@ worktree.sizeUnknown:
 worktree.cleanup.measurement:
   en: "%{bytes} freed in %{seconds}s"
   zh-CN: "用时 %{seconds} 秒，释放 %{bytes}"
+worktree.openManagement:
+  en: "Show this worktree in Settings"
+  zh-CN: "在设置中显示此工作树"
+worktree.focused:
+  en: "Current thread’s worktree"
+  zh-CN: "当前对话的工作树"
+worktree.focusMissing:
+  en: "This thread’s worktree is outside the current list."
+  zh-CN: "当前列表中没有此对话的工作树。"
+worktree.alsoRemove:
+  en: "Also remove the worktree?"
+  zh-CN: "同时移除工作树？"
+worktree.alsoRemoveHint:
+  en: "Cancel to keep the worktree. If you remove it, s1code will run the same safety checks as in Worktrees settings."
+  zh-CN: "取消将保留工作树。确认后，s1code 会执行与工作树设置相同的安全检查。"
+worktree.keptAfterDelete:
+  en: "The worktree was kept."
+  zh-CN: "已保留工作树。"
+sidebar.checkoutLocation:
+  en: "%{checkout} · %{path}"
+  zh-CN: "%{checkout} · %{path}"
+sidebar.checkoutMismatch:
+  en: "Expected %{expected} · Checked out %{actual}"
+  zh-CN: "预期 %{expected} · 当前检出 %{actual}"
+sidebar.checkoutShared:
+  en: "%{branch} · Shared by %{count} threads"
+  zh-CN: "%{branch} · %{count} 个对话共用"
 worktree.checkedBase:
   en: "Compared with %{ref}"
   zh-CN: "与 %{ref} 比较"

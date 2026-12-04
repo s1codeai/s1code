@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
+import { LOCAL, currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -12,6 +12,7 @@ import { pickProject } from "../newthread/actions";
 import { agentName, workspaceName } from "../shell/names";
 import {
   detailsOpen,
+  focusWorktreeSettings,
   openSideChat,
   openSettings,
   searchOpen,
@@ -58,6 +59,9 @@ function items(): CommandItem[] {
   }));
   const active = currentThread();
   const actions = [
+    ...(active?.envId === LOCAL && active.worktreePath ? [{
+      id: "action:worktree-settings", label: t("worktree.openManagement"), group: t("search.workbench"),
+    }] : []),
     ...(active && hasLocalCheckout(active) ? [{
       id: "action:move-to-worktree", label: t("worktree.move"), group: t("search.workbench"),
       disabled: !canMoveToWorktree(active),
@@ -93,7 +97,7 @@ function iconOf(id: string): IconName {
   if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "workbench";
   if (id === "action:new") return "new-chat";
   if (id === "action:open") return "workspace-add";
-  if (id === "action:move-to-worktree") return "branch";
+  if (id === "action:move-to-worktree" || id === "action:worktree-settings") return "branch";
   return "settings";
 }
 
@@ -115,6 +119,10 @@ function run(id: string) {
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
   else if (id === "action:worktrees") openSettings("workspaces");
+  else if (id === "action:worktree-settings") {
+    const path = currentThread()?.worktreePath;
+    if (path) focusWorktreeSettings(path);
+  }
   else if (id === "action:move-to-worktree") {
     const active = currentThread();
     if (active) void moveThreadToWorktree(active);

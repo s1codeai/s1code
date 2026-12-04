@@ -5,7 +5,7 @@ import { environmentOf, LOCAL, openThread, settings, source } from "../../../sto
 import {
   managedWorktrees, removeWorktree, runWorktreeCleanup, saveWorktreeCleanup, worktreeCleanupReport,
   type ManagedWorktreeView, type WorktreeCleanupCause, type WorktreeCleanupReportView,
-  type WorktreeKeepWhen, type WorktreeListView, type WorktreeProtection, type WorktreeRemovalOutcome,
+  type WorktreeKeepWhen, type WorktreeListView, type WorktreeRemovalOutcome,
 } from "../../../store/worktrees";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -17,31 +17,9 @@ import { Txt } from "../../../ui/Txt";
 import { showToast } from "../../../ui/Toast";
 import { askConfirm } from "../../shell/confirm";
 import { persist, reveal } from "../../shell/feedback";
-import { setSettingsOpen } from "../../shell/state";
+import { focusedWorktree, setSettingsOpen } from "../../shell/state";
 
-const protections: Record<WorktreeProtection, () => string> = {
-  symlink: () => t("worktree.protection.symlink"),
-  outsideManaged: () => t("worktree.protection.outsideManaged"),
-  notLinked: () => t("worktree.protection.notLinked"),
-  external: () => t("worktree.protection.external"),
-  nestedRepository: () => t("worktree.protection.nestedRepository"),
-  dirty: () => t("worktree.protection.dirty"),
-  ignoredFiles: () => t("worktree.protection.ignoredFiles"),
-  running: () => t("worktree.protection.running"),
-  sessionOpen: () => t("worktree.protection.sessionOpen"),
-  terminalOpen: () => t("worktree.protection.terminalOpen"),
-  shared: () => t("worktree.protection.shared"),
-  unmerged: () => t("worktree.protection.unmerged"),
-  defaultBranchUnknown: () => t("git.action.error.defaultBranchUnknown"),
-  operationInProgress: () => t("worktree.protection.operationInProgress"),
-  locked: () => t("worktree.protection.locked"),
-  orphan: () => t("worktree.protection.orphan"),
-  containsProject: () => t("worktree.protection.containsProject"),
-  inspectionFailed: () => t("worktree.protection.inspectionFailed"),
-  noRule: () => t("worktree.protection.noRule"),
-  changedSinceCheck: () => t("worktree.protection.changedSinceCheck"),
-  creationInterrupted: () => t("worktree.protection.creationInterrupted"),
-};
+import { protectionText } from "../worktreeProtection";
 
 const outcomes: Record<WorktreeRemovalOutcome, () => string> = {
   removed: () => t("worktree.cleanup.removed"),
@@ -58,9 +36,7 @@ const causes: Record<WorktreeCleanupCause, () => string> = {
   unchanged: () => t("worktree.cleanup.unchanged"),
 };
 
-function protectionText(reason: WorktreeProtection | null | undefined): string {
-  return reason ? protections[reason]() : "";
-}
+
 
 function causeText(cause: WorktreeCleanupCause | null | undefined): string {
   return cause ? causes[cause]() : "";
@@ -207,6 +183,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
     <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? (entry().branchVerified ? t("envbar.detached") : t("worktree.branchUnknown"))} description={entry().path}
       detail={
         <View class="items-start gap-1">
+          <If when={focusedWorktree() === entry().path}><Txt testID="managed-worktree-focused" size="small" tone="2">{t("worktree.focused")}</Txt></If>
           <Txt size="small" tone={badge() ? "warning" : "3"}>{status()}</Txt>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
           <Txt size="small" tone="3">{entry().allocatedBytes == null
@@ -232,6 +209,16 @@ export function WorktreeManagement() {
   const listed = signal<WorktreeListView | null>(null);
   const listStatus = signal<"loading" | "ready" | "error">("loading");
   const busy = signal(false);
+  const groups = () => {
+    const focused = focusedWorktree();
+    const current = listed()?.groups ?? [];
+    if (!focused) return current;
+    const [target] = current.flatMap((group) => {
+      const entry = group.worktrees.find((candidate) => candidate.path === focused);
+      return entry ? [{ ...group, worktrees: [entry, ...group.worktrees.filter((candidate) => candidate.path !== focused)] }] : [];
+    });
+    return target ? [target, ...current.filter((group) => group.projectId !== target.projectId)] : current;
+  };
   let request = 0;
   const refresh = async (refreshSizes = false) => {
     const id = ++request;
@@ -283,7 +270,7 @@ export function WorktreeManagement() {
       const result = await removeWorktree(entry.path);
       if (!result) showToast(() => t("worktree.operationFailed"));
       else if (result.detail) showToast(() => result.detail ?? t("worktree.operationFailed"));
-      else if (result.reason) showToast(protections[result.reason]);
+      else if (result.reason) showToast(() => protectionText(result.reason) ?? t("worktree.operationFailed"));
       await refresh();
     } finally {
       busy.set(false);
@@ -300,7 +287,11 @@ export function WorktreeManagement() {
           </If>
           <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
         </SettingGroup>
-        <Each of={listed()?.groups ?? []} key={(group) => group.projectId ?? ""}>
+        <If when={listStatus() === "ready" && focusedWorktree() && !groups().some((group) =>
+          group.worktrees.some((entry) => entry.path === focusedWorktree()))}>
+          <SettingGroup><SettingRow title={t("worktree.focusMissing")} description={focusedWorktree() ?? undefined} /></SettingGroup>
+        </If>
+        <Each of={groups()} key={(group) => group.projectId ?? ""}>
           {(group) => (
             <SettingGroup label={group().projectName ?? t("worktree.unknownProject")}>
               <Each of={group().worktrees} key={(entry) => entry.path}>

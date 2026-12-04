@@ -66,6 +66,20 @@ impl EnvState {
         self.threads.values()
     }
 
+    pub fn worktree_member_counts(&self) -> BTreeMap<&str, u32> {
+        let mut counts = BTreeMap::new();
+        for thread in self
+            .threads
+            .values()
+            .filter(|thread| !thread.worktree_removed)
+        {
+            if let Some(path) = thread.worktree_path.as_deref() {
+                *counts.entry(path).or_default() += 1;
+            }
+        }
+        counts
+    }
+
     pub fn threads_in(&self, project: &ProjectId) -> Vec<&ThreadSummary> {
         let mut list: Vec<&ThreadSummary> = self
             .threads
