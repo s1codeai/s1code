@@ -360,14 +360,29 @@ export function allThreadsOf(project: ProjectView): ThreadView[] {
   return threadsSignal().filter((thread) => thread.projectId === project.projectId && thread.envId === project.envId);
 }
 
+export function descendantsOf(threadId: string, envId?: string): ThreadView[] {
+  const all = threadsSignal();
+  const found: ThreadView[] = [];
+  const queue = [threadId];
+  const seen = new Set(queue);
+  while (queue.length > 0) {
+    const parent = queue.shift();
+    for (const thread of all) {
+      if (thread.parentThreadId !== parent || seen.has(thread.threadId)) continue;
+      if (envId !== undefined && thread.envId !== envId) continue;
+      seen.add(thread.threadId);
+      found.push(thread);
+      queue.push(thread.threadId);
+    }
+  }
+  return found;
+}
+
 export function approvalsFor(threadId: string | null): ApprovalView[] {
   if (!threadId) return [];
-  const children = new Set(
-    threadsSignal()
-      .filter((thread) => thread.parentThreadId === threadId)
-      .map((thread) => thread.threadId),
-  );
-  return approvalsSignal().filter((approval) => approval.threadId === threadId || children.has(approval.threadId));
+  const own = threadsSignal().find((thread) => thread.threadId === threadId);
+  const family = new Set([threadId, ...descendantsOf(threadId, own?.envId).map((thread) => thread.threadId)]);
+  return approvalsSignal().filter((approval) => family.has(approval.threadId) && (own === undefined || approval.envId === own.envId));
 }
 
 export async function boot() {
@@ -395,14 +410,14 @@ export async function answerQuestion(requestId: string, answers: AnswerView[]): 
   return answerQuestionFor(selected.envId, selected.threadId, requestId, answers);
 }
 
-export async function sendMessageTo(envId: string, threadId: string, text: string): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text);
+export async function sendMessageTo(envId: string, threadId: string, text: string, freshContext = false): Promise<ActionResult> {
+  return Client.sendMessage(envId, threadId, text, freshContext);
 }
 
-export async function sendMessage(text: string): Promise<ActionResult> {
+export async function sendMessage(text: string, freshContext = false): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return sendMessageTo(selected.envId, selected.threadId, text);
+  return sendMessageTo(selected.envId, selected.threadId, text, freshContext);
 }
 
 export async function cancelRunFor(envId: string, threadId: string): Promise<ActionResult> {
@@ -424,7 +439,7 @@ export async function implementPlanFor(thread: ThreadView, text: string): Promis
     const result = await Client.setInteractionMode(thread.envId, thread.threadId, "default");
     if (!result.ok) return result;
   }
-  return Client.sendMessage(thread.envId, thread.threadId, text);
+  return Client.sendMessage(thread.envId, thread.threadId, text, false);
 }
 
 export async function implementPlan(text: string): Promise<ActionResult> {
@@ -490,7 +505,7 @@ export async function startThread(choice: ThreadChoice, text: string): Promise<A
   if (!created.ok || !created.id) return created;
   preferredProjectSignal.set(projectId);
   openThread(created.id, LOCAL);
-  return Client.sendMessage(LOCAL, created.id, text);
+  return Client.sendMessage(LOCAL, created.id, text, false);
 }
 
 const subagentSelection = signal<Selection | null>(null);

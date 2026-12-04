@@ -22,6 +22,9 @@ pub enum ErrorCode {
     NotARepository,
     Disconnected,
     RollbackFailed,
+    ContextTransferPending,
+    HasRunningChildren,
+    ChildStopFailed,
     Internal,
 }
 

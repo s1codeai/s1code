@@ -1134,10 +1134,23 @@ impl Runtime {
         item.status = status;
         item.updated_at = now_ms();
         self.emit(ThreadEvent::for_item(item));
-        if self.turn.is_some() && self.questions.is_empty() && self.permissions.is_empty() {
-            self.set_status(ThreadStatus::Running);
-        }
+        self.settle_status();
+        self.shared
+            .mcp
+            .notices
+            .question_settled(&self.thread_id, request_id);
         Some(request_key)
+    }
+
+    fn settle_status(&self) {
+        if self.turn.is_none() {
+            return;
+        }
+        if self.questions.is_empty() && self.permissions.is_empty() {
+            self.set_status(ThreadStatus::Running);
+        } else {
+            self.set_status(ThreadStatus::WaitingApproval);
+        }
     }
 
     fn answer_question(
@@ -1343,9 +1356,7 @@ impl Runtime {
             thread_id: self.thread_id.clone(),
             outcome: outcome_code,
         });
-        if self.permissions.is_empty() && self.turn.is_some() {
-            self.set_status(ThreadStatus::Running);
-        }
+        self.settle_status();
         self.emit_tool(tool_key);
     }
 

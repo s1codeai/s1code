@@ -483,3 +483,90 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitUntil(() => !app.shows(entry), { timeout: 10000 });
   });
 }
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`clear arms a fresh session that the next message starts in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const app = await open("./App.tsx", { ...wide, storage: { locale } });
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.type("id:new-input", zh ? "清空前的问题" : "Question before clearing");
+    await app.press("id:new-send");
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:approval-once");
+    await app.waitFor("id:worked", { timeout: 15000 });
+    await app.type("id:composer-input", "/clear");
+    await app.press("id:send");
+    await app.waitFor("id:fresh-session");
+    expect(app.texts()).toContain(zh ? "下一条消息将开启新会话" : "Your next message starts a fresh session");
+    await app.press("id:fresh-session-keep");
+    await app.waitFor("id:fresh-session", { state: "gone" });
+    await app.type("id:composer-input", "/clear");
+    await app.press("id:send");
+    await app.waitFor("id:fresh-session");
+    await app.type("id:composer-input", zh ? "从头再查一遍解析器" : "Check the parser from scratch");
+    await app.press("id:send");
+    await app.waitFor("id:fresh-session", { state: "gone" });
+    await app.waitFor(`text:${zh ? "新上下文" : "New context"}`, { timeout: 10000 });
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`archiving a parent with running subagents explains the refusal in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const prompt = zh ? "归档前委派的任务" : "Delegate before archiving";
+    const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale } });
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "delegate");
+    await app.press("id:model-delegate");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor("id:sidebar >> text:Sandbox approvals", { timeout: 15000 });
+    await app.rightClick(`id:sidebar >> text:${prompt}`);
+    await app.press("id:thread-menu-archive");
+    if (app.shows("id:confirm-dialog")) await app.press("id:confirm-accept");
+    await app.waitFor(`text:${zh ? "这个对话还有运行中的子任务。请等它们结束或先停止，再归档。" : "This chat has running subagents. Wait for them or stop them before archiving."}`, { timeout: 10000 });
+    expect(app.count(`id:sidebar >> text:${prompt}`)).toBe(1);
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`a subagent question shows a banner that opens the child in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const prompt = zh ? "委派并等待提问" : "Delegate and wait for a question";
+    const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale } });
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "delegate");
+    await app.press("id:model-delegate");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor(`id:child-waiting >> text:${zh ? "子任务「Sandbox questions」需要回答" : "Subagent “Sandbox questions” needs input"}`, { timeout: 15000 });
+    expect(app.texts()).toContain(zh ? "打开提问" : "Open question");
+    await app.press("id:child-waiting");
+    await app.waitFor("id:side-question-dock", { timeout: 10000 });
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+test("a grandchild approval docks in the root thread and is approved there", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: {} });
+  await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+  await app.press("id:nav-new");
+  await app.press("id:new-agent-menu");
+  await app.type("id:picker-search", "delegate-nested");
+  await app.press("id:model-delegate-nested");
+  await app.type("id:new-input", "Relay the review");
+  await app.press("id:new-send");
+  await app.waitFor("id:approval-dock >> text:Nested approvals", { timeout: 15000 });
+  await app.waitUntil(() => app.enabled("id:approval-once"), { timeout: 10000 });
+  expect(app.texts()).toContain("Allow once");
+  await app.press("id:approval-once");
+  await app.waitUntil(() => !app.shows("id:approval-dock") || app.enabled("id:approval-once"), { timeout: 10000 });
+  expect(missingKeys(app.texts())).toEqual([]);
+});

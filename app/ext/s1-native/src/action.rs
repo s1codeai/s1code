@@ -68,6 +68,7 @@ pub enum Action {
     SendMessage {
         thread_id: String,
         text: String,
+        fresh_context: bool,
     },
     CancelRun {
         thread_id: String,
@@ -158,7 +159,11 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             parent_thread_id,
             title,
         } => fork_thread(session, parent_thread_id, title).await,
-        Action::SendMessage { thread_id, text } => send_message(session, thread_id, text).await,
+        Action::SendMessage {
+            thread_id,
+            text,
+            fresh_context,
+        } => send_message(session, thread_id, text, fresh_context).await,
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
         }
@@ -234,11 +239,17 @@ async fn fork_thread(
     }
 }
 
-async fn send_message(session: Session, thread_id: String, text: String) -> ActionResult {
+async fn send_message(
+    session: Session,
+    thread_id: String,
+    text: String,
+    fresh_context: bool,
+) -> ActionResult {
     let params = MessageSendParams {
         thread_id: ThreadId::from_raw(thread_id),
         client_msg_id: session::client_msg_id(&session),
         text,
+        fresh_context,
     };
     match session.request::<MessageSend>(&params).await {
         Ok(accepted) => ActionResult::with_id(accepted.item_id.to_string()),

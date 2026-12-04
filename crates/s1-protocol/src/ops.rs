@@ -147,6 +147,8 @@ pub struct MessageSendParams {
     pub thread_id: ThreadId,
     pub client_msg_id: ClientMsgId,
     pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh_context: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

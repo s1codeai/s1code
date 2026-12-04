@@ -634,14 +634,16 @@ impl Turn<'_> {
 
 const FAKE_CURSOR: &str = "fake-turn-";
 
+static FAKE_SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> DriverHandle {
     let (commands, mut rx) = mpsc::unbounded_channel();
     let (tx, events) = mpsc::unbounded_channel();
     let cwd: PathBuf = config.cwd.clone();
-    let native_id = config
-        .resume
-        .clone()
-        .unwrap_or_else(|| format!("fake-{}", config.thread_key));
+    let native_id = config.resume.clone().unwrap_or_else(|| {
+        let session = FAKE_SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        format!("fake-{}-{session}", config.thread_key)
+    });
     tokio::spawn(async move {
         let _ = tx.send(DriverEvent::Ready { native_id });
         let capabilities = profile.capabilities();
@@ -686,7 +688,7 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         rx: &mut rx,
                     };
                     let outcome = match selected {
-                        _ if wake => turn.message("Received the delegated task update.").await,
+                        _ if wake => turn.wake().await,
                         Some((scene, _))
                             if scene.name == "plan"
                                 && proposed
@@ -1028,12 +1030,10 @@ mod tests {
     #[tokio::test]
     async fn scripted_turn_asks_once_and_finishes() {
         let mut handle = FakeProvider::default().start(config()).await.unwrap();
-        assert_eq!(
-            handle.events.recv().await,
-            Some(DriverEvent::Ready {
-                native_id: "fake-thr_1".into()
-            })
-        );
+        let Some(DriverEvent::Ready { native_id }) = handle.events.recv().await else {
+            panic!("the session reports ready first");
+        };
+        assert!(native_id.starts_with("fake-thr_1-"));
         handle.send(DriverCommand::prompt("go"));
         let mut kinds = Vec::new();
         loop {

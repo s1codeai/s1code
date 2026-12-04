@@ -28,6 +28,9 @@ pub fn spawn(engine: Arc<Engine>) {
                 Notice::QuestionAsked { thread, request_id } => {
                     on_question(&engine, thread, request_id)
                 }
+                Notice::QuestionSettled { thread, request_id } => {
+                    withdraw_question(&engine, thread, request_id)
+                }
             };
             if let Err(err) = result {
                 tracing::warn!(?notice, "completion wake failed: {err}");
@@ -126,11 +129,41 @@ fn on_question(engine: &Engine, thread: &ThreadId, request_id: &RequestId) -> St
     }
     engine.store().enqueue_message(
         &task.parent_thread_id,
-        &ClientMsgId::from_raw(format!("{WAKE_CLIENT_PREFIX}question:{request_id}")),
+        &ClientMsgId::from_raw(question_wake(request_id)),
         &question_text(&task, thread, request_id),
         now_ms(),
     )?;
     engine.wake(&task.parent_thread_id);
+    Ok(())
+}
+
+fn question_wake(request_id: &RequestId) -> String {
+    format!("{WAKE_CLIENT_PREFIX}question:{request_id}")
+}
+
+fn withdraw_question(
+    engine: &Engine,
+    thread: &ThreadId,
+    request_id: &RequestId,
+) -> StoreResult<()> {
+    engine.notices().status_changed();
+    let Some(task) = engine.store().task_for_child(thread)? else {
+        return Ok(());
+    };
+    let wake = question_wake(request_id);
+    let mut withdrawn = false;
+    for entry in engine.store().queued(&task.parent_thread_id)? {
+        if entry
+            .client_msg_id
+            .as_ref()
+            .is_some_and(|id| id.as_str() == wake)
+        {
+            withdrawn |= engine.store().remove_queued(&entry.queue_id)?;
+        }
+    }
+    if withdrawn {
+        engine.notices().status_changed();
+    }
     Ok(())
 }
 

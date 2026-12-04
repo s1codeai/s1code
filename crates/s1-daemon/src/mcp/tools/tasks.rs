@@ -788,12 +788,16 @@ pub fn stop_children(
     parent: &ThreadId,
     outcome: DelegationStatus,
 ) -> StoreResult<()> {
+    let mut first = None;
     for task in engine.store().tasks_for_parent(parent)? {
-        if !task.status.is_terminal() {
-            stop_task(engine, &task, outcome)?;
+        if task.status.is_terminal() {
+            continue;
+        }
+        if let Err(err) = stop_task(engine, &task, outcome) {
+            first.get_or_insert(err);
         }
     }
-    Ok(())
+    first.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

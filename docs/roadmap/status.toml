@@ -136,7 +136,7 @@ date = "2026-12-04"
 
 [items."M2.2"]
 status = "doing"
-note = "已做：直接子线程审批停靠在父线程并有等待横幅（PR 18）。未做：子线程提问上浮、全后代聚合。"
+note = "t3/m2-milestone-closeout：实现与测试已完成，待开 PR"
 date = "2026-12-04"
 
 [items."M2.3"]
@@ -153,11 +153,26 @@ commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
 note = "fake_plan_then_implement_restores_default_mode_and_runs_the_turn 覆盖。"
 date = "2026-12-04"
 
+[items."M2.5"]
+status = "doing"
+note = "t3/m2-milestone-closeout：实现与测试已完成，待开 PR"
+date = "2026-12-04"
+
 [items."M2.6"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/14"
 commit = "a26a1fa110513e78cd593c69074f22297d668dd3"
 note = "空闲且非委派的线程可切换 Agent，下一条消息开启新上下文并出现分隔线。"
+date = "2026-12-04"
+
+[items."M2.7"]
+status = "doing"
+note = "t3/m2-milestone-closeout：实现与测试已完成，待开 PR"
+date = "2026-12-04"
+
+[items."M2.8"]
+status = "doing"
+note = "t3/m2-milestone-closeout：实现与测试已完成，待开 PR"
 date = "2026-12-04"
 
 [items."M2.H0"]

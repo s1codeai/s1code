@@ -82,7 +82,7 @@ function terminalTitle(terminalId: string): string {
 
 function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
   if (pane.kind !== "chat") return null;
-  if (approvals().some((approval) => approval.threadId === pane.threadId && approval.envId === pane.envId)) return "attention";
+  if (threadOf(pane)?.pendingRequest || approvals().some((approval) => approval.threadId === pane.threadId && approval.envId === pane.envId)) return "attention";
   return threadOf(pane)?.busy ? "busy" : null;
 }
 

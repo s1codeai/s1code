@@ -709,6 +709,18 @@ composer.cmd.btw:
 composer.cmd.settings:
   en: "Open settings"
   zh-CN: "打开设置"
+composer.cmd.clear:
+  en: "Start a fresh session; earlier messages stay visible"
+  zh-CN: "开启新会话；之前的消息仍然可见"
+composer.fresh.title:
+  en: "Your next message starts a fresh session"
+  zh-CN: "下一条消息将开启新会话"
+composer.fresh.detail:
+  en: "The agent won't see earlier messages in this thread."
+  zh-CN: "Agent 不会看到本对话之前的消息。"
+composer.fresh.keep:
+  en: "Keep the current session"
+  zh-CN: "保留当前会话"
 composer.planMode:
   en: "Plan"
   zh-CN: "计划"
@@ -1021,6 +1033,18 @@ failure.disconnected:
 failure.threadBusy:
   en: "The chat is still running"
   zh-CN: "对话仍在运行"
+
+failure.contextTransferPending:
+  en: "A fresh session can't start while a fork or merge is still being applied. Send a message without /clear first."
+  zh-CN: "分叉或合并的上下文尚未应用，暂时不能开启新会话。请先发送一条不带 /clear 的消息。"
+
+failure.hasRunningChildren:
+  en: "This chat has running subagents. Wait for them or stop them before archiving."
+  zh-CN: "这个对话还有运行中的子任务。请等它们结束或先停止，再归档。"
+
+failure.childStopFailed:
+  en: "Stopped this chat, but some subagents could not be stopped."
+  zh-CN: "已停止这个对话，但有子任务未能停止。"
 
 failure.agentNotFound:
   en: "Agent not found"
@@ -2748,6 +2772,18 @@ waiting.sideChat:
 waiting.subagent:
   en: "Subagent “%{title}” needs you"
   zh-CN: "子任务「%{title}」等待你的处理"
+
+waiting.subagentInput:
+  en: "Subagent “%{title}” needs input"
+  zh-CN: "子任务「%{title}」需要回答"
+
+waiting.sideChatInput:
+  en: "Side chat “%{title}” needs input"
+  zh-CN: "侧聊「%{title}」需要回答"
+
+waiting.openQuestion:
+  en: "Open question"
+  zh-CN: "打开提问"
 
 terminal.label:
   en: "Terminal"

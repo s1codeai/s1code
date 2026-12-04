@@ -45,7 +45,7 @@ export type ThreadScope = {
   turns: () => TurnView[];
   item: (id: string) => ItemView | undefined;
   itemForRowLayout: (id: string) => ItemView | undefined;
-  sendMessage: (text: string) => Promise<ActionResult>;
+  sendMessage: (text: string, freshContext?: boolean) => Promise<ActionResult>;
   cancelRun: () => Promise<ActionResult>;
   updateModel: (model: string, effort: string) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
@@ -85,10 +85,10 @@ export const sideScope: ThreadScope = {
   turns: subagentTurns,
   item: subagentItem,
   itemForRowLayout: subagentItemForRowLayout,
-  sendMessage: (text) => {
+  sendMessage: (text, freshContext) => {
     const envId = subagentEnvId();
     const threadId = subagentThreadId();
-    return envId && threadId ? sendMessageTo(envId, threadId, text) : missing();
+    return envId && threadId ? sendMessageTo(envId, threadId, text, freshContext) : missing();
   },
   cancelRun: () => {
     const envId = subagentEnvId();

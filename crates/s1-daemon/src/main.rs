@@ -360,6 +360,7 @@ async fn chat(
             thread_id: thread.thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
             text: prompt.to_owned(),
+            fresh_context: false,
         })
         .await
         .map_err(rpc)?;

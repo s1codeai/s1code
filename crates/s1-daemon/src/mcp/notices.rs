@@ -14,6 +14,10 @@ pub enum Notice {
         thread: ThreadId,
         request_id: RequestId,
     },
+    QuestionSettled {
+        thread: ThreadId,
+        request_id: RequestId,
+    },
 }
 
 pub struct Notices {
@@ -46,6 +50,16 @@ impl Notices {
 
     pub fn question_asked(&self, thread: &ThreadId, request_id: &RequestId) {
         let notice = Notice::QuestionAsked {
+            thread: thread.clone(),
+            request_id: request_id.clone(),
+        };
+        if self.tx.send(notice).is_err() {
+            tracing::debug!("orchestration notice dropped after shutdown");
+        }
+    }
+
+    pub fn question_settled(&self, thread: &ThreadId, request_id: &RequestId) {
+        let notice = Notice::QuestionSettled {
             thread: thread.clone(),
             request_id: request_id.clone(),
         };

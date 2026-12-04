@@ -132,7 +132,7 @@ flowchart LR
 | `settled`、`snoozed` | 线程整理状态（§5.3） |
 | `workflowRun` | T3 的 Workflows 功能（v0.1.12 beta）。移植该功能之前，带这个参数的调用按 T3 的错误返回 |
 | `environmentId`、`target.environmentId`、`target.projectId`、`delegatedFrom` | 关联环境（§9） |
-| `freshContext` | 新上下文（M2 原计划内） |
+| `freshContext` | 新上下文：Daemon 清空该线程的原生会话 id、写入 `ContextReset` 分隔条目，下一轮不带 resume 启动；用户经 `message.send` 的 `fresh_context`（输入框 `/clear`）走同一条路径 |
 
 ### 4.3 暂不挂载
 
@@ -207,7 +207,8 @@ stateDiagram-v2
 - **运行状态**：`idle`、`preparing`、`queued`、`starting`、`running`、`waiting`、`completed`、`interrupted`、`failed`、`cancelled`、`rolled_back`（T3 全集）。
 - **整理状态**：置顶、`snoozedUntil`、`settled`、`archived`、未读，对应 `s1_thread_organize`。T3 的规则：整理本线程在本轮结束时生效；失败的一轮或有排队消息时保持活跃。
 - **谱系**：父线程、`relationshipToParent`（`subagent` 等）、`delegatedFrom`。
-- **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。
+- **归档**：父线程还有进行中的子任务时不能归档，需要先等待或取消（T3 `docs/user/subagents.md`）。T3 只回英文句子；s1code 的 `thread.update` 返回类型化失败码 `has_running_children`（参数 `thread_id`、`count`），文案由客户端 i18n 给出，MCP 的归档动作仍照 T3 回句子。父线程归档级联到侧聊时，跳过自身还有进行中子任务的侧聊。
+- **停止**：`run.cancel` 中断本线程后递归停止全部进行中的委派后代；单个子任务停止失败不中断兄弟，全部走完后返回首个失败，对应失败码 `child_stop_failed`（本线程的停止已生效）。
 
 ### 5.4 权限与交互模式
 
