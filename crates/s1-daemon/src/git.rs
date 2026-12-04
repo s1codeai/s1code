@@ -364,11 +364,19 @@ impl Git {
             }
             DiffScope::Turn | DiffScope::Thread => {
                 let (from, to) = checkpoints.ok_or_else(missing_checkpoint)?;
-                (
-                    vec![format!("{from}^{{commit}}"), format!("{to}^{{commit}}")],
-                    None,
-                    false,
-                )
+                let mut range = Vec::new();
+                for reference in [from, to] {
+                    let commit = format!("{reference}^{{commit}}");
+                    if self
+                        .line(&["rev-parse", "--verify", "-q", &commit])
+                        .await
+                        .is_none()
+                    {
+                        return Err(missing_checkpoint());
+                    }
+                    range.push(commit);
+                }
+                (range, None, false)
             }
         };
         let (mut files, mut patches, truncated) =

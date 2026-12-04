@@ -427,10 +427,9 @@ pub async fn changed_files(
     let output = GitCommand::new(cwd)
         .args([
             "-c",
-            "diff.relative=false",
-            "-c",
             "diff.suppressBlankEmpty=false",
             "diff",
+            "--relative",
             "--numstat",
             "-z",
             "--no-color",

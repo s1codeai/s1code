@@ -382,6 +382,16 @@ async fn turn_and_thread_diffs_read_the_checkpoint_refs() {
         })
         .collect();
     assert_eq!(replayed, [0, 1, 2]);
+    git(
+        &repo,
+        &[
+            "update-ref",
+            "-d",
+            &format!("refs/s1/checkpoints/{}/ordinal/1", h.thread.as_str()),
+        ],
+    );
+    let gone = diff(DiffScope::Turn, None).await.unwrap_err();
+    assert_eq!(gone.code, s1_protocol::ErrorCode::NotFound);
 }
 
 #[tokio::test]

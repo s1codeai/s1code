@@ -80,7 +80,14 @@ function panelTurns(): string[] {
 }
 
 function chosenTurn(): string | null {
-  return turnId() ?? panelTurns().at(-1) ?? null;
+  return turnId() ?? currentTurns().at(-1)?.turnId ?? null;
+}
+
+function hunkSignature(turn: string | null): string {
+  return edits()
+    .filter((edit) => edit.turnId === turn)
+    .map((edit) => `${edit.path}:${edit.hunks.length}`)
+    .join(",");
 }
 
 function hasCheckpoints(): boolean {
@@ -129,9 +136,10 @@ function load(thread: ThreadView) {
 }
 
 function loadLarge(thread: ThreadView, path: string) {
+  const token = serial;
   gitDiff(thread.threadId, request(thread, path), thread.envId)
     .then((view) => {
-      if (!view.error) extra.update((current) => new Map(current).set(path, view.patch));
+      if (token === serial && !view.error) extra.update((current) => new Map(current).set(path, view.patch));
     })
     .catch(() => {});
 }
@@ -334,7 +342,7 @@ export function DiffPanel(props: { width: number }) {
       thread ? baseFor(thread) : undefined,
       options().ignoreWhitespace,
       gitRevision(),
-      scope() === "turn" ? currentItemIds().length : 0,
+      fromHunks() ? hunkSignature(chosenTurn()) : "",
       scope() === "turn" || scope() === "thread" ? currentTurns().map((turn) => turn.checkpointFiles?.length ?? -1).join(",") : "",
     ].join("|");
     if (!thread || key === lastKey) return;

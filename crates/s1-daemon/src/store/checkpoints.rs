@@ -2,7 +2,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::checkpoint::{Checkpoint, CheckpointStatus};
 use s1_protocol::ids::{ThreadId, TurnId};
 
-use super::{Store, StoreError, StoreResult, parsed};
+use s1_protocol::event::ThreadEvent;
+
+use super::{Store, StoreError, StoreResult, bump_thread, insert_event, next_seq, parsed};
 
 const SELECT: &str =
     "SELECT thread_id, ordinal, turn_id, status, files_json, captured_at FROM checkpoints";
@@ -21,6 +23,28 @@ fn checkpoint_from_row(r: &Row<'_>) -> rusqlite::Result<(Checkpoint, String)> {
     ))
 }
 
+fn upsert(conn: &rusqlite::Connection, checkpoint: &Checkpoint) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO checkpoints
+         (thread_id, ordinal, turn_id, status, files_json, captured_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (thread_id, ordinal) DO UPDATE SET
+           turn_id = COALESCE(excluded.turn_id, checkpoints.turn_id),
+           status = excluded.status,
+           files_json = excluded.files_json,
+           captured_at = excluded.captured_at",
+        params![
+            checkpoint.thread_id.as_str(),
+            checkpoint.ordinal,
+            checkpoint.turn_id.as_ref().map(TurnId::as_str),
+            checkpoint.status.as_str(),
+            serde_json::to_string(&checkpoint.files)?,
+            checkpoint.captured_at,
+        ],
+    )?;
+    Ok(())
+}
+
 fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Checkpoint> {
     checkpoint.files = serde_json::from_str(&files)?;
     Ok(checkpoint)
@@ -28,25 +52,25 @@ fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Chec
 
 impl Store {
     pub fn record_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
-        self.lock().execute(
-            "INSERT INTO checkpoints
-             (thread_id, ordinal, turn_id, status, files_json, captured_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (thread_id, ordinal) DO UPDATE SET
-               turn_id = COALESCE(excluded.turn_id, checkpoints.turn_id),
-               status = excluded.status,
-               files_json = excluded.files_json,
-               captured_at = excluded.captured_at",
-            params![
-                checkpoint.thread_id.as_str(),
-                checkpoint.ordinal,
-                checkpoint.turn_id.as_ref().map(TurnId::as_str),
-                checkpoint.status.as_str(),
-                serde_json::to_string(&checkpoint.files)?,
-                checkpoint.captured_at,
-            ],
-        )?;
-        Ok(())
+        upsert(&self.lock(), checkpoint)
+    }
+
+    pub fn record_checkpoint_event(
+        &self,
+        checkpoint: &Checkpoint,
+        at: s1_protocol::model::Timestamp,
+    ) -> StoreResult<(u64, ThreadEvent)> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        upsert(&tx, checkpoint)?;
+        let event = ThreadEvent::Checkpoint {
+            checkpoint: checkpoint.clone(),
+        };
+        let seq = next_seq(&tx, &checkpoint.thread_id)?;
+        insert_event(&tx, &checkpoint.thread_id, seq, &event, at)?;
+        bump_thread(&tx, &checkpoint.thread_id, seq, at)?;
+        tx.commit()?;
+        Ok((seq, event))
     }
 
     pub fn checkpoint(&self, thread: &ThreadId, ordinal: u32) -> StoreResult<Option<Checkpoint>> {

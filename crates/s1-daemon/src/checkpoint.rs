@@ -86,19 +86,16 @@ impl Checkpoints {
     }
 
     fn record(&self, store: &Store, checkpoint: Checkpoint) {
-        if let Err(err) = store.record_checkpoint(&checkpoint) {
-            tracing::warn!(thread = %checkpoint.thread_id, "checkpoint save failed: {err}");
-            return;
-        }
-        let thread = checkpoint.thread_id.clone();
-        let event = s1_protocol::event::ThreadEvent::Checkpoint { checkpoint };
-        match store.append(&thread, &event, now_ms()) {
-            Ok(seq) => {
+        match store.record_checkpoint_event(&checkpoint, now_ms()) {
+            Ok((seq, event)) => {
                 if let Some(hub) = &self.hub {
-                    hub.publish_thread(&thread, seq, &event);
+                    hub.publish_thread(&checkpoint.thread_id, seq, &event);
                 }
             }
-            Err(err) => tracing::warn!(thread = %thread, "checkpoint event failed: {err}"),
+            Err(err) => {
+                tracing::warn!(thread = %checkpoint.thread_id, "checkpoint save failed: {err}");
+                return;
+            }
         }
         self.changes.send_modify(|count| *count += 1);
     }
@@ -516,5 +513,45 @@ mod tests {
         assert!(store.checkpoint(&thread, 0).unwrap().is_none());
         checkpoints.baseline(&store, &thread, dir.path(), 0).await;
         assert!(checkpoints.baseline_blocked(dir.path()));
+    }
+
+    #[tokio::test]
+    async fn a_subfolder_workspace_lists_files_relative_to_itself() {
+        let repo = repository(true).await;
+        let cwd = repo.path().join("sub");
+        std::fs::create_dir(&cwd).unwrap();
+        std::fs::write(repo.path().join("outside.txt"), "outside\n").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, &cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, &cwd, 0).await;
+        let first = turn(&store, &thread);
+        std::fs::write(cwd.join("inside.txt"), "inside\n").unwrap();
+        checkpoints.capture(&store, &first, &cwd).await;
+        let saved = store.checkpoint(&thread, 1).unwrap().unwrap();
+        assert_eq!(
+            saved
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            ["inside.txt"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_checkpoint_and_its_event_are_saved_together() {
+        let repo = repository(true).await;
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, repo.path());
+        Checkpoints::default()
+            .baseline(&store, &thread, repo.path(), 0)
+            .await;
+        let events = store.events_after(&thread, 0, 100).unwrap();
+        assert!(matches!(
+            events.as_slice(),
+            [(_, s1_protocol::event::ThreadEvent::Checkpoint { checkpoint })] if checkpoint.ordinal == 0
+        ));
+        assert_eq!(store.checkpoints(&thread).unwrap().len(), 1);
     }
 }
