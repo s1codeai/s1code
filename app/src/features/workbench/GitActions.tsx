@@ -16,7 +16,7 @@ import { askConfirm } from "../shell/confirm";
 import { failureText } from "../shell/failures";
 import { showToast } from "../../ui/Toast";
 import { refreshGit } from "./git";
-import { shortPath } from "../shell/names";
+import { shortPath, shortRef } from "../shell/names";
 
 function errorText(result: GitActionView): string {
   switch (result.reason) {
@@ -195,17 +195,17 @@ export function GitActions(props: { thread: ThreadView }) {
     action: t("git.action.pushTo", { branch }),
   });
 
-  const confirmDestination = (thread: ThreadView, ref: string) => askConfirm({
+  const confirmDestination = (branch: string | null | undefined, ref: string) => askConfirm({
     title: t("git.action.pushDestinationTitle"),
-    target: { icon: "folder", name: shortPath(rootOf(thread) ?? "") },
-    body: t("git.action.pushDestinationBody", { ref }),
+    target: { icon: "branch", name: branch ? `${branch} → ${shortRef(ref)}` : shortRef(ref) },
+    body: t("git.action.pushDestinationBody", { ref: shortRef(ref) }),
     action: t("git.action.pushDestinationAction"),
   });
 
   const pushWithConfirmation = async (thread: ThreadView, branch: string | null | undefined, confirmed: boolean) => {
     const outcome = await push(thread, branch, confirmed);
     if (outcome.reason === "push_destination_differs" && outcome.remoteRef) {
-      if (!await confirmDestination(thread, outcome.remoteRef)) return outcome;
+      if (!await confirmDestination(branch, outcome.remoteRef)) return outcome;
       return push(thread, branch, confirmed, outcome.remoteRef);
     }
     return outcome;

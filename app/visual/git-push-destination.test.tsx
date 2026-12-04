@@ -8,7 +8,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:git-action-menu");
     await app.press("id:git-action-push-only");
     await app.waitFor("id:confirm-dialog");
-    await app.waitUntil(() => app.texts().some((text) => text.includes("origin:refs/heads/release")));
+    await app.waitUntil(() => app.texts().some((text) => text.includes("trunk → origin/release")));
     await app.screenshot(`app/shots/git-push-destination-${locale}.png`);
     await app.keyboard.press("escape");
     await app.waitFor("id:confirm-dialog", { state: "gone" });

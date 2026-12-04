@@ -21,3 +21,10 @@ export function workspaceName(project: ProjectView | undefined): string {
 export function shortPath(path: string): string {
   return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 }
+
+export function shortRef(ref: string): string {
+  const split = ref.indexOf(":");
+  const remote = split > 0 ? ref.slice(0, split) : null;
+  const branch = ref.slice(split + 1).replace(/^refs\/(heads|remotes)\//, "");
+  return remote ? `${remote}/${branch}` : branch;
+}

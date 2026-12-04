@@ -19,6 +19,7 @@ import { showToast } from "../../../ui/Toast";
 import { askConfirm } from "../../shell/confirm";
 import { persist, reveal } from "../../shell/feedback";
 import { focusedWorktree, setSettingsOpen } from "../../shell/state";
+import { shortRef } from "../../shell/names";
 
 import { protectionText } from "../worktreeProtection";
 
@@ -203,7 +204,7 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
               <If when={entry().reclaimableBytes != null}>
             <Txt size="small" tone="3">{t("worktree.storage.reclaimable", { size: storageSize(entry().reclaimableBytes ?? 0) })}</Txt>
           </If>
-          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
+          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: shortRef(ref()) })}</Txt>}</If>
               <If when={entry().detail}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
               <If when={entry().threadTitles.length > 0}>
                 <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>
@@ -230,7 +231,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
     const total = entry().allocatedBytes;
     const cache = entry().reclaimableBytes;
     if (total == null) return t("worktree.sizeUnknown");
-    return cache == null ? storageSize(total)
+    return !cache ? storageSize(total)
       : t("worktree.storage.rowWithCache", { total: storageSize(total), cache: storageSize(cache) });
   };
   return (
@@ -249,7 +250,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
           <If when={cacheBlocked() && entry().cacheProtection !== badge() && !entry().removalIncomplete}>
             <Txt size="small" tone="3">{t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" })}</Txt>
           </If>
-          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
+          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: shortRef(ref()) })}</Txt>}</If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
             {(thread) => <Button wrap label={thread().title || t("thread.untitled")} onPress={() => {
