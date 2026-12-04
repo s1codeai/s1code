@@ -150,7 +150,7 @@ function SearchResults(props: { value: ItemView }) {
                   <Pressable shape="inline" label={label()} onPress={() => openLink(url())}>
                     <View class="min-w-0 flex-row items-center gap-1">
                       <Txt size="step" tone="2" hoverTone="1" shrink>{label()}</Txt>
-                      <Icon name="external" size={12} tone="4" />
+                      <Icon name="external" size={14} tone="3" />
                     </View>
                   </Pressable>
                 )}
