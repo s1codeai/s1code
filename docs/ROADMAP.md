@@ -76,9 +76,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r4「全面对齐 T3 实现路径」**（草案，待开发者采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r4「全面对齐 T3 实现路径」**（已采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 27/89，进行中 4。
+**窗口内总进度**：🔄 进行中 · 已完成 33/89，进行中 4。
 
 ### 执行顺序
 
@@ -86,7 +86,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | [M11：Fake Agent 验证底座](#m11fake-agent-验证底座) | 关键路径 | 第 1–2 周（12-01 → 12-14） | — | ✅ 已完成 · 已完成 11/11 |
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | 🔄 进行中 · 已完成 7/11，进行中 1 |
-| [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | 🔄 进行中 · 已完成 2/8 |
+| [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ⬜ 未开始 · 已完成 0/10 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 关键路径 | 第 7–10 周（01-12 → 02-08） | M6 | ⬜ 未开始 · 已完成 0/8 |
 | [M3a：远程客户端：WebSocket、配对、Noise](#m3a远程客户端websocket配对noise) | 关键路径 | 第 9–10 周（01-26 → 02-08） | M2 | ⬜ 未开始 · 已完成 0/6 |
@@ -104,7 +104,7 @@
 
 | 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
-| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | 🔄 进行中 · 已完成 16/29，进行中 4 |
+| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | 🔄 进行中 · 已完成 22/29，进行中 4 |
 | G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ⬜ 未开始 · 已完成 0/10 |
 | G3 PR 闭环 | 第 10 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/8 |
 | G4 两台机器直连 | 第 12 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）；本窗口最先允许顺延的一道 | M3a | ⬜ 未开始 · 已完成 0/6 |
@@ -119,7 +119,6 @@
 | ⬜ 未开始 | `M2.5` | 用户主动开启新上下文 | 出现分隔线；Fake 上报新会话；子线程也可开新上下文；父线程开新上下文后子线程会话不变 |
 | ⬜ 未开始 | `M2.7` | 停止级联与归档拦截失败码 | 类型化失败在双语下正确呈现 |
 | ⬜ 未开始 | `M2.8` | M2 文档核实收口 | ROADMAP 与 ARCHITECTURE 标注与代码一致 |
-| ⬜ 未开始 | `M5.1` | 抽出 Daemon `git` 模块与出口关口 | 模块外无 `git` 调用；lint 强制 |
 | ⬜ 未开始 | `M8.H1` | ACP 回放接缝 | Spike B 的录制在骨架上回放通过握手与纯文本轮次 |
 | ⬜ 未开始 | `M8.T23` | `dsh` 与 `agy` 的 ACP 录制 spike | 确认命令行形态、模式列表与会话落盘行为；不合并驱动代码 |
 
@@ -269,7 +268,7 @@ flowchart LR
 
 ### M5：检查点服务：变更、检查点与回退
 
-**轨道**：关键路径 · **周次**：第 3–5 周（12-15 → 01-04） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 2/8
+**轨道**：关键路径 · **周次**：第 3–5 周（12-15 → 01-04） · **依赖**：M11 · **进度**：✅ 已完成 · 已完成 8/8
 
 **目标。** M5 就是 s1code 的检查点服务：每轮捕获、按轮 diff、回到某条消息之前，变更面板如实反映检出目录。
 
@@ -277,18 +276,18 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M5.H1` | **Fake `/checkpoint` 场景**：Fake `/checkpoint` 场景与对应 fixture | S | s1-provider、D 测试 |
-| ⬜ 未开始 | `M5.1` | **抽出 Daemon `git` 模块与出口关口**：把 `mcp/worktree.rs` 里的 git 底层调用抽成 Daemon 的 `git` 模块并立起统一出口关口与护栏，不改行为；环境策略照 T3（清除 `GIT_DIR` 等仓库选择变量，经 `GIT_CONFIG_COUNT` 注入 `safe.bareRepository=explicit`、`gc.auto=0`、`maintenance.auto=false`，并发 8、超时 30 秒、输出上限 1 MB）；lint 比 T3 更严，禁止关口外直接起 `git`<br>完成标准：模块外无 `git` 调用；lint 强制 | S | D、xtask |
+| ✅ 已完成 | `M5.H1` | **Fake `/checkpoint` 场景**：Fake `/checkpoint` 场景与对应 fixture<br>提交 `133908d`<br>备注：Fake /checkpoint 沙盒场景（crates/s1-provider/src/fake/sandbox.rs），fake_live 检查点与回退测试都用它。 | S | s1-provider、D 测试 |
+| ✅ 已完成 | `M5.1` | **抽出 Daemon `git` 模块与出口关口**：把 `mcp/worktree.rs` 里的 git 底层调用抽成 Daemon 的 `git` 模块并立起统一出口关口与护栏，不改行为；环境策略照 T3（清除 `GIT_DIR` 等仓库选择变量，经 `GIT_CONFIG_COUNT` 注入 `safe.bareRepository=explicit`、`gc.auto=0`、`maintenance.auto=false`，并发 8、超时 30 秒、输出上限 1 MB）；lint 比 T3 更严，禁止关口外直接起 `git`<br>完成标准：模块外无 `git` 调用；lint 强制<br>提交 `780bf80`<br>备注：Daemon 的 git 进程全部经 git/process.rs 的 GitCommand 出口，cargo xtask check-deps 拦截出口外的 git。 | S | D、xtask |
 | ✅ 已完成 | `M5.2` | **`git.status` 与 `git.diff` 操作**：`git.status` 与 `git.diff` 操作，支持 `uncommitted` 与 `branch` 两种范围，带体积上限<br>完成标准：沙盒测试覆盖两种范围与体积上限<br>[PR](https://github.com/s1codeai/s1code/pull/18)<br>提交 `a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1`<br>备注：git.rs 提供摘要与 diff（基准、未提交、单个提交），带补丁与文件体积上限；tests/workbench.rs 覆盖。 | M | P、D、C、N |
-| ⬜ 未开始 | `M5.3` | **检查点存储**：检查点存储：照 T3 `CheckpointStore.ts`，每线程按序号写隐藏 ref `refs/s1/checkpoints/<thread>/ordinal/<n>`，第 0 个为基线且只在缺失时捕获；以用户索引为种子的临时索引建整树快照，不碰用户的暂存区、stash 与 hooks；非 git 工作区报告该能力关闭 | L | P、D |
-| ⬜ 未开始 | `M5.4` | **按轮与全线程 diff 查询**：按轮 diff 查询（第 N-1 到第 N 个检查点）与全线程 diff 查询（第 0 到第 N 个），`ignoreWhitespace` 默认开启、10 MB 截断；轮次末尾文件列表优先使用它，无检查点时回退到 provider 上报的改动块 | M | D、C、N、A |
-| ⬜ 未开始 | `M5.5` | **回到这条消息之前**：照 T3 `CheckpointRollbackService.ts`：`checkpoint.rollback { thread_id, checkpoint, restore_files }`；Claude Code 用 `resumeSessionAt`、Codex 用线程回滚、Fake 回滚场景，能力声明 `can_rollback_conversation`；文件恢复只在隔离 worktree 允许，依次 `git restore --source --worktree --staged`、`git clean -fd`、`git reset`；失败码照 T3（回滚目标无效、Agent 已切换、provider 轮次不可用、共享工作区、意外失败）；确认弹窗文案照搬；被回滚的提示词回到输入框<br>完成标准：Fake 场景与 Claude Code、Codex 录制回放各跑通一次回滚；共享检出目录勾选文件恢复返回类型化失败 | L | P、D、C、N、A |
+| ✅ 已完成 | `M5.3` | **检查点存储**：检查点存储：照 T3 `CheckpointStore.ts`，每线程按序号写隐藏 ref `refs/s1/checkpoints/<thread>/ordinal/<n>`，第 0 个为基线且只在缺失时捕获；以用户索引为种子的临时索引建整树快照，不碰用户的暂存区、stash 与 hooks；非 git 工作区报告该能力关闭<br>提交 `27643a0`<br>备注：每轮写 refs/s1/checkpoints/<thread>/ordinal/<n>，基线只在缺失时补；带 s1-turn 归属核对、索引标记重读、崩溃后补捕获。 | L | P、D |
+| ✅ 已完成 | `M5.4` | **按轮与全线程 diff 查询**：按轮 diff 查询（第 N-1 到第 N 个检查点）与全线程 diff 查询（第 0 到第 N 个），`ignoreWhitespace` 默认开启、10 MB 截断；轮次末尾文件列表优先使用它，无检查点时回退到 provider 上报的改动块<br>提交 `8a5cb85`<br>备注：git.diff 的 turn 与 thread 范围读检查点 ref，缺检查点返回 not_found；变更面板与文件列表已接入。 | M | D、C、N、A |
+| ✅ 已完成 | `M5.5` | **回到这条消息之前**：照 T3 `CheckpointRollbackService.ts`：`checkpoint.rollback { thread_id, turn_id, restore_files }`；Claude Code 用 `resumeSessionAt`、Codex 用线程回滚、Fake 回滚场景，能力声明 `rollback`；文件恢复只在隔离 worktree 允许，依次 `git restore --source --worktree --staged`、`git clean -fd`、`git reset`；失败码照 T3（回滚目标无效、Agent 已切换、provider 轮次不可用、共享工作区、意外失败）；确认弹窗文案照搬；被回滚的提示词回到输入框<br>完成标准：Fake 场景与 Claude Code、Codex 录制回放各跑通一次回滚；共享检出目录勾选文件恢复返回类型化失败<br>提交 `216967b`<br>备注：照 T3 CheckpointRollbackService：checkpoint.rollback、Claude resume-session-at、Codex thread/revert、每次尝试独立备份 ref；界面「从这里编辑」。用 Fake CLI 与 Fake app-server 验证，未跑真实 Agent。 | L | P、D、C、N、A |
 | ✅ 已完成 | `M5.7` | **只读文件查看器**：只读文件查看器，从文件链接与文件列表打开<br>[PR](https://github.com/s1codeai/s1code/pull/18)<br>提交 `a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1`<br>备注：文件链接与文件面板以预览标签打开只读查看器；PR 19 改为 IDE 式视图。 | S | P、D、C、N、A |
-| ⬜ 未开始 | `M5.8` | **检查点保留策略**：检查点保留策略：删除线程时清理对应 ref | S | D |
+| ✅ 已完成 | `M5.8` | **检查点保留策略**：检查点保留策略：删除线程时清理对应 ref<br>提交 `801cced`<br>备注：删除线程或项目时同事务写清理记录，后台删 ordinal ref，失败留到下次启动重试；backup ref 保留。 | S | D |
 
 **契约对齐。** 存储操作对照 T3 `apps/server/src/checkpointing/CheckpointStore.ts`（`captureCheckpoint`、`hasCheckpointRef`、`restoreCheckpoint`、`diffCheckpoints`、`deleteCheckpointRefs`），查询对照 T3 `packages/contracts/src/checkpointDiff.ts` 的按轮 diff 与全线程 diff，捕获时机对照 T3 `apps/server/src/orchestration-v2/CheckpointCaptureService.ts`，回退对照 `CheckpointRollbackService.ts`（决策 3 在 r4 撤销）。细节见 `docs/research/t3-checkpoints.md`：基线只在缺失时捕获；按轮 diff 为第 N-1 到第 N 个检查点，全线程 diff 为第 0 到第 N 个；`ignoreWhitespace` 默认开启，超过 10 MB 截断。
 
-**Agent 覆盖。** 捕获、diff 与文件恢复与 provider 无关，由 Daemon 直接读取仓库。对话回滚：Claude Code 用 `resumeSessionAt`，Codex 用线程回滚，Fake 有回滚场景；agy 与通用 ACP 声明 `can_rollback_conversation` 为否，隐藏入口。诚实边界是工作区根目录之外的改动不会被捕获，变更面板空态中写明这一点。
+**Agent 覆盖。** 捕获、diff 与文件恢复与 provider 无关，由 Daemon 直接读取仓库。对话回滚：Claude Code 用 `resumeSessionAt`，Codex 用线程回滚，Fake 有回滚场景；agy 与通用 ACP 声明 `rollback` 为否，隐藏入口。诚实边界是工作区根目录之外的改动不会被捕获，变更面板空态中写明这一点。
 
 **Fake Agent 验收。** 沙盒里 `/edit` 的改动在三种范围下均能由 `git.diff` 返回；`/checkpoint` 回到第 2 条用户消息之前后，对话只剩此前的轮次、Fake 上报回滚、提示词回到输入框，worktree 线程的文件按字节恢复到那一轮之前；共享检出目录的线程勾选文件恢复返回 `shared-workspace` 失败；Agent 不支持时返回类型化失败；非 git 工作区隐藏文件恢复；轮次中途强杀 Daemon，重启后该轮仍补上结束检查点且 diff 正确。
 
@@ -670,7 +669,7 @@ flowchart LR
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
 
-#### r4「全面对齐 T3 实现路径」（2026-12-04，草案，自 r3 分叉）
+#### r4「全面对齐 T3 实现路径」（2026-12-04，已采纳，自 r3 分叉）
 
 开发者 2026-12-04 要求先照 T3 搭好能力基座、不自创方案：M5.5 改为 T3 的「回到这条消息之前」（对话回滚加隔离 worktree 内的文件恢复），撤销决策 3；M2.2、M2.5、M6.5、M6.6、M6.9、M7、M9.1、M10 按 T3 已验证的行为改写；T3 没有的自有入口集中移入 `LATER.8`
 

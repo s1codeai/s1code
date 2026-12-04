@@ -1,7 +1,8 @@
 revision = 4
 title = "全面对齐 T3 实现路径"
 date = "2026-12-04"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:0f9a2f72e600aa74"
 parent = 3
 summary = "开发者 2026-12-04 要求先照 T3 搭好能力基座、不自创方案：M5.5 改为 T3 的「回到这条消息之前」（对话回滚加隔离 worktree 内的文件恢复），撤销决策 3；M2.2、M2.5、M6.5、M6.6、M6.9、M7、M9.1、M10 按 T3 已验证的行为改写；T3 没有的自有入口集中移入 `LATER.8`"
 window_start = "2026-12-01"
@@ -447,7 +448,7 @@ result = "打开变更面板，在「本轮」「未提交」「分支」之间�
 notes = """
 **契约对齐。** 存储操作对照 T3 `apps/server/src/checkpointing/CheckpointStore.ts`（`captureCheckpoint`、`hasCheckpointRef`、`restoreCheckpoint`、`diffCheckpoints`、`deleteCheckpointRefs`），查询对照 T3 `packages/contracts/src/checkpointDiff.ts` 的按轮 diff 与全线程 diff，捕获时机对照 T3 `apps/server/src/orchestration-v2/CheckpointCaptureService.ts`，回退对照 `CheckpointRollbackService.ts`（决策 3 在 r4 撤销）。细节见 `docs/research/t3-checkpoints.md`：基线只在缺失时捕获；按轮 diff 为第 N-1 到第 N 个检查点，全线程 diff 为第 0 到第 N 个；`ignoreWhitespace` 默认开启，超过 10 MB 截断。
 
-**Agent 覆盖。** 捕获、diff 与文件恢复与 provider 无关，由 Daemon 直接读取仓库。对话回滚：Claude Code 用 `resumeSessionAt`，Codex 用线程回滚，Fake 有回滚场景；agy 与通用 ACP 声明 `can_rollback_conversation` 为否，隐藏入口。诚实边界是工作区根目录之外的改动不会被捕获，变更面板空态中写明这一点。
+**Agent 覆盖。** 捕获、diff 与文件恢复与 provider 无关，由 Daemon 直接读取仓库。对话回滚：Claude Code 用 `resumeSessionAt`，Codex 用线程回滚，Fake 有回滚场景；agy 与通用 ACP 声明 `rollback` 为否，隐藏入口。诚实边界是工作区根目录之外的改动不会被捕获，变更面板空态中写明这一点。
 
 **Fake Agent 验收。** 沙盒里 `/edit` 的改动在三种范围下均能由 `git.diff` 返回；`/checkpoint` 回到第 2 条用户消息之前后，对话只剩此前的轮次、Fake 上报回滚、提示词回到输入框，worktree 线程的文件按字节恢复到那一轮之前；共享检出目录的线程勾选文件恢复返回 `shared-workspace` 失败；Agent 不支持时返回类型化失败；非 git 工作区隐藏文件恢复；轮次中途强杀 Daemon，重启后该轮仍补上结束检查点且 diff 正确。
 
@@ -501,7 +502,7 @@ layers = ["D", "C", "N", "A"]
 id = "M5.5"
 title = "回到这条消息之前"
 detail = """
-照 T3 `CheckpointRollbackService.ts`：`checkpoint.rollback { thread_id, checkpoint, restore_files }`；Claude Code 用 `resumeSessionAt`、Codex 用线程回滚、Fake 回滚场景，能力声明 `can_rollback_conversation`；文件恢复只在隔离 worktree 允许，依次 `git restore --source --worktree --staged`、`git clean -fd`、`git reset`；失败码照 T3（回滚目标无效、Agent 已切换、provider 轮次不可用、共享工作区、意外失败）；确认弹窗文案照搬；被回滚的提示词回到输入框"""
+照 T3 `CheckpointRollbackService.ts`：`checkpoint.rollback { thread_id, turn_id, restore_files }`；Claude Code 用 `resumeSessionAt`、Codex 用线程回滚、Fake 回滚场景，能力声明 `rollback`；文件恢复只在隔离 worktree 允许，依次 `git restore --source --worktree --staged`、`git clean -fd`、`git reset`；失败码照 T3（回滚目标无效、Agent 已切换、provider 轮次不可用、共享工作区、意外失败）；确认弹窗文案照搬；被回滚的提示词回到输入框"""
 effort = "L"
 layers = ["P", "D", "C", "N", "A"]
 done = "Fake 场景与 Claude Code、Codex 录制回放各跑通一次回滚；共享检出目录勾选文件恢复返回类型化失败"
