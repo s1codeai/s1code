@@ -1223,6 +1223,9 @@ impl Engine {
                 .inspect_worktree(&path, &candidate, true)
                 .await?
                 .worktree;
+            if entry.removal_incomplete && entry.protection.is_none() {
+                entry.protection = Some(WorktreeProtection::RemovalIncomplete);
+            }
             if let Some(usage) = self.worktree_sizes.get(&path, entry.provisioned).await {
                 entry.allocated_bytes = Some(usage.allocated);
                 entry.reclaimable_bytes = usage.reclaimable;

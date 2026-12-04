@@ -704,6 +704,10 @@ async fn an_interrupted_removal_keeps_registration_and_can_be_retried() {
         true
     );
     assert_eq!(
+        listed.protection,
+        Some(s1_protocol::worktree::WorktreeProtection::RemovalIncomplete)
+    );
+    assert_eq!(
         h.engine.handle(&remove).await.unwrap()["outcome"],
         "removed"
     );
