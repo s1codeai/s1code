@@ -86,6 +86,7 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
 function worktreeMessage(status: WorktreeRecovery): string {
   switch (status) {
     case "missing": return t("thread.worktreeUnavailable");
+    case "restoring": return t("thread.worktreeRestoring");
     case "restorable": return t("thread.worktreeRestorable");
     case "branchInUse": return t("thread.worktreeBranchInUse");
     case "failed": return t("thread.worktreeRestoreFailed");
@@ -98,6 +99,7 @@ export function Composer() {
   const sending = signal(false);
   const restoring = signal(false);
   const recovery = () => scope.thread()?.worktreeRecovery;
+  const blocked = () => Boolean(recovery() && recovery() !== "restorable");
   const restore = async () => {
     const thread = scope.thread();
     if (!thread || restoring()) return;
@@ -112,7 +114,7 @@ export function Composer() {
   const busy = () => scope.thread()?.busy ?? false;
   const draft = () => draftOf(scope.threadId());
   const send = async (text: string) => {
-    if (sending() || recovery() || !text.trim()) return;
+    if (sending() || blocked() || !text.trim()) return;
     const threadId = scope.threadId();
     const side = scope === mainScope ? sideQuestion(text) : null;
     sending.set(true);
@@ -149,7 +151,7 @@ export function Composer() {
       <If when={recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">
           <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessage(status())}</Txt>
-          <If when={status() !== "missing"}>
+          <If when={status() === "failed" || status() === "branchInUse"}>
             <Button
               testID={id("worktree-restore")}
               label={t("thread.restoreWorktree")}
@@ -189,7 +191,7 @@ export function Composer() {
           onChange={(value) => setDraft(scope.threadId(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || sending() || recovery() !== undefined && recovery() !== null}
+          disabled={!draft().trim() || sending() || blocked()}
           onSend={(text) => void send(text)}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}

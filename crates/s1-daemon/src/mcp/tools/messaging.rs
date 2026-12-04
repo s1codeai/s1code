@@ -157,7 +157,6 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }
-    cx.engine.reconcile_before_send(&target.thread_id).await?;
     let output_schema = args.output_schema.map(Value::Object);
     if let Some(problem) = output_schema
         .as_ref()
@@ -225,26 +224,29 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
     };
-    let (accepted, entry) = cx.engine.enqueue_message(
-        &target.thread_id,
-        &ClientMsgId::from_raw(format!("s1-send:{command}")),
-        NewMessage {
-            text: args.message.as_str().to_owned(),
-            delegated_from: Some(DelegatedFrom {
-                parent_thread_id: caller.thread_id.clone(),
-                agent_id: caller.agent_id.clone(),
-            }),
-            fresh_context: args.fresh_context,
-            output_schema,
-            own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
-            attachments: Vec::new(),
-            placement: if matches!(dispatch, Dispatch::Restart) {
-                Placement::Front
-            } else {
-                Placement::Back
+    let (accepted, entry) = cx
+        .engine
+        .enqueue_for_delivery(
+            &target.thread_id,
+            &ClientMsgId::from_raw(format!("s1-send:{command}")),
+            NewMessage {
+                text: args.message.as_str().to_owned(),
+                delegated_from: Some(DelegatedFrom {
+                    parent_thread_id: caller.thread_id.clone(),
+                    agent_id: caller.agent_id.clone(),
+                }),
+                fresh_context: args.fresh_context,
+                output_schema,
+                own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
+                attachments: Vec::new(),
+                placement: if matches!(dispatch, Dispatch::Restart) {
+                    Placement::Front
+                } else {
+                    Placement::Back
+                },
             },
-        },
-    )?;
+        )
+        .await?;
     let dispatch = if accepted.queued && matches!(dispatch, Dispatch::Start) {
         Dispatch::Queue
     } else {

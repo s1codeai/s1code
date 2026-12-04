@@ -439,13 +439,13 @@ impl Runtime {
         let Ok(thread) = self.store().thread(&self.thread_id) else {
             return;
         };
-        if thread.worktree_removed {
-            return;
-        }
         if thread.worktree_path.is_some()
-            && !path.join(".git").exists()
+            && (thread.worktree_removed || !path.join(".git").exists())
             && let Some(engine) = self.shared.engine.upgrade()
-            && engine.reconcile_worktree(&self.thread_id).await.is_err()
+            && engine
+                .restore_reserved_worktree(&self.thread_id, false)
+                .await
+                .is_err()
         {
             return;
         }

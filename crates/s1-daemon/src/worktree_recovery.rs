@@ -216,19 +216,6 @@ impl Engine {
         }
     }
 
-    pub(crate) async fn reconcile_before_send(&self, id: &ThreadId) -> Result<(), RpcError> {
-        let path = self.runtime_shared().checkout_path(id)?;
-        if let Ok(_guard) = self.checkout_lock(&path).try_lock_owned() {
-            let thread = self.store().thread(id)?;
-            if thread.worktree_removed
-                || thread.worktree_path.is_some() && !path.join(".git").exists()
-            {
-                self.reconcile_worktree(id).await?;
-            }
-        }
-        Ok(())
-    }
-
     pub async fn reconcile_worktrees_on_startup(&self) -> Result<(), RpcError> {
         for thread in self.store().threads()? {
             let (_, _reservation) = self.reserve_thread(&thread.thread_id).await?;
@@ -242,8 +229,25 @@ impl Engine {
     }
 
     pub(crate) async fn restore_worktree(&self, id: &ThreadId) -> Result<(), RpcError> {
-        let (_, reservation) = self.reserve_thread(id).await?;
+        let (_, _reservation) = self.reserve_thread(id).await?;
+        self.restore_reserved_worktree(id, true).await
+    }
+
+    pub(crate) async fn restore_reserved_worktree(
+        &self,
+        id: &ThreadId,
+        explicit: bool,
+    ) -> Result<(), RpcError> {
         let thread = self.store().thread(id)?;
+        if !explicit
+            && let Some(status @ (WorktreeRecovery::Failed | WorktreeRecovery::BranchInUse)) =
+                thread.worktree_recovery
+        {
+            return Err(unavailable(
+                thread.worktree_path.as_deref().unwrap_or_default(),
+                status,
+            ));
+        }
         let project = self.store().project(&thread.project_id)?;
         let repository = Path::new(&project.workspace_root);
         let common = worktree::common_dir(repository).await.ok();
@@ -282,6 +286,7 @@ impl Engine {
             .worktree_provision(&tree.path)?
             .and_then(|record| record.base_oid)
             .ok_or_else(|| unavailable(path, WorktreeRecovery::Missing))?;
+        self.publish_worktree_recovery(path, Some(WorktreeRecovery::Restoring))?;
         let result = async {
             if plan.stale_registration {
                 let common = worktree::common_dir(repository).await?;
@@ -320,7 +325,6 @@ impl Engine {
         }
         self.publish_worktree_recovery(path, None)?;
         drop(_repo);
-        drop(reservation);
         let _ = crate::git::status::refresh_thread(self.runtime_shared(), id).await;
         Ok(())
     }

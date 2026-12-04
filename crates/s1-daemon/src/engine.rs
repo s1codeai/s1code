@@ -1067,7 +1067,6 @@ impl Engine {
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
-                self.reconcile_before_send(&params.thread_id).await?;
                 if params.fresh_context
                     && !self
                         .store()
@@ -1077,14 +1076,18 @@ impl Engine {
                     return Err(RpcError::new(ErrorCode::ContextTransferPending)
                         .with("thread_id", params.thread_id.to_string()));
                 }
-                to_value(self.send_message(
-                    &params.thread_id,
-                    &params.client_msg_id,
-                    NewMessage {
-                        fresh_context: params.fresh_context,
-                        ..NewMessage::text(params.text)
-                    },
-                ))
+                let (accepted, _) = self
+                    .enqueue_for_delivery(
+                        &params.thread_id,
+                        &params.client_msg_id,
+                        NewMessage {
+                            fresh_context: params.fresh_context,
+                            ..NewMessage::text(params.text)
+                        },
+                    )
+                    .await?;
+                self.wake(&params.thread_id);
+                to_value(Ok(accepted))
             }
             RunCancel::NAME => {
                 let params = request.params::<RunCancel>()?;
@@ -1239,22 +1242,60 @@ impl Engine {
         Ok(accepted)
     }
 
+    pub(crate) async fn enqueue_for_delivery(
+        &self,
+        thread_id: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+    ) -> Result<(MessageAccepted, Option<Box<crate::store::QueuedMessage>>), RpcError> {
+        let path = self.shared.checkout_path(thread_id)?;
+        let guard = self.checkout_lock(&path).try_lock_owned().ok();
+        let thread = self.store().thread(thread_id)?;
+        if guard.is_some()
+            && thread.worktree_path.is_some()
+            && (thread.worktree_removed || !path.join(".git").exists())
+        {
+            if let Some(item_id) = self.store().accepted_item(thread_id, client_msg_id)? {
+                return Ok((
+                    MessageAccepted {
+                        item_id,
+                        queued: false,
+                        duplicate: true,
+                    },
+                    None,
+                ));
+            }
+            self.restore_reserved_worktree(thread_id, false).await?;
+        }
+        self.enqueue_reserved(thread_id, client_msg_id, message, guard)
+    }
+
     pub(crate) fn enqueue_message(
         &self,
         thread_id: &ThreadId,
         client_msg_id: &ClientMsgId,
         message: NewMessage,
     ) -> Result<(MessageAccepted, Option<Box<crate::store::QueuedMessage>>), RpcError> {
-        let reservation = self
+        let guard = self
             .checkout_lock(&self.shared.checkout_path(thread_id)?)
-            .try_lock_owned();
+            .try_lock_owned()
+            .ok();
+        self.enqueue_reserved(thread_id, client_msg_id, message, guard)
+    }
+
+    fn enqueue_reserved(
+        &self,
+        thread_id: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+        guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    ) -> Result<(MessageAccepted, Option<Box<crate::store::QueuedMessage>>), RpcError> {
         let thread = self.store().thread(thread_id)?;
-        if reservation.is_ok() {
+        if guard.is_some() {
             self.verify_worktree_present(&thread)?;
         }
-        let busy = reservation.is_err()
-            || thread.status.is_busy()
-            || self.store().queue_len(thread_id)? > 0;
+        let busy =
+            guard.is_none() || thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
         let accepted = match self
             .store()
             .enqueue(thread_id, client_msg_id, message, now_ms())?

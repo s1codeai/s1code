@@ -122,7 +122,45 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
     }
 }
 
+fn accepted_item(
+    conn: &rusqlite::Connection,
+    thread: &ThreadId,
+    client_msg_id: &ClientMsgId,
+) -> StoreResult<Option<ItemId>> {
+    let delivered: Option<String> = conn
+        .query_row(
+            "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
+                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
+            params![thread.as_str(), client_msg_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(item_id) = delivered {
+        return Ok(Some(ItemId::from_raw(item_id)));
+    }
+    let queued: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
+            params![thread.as_str(), client_msg_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(json) = queued {
+        let payload: QueuePayload = serde_json::from_str(&json)?;
+        return Ok(Some(payload.item_id));
+    }
+    Ok(None)
+}
+
 impl Store {
+    pub(crate) fn accepted_item(
+        &self,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+    ) -> StoreResult<Option<ItemId>> {
+        accepted_item(&self.lock(), thread, client_msg_id)
+    }
+
     pub fn enqueue_message(
         &self,
         thread: &ThreadId,
@@ -142,27 +180,8 @@ impl Store {
     ) -> StoreResult<Enqueued> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        let delivered: Option<String> = tx
-            .query_row(
-                "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
-                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(item_id) = delivered {
-            return Ok(Enqueued::Duplicate(ItemId::from_raw(item_id)));
-        }
-        let queued: Option<String> = tx
-            .query_row(
-                "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(json) = queued {
-            let payload: QueuePayload = serde_json::from_str(&json)?;
-            return Ok(Enqueued::Duplicate(payload.item_id));
+        if let Some(item) = accepted_item(&tx, thread, client_msg_id)? {
+            return Ok(Enqueued::Duplicate(item));
         }
         let entry = QueuedMessage {
             queue_id: format!(

@@ -322,7 +322,6 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             "Unarchive the target thread before sending attachments.",
         ));
     }
-    cx.engine.reconcile_before_send(&target.thread_id).await?;
     let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
     if let Some(problem) = limit_error(&resolved) {
         return Err(ToolError::new(FailureCode::OrchestrationError, problem));
@@ -362,19 +361,22 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
                 && target.status == ThreadStatus::Running
         })
         .map(|run| run.turn_id);
-    let accepted = cx.engine.enqueue_message(
-        &target.thread_id,
-        &ClientMsgId::from_raw(format!("mcp:{}", uuid::Uuid::new_v4())),
-        NewMessage {
-            delegated_from: Some(DelegatedFrom {
-                parent_thread_id: caller.thread_id.clone(),
-                agent_id: caller.agent_id.clone(),
-            }),
-            own_turn: args.mode == AttachmentDelivery::Queue,
-            attachments: resolved,
-            ..NewMessage::text(args.message.0)
-        },
-    );
+    let accepted = cx
+        .engine
+        .enqueue_for_delivery(
+            &target.thread_id,
+            &ClientMsgId::from_raw(format!("mcp:{}", uuid::Uuid::new_v4())),
+            NewMessage {
+                delegated_from: Some(DelegatedFrom {
+                    parent_thread_id: caller.thread_id.clone(),
+                    agent_id: caller.agent_id.clone(),
+                }),
+                own_turn: args.mode == AttachmentDelivery::Queue,
+                attachments: resolved,
+                ..NewMessage::text(args.message.0)
+            },
+        )
+        .await;
     let (accepted, entry) = match accepted {
         Ok(accepted) => accepted,
         Err(err) => {

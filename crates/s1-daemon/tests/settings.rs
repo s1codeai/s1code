@@ -1146,10 +1146,6 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
             "text": "Keep this draft",
         }),
     };
-    let error = h.engine.handle(&send).await.unwrap_err();
-    assert_eq!(error.code.as_str(), "worktree_unavailable");
-    assert_eq!(error.params["status"], "restorable");
-    assert_eq!(h.store.queue_len(&owned.thread_id).unwrap(), 0);
     let unrelated = h._dir.path().join("unrelated");
     git(&[
         "worktree",
@@ -1196,6 +1192,60 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         git(&["-C", path.to_str().unwrap(), "rev-parse", "HEAD"]),
         commit
     );
+    git(&["worktree", "remove", path.to_str().unwrap()]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Advance default",
+    ]);
+    let accepted = h.engine.handle(&send).await.unwrap();
+    assert_eq!(accepted["duplicate"], false);
+    assert!(path.join(".git").is_file());
+    let duplicate = h.engine.handle(&send).await.unwrap();
+    assert_eq!(duplicate["duplicate"], true);
+    assert_eq!(duplicate["item_id"], accepted["item_id"]);
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
+                worktree_on_merge: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let result = h
+        .engine
+        .handle(&Request {
+            id: "cleanup-active-restore".into(),
+            op: "worktree.cleanup".into(),
+            params: serde_json::json!({}),
+        })
+        .await
+        .unwrap();
+    let entry = result["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"] == path.to_str().unwrap())
+        .unwrap();
+    assert_eq!(entry["outcome"], "kept");
+    assert!(matches!(
+        entry["reason"].as_str(),
+        Some("running" | "session_open")
+    ));
+    assert!(path.join(".git").is_file());
+    std::fs::rename(&path, h._dir.path().join("removed-again")).unwrap();
+    let replay = h.engine.handle(&send).await.unwrap();
+    assert_eq!(replay["item_id"], accepted["item_id"]);
+    assert_eq!(replay["duplicate"], true);
+    assert!(!path.exists());
 }
 
 #[tokio::test]

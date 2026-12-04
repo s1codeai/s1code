@@ -79,6 +79,7 @@ impl From<String> for WorktreeBaseRef {
 pub enum WorktreeRecovery {
     Missing,
     Restorable,
+    Restoring,
     BranchInUse,
     Failed,
 }

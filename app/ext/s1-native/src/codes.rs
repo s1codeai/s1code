@@ -344,6 +344,7 @@ mirror!(
     WorktreeRecovery = worktree::WorktreeRecovery {
         Missing,
         Restorable,
+        Restoring,
         BranchInUse,
         Failed
     }
