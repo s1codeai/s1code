@@ -1268,16 +1268,23 @@ impl Engine {
         let path = path_key(path);
         let owner = self.store().worktree_provision(&path)?;
         if owner.as_ref().is_some_and(|owner| owner.removal_incomplete) {
-            if !exists_or_inaccessible(&path) {
+            if !path.join(".git").is_file() {
                 return self.finish_missing_removal(&path).await;
+            }
+            if let Some(reason) = inspect_repositories(&path).await {
+                return Ok(kept(&path, None, reason));
             }
             {
                 let _checkout = self.checkout_lock(&path).lock_owned().await;
                 let candidate = self.owned_worktree(&path)?;
-                if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
-                    return Ok(kept(&path, Some(&candidate), reason));
+                if !candidate.removal_incomplete {
+                    return Ok(kept(
+                        &path,
+                        Some(&candidate),
+                        WorktreeProtection::ChangedSinceCheck,
+                    ));
                 }
-                if let Some(reason) = inspect_repositories(&path).await {
+                if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
                     return Ok(kept(&path, Some(&candidate), reason));
                 }
                 repair_deleted_files(&path).await;
@@ -1292,7 +1299,12 @@ impl Engine {
         let _checkout = self.checkout_lock(path).lock_owned().await;
         let candidate = self.owned_worktree(path)?;
         let mut result = kept(path, Some(&candidate), RemovalIncomplete);
-        if exists_or_inaccessible(path)
+        let still_exists = exists_or_inaccessible(path);
+        if is_symlink(path)
+            || still_exists
+                && !path
+                    .read_dir()
+                    .is_ok_and(|mut entries| entries.next().is_none())
             || !candidate.removal_incomplete
             || !self
                 .managed_worktree_roots()
@@ -1328,11 +1340,16 @@ impl Engine {
             {
                 return Ok(result);
             }
-            if let Err(error) = worktree::remove_registration(root, &path.to_string_lossy()).await {
-                result.outcome = WorktreeRemovalOutcome::Failed;
-                result.detail = Some(error.to_string());
-                return Ok(result);
-            }
+        }
+        if still_exists && std::fs::remove_dir(path).is_err() {
+            return Ok(result);
+        }
+        if registered
+            && let Err(error) = worktree::remove_registration(root, &path.to_string_lossy()).await
+        {
+            result.outcome = WorktreeRemovalOutcome::Failed;
+            result.detail = Some(error.to_string());
+            return Ok(result);
         }
         self.complete_worktree_removal(path, candidate)?;
         result.reason = None;
