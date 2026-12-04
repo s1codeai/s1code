@@ -71,6 +71,7 @@ pub struct ManagedWorktreeView {
     pub branch: Option<String>,
     pub branch_verified: bool,
     pub removal_incomplete: bool,
+    pub cache_protection: Option<WorktreeProtection>,
     pub allocated_bytes: Option<f64>,
     pub reclaimable_bytes: Option<f64>,
     pub threads: Vec<WorktreeMemberView>,
@@ -90,6 +91,7 @@ impl From<ManagedWorktree> for ManagedWorktreeView {
             branch: entry.branch,
             branch_verified: entry.branch_verified,
             removal_incomplete: entry.removal_incomplete,
+            cache_protection: entry.cache_protection.map(Into::into),
             allocated_bytes: entry.allocated_bytes.map(|size| size as f64),
             reclaimable_bytes: entry.reclaimable_bytes.map(|size| size as f64),
             threads: entry

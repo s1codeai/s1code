@@ -1029,6 +1029,7 @@ impl Engine {
             branch: candidate.interrupted_branch.clone(),
             branch_verified: false,
             removal_incomplete: candidate.removal_incomplete,
+            cache_protection: None,
             allocated_bytes: None,
             reclaimable_bytes: None,
             provisioned: false,
@@ -1225,6 +1226,13 @@ impl Engine {
             if let Some(usage) = self.worktree_sizes.get(&path, entry.provisioned).await {
                 entry.allocated_bytes = Some(usage.allocated);
                 entry.reclaimable_bytes = usage.reclaimable;
+            }
+            if entry.reclaimable_bytes.is_some_and(|bytes| bytes > 0) {
+                entry.cache_protection = if candidate.removal_incomplete {
+                    Some(WorktreeProtection::RemovalIncomplete)
+                } else {
+                    self.cache_checkout_protection(&path, &candidate).await?
+                };
             }
             worktrees.push(entry);
         }
@@ -1688,6 +1696,10 @@ impl Engine {
             reason: None,
             detail: None,
         };
+        if candidate.removal_incomplete {
+            entry.reason = Some(RemovalIncomplete);
+            return Ok(entry);
+        }
         if !authorization.matches(&candidate, &self.settings().worktree_cleanup) {
             entry.reason = Some(ChangedSinceCheck);
             return Ok(entry);
@@ -1712,6 +1724,10 @@ impl Engine {
         };
         let _checkout = self.checkout_lock(&path).lock_owned().await;
         let candidate = self.owned_worktree(&path)?;
+        if candidate.removal_incomplete {
+            entry.reason = Some(RemovalIncomplete);
+            return Ok(entry);
+        }
         if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
             entry.reason = Some(reason);
             return Ok(entry);

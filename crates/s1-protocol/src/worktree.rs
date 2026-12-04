@@ -161,6 +161,8 @@ pub struct ManagedWorktree {
     #[serde(default)]
     pub removal_incomplete: bool,
     #[serde(default)]
+    pub cache_protection: Option<WorktreeProtection>,
+    #[serde(default)]
     pub allocated_bytes: Option<u64>,
     #[serde(default)]
     pub reclaimable_bytes: Option<u64>,
