@@ -1402,6 +1402,8 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
     use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
+    use s1_protocol::terminal::{TerminalClose, TerminalOpen, TerminalOpenParams, TerminalRef};
+    use s1_protocol::worktree::WorktreeProtection;
 
     let h = harness(Duration::ZERO).await;
     seed_git(&h);
@@ -1451,6 +1453,29 @@ async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
         op: "worktree.clear_caches".into(),
         params: serde_json::json!({ "type": "path", "path": path }),
     };
+    let terminal = h
+        .client
+        .request::<TerminalOpen>(&TerminalOpenParams {
+            thread_id: worktree.thread_id,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .unwrap();
+    let listed = h.client.request::<WorktreeList>(&Empty {}).await.unwrap();
+    assert_eq!(
+        listed.worktrees[0].cache_protection,
+        Some(WorktreeProtection::TerminalOpen)
+    );
+    let skipped = h.engine.handle(&request).await.unwrap();
+    assert_eq!(skipped["entries"][0]["reason"], "terminal_open");
+    assert!(path.join("target/content").is_file());
+    h.client
+        .request::<TerminalClose>(&TerminalRef {
+            terminal_id: terminal.terminal_id,
+        })
+        .await
+        .unwrap();
     let report = h.engine.handle(&request).await.unwrap();
     assert!(report["recovered_bytes"].as_u64().unwrap() >= bytes);
     assert!(!path.join("target").exists());
