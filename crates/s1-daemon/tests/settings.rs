@@ -1209,3 +1209,48 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
     assert_eq!(result["worktree_path"], path);
     assert!(std::path::Path::new(path).is_dir());
 }
+
+#[tokio::test]
+async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
+    use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let worktree = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("managed/storage".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = std::path::Path::new(worktree.worktree_path.as_deref().unwrap());
+    let ignore = std::path::Path::new(&h.project.workspace_root).join(".git/info/exclude");
+    std::fs::write(ignore, "target/\ndist/\n.next/\n").unwrap();
+    for name in ["target", "dist", ".next", "build"] {
+        let folder = path.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("content"), vec![b'x'; 8192]).unwrap();
+    }
+    let tracked = std::process::Command::new("git")
+        .current_dir(path)
+        .args(["add", "-f", "dist/content"])
+        .output()
+        .unwrap();
+    assert!(tracked.status.success(), "{tracked:?}");
+    std::fs::write(path.join(".next/.git"), "gitdir: nowhere\n").unwrap();
+    let output = h.client.request::<WorktreeList>(&Empty {}).await.unwrap();
+    let row = serde_json::to_value(&output.worktrees[0]).unwrap();
+    let bytes = row["reclaimable_bytes"]
+        .as_u64()
+        .expect("build artifacts should be measured");
+    assert!((8192..row["allocated_bytes"].as_u64().unwrap()).contains(&bytes));
+}

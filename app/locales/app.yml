@@ -3496,6 +3496,21 @@ worktree.protection.symlink:
 worktree.protection.outsideManaged:
   en: "Outside the managed worktree folder"
   zh-CN: "位于受管 Worktree 目录之外"
+worktree.storage.title:
+  en: "Worktree disk usage"
+  zh-CN: "工作树磁盘占用"
+worktree.storage.total:
+  en: "%{size} used by worktrees"
+  zh-CN: "工作树占用 %{size}"
+worktree.storage.incomplete:
+  en: "Usage unavailable for %{count} worktrees."
+  zh-CN: "其中 %{count} 个工作树的占用无法获取。"
+worktree.storage.group:
+  en: "%{size} across %{count} worktrees"
+  zh-CN: "%{count} 个工作树占用 %{size}"
+worktree.storage.reclaimable:
+  en: "%{size} in reclaimable build caches"
+  zh-CN: "构建缓存可释放 %{size}"
 worktree.loading:
   en: "Loading worktrees…"
   zh-CN: "正在加载工作树…"

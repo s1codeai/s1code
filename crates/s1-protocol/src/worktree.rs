@@ -3,6 +3,24 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ProjectId, ThreadId};
 use crate::model::Timestamp;
 
+pub const BUILD_CACHE_DIRECTORIES: &[&str] = &[
+    "target",
+    "node_modules",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    "dist",
+    "build",
+    "out",
+    ".turbo",
+    ".parcel-cache",
+    ".gradle",
+    ".build",
+    "DerivedData",
+    "__pycache__",
+    ".pytest_cache",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum WorktreeBaseRef {
@@ -131,6 +149,10 @@ pub struct ManagedWorktree {
     pub branch_verified: bool,
     #[serde(default)]
     pub allocated_bytes: Option<u64>,
+    #[serde(default)]
+    pub reclaimable_bytes: Option<u64>,
+    #[serde(default)]
+    pub provisioned: bool,
     pub threads: Vec<WorktreeMember>,
     pub orphan: bool,
     pub dirty_files: Option<u32>,

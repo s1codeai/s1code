@@ -96,3 +96,43 @@ pub fn group_worktrees(
         })
         .collect()
 }
+
+#[derive(Default)]
+pub struct StorageOverview {
+    pub total_bytes: u64,
+    pub unknown_entries: u32,
+    pub groups: Vec<StorageGroup>,
+}
+
+pub struct StorageGroup {
+    pub reason: Option<s1_protocol::worktree::WorktreeProtection>,
+    pub bytes: u64,
+    pub entries: u32,
+}
+
+pub fn storage_overview(worktrees: &[s1_protocol::worktree::ManagedWorktree]) -> StorageOverview {
+    let mut overview = StorageOverview::default();
+    for entry in worktrees {
+        let bytes = entry.allocated_bytes.unwrap_or(0);
+        overview.total_bytes = overview.total_bytes.saturating_add(bytes);
+        overview.unknown_entries += u32::from(entry.allocated_bytes.is_none());
+        if let Some(group) = overview
+            .groups
+            .iter_mut()
+            .find(|group| group.reason == entry.protection)
+        {
+            group.bytes = group.bytes.saturating_add(bytes);
+            group.entries += 1;
+        } else {
+            overview.groups.push(StorageGroup {
+                reason: entry.protection,
+                bytes,
+                entries: 1,
+            });
+        }
+    }
+    overview
+        .groups
+        .sort_by_key(|group| std::cmp::Reverse(group.bytes));
+    overview
+}

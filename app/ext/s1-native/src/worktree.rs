@@ -61,6 +61,7 @@ pub struct ManagedWorktreeView {
     pub branch: Option<String>,
     pub branch_verified: bool,
     pub allocated_bytes: Option<f64>,
+    pub reclaimable_bytes: Option<f64>,
     pub threads: Vec<WorktreeMemberView>,
     pub orphan: bool,
     pub dirty_files: Option<u32>,
@@ -78,6 +79,7 @@ impl From<ManagedWorktree> for ManagedWorktreeView {
             branch: entry.branch,
             branch_verified: entry.branch_verified,
             allocated_bytes: entry.allocated_bytes.map(|size| size as f64),
+            reclaimable_bytes: entry.reclaimable_bytes.map(|size| size as f64),
             threads: entry
                 .threads
                 .into_iter()
@@ -163,8 +165,23 @@ impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
 }
 
 #[derive(Debug, Clone, JsObject)]
+pub struct StorageGroupView {
+    pub reason: Option<WorktreeProtection>,
+    pub bytes: f64,
+    pub entries: u32,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct StorageOverviewView {
+    pub total_bytes: f64,
+    pub unknown_entries: u32,
+    pub groups: Vec<StorageGroupView>,
+}
+
+#[derive(Debug, Clone, JsObject)]
 pub struct WorktreeListView {
     pub groups: Vec<WorktreeGroupView>,
+    pub storage: StorageOverviewView,
     pub last_run: Option<WorktreeCleanupReportView>,
 }
 
@@ -175,6 +192,7 @@ pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
     } else {
         session.request::<WorktreeList>(&Empty {}).await.ok()?
     };
+    let storage = s1_client_core::workspace::storage_overview(&listed.worktrees);
     let groups = s1_client_core::workspace::group_worktrees(listed.worktrees);
     Some(WorktreeListView {
         groups: groups
@@ -185,6 +203,19 @@ pub async fn list(refresh_sizes: bool) -> Option<WorktreeListView> {
                 worktrees: group.worktrees.into_iter().map(Into::into).collect(),
             })
             .collect(),
+        storage: StorageOverviewView {
+            total_bytes: storage.total_bytes as f64,
+            unknown_entries: storage.unknown_entries,
+            groups: storage
+                .groups
+                .into_iter()
+                .map(|group| StorageGroupView {
+                    reason: group.reason.map(Into::into),
+                    bytes: group.bytes as f64,
+                    entries: group.entries,
+                })
+                .collect(),
+        },
         last_run: listed.last_run.map(Into::into),
     })
 }

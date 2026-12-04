@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 
 use nix::dir::{Dir, Type};
@@ -12,9 +14,9 @@ use std::time::{Duration, Instant};
 use s1_protocol::event::EnvEvent;
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::worktree::{
-    ManagedWorktree, WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules,
-    WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
-    WorktreeRemoval, WorktreeRemovalOutcome,
+    BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeCleanupCause, WorktreeCleanupReport,
+    WorktreeCleanupRules, WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeList, WorktreeMember,
+    WorktreeProtection, WorktreeRemoval, WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
 
@@ -40,7 +42,19 @@ pub(crate) struct WorktreeSizes(Mutex<SizeCache>);
 #[derive(Default)]
 struct SizeCache {
     generation: u64,
-    entries: BTreeMap<PathBuf, (Instant, Option<u64>)>,
+    entries: BTreeMap<PathBuf, SizeEntry>,
+}
+
+struct SizeEntry {
+    at: Instant,
+    with_caches: bool,
+    usage: Option<DiskUsage>,
+}
+
+#[derive(Clone, Copy)]
+struct DiskUsage {
+    allocated: u64,
+    reclaimable: Option<u64>,
 }
 
 impl WorktreeSizes {
@@ -56,34 +70,58 @@ impl WorktreeSizes {
         cache.generation = cache.generation.wrapping_add(1);
     }
 
-    async fn get(&self, path: &Path) -> Option<u64> {
+    async fn get(&self, path: &Path, with_caches: bool) -> Option<DiskUsage> {
         let generation = {
             let cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
-            if let Some((at, bytes)) = cache.entries.get(path)
-                && at.elapsed() < Duration::from_secs(60)
+            if let Some(entry) = cache.entries.get(path)
+                && (!with_caches || entry.with_caches)
+                && entry.at.elapsed() < Duration::from_secs(60)
             {
-                return *bytes;
+                return entry.usage;
             }
             cache.generation
         };
         let path = path.to_owned();
         let root = path.clone();
-        let measured = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
             .await
             .ok()
-            .and_then(Result::ok)
-            .map(|scan| scan.bytes);
+            .and_then(Result::ok);
+        let measured = if let Some(scan) = scan {
+            let reclaimable = if with_caches {
+                ignored_caches(&path, scan.caches).await.map(|folders| {
+                    folders
+                        .iter()
+                        .fold(0u64, |sum, folder| sum.saturating_add(folder.bytes))
+                })
+            } else {
+                None
+            };
+            Some(DiskUsage {
+                allocated: scan.bytes,
+                reclaimable,
+            })
+        } else {
+            None
+        };
         let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
         if cache.generation == generation {
             if cache.entries.len() >= 512 {
                 cache
                     .entries
-                    .retain(|_, (at, _)| at.elapsed() < Duration::from_secs(60));
+                    .retain(|_, entry| entry.at.elapsed() < Duration::from_secs(60));
                 while cache.entries.len() >= 512 {
                     cache.entries.pop_first();
                 }
             }
-            cache.entries.insert(path, (Instant::now(), measured));
+            cache.entries.insert(
+                path,
+                SizeEntry {
+                    at: Instant::now(),
+                    with_caches,
+                    usage: measured,
+                },
+            );
         }
         measured
     }
@@ -185,20 +223,36 @@ fn exists_or_inaccessible(path: &Path) -> bool {
 struct CheckoutScan {
     bytes: u64,
     nested: bool,
+    caches: Vec<CacheDirectory>,
+}
+
+struct CacheDirectory {
+    relative: PathBuf,
+    bytes: u64,
 }
 
 fn scan_directory(
     fd: &std::os::fd::OwnedFd,
+    relative: &Path,
+    root_device: nix::libc::dev_t,
     depth: usize,
     remaining: &mut usize,
     measure: bool,
-    result: &mut CheckoutScan,
-) -> Result<(), WorktreeProtection> {
+) -> Result<CheckoutScan, WorktreeProtection> {
     use WorktreeProtection::InspectionFailed;
     if depth > 256 {
         return Err(InspectionFailed);
     }
+    let metadata = fstat(fd).map_err(|_| InspectionFailed)?;
+    if metadata.st_dev != root_device {
+        return Err(InspectionFailed);
+    }
+    let mut result = CheckoutScan::default();
+    if measure {
+        result.bytes = (metadata.st_blocks.max(0) as u64).saturating_mul(512);
+    }
     let mut bare_markers = 0;
+    let mut local_nested = false;
     let dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
         .map_err(|_| InspectionFailed)?;
     for entry in dir {
@@ -210,7 +264,7 @@ fn scan_directory(
         }
         *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
         if bytes.eq_ignore_ascii_case(b".git") {
-            result.nested |= depth != 0;
+            local_nested |= depth != 0;
         } else if bytes.eq_ignore_ascii_case(b"HEAD") {
             bare_markers |= 1;
         } else if bytes.eq_ignore_ascii_case(b"objects") {
@@ -218,47 +272,139 @@ fn scan_directory(
         } else if bytes.eq_ignore_ascii_case(b"refs") {
             bare_markers |= 4;
         }
-        result.nested |= bare_markers == 7;
-        if !measure && result.nested {
-            return Ok(());
+        local_nested |= bare_markers == 7;
+        if !measure && local_nested {
+            result.nested = true;
+            return Ok(result);
         }
         if !measure && depth == 0 && bytes.eq_ignore_ascii_case(b".git") {
             continue;
         }
-        let directory = if measure || entry.file_type().is_none() {
-            let stat =
-                fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|_| InspectionFailed)?;
-            if measure {
-                result.bytes = result
-                    .bytes
-                    .saturating_add((stat.st_blocks.max(0) as u64).saturating_mul(512));
-            }
-            stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+        let metadata = if measure || entry.file_type().is_none() {
+            Some(fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|_| InspectionFailed)?)
         } else {
-            entry.file_type() == Some(Type::Directory)
+            None
         };
+        let directory = metadata.as_ref().map_or_else(
+            || entry.file_type() == Some(Type::Directory),
+            |stat| stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits(),
+        );
         if directory {
             let child =
                 openat(fd, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
-            scan_directory(&child, depth + 1, remaining, measure, result)?;
+            let child_relative = relative.join(OsStr::from_bytes(bytes));
+            let mut child_scan = scan_directory(
+                &child,
+                &child_relative,
+                root_device,
+                depth + 1,
+                remaining,
+                measure,
+            )?;
+            result.nested |= child_scan.nested;
             if !measure && result.nested {
-                return Ok(());
+                return Ok(result);
             }
+            result.bytes = result.bytes.saturating_add(child_scan.bytes);
+            if measure
+                && !child_scan.nested
+                && !local_nested
+                && name
+                    .to_str()
+                    .ok()
+                    .is_some_and(|name| BUILD_CACHE_DIRECTORIES.contains(&name))
+            {
+                result.caches.push(CacheDirectory {
+                    relative: child_relative,
+                    bytes: child_scan.bytes,
+                });
+            }
+            result.caches.append(&mut child_scan.caches);
+        } else if let Some(metadata) = metadata.filter(|_| measure) {
+            result.bytes = result
+                .bytes
+                .saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
         }
     }
-    Ok(())
+    if local_nested {
+        result.nested = true;
+        result.caches.clear();
+    }
+    Ok(result)
 }
 
 fn scan_checkout(path: &Path, measure: bool) -> Result<CheckoutScan, WorktreeProtection> {
     use WorktreeProtection::InspectionFailed;
     let fd =
         nix::fcntl::open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
-    let mut scan = CheckoutScan::default();
-    if measure {
-        scan.bytes = fstat(&fd).map_err(|_| InspectionFailed)?.st_blocks.max(0) as u64 * 512;
+    let device = fstat(&fd).map_err(|_| InspectionFailed)?.st_dev;
+    scan_directory(&fd, Path::new(""), device, 0, &mut 1_000_000, measure)
+}
+
+async fn ignored_caches(
+    path: &Path,
+    mut candidates: Vec<CacheDirectory>,
+) -> Option<Vec<CacheDirectory>> {
+    if candidates.is_empty() {
+        return Some(candidates);
     }
-    scan_directory(&fd, 0, &mut 1_000_000, measure, &mut scan)?;
-    Ok(scan)
+    const MAX_LIST: usize = 16 * 1024 * 1024;
+    let mut input = Vec::new();
+    for directory in &candidates {
+        let bytes = directory.relative.as_os_str().as_bytes();
+        if input.len().saturating_add(bytes.len()) >= MAX_LIST {
+            return None;
+        }
+        input.extend_from_slice(bytes);
+        input.push(0);
+    }
+    let ignored = GitCommand::new(path)
+        .args(["--literal-pathspecs", "check-ignore", "-z", "--stdin"])
+        .stdin(input)
+        .allow_non_zero_exit()
+        .max_output_bytes(MAX_LIST)
+        .run()
+        .await
+        .ok()?;
+    if ignored.stdout_truncated || !matches!(ignored.code, 0 | 1) {
+        return None;
+    }
+    let ignored: BTreeSet<_> = ignored.stdout.split(|byte| *byte == 0).collect();
+    let index = GitCommand::new(path)
+        .args(["ls-files", "-z"])
+        .max_output_bytes(MAX_LIST)
+        .run()
+        .await
+        .ok()?;
+    if index.stdout_truncated {
+        return None;
+    }
+    let tracked: BTreeSet<_> = index.stdout.split(|byte| *byte == 0).collect();
+    candidates.sort_by(|left, right| left.relative.cmp(&right.relative));
+    let mut eligible: Vec<CacheDirectory> = Vec::new();
+    for folder in candidates {
+        let raw = folder.relative.as_os_str().as_bytes();
+        if !ignored.contains(raw) || tracked.contains(raw) {
+            continue;
+        }
+        let mut prefix = raw.to_vec();
+        prefix.push(b'/');
+        if tracked
+            .range::<[u8], _>((
+                std::ops::Bound::Included(prefix.as_slice()),
+                std::ops::Bound::Unbounded,
+            ))
+            .next()
+            .is_some_and(|file| file.starts_with(&prefix))
+            || eligible
+                .last()
+                .is_some_and(|parent| folder.relative.starts_with(&parent.relative))
+        {
+            continue;
+        }
+        eligible.push(folder);
+    }
+    Some(eligible)
 }
 
 pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
@@ -509,6 +655,8 @@ impl Engine {
             branch: candidate.interrupted_branch.clone(),
             branch_verified: false,
             allocated_bytes: None,
+            reclaimable_bytes: None,
+            provisioned: false,
             threads: candidate
                 .members
                 .iter()
@@ -571,6 +719,7 @@ impl Engine {
             if registration.admin != admin {
                 break 'inspection Some(ChangedSinceCheck);
             }
+            entry.provisioned = true;
             if candidate.members.len() > 1 && lineage_owner(&candidate.members).is_none() {
                 break 'inspection Some(Shared);
             }
@@ -688,7 +837,10 @@ impl Engine {
         let mut worktrees = Vec::new();
         for (path, candidate) in self.worktree_candidates().await? {
             let mut entry = self.inspect_worktree(&path, &candidate).await?.worktree;
-            entry.allocated_bytes = self.worktree_sizes.get(&path).await;
+            if let Some(usage) = self.worktree_sizes.get(&path, entry.provisioned).await {
+                entry.allocated_bytes = Some(usage.allocated);
+                entry.reclaimable_bytes = usage.reclaimable;
+            }
             worktrees.push(entry);
         }
         Ok(WorktreeList {
@@ -760,7 +912,11 @@ impl Engine {
         }
 
         self.worktree_sizes.invalidate(&path);
-        let bytes = self.worktree_sizes.get(&path).await.unwrap_or(0);
+        let bytes = self
+            .worktree_sizes
+            .get(&path, false)
+            .await
+            .map_or(0, |usage| usage.allocated);
         let current = self.owned_worktree(&path)?;
         let rechecked = self.inspect_worktree(&path, &current).await?;
         if let Some(reason) = rechecked.worktree.protection {

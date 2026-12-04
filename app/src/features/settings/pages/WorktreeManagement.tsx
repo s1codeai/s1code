@@ -1,6 +1,6 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { formatAge, tn } from "../../../i18n/format";
+import { formatAge, storageSize, tn } from "../../../i18n/format";
 import { environmentOf, LOCAL, openThread, settings, source } from "../../../store/client";
 import {
   managedWorktrees, removeWorktree, runWorktreeCleanup, saveWorktreeCleanup, worktreeCleanupReport,
@@ -132,15 +132,19 @@ function CleanupRules(props: { busy: boolean; run: () => void }) {
   );
 }
 
-function storageSize(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+function StorageOverview(props: { storage: WorktreeListView["storage"] }) {
+  const storage = () => props.storage;
+  return (
+    <SettingGroup label={t("worktree.storage.title")} testID="worktree-storage-overview">
+      <SettingRow title={t("worktree.storage.total", { size: storageSize(storage().totalBytes) })}
+        description={storage().unknownEntries > 0
+          ? t("worktree.storage.incomplete", { count: storage().unknownEntries }) : undefined} />
+      <Each of={storage().groups} key={(group) => group.reason ?? "available"}>
+        {(group) => <SettingRow title={protectionText(group().reason) || t("worktree.status.available")}
+          description={t("worktree.storage.group", { size: storageSize(group().bytes), count: group().entries })} />}
+      </Each>
+    </SettingGroup>
+  );
 }
 
 function CleanupReport(props: { report: WorktreeCleanupReportView }) {
@@ -160,7 +164,10 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
               reason: protectionText(entry().reason) || causeText(entry().cause),
             })}
             detail={<View class="gap-1">
-              <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
+              <If when={entry().reclaimableBytes != null}>
+            <Txt size="small" tone="3">{t("worktree.storage.reclaimable", { size: storageSize(entry().reclaimableBytes ?? 0) })}</Txt>
+          </If>
+          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
               <If when={entry().detail}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
               <If when={entry().threadTitles.length > 0}>
                 <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>
@@ -291,6 +298,7 @@ export function WorktreeManagement() {
           group.worktrees.some((entry) => entry.path === focusedWorktree()))}>
           <SettingGroup><SettingRow title={t("worktree.focusMissing")} description={focusedWorktree() ?? undefined} /></SettingGroup>
         </If>
+        <If when={!focusedWorktree() ? listed()?.storage : null}>{(storage) => <StorageOverview storage={storage()} />}</If>
         <Each of={groups()} key={(group) => group.projectId ?? ""}>
           {(group) => (
             <SettingGroup label={group().projectName ?? t("worktree.unknownProject")}>
@@ -301,6 +309,7 @@ export function WorktreeManagement() {
           )}
         </Each>
       </View>
+      <If when={focusedWorktree() ? listed()?.storage : null}>{(storage) => <StorageOverview storage={storage()} />}</If>
       <CleanupRules busy={busy()} run={() => void run()} />
       <If when={worktreeCleanupReport() ?? listed()?.lastRun}>{(report) => <CleanupReport report={report()} />}</If>
     </>

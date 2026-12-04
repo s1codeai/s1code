@@ -18,6 +18,31 @@ kind = "rescoped"
 target = "M6.6"
 why = "开发者 2026-12-04 要求对齐 T3 清理中的脉络分组、默认分支可达性与分离 HEAD 检查，逐条汇报参考分支"
 
+[[changes]]
+kind = "added"
+target = "M6.10"
+why = "开发者 2026-12-04 要求展示总占用、保护原因分组和可释放空间。参考 T3 #14761，按 s1code 管理列表扩展。"
+
+[[changes]]
+kind = "added"
+target = "M6.11"
+why = "开发者 2026-12-04 要求在保留工作树的同时释放重复构建产物，偏离 T3。"
+
+[[changes]]
+kind = "added"
+target = "M6.12"
+why = "开发者 2026-12-04 要求项目级批量清理。参考 T3 #684，单项非强制检查是 s1code 的约束。"
+
+[[changes]]
+kind = "added"
+target = "M6.13"
+why = "开发者 2026-12-04 要求主动执行存储预算，偏离 T3。"
+
+[[changes]]
+kind = "added"
+target = "M6.14"
+why = "开发者 2026-12-04 要求及时回收并显示低磁盘提醒。事件触发扩展 T3 行为，阈值跟随 T3。"
+
 [[tracks]]
 id = "critical"
 name = "关键路径"
@@ -497,6 +522,41 @@ title = "临时分支命名"
 detail = "照 T3：开线程时用临时分支 `s1code/<8hex>`，首条消息到达后由文本模型生成分支名并改名，20 秒超时则保留临时名并告知线程；共享该 worktree 的线程一并更新；只做 `static` 模式，移植 T3 分支名函数与测试"
 effort = "S"
 layers = ["D"]
+
+[[milestones.items]]
+id = "M6.10"
+title = "工作树存储概览"
+detail = "按保护原因汇总工作树磁盘占用，按占用排序。每个工作树显示总占用与可释放的构建缓存。"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M6.11"
+title = "清理工作树的构建缓存"
+detail = "逐个工作树、按项目或按空闲天数清理固定名单中的 Git 忽略目录。复用工作区预留，保护主检出、外部工作树、嵌套仓库、索引及活跃会话和终端。"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M6.12"
+title = "预览并批量移除项目工作树"
+detail = "确认前列出会移除和会保留的工作树及原因，每项执行普通非强制移除和完整安全检查。"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M6.13"
+title = "工作树存储预算"
+detail = "超过预算时先移除空闲工作树的构建缓存，再按最近使用顺序清理可安全移除的工作树。报告预算状态和无法达标的原因。"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
+
+[[milestones.items]]
+id = "M6.14"
+title = "及时触发清理与低磁盘提醒"
+detail = "归档、结算、删除、会话结束、启动、设置变化与定期检查唤醒同一清理 worker。轮次结束使测量缓存失效。侧栏按 T3 阈值提醒磁盘不足，可打开工作树管理。"
+effort = "M"
+layers = ["P", "D", "C", "N", "A"]
 
 [[milestones]]
 id = "M7"
