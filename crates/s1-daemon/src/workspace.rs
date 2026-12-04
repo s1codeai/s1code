@@ -413,6 +413,13 @@ impl Engine {
     }
 
     async fn release_worktree_claim(&self, repository: &Path, tree: &Worktree) {
+        if !worktree::mark_provision(repository, tree).await {
+            return;
+        }
+        if let Err(error) = self.store().record_worktree_provision(tree) {
+            tracing::warn!(%error, path = %tree.path.display(), "failed to persist worktree ownership");
+            return;
+        }
         if worktree::unlock(repository, tree).await {
             self.finish_worktree_claim(tree);
         }

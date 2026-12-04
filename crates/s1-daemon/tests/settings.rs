@@ -597,9 +597,84 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
             .unwrap();
         assert!(result.status.success(), "{result:?}");
     };
+    let cache = std::path::Path::new(path).join("node_modules");
+    std::fs::create_dir(&cache).unwrap();
+    let common = std::path::Path::new(&h.project.workspace_root).join(".git");
+    std::fs::write(common.join("info/exclude"), "node_modules\n").unwrap();
+    git(&["init", "--bare", cache.to_str().unwrap()]);
+    for mode in [
+        s1_protocol::worktree::WorktreeKeepWhen::UncommittedChanges,
+        s1_protocol::worktree::WorktreeKeepWhen::AnyLocalFiles,
+        s1_protocol::worktree::WorktreeKeepWhen::TrackedChanges,
+    ] {
+        update(
+            &h,
+            SettingsUpdateParams {
+                worktree_cleanup: Some(s1_protocol::worktree::WorktreeCleanupRules {
+                    worktree_keep_when: mode,
+                    worktree_unchanged: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(
+            h.engine.handle(&remove).await.unwrap()["reason"],
+            "nested_repository"
+        );
+        assert_eq!(
+            h.engine.handle(&cleanup).await.unwrap()["entries"][0]["reason"],
+            "nested_repository"
+        );
+        assert!(cache.join("HEAD").is_file());
+    }
+    std::fs::remove_dir_all(&cache).unwrap();
+    std::fs::create_dir(&cache).unwrap();
+    std::fs::write(cache.join(".git"), "gitdir: ../somewhere\n").unwrap();
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "nested_repository"
+    );
+    std::fs::remove_dir_all(&cache).unwrap();
+    std::os::unix::fs::symlink(&common, &cache).unwrap();
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(Default::default()),
+            ..Default::default()
+        },
+    )
+    .await;
     git(&["worktree", "lock", path]);
     assert_eq!(h.engine.handle(&remove).await.unwrap()["reason"], "locked");
     git(&["worktree", "unlock", path]);
+    let external = std::path::Path::new(path).with_file_name("external");
+    git(&[
+        "worktree",
+        "add",
+        "-b",
+        "cleanup/external",
+        external.to_str().unwrap(),
+        "main",
+    ]);
+    h.client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::ExistingWorktree {
+                worktree_path: external.display().to_string(),
+                branch: None,
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let mut attached = remove.clone();
+    attached.params["path"] = serde_json::json!(external);
+    assert_eq!(
+        h.engine.handle(&attached).await.unwrap()["reason"],
+        "external"
+    );
+    assert!(external.is_dir());
     let alias = std::path::Path::new(path).with_file_name("symlink");
     std::os::unix::fs::symlink(path, &alias).unwrap();
     let mut check = remove.clone();
@@ -683,6 +758,22 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
             && thread.worktree_removed
             && thread.worktree_path.as_deref() == Some(path)
     }));
+    git(&["worktree", "add", path, "cleanup/owned"]);
+    h.client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::ExistingWorktree {
+                worktree_path: path.into(),
+                branch: None,
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "external"
+    );
+    assert!(std::path::Path::new(path).is_dir());
 }
 
 #[tokio::test]

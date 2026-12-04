@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use rusqlite::OptionalExtension;
+
 use crate::git::worktree::Worktree;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::ThreadSummary;
@@ -15,6 +17,26 @@ pub(crate) struct DeletedWorktree {
 }
 
 impl Store {
+    pub(crate) fn record_worktree_provision(&self, tree: &Worktree) -> StoreResult<()> {
+        self.lock().execute(
+            "INSERT INTO provisioned_worktrees(path, identity) VALUES (?1, ?2)
+             ON CONFLICT(path) DO UPDATE SET identity = excluded.identity",
+            rusqlite::params![tree.path.to_string_lossy(), tree.lock_reason],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn worktree_provision(&self, path: &Path) -> StoreResult<Option<String>> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT identity FROM provisioned_worktrees WHERE path = ?1",
+                [path.to_string_lossy()],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub(crate) fn deleted_worktrees(&self) -> StoreResult<Vec<DeletedWorktree>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
@@ -52,7 +74,6 @@ impl Store {
     }
 
     pub(crate) fn last_worktree_cleanup(&self) -> StoreResult<Option<WorktreeCleanupReport>> {
-        use rusqlite::OptionalExtension;
         let conn = self.lock();
         let payload = conn
             .query_row(

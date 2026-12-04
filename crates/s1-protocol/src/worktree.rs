@@ -39,6 +39,8 @@ pub enum WorktreeProtection {
     Symlink,
     OutsideManaged,
     NotLinked,
+    External,
+    NestedRepository,
     Dirty,
     IgnoredFiles,
     Running,

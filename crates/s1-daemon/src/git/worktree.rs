@@ -1,3 +1,5 @@
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -276,6 +278,59 @@ async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
             })
             && fields.any(|field| field == lock)
     })
+}
+
+fn read_pointer(path: &Path) -> Option<String> {
+    const LIMIT: u64 = 8192;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut value = String::new();
+    file.take(LIMIT + 1).read_to_string(&mut value).ok()?;
+    (value.len() as u64 <= LIMIT).then_some(value)
+}
+
+pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
+    let pointer = read_pointer(&path.join(".git"))?;
+    let admin = path
+        .join(pointer.trim().strip_prefix("gitdir: ")?)
+        .canonicalize()
+        .ok()?;
+    let registrations = common.join("worktrees").canonicalize().ok()?;
+    if admin.parent() != Some(&registrations) {
+        return None;
+    }
+    let backlink = read_pointer(&admin.join("gitdir"))?;
+    let gitfile = admin.join(backlink.trim());
+    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()?.as_path() == path)
+        .then_some(admin)
+}
+
+const PROVISION_MARKER: &str = "s1code-provision";
+
+pub(crate) fn has_provision(admin: &Path, identity: &str) -> bool {
+    read_pointer(&admin.join(PROVISION_MARKER)).as_deref() == Some(identity)
+}
+
+pub(crate) async fn mark_provision(repository: &Path, worktree: &Worktree) -> bool {
+    let Ok(common) = common_dir(repository).await else {
+        return false;
+    };
+    if !owns_registration(repository, worktree).await {
+        return false;
+    }
+    let Some(admin) = admin_directory(&worktree.path, &common) else {
+        return false;
+    };
+    match std::fs::File::create_new(admin.join(PROVISION_MARKER)) {
+        Ok(mut marker) => marker.write_all(worktree.lock_reason.as_bytes()).is_ok(),
+        Err(_) => has_provision(&admin, &worktree.lock_reason),
+    }
 }
 
 async fn remove_owned_registration(repository: &Path, worktree: &Worktree) -> bool {

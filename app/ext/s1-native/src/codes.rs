@@ -344,6 +344,8 @@ mirror!(
         Symlink,
         OutsideManaged,
         NotLinked,
+        External,
+        NestedRepository,
         Dirty,
         IgnoredFiles,
         Running,

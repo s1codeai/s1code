@@ -1,5 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
+
+use nix::dir::{Dir, Type};
+use nix::fcntl::{AtFlags, OFlag, openat};
+use nix::sys::stat::{Mode, SFlag, fstatat};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +26,10 @@ use crate::worktrees_directory::{managed_location, real_location, resolve};
 const DAY_MS: i64 = 86_400_000;
 const REPORT_LIMIT: usize = 200;
 const INSPECTION_LIMIT: usize = 65_536;
+const DIRECTORY_FLAGS: OFlag = OFlag::O_RDONLY
+    .union(OFlag::O_CLOEXEC)
+    .union(OFlag::O_DIRECTORY)
+    .union(OFlag::O_NOFOLLOW);
 
 #[derive(Default)]
 struct Candidate {
@@ -33,6 +42,37 @@ struct Candidate {
 struct Inspection {
     worktree: ManagedWorktree,
     unchanged: bool,
+    identity: Option<CheckoutIdentity>,
+}
+
+#[derive(PartialEq, Eq)]
+struct CheckoutIdentity {
+    common: PathBuf,
+    registration: Registration,
+    head: String,
+}
+
+#[derive(PartialEq, Eq)]
+struct Registration {
+    admin: PathBuf,
+    admin_id: (u64, u64),
+    checkout_id: (u64, u64),
+    owner: String,
+}
+
+fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration> {
+    let admin = worktree::admin_directory(path, common)?;
+    if !worktree::has_provision(&admin, owner) {
+        return None;
+    }
+    let admin_metadata = std::fs::symlink_metadata(&admin).ok()?;
+    let checkout_metadata = std::fs::symlink_metadata(path).ok()?;
+    (admin_metadata.is_dir() && checkout_metadata.is_dir()).then_some(Registration {
+        admin,
+        admin_id: (admin_metadata.dev(), admin_metadata.ino()),
+        checkout_id: (checkout_metadata.dev(), checkout_metadata.ino()),
+        owner: owner.to_owned(),
+    })
 }
 
 fn path_key(path: &Path) -> PathBuf {
@@ -50,28 +90,76 @@ fn exists_or_inaccessible(path: &Path) -> bool {
     !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
-fn read_pointer(path: &Path) -> Option<String> {
-    let metadata = std::fs::symlink_metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > 8192 {
-        return None;
+fn scan_repositories(
+    fd: &std::os::fd::OwnedFd,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<bool, WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    if depth > 256 {
+        return Err(InspectionFailed);
     }
-    std::fs::read_to_string(path).ok()
+    let mut bare_markers = 0;
+    let dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
+        .map_err(|_| InspectionFailed)?;
+    for entry in dir {
+        let entry = entry.map_err(|_| InspectionFailed)?;
+        let name = entry.file_name();
+        let bytes = name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
+        if bytes.eq_ignore_ascii_case(b".git") {
+            if depth != 0 {
+                return Ok(true);
+            }
+            continue;
+        }
+        if bytes.eq_ignore_ascii_case(b"HEAD") {
+            bare_markers |= 1;
+        } else if bytes.eq_ignore_ascii_case(b"objects") {
+            bare_markers |= 2;
+        } else if bytes.eq_ignore_ascii_case(b"refs") {
+            bare_markers |= 4;
+        }
+        if bare_markers == 7 {
+            return Ok(true);
+        }
+        let directory = match entry.file_type() {
+            Some(kind) => kind == Type::Directory,
+            None => {
+                let stat = fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW)
+                    .map_err(|_| InspectionFailed)?;
+                stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+            }
+        };
+        if directory {
+            let child =
+                openat(fd, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
+            if scan_repositories(&child, depth + 1, remaining)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
-fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
-    let pointer = read_pointer(&path.join(".git"))?;
-    let admin = path
-        .join(pointer.trim().strip_prefix("gitdir: ")?)
-        .canonicalize()
-        .ok()?;
-    let registrations = common.join("worktrees").canonicalize().ok()?;
-    if admin.parent() != Some(&registrations) {
-        return None;
+async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
+    use WorktreeProtection::*;
+    let path = path.to_owned();
+    match tokio::task::spawn_blocking(move || {
+        let fd = nix::fcntl::open(path.as_path(), DIRECTORY_FLAGS, Mode::empty())
+            .map_err(|_| InspectionFailed)?;
+        scan_repositories(&fd, 0, &mut 1_000_000)
+    })
+    .await
+    {
+        Ok(Ok(false)) => None,
+        Ok(Ok(true)) => Some(NestedRepository),
+        Ok(Err(reason)) => Some(reason),
+        Err(_) => Some(InspectionFailed),
     }
-    let backlink = read_pointer(&admin.join("gitdir"))?;
-    let gitfile = admin.join(backlink.trim());
-    (gitfile.file_name()? == ".git" && gitfile.parent()?.canonicalize().ok()?.as_path() == path)
-        .then_some(admin)
 }
 
 async fn inspect_files(path: &Path, rules: &WorktreeCleanupRules) -> Option<WorktreeProtection> {
@@ -326,6 +414,7 @@ impl Engine {
             protection: None,
         };
         let mut unchanged = false;
+        let mut identity = None;
         entry.protection = 'inspection: {
             if is_symlink(path) {
                 break 'inspection Some(Symlink);
@@ -347,7 +436,7 @@ impl Engine {
             let Ok(common) = worktree::common_dir(root).await else {
                 break 'inspection Some(NotLinked);
             };
-            let Some(admin) = admin_directory(path, &common) else {
+            let Some(admin) = worktree::admin_directory(path, &common) else {
                 break 'inspection Some(NotLinked);
             };
             let Ok(Some(status)) = self.git_at(path).live_status().await else {
@@ -378,6 +467,15 @@ impl Engine {
             }
             if candidate.members.is_empty() && candidate.deleted.is_none() {
                 break 'inspection Some(Orphan);
+            }
+            let Some(owner) = self.store().worktree_provision(path)? else {
+                break 'inspection Some(External);
+            };
+            let Some(registration) = registration(path, &common, &owner) else {
+                break 'inspection Some(External);
+            };
+            if registration.admin != admin {
+                break 'inspection Some(ChangedSinceCheck);
             }
             if candidate.members.len() > 1 {
                 break 'inspection Some(Shared);
@@ -436,6 +534,9 @@ impl Engine {
             {
                 break 'inspection Some(OperationInProgress);
             }
+            if let Some(reason) = inspect_repositories(path).await {
+                break 'inspection Some(reason);
+            }
             if let Some(reason) = inspect_files(path, &self.settings().worktree_cleanup).await {
                 break 'inspection Some(reason);
             }
@@ -445,11 +546,20 @@ impl Engine {
             if entry.unmerged == Some(true) {
                 break 'inspection Some(Unmerged);
             }
+            let Some(head) = head else {
+                break 'inspection Some(InspectionFailed);
+            };
+            identity = Some(CheckoutIdentity {
+                common,
+                registration,
+                head,
+            });
             None
         };
         Ok(Inspection {
             worktree: entry,
             unchanged,
+            identity,
         })
     }
 
@@ -511,6 +621,7 @@ impl Engine {
             || settings.worktree_cleanup != after.worktree_cleanup
             || settings.worktrees_directory != after.worktrees_directory
             || settings.previous_worktrees_directories != after.previous_worktrees_directories
+            || checked.identity != rechecked.identity
             || checked.worktree.branch != rechecked.worktree.branch
             || checked.worktree.project_id != rechecked.worktree.project_id
             || checked.worktree.threads != rechecked.worktree.threads
@@ -520,6 +631,23 @@ impl Engine {
         let Some(project) = &current.project else {
             return Ok(kept(&path, None, Orphan));
         };
+        let Some(identity) = rechecked.identity else {
+            return Ok(kept(&path, Some(&current), InspectionFailed));
+        };
+        let branch = worktree::current_branch(&path).await;
+        let head = worktree::head(&path).await.ok();
+        let registration = self
+            .store()
+            .worktree_provision(&path)?
+            .and_then(|owner| registration(&path, &identity.common, &owner));
+        if is_symlink(&path)
+            || branch != rechecked.worktree.branch
+            || head.as_ref() != Some(&identity.head)
+            || registration.as_ref() != Some(&identity.registration)
+            || exists_or_inaccessible(&identity.registration.admin.join("locked"))
+        {
+            return Ok(kept(&path, Some(&current), ChangedSinceCheck));
+        }
         let as_str = path.to_string_lossy();
         let mut result = kept(&path, Some(&current), InspectionFailed);
         let mut args = vec![

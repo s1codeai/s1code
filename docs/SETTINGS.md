@@ -134,3 +134,5 @@ s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、�
 ## 7. 测试
 
 Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`（见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4）。
+
+清理只移除能验证由 s1code 创建的工作树。附加已有工作树不会取得清理权限。即使 Git 忽略了目录，里面的嵌套仓库也会阻止移除。

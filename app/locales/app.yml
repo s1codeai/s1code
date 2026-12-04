@@ -3414,6 +3414,12 @@ worktree.protection.symlink:
 worktree.protection.outsideManaged:
   en: "Outside the managed worktree folder"
   zh-CN: "位于受管 Worktree 目录之外"
+worktree.protection.external:
+  en: This worktree was created outside s1code.
+  zh-CN: 此工作树由 s1code 之外的工具创建。
+worktree.protection.nestedRepository:
+  en: This worktree contains a nested Git repository.
+  zh-CN: 此工作树包含嵌套的 Git 仓库。
 worktree.protection.notLinked:
   en: "Not a linked worktree"
   zh-CN: "不是关联的 Worktree"
