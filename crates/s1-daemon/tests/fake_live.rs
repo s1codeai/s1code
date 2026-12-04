@@ -2306,6 +2306,8 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
 
     let (temp, repo) = sandbox();
     let origin = repo.with_file_name("origin.git");
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
     let writer = repo.with_file_name("writer");
     git(
         &repo,
