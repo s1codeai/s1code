@@ -3400,6 +3400,15 @@ git.action.commitPush:
 git.action.commitPushTo:
   en: "Commit & push to %{branch}"
   zh-CN: "提交并推送到 %{branch}"
+git.action.pushDestinationTitle:
+  en: "Push to a different branch?"
+  zh-CN: "推送到不同名的分支？"
+git.action.pushDestinationBody:
+  en: "This branch tracks %{ref}. Confirm the remote branch before pushing."
+  zh-CN: "此分支跟踪 %{ref}。请确认远端分支后再推送。"
+git.action.pushDestinationAction:
+  en: "Push to remote branch"
+  zh-CN: "推送到远端分支"
 git.action.confirmPush:
   en: "Push to default branch?"
   zh-CN: "推送到默认分支？"
