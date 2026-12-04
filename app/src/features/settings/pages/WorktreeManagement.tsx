@@ -149,10 +149,10 @@ function StorageOverview(props: { storage: WorktreeListView["storage"] }) {
     <SettingGroup label={t("worktree.storage.title")} testID="worktree-storage-overview">
       <SettingRow title={t("worktree.storage.total", { size: storageSize(storage().totalBytes) })}
         description={storage().unknownEntries > 0
-          ? t("worktree.storage.incomplete", { count: storage().unknownEntries }) : undefined} />
+          ? tn("worktree.storage.incomplete", storage().unknownEntries) : undefined} />
       <Each of={storage().groups} key={(group) => group.reason ?? "available"}>
         {(group) => <SettingRow title={protectionText(group().reason) || t("worktree.status.available")}
-          description={t("worktree.storage.group", { size: storageSize(group().bytes), count: group().entries })} />}
+          description={tn("worktree.storage.group", group().entries, { size: storageSize(group().bytes) })} />}
       </Each>
     </SettingGroup>
   );
@@ -173,7 +173,7 @@ function BudgetReport(props: { budget: NonNullable<WorktreeCleanupReportView["bu
     <SettingRow title={budget().met ? t("worktree.budget.met") : t("worktree.budget.unmet")}
       description={t("worktree.budget.remaining", { used: storageSize(budget().remainingBytes), limit: storageSize(budget().limitBytes) })} />
     <If when={budget().unknownEntries > 0}>
-      <SettingRow title={t("worktree.storage.incomplete", { count: budget().unknownEntries })} />
+      <SettingRow title={tn("worktree.storage.incomplete", budget().unknownEntries)} />
     </If>
     <If when={!budget().met}>
       <Each of={budget().blocked} key={(reason) => reason}>
@@ -225,6 +225,14 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
   const entry = () => props.entry;
   const badge = () => entry().protection;
   const status = () => protectionText(badge()) || t("worktree.status.available");
+  const cacheBlocked = () => protectionText(entry().cacheProtection);
+  const size = () => {
+    const total = entry().allocatedBytes;
+    const cache = entry().reclaimableBytes;
+    if (total == null) return t("worktree.sizeUnknown");
+    return cache == null ? storageSize(total)
+      : t("worktree.storage.rowWithCache", { total: storageSize(total), cache: storageSize(cache) });
+  };
   return (
     <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? (entry().branchVerified ? t("envbar.detached") : t("worktree.branchUnknown"))} description={entry().path}
       detail={
@@ -237,8 +245,10 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
             <Txt size="small" tone="3">{status()}</Txt>
           </If>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
-          <Txt size="small" tone="3">{entry().allocatedBytes == null
-            ? t("worktree.sizeUnknown") : storageSize(entry().allocatedBytes ?? 0)}</Txt>
+          <Txt size="small" tone="3" testID={`worktree-row-size-${entry().path}`}>{size()}</Txt>
+          <If when={cacheBlocked() && entry().cacheProtection !== badge() && !entry().removalIncomplete}>
+            <Txt size="small" tone="3">{t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" })}</Txt>
+          </If>
           <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: ref() })}</Txt>}</If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
           <Each of={entry().threads} key={(thread) => thread.threadId}>
@@ -251,7 +261,9 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
       }>
       <IconButton icon="external" label={t("settings.workspace.reveal")} onPress={() => reveal(entry().path)} />
       <If when={(entry().reclaimableBytes ?? 0) > 0}>
-        <Button variant="outline" label={t("worktree.cache.clear")} disabled={props.busy || source() !== "live"}
+        <Button variant="outline" label={t("worktree.cache.clear")}
+          accessibilityLabel={cacheBlocked() ? t("worktree.cache.unavailable", { reason: cacheBlocked() ?? "" }) : undefined}
+          disabled={props.busy || entry().cacheProtection != null || source() !== "live"}
           testID={`clear-worktree-cache-${entry().path}`} onPress={props.clearCache} />
       </If>
       <Button variant="outline"
@@ -396,7 +408,7 @@ export function WorktreeManagement() {
               trailing={<If when={group().projectId}>
                 {(projectId) => <View class="flex-row flex-wrap gap-2">
                   <Button label={t("worktree.cache.clearProject")} variant="outline" disabled={busy()
-                    || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0)}
+                    || !group().worktrees.some((entry) => (entry.reclaimableBytes ?? 0) > 0 && entry.cacheProtection == null)}
                     onPress={() => void clearCaches(undefined, projectId())} />
                   <Button label={t("worktree.bulk.open")} variant="outline" disabled={busy()}
                     testID={`worktree-bulk-${projectId()}`} onPress={() => void previewBulk(projectId())} />
