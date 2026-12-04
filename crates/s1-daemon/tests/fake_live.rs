@@ -193,6 +193,34 @@ fn assert_git_status(h: &Harness, dirty_files: u32) {
 }
 
 #[tokio::test]
+async fn checkpoint_turns_change_tracked_untracked_deleted_and_ignored_files() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let fixture = repo.join("fixture");
+    for turn in 1..=3 {
+        assert_eq!(exit_code(&h.run("checkpoint").await), Some(0));
+        assert_eq!(
+            std::fs::read_to_string(fixture.join("modify.txt")).unwrap(),
+            format!("Checkpoint turn {turn}\n")
+        );
+        assert_eq!(
+            std::fs::read_to_string(fixture.join(format!("turn-{turn}.txt"))).unwrap(),
+            format!("Written in turn {turn}\n")
+        );
+        assert!(!fixture.join(format!("turn-{}.txt", turn - 1)).exists());
+        assert_eq!(
+            std::fs::read_to_string(repo.join("target/checkpoint.log")).unwrap(),
+            format!("Ignored output from turn {turn}\n")
+        );
+        assert_eq!(
+            git(&repo, &["status", "--porcelain", "--untracked-files=all"]),
+            format!(" D fixture/delete.txt\n M fixture/modify.txt\n?? fixture/turn-{turn}.txt\n")
+        );
+        assert_git_status(&h, 3);
+    }
+}
+
+#[tokio::test]
 async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_untouched() {
     let (temp, repo) = sandbox();
     let origin = repo.with_file_name("origin.git");

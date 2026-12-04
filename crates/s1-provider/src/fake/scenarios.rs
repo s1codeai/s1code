@@ -146,6 +146,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario("profile", "Show active capabilities", &[ShowProfile]),
     scenario("help", "List fake agent scenarios", &[Catalog]),
     scenario("edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario(
+        "checkpoint",
+        "Change sandbox files differently on each turn",
+        &[Sandbox],
+    ),
     scenario("commit", "Commit the sandbox edits", &[Sandbox]),
     scenario("push", "Push to the sandbox origin", &[Sandbox]),
     scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
