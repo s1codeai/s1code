@@ -399,7 +399,9 @@ async fn snapshot(
     exact: bool,
 ) -> Result<Snapshot, CheckpointError> {
     let repo = resolve(cwd).await?;
+    let flagged = flagged_entries(cwd).await?;
     if let Some(head) = &repo.head
+        && flagged.is_empty()
         && clean_head(cwd).await?.as_deref() == Some(head.as_str())
     {
         let tree = format!("{head}^{{tree}}");
@@ -419,6 +421,16 @@ async fn snapshot(
     } else {
         prepare(cwd, &repo, &index).await?;
     }
+    if !flagged.is_empty() && tokio::fs::try_exists(&index.0).await? {
+        for flag in ["--no-assume-unchanged", "--no-skip-worktree"] {
+            indexed(cwd, &index)
+                .args(["update-index", flag, "-z", "--stdin"])
+                .stdin(flagged.clone())
+                .allow_non_zero_exit()
+                .run()
+                .await?;
+        }
+    }
     stage(cwd, &index).await?;
     let tree = oid(
         &indexed(cwd, &index).arg("write-tree").run().await?,
@@ -429,6 +441,27 @@ async fn snapshot(
 }
 
 const TURN_TRAILER: &str = "s1-turn: ";
+
+async fn flagged_entries(cwd: &Path) -> Result<Vec<u8>, CheckpointError> {
+    let output = GitCommand::new(cwd)
+        .args(["ls-files", "-v", "-z"])
+        .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
+        .run()
+        .await?;
+    if output.stdout_truncated {
+        return Err(CheckpointError::Unexpected("ls-files"));
+    }
+    let mut paths = Vec::new();
+    for record in output.stdout.split(|byte| *byte == 0) {
+        if let [tag, b' ', path @ ..] = record
+            && (tag.is_ascii_lowercase() || *tag == b'S')
+        {
+            paths.extend_from_slice(path);
+            paths.push(0);
+        }
+    }
+    Ok(paths)
+}
 
 pub async fn capture(
     cwd: &Path,
@@ -462,6 +495,7 @@ const CLEAN_PASSES: usize = 4;
 pub struct SavedIndex {
     saved: PathBuf,
     index: PathBuf,
+    existed: bool,
 }
 
 impl SavedIndex {
@@ -470,19 +504,26 @@ impl SavedIndex {
         let saved = repo
             .common_dir
             .join(format!("s1-rollback-index-{}", uuid::Uuid::new_v4()));
-        if tokio::fs::try_exists(&repo.index).await? {
+        let existed = tokio::fs::try_exists(&repo.index).await?;
+        if existed {
             tokio::fs::copy(&repo.index, &saved).await?;
         }
         Ok(Self {
             saved,
             index: repo.index,
+            existed,
         })
     }
 
     pub async fn put_back(&self, cwd: &Path, backup: &str) -> Result<(), CheckpointError> {
         restore_tree(cwd, &format!("{backup}^{{commit}}")).await?;
-        if tokio::fs::try_exists(&self.saved).await? {
+        if self.existed {
             tokio::fs::copy(&self.saved, &self.index).await?;
+        } else {
+            match tokio::fs::remove_file(&self.index).await {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
+                _ => {}
+            }
         }
         Ok(())
     }

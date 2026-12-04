@@ -1219,4 +1219,67 @@ mod tests {
         checkpoints.clean_up(&store).await;
         assert!(store.checkpoint_cleanups().unwrap().is_empty());
     }
+
+    #[tokio::test]
+    async fn undoing_a_rewind_keeps_local_edits_hidden_by_index_flags() {
+        for flag in ["--skip-worktree", "--assume-unchanged"] {
+            let repo = repository(true).await;
+            let cwd = repo.path();
+            let store = Store::open_in_memory().unwrap();
+            let thread = thread(&store, cwd);
+            let checkpoints = Checkpoints::default();
+            checkpoints.baseline(&store, &thread, cwd, 0).await;
+            git(cwd, &["update-index", flag, "kept.txt"]).await;
+            std::fs::write(cwd.join("kept.txt"), "local\n").unwrap();
+
+            let restored = checkpoints.restore(&store, &thread, cwd, 0).await.unwrap();
+            assert_eq!(
+                checkpoints.undo(cwd, &thread, restored).await,
+                RestoreFailure::PutBack
+            );
+            assert_eq!(
+                std::fs::read_to_string(cwd.join("kept.txt")).unwrap(),
+                "local\n",
+                "{flag}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn turn_checkpoints_read_edits_hidden_by_index_flags() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let reference = "refs/s1/checkpoints/t/ordinal/1";
+        git(cwd, &["update-index", "--assume-unchanged", "kept.txt"]).await;
+        std::fs::write(cwd.join("kept.txt"), "local\n").unwrap();
+        git::capture(cwd, reference, None, None).await.unwrap();
+        assert_eq!(
+            git(cwd, &["show", &format!("{reference}:kept.txt")]).await,
+            "local\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn undoing_a_rewind_leaves_no_index_where_there_was_none() {
+        let repo = repository(false).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        let index = cwd.join(".git/index");
+        let _ = std::fs::remove_file(&index);
+        std::fs::write(cwd.join("kept.txt"), "local\n").unwrap();
+
+        let restored = checkpoints.restore(&store, &thread, cwd, 0).await.unwrap();
+        assert_eq!(
+            checkpoints.undo(cwd, &thread, restored).await,
+            RestoreFailure::PutBack
+        );
+        assert!(!index.exists());
+        assert_eq!(
+            std::fs::read_to_string(cwd.join("kept.txt")).unwrap(),
+            "local\n"
+        );
+    }
 }
