@@ -1156,8 +1156,8 @@ settings.agent.launchArgs:
   zh-CN: "启动参数"
 
 settings.agent.launchArgsHint:
-  en: "Extra arguments passed to the CLI, split like a shell"
-  zh-CN: "额外传给命令行的参数，按 shell 规则拆分"
+  en: "Extra CLI args, split like a shell. Clear to reset"
+  zh-CN: "额外命令行参数，按 shell 规则拆分，留空恢复默认"
 
 settings.agent.missingHint:
   en: "Install the CLI or set its executable path"
@@ -1188,8 +1188,8 @@ settings.agent.statusVersion:
   zh-CN: "%{status} · %{version}"
 
 settings.agentsHint:
-  en: "s1code runs the Claude Code and Codex CLIs installed on this machine."
-  zh-CN: "s1code 直接运行这台机器上安装的 Claude Code 与 Codex 命令行。"
+  en: "Launch changes apply environment-wide next turn; running chats reconnect after the current turn. Enabling or disabling an agent is immediate."
+  zh-CN: "启动设置从下一轮起对整个环境生效，运行中的对话在本轮结束后重连。启用或停用 Agent 立即生效。"
 
 settings.archived.delete:
   en: "Delete"
@@ -1255,10 +1255,6 @@ settings.defaultAgent:
   en: "Default agent"
   zh-CN: "默认 Agent"
 
-settings.defaultAgentHint:
-  en: "Selected when you start a new chat"
-  zh-CN: "新建对话时预先选中"
-
 settings.defaultPermission:
   en: "Default permissions"
   zh-CN: "默认权限"
@@ -1284,8 +1280,8 @@ settings.env.keepAwake:
   zh-CN: "Agent 运行时保持唤醒"
 
 settings.env.keepAwakeHint:
-  en: "Prevents idle sleep while any chat is running"
-  zh-CN: "有对话在运行时阻止系统空闲睡眠"
+  en: "Prevents idle sleep while any chat is running or awaiting approval"
+  zh-CN: "有对话在运行或等待审批时阻止系统空闲睡眠"
 
 settings.env.logs:
   en: "Logs"
@@ -1489,8 +1485,8 @@ settings.model.default:
   zh-CN: "默认模型"
 
 settings.model.defaultHint:
-  en: "Used by new chats with this agent"
-  zh-CN: "用这个 Agent 新建对话时使用"
+  en: "Choose Agent default to use the agent's own model"
+  zh-CN: "选择「Agent 默认」即使用 Agent 自带模型"
 
 settings.model.effort:
   en: "Reasoning effort"
@@ -1533,8 +1529,8 @@ settings.model.speed:
   zh-CN: "速度"
 
 settings.model.speedHint:
-  en: "Service tier used for each turn"
-  zh-CN: "每一轮使用的服务层级"
+  en: "Service tier used for the agent's responses"
+  zh-CN: "Agent 回答时使用的服务层级"
 
 settings.model.standard:
   en: "Standard"
@@ -1545,8 +1541,8 @@ settings.model.visible:
   zh-CN: "在模型选择器里显示 %{model}"
 
 settings.modelsHint:
-  en: "Defaults for new chats and which models show up in the model picker."
-  zh-CN: "新对话的默认值，以及模型选择器里显示哪些模型。"
+  en: "Set defaults for new chats and models in the picker. Applies to all clients in this environment."
+  zh-CN: "设置新对话的默认值，并选择在模型选择器中显示的模型。更改对连接此环境的所有客户端生效。"
 
 settings.noResults:
   en: "No settings match"
@@ -1729,8 +1725,8 @@ settings.workspace.reveal:
   zh-CN: "在 Finder 中显示"
 
 settings.workspacesHint:
-  en: "Folders s1code can start chats in."
-  zh-CN: "s1code 可以在这些文件夹里新建对话。"
+  en: "Choose the default agent for new chats in each workspace."
+  zh-CN: "为每个工作区的新对话选择默认 Agent。"
 
 speed.fast:
   en: "Fast"
@@ -3219,3 +3215,31 @@ context.reviewRange:
 context.reviewLineCount:
   en: "%{count} lines"
   zh-CN: "%{count} 行"
+
+settings.agent.openModels:
+  en: "Model settings"
+  zh-CN: "模型设置"
+
+settings.model.openAgent:
+  en: "Agent settings"
+  zh-CN: "Agent 设置"
+
+settings.effect.health:
+  en: "Reschedules background checks immediately"
+  zh-CN: "立即按新间隔安排后台检查"
+
+settings.effect.nextTurn:
+  en: "Applies next turn"
+  zh-CN: "下一轮生效"
+
+settings.effect.nextMessage:
+  en: "Applies to the next message sent during a turn"
+  zh-CN: "运行中发送下一条消息时生效"
+
+settings.resetNamed:
+  en: "Reset %{setting} to default"
+  zh-CN: "将「%{setting}」恢复默认"
+
+settings.saved:
+  en: "Setting saved"
+  zh-CN: "设置已保存"

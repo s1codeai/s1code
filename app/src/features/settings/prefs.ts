@@ -29,7 +29,7 @@ export const prefs = () => state();
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
   state.update((current) => ({ ...current, [key]: value }));
-  Storage.setItem(storageKey, JSON.stringify(state())).catch((error) => console.log(`[s1] prefs save failed ${String(error)}`));
+  return Storage.setItem(storageKey, JSON.stringify(state()));
 }
 
 function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
