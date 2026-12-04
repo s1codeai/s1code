@@ -462,14 +462,18 @@ impl Engine {
         for side in self.side_chats(thread_id)? {
             self.stop_runtime(&side.thread_id).await;
             self.terminals.close_thread(&side.thread_id);
+            let cwd = self.thread_cwd(&side.thread_id);
             self.store().delete_thread(&side.thread_id)?;
+            self.forget_checkpoints(cwd, &side.thread_id).await;
             self.hub().publish_env(&EnvEvent::ThreadRemoved {
                 thread_id: side.thread_id,
             });
         }
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
+        let cwd = self.thread_cwd(thread_id);
         let children = self.store().delete_thread(thread_id)?;
+        self.forget_checkpoints(cwd, thread_id).await;
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
         });
@@ -481,6 +485,20 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    fn thread_cwd(&self, thread_id: &ThreadId) -> Option<PathBuf> {
+        let thread = self.store().thread(thread_id).ok()?;
+        let project = self.store().project(&thread.project_id).ok()?;
+        Some(PathBuf::from(
+            thread.worktree_path.unwrap_or(project.workspace_root),
+        ))
+    }
+
+    async fn forget_checkpoints(&self, cwd: Option<PathBuf>, thread_id: &ThreadId) {
+        if let Some(cwd) = cwd {
+            self.shared.checkpoints.forget_thread(&cwd, thread_id).await;
+        }
     }
 
     pub fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
@@ -648,11 +666,16 @@ impl Engine {
                     .filter(|t| t.project_id == params.project_id)
                     .map(|t| t.thread_id)
                     .collect();
+                let mut folders = Vec::new();
                 for thread in &threads {
                     self.stop_runtime(thread).await;
                     self.terminals.close_thread(thread);
+                    folders.push(self.thread_cwd(thread));
                 }
                 self.store().remove_project(&params.project_id)?;
+                for (thread, cwd) in threads.iter().zip(folders) {
+                    self.forget_checkpoints(cwd, thread).await;
+                }
                 self.hub().publish_env(&EnvEvent::ProjectRemoved {
                     project_id: params.project_id,
                 });

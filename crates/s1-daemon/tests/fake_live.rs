@@ -285,6 +285,22 @@ async fn checkpoint_turns_record_per_turn_files_from_hidden_refs() {
         " D fixture/delete.txt\n M fixture/modify.txt\n?? fixture/turn-2.txt\n"
     );
     assert_eq!(git(&repo, &["stash", "list"]), "");
+
+    let backup = format!("refs/s1/checkpoints/{}/backup/kept", h.thread.as_str());
+    git(&repo, &["update-ref", &backup, "HEAD"]);
+    let request = s1_protocol::rpc::Request::new::<s1_protocol::ops::ThreadDelete>(
+        "delete",
+        &s1_protocol::ops::ThreadRef {
+            thread_id: h.thread.clone(),
+        },
+    )
+    .unwrap();
+    h.engine.handle(&request).await.unwrap();
+    let refs = git(
+        &repo,
+        &["for-each-ref", "--format=%(refname)", "refs/s1/checkpoints"],
+    );
+    assert_eq!(refs, format!("{backup}\n"));
 }
 
 #[tokio::test]

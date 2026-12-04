@@ -236,6 +236,31 @@ impl Checkpoints {
         }
     }
 
+    pub async fn forget_thread(&self, cwd: &Path, thread: &ThreadId) {
+        let pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(thread);
+        if let Some((_, capture)) = pending {
+            capture.abort();
+            let _ = capture.await;
+        }
+        let _guard = self.lock(cwd).await;
+        let prefix = format!("{REF_PREFIX}/{}/ordinal/", thread.as_str());
+        let refs = match git::refs_under(cwd, &prefix).await {
+            Ok(refs) => refs,
+            Err(CheckpointError::NotARepository) => return,
+            Err(err) => {
+                tracing::warn!(thread = %thread, "checkpoint refs could not be listed: {err}");
+                return;
+            }
+        };
+        if let Err(err) = git::delete_refs(cwd, &refs).await {
+            tracing::warn!(thread = %thread, "checkpoint refs of a deleted thread were kept: {err}");
+        }
+    }
+
     pub fn spawn_capture(self: &Arc<Self>, store: Arc<Store>, turn: TurnId, cwd: PathBuf) {
         let thread = match store.turn_ordinal(&turn) {
             Ok((thread, _)) => thread,
