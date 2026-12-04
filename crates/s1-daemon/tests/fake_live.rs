@@ -2249,3 +2249,76 @@ async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
         "Original text\n"
     );
 }
+
+#[tokio::test]
+async fn a_push_keeps_its_checkout_reserved_until_the_hook_finishes() {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    use s1_protocol::rpc::Request;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::net::unix::pipe::Receiver;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["switch", "-c", "hook-gate"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Gate push",
+        ],
+    );
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let ready = repo.join(".git/hook-ready");
+    let release = repo.join(".git/hook-release");
+    let pipe = |path: &Path| {
+        nix::unistd::mkfifo(
+            path,
+            nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+        )
+        .unwrap();
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(path)
+            .unwrap()
+    };
+    let mut ready = BufReader::new(Receiver::from_file(pipe(&ready)).unwrap()).lines();
+    let mut release = pipe(&release);
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'ready\\n' > .git/hook-ready\nread -r release < .git/hook-release\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = Request {
+        id: "push".into(),
+        op: "git.push".into(),
+        params: serde_json::json!({ "thread_id": h.thread, "expected_branch": "hook-gate" }),
+    };
+    let engine = h.engine.clone();
+    let push = tokio::spawn(async move { engine.handle(&request).await });
+    let entered = tokio::time::timeout(Duration::from_secs(10), ready.next_line()).await;
+    let result = h.engine.send_message(
+        &h.thread,
+        &ClientMsgId::new(),
+        NewMessage::text("wait for Git"),
+    );
+    let queued = h.engine.store().queue_len(&h.thread).unwrap();
+    release.write_all(b"go\n").unwrap();
+    assert_eq!(entered.unwrap().unwrap().as_deref(), Some("ready"));
+    assert_eq!(result.unwrap_err().code, ErrorCode::CheckoutBusy);
+    assert_eq!(queued, 0);
+    assert_eq!(push.await.unwrap().unwrap()["status"], "pushed");
+}
