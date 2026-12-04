@@ -24,7 +24,7 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.press("text:Remove eligible worktrees…");
   await app.waitFor("id:worktree-bulk-dialog");
   await app.screenshot("app/shots/worktree-bulk-en.png");
-  await app.keyboard.press("escape");
+  await app.press("id:worktree-bulk-dialog >> text:Cancel");
   await app.waitFor("id:worktree-bulk-dialog", { state: "gone" });
   await app.scroll("id:settings-page-scroll", 650);
   await app.press("id:worktree-cleanup-enable-inactive");
