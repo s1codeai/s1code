@@ -23,3 +23,7 @@ export function LogoMark(props: { testID?: string; symbolOnly?: boolean }) {
     </View>
   );
 }
+
+export function ToolMark() {
+  return <Image src={mark} class="size-[13px] shrink-0 tint-fg-3" />;
+}

@@ -1,6 +1,8 @@
-import { cleanup, effect, signal, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { cleanup, effect, signal, untracked, View, type JSX } from "nsh";
+import { TextView, type TextViewCustomNode } from "nsh/base";
 import { isCompact } from "./layout";
+
+export type MarkdownTag = TextViewCustomNode;
 
 export type MarkdownProps = {
   text: string;
@@ -8,6 +10,8 @@ export type MarkdownProps = {
   size?: "body" | "small";
   testID?: string;
   onLinkPress?: (url: string) => void;
+  tags?: string[];
+  renderTag?: (node: TextViewCustomNode) => JSX.Element;
 };
 
 export function Markdown(props: MarkdownProps) {
@@ -33,6 +37,8 @@ export function Markdown(props: MarkdownProps) {
       testID={props.testID}
       markdown={visible()}
       options={{ streaming: props.streaming === true }}
+      extensions={(props.tags ?? []).map((tag) => ({ name: tag, tag }))}
+      renderCustom={props.renderTag}
       onLinkPress={({ url }) => props.onLinkPress?.(url)}
       class="text-prose"
       classList={{

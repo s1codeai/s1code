@@ -139,6 +139,7 @@ pub struct Turn {
     plan_tools: HashSet<String>,
     context_tokens: Option<u64>,
     model: Option<String>,
+    sidechain: bool,
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -147,6 +148,25 @@ fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 
 fn is_top_level(frame: &Value) -> bool {
     frame.get("parent_tool_use_id").is_none_or(Value::is_null)
+}
+
+fn non_execution_kind<'a>(frame: &'a Value, id: &str) -> Option<&'a str> {
+    frame
+        .get("tool_result_meta")
+        .and_then(Value::as_array)
+        .and_then(|meta| meta.iter().find(|m| str_field(m, "id") == Some(id)))
+        .and_then(|m| str_field(m, "non_execution_kind"))
+}
+
+pub fn tool_result_status(frame: &Value, result: &Value, interrupted: bool) -> ItemStatus {
+    let id = str_field(result, "tool_use_id").unwrap_or_default();
+    let is_error = result.get("is_error").and_then(Value::as_bool) == Some(true);
+    match non_execution_kind(frame, id) {
+        Some("cancelled" | "interrupted") => ItemStatus::Cancelled,
+        Some("user-rejected") if is_error && interrupted => ItemStatus::Cancelled,
+        _ if is_error => ItemStatus::Failed,
+        _ => ItemStatus::Completed,
+    }
 }
 
 pub fn conversation_missing(frame: &Value) -> Option<String> {
@@ -360,6 +380,17 @@ impl Turn {
         }
     }
 
+    pub fn sidechain() -> Self {
+        Self {
+            sidechain: true,
+            ..Self::default()
+        }
+    }
+
+    fn accepts(&self, frame: &Value) -> bool {
+        self.sidechain || is_top_level(frame)
+    }
+
     pub fn emitted_text(&self) -> bool {
         self.emitted_text
     }
@@ -433,7 +464,7 @@ impl Turn {
         text
     }
 
-    fn emit_whole(&mut self, key: &str, text: &str, out: &mut Vec<DriverEvent>) {
+    pub(crate) fn emit_whole(&mut self, key: &str, text: &str, out: &mut Vec<DriverEvent>) {
         if text.is_empty() || !self.emitted_items.insert(key.to_owned()) {
             return;
         }
@@ -462,7 +493,7 @@ impl Turn {
     }
 
     pub fn on_stream_event(&mut self, frame: &Value, out: &mut Vec<DriverEvent>) {
-        if !is_top_level(frame) {
+        if !self.accepts(frame) {
             return;
         }
         let Some(event) = frame.get("event") else {
@@ -527,7 +558,7 @@ impl Turn {
     }
 
     pub fn on_assistant(&mut self, frame: &Value, ctx: &mut Ctx, out: &mut Vec<DriverEvent>) {
-        if !is_top_level(frame) {
+        if !self.accepts(frame) {
             return;
         }
         let Some(message) = frame.get("message") else {
@@ -802,20 +833,8 @@ impl Turn {
                 text: tool_result_text(result.get("content")),
                 structured: structured.clone(),
             };
-            let non_execution = frame
-                .get("tool_result_meta")
-                .and_then(Value::as_array)
-                .and_then(|meta| meta.iter().find(|m| str_field(m, "id") == Some(id)))
-                .and_then(|m| str_field(m, "non_execution_kind"))
-                .map(str::to_owned);
-            let status = match non_execution.as_deref() {
-                Some("cancelled" | "interrupted") => ItemStatus::Cancelled,
-                Some("user-rejected") if outcome.is_error && self.interrupted => {
-                    ItemStatus::Cancelled
-                }
-                _ if outcome.is_error => ItemStatus::Failed,
-                _ => ItemStatus::Completed,
-            };
+            let executed = non_execution_kind(frame, id).is_none();
+            let status = tool_result_status(frame, result, self.interrupted);
             stopped.push(id.to_owned());
             if let Some(track) = self.tools.get_mut(id) {
                 track.status = status;
@@ -825,10 +844,7 @@ impl Turn {
                 continue;
             };
             self.tool_order.retain(|k| k != id);
-            if non_execution.is_none()
-                && !outcome.is_error
-                && TASK_TOOL_NAMES.contains(&track.name.as_str())
-            {
+            if executed && !outcome.is_error && TASK_TOOL_NAMES.contains(&track.name.as_str()) {
                 let value = outcome
                     .structured
                     .clone()
@@ -1018,12 +1034,17 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::subagent::Subagents;
     use s1_protocol::item::ActionCode;
+    use s1_provider::SubagentUpdate;
     use serde_json::json;
+
+    const CWD: &str = "/tmp/claude-replay";
 
     struct Fixture {
         turn: Turn,
         tasks: TaskState,
+        subagents: Subagents,
         out: Vec<DriverEvent>,
     }
 
@@ -1032,28 +1053,35 @@ mod tests {
             Self {
                 turn: Turn::new(Content::Text("prompt".into())),
                 tasks: TaskState::default(),
+                subagents: Subagents::default(),
                 out: Vec::new(),
             }
         }
 
         fn feed(&mut self, frame: Value) -> bool {
-            let cwd = Path::new("/tmp/claude-replay");
+            let cwd = Path::new(CWD);
             let mut ctx = Ctx {
                 cwd,
                 tasks: &mut self.tasks,
                 signed_out: "signed out",
             };
+            let mut out = Vec::new();
+            let mut ended = false;
             match frame["type"].as_str() {
-                Some("stream_event") => self.turn.on_stream_event(&frame, &mut self.out),
-                Some("assistant") => self.turn.on_assistant(&frame, &mut ctx, &mut self.out),
+                Some("stream_event") => self.turn.on_stream_event(&frame, &mut out),
+                Some("assistant") => self.turn.on_assistant(&frame, &mut ctx, &mut out),
                 Some("user") => {
-                    self.turn.on_user(&frame, &mut ctx, &mut self.out);
+                    self.turn.on_user(&frame, &mut ctx, &mut out);
                 }
                 Some("rate_limit_event") => self.turn.on_rate_limit(&frame),
-                Some("result") => return self.turn.on_result(&frame, cwd, &mut self.out),
+                Some("result") => ended = self.turn.on_result(&frame, cwd, &mut out),
                 _ => {}
             }
-            false
+            self.subagents
+                .observe(&frame, Some(&self.turn), cwd, &mut out);
+            let out = self.subagents.close_before_turn_end(out, cwd);
+            self.out.extend(out);
+            ended
         }
 
         fn take(&mut self) -> Vec<DriverEvent> {
@@ -1191,11 +1219,302 @@ mod tests {
     }
 
     #[test]
-    fn subagent_frames_are_not_streamed() {
+    fn sidechain_frames_without_a_known_agent_are_dropped() {
         let mut f = Fixture::new();
         f.feed(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m"}}, "parent_tool_use_id": "toolu_agent"}));
         f.feed(json!({"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": "child"}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
         assert!(f.take().is_empty());
+    }
+
+    fn agent_call(id: &str, input: Value) -> Value {
+        json!({"type": "assistant", "message": {"model": "claude-opus-4-7", "id": format!("msg_{id}"), "content": [{"type": "tool_use", "id": id, "name": "Agent", "input": input, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null, "uuid": format!("u_{id}")})
+    }
+
+    fn explore_call() -> Value {
+        agent_call(
+            "toolu_agent",
+            json!({"description": "Explore repo", "subagent_type": "Explore", "model": "haiku", "prompt": "List the crates."}),
+        )
+    }
+
+    fn agent_result(id: &str, is_error: bool, tool_use_result: Value) -> Value {
+        json!({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": id, "type": "tool_result", "content": [{"type": "text", "text": "done"}], "is_error": is_error}]}, "parent_tool_use_id": null, "uuid": format!("r_{id}"), "tool_use_result": tool_use_result})
+    }
+
+    fn split(events: Vec<DriverEvent>) -> (Vec<DriverEvent>, Vec<(String, SubagentUpdate)>) {
+        let mut parent = Vec::new();
+        let mut child = Vec::new();
+        for event in events {
+            match event {
+                DriverEvent::Subagent { key, update } => child.push((key, update)),
+                other => parent.push(other),
+            }
+        }
+        (parent, child)
+    }
+
+    fn child_event(update: &SubagentUpdate) -> &DriverEvent {
+        match update {
+            SubagentUpdate::Event(event) => event,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn agent_call_starts_a_subagent_once_with_its_prompt() {
+        let mut f = Fixture::new();
+        f.feed(stream(
+            json!({"type": "message_start", "message": {"id": "msg_toolu_agent"}}),
+        ));
+        f.feed(stream(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": {}}})));
+        f.feed(stream(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"description\": \"Expl"}})));
+        f.feed(explore_call());
+        f.feed(explore_call());
+        f.feed(stream(json!({"type": "content_block_stop", "index": 0})));
+        let (parent, child) = split(f.take());
+        assert!(matches!(
+            parent.as_slice(),
+            [DriverEvent::Tool { key, status: ItemStatus::Running, body: ItemBody::Generic { action: ActionCode::Delegate, .. }, .. }] if key == "toolu_agent"
+        ));
+        assert_eq!(
+            child,
+            vec![
+                (
+                    "toolu_agent".to_owned(),
+                    SubagentUpdate::Started {
+                        title: Some("Explore repo".into()),
+                        model: Some("haiku".into()),
+                    }
+                ),
+                (
+                    "toolu_agent".to_owned(),
+                    SubagentUpdate::Prompt("List the crates.".into())
+                ),
+            ]
+        );
+
+        let mut f = Fixture::new();
+        f.feed(agent_call(
+            "toolu_plain",
+            json!({"subagent_type": "general-purpose"}),
+        ));
+        let (_, child) = split(f.take());
+        assert_eq!(
+            child,
+            vec![(
+                "toolu_plain".to_owned(),
+                SubagentUpdate::Started {
+                    title: Some("general-purpose".into()),
+                    model: None,
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn subagent_frames_stream_into_the_child_and_end_with_the_agent_result() {
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.take();
+        f.feed(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "child_1", "usage": {"input_tokens": 90000}}}, "parent_tool_use_id": "toolu_agent", "session_id": "s"}));
+        f.feed(json!({"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": "toolu_agent", "session_id": "s"}));
+        f.feed(json!({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Looking"}}, "parent_tool_use_id": "toolu_agent", "session_id": "s"}));
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-haiku-4-5", "id": "child_1", "content": [{"type": "text", "text": "Looking."}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a1", "uuid": "c1"}));
+        f.feed(json!({"type": "stream_event", "event": {"type": "content_block_stop", "index": 0}, "parent_tool_use_id": "toolu_agent", "session_id": "s"}));
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-haiku-4-5", "id": "child_1", "content": [{"type": "tool_use", "id": "toolu_ls", "name": "Bash", "input": {"command": "ls crates"}}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a1", "uuid": "c2"}));
+        f.feed(json!({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_ls", "type": "tool_result", "content": "s1-claude", "is_error": false}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a1", "uuid": "c3", "tool_use_result": {"stdout": "s1-claude", "stderr": "", "interrupted": false}}));
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-haiku-4-5", "id": "child_2", "content": [{"type": "tool_use", "id": "toolu_todo", "name": "TodoWrite", "input": {"todos": [{"content": "scan", "status": "completed", "activeForm": "Scanning"}]}}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a1", "uuid": "c4"}));
+        let (parent, child) = split(f.take());
+        assert!(parent.is_empty(), "{parent:?}");
+        assert!(child.iter().all(|(key, _)| key == "toolu_agent"));
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
+        assert!(
+            matches!(events[0], DriverEvent::Text { key, delta, .. } if key == "child_1:text:0" && delta == "Looking")
+        );
+        assert!(
+            matches!(events[1], DriverEvent::TextDone { text: Some(t), .. } if t == "Looking.")
+        );
+        assert!(
+            matches!(events[2], DriverEvent::Tool { key, status: ItemStatus::Running, body: ItemBody::ReadSearch { action: ActionCode::List, .. }, .. } if key == "toolu_ls")
+        );
+        assert!(
+            matches!(events[3], DriverEvent::Tool { key, status: ItemStatus::Completed, .. } if key == "toolu_ls")
+        );
+        assert!(matches!(events[4], DriverEvent::Plan { entries } if entries.len() == 1));
+        assert_eq!(events.len(), 5);
+        assert!(f.turn.has_tool("toolu_agent"));
+        assert!(!f.turn.has_tool("toolu_ls"));
+        assert_eq!(f.turn.open_tool_keys(), vec!["toolu_agent".to_owned()]);
+
+        f.feed(agent_result("toolu_agent", false, json!({"status": "completed", "prompt": "List the crates.", "content": [{"type": "text", "text": "done"}]})));
+        let (parent, child) = split(f.take());
+        assert!(
+            matches!(parent.as_slice(), [DriverEvent::Tool { key, status: ItemStatus::Completed, .. }] if key == "toolu_agent")
+        );
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
+        assert!(matches!(
+            events.as_slice(),
+            [
+                DriverEvent::Text { key, .. },
+                DriverEvent::TextDone { text: Some(reply), .. },
+                DriverEvent::TurnEnded { stop: StopReason::EndTurn, failure: None, usage },
+            ] if key == "toolu_agent:reply" && reply == "done" && usage.context_tokens == Some(90000)
+        ));
+
+        f.feed(json!({"type": "assistant", "message": {"id": "child_3", "content": [{"type": "text", "text": "late"}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c5"}));
+        assert!(f.take().is_empty());
+    }
+
+    #[test]
+    fn a_synchronous_agent_reply_already_streamed_is_not_repeated() {
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.feed(json!({"type": "assistant", "message": {"id": "child_1", "content": [{"type": "text", "text": "All crates listed."}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
+        f.take();
+        f.feed(agent_result("toolu_agent", false, json!({"status": "completed", "content": [{"type": "text", "text": "All crates listed.\n"}]})));
+        let (_, child) = split(f.take());
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    ..
+                }]
+            ),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn agent_result_errors_fail_or_cancel_the_child() {
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.feed(json!({"type": "assistant", "message": {"id": "child_1", "content": [{"type": "tool_use", "id": "toolu_read", "name": "Read", "input": {"file_path": "/tmp/claude-replay/a.rs"}}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
+        f.take();
+        f.feed(agent_result(
+            "toolu_agent",
+            true,
+            json!("Error: agent crashed"),
+        ));
+        let (_, child) = split(f.take());
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
+        assert!(
+            matches!(events[0], DriverEvent::Tool { key, status: ItemStatus::Cancelled, .. } if key == "toolu_read")
+        );
+        assert!(matches!(
+            events[1],
+            DriverEvent::TurnEnded {
+                stop: StopReason::Failed,
+                failure: None,
+                ..
+            }
+        ));
+
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.take();
+        let mut result = agent_result("toolu_agent", true, json!("Interrupted"));
+        result["tool_result_meta"] =
+            json!([{"id": "toolu_agent", "non_execution_kind": "interrupted"}]);
+        f.feed(result);
+        let (_, child) = split(f.take());
+        assert!(matches!(
+            child_event(&child[0].1),
+            DriverEvent::TurnEnded {
+                stop: StopReason::Cancelled,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn async_agent_stays_open_until_its_task_notification() {
+        let mut f = Fixture::new();
+        f.feed(agent_call(
+            "toolu_bg",
+            json!({"description": "Say pong", "prompt": "Reply with pong.", "subagent_type": "general-purpose"}),
+        ));
+        f.feed(json!({"type": "system", "subtype": "task_started", "task_id": "a97", "tool_use_id": "toolu_bg", "task_type": "local_agent", "description": "Say pong"}));
+        f.take();
+        f.feed(agent_result("toolu_bg", false, json!({"isAsync": true, "status": "async_launched", "agentId": "a97", "description": "Say pong", "prompt": "Reply with pong."})));
+        let (parent, child) = split(f.take());
+        assert!(matches!(
+            parent.as_slice(),
+            [DriverEvent::Tool {
+                status: ItemStatus::Completed,
+                ..
+            }]
+        ));
+        assert!(child.is_empty());
+        f.feed(json!({"type": "assistant", "message": {"model": "claude-haiku-5-5", "id": "child_1", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_bg", "agent_id": "a97", "uuid": "c1"}));
+        let (parent, child) = split(f.take());
+        assert!(parent.is_empty());
+        assert!(
+            matches!(child_event(&child[1].1), DriverEvent::TextDone { text: Some(t), .. } if t == "pong")
+        );
+        f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "Waiting on the subagent.", "uuid": "r"}));
+        let (parent, child) = split(f.take());
+        assert!(matches!(parent.last(), Some(DriverEvent::TurnEnded { .. })));
+        assert!(child.is_empty());
+
+        f.feed(json!({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_bg", "status": "completed", "output_file": "", "summary": "pong"}));
+        let (_, child) = split(f.take());
+        assert_eq!(child.len(), 1);
+        assert!(matches!(
+            child_event(&child[0].1),
+            DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            }
+        ));
+        assert!(f.subagents.is_empty());
+    }
+
+    #[test]
+    fn parent_interrupt_cancels_open_children_before_the_turn_ends() {
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.feed(json!({"type": "assistant", "message": {"id": "child_1", "content": [{"type": "text", "text": "working"}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
+        f.take();
+        f.turn.interrupted = true;
+        f.feed(json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["Request interrupted by user"]}));
+        let events = f.take();
+        let child_end = events.iter().position(|e| {
+            matches!(e, DriverEvent::Subagent { key, update: SubagentUpdate::Event(inner) } if key == "toolu_agent" && matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::Cancelled, .. }))
+        });
+        let parent_end = events.iter().position(|e| {
+            matches!(
+                e,
+                DriverEvent::TurnEnded {
+                    stop: StopReason::Cancelled,
+                    ..
+                }
+            )
+        });
+        assert!(
+            child_end.is_some() && parent_end.is_some() && child_end < parent_end,
+            "{events:?}"
+        );
+        assert!(f.subagents.is_empty());
+
+        let mut subagents = Subagents::default();
+        let mut turn = Turn::new(Content::Text("p".into()));
+        let mut tasks = TaskState::default();
+        let mut out = Vec::new();
+        let mut ctx = Ctx {
+            cwd: Path::new(CWD),
+            tasks: &mut tasks,
+            signed_out: "",
+        };
+        turn.on_assistant(&explore_call(), &mut ctx, &mut out);
+        subagents.observe(&explore_call(), Some(&turn), Path::new(CWD), &mut out);
+        out.clear();
+        subagents.cancel_all(Path::new(CWD), &mut out);
+        assert!(matches!(
+            out.as_slice(),
+            [DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }] if matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::Cancelled, .. })
+        ));
     }
 
     #[test]

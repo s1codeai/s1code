@@ -2,15 +2,20 @@ import { Text, View } from "nsh";
 import { AgentLogo, hasLogo } from "./AgentLogo";
 import { Icon } from "./Icon";
 import { isCompact } from "./layout";
+import { Tip } from "./Tip";
 
 export type MentionPlace = "composer" | "message";
+export type MentionKind = "model" | "thread" | "file";
+export type MentionHint = { label: string; detail?: string };
 
 export type MentionProps = {
-  kind: "model" | "thread";
+  kind: MentionKind;
   agentKind?: string;
   label: string;
   place: MentionPlace;
+  size?: "body" | "small";
   copyText?: string;
+  hint?: MentionHint;
   testID?: string;
   onPress?: () => void;
 };
@@ -23,27 +28,31 @@ function brand(agentKind: string | undefined): "claude" | "gemini" | "ink" {
 
 export function Mention(props: MentionProps) {
   const message = () => props.place === "message";
-  const tint = () => (props.kind === "model" && !message() ? brand(props.agentKind) : "ink");
+  const small = () => props.size === "small";
+  const tint = () => (props.kind === "model" ? brand(props.agentKind) : "ink");
   return (
     <View
       testID={props.testID}
       copyText={props.copyText}
       accessibilityLabel={props.label}
+      accessibilityDescription={props.hint?.detail}
       role={props.onPress ? "link" : undefined}
       onPress={props.onPress}
-      class="mx-px flex-row items-center gap-1"
-      classList={{ "rounded-sm hover:bg-surface-2": props.onPress !== undefined }}
+      tooltip={message() && props.hint ? <Tip label={props.hint.label} detail={props.hint.detail} placement="top" /> : undefined}
+      class="group mx-px flex-row items-center gap-1"
+      classList={{ "cursor-pointer": props.onPress !== undefined }}
     >
-      <If when={props.kind === "model"} else={<Icon name="chat" size={14} tone="3" />}>
+      <If when={props.kind === "model"} else={<Icon name={props.kind === "file" ? "file" : "chat"} size={14} tone="3" />}>
         <If when={hasLogo(props.agentKind ?? "")}>
-          <AgentLogo kind={props.agentKind ?? ""} size={14} />
+          <AgentLogo kind={props.agentKind ?? ""} size={small() ? 12 : 14} />
         </If>
       </If>
       <Text
         classList={{
-          "text-[15px] leading-6": !isCompact() || !message(),
-          "text-[14px] leading-[22px]": isCompact() && message(),
-          underline: message(),
+          "text-[15px] leading-6": !small() && (!isCompact() || !message()),
+          "text-[14px] leading-[22px]": !small() && isCompact() && message(),
+          "text-[12px] leading-[18px]": small(),
+          "underline underline-offset-[3px] decoration-line-2 group-hover:decoration-current": message(),
           "text-brand-claude": tint() === "claude",
           "text-brand-gemini": tint() === "gemini",
           "text-fg-1": tint() === "ink",

@@ -5,6 +5,7 @@ pub mod launch;
 pub mod normalize;
 pub mod probe;
 pub mod session;
+pub mod subagent;
 pub mod tail;
 pub mod text;
 pub mod tools;

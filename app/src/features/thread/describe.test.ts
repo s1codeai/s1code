@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
 import agyEdit from "../../../../crates/s1-provider/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/client";
-import { childStatus, describeItem, exploredSummary } from "./describe";
+import { childStatus, describeItem, exploredSummary, subagentActive } from "./describe";
 
 function withLocale<T>(locale: string, run: () => T): T {
   setLocale(locale);
@@ -147,4 +147,20 @@ test("dispatch completion and task completion have distinct states", () => {
   expect(childStatus({ kind: "generic", tool: "spawnAgent", status: "completed" } as ItemView)).toBe("dispatched");
   expect(childStatus({ kind: "generic", tool: "Agent", status: "completed" } as ItemView)).toBe("completed");
   expect(childStatus({ kind: "delegation", taskStatus: "completed" } as ItemView, { status: "running" } as ThreadView)).toBe("completed");
+});
+
+test("s1 orchestration tools read as one sentence with the S1 mark", () => {
+  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [] } as unknown as ItemView;
+  const text = describeItem(item, undefined);
+  expect([text.verb, text.object, text.mark]).toEqual(["Got orchestration capabilities", undefined, "s1"]);
+  const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;
+  expect(describeItem(claude, undefined).verb).toBe("Listing chats");
+  const other = { ...item, tool: "lookup", target: "docs" } as ItemView;
+  expect(describeItem(other, undefined).mark).toBeUndefined();
+});
+
+test("only running subagents count as active", () => {
+  expect(subagentActive({ kind: "delegation", taskStatus: "running" } as ItemView)).toBe(true);
+  expect(subagentActive({ kind: "delegation", taskStatus: "completed" } as ItemView)).toBe(false);
+  expect(subagentActive({ kind: "generic", tool: "subAgent", action: "delegate", status: "completed" } as ItemView)).toBe(false);
 });

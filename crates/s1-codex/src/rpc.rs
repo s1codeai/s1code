@@ -62,8 +62,18 @@ struct PendingRequest {
 struct State {
     pending: HashMap<i64, PendingRequest>,
     routes: HashMap<String, Route>,
+    children: HashMap<String, String>,
     closings: HashMap<String, watch::Sender<bool>>,
     terminated: Option<String>,
+}
+
+impl State {
+    fn route(&self, thread: &str) -> Option<Route> {
+        self.routes
+            .get(thread)
+            .or_else(|| self.routes.get(self.children.get(thread)?))
+            .cloned()
+    }
 }
 
 enum Trigger {
@@ -230,7 +240,17 @@ impl AppServer {
     }
 
     pub fn unroute(&self, thread_id: &str) {
-        self.lock().routes.remove(thread_id);
+        let mut state = self.lock();
+        state.routes.remove(thread_id);
+        state.children.retain(|_, parent| parent != thread_id);
+    }
+
+    pub fn adopt(&self, child: &str, parent: &str) {
+        if child != parent {
+            self.lock()
+                .children
+                .insert(child.to_owned(), parent.to_owned());
+        }
     }
 
     pub fn mark_closing(&self, thread_id: &str) {
@@ -453,7 +473,14 @@ impl AppServer {
             {
                 let _ = closing.send(true);
             }
-            thread_id.and_then(|t| state.routes.get(&t).cloned())
+            if let Some(parent) = &thread_id {
+                for spawn in crate::items::Items::spawned(method, &params) {
+                    if spawn.thread != *parent {
+                        state.children.insert(spawn.thread, parent.clone());
+                    }
+                }
+            }
+            thread_id.and_then(|t| state.route(&t))
         };
         if let Some(route) = route {
             let _ = route.send(Input::Notification {
@@ -474,7 +501,7 @@ impl AppServer {
             .or_else(|| params.get("conversationId"))
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let route = thread_id.and_then(|t| self.lock().routes.get(&t).cloned());
+        let route = thread_id.and_then(|t| self.lock().route(&t));
         let input = Input::Request {
             id,
             method: method.to_owned(),
@@ -503,6 +530,7 @@ impl AppServer {
             }
             state.terminated = Some(detail.clone());
             state.routes.clear();
+            state.children.clear();
             for (_, closing) in state.closings.drain() {
                 let _ = closing.send(true);
             }

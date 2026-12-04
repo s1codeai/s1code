@@ -1,14 +1,63 @@
 import { View } from "nsh";
-import { Markdown } from "../../ui/Markdown";
+import { rootOf } from "../../store/client";
+import { Markdown, type MarkdownTag } from "../../ui/Markdown";
+import { Mention } from "../../ui/Mention";
+import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
+import { Footer } from "./Footer";
 import { openLink } from "./open";
+import { fileHint, threadHint } from "./references";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-export function AgentText(props: { itemId: string }) {
+function decoded(value: string | undefined): string {
+  try {
+    return decodeURIComponent(value ?? "");
+  } catch {
+    return value ?? "";
+  }
+}
+
+export function LinkReference(props: { node: MarkdownTag; root: string | undefined; size?: "body" | "small" }) {
+  const url = () => decoded(props.node.attributes?.href);
+  const label = () => props.node.text ?? "";
+  const thread = () => threadTarget(url());
+  const file = () => (thread() ? null : fileTarget(url(), props.root));
+  const hint = () => {
+    const target = thread();
+    if (target) return threadHint(target.threadId, label());
+    const path = file();
+    return path ? fileHint(path.path, path.line) : undefined;
+  };
+  return (
+    <Mention
+      kind={thread() ? "thread" : "file"}
+      label={label()}
+      place="message"
+      size={props.size}
+      copyText={label()}
+      hint={hint()}
+      onPress={() => openLink(url())}
+    />
+  );
+}
+
+export function AgentText(props: { itemId: string; endedAt?: number }) {
   const scope = ThreadScopeContext();
   const value = () => scope.item(props.itemId);
+  const root = () => rootOf(scope.thread());
   return (
-    <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
-      <Markdown text={value()?.text ?? ""} streaming={value()?.status === "running"} onLinkPress={openLink} />
+    <View class="group w-full gap-1">
+      <View testID={scopedTestId(scope, `answer-${props.itemId}`)} class="w-full">
+        <Markdown
+          text={tagInternalLinks(value()?.text ?? "", root())}
+          streaming={value()?.status === "running"}
+          onLinkPress={openLink}
+          tags={[LINK_TAG]}
+          renderTag={(node) => <LinkReference node={node} root={root()} />}
+        />
+      </View>
+      <If when={props.endedAt}>
+        {(endedAt) => <Footer itemId={props.itemId} endedAt={endedAt()} />}
+      </If>
     </View>
   );
 }

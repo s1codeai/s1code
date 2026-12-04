@@ -1,9 +1,11 @@
+import { defaultVariant, modelChoices } from "./modelChoices";
+
 export type MentionAgent = {
   agentId: string;
   name: string;
   kind: string;
   enabled: boolean;
-  models: { modelId: string; name: string; hidden: boolean }[];
+  models: { modelId: string; name: string; hidden: boolean; efforts?: string[]; isDefault?: boolean }[];
 };
 
 export type MentionThread = { threadId: string; title: string; workspace?: string };
@@ -36,8 +38,9 @@ export function modelSuggestions(agents: MentionAgent[], query: string): Suggest
   for (const agent of agents) {
     if (!agent.enabled) continue;
     const agentWords = words(`${agent.name} ${agent.kind} ${agent.agentId}`);
-    for (const model of agent.models) {
-      if (model.hidden) continue;
+    const visible = agent.models.filter((model) => !model.hidden);
+    for (const choice of modelChoices(visible)) {
+      const model = { ...choice, modelId: defaultVariant(choice, visible) };
       const haystack = words(model.name === model.modelId ? model.name : `${model.name} ${model.modelId}`).concat(agentWords);
       const matches = wanted.every((term) => haystack.some((word) => word.startsWith(term)));
       if (!matches) continue;
@@ -179,7 +182,7 @@ export function slashSuggestions(input: SlashInput): Suggestion[] {
       score,
       origin: 2,
       name: skill.name,
-      suggestion: { kind: "skill", key: "skill-" + skill.name, label: skill.invoke, detail: skill.description ?? "", token: skill.invoke },
+      suggestion: { kind: "skill", key: "skill-" + skill.name, label: skill.invoke.replace(/^\$/, ""), detail: skill.description ?? "", token: skill.invoke },
     });
   }
   return [...ordered(commands), ...ordered(found)];

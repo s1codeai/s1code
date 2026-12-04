@@ -13,7 +13,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 
+use crate::agy_children::{self, Entry, Profile};
 use crate::driver::*;
+
+const CHILD_POLL: Duration = Duration::from_secs(1);
 
 pub struct AgyProvider;
 
@@ -218,19 +221,25 @@ impl Peer {
         let mut model = config.model;
         let mut prompt = None;
         let mut mode_changes = HashSet::new();
-        let mut approvals = HashMap::new();
+        let mut approvals: HashMap<String, (Value, Value)> = HashMap::new();
         let mut tools = HashMap::new();
+        let mut subagents = Subagents::new(session, Profile::new(&config.env));
         let mut meter = Meter::default();
+        let mut ticker = tokio::time::interval(CHILD_POLL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         enum Input {
             Command(Option<DriverCommand>),
             Frame(Value),
+            Tick,
         }
         loop {
             let input = tokio::select! {
                 command = commands.recv() => Input::Command(command),
                 frame = self.receive() => Input::Frame(frame?),
+                _ = ticker.tick(), if subagents.active() => Input::Tick,
             };
             match input {
+                Input::Tick => subagents.poll(&tools, tx),
                 Input::Command(command) => {
                     match command {
                         None | Some(DriverCommand::Shutdown) => return Ok(()),
@@ -277,14 +286,19 @@ impl Peer {
                                     json!({"id":id,"result":{"outcome":{"outcome":"cancelled"}}}),
                                 )
                                 .await?;
-                                let _ =
-                                    tx.send(DriverEvent::ApprovalWithdrawn { request_key: key });
+                                let _ = tx.send(subagents.request_event(
+                                    &key,
+                                    DriverEvent::ApprovalWithdrawn {
+                                        request_key: key.clone(),
+                                    },
+                                ));
                             }
                         }
                         Some(DriverCommand::Answer {
                             request_key,
                             decision,
                         }) => {
+                            subagents.requests.remove(&request_key);
                             if let Some((id, options)) = approvals.remove(&request_key) {
                                 self.send(json!({"id":id,"result":{"outcome":outcome(&options, decision)}})).await?;
                             }
@@ -304,29 +318,18 @@ impl Peer {
                             }
                         }
                         Some("session/update") if params["sessionId"] == session => {
-                            emit_update(&params["update"], tx, &mut tools)
+                            emit_update(&params["update"], tx, &mut tools, &mut subagents)
                         }
                         Some("session/request_permission")
                             if params["sessionId"] == session && prompt.is_some() =>
                         {
-                            let tool = &params["toolCall"];
                             let key = frame["id"].to_string();
                             approvals.insert(
                                 key.clone(),
                                 (frame["id"].clone(), params["options"].clone()),
                             );
-                            let _ = tx.send(DriverEvent::Approval(ApprovalRequest {
-                                request_key: key,
-                                tool_key: tool["toolCallId"].as_str().map(str::to_owned),
-                                action: action(tool),
-                                title: tool["title"].as_str().map(str::to_owned),
-                                path: tool["locations"][0]["path"].as_str().map(str::to_owned),
-                                command: None,
-                                cwd: None,
-                                offers_session: false,
-                                session_covers_kind: false,
-                                always_ask: true,
-                            }));
+                            let _ =
+                                tx.send(permission_event(key, &params["toolCall"], &mut subagents));
                         }
                         Some(_) => self.unsupported(&frame).await?,
                         None if frame["id"]
@@ -349,6 +352,7 @@ impl Peer {
                                 Some("end_turn") => StopReason::EndTurn,
                                 _ => StopReason::Failed,
                             };
+                            subagents.finish(stop, &tools, tx);
                             let usage = meter.turn(&frame["result"]["usage"]);
                             if let Some(report) = meter.report() {
                                 let _ = tx.send(DriverEvent::Context(report));
@@ -445,10 +449,469 @@ fn action(tool: &Value) -> ActionCode {
     serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call)
 }
 
+const LAUNCH_TOOLS: [&str; 2] = ["invoke_subagent", "start_subagent"];
+
+fn text_field(value: &Value, key: &str) -> Option<String> {
+    value[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn is_launch(update: &Value) -> bool {
+    let named = |name: &str| {
+        LAUNCH_TOOLS
+            .iter()
+            .any(|tool| name.trim().trim_end_matches('?').ends_with(tool))
+    };
+    update["kind"].as_str().is_none_or(|kind| kind == "other")
+        && update["_meta"]["is_mcp_tool_call"] != true
+        && (update["name"].as_str().is_some_and(named)
+            || update["title"].as_str().is_some_and(named))
+}
+
+fn launch_body(update: &Value) -> ItemBody {
+    let input = &update["rawInput"];
+    ItemBody::Generic {
+        action: ActionCode::Delegate,
+        tool: update["name"].as_str().unwrap_or(LAUNCH_TOOLS[0]).into(),
+        target: text_field(input, "Role").or_else(|| text_field(input, "TypeName")),
+        result: None,
+    }
+}
+
+struct AcpCall {
+    key: String,
+    update: Value,
+    entry: Option<String>,
+}
+
+struct Shown {
+    status: ItemStatus,
+    body: ItemBody,
+    name: String,
+    args: serde_json::Map<String, Value>,
+}
+
+struct Launch {
+    key: String,
+    role: Option<String>,
+    child: Option<String>,
+    prompted: bool,
+    calls: Vec<AcpCall>,
+    shown: HashMap<String, Shown>,
+    said: HashSet<String>,
+    owned: HashSet<String>,
+    report: Option<String>,
+}
+
+impl Launch {
+    fn new(key: &str, role: Option<String>) -> Self {
+        Self {
+            key: key.to_owned(),
+            role,
+            child: None,
+            prompted: false,
+            calls: Vec::new(),
+            shown: HashMap::new(),
+            said: HashSet::new(),
+            owned: HashSet::new(),
+            report: None,
+        }
+    }
+
+    fn send(&self, tx: &mpsc::UnboundedSender<DriverEvent>, event: DriverEvent) {
+        let _ = tx.send(DriverEvent::subagent(&self.key, event));
+    }
+
+    fn apply(&mut self, entries: Vec<Entry>, tx: &mpsc::UnboundedSender<DriverEvent>) {
+        for entry in entries {
+            match entry {
+                Entry::Prompt { key, text } => {
+                    if self.said.insert(key) {
+                        let _ = tx.send(DriverEvent::Subagent {
+                            key: self.key.clone(),
+                            update: SubagentUpdate::Prompt(text),
+                        });
+                    }
+                }
+                Entry::Text { key, channel, text } => {
+                    if self.said.insert(key.clone()) {
+                        self.send(
+                            tx,
+                            DriverEvent::Text {
+                                key: key.clone(),
+                                channel,
+                                delta: text.clone(),
+                            },
+                        );
+                        self.send(
+                            tx,
+                            DriverEvent::TextDone {
+                                key,
+                                channel,
+                                text: Some(text),
+                            },
+                        );
+                    }
+                }
+                Entry::Tool {
+                    key,
+                    name,
+                    args,
+                    status,
+                    body,
+                } => {
+                    if self.owned.contains(&key) {
+                        continue;
+                    }
+                    if !self.shown.contains_key(&key)
+                        && let Some(call) = self.calls.iter_mut().find(|call| {
+                            call.entry.is_none()
+                                && agy_children::same_call(&name, &args, &call.update)
+                        })
+                    {
+                        call.entry = Some(key.clone());
+                        self.owned.insert(key);
+                        continue;
+                    }
+                    if self
+                        .shown
+                        .get(&key)
+                        .is_some_and(|shown| shown.status == status && shown.body == body)
+                    {
+                        continue;
+                    }
+                    self.send(
+                        tx,
+                        DriverEvent::Tool {
+                            key: key.clone(),
+                            status,
+                            body: body.clone(),
+                            urgent: true,
+                        },
+                    );
+                    self.shown.insert(
+                        key,
+                        Shown {
+                            status,
+                            body,
+                            name,
+                            args,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    fn adopt(&mut self, id: &str, update: &Value) -> Option<String> {
+        if let Some(call) = self.calls.iter_mut().find(|call| call.key == id) {
+            call.update = update.clone();
+            return None;
+        }
+        let entry = self
+            .shown
+            .iter()
+            .find(|(key, shown)| {
+                !self.owned.contains(*key)
+                    && agy_children::same_call(&shown.name, &shown.args, update)
+            })
+            .map(|(key, _)| key.clone());
+        if let Some(entry) = &entry {
+            self.owned.insert(entry.clone());
+        }
+        self.calls.push(AcpCall {
+            key: id.to_owned(),
+            update: update.clone(),
+            entry: entry.clone(),
+        });
+        entry
+    }
+}
+
+#[derive(Default)]
+struct Subagents {
+    parent: String,
+    profile: Profile,
+    claimed: HashSet<String>,
+    launches: Vec<Launch>,
+    owners: HashMap<String, String>,
+    requests: HashMap<String, String>,
+    aliases: HashMap<String, String>,
+}
+
+impl Subagents {
+    fn new(parent: &str, mut profile: Profile) -> Self {
+        let claimed = profile
+            .brain(parent)
+            .map(|brain| agy_children::records(&brain, parent))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|record| record.conversation)
+            .collect();
+        Self {
+            parent: parent.to_owned(),
+            profile,
+            claimed,
+            ..Self::default()
+        }
+    }
+
+    fn active(&self) -> bool {
+        !self.launches.is_empty()
+    }
+
+    fn launch_mut(&mut self, key: &str) -> Option<&mut Launch> {
+        self.launches.iter_mut().find(|launch| launch.key == key)
+    }
+
+    fn launch(&mut self, id: &str, update: &Value, tx: &mpsc::UnboundedSender<DriverEvent>) {
+        let input = &update["rawInput"];
+        let role = text_field(input, "Role").or_else(|| text_field(input, "TypeName"));
+        if self.launch_mut(id).is_none() {
+            self.launches.push(Launch::new(id, role.clone()));
+            let _ = tx.send(DriverEvent::Subagent {
+                key: id.to_owned(),
+                update: SubagentUpdate::Started {
+                    title: role,
+                    model: None,
+                },
+            });
+        }
+        if let Some(prompt) = text_field(input, "Prompt")
+            && let Some(launch) = self.launch_mut(id)
+            && !launch.prompted
+        {
+            launch.prompted = true;
+            let _ = tx.send(DriverEvent::Subagent {
+                key: id.to_owned(),
+                update: SubagentUpdate::Prompt(prompt),
+            });
+        }
+    }
+
+    fn claim(&mut self, child: &str, role: Option<&str>) -> Option<String> {
+        if let Some(key) = self.owners.get(child) {
+            return Some(key.clone());
+        }
+        if self.claimed.contains(child) {
+            return None;
+        }
+        let open = |launch: &&mut Launch| launch.child.is_none();
+        let launch = match role {
+            Some(role) => self
+                .launches
+                .iter_mut()
+                .filter(open)
+                .find(|launch| launch.role.as_deref() == Some(role)),
+            None => None,
+        };
+        let launch = match launch {
+            Some(launch) => launch,
+            None => self.launches.iter_mut().find(open)?,
+        };
+        launch.child = Some(child.to_owned());
+        let key = launch.key.clone();
+        self.claimed.insert(child.to_owned());
+        self.owners.insert(child.to_owned(), key.clone());
+        Some(key)
+    }
+
+    fn owner(&mut self, id: &str) -> Option<String> {
+        let (prefix, _) = id.split_once(':')?;
+        if prefix == self.parent || self.launches.is_empty() {
+            return None;
+        }
+        self.claim(prefix, None)
+            .or_else(|| self.launches.last().map(|launch| launch.key.clone()))
+    }
+
+    fn child_tool(
+        &mut self,
+        owner: &str,
+        id: &str,
+        update: &Value,
+        event: (ItemStatus, ItemBody),
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) {
+        let key = match self.aliases.get(id) {
+            Some(alias) => alias.clone(),
+            None => match self
+                .launch_mut(owner)
+                .and_then(|launch| launch.adopt(id, update))
+            {
+                Some(entry) => {
+                    self.aliases.insert(id.to_owned(), entry.clone());
+                    entry
+                }
+                None => id.to_owned(),
+            },
+        };
+        let (status, body) = event;
+        let _ = tx.send(DriverEvent::subagent(
+            owner,
+            DriverEvent::Tool {
+                key,
+                status,
+                body,
+                urgent: true,
+            },
+        ));
+    }
+
+    fn tool_key(&self, id: &str) -> String {
+        self.aliases
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    fn request_event(&self, request_key: &str, event: DriverEvent) -> DriverEvent {
+        match self.requests.get(request_key) {
+            Some(owner) => DriverEvent::subagent(owner, event),
+            None => event,
+        }
+    }
+
+    fn poll(
+        &mut self,
+        tools: &HashMap<String, serde_json::Map<String, Value>>,
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) {
+        if self.launches.is_empty() {
+            return;
+        }
+        let parent = self.parent.clone();
+        let Some(brain) = self.profile.brain(&parent) else {
+            return;
+        };
+        if self.launches.iter().any(|launch| launch.child.is_none()) {
+            for record in agy_children::records(&brain, &parent) {
+                self.claim(&record.conversation, record.role.as_deref());
+            }
+        }
+        let mut settled = Vec::new();
+        for launch in &mut self.launches {
+            let Some(child) = launch.child.clone() else {
+                continue;
+            };
+            let steps = agy_children::read_steps(&agy_children::transcript_path(&brain, &child));
+            let projection = agy_children::project(&child, &parent, &steps);
+            launch.apply(projection.entries, tx);
+            if projection.report.is_some() {
+                launch.report = projection.report;
+            }
+            let asking = self.requests.values().any(|owner| *owner == launch.key);
+            if projection.settled
+                && !asking
+                && let Some(content) = agy_children::reported(&brain, &parent, &child)
+            {
+                if launch.report.is_none() {
+                    launch.report = content;
+                }
+                settled.push(launch.key.clone());
+            }
+        }
+        for key in settled {
+            self.complete(&key, StopReason::EndTurn, tools, tx);
+        }
+    }
+
+    fn complete(
+        &mut self,
+        key: &str,
+        stop: StopReason,
+        tools: &HashMap<String, serde_json::Map<String, Value>>,
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) {
+        let Some(index) = self.launches.iter().position(|launch| launch.key == key) else {
+            return;
+        };
+        let launch = self.launches.remove(index);
+        let cancelled = stop == StopReason::Cancelled;
+        launch.send(
+            tx,
+            DriverEvent::TurnEnded {
+                stop: if cancelled {
+                    StopReason::Cancelled
+                } else {
+                    StopReason::EndTurn
+                },
+                failure: None,
+                usage: Usage::default(),
+            },
+        );
+        if let Some(update) = tools.get(key) {
+            let update = Value::Object(update.clone());
+            let mut body = launch_body(&update);
+            if let ItemBody::Generic { result, .. } = &mut body {
+                *result = launch.report.map(Value::String);
+            }
+            let _ = tx.send(DriverEvent::Tool {
+                key: key.to_owned(),
+                status: if update["status"] == "failed" {
+                    ItemStatus::Failed
+                } else if cancelled {
+                    ItemStatus::Cancelled
+                } else {
+                    ItemStatus::Completed
+                },
+                urgent: true,
+                body,
+            });
+        }
+    }
+
+    fn finish(
+        &mut self,
+        stop: StopReason,
+        tools: &HashMap<String, serde_json::Map<String, Value>>,
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) {
+        self.poll(tools, tx);
+        let keys: Vec<String> = self
+            .launches
+            .iter()
+            .map(|launch| launch.key.clone())
+            .collect();
+        for key in keys {
+            self.complete(&key, stop, tools, tx);
+        }
+        self.owners.clear();
+        self.requests.clear();
+        self.aliases.clear();
+    }
+}
+
+fn permission_event(key: String, tool: &Value, subagents: &mut Subagents) -> DriverEvent {
+    let id = tool["toolCallId"].as_str();
+    if let Some(owner) = id.and_then(|id| subagents.owner(id)) {
+        subagents.requests.insert(key.clone(), owner);
+    }
+    subagents.request_event(
+        &key,
+        DriverEvent::Approval(ApprovalRequest {
+            request_key: key.clone(),
+            tool_key: id.map(|id| subagents.tool_key(id)),
+            action: action(tool),
+            title: tool["title"].as_str().map(str::to_owned),
+            path: tool["locations"][0]["path"].as_str().map(str::to_owned),
+            command: None,
+            cwd: None,
+            offers_session: false,
+            session_covers_kind: false,
+            always_ask: true,
+        }),
+    )
+}
+
 fn emit_update(
     update: &Value,
     tx: &mpsc::UnboundedSender<DriverEvent>,
     tools: &mut HashMap<String, serde_json::Map<String, Value>>,
+    subagents: &mut Subagents,
 ) {
     let event = match update["sessionUpdate"].as_str() {
         Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
@@ -475,17 +938,36 @@ fn emit_update(
             let stored = tools.entry(id.into()).or_default();
             stored.extend(fields.clone());
             let update = Value::Object(stored.clone());
+            if is_launch(&update) {
+                subagents.launch(id, &update, tx);
+                let _ = tx.send(DriverEvent::Tool {
+                    key: id.into(),
+                    status: if update["status"] == "failed" {
+                        ItemStatus::Failed
+                    } else {
+                        ItemStatus::Running
+                    },
+                    urgent: true,
+                    body: launch_body(&update),
+                });
+                return;
+            }
             let status = match update["status"].as_str() {
                 Some("completed") => ItemStatus::Completed,
                 Some("failed") => ItemStatus::Failed,
                 Some("pending") => ItemStatus::Pending,
                 _ => ItemStatus::Running,
             };
+            let body = tool_body(&update, id);
+            if let Some(owner) = subagents.owner(id) {
+                subagents.child_tool(&owner, id, &update, (status, body), tx);
+                return;
+            }
             DriverEvent::Tool {
                 key: id.into(),
                 status,
                 urgent: true,
-                body: tool_body(&update, id),
+                body,
             }
         }
         _ => return,
@@ -542,13 +1024,328 @@ mod tests {
     }
 
     #[test]
+    fn recorded_subagent_mirrors_its_gated_tool_and_approval_into_the_child() {
+        let frames: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/agy-subagent.json")).unwrap();
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
+        for frame in &frames {
+            match frame["method"].as_str() {
+                Some("session/request_permission") => {
+                    let event = permission_event(
+                        frame["id"].to_string(),
+                        &frame["params"]["toolCall"],
+                        &mut subagents,
+                    );
+                    let _ = tx.send(event);
+                }
+                _ => emit_update(&frame["params"]["update"], &tx, &mut tools, &mut subagents),
+            }
+        }
+        subagents.finish(StopReason::EndTurn, &tools, &tx);
+        let launch = "call_1943731596960905078";
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            seen.push(event);
+        }
+        let wrapped: Vec<&DriverEvent> = seen
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Subagent {
+                    key,
+                    update: SubagentUpdate::Event(inner),
+                } if key == launch => Some(inner.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert!(seen.iter().any(|event| matches!(
+            event,
+            DriverEvent::Subagent { key, update: SubagentUpdate::Started { title: Some(title), .. } }
+                if key == launch && title == "Command Runner"
+        )));
+        assert_eq!(
+            seen.iter()
+                .filter(|event| matches!(
+                    event,
+                    DriverEvent::Subagent { update: SubagentUpdate::Prompt(text), .. }
+                        if text.starts_with("Run the shell command")
+                ))
+                .count(),
+            1
+        );
+        assert!(wrapped.iter().any(|event| matches!(
+            event,
+            DriverEvent::Approval(request) if request.tool_key.as_deref().is_some_and(|k| k.ends_with("call_11080732965158502681"))
+        )));
+        assert!(wrapped.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool {
+                status: ItemStatus::Completed,
+                body: ItemBody::Generic { .. },
+                ..
+            }
+        )));
+        assert!(matches!(
+            wrapped.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ));
+        let rows: Vec<(ItemStatus, &ItemBody)> = seen
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool {
+                    key, status, body, ..
+                } if key == launch => Some((*status, body)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            rows[..rows.len() - 1]
+                .iter()
+                .all(|(status, _)| *status == ItemStatus::Running)
+        );
+        assert!(matches!(
+            rows.last(),
+            Some((ItemStatus::Completed, ItemBody::Generic { action: ActionCode::Delegate, target: Some(target), .. }))
+                if target == "Command Runner"
+        ));
+        assert!(!seen.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool { key, .. } | DriverEvent::Approval(ApprovalRequest { tool_key: Some(key), .. })
+                if key.contains(':')
+        )));
+    }
+
+    #[test]
+    fn transcript_follows_a_child_into_its_own_chat_and_settles_it_on_report() {
+        let parent = "1b00ccbe-cc3c-4829-8eb6-3b3be8a47ec5";
+        let child = "e07f031c-b513-44a4-ab3b-ca9bc53a349d";
+        let base = tempfile::tempdir().unwrap();
+        let brain = base.path().join("antigravity-cli/brain");
+        let system = |id: &str| brain.join(id).join(".system_generated");
+        std::fs::create_dir_all(system(parent).join("messages")).unwrap();
+        std::fs::create_dir_all(system(parent).join("subagents")).unwrap();
+        std::fs::create_dir_all(system(child).join("logs")).unwrap();
+        let mut subagents = Subagents::new(parent, Profile::at(vec![base.path().to_path_buf()]));
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        let launch = "call_launch";
+        let prompt = "Run ls, create sub-gemini.txt and report back.";
+        emit_update(
+            &json!({"sessionUpdate": "tool_call", "toolCallId": launch, "name": "invoke_subagent", "status": "in_progress", "kind": "other", "title": "Run invoke_subagent", "rawInput": {"Prompt": prompt, "Role": "Workspace Command Runner", "TypeName": "self"}}),
+            &tx,
+            &mut tools,
+            &mut subagents,
+        );
+        std::fs::write(
+            system(parent).join(format!("subagents/{child}.json")),
+            json!({"conversationId": child, "subagentDescriptor": {"typeName": "self", "role": "Workspace Command Runner"}, "state": "SUBAGENT_STATE_ALIVE", "spawnStepIndex": 2}).to_string(),
+        )
+        .unwrap();
+        let command = "ls && printf 'hello' > sub-gemini.txt";
+        let gated = format!("{child}:call_9");
+        let call = json!({"sessionUpdate": "tool_call", "toolCallId": gated, "name": "run_command", "args": {"CommandLine": command, "WaitMsBeforeAsync": 5000}, "status": "pending", "kind": "execute", "title": command, "rawInput": {"CommandLine": command, "WaitMsBeforeAsync": 5000}});
+        emit_update(&call, &tx, &mut tools, &mut subagents);
+        let approval = permission_event("7".into(), &call, &mut subagents);
+        let transcript = system(child).join("logs/transcript.jsonl");
+        let lines = [
+            json!({"step_index": 0, "type": "SYSTEM_MESSAGE", "status": "DONE", "content": format!("<SYSTEM_MESSAGE>\n[Message] sender={parent} content={prompt}\n</SYSTEM_MESSAGE>")}),
+            json!({"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "thinking": "List first, then write the file.", "tool_calls": [{"name": "run_command", "args": {"CommandLine": serde_json::to_string(command).unwrap(), "WaitMsBeforeAsync": "5000"}}]}),
+        ];
+        let write = |lines: &[Value]| {
+            let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+            std::fs::write(&transcript, text).unwrap();
+        };
+        write(&lines);
+        subagents.poll(&tools, &tx);
+        let report = "Created sub-gemini.txt; ls showed fixture.";
+        let mut lines = lines.to_vec();
+        lines.extend([
+            json!({"step_index": 2, "type": "GENERIC", "status": "DONE", "content": "Created At: 2026-12-04T09:04:03+08:00\nCompleted At: 2026-12-04T09:04:51+08:00\nCommand exited with code 0.\n\nCommand output:\nfixture\n"}),
+            json!({"step_index": 3, "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "send_message", "args": {"Message": serde_json::to_string(report).unwrap(), "Recipient": serde_json::to_string(parent).unwrap()}}]}),
+            json!({"step_index": 4, "type": "GENERIC", "status": "DONE", "content": "Message sent"}),
+            json!({"step_index": 5, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Done. Reported to parent."}),
+        ]);
+        write(&lines);
+        subagents.requests.remove("7");
+        let mut done = call.clone();
+        done["status"] = json!("completed");
+        emit_update(&done, &tx, &mut tools, &mut subagents);
+        subagents.poll(&tools, &tx);
+        let mut seen = vec![approval];
+        while let Ok(event) = events.try_recv() {
+            seen.push(event);
+        }
+        assert!(seen.iter().all(|event| !matches!(event, DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. } if matches!(&**inner, DriverEvent::TurnEnded { .. }))));
+        std::fs::write(
+            system(parent).join("messages/m1.json"),
+            json!({"id": "m1", "recipient": parent, "sender": child, "content": report})
+                .to_string(),
+        )
+        .unwrap();
+        subagents.poll(&tools, &tx);
+        while let Ok(event) = events.try_recv() {
+            seen.push(event);
+        }
+        assert!(!subagents.active());
+        let child_events: Vec<&DriverEvent> = seen
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Subagent {
+                    key,
+                    update: SubagentUpdate::Event(inner),
+                } if key == launch => Some(&**inner),
+                _ => None,
+            })
+            .collect();
+        let tool_keys: HashSet<&str> = child_events
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::Tool { key, .. } => Some(key.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tool_keys, HashSet::from([gated.as_str()]));
+        assert!(matches!(
+            child_events
+                .iter()
+                .find(|event| matches!(event, DriverEvent::Tool { .. })),
+            Some(DriverEvent::Tool {
+                status: ItemStatus::Pending,
+                ..
+            })
+        ));
+        assert!(
+            matches!(&seen[0], DriverEvent::Subagent { key, update: SubagentUpdate::Event(inner) } if key == launch && matches!(&**inner, DriverEvent::Approval(request) if request.tool_key.as_deref() == Some(gated.as_str())))
+        );
+        let texts: Vec<(DeltaChannel, &str)> = child_events
+            .iter()
+            .filter_map(|event| match event {
+                DriverEvent::TextDone {
+                    channel,
+                    text: Some(text),
+                    ..
+                } => Some((*channel, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec![
+                (DeltaChannel::Thought, "List first, then write the file."),
+                (DeltaChannel::Message, report),
+            ]
+        );
+        assert!(matches!(
+            child_events.last(),
+            Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            })
+        ));
+        assert!(matches!(
+            seen.last(),
+            Some(DriverEvent::Tool { key, status: ItemStatus::Completed, body: ItemBody::Generic { action: ActionCode::Delegate, result: Some(Value::String(result)), .. }, .. })
+                if key == launch && result == report
+        ));
+        assert_eq!(
+            seen.iter()
+                .filter(|event| matches!(
+                    event,
+                    DriverEvent::Subagent {
+                        update: SubagentUpdate::Prompt(_),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_gated_call_seen_in_the_transcript_first_keeps_one_row() {
+        let parent = "p-2";
+        let child = "c-2";
+        let base = tempfile::tempdir().unwrap();
+        let brain = base.path().join("antigravity-cli/brain");
+        std::fs::create_dir_all(brain.join(parent).join(".system_generated/subagents")).unwrap();
+        std::fs::create_dir_all(brain.join(child).join(".system_generated/logs")).unwrap();
+        let mut subagents = Subagents::new(parent, Profile::at(vec![base.path().to_path_buf()]));
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        emit_update(
+            &json!({"sessionUpdate": "tool_call", "toolCallId": "launch", "name": "invoke_subagent", "kind": "other", "status": "in_progress", "rawInput": {"Prompt": "x", "Role": "Runner"}}),
+            &tx,
+            &mut tools,
+            &mut subagents,
+        );
+        std::fs::write(
+            brain.join(parent).join(format!(".system_generated/subagents/{child}.json")),
+            json!({"conversationId": child, "subagentDescriptor": {"role": "Runner"}, "spawnStepIndex": 2}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            brain.join(child).join(".system_generated/logs/transcript.jsonl"),
+            format!("{}\n", json!({"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "\"rm a\""}}]})),
+        )
+        .unwrap();
+        subagents.poll(&tools, &tx);
+        let call = json!({"sessionUpdate": "tool_call", "toolCallId": format!("{child}:call_1"), "name": "run_command", "status": "pending", "kind": "execute", "title": "rm a", "rawInput": {"CommandLine": "rm a"}});
+        emit_update(&call, &tx, &mut tools, &mut subagents);
+        let approval = permission_event("9".into(), &call, &mut subagents);
+        let mut keys = HashSet::new();
+        while let Ok(event) = events.try_recv() {
+            if let DriverEvent::Subagent {
+                update: SubagentUpdate::Event(inner),
+                ..
+            } = event
+                && let DriverEvent::Tool { key, .. } = *inner
+            {
+                keys.insert(key);
+            }
+        }
+        let row = format!("{child}:step:1:tool:0");
+        assert_eq!(keys, HashSet::from([row.clone()]));
+        assert!(
+            matches!(approval, DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. } if matches!(&*inner, DriverEvent::Approval(request) if request.tool_key.as_deref() == Some(row.as_str())))
+        );
+    }
+
+    #[test]
+    fn children_from_earlier_turns_are_never_claimed_again() {
+        let parent = "p-1";
+        let base = tempfile::tempdir().unwrap();
+        let records = base
+            .path()
+            .join("antigravity-cli/brain/p-1/.system_generated/subagents");
+        std::fs::create_dir_all(&records).unwrap();
+        std::fs::write(records.join("old.json"), json!({"conversationId": "old", "subagentDescriptor": {"role": "Runner"}, "spawnStepIndex": 1}).to_string()).unwrap();
+        let mut subagents = Subagents::new(parent, Profile::at(vec![base.path().to_path_buf()]));
+        let (tx, _events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        emit_update(
+            &json!({"sessionUpdate": "tool_call", "toolCallId": "c", "name": "invoke_subagent", "kind": "other", "status": "in_progress", "rawInput": {"Prompt": "x", "Role": "Runner"}}),
+            &tx,
+            &mut tools,
+            &mut subagents,
+        );
+        subagents.poll(&tools, &tx);
+        assert_eq!(subagents.launches[0].child, None);
+        assert_eq!(subagents.owner("p-1:call_2"), None);
+    }
+
+    #[test]
     fn recorded_edit_finishes_with_the_same_id_and_diff() {
         let updates: Vec<Value> =
             serde_json::from_str(include_str!("../tests/fixtures/agy-edit.json")).unwrap();
         let (tx, mut events) = mpsc::unbounded_channel();
         let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
         for update in &updates {
-            emit_update(update, &tx, &mut tools);
+            emit_update(update, &tx, &mut tools, &mut subagents);
             let DriverEvent::Tool {
                 key, status, body, ..
             } = events.try_recv().unwrap()

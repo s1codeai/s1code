@@ -76,3 +76,49 @@ export function fileTarget(url: string, root: string | undefined): FileLinkTarge
   }
   return line ? { path: normalized, line } : { path: normalized };
 }
+
+export type LinkKind = "thread" | "file";
+
+export const LINK_TAG = "s1link";
+
+const MARKDOWN_LINK = /\[([^[\]\n]{1,512})\]\(<?([^()\s<>]+)>?\)/g;
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function linkKind(url: string, root: string | undefined): LinkKind | null {
+  if (threadTarget(url)) return "thread";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("file://")) return null;
+  return fileTarget(url, root) ? "file" : null;
+}
+
+function tagLinks(text: string, root: string | undefined): string {
+  return text.replace(MARKDOWN_LINK, (match: string, label: string, url: string, offset: number, whole: string) => {
+    if (whole[offset - 1] === "!") return match;
+    const kind = linkKind(url, root);
+    if (!kind) return match;
+    return `<${LINK_TAG} kind="${kind}" href="${encodeURIComponent(url)}">${escapeHtml(label)}</${LINK_TAG}>`;
+  });
+}
+
+export function tagInternalLinks(markdown: string, root: string | undefined): string {
+  let fence: string | null = null;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const marker = FENCE.exec(line)?.[1];
+      if (marker) {
+        if (fence === null) fence = marker;
+        else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+        return line;
+      }
+      if (fence !== null) return line;
+      return line
+        .split(/(`+[^`]*`+)/)
+        .map((part, index) => (index % 2 === 1 ? part : tagLinks(part, root)))
+        .join("");
+    })
+    .join("\n");
+}

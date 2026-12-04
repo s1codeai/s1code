@@ -2042,9 +2042,6 @@ picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
 
-picker.selectModel:
-  en: "Select a model"
-  zh-CN: "请选择模型"
 
 picker.useAgent:
   en: "Use %{agent}"
@@ -2703,3 +2700,299 @@ terminal.ended:
 terminal.reopen:
   en: "Reopen"
   zh-CN: "重新打开"
+
+s1tool.get.live:
+  en: "Getting"
+  zh-CN: "正在获取"
+
+s1tool.get.done:
+  en: "Got"
+  zh-CN: "已获取"
+
+s1tool.delegate.live:
+  en: "Delegating"
+  zh-CN: "正在委派"
+
+s1tool.delegate.done:
+  en: "Delegated"
+  zh-CN: "已委派"
+
+s1tool.cancel.live:
+  en: "Canceling"
+  zh-CN: "正在取消"
+
+s1tool.cancel.done:
+  en: "Requested cancellation of"
+  zh-CN: "已请求取消"
+
+s1tool.list.live:
+  en: "Listing"
+  zh-CN: "正在列出"
+
+s1tool.list.done:
+  en: "Listed"
+  zh-CN: "已列出"
+
+s1tool.read.live:
+  en: "Reading"
+  zh-CN: "正在读取"
+
+s1tool.read.done:
+  en: "Read"
+  zh-CN: "已读取"
+
+s1tool.send.live:
+  en: "Sending to"
+  zh-CN: "正在发送到"
+
+s1tool.send.done:
+  en: "Sent to"
+  zh-CN: "已发送到"
+
+s1tool.wait.live:
+  en: "Waiting for"
+  zh-CN: "正在等待"
+
+s1tool.wait.done:
+  en: "Waited for"
+  zh-CN: "已等待"
+
+s1tool.interrupt.live:
+  en: "Interrupting"
+  zh-CN: "正在中断"
+
+s1tool.interrupt.done:
+  en: "Requested an interrupt of"
+  zh-CN: "已请求中断"
+
+s1tool.start.live:
+  en: "Starting"
+  zh-CN: "正在新建"
+
+s1tool.start.done:
+  en: "Started"
+  zh-CN: "已新建"
+
+s1tool.create.live:
+  en: "Creating"
+  zh-CN: "正在创建"
+
+s1tool.create.done:
+  en: "Created"
+  zh-CN: "已创建"
+
+s1tool.check.live:
+  en: "Checking"
+  zh-CN: "正在检查"
+
+s1tool.check.done:
+  en: "Checked"
+  zh-CN: "已检查"
+
+s1tool.update.live:
+  en: "Updating"
+  zh-CN: "正在更新"
+
+s1tool.update.done:
+  en: "Updated"
+  zh-CN: "已更新"
+
+s1tool.organize.live:
+  en: "Organizing"
+  zh-CN: "正在整理"
+
+s1tool.organize.done:
+  en: "Organized"
+  zh-CN: "已整理"
+
+s1tool.search.live:
+  en: "Searching"
+  zh-CN: "正在搜索"
+
+s1tool.search.done:
+  en: "Searched"
+  zh-CN: "已搜索"
+
+s1tool.configure.live:
+  en: "Configuring"
+  zh-CN: "正在配置"
+
+s1tool.configure.done:
+  en: "Configured"
+  zh-CN: "已配置"
+
+s1tool.transfer.live:
+  en: "Transferring"
+  zh-CN: "正在转移"
+
+s1tool.transfer.done:
+  en: "Transferred"
+  zh-CN: "已转移"
+
+s1tool.submit.live:
+  en: "Submitting"
+  zh-CN: "正在提交"
+
+s1tool.submit.done:
+  en: "Submitted"
+  zh-CN: "已提交"
+
+s1tool.handoff.live:
+  en: "Handing off"
+  zh-CN: "正在移交"
+
+s1tool.handoff.done:
+  en: "Handed off"
+  zh-CN: "已移交"
+
+s1tool.prepare.live:
+  en: "Preparing"
+  zh-CN: "正在准备"
+
+s1tool.prepare.done:
+  en: "Prepared"
+  zh-CN: "已准备"
+
+s1tool.discard.live:
+  en: "Discarding"
+  zh-CN: "正在丢弃"
+
+s1tool.discard.done:
+  en: "Discarded"
+  zh-CN: "已丢弃"
+
+s1tool.stop.live:
+  en: "Stopping"
+  zh-CN: "正在停止"
+
+s1tool.stop.done:
+  en: "Requested a stop for"
+  zh-CN: "已请求停止"
+
+s1tool.link.live:
+  en: "Linking"
+  zh-CN: "正在关联"
+
+s1tool.link.done:
+  en: "Linked"
+  zh-CN: "已关联"
+
+s1tool.unlink.live:
+  en: "Unlinking"
+  zh-CN: "正在取消关联"
+
+s1tool.unlink.done:
+  en: "Unlinked"
+  zh-CN: "已取消关联"
+
+s1tool.use.live:
+  en: "Using"
+  zh-CN: "正在使用"
+
+s1tool.use.done:
+  en: "Used"
+  zh-CN: "已使用"
+
+s1tool.object.capabilities:
+  en: "orchestration capabilities"
+  zh-CN: "编排能力"
+
+s1tool.object.childTask:
+  en: "a child task"
+  zh-CN: "子任务"
+
+s1tool.object.taskStatus:
+  en: "delegated task status"
+  zh-CN: "子任务状态"
+
+s1tool.object.task:
+  en: "a delegated task"
+  zh-CN: "子任务"
+
+s1tool.object.chats:
+  en: "chats"
+  zh-CN: "对话"
+
+s1tool.object.chat:
+  en: "a chat"
+  zh-CN: "对话"
+
+s1tool.object.pending:
+  en: "pending requests"
+  zh-CN: "待处理请求"
+
+s1tool.object.backgroundWaits:
+  en: "background waits"
+  zh-CN: "后台等待"
+
+s1tool.object.queue:
+  en: "the message queue"
+  zh-CN: "消息队列"
+
+s1tool.object.output:
+  en: "output"
+  zh-CN: "输出"
+
+s1tool.object.worktreeStatus:
+  en: "worktree status"
+  zh-CN: "工作树状态"
+
+s1tool.object.worktrees:
+  en: "worktrees"
+  zh-CN: "工作树"
+
+s1tool.object.worktreeHandoff:
+  en: "a chat to a worktree"
+  zh-CN: "对话到工作树"
+
+s1tool.object.workspaces:
+  en: "workspaces"
+  zh-CN: "工作区"
+
+s1tool.object.workspace:
+  en: "a workspace"
+  zh-CN: "工作区"
+
+s1tool.object.upload:
+  en: "an attachment upload"
+  zh-CN: "附件上传"
+
+s1tool.object.attachment:
+  en: "an attachment"
+  zh-CN: "附件"
+
+s1tool.object.chatAttachments:
+  en: "a chat with attachments"
+  zh-CN: "对话附件"
+
+s1tool.object.workflow:
+  en: "a workflow"
+  zh-CN: "工作流"
+
+s1tool.object.environments:
+  en: "linked environments"
+  zh-CN: "关联环境"
+
+s1tool.object.environment:
+  en: "an environment"
+  zh-CN: "环境"
+
+s1tool.object.tool:
+  en: "an S1 tool"
+  zh-CN: "S1 工具"
+
+link.chat:
+  en: "Chat"
+  zh-CN: "对话"
+
+link.openChat:
+  en: "Open chat"
+  zh-CN: "打开对话"
+
+link.openFile:
+  en: "Open in file viewer"
+  zh-CN: "在文件查看器中打开"
+
+s1tool.sentence:
+  en: "%{verb} %{object}"
+  zh-CN: "%{verb}%{object}"

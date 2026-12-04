@@ -11,7 +11,7 @@ import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
 import { persist } from "../shell/feedback";
-import { modelChoices, type ModelChoice } from "./modelChoices";
+import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
 
 export type ModelPickerProps = {
@@ -32,7 +32,33 @@ export type ModelPickerProps = {
 const featuredScenarios = new Set(["import-stream", "parser-guardrails", "report-polish", "diagnostic-refactor", "compatibility-spike"]);
 
 export function pickerName(agent: AgentView | undefined, agentId: string | undefined, model: string): string {
-  return model ? modelName(agent, model) : (agent?.name ?? agentId ?? t("new.noAgents"));
+  if (!model) return agent?.name ?? agentId ?? t("new.noAgents");
+  return familyName(agent?.models ?? [], model) ?? modelName(agent, model);
+}
+
+export function effectiveModel(agent: AgentView | undefined, explicit: string): string {
+  if (explicit || !agent) return explicit;
+  const visible = visibleModels(agent);
+  const saved = agentSettings(agent.agentId).defaultModel;
+  if (saved && agent.models.some((entry) => entry.modelId === saved)) return saved;
+  return visible.find((entry) => entry.isDefault)?.modelId ?? visible[0]?.modelId ?? "";
+}
+
+export function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
+  const variant = modelChoices(agent?.models ?? [])
+    .flatMap((choice) => choice.variants)
+    .find((entry) => entry.modelId === model);
+  if (variant) return variant.level;
+  const supported = effortsFor(agent, model);
+  if (!supported.length) return "";
+  if (explicit && supported.includes(explicit)) return explicit;
+  return agent?.models.find((entry) => entry.modelId === model)?.defaultEffort ?? "";
+}
+
+function fastTier(agent: AgentView | undefined, model: string): boolean {
+  if (!agent) return false;
+  const tier = agentSettings(agent.agentId).serviceTier;
+  return !!tier && !!agent.models.find((entry) => entry.modelId === model)?.serviceTiers.some((entry) => entry.id === tier);
 }
 
 function Rail(props: { catalog: AgentView[]; prefix: string; focus: string | undefined; lockReason?: string; switchingContext?: boolean; current: string | undefined; onFocus: (id: string) => void }) {
@@ -77,7 +103,7 @@ function EffortList(props: EffortListProps) {
         <PickerHeader title={t("picker.reasoning")} detail={isNarrow() ? undefined : props.modelLabel} />
       </View>
       <View class="gap-0.5 px-1.5 pt-1.5">
-        <If when={props.efforts.length > 0} else={<PickerNote text={props.modelLabel ? t("picker.noEffort") : t("picker.selectModel")} />}>
+        <If when={props.efforts.length > 0} else={<PickerNote text={t("picker.noEffort")} />}>
           <Each of={props.efforts}>
             {(entry) => (
               <PickerRow
@@ -152,15 +178,11 @@ function PickerBody(props: ModelPickerProps) {
   const query = signal("");
   const agent = () => props.catalog.find((entry) => entry.agentId === focus());
   const sameAgent = () => focus() === props.agentId;
-  const model = () => (sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
+  const model = () => effectiveModel(agent(), sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
   const choices = computed(() => modelChoices(visibleModels(agent())));
   const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
   const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
-  const effort = () => {
-    const variant = chosen()?.variants.find((variant) => variant.modelId === model());
-    if (variant) return variant.level;
-    return sameAgent() && model() === props.model ? props.effort : "";
-  };
+  const effort = () => effectiveEffort(agent(), model(), sameAgent() ? props.effort : agentSettings(focus() ?? "").defaultEffort);
   const list = () => {
     const needle = query().trim().toLowerCase();
     const all = choices();
@@ -281,6 +303,8 @@ function PickerBody(props: ModelPickerProps) {
 export function ModelPicker(props: ModelPickerProps) {
   const open = props.open ?? signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
+  const model = () => effectiveModel(agent(), props.model);
+  const effort = () => effectiveEffort(agent(), model(), props.effort);
   return (
     <Popover
       open={open()}
@@ -292,9 +316,10 @@ export function ModelPicker(props: ModelPickerProps) {
           variant="picker"
           testID={props.testID}
           leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
-          label={pickerName(agent(), props.agentId, props.model)}
-          detail={props.effort ? effortLabel(props.effort) : undefined}
+          label={pickerName(agent(), props.agentId, model())}
+          detail={effort() ? effortLabel(effort()) : undefined}
           detailTestID={`${props.testID}-effort`}
+          detailIcon={fastTier(agent(), model()) ? "zap" : undefined}
         />
       }
     >

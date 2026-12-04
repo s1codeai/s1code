@@ -2,11 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_protocol::event::StopReason;
+use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::SystemCode;
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::InteractionMode;
-use s1_provider::{DriverCommand, DriverEvent, SavedAttachment, SessionConfig, StartError};
+use s1_provider::{
+    DriverCommand, DriverEvent, SavedAttachment, SessionConfig, StartError, SubagentUpdate,
+};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -95,6 +97,12 @@ struct Policy {
     interaction: InteractionMode,
 }
 
+struct Child {
+    key: String,
+    items: Items,
+    turn: Option<String>,
+}
+
 struct Turn {
     generation: u64,
     policy: Policy,
@@ -154,6 +162,8 @@ struct Session {
     questions: HashMap<String, Value>,
     turn: Option<Turn>,
     finished: HashSet<String>,
+    children: HashMap<String, Child>,
+    child_requests: HashMap<String, String>,
     generation: u64,
     activity: (bool, bool),
     done: bool,
@@ -194,6 +204,8 @@ pub fn spawn(parts: Parts) {
         questions: HashMap::new(),
         turn: None,
         finished: HashSet::new(),
+        children: HashMap::new(),
+        child_requests: HashMap::new(),
         generation: 0,
         activity: (false, false),
         done: false,
@@ -691,11 +703,21 @@ impl Session {
     }
 
     fn on_notification(&mut self, method: &str, params: &Value) {
+        if let Some(child) = params.get("threadId").and_then(Value::as_str)
+            && self.children.contains_key(child)
+        {
+            let child = child.to_owned();
+            self.on_child(&child, method, params);
+            return;
+        }
         if Items::is_progress(method, params) {
             self.complete_retry();
         }
         let mut out = Vec::new();
         self.items.on_notification(method, params, &mut out);
+        for spawn in Items::spawned(method, params) {
+            self.adopt(spawn, &mut out);
+        }
         self.emit_all(out);
         match method {
             "turn/started" => {
@@ -734,6 +756,176 @@ impl Session {
                 self.emit_all(out);
             }
             _ => {}
+        }
+    }
+
+    fn adopt(&mut self, spawn: crate::items::Spawn, out: &mut Vec<DriverEvent>) {
+        if spawn.thread == self.native_id || self.children.contains_key(&spawn.thread) {
+            return;
+        }
+        self.server.adopt(&spawn.thread, &self.native_id);
+        out.push(DriverEvent::Subagent {
+            key: spawn.key.clone(),
+            update: SubagentUpdate::Started {
+                title: spawn.title,
+                model: spawn.model,
+            },
+        });
+        self.children.insert(
+            spawn.thread,
+            Child {
+                key: spawn.key,
+                items: Items::new(self.config.cwd.clone()),
+                turn: None,
+            },
+        );
+    }
+
+    fn on_child(&mut self, thread: &str, method: &str, params: &Value) {
+        let mut out = Vec::new();
+        self.items.on_child(thread, method, params, &mut out);
+        let Some(child) = self.children.get_mut(thread) else {
+            return;
+        };
+        let key = child.key.clone();
+        let mut inner = Vec::new();
+        let item = params.get("item");
+        match method {
+            "turn/started" => {
+                child.turn = params
+                    .get("turn")
+                    .and_then(|t| t.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
+            "turn/completed" => {
+                child.turn = None;
+                let stop = match params
+                    .get("turn")
+                    .and_then(|t| t.get("status"))
+                    .and_then(Value::as_str)
+                {
+                    Some("interrupted") => StopReason::Cancelled,
+                    Some("failed") => StopReason::Failed,
+                    _ => StopReason::EndTurn,
+                };
+                let mut cancelled = Vec::new();
+                child.items.cancel_running(None, &mut cancelled);
+                inner.extend(cancelled);
+                inner.push(DriverEvent::TurnEnded {
+                    stop,
+                    failure: None,
+                    usage: Usage::default(),
+                });
+            }
+            "item/started" | "item/completed"
+                if item.and_then(|i| i.get("type")).and_then(Value::as_str)
+                    == Some("userMessage") =>
+            {
+                if let Some(text) = item
+                    .filter(|_| method == "item/completed")
+                    .and_then(crate::items::user_text)
+                {
+                    out.push(DriverEvent::Subagent {
+                        key: key.clone(),
+                        update: SubagentUpdate::Prompt(text),
+                    });
+                }
+            }
+            _ => child.items.on_notification(method, params, &mut inner),
+        }
+        out.extend(inner.into_iter().map(|e| DriverEvent::subagent(&key, e)));
+        self.emit_all(out);
+    }
+
+    fn on_child_request(&mut self, thread: &str, id: Value, method: &str, params: &Value) {
+        let mode = self
+            .turn
+            .as_ref()
+            .map_or(self.policy.mode, |t| t.policy.mode);
+        let Some(child) = self.children.get_mut(thread) else {
+            return;
+        };
+        let plan = {
+            let ctx = Context {
+                turn: Some(ActiveTurn {
+                    mode,
+                    native_id: child.turn.as_deref(),
+                }),
+                cwd: &self.config.cwd,
+                items: &child.items,
+            };
+            approval::plan(&id, method, params, &ctx)
+        };
+        let key = child.key.clone();
+        let mut inner = Vec::new();
+        match plan {
+            Plan::Reply(result) => self.server.respond(&id, result),
+            Plan::Error { code, message } => self.server.respond_error(&id, code, &message),
+            Plan::Ask(ask) => {
+                let approval::Ask { pending, request } = *ask;
+                if let Some(item_id) = &pending.item_id {
+                    child.items.set_pending(item_id, true, true, &mut inner);
+                }
+                self.child_requests
+                    .insert(request.request_key.clone(), thread.to_owned());
+                self.approvals.insert(request.request_key.clone(), pending);
+                inner.push(DriverEvent::Approval(request));
+            }
+            Plan::Question {
+                request_key,
+                questions,
+            } => {
+                self.questions.insert(request_key.clone(), id);
+                self.child_requests
+                    .insert(request_key.clone(), thread.to_owned());
+                inner.push(DriverEvent::Question {
+                    request_key,
+                    tool_key: params
+                        .get("itemId")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    questions,
+                });
+            }
+        }
+        let wrapped = inner
+            .into_iter()
+            .map(|e| DriverEvent::subagent(&key, e))
+            .collect();
+        self.emit_all(wrapped);
+    }
+
+    fn settle_pending(&mut self, request_key: &str, item_id: Option<&str>, approved: bool) {
+        let mut out = Vec::new();
+        match self.child_requests.get(request_key).cloned() {
+            Some(thread) => {
+                if let (Some(child), Some(item_id)) = (self.children.get_mut(&thread), item_id) {
+                    let mut inner = Vec::new();
+                    child
+                        .items
+                        .set_pending(item_id, false, approved, &mut inner);
+                    out.extend(
+                        inner
+                            .into_iter()
+                            .map(|e| DriverEvent::subagent(&child.key, e)),
+                    );
+                }
+            }
+            None => {
+                if let Some(item_id) = item_id {
+                    self.items.set_pending(item_id, false, approved, &mut out);
+                }
+            }
+        }
+        self.emit_all(out);
+    }
+
+    fn withdrawn(&mut self, request_key: &str, event: DriverEvent) {
+        let thread = self.child_requests.get(request_key).cloned();
+        match thread.and_then(|t| self.children.get(&t)) {
+            Some(child) => self.emit(DriverEvent::subagent(&child.key, event)),
+            None => self.emit(event),
         }
     }
 
@@ -925,6 +1117,15 @@ impl Session {
     }
 
     fn on_request(&mut self, id: Value, method: &str, params: &Value) {
+        if let Some(thread) = params
+            .get("threadId")
+            .and_then(Value::as_str)
+            .filter(|thread| self.children.contains_key(*thread))
+        {
+            let thread = thread.to_owned();
+            self.on_child_request(&thread, id, method, params);
+            return;
+        }
         let plan = {
             let turn = self.turn.as_ref().map(|t| ActiveTurn {
                 mode: t.policy.mode,
@@ -973,6 +1174,7 @@ impl Session {
         answers: &std::collections::BTreeMap<String, Vec<String>>,
     ) {
         if let Some(id) = self.questions.remove(request_key) {
+            self.child_requests.remove(request_key);
             self.server
                 .respond(&id, approval::question_response(answers));
         }
@@ -984,32 +1186,36 @@ impl Session {
         };
         self.server
             .respond(&pending.id, approval::response(&pending, decision));
-        let mut out = Vec::new();
-        if let Some(item_id) = &pending.item_id {
-            self.items
-                .set_pending(item_id, false, decision != Decision::Deny, &mut out);
-        }
-        self.emit_all(out);
+        self.settle_pending(
+            request_key,
+            pending.item_id.as_deref(),
+            decision != Decision::Deny,
+        );
+        self.child_requests.remove(request_key);
     }
 
     fn on_resolved(&mut self, request_key: &str) {
         if self.questions.remove(request_key).is_some() {
-            self.emit(DriverEvent::QuestionWithdrawn {
-                request_key: request_key.to_owned(),
-            });
+            self.withdrawn(
+                request_key,
+                DriverEvent::QuestionWithdrawn {
+                    request_key: request_key.to_owned(),
+                },
+            );
+            self.child_requests.remove(request_key);
             return;
         }
         let Some(pending) = self.approvals.remove(request_key) else {
             return;
         };
-        let mut out = Vec::new();
-        if let Some(item_id) = &pending.item_id {
-            self.items.set_pending(item_id, false, true, &mut out);
-        }
-        out.push(DriverEvent::ApprovalWithdrawn {
-            request_key: request_key.to_owned(),
-        });
-        self.emit_all(out);
+        self.settle_pending(request_key, pending.item_id.as_deref(), true);
+        self.withdrawn(
+            request_key,
+            DriverEvent::ApprovalWithdrawn {
+                request_key: request_key.to_owned(),
+            },
+        );
+        self.child_requests.remove(request_key);
     }
 
     fn on_exited(&mut self, detail: String) {

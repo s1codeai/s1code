@@ -118,6 +118,29 @@ pub enum DriverEvent {
     QuestionWithdrawn {
         request_key: String,
     },
+    Subagent {
+        key: String,
+        update: SubagentUpdate,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SubagentUpdate {
+    Started {
+        title: Option<String>,
+        model: Option<String>,
+    },
+    Prompt(String),
+    Event(Box<DriverEvent>),
+}
+
+impl DriverEvent {
+    pub fn subagent(key: &str, event: DriverEvent) -> Self {
+        Self::Subagent {
+            key: key.to_owned(),
+            update: SubagentUpdate::Event(Box::new(event)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

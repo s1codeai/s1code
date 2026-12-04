@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -51,7 +50,6 @@ pub struct DaemonPaths {
 pub struct Engine {
     shared: Shared,
     clock: Clock,
-    runtimes: Mutex<HashMap<ThreadId, RuntimeHandle>>,
     name: String,
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
@@ -76,9 +74,9 @@ impl Engine {
                 hub: Arc::new(Hub::new()),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
+                runtimes: Arc::default(),
             },
             clock,
-            runtimes: Mutex::new(HashMap::new()),
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
@@ -125,7 +123,8 @@ impl Engine {
     }
 
     fn live_runtimes(&self) -> Vec<(ThreadId, RuntimeHandle)> {
-        self.runtimes
+        self.shared
+            .runtimes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
@@ -135,6 +134,7 @@ impl Engine {
 
     async fn stop_runtime(&self, thread: &ThreadId) {
         let handle = self
+            .shared
             .runtimes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -257,17 +257,13 @@ impl Engine {
     }
 
     fn runtime(&self, thread: &ThreadId) -> RuntimeHandle {
-        self.runtimes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(thread.clone())
-            .or_insert_with(|| runtime::spawn(self.shared.clone(), thread.clone()))
-            .clone()
+        runtime::handle(&self.shared, thread)
     }
 
     pub async fn shutdown(&self) {
         self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
+            .shared
             .runtimes
             .lock()
             .unwrap_or_else(|e| e.into_inner())

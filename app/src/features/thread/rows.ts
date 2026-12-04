@@ -11,10 +11,9 @@ export type Row =
   | { kind: "delegation"; key: string; gap: Gap; itemId: string }
   | { kind: "delegates"; key: string; gap: Gap; itemIds: string[]; open: boolean }
   | { kind: "explored"; key: string; gap: Gap; itemIds: string[]; open: boolean }
-  | { kind: "text"; key: string; gap: Gap; itemId: string }
+  | { kind: "text"; key: string; gap: Gap; itemId: string; endedAt?: number }
   | { kind: "plan"; key: string; gap: Gap; itemId: string }
   | { kind: "thinking"; key: string; gap: Gap }
-  | { kind: "footer"; key: string; gap: Gap; itemId: string; endedAt: number }
   | { kind: "files"; key: string; gap: Gap; turnId: string; files: FileChange[] }
   | { kind: "rule"; key: string; gap: Gap; itemId: string };
 
@@ -27,6 +26,7 @@ export type RowInput = {
   turns: TurnView[];
   previousActive?: string;
   isToggled: (key: string) => boolean;
+  delegationActive?: (item: ItemView) => boolean;
 };
 
 const isStep: Record<ItemKind, boolean> = {
@@ -110,7 +110,6 @@ function rowGap(previous: Row | undefined, kind: Row["kind"], newTurn: boolean):
   if (previous.kind === "rule") return 16;
   if (newTurn) return 32;
   if (previous.kind === "bubble") return kind === "bubble" ? 8 : 24;
-  if (kind === "footer") return 4;
   if (kind === "files") return 12;
   if (previous.kind === "worked") return !previous.open && kind === "text" ? 16 : 8;
   if (kind === "text" || kind === "plan") return 16;
@@ -139,22 +138,29 @@ function addDelegation(builder: Builder, value: ItemView) {
   builder.add({ kind: "delegation", key: `delegate:${value.itemId}`, itemId: value.itemId });
 }
 
-function processRows(builder: Builder, items: ItemView[], isToggled: (key: string) => boolean, mode: "live" | "history" | "delegations") {
+function processRows(
+  builder: Builder,
+  items: ItemView[],
+  isToggled: (key: string) => boolean,
+  mode: "live" | "history" | "delegations",
+  keep: (item: ItemView) => boolean = () => true,
+) {
+  const shown = (item: ItemView | undefined) => !!item && isDelegation(item) && (mode !== "delegations" || keep(item));
   let index = 0;
   while (index < items.length) {
     const current = items[index];
     if (!current) break;
-    const delegate = isDelegation(current);
+    const delegate = shown(current);
     if (!delegate && mode === "delegations") {
       index++;
       continue;
     }
     const grouped = delegate
-      ? isDelegation(items[index + 1])
+      ? shown(items[index + 1])
       : mode === "live" && compactTool(current) && compactTool(items[index + 1]);
     if (grouped) {
       let end = index + 1;
-      while (delegate ? isDelegation(items[end + 1]) : compactTool(items[end + 1])) end++;
+      while (delegate ? shown(items[end + 1]) : compactTool(items[end + 1])) end++;
       const run = items.slice(index, end + 1);
       const key = delegate ? `delegates:${current.itemId}` : exploreKey(current.itemId);
       const open = delegate ? !isToggled(key) : isToggled(key);
@@ -193,7 +199,8 @@ export function buildRows(input: RowInput): Row[] {
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));
-    const foldable = process.some((entry) => !isDelegation(entry));
+    const active = (entry: ItemView) => isDelegation(entry) && (input.delegationActive ?? isLive)(entry);
+    const foldable = process.some((entry) => !active(entry));
     if (ended && turn && foldable) {
       const key = turnKey(turn.turnId);
       const open = input.isToggled(key);
@@ -205,7 +212,7 @@ export function buildRows(input: RowInput): Row[] {
         durationMs: Math.max(0, (turn.endedAt ?? turn.startedAt) - turn.startedAt),
         open,
       });
-      processRows(builder, process, input.isToggled, open ? "history" : "delegations");
+      processRows(builder, process, input.isToggled, open ? "history" : "delegations", active);
     } else {
       processRows(builder, process, input.isToggled, "live");
       const running = turn !== undefined && !ended;
@@ -213,10 +220,7 @@ export function buildRows(input: RowInput): Row[] {
       if (running && !busy) builder.add({ kind: "thinking", key: `thinking:${group.turnId}` });
     }
     for (const plan of plans) builder.add({ kind: "plan", key: `plan:${plan.itemId}`, itemId: plan.itemId });
-    if (final) {
-      builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId });
-      builder.add({ kind: "footer", key: `footer:${group.turnId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 });
-    }
+    if (final) builder.add({ kind: "text", key: `text:${final.itemId}`, itemId: final.itemId, endedAt: turn?.endedAt ?? 0 });
     if (outcome) builder.add({ kind: "step", key: `step:${outcome.itemId}`, itemId: outcome.itemId, nested: false });
     const files = fileChanges(rest);
     if (ended && files.length > 0) builder.add({ kind: "files", key: `files:${group.turnId}`, turnId: group.turnId, files });

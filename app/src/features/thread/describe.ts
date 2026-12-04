@@ -5,6 +5,7 @@ import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, 
 import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
 import { baseName, relativePath } from "./paths";
+import { s1ToolName, s1ToolText } from "./s1tools";
 
 export type TrailerTone = "4" | "warning" | "destructive";
 
@@ -19,6 +20,7 @@ export type StepText = {
   live: boolean;
   waiting?: boolean;
   expandable: boolean;
+  mark?: "s1";
 };
 
 type Verb = { live: () => string; done: () => string };
@@ -71,6 +73,12 @@ export function childStatus(item?: ItemView, child = item && childFor(item)): Su
   if (item?.kind === "generic" && item.tool === "spawnAgent" && item.status === "completed") return "dispatched";
   if (item?.kind === "generic" && item.status !== "pending") return item.status;
   return "queued";
+}
+
+const activeStatuses = new Set<SubagentStatus>(["queued", "starting", "running", "waiting"]);
+
+export function subagentActive(item: ItemView): boolean {
+  return activeStatuses.has(childStatus(item));
 }
 
 function firstLine(text: string): string {
@@ -208,6 +216,17 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       };
     }
     case "generic": {
+      const s1 = s1ToolName(item.tool, item.target || undefined);
+      if (s1) {
+        return {
+          verb: s1ToolText(s1, live),
+          trailer: outcome,
+          trailerTone: outcomeTone,
+          live,
+          expandable: item.preview.length > 0 || item.images.length > 0,
+          mark: "s1",
+        };
+      }
       const call = (item.action ?? "call") === "call" && item.tool.length > 0;
       const target = item.target && item.target !== item.tool ? workspacePath(item.target) : undefined;
       return {

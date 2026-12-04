@@ -107,6 +107,7 @@ struct PendingQuestion {
     request_id: String,
     tool_use_id: String,
     input: Value,
+    owner: Option<String>,
 }
 
 struct PendingApproval {
@@ -115,6 +116,14 @@ struct PendingApproval {
     tool_use_id: String,
     input: Option<Box<RawValue>>,
     suggestions: Option<Vec<OrderedObject>>,
+    owner: Option<String>,
+}
+
+fn owned(owner: Option<&str>, event: DriverEvent) -> DriverEvent {
+    match owner {
+        Some(key) => DriverEvent::subagent(key, event),
+        None => event,
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -146,6 +155,7 @@ pub struct Session {
     retired: Vec<Process>,
     next_generation: u64,
     turn: Option<Turn>,
+    subagents: crate::subagent::Subagents,
     pending: Vec<PendingApproval>,
     questions: Vec<PendingQuestion>,
     tasks: TaskState,
@@ -323,6 +333,7 @@ impl Session {
             retired: Vec::new(),
             next_generation: 0,
             turn: None,
+            subagents: crate::subagent::Subagents::default(),
             pending: Vec::new(),
             questions: Vec::new(),
             tasks,
@@ -340,6 +351,9 @@ impl Session {
     }
 
     fn emit_all(&mut self, events: Vec<DriverEvent>) {
+        let events = self
+            .subagents
+            .close_before_turn_end(events, &self.config.cwd);
         let mut ended = false;
         for event in events {
             if matches!(event, DriverEvent::TurnEnded { .. }) {
@@ -370,7 +384,16 @@ impl Session {
         self.process.as_ref().filter(|p| !p.closing)
     }
 
+    fn cancel_subagents(&mut self) {
+        let mut out = Vec::new();
+        self.subagents.cancel_all(&self.config.cwd, &mut out);
+        for event in out {
+            self.emit(event);
+        }
+    }
+
     fn spawn_process(&mut self, resume: bool) -> std::io::Result<()> {
+        self.cancel_subagents();
         if self.background.clear() {
             self.emit(DriverEvent::BackgroundTasks(Vec::new()));
         }
@@ -625,6 +648,7 @@ impl Session {
     }
 
     async fn shutdown(&mut self) {
+        self.cancel_subagents();
         for (_, tail) in self.tails.drain() {
             tail.stop();
         }
@@ -764,6 +788,7 @@ impl Session {
 
     fn fail_hard(&mut self, detail: String) -> Flow {
         self.withdraw_pending();
+        self.cancel_subagents();
         if let Some(mut turn) = self.turn.take() {
             let mut out = Vec::new();
             turn.finish(
@@ -821,10 +846,7 @@ impl Session {
         };
         let mut out = Vec::new();
         turn.finish(stop, failure, usage, &self.config.cwd, &mut out);
-        for event in out {
-            self.emit(event);
-        }
-        self.after_turn();
+        self.emit_all(out);
     }
 
     fn after_turn(&mut self) {
@@ -852,14 +874,20 @@ impl Session {
 
     fn withdraw_pending(&mut self) {
         for pending in std::mem::take(&mut self.pending) {
-            self.emit(DriverEvent::ApprovalWithdrawn {
-                request_key: pending.request_id,
-            });
+            self.emit(owned(
+                pending.owner.as_deref(),
+                DriverEvent::ApprovalWithdrawn {
+                    request_key: pending.request_id,
+                },
+            ));
         }
         for question in std::mem::take(&mut self.questions) {
-            self.emit(DriverEvent::QuestionWithdrawn {
-                request_key: question.request_id,
-            });
+            self.emit(owned(
+                question.owner.as_deref(),
+                DriverEvent::QuestionWithdrawn {
+                    request_key: question.request_id,
+                },
+            ));
         }
     }
 
@@ -927,7 +955,15 @@ impl Session {
         ));
         if matches!(choice, UserChoice::Accept | UserChoice::AcceptForSession) {
             let mut out = Vec::new();
-            if let Some(turn) = self.turn.as_mut() {
+            if let Some(owner) = pending.owner.as_deref() {
+                self.subagents.set_tool_status(
+                    owner,
+                    &pending.tool_use_id,
+                    ItemStatus::Running,
+                    &self.config.cwd,
+                    &mut out,
+                );
+            } else if let Some(turn) = self.turn.as_mut() {
                 turn.set_tool_status(
                     &pending.tool_use_id,
                     ItemStatus::Running,
@@ -1004,6 +1040,7 @@ impl Session {
         for (_, tail) in self.tails.drain() {
             tail.stop();
         }
+        self.cancel_subagents();
         if process.closing {
             self.withdraw_pending();
             if self.turn.is_some() {
@@ -1173,7 +1210,16 @@ impl Session {
         } else {
             ItemStatus::Running
         };
-        if let Some(turn) = self.turn.as_mut() {
+        let owner = self.subagents.owner_of(&tool_use_id);
+        if let Some(key) = owner.as_deref() {
+            self.subagents.ensure_tool(
+                key,
+                (&tool_use_id, &tool_name, input.clone()),
+                status,
+                &cwd,
+                &mut out,
+            );
+        } else if let Some(turn) = self.turn.as_mut() {
             turn.ensure_tool(
                 &tool_use_id,
                 &tool_name,
@@ -1195,12 +1241,16 @@ impl Session {
                     request_id: request_id.to_owned(),
                     tool_use_id: tool_use_id.clone(),
                     input: input.clone(),
+                    owner: owner.clone(),
                 });
-                self.emit(DriverEvent::Question {
-                    request_key: request_id.to_owned(),
-                    tool_key: Some(tool_use_id.clone()),
-                    questions,
-                });
+                self.emit(owned(
+                    owner.as_deref(),
+                    DriverEvent::Question {
+                        request_key: request_id.to_owned(),
+                        tool_key: Some(tool_use_id.clone()),
+                        questions,
+                    },
+                ));
                 return;
             }
             "ExitPlanMode" => {
@@ -1260,19 +1310,23 @@ impl Session {
             tool_use_id: tool_use_id.clone(),
             input: raw_input,
             suggestions,
+            owner: owner.clone(),
         });
-        self.emit(DriverEvent::Approval(ApprovalRequest {
-            request_key: request_id.to_owned(),
-            tool_key: Some(tool_use_id),
-            action,
-            title,
-            command,
-            path,
-            cwd: cwd_text,
-            offers_session,
-            session_covers_kind: false,
-            always_ask: false,
-        }));
+        self.emit(owned(
+            owner.as_deref(),
+            DriverEvent::Approval(ApprovalRequest {
+                request_key: request_id.to_owned(),
+                tool_key: Some(tool_use_id),
+                action,
+                title,
+                command,
+                path,
+                cwd: cwd_text,
+                offers_session,
+                session_covers_kind: false,
+                always_ask: false,
+            }),
+        ));
     }
 
     fn on_cancel(&mut self, request_id: &str) {
@@ -1290,9 +1344,12 @@ impl Session {
                 suggestions: pending.suggestions.as_deref(),
             },
         ));
-        self.emit(DriverEvent::ApprovalWithdrawn {
-            request_key: pending.request_id,
-        });
+        self.emit(owned(
+            pending.owner.as_deref(),
+            DriverEvent::ApprovalWithdrawn {
+                request_key: pending.request_id,
+            },
+        ));
     }
 
     fn on_message(&mut self, frame: &Value) {
@@ -1340,6 +1397,8 @@ impl Session {
         let mut stopped = Vec::new();
         let mut tail: Option<TailRequest> = None;
         let Some(turn) = self.turn.as_mut() else {
+            self.subagents.observe(frame, None, &cwd, &mut out);
+            self.emit_all(out);
             return;
         };
         turn.accept_steers(frame);
@@ -1360,6 +1419,7 @@ impl Session {
             }
             _ => {}
         }
+        self.subagents.observe(frame, Some(&*turn), &cwd, &mut out);
         for key in stopped {
             if let Some(handle) = self.tails.remove(&key) {
                 handle.stop();

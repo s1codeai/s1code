@@ -23,7 +23,7 @@ function catalog(): AgentView[] {
   const models = ["low", "high"].map((level) => ({
     modelId: `gemini-4-neon-${level}`,
     name: `Gemini 4 Neon (${level === "low" ? "Low" : "High"})`,
-    efforts: [], serviceTiers: [], custom: false, hidden: false,
+    efforts: [], serviceTiers: [], isDefault: false, custom: false, hidden: false,
   }));
   return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }];
 }

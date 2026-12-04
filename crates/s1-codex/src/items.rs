@@ -61,6 +61,32 @@ pub struct Items {
     pending: HashSet<String>,
 }
 
+pub struct Spawn {
+    pub key: String,
+    pub thread: String,
+    pub title: Option<String>,
+    pub model: Option<String>,
+}
+
+fn subagent_name(item: &Value) -> Option<String> {
+    str_of(item, "agentPath")
+        .and_then(|path| path.rsplit('/').next())
+        .and_then(|name| trimmed(Some(name)))
+        .map(|name| name.replace('_', " "))
+}
+
+pub fn user_text(item: &Value) -> Option<String> {
+    let text: Vec<&str> = item
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| str_of(part, "type") == Some("text"))
+        .filter_map(|part| str_of(part, "text"))
+        .collect();
+    trimmed(Some(&text.join("\n")))
+}
+
 pub fn item_status(status: Option<&str>) -> ItemStatus {
     match status {
         Some("completed") => ItemStatus::Completed,
@@ -428,6 +454,7 @@ impl Items {
             Some("commandExecution") => self.command_item(turn_id, item_id, item, out),
             Some("fileChange") => self.file_item(turn_id, item_id, item, out),
             Some("imageView") if !completed => {}
+            Some("subAgentActivity") => self.subagent_item(turn_id, item, out),
             Some(_) => {
                 if let Some((body, status)) = other_body(item) {
                     let tool = self
@@ -451,6 +478,112 @@ impl Items {
             }
             None => {}
         }
+    }
+
+    pub fn spawned(method: &str, params: &Value) -> Vec<Spawn> {
+        let Some(item) = params
+            .get("item")
+            .filter(|_| matches!(method, "item/started" | "item/completed"))
+        else {
+            return Vec::new();
+        };
+        let model = trimmed(str_of(item, "model"));
+        match str_of(item, "type") {
+            Some("subAgentActivity") if str_of(item, "kind") == Some("started") => {
+                trimmed(str_of(item, "agentThreadId"))
+                    .map(|thread| Spawn {
+                        key: format!("subagent:{thread}"),
+                        thread,
+                        title: subagent_name(item),
+                        model,
+                    })
+                    .into_iter()
+                    .collect()
+            }
+            Some("collabAgentToolCall") if str_of(item, "tool") == Some("spawnAgent") => {
+                let id = str_of(item, "id").unwrap_or_default();
+                item.get("receiverThreadIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .enumerate()
+                    .map(|(index, thread)| Spawn {
+                        key: if index == 0 {
+                            id.to_owned()
+                        } else {
+                            format!("{id}:{thread}")
+                        },
+                        thread: thread.to_owned(),
+                        title: None,
+                        model: model.clone(),
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn on_child(
+        &mut self,
+        thread: &str,
+        method: &str,
+        params: &Value,
+        out: &mut Vec<DriverEvent>,
+    ) {
+        let Some(item) = params.get("item").filter(|_| method == "item/completed") else {
+            return;
+        };
+        if str_of(item, "type") != Some("agentMessage")
+            || !matches!(str_of(item, "phase"), None | Some("final_answer"))
+        {
+            return;
+        }
+        let Some(text) = trimmed(str_of(item, "text")) else {
+            return;
+        };
+        let key = format!("subagent:{thread}");
+        let Some(Tool {
+            kind: Kind::Other(ItemBody::Generic { result, .. }),
+            ..
+        }) = self.tools.get_mut(&key)
+        else {
+            return;
+        };
+        *result = Some(Value::String(text));
+        self.emit(&key, true, out);
+    }
+
+    fn subagent_item(&mut self, turn_id: &str, item: &Value, out: &mut Vec<DriverEvent>) {
+        let Some(thread) = trimmed(str_of(item, "agentThreadId")) else {
+            return;
+        };
+        let status = match str_of(item, "kind") {
+            Some("completed") => ItemStatus::Completed,
+            Some("interrupted") => ItemStatus::Cancelled,
+            _ => ItemStatus::Running,
+        };
+        let name = subagent_name(item);
+        let key = format!("subagent:{thread}");
+        let tool = self.tools.entry(key.clone()).or_insert_with(|| Tool {
+            turn_id: turn_id.to_owned(),
+            status,
+            pending: false,
+            kind: Kind::Other(ItemBody::Generic {
+                action: ActionCode::Delegate,
+                tool: "subAgent".into(),
+                target: None,
+                result: None,
+            }),
+            keys: vec![key.clone()],
+        });
+        tool.status = status;
+        if let Kind::Other(ItemBody::Generic { target, .. }) = &mut tool.kind
+            && target.is_none()
+        {
+            *target = name;
+        }
+        self.emit(&key, true, out);
     }
 
     fn command_item(
@@ -735,6 +868,32 @@ mod tests {
             matches!(other_body(&dynamic), Some((ItemBody::Delegation { task, .. },
             ItemStatus::Running)) if task == "Inspect")
         );
+    }
+
+    #[test]
+    fn native_subagent_activity_is_one_delegation_row() {
+        let mut items = Items::new(PathBuf::from("/w"));
+        let started = run(
+            &mut items,
+            "item/completed",
+            json!({ "threadId": "t", "turnId": "u", "item": {
+                "type": "subAgentActivity", "id": "call_1", "kind": "started", "model": "gpt-6.2-sol",
+                "agentThreadId": "child", "agentPath": "/root/codex_test" } }),
+        );
+        assert!(matches!(started.as_slice(), [DriverEvent::Tool {
+            key, status: ItemStatus::Running,
+            body: ItemBody::Generic { action: ActionCode::Delegate, target: Some(title), .. }, ..
+        }] if key == "subagent:child" && title == "codex test"));
+        let done = run(
+            &mut items,
+            "item/completed",
+            json!({ "threadId": "t", "turnId": "u", "item": {
+                "type": "subAgentActivity", "id": "subagent-completed-x", "kind": "completed",
+                "agentThreadId": "child", "agentPath": "/root/codex_test" } }),
+        );
+        assert!(matches!(done.as_slice(), [DriverEvent::Tool {
+            key, status: ItemStatus::Completed, ..
+        }] if key == "subagent:child"));
     }
 
     #[test]

@@ -17,6 +17,7 @@ enum Step {
     Catalog,
     Sandbox,
     Orchestration,
+    NativeSubagent,
     Parser,
     Markdown,
     Tools,
@@ -157,6 +158,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "inbox",
         "Open three pending requests across threads",
         &[Orchestration],
+    ),
+    scenario(
+        "subagent",
+        "Run a native subagent with its own chat",
+        &[NativeSubagent],
     ),
     scenario("parser", "Repair and test the parser", &[Parser]),
     scenario(
@@ -359,6 +365,7 @@ impl Turn<'_> {
                 }
                 Sandbox => self.sandbox(scenario.name).await?,
                 Orchestration => self.orchestration(scenario.name).await?,
+                NativeSubagent => self.native_subagent().await?,
                 Parser => self.run().await?,
                 Markdown => {
                     let key = self.key("markdown");
@@ -636,6 +643,106 @@ impl Turn<'_> {
             true,
         );
         Ok(())
+    }
+
+    async fn native_subagent(&mut self) -> Result<(), Stop> {
+        const SUMMARY: &str = "The parser change is correct and all 12 parser tests pass.";
+        let key = self.key("subagent");
+        let row = |result: Option<&str>| ItemBody::Generic {
+            action: ActionCode::Delegate,
+            tool: "subAgent".into(),
+            target: Some("Parser reviewer".into()),
+            result: result.map(|text| serde_json::json!(text)),
+        };
+        self.tool(&key, ItemStatus::Running, row(None), true);
+        for update in [
+            crate::SubagentUpdate::Started {
+                title: Some("Parser reviewer".into()),
+                model: None,
+            },
+            crate::SubagentUpdate::Prompt("Review the parser change and run its tests.".into()),
+        ] {
+            self.emit(DriverEvent::Subagent {
+                key: key.clone(),
+                update,
+            });
+        }
+        self.subagent = Some(key.clone());
+        let child = self.native_child(SUMMARY).await;
+        self.subagent = None;
+        let stop = match &child {
+            Ok(()) => StopReason::EndTurn,
+            Err(_) => StopReason::Cancelled,
+        };
+        self.emit(DriverEvent::subagent(
+            &key,
+            DriverEvent::TurnEnded {
+                stop,
+                failure: None,
+                usage: Usage::default(),
+            },
+        ));
+        child?;
+        self.tool(&key, ItemStatus::Completed, row(Some(SUMMARY)), true);
+        self.message("The parser reviewer approved the change.")
+            .await
+    }
+
+    async fn native_child(&mut self, summary: &str) -> Result<(), Stop> {
+        let key = self.key("message");
+        self.text(
+            &key,
+            DeltaChannel::Message,
+            &["Reading ", "the parser ", "change."],
+        )
+        .await?;
+        let command = self.key("command");
+        let cwd = self.cwd.display().to_string();
+        let body = |exit_code, output| ItemBody::ExecCommand {
+            command: "cargo test parser".into(),
+            cwd: Some(cwd.clone()),
+            exit_code,
+            duration_ms: exit_code.map(|_| 640),
+            output,
+        };
+        self.tool(
+            &command,
+            ItemStatus::Pending,
+            body(None, Default::default()),
+            true,
+        );
+        let decision = self
+            .approval(
+                &command,
+                ActionCode::Execute,
+                "cargo test parser",
+                None,
+                false,
+            )
+            .await?;
+        if decision == Decision::Deny {
+            self.tool(
+                &command,
+                ItemStatus::Cancelled,
+                body(None, Default::default()),
+                true,
+            );
+        } else {
+            self.tool(
+                &command,
+                ItemStatus::Running,
+                body(None, Default::default()),
+                true,
+            );
+            self.pause().await?;
+            self.tool(
+                &command,
+                ItemStatus::Completed,
+                body(Some(0), from_text("test result: ok. 12 passed; 0 failed")),
+                true,
+            );
+        }
+        self.message(summary).await
     }
 
     async fn stream(&mut self) -> Result<(), Stop> {

@@ -1,10 +1,10 @@
 import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
 import { isCompact } from "./layout";
-import { Mention } from "./Mention";
+import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
 export type MessagePart =
   | { kind: "text"; text: string }
-  | { kind: "mention"; mention: "model" | "thread"; label: string; copyText: string; agentKind?: string; onPress?: () => void };
+  | { kind: "mention"; mention: MentionKind; label: string; copyText: string; agentKind?: string; hint?: MentionHint; onPress?: () => void };
 
 function textRuns(text: string): TextViewInline[] {
   const out: TextViewInline[] = [];
@@ -44,6 +44,7 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string }) {
               label={part().label}
               place="message"
               copyText={part().copyText}
+              hint={part().hint}
               onPress={part().onPress}
             />
           )}

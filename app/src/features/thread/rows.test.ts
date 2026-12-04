@@ -10,7 +10,7 @@ test("a direct answer has no empty disclosure", () => {
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
     isToggled: () => false,
   });
-  expect(rows.map((row) => row.kind)).toEqual(["text", "footer"]);
+  expect(rows.map((row) => row.kind)).toEqual(["text"]);
 });
 
 test("a denied edit does not contribute to changed files", () => {
@@ -43,7 +43,7 @@ test("an open turn with one segment lists its steps without a second disclosure"
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
     isToggled: (key) => key === "turn:turn",
   });
-  expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text", "footer"]);
+  expect(rows.map((row) => row.kind)).toEqual(["worked", "step", "step", "text"]);
 });
 
 test("an interrupted turn keeps its outcome visible exactly once", () => {
@@ -62,17 +62,17 @@ test("an interrupted turn keeps its outcome visible exactly once", () => {
   }
 });
 
-test("worked expands mixed prose and individual tools directly and keeps the delegated result visible", () => {
-  const items = ["agentMsg", "execCommand", "delegation", "agentMsg"].map((kind, i) =>
-    ({ itemId: String(i), turnId: "turn", kind, status: "completed" } as ItemView));
+test("worked folds finished subagents and keeps running ones visible", () => {
+  const items = ["agentMsg", "execCommand", "delegation", "delegation", "agentMsg"].map((kind, i) =>
+    ({ itemId: String(i), turnId: "turn", kind, status: i === 3 ? "running" : "completed" } as ItemView));
   const input = {
     ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
   };
-  expect(buildRows({ ...input, isToggled: () => false }).map((row) => row.kind))
-    .toEqual(["worked", "delegation", "text", "footer"]);
-  expect(buildRows({ ...input, isToggled: () => true }).map((row) => row.kind))
-    .toEqual(["worked", "text", "step", "delegation", "text", "footer"]);
+  expect(buildRows({ ...input, isToggled: () => false }).map((row) => row.kind === "delegation" ? row.itemId : row.kind))
+    .toEqual(["worked", "3", "text"]);
+  expect(buildRows({ ...input, isToggled: () => false, delegationActive: () => false }).map((row) => row.kind))
+    .toEqual(["worked", "text"]);
 });
 
 test("standalone context markers collapse to the last one preceding new activity", () => {
@@ -92,7 +92,7 @@ test("standalone context markers collapse to the last one preceding new activity
 
 test("consecutive delegations can fold together without hiding singleton delegates or crossing prose", () => {
   const kinds = ["readSearch", "delegation", "delegation", "agentMsg", "delegation", "agentMsg"];
-  const items = kinds.map((kind, i) => ({ itemId: String(i), turnId: "turn", kind, status: "completed" } as ItemView));
+  const items = kinds.map((kind, i) => ({ itemId: String(i), turnId: "turn", kind, status: "running" } as ItemView));
   const input = {
     ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
@@ -110,13 +110,15 @@ test("consecutive delegations can fold together without hiding singleton delegat
   }
 });
 
-test("a native delegated tool alone needs no turn disclosure", () => {
-  const native = { itemId: "agent", turnId: "turn", kind: "generic", action: "delegate" } as ItemView;
-  expect(buildRows({
-    ids: [native.itemId], item: () => native,
+test("a running native delegated tool alone needs no turn disclosure and folds once it finishes", () => {
+  const native = { itemId: "agent", turnId: "turn", kind: "generic", action: "delegate", status: "running" } as ItemView;
+  const input = {
+    ids: [native.itemId],
     turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView],
     isToggled: () => false,
-  }).map((row) => row.kind)).toEqual(["delegation"]);
+  };
+  expect(buildRows({ ...input, item: () => native }).map((row) => row.kind)).toEqual(["delegation"]);
+  expect(buildRows({ ...input, item: () => ({ ...native, status: "completed" }) }).map((row) => row.kind)).toEqual(["worked"]);
 });
 
 test("turns, speakers, related actions and answer controls have distinct spacing", () => {
@@ -127,16 +129,17 @@ test("turns, speakers, related actions and answer controls have distinct spacing
   const input = {
     ids: items.map((item) => item.itemId), item: (id: string) => items[Number(id)],
     turns: ["one", "two"].map((turnId) => ({ turnId, startedAt: 0, endedAt: 100 } as TurnView)),
+    delegationActive: () => true,
   };
   const gaps = (open: boolean) => buildRows({ ...input, isToggled: (key) => key === "turn:one" && open }).map((row) => [row.kind, row.gap]);
   expect(gaps(true)).toEqual([
     ["bubble", 0], ["worked", 24], ["step", 8], ["step", 4], ["delegates", 8],
-    ["delegation", 0], ["delegation", 0], ["text", 16], ["footer", 4],
-    ["bubble", 32], ["text", 24], ["footer", 4],
+    ["delegation", 0], ["delegation", 0], ["text", 16],
+    ["bubble", 32], ["text", 24],
   ]);
   expect(gaps(false)).toEqual([
     ["bubble", 0], ["worked", 24], ["delegates", 8], ["delegation", 0], ["delegation", 0], ["text", 16],
-    ["footer", 4], ["bubble", 32], ["text", 24], ["footer", 4],
+    ["bubble", 32], ["text", 24],
   ]);
 });
 
@@ -145,7 +148,7 @@ test("a turn with only delegations has a single disclosure", () => {
   const items = ["a", "b"].map((itemId) => ({ itemId, turnId: "turn", kind: "delegation" } as ItemView));
   const rows = buildRows({
     ids: items.map((item) => item.itemId), item: (id) => items.find((item) => item.itemId === id),
-    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => false,
+    turns: [{ turnId: "turn", startedAt: 0, endedAt: 100 } as TurnView], isToggled: () => false, delegationActive: () => true,
   });
   expect(rows.map((row) => row.kind)).toEqual(["delegates", "delegation", "delegation"]);
 });

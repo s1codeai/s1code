@@ -274,6 +274,7 @@ struct Turn<'a> {
     interaction: &'a mut InteractionMode,
     serial: u32,
     active_tool: Option<(String, ItemBody)>,
+    subagent: Option<String>,
     context: u64,
     cwd: &'a Path,
     mcp: Option<&'a crate::driver::McpServerConfig>,
@@ -299,6 +300,10 @@ impl Turn<'_> {
     }
 
     fn emit(&self, event: DriverEvent) {
+        let event = match &self.subagent {
+            Some(key) => DriverEvent::subagent(key, event),
+            None => event,
+        };
         let _ = self.tx.send(event);
     }
 
@@ -660,6 +665,7 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                         n,
                         serial: 0,
                         active_tool: None,
+                        subagent: None,
                         interaction: &mut interaction,
                         context,
                         prompt: &text,
@@ -864,6 +870,14 @@ mod tests {
                     .await
                     .unwrap_or_else(|_| panic!("{} stalled", scenario.name))
                     .unwrap();
+                let event = match event {
+                    DriverEvent::Subagent {
+                        update: crate::SubagentUpdate::Event(inner),
+                        ..
+                    } if !matches!(*inner, DriverEvent::TurnEnded { .. }) => *inner,
+                    DriverEvent::Subagent { .. } => continue,
+                    other => other,
+                };
                 match event {
                     DriverEvent::Tool { key, status, .. } => {
                         let last: Option<ItemStatus> = items.insert(key, status);
