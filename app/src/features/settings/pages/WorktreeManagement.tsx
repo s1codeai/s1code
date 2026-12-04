@@ -185,7 +185,7 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
   return (
     <SettingRow testID={`managed-worktree-${entry().path}`} title={entry().branch ?? t("envbar.detached")} description={entry().path}
       detail={
-        <View class="gap-1">
+        <View class="items-start gap-1">
           <Txt size="small" tone={badge() ? "warning" : "3"}>{status()}</Txt>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
           <If when={counts(entry())}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>

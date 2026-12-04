@@ -145,14 +145,18 @@ pub struct Settings {
     pub agents: Vec<AgentSettings>,
     #[serde(default)]
     pub maintenance: Maintenance,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub worktrees_directory: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub worktree_launch: WorktreeLaunchSettings,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub worktree_cleanup: crate::worktree::WorktreeCleanupRules,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_worktrees_directories: Vec<String>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Settings {
