@@ -185,6 +185,7 @@ date = "2026-12-04"
 
 [items."M5.1"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "780bf80"
 note = "Daemon 的 git 进程全部经 git/process.rs 的 GitCommand 出口，cargo xtask check-deps 拦截出口外的 git。"
 date = "2026-12-04"
@@ -198,18 +199,21 @@ date = "2026-12-04"
 
 [items."M5.3"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "27643a0"
 note = "每轮写 refs/s1/checkpoints/<thread>/ordinal/<n>，基线只在缺失时补；带 s1-turn 归属核对、索引标记重读、崩溃后补捕获。"
 date = "2026-12-04"
 
 [items."M5.4"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "8a5cb85"
 note = "git.diff 的 turn 与 thread 范围读检查点 ref，缺检查点返回 not_found；变更面板与文件列表已接入。"
 date = "2026-12-04"
 
 [items."M5.5"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "216967b"
 note = "照 T3 CheckpointRollbackService：checkpoint.rollback、Claude resume-session-at、Codex thread/revert、每次尝试独立备份 ref；界面「从这里编辑」。用 Fake CLI 与 Fake app-server 验证，未跑真实 Agent。"
 date = "2026-12-04"
@@ -223,12 +227,14 @@ date = "2026-12-04"
 
 [items."M5.8"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "801cced"
 note = "删除线程或项目时同事务写清理记录，后台删 ordinal ref，失败留到下次启动重试；backup ref 保留。"
 date = "2026-12-04"
 
 [items."M5.H1"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "133908d"
 note = "Fake /checkpoint 沙盒场景（crates/s1-provider/src/fake/sandbox.rs），fake_live 检查点与回退测试都用它。"
 date = "2026-12-04"
