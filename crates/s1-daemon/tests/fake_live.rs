@@ -884,8 +884,26 @@ async fn development_sessions_complete_with_real_diffs_and_review_traces() {
 async fn sidebar_replay_finishes_a_real_review_child_and_shows_the_fix() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
+    let mut changes = h.engine.checkpoints().subscribe();
     let items = h.run("sidebar-development").await;
     assert!(items.iter().any(|item| matches!(&item.body, ItemBody::EditDiff { path, .. } if path.ends_with("ThreadRow.tsx"))));
+    let turn = loop {
+        let saved = h.engine.store().checkpoints(&h.thread).unwrap();
+        if let Some(turn) = saved.into_iter().find(|checkpoint| checkpoint.ordinal == 1) {
+            break turn;
+        }
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    };
+    assert_eq!(turn.status, CheckpointStatus::Ready);
+    let files: Vec<_> = turn
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.additions, file.deletions))
+        .collect();
+    assert_eq!(files, [("app/src/features/sidebar/ThreadRow.tsx", 1, 1)]);
     let tasks = h.engine.store().tasks_for_parent(&h.thread).unwrap();
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].status, DelegationStatus::Completed);

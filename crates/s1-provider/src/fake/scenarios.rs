@@ -807,7 +807,7 @@ impl Turn<'_> {
         )
         .await?;
         self.progress(&steps, 1);
-        self.workflow_edit(
+        self.sidebar_fix(
             "app/src/features/sidebar/ThreadRow.tsx",
             "open={hovered()}",
             "open={hovered() && !menuOpen()}",
@@ -932,6 +932,16 @@ impl Turn<'_> {
             self.command(&work, command, output, 0).await?;
         }
         Ok(())
+    }
+
+    async fn sidebar_fix(&mut self, path: &str, before: &str, after: &str) -> Result<(), Stop> {
+        if sandbox::sandbox_repo(self.cwd).await.is_none() {
+            return self.workflow_edit(path, before, after).await;
+        }
+        match sandbox::development_edit(self.cwd, path, before, after, self.n).await {
+            Ok((original, updated)) => self.workflow_edit(path, &original, &updated).await,
+            Err(error) => self.development_result(path, Err(error), 290).await,
+        }
     }
 
     async fn workflow_edit(&mut self, path: &str, before: &str, after: &str) -> Result<(), Stop> {
