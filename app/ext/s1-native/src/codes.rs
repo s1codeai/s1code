@@ -163,6 +163,8 @@ mirror!(
 
 mirror!(ProjectKind = model::ProjectKind { Workspace, Scratch });
 
+mirror!(PendingRequestKind = model::PendingRequestKind { Approval, Question });
+
 mirror!(
     CreationSource = model::CreationSource {
         Web,

@@ -225,6 +225,7 @@ mod tests {
             thread_id: ThreadId::from_raw("thr_1"),
             client_msg_id: "cm_1".into(),
             text: "hi".into(),
+            fresh_context: false,
         };
         let req = Request::new::<MessageSend>("r_01J", &params).unwrap();
         let value = serde_json::to_value(&req).unwrap();

@@ -143,6 +143,20 @@ pub struct GitStatus {
     pub dirty_files: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PendingRequestKind {
+    Approval,
+    Question,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRequestSummary {
+    pub request_id: RequestId,
+    pub kind: PendingRequestKind,
+    pub created_at: Timestamp,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DelegationResult {
     pub status: DelegationStatus,
@@ -177,6 +191,8 @@ pub struct ThreadSummary {
     pub git_status: Option<GitStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_updated_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_request: Option<PendingRequestSummary>,
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]

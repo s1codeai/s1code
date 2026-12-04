@@ -66,6 +66,7 @@ export function ComposerBar(props: {
   planID?: string;
   threadId?: string | null;
   sideCommand?: boolean;
+  onClear?: () => void;
   inputID: string;
   barID: string;
   plusID: string;
@@ -186,6 +187,7 @@ export function ComposerBar(props: {
           ? { name: "default", detail: t("composer.cmd.default"), token: "", atStartOnly: true }
           : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true });
       }
+      if (props.onClear) builtins.push({ name: "clear", detail: t("composer.cmd.clear"), token: "", atStartOnly: true });
       if (props.sideCommand) {
         builtins.push({ name: "side", detail: t("composer.cmd.side"), token: "/side", atStartOnly: true });
         builtins.push({ name: "btw", detail: t("composer.cmd.btw"), token: "/btw", atStartOnly: true });
@@ -217,6 +219,7 @@ export function ComposerBar(props: {
     if (entry.key === "command-settings" && entry.kind === "command") openSettings();
     if (entry.key === "command-plan" && entry.kind === "command") props.plan?.onChange(true);
     if (entry.key === "command-default" && entry.kind === "command") props.plan?.onChange(false);
+    if (entry.key === "command-clear" && entry.kind === "command") props.onClear?.();
   };
   const listOpen = () => suggestions().length > 0;
   const submit = () => {

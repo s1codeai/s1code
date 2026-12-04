@@ -416,6 +416,16 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
         "Delegated task {task_id} is blocked on a question and cannot continue until it is answered."
     )));
 
+    let pending = store.thread(&child).unwrap().pending_request.unwrap();
+    assert_eq!(
+        pending.kind,
+        s1_protocol::model::PendingRequestKind::Question
+    );
+    assert!(
+        wake.text
+            .contains(&format!("requestId {}", pending.request_id))
+    );
+    assert!(store.thread(&parent).unwrap().pending_request.is_none());
     let status = call(&h, &token, "task_status", json!({ "taskId": task_id })).await;
     assert_eq!(status["hasPendingQuestion"], true);
     let read = call(
@@ -462,6 +472,16 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     )
     .await;
     assert!(answered["sequence"].is_u64(), "{answered}");
+    wait_until(|| {
+        !store.queued(&parent).unwrap().iter().any(|entry| {
+            entry
+                .client_msg_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().starts_with("s1-wake:question:"))
+        })
+    })
+    .await;
+    assert!(store.thread(&child).unwrap().pending_request.is_none());
     let again = call(
         &h,
         &token,

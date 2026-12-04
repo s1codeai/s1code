@@ -9,12 +9,13 @@ use std::time::Duration;
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::store::{NewMessage, NewThread, Store};
 use s1_protocol::checkpoint::CheckpointStatus;
+use s1_protocol::error::ErrorCode;
 use s1_protocol::event::{EnvEvent, ThreadEvent, Usage};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegationStatus, Item, ItemBody, ItemStatus,
 };
-use s1_protocol::model::{GitStatus, now_ms};
+use s1_protocol::model::{GitStatus, PendingRequestKind, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
 use tokio::sync::broadcast;
@@ -965,6 +966,302 @@ async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
         if text.starts_with("Delegated task ") && text.contains("[completed]")))
             .count(),
         1
+    );
+}
+
+fn select_on(h: &Harness, thread: &ThreadId, model: &str) -> impl std::future::Future<Output = ()> {
+    let params = s1_protocol::ops::ThreadUpdateParams {
+        thread_id: thread.clone(),
+        model_id: Some(model.to_owned()),
+        title: None,
+        permission_mode: None,
+        effort: None,
+        agent_id: None,
+        archived: None,
+        interaction_mode: None,
+        pinned: None,
+    };
+    let engine = h.engine.clone();
+    async move {
+        engine.update_thread(&params).await.unwrap();
+    }
+}
+
+fn settled(store: &Store, thread: &ThreadId) -> bool {
+    !store.thread(thread).unwrap().status.is_busy()
+        && store.queue_len(thread).unwrap() == 0
+        && store
+            .runs(thread)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+}
+
+fn user_resets(store: &Store, thread: &ThreadId) -> usize {
+    store
+        .timeline(thread)
+        .unwrap()
+        .iter()
+        .filter(|item| {
+            matches!(
+                item.body,
+                ItemBody::ContextReset {
+                    reason: ContextResetReason::UserRequested
+                }
+            )
+        })
+        .count()
+}
+
+async fn send_fresh(h: &Harness, thread: &ThreadId) -> String {
+    let store = h.engine.store();
+    let before = store.agent_session(thread).unwrap();
+    h.engine
+        .send_message(
+            thread,
+            &ClientMsgId::new(),
+            NewMessage {
+                fresh_context: true,
+                ..NewMessage::text("Start over.")
+            },
+        )
+        .unwrap();
+    h.until(|| {
+        let session = store.agent_session(thread).unwrap()?;
+        (settled(store, thread) && Some(&session) != before.as_ref()).then_some(session)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_fresh_context_starts_a_new_fake_session_in_parents_and_children_alone() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    complete_requests(&h, 3).await;
+    let store = h.engine.store();
+    let children: Vec<ThreadId> = store
+        .threads()
+        .unwrap()
+        .into_iter()
+        .filter(|thread| thread.parent_thread_id.as_ref() == Some(&h.thread))
+        .map(|thread| thread.thread_id)
+        .collect();
+    assert_eq!(children.len(), 2);
+    h.until(|| {
+        let woken = store.timeline(&h.thread).unwrap().iter().any(|item| {
+            matches!(&item.body, ItemBody::UserMsg { text, .. } if text.starts_with("Delegated task "))
+        });
+        (woken && settled(store, &h.thread) && children.iter().all(|child| settled(store, child)))
+            .then_some(())
+    })
+    .await;
+    let sessions = || -> Vec<Option<String>> {
+        children
+            .iter()
+            .map(|child| store.agent_session(child).unwrap())
+            .collect()
+    };
+    let children_before = sessions();
+    assert!(children_before.iter().all(Option::is_some));
+    let parent_before = store.agent_session(&h.thread).unwrap().unwrap();
+    assert_eq!(user_resets(store, &h.thread), 0);
+
+    h.select("context").await;
+    let parent_after = send_fresh(&h, &h.thread).await;
+    assert_ne!(parent_after, parent_before);
+    assert_eq!(user_resets(store, &h.thread), 1);
+    assert_eq!(sessions(), children_before);
+
+    let child = &children[0];
+    select_on(&h, child, "context").await;
+    let child_after = send_fresh(&h, child).await;
+    assert_ne!(Some(child_after), children_before[0]);
+    assert_eq!(user_resets(store, child), 1);
+    assert_eq!(
+        store.agent_session(&children[1]).unwrap(),
+        children_before[1]
+    );
+    assert_eq!(
+        store.agent_session(&h.thread).unwrap().as_deref(),
+        Some(parent_after.as_str())
+    );
+}
+
+fn archive_params(thread: &ThreadId) -> s1_protocol::ops::ThreadUpdateParams {
+    s1_protocol::ops::ThreadUpdateParams {
+        thread_id: thread.clone(),
+        archived: Some(true),
+        title: None,
+        permission_mode: None,
+        model_id: None,
+        effort: None,
+        agent_id: None,
+        interaction_mode: None,
+        pinned: None,
+    }
+}
+
+#[tokio::test]
+async fn archiving_a_parent_with_running_subagents_is_refused_with_a_typed_code() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    let store = h.engine.store();
+    h.until(|| {
+        let tasks = store.tasks_for_parent(&h.thread).unwrap();
+        (tasks.len() == 2 && tasks.iter().any(|task| !task.status.is_terminal())).then_some(())
+    })
+    .await;
+    let refused = h
+        .engine
+        .update_thread(&archive_params(&h.thread))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::HasRunningChildren);
+    assert_eq!(refused.params["thread_id"], h.thread.as_str());
+    assert!(refused.params["count"].as_u64().unwrap() >= 1);
+    assert!(!store.thread(&h.thread).unwrap().archived);
+    complete_requests(&h, 3).await;
+    h.until(|| {
+        store
+            .tasks_for_parent(&h.thread)
+            .unwrap()
+            .iter()
+            .all(|task| task.status.is_terminal())
+            .then_some(())
+    })
+    .await;
+    let archived = h
+        .engine
+        .update_thread(&archive_params(&h.thread))
+        .await
+        .unwrap();
+    assert!(archived.archived);
+}
+
+#[tokio::test]
+async fn stopping_a_parent_stops_every_running_subagent() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    let store = h.engine.store();
+    h.until(|| {
+        let tasks = store.tasks_for_parent(&h.thread).unwrap();
+        (tasks.len() == 2 && tasks.iter().all(|task| task.child_thread_id.is_some())).then_some(())
+    })
+    .await;
+    h.engine.stop_run(&h.thread).unwrap();
+    let tasks = h
+        .until(|| {
+            let tasks = store.tasks_for_parent(&h.thread).unwrap();
+            tasks
+                .iter()
+                .all(|task| task.status.is_terminal())
+                .then_some(tasks)
+        })
+        .await;
+    assert!(
+        tasks
+            .iter()
+            .any(|task| task.status == DelegationStatus::Interrupted)
+    );
+    assert!(tasks.iter().all(|task| task.completion_delivery
+        == Some(CompletionDelivery::Disposed)
+        || task.status == DelegationStatus::Completed));
+}
+
+#[tokio::test]
+async fn nested_delegation_surfaces_grandchild_approvals_and_the_coordinator_answers_questions() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.select("delegate-nested").await;
+    h.send("Please run the selected scenario.");
+    let store = h.engine.store();
+    let grandchild = h
+        .until(|| {
+            let threads = store.threads().unwrap();
+            threads.iter().find_map(|thread| {
+                let parent = thread.parent_thread_id.as_ref()?;
+                let grandparent = store.thread(parent).ok()?.parent_thread_id?;
+                (grandparent == h.thread
+                    && thread.pending_request.as_ref().map(|request| request.kind)
+                        == Some(PendingRequestKind::Approval))
+                .then(|| thread.clone())
+            })
+        })
+        .await;
+    let request = grandchild.pending_request.clone().unwrap();
+    let permissions = store.pending_permissions().unwrap();
+    assert!(permissions.iter().any(|permission| {
+        permission.request_id == request.request_id && permission.thread_id == grandchild.thread_id
+    }));
+    let question_child = h
+        .until(|| {
+            store.threads().unwrap().into_iter().find(|thread| {
+                thread.parent_thread_id.as_ref() == Some(&h.thread)
+                    && thread.title == "Sandbox question"
+            })
+        })
+        .await;
+    let mut changed = h.engine.notices().subscribe();
+    loop {
+        for permission in store.pending_permissions().unwrap() {
+            if permission.thread_id == grandchild.thread_id {
+                h.engine
+                    .resolve_permission(permission.request_id, Decision::AllowOnce, None)
+                    .await
+                    .unwrap();
+            }
+        }
+        let grandchild_done = store
+            .task_for_child(&grandchild.thread_id)
+            .unwrap()
+            .is_some_and(|task| task.status.is_terminal());
+        if grandchild_done {
+            break;
+        }
+        tokio::time::timeout(Duration::from_secs(10), changed.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let answers = h
+        .until(|| {
+            store
+                .timeline(&question_child.thread_id)
+                .unwrap()
+                .into_iter()
+                .find_map(|item| match item.body {
+                    ItemBody::Question {
+                        answers: Some(answers),
+                        ..
+                    } => Some(answers),
+                    _ => None,
+                })
+        })
+        .await;
+    assert_eq!(answers.len(), 1);
+    h.until(|| {
+        store
+            .timeline(&h.thread)
+            .unwrap()
+            .iter()
+            .any(|item| {
+                matches!(&item.body, ItemBody::AgentMsg { text } if text == "Answered the delegated task's question.")
+            })
+            .then_some(())
+    })
+    .await;
+    assert!(
+        store
+            .thread(&question_child.thread_id)
+            .unwrap()
+            .pending_request
+            .is_none()
     );
 }
 

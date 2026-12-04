@@ -573,7 +573,7 @@ pub fn interrupt(cx: &Context<'_>, args: InterruptArgs) -> ToolResult<InterruptR
         run_id,
     };
     if args.stop {
-        cx.engine.stop_run(&target.thread_id);
+        cx.engine.stop_run(&target.thread_id)?;
         return Ok(requested(active.map(|run| run.turn_id)));
     }
     let Some(run_id) = args.run_id else {

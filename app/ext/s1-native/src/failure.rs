@@ -19,6 +19,9 @@ pub enum FailureCode {
     NotARepository,
     Disconnected,
     RollbackFailed,
+    ContextTransferPending,
+    HasRunningChildren,
+    ChildStopFailed,
     Internal,
     EmptyMessage,
     HomeUnknown,
@@ -49,6 +52,9 @@ impl From<ErrorCode> for FailureCode {
             ErrorCode::NotARepository => Self::NotARepository,
             ErrorCode::Disconnected => Self::Disconnected,
             ErrorCode::RollbackFailed => Self::RollbackFailed,
+            ErrorCode::ContextTransferPending => Self::ContextTransferPending,
+            ErrorCode::HasRunningChildren => Self::HasRunningChildren,
+            ErrorCode::ChildStopFailed => Self::ChildStopFailed,
             ErrorCode::Internal => Self::Internal,
         }
     }

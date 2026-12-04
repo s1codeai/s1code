@@ -267,6 +267,7 @@ mod tests {
                     branch: None,
                     git_status: None,
                     context_updated_at: None,
+                    pending_request: None,
                     archived: false,
                     organization: Default::default(),
                     created_by: Default::default(),

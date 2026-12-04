@@ -161,6 +161,7 @@ pub struct ThreadView {
     pub worktree_path: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
+    pub pending_request: Option<crate::codes::PendingRequestKind>,
     pub archived: bool,
     pub pinned: bool,
     pub pinned_at: Option<f64>,
@@ -488,6 +489,10 @@ pub fn thread(
             dirty_files: git.dirty_files,
         }),
         context_updated_at: t.context_updated_at.map(|at| at as f64),
+        pending_request: t
+            .pending_request
+            .as_ref()
+            .map(|request| request.kind.into()),
         archived: t.archived,
         pinned: t.organization.pinned_at.is_some(),
         pinned_at: t.organization.pinned_at.map(|at| at as f64),

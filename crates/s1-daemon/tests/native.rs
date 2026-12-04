@@ -10,7 +10,7 @@ use s1_protocol::event::{
     DeltaChannel, EnvEvent, PermissionOutcome, StopReason, ThreadEvent, Usage,
 };
 use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::item::{ActionCode, CommandOutput, ItemBody, ItemStatus};
+use s1_protocol::item::{ActionCode, CommandOutput, ContextResetReason, ItemBody, ItemStatus};
 use s1_protocol::model::AgentKind;
 use s1_protocol::ops::{
     Empty, EnvSubscribe, MessageSend, MessageSendParams, PermissionResolve,
@@ -247,11 +247,16 @@ async fn harness() -> Harness {
 
 impl Harness {
     async fn send(&self, text: &str) {
+        self.send_with(text, false).await;
+    }
+
+    async fn send_with(&self, text: &str, fresh_context: bool) {
         self.client
             .request::<MessageSend>(&MessageSendParams {
                 thread_id: self.thread.clone(),
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
+                fresh_context,
             })
             .await
             .unwrap();
@@ -369,6 +374,42 @@ async fn changing_agents_opens_one_new_context_on_the_next_message() {
                 .unwrap()
     );
     assert!(h.configs.lock().unwrap().last().unwrap().resume.is_none());
+}
+
+#[tokio::test]
+async fn a_fresh_message_starts_a_new_session_and_marks_the_boundary() {
+    let mut h = harness().await;
+    h.send("first").await;
+    h.turn(Some(Decision::AllowOnce)).await;
+    h.send("same session").await;
+    h.turn(Some(Decision::AllowOnce)).await;
+    assert_eq!(h.configs.lock().unwrap().len(), 1);
+    assert_eq!(
+        h.store.agent_session(&h.thread).unwrap().as_deref(),
+        Some("native-session-1")
+    );
+    h.send_with("fresh start", true).await;
+    let (events, _) = h.turn(Some(Decision::AllowOnce)).await;
+    let reset = events
+        .iter()
+        .position(|event| {
+            matches!(
+                event,
+                ThreadEvent::ContextReset { item } if matches!(
+                    item.body,
+                    ItemBody::ContextReset { reason: ContextResetReason::UserRequested }
+                )
+            )
+        })
+        .expect("a user requested context reset");
+    let message = events
+        .iter()
+        .position(|event| matches!(event, ThreadEvent::UserMsg { .. }))
+        .unwrap();
+    assert!(reset < message);
+    let configs = h.configs.lock().unwrap();
+    assert_eq!(configs.len(), 2);
+    assert!(configs.last().unwrap().resume.is_none());
 }
 
 #[tokio::test]

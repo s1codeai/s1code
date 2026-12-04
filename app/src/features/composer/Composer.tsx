@@ -21,16 +21,27 @@ import { ApprovalDock } from "./ApprovalDock";
 import { EnvBar } from "./EnvBar";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
+import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
+import { FreshSessionBanner } from "./FreshSessionBanner";
 import { ModelPicker } from "./ModelPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
+function pendingQuestionOf(scope: ReturnType<typeof ThreadScopeContext>) {
+  return pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
+}
+
+function freshAvailable(scope: ReturnType<typeof ThreadScopeContext>): boolean {
+  return scope.itemIds().length > 0 && approvalsFor(scope.threadId()).length === 0 && pendingQuestionOf(scope) === undefined;
+}
+
 function Dock() {
   const scope = ThreadScopeContext();
   const pending = () => approvalsFor(scope.threadId());
-  const question = () => pendingQuestion(scope.itemIds().map((id) => scope.item(id)));
+  const question = () => pendingQuestionOf(scope);
+  const fresh = () => freshArm(scope.threadId()) !== undefined;
   return (
-    <If when={pending()[0]} else={<If when={question()}>{(value) => <QuestionDock question={value()} />}</If>}>
+    <If when={pending()[0]} else={<If when={question()} else={<If when={fresh()}><FreshSessionBanner /></If>}>{(value) => <QuestionDock question={value()} />}</If>}>
       {(approval) => <ApprovalDock approval={approval()} />}
     </If>
   );
@@ -85,9 +96,19 @@ export function Composer() {
         if (await newSideChat(side)) setDraft(threadId, "");
         return;
       }
-      const result = await scope.sendMessage(text);
-      if (result.ok) setDraft(threadId, "");
-      else report(result);
+      if (threadId && isClearCommand(text)) {
+        if (freshAvailable(scope)) {
+          armFresh(threadId);
+          setDraft(threadId, "");
+        }
+        return;
+      }
+      const arm = freshArm(threadId);
+      const result = await scope.sendMessage(text, arm !== undefined);
+      if (result.ok) {
+        setDraft(threadId, "");
+        if (threadId && arm !== undefined) disarmFresh(threadId, arm);
+      } else report(result);
     } catch {
       report({ ok: false });
     } finally {
@@ -114,6 +135,10 @@ export function Composer() {
             },
           } : undefined}
           sideCommand={scope === mainScope && launcherBlocked("side") === null}
+          onClear={freshAvailable(scope) ? () => {
+            const threadId = scope.threadId();
+            if (threadId) armFresh(threadId);
+          } : undefined}
           inputID={id("composer-input")}
           barID={id("composer-bar")}
           plusID={id("plus-menu")}

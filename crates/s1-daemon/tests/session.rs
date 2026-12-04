@@ -127,6 +127,7 @@ impl Client {
                 thread_id: thread.clone(),
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
+                fresh_context: false,
             })
             .await
             .unwrap()

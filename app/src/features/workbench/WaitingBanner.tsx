@@ -1,39 +1,52 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, approvals, approvalsFor, currentThread } from "../../store/client";
+import { approvals, approvalsFor, currentThread, descendantsOf, type ThreadView } from "../../store/client";
 import { composerOverhang } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { activeSideChat, openSideChat } from "../shell/state";
 import { isSideChat } from "./actions";
 
+type Waiting = { thread: ThreadView; question: boolean };
+
+function waitingLabel(waiting: Waiting): string {
+  const side = isSideChat(waiting.thread);
+  const title = waiting.thread.title || (side ? t("sideChat.untitled") : t("chip.subagent"));
+  if (waiting.question) return side ? t("waiting.sideChatInput", { title }) : t("waiting.subagentInput", { title });
+  return side ? t("waiting.sideChat", { title }) : t("waiting.subagent", { title });
+}
+
 export function WaitingBanner() {
-  const waiting = () => {
+  const waiting = (): Waiting | undefined => {
     const thread = currentThread();
-    if (!thread) return undefined;
+    if (!thread || thread.pendingRequest) return undefined;
     const open = activeSideChat()?.threadId;
     const docked = approvalsFor(thread.threadId)[0]?.threadId;
-    return allThreads().find(
-      (child) =>
-        child.parentThreadId === thread.threadId &&
-        child.envId === thread.envId &&
-        child.threadId !== open &&
-        child.threadId !== docked &&
-        approvals().some((approval) => approval.threadId === child.threadId && approval.envId === child.envId),
-    );
+    for (const child of descendantsOf(thread.threadId, thread.envId)) {
+      if (child.threadId === open || child.threadId === docked) continue;
+      const approval = approvals().some((entry) => entry.threadId === child.threadId && entry.envId === child.envId);
+      if (approval) return { thread: child, question: false };
+      if (child.pendingRequest === "question") return { thread: child, question: true };
+    }
+    return undefined;
   };
   return (
     <If when={waiting()}>
-      {(child) => (
+      {(entry) => (
         <View class="w-full pb-2" style={{ paddingHorizontal: composerOverhang }}>
-        <Pressable shape="row" label={t("waiting.open")} testID="child-waiting" onPress={() => openSideChat(child().threadId, child().envId)}>
+        <Pressable
+          shape="row"
+          label={entry().question ? t("waiting.openQuestion") : t("waiting.open")}
+          testID="child-waiting"
+          onPress={() => openSideChat(entry().thread.threadId, entry().thread.envId)}
+        >
           <View class="h-8 w-full flex-row items-center gap-2 rounded-(--radius-row) bg-surface-2 px-3">
             <View class="size-1.5 rounded-full bg-focus" />
             <Txt size="small" tone="2" lines={1} grow>
-              {isSideChat(child()) ? t("waiting.sideChat", { title: child().title || t("sideChat.untitled") }) : t("waiting.subagent", { title: child().title || t("chip.subagent") })}
+              {waitingLabel(entry())}
             </Txt>
             <Txt size="small" tone="1" hoverTone="1">
-              {t("waiting.open")}
+              {entry().question ? t("waiting.openQuestion") : t("waiting.open")}
             </Txt>
           </View>
         </Pressable>

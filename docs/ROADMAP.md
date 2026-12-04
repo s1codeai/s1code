@@ -78,14 +78,14 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r4「全面对齐 T3 实现路径」**（已采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 33/89，进行中 4。
+**窗口内总进度**：🔄 进行中 · 已完成 37/89，进行中 3。
 
 ### 执行顺序
 
 | 里程碑 | 轨道 | 周次 | 依赖 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
 | [M11：Fake Agent 验证底座](#m11fake-agent-验证底座) | 关键路径 | 第 1–2 周（12-01 → 12-14） | — | ✅ 已完成 · 已完成 11/11 |
-| [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | 🔄 进行中 · 已完成 7/11，进行中 1 |
+| [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ⬜ 未开始 · 已完成 0/10 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 关键路径 | 第 7–10 周（01-12 → 02-08） | M6 | ⬜ 未开始 · 已完成 0/8 |
@@ -104,7 +104,7 @@
 
 | 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
-| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | 🔄 进行中 · 已完成 22/29，进行中 4 |
+| G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | 🔄 进行中 · 已完成 26/29，进行中 3 |
 | G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ⬜ 未开始 · 已完成 0/10 |
 | G3 PR 闭环 | 第 10 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/8 |
 | G4 两台机器直连 | 第 12 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）；本窗口最先允许顺延的一道 | M3a | ⬜ 未开始 · 已完成 0/6 |
@@ -115,10 +115,6 @@
 
 | 状态 | 条目 | 任务 | 完成标准 |
 | :--- | :--- | :--- | :--- |
-| 🔄 进行中 | `M2.2` | 子线程审批上浮与提问横幅 | Daemon 测试与 App 测试覆盖父线程批准孙线程审批、子提问横幅跳转与协调 Agent 回答 |
-| ⬜ 未开始 | `M2.5` | 用户主动开启新上下文 | 出现分隔线；Fake 上报新会话；子线程也可开新上下文；父线程开新上下文后子线程会话不变 |
-| ⬜ 未开始 | `M2.7` | 停止级联与归档拦截失败码 | 类型化失败在双语下正确呈现 |
-| ⬜ 未开始 | `M2.8` | M2 文档核实收口 | ROADMAP 与 ARCHITECTURE 标注与代码一致 |
 | ⬜ 未开始 | `M8.H1` | ACP 回放接缝 | Spike B 的录制在骨架上回放通过握手与纯文本轮次 |
 | ⬜ 未开始 | `M8.T23` | `dsh` 与 `agy` 的 ACP 录制 spike | 确认命令行形态、模式列表与会话落盘行为；不合并驱动代码 |
 
@@ -237,7 +233,7 @@ flowchart LR
 
 ### M2：收口：编排客户端闭环与 Web 开发链路
 
-**轨道**：关键路径 · **周次**：第 1–3 周（12-01 → 12-21） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 7/11，进行中 1
+**轨道**：关键路径 · **周次**：第 1–3 周（12-01 → 12-21） · **依赖**：M11 · **进度**：✅ 已完成 · 已完成 11/11
 
 **目标。** Daemon 已完成的编排能力全部在客户端可见、可控，并且日常开发可以在浏览器里对着开发 Daemon 进行。
 
@@ -250,13 +246,13 @@ flowchart LR
 | ✂️ 已砍 | `M2.T9` | **Web 开发链路 spike**：Spike：NSH Web 同源开发代理与不引入 `wasm-bindgen` 的浏览器 WebSocket（并行）<br>完成标准：书面给出可行与否及所用 API；不合并代码<br>备注：未单独写 spike 报告；M2.H0 与 M2.T10 已直接落地 Web 开发链路（PR 13）。 | S | N |
 | ✅ 已完成 | `M2.T10` | **Daemon `--dev-ws` 回环监听**：Daemon `--dev-ws` 回环监听，带 token 与 `Origin` 校验，仅 debug 构建<br>完成标准：错误 token 与异源 `Origin` 被拒，补齐正常<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f` | S | s1-transport、D |
 | ✅ 已完成 | `M2.1` | **子任务标签页与打开子线程**：子任务标签页：列出子线程及状态、Agent、模型与用时；点击打开。委派行增加同样的打开操作<br>完成标准：`delegate-running` 场景列出子线程；点击跳转；双语通过<br>[PR](https://github.com/s1codeai/s1code/pull/16)<br>提交 `a53675163056a4833b550e38718b0026b4e7004c`<br>备注：对话内子任务行可点击打开子线程；PR 18 加详情卡子任务行与左栏子线程折叠，PR 25 补齐三家原生子任务对话。 | S | A |
-| 🔄 进行中 | `M2.2` | **子线程审批上浮与提问横幅**：照 T3：环境流推送全部后代线程的待审批项，在父线程内联批准；子线程提问不在父线程回答，父线程只显示「Subagent needs input · Open question」横幅并跳到子线程，协调 Agent 经 `s1_pending_request` 回答<br>完成标准：Daemon 测试与 App 测试覆盖父线程批准孙线程审批、子提问横幅跳转与协调 Agent 回答<br>备注：已做：直接子线程审批停靠在父线程并有等待横幅（PR 18）。未做：子线程提问上浮、全后代聚合。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M2.2` | **子线程审批上浮与提问横幅**：照 T3：环境流推送全部后代线程的待审批项，在父线程内联批准；子线程提问不在父线程回答，父线程只显示「Subagent needs input · Open question」横幅并跳到子线程，协调 Agent 经 `s1_pending_request` 回答<br>完成标准：Daemon 测试与 App 测试覆盖父线程批准孙线程审批、子提问横幅跳转与协调 Agent 回答<br>[PR](https://github.com/s1codeai/s1code/pull/30)<br>备注：全后代审批内联、子提问横幅与 s1_pending_request 代答、答复后撤回父队列唤醒；Fake 场景 delegate-nested。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M2.3` | **plan 模式开关**：在输入框、`⌘K` 与新对话页增加 plan 模式开关<br>完成标准：`/plan` 后点 Implement 以默认模式开启下一轮<br>[PR](https://github.com/s1codeai/s1code/pull/22)<br>提交 `2f02efa97749ac57491c50a61f51d4732c2cc8ad`<br>备注：输入框与新对话页的 plan 胶囊及 /plan、/default 命令；不支持 plan 的 Agent 隐藏。 | S | N、A |
 | ✅ 已完成 | `M2.4` | **计划卡片的 Implement 操作**：计划卡片的 Implement 操作，照搬 T3 `ProposedPlanCard` 行为<br>完成标准：`/plan` 后点 Implement 以默认模式开启下一轮<br>[PR](https://github.com/s1codeai/s1code/pull/13)<br>提交 `2742927f3012fe251860e4d1c05bcbea4b8c9c8f`<br>备注：fake_plan_then_implement_restores_default_mode_and_runs_the_turn 覆盖。 | S | N、A |
-| ⬜ 未开始 | `M2.5` | **用户主动开启新上下文**：用户主动发起新上下文（对应 T3 `/clear`）；照 T3 不区分根线程与子线程，父线程开新上下文不影响子线程<br>完成标准：出现分隔线；Fake 上报新会话；子线程也可开新上下文；父线程开新上下文后子线程会话不变 | M | P、D、C、N、A |
+| ✅ 已完成 | `M2.5` | **用户主动开启新上下文**：用户主动发起新上下文（对应 T3 `/clear`）；照 T3 不区分根线程与子线程，父线程开新上下文不影响子线程<br>完成标准：出现分隔线；Fake 上报新会话；子线程也可开新上下文；父线程开新上下文后子线程会话不变<br>[PR](https://github.com/s1codeai/s1code/pull/30)<br>备注：message.send 加 fresh_context，输入框 /clear 上膛；根与子线程均可用，Fake 每次新会话上报新 id。 | M | P、D、C、N、A |
 | ✅ 已完成 | `M2.6` | **根线程切换 Agent**：根线程切换 Agent 并触发新上下文；子线程保持锁定<br>完成标准：出现分隔线；Fake 上报新会话；子线程保持锁定<br>[PR](https://github.com/s1codeai/s1code/pull/14)<br>提交 `a26a1fa110513e78cd593c69074f22297d668dd3`<br>备注：空闲且非委派的线程可切换 Agent，下一条消息开启新上下文并出现分隔线。 | S | N、A |
-| ⬜ 未开始 | `M2.7` | **停止级联与归档拦截失败码**：停止级联与归档拦截暴露为类型化失败码，配齐中英文文案<br>完成标准：类型化失败在双语下正确呈现 | S | D、N、A |
-| ⬜ 未开始 | `M2.8` | **M2 文档核实收口**：文档核实收口：勾选或改写 `docs/ROADMAP.md` 的 M2 项，标注 `docs/ARCHITECTURE.md` 中仅设计的部分<br>完成标准：ROADMAP 与 ARCHITECTURE 标注与代码一致 | S | docs |
+| ✅ 已完成 | `M2.7` | **停止级联与归档拦截失败码**：停止级联与归档拦截暴露为类型化失败码，配齐中英文文案<br>完成标准：类型化失败在双语下正确呈现<br>[PR](https://github.com/s1codeai/s1code/pull/30)<br>备注：has_running_children、child_stop_failed、context_transfer_pending 类型化失败码与双语文案；child_stop_failed 暂无测试。 | S | D、N、A |
+| ✅ 已完成 | `M2.8` | **M2 文档核实收口**：文档核实收口：勾选或改写 `docs/ROADMAP.md` 的 M2 项，标注 `docs/ARCHITECTURE.md` 中仅设计的部分<br>完成标准：ROADMAP 与 ARCHITECTURE 标注与代码一致<br>[PR](https://github.com/s1codeai/s1code/pull/30)<br>备注：FRONTEND 与 ORCHESTRATION 已与代码对齐。 | S | docs |
 
 **Agent 覆盖。** Claude 与 Codex：全部项。Fake：全部项，也是主要验收路径。其余 Agent 在 M8 接入时按能力声明自动获得或隐藏。
 

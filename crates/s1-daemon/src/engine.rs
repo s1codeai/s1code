@@ -879,16 +879,28 @@ impl Engine {
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
+                if params.fresh_context
+                    && !self
+                        .store()
+                        .pending_transfers_into(&params.thread_id)?
+                        .is_empty()
+                {
+                    return Err(RpcError::new(ErrorCode::ContextTransferPending)
+                        .with("thread_id", params.thread_id.to_string()));
+                }
                 to_value(self.send_message(
                     &params.thread_id,
                     &params.client_msg_id,
-                    NewMessage::text(params.text),
+                    NewMessage {
+                        fresh_context: params.fresh_context,
+                        ..NewMessage::text(params.text)
+                    },
                 ))
             }
             RunCancel::NAME => {
                 let params = request.params::<RunCancel>()?;
                 self.store().thread(&params.thread_id)?;
-                self.stop_run(&params.thread_id);
+                self.stop_run(&params.thread_id)?;
                 to_value(Ok(Empty {}))
             }
             QuestionAnswer::NAME => {
@@ -914,6 +926,14 @@ impl Engine {
         params: &ThreadUpdateParams,
     ) -> Result<ThreadSummary, RpcError> {
         let before = self.store().thread(&params.thread_id)?;
+        if params.archived == Some(true) && !before.archived {
+            let running = self.running_children(&params.thread_id)?;
+            if running > 0 {
+                return Err(RpcError::new(ErrorCode::HasRunningChildren)
+                    .with("thread_id", params.thread_id.to_string())
+                    .with("count", running));
+            }
+        }
         let agent_id = params.agent_id.as_deref().unwrap_or(&before.agent_id);
         if params.permission_mode.is_some()
             || params.interaction_mode.is_some()
@@ -976,9 +996,20 @@ impl Engine {
         Ok(thread)
     }
 
+    pub fn running_children(&self, thread: &ThreadId) -> Result<usize, RpcError> {
+        Ok(self
+            .store()
+            .tasks_for_parent(thread)?
+            .iter()
+            .filter(|task| task.child_thread_id.is_some() && !task.status.is_terminal())
+            .count())
+    }
+
     fn cascade_archive(&self, parent: &ThreadId, archived: bool) -> Result<(), RpcError> {
         for side in self.side_chats(parent)? {
-            if side.archived == archived {
+            if side.archived == archived
+                || (archived && self.running_children(&side.thread_id)? > 0)
+            {
                 continue;
             }
             let patch = ThreadUpdateParams {
@@ -1027,15 +1058,17 @@ impl Engine {
         Ok(accepted)
     }
 
-    pub fn stop_run(&self, thread_id: &ThreadId) {
+    pub fn stop_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
         self.interrupt(thread_id);
-        if let Err(err) = crate::mcp::tools::tasks::stop_children(
+        crate::mcp::tools::tasks::stop_children(
             self,
             thread_id,
             s1_protocol::item::DelegationStatus::Interrupted,
-        ) {
+        )
+        .map_err(|err| {
             tracing::warn!(thread = %thread_id, "stopping delegated tasks failed: {err}");
-        }
+            RpcError::new(ErrorCode::ChildStopFailed).with("thread_id", thread_id.to_string())
+        })
     }
 
     pub async fn resolve_permission(

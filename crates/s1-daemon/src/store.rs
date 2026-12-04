@@ -283,6 +283,7 @@ impl Store {
             branch: None,
             git_status: None,
             context_updated_at: None,
+            pending_request: None,
             archived: false,
             created_at: at,
             updated_at: at,
@@ -1081,7 +1082,16 @@ const THREAD_SELECT: &str =
         'status', status, 'preview', substr(summary, 1, 256), 'completed_at', completed_at) END
      FROM delegated_tasks WHERE child_thread_id = threads.thread_id
        AND parent_thread_id = threads.parent_thread_id ORDER BY rowid LIMIT 1),
-    json_extract(context_report, '$.updated_at')
+    json_extract(context_report, '$.updated_at'),
+    CASE WHEN status = 'waiting_approval' THEN COALESCE(
+        (SELECT json_object('request_id', request_id, 'kind', 'approval', 'created_at', created_at)
+         FROM pending_permissions WHERE thread_id = threads.thread_id AND status = 'pending'
+         ORDER BY created_at LIMIT 1),
+        (SELECT json_object('request_id', json_extract(payload_json, '$.request_id'),
+                'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
+         FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
+           AND json_extract(payload_json, '$.status') IN ('pending', 'running')
+         ORDER BY first_seq LIMIT 1)) END
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1127,6 +1137,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         git_status: json_column(27, r.get(27)?)?,
         delegation_result: json_column(28, r.get(28)?)?,
         context_updated_at: r.get(29)?,
+        pending_request: json_column(30, r.get(30)?)?,
         archived: r.get::<_, Option<i64>>(12)?.is_some(),
         created_at: r.get(13)?,
         updated_at: r.get(14)?,

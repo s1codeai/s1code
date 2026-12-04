@@ -355,11 +355,20 @@ impl Client {
         .await
     }
 
-    pub async fn send_message(env_id: String, thread_id: String, text: String) -> ActionResult {
+    pub async fn send_message(
+        env_id: String,
+        thread_id: String,
+        text: String,
+        fresh_context: bool,
+    ) -> ActionResult {
         let action = if text.trim().is_empty() {
             Err(FailureCode::EmptyMessage)
         } else {
-            Ok(Action::SendMessage { thread_id, text })
+            Ok(Action::SendMessage {
+                thread_id,
+                text,
+                fresh_context,
+            })
         };
         run(&env_id, action).await
     }

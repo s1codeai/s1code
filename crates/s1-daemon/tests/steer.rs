@@ -172,6 +172,7 @@ impl Harness {
                 thread_id: self.thread.clone(),
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
+                fresh_context: false,
             })
             .await
             .unwrap();

@@ -270,6 +270,8 @@ pub(super) const VARIANTS: &[(&str, &str, &str)] = &[
     ("edit-beta", "edit", "beta"),
     ("inbox-question", "inbox", "question"),
     ("inbox-approval", "inbox", "approval"),
+    ("delegate-nested", "delegate", "nested"),
+    ("delegate-relay", "delegate", "relay"),
 ];
 
 pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<&'static str>)> {

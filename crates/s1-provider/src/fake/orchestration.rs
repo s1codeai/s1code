@@ -129,7 +129,61 @@ async fn send_demo_attachment(server: &McpServerConfig) -> Result<Value, String>
     result
 }
 
+fn question_wake(prompt: &str) -> Option<(String, String)> {
+    let rest = prompt
+        .split_once("s1_pending_request action read, threadId ")?
+        .1;
+    let (thread, rest) = rest.split_once(", and requestId ")?;
+    let request = rest.split(['.', ' ']).next()?;
+    Some((thread.to_owned(), request.to_owned()))
+}
+
+async fn answer_pending(
+    server: &McpServerConfig,
+    thread: String,
+    request: String,
+) -> Result<Value, String> {
+    let read = call(
+        server,
+        "s1_pending_request",
+        json!({ "action": "read", "threadId": thread, "requestId": request }),
+    )
+    .await?;
+    let mut answers = serde_json::Map::new();
+    for question in read["questions"].as_array().into_iter().flatten() {
+        let Some(id) = question["id"].as_str() else {
+            continue;
+        };
+        let label = question["options"][0]["label"]
+            .as_str()
+            .unwrap_or("Proceed");
+        answers.insert(id.to_owned(), json!(label));
+    }
+    call(
+        server,
+        "s1_pending_request",
+        json!({ "action": "respond", "threadId": thread, "requestId": request, "answers": answers }),
+    )
+    .await
+}
+
 impl<'session> Turn<'session> {
+    pub(super) async fn wake(&mut self) -> Result<(), Stop> {
+        if self.variant == Some("nested")
+            && let Some((thread, request)) = question_wake(self.prompt)
+        {
+            let args = json!({ "action": "respond", "threadId": thread, "requestId": request });
+            self.mcp_tool("s1_pending_request", &args, |server| {
+                answer_pending(server, thread.clone(), request.clone())
+            })
+            .await?;
+            return self
+                .message("Answered the delegated task's question.")
+                .await;
+        }
+        self.message("Received the delegated task update.").await
+    }
+
     async fn mcp_call(&mut self, name: &str, args: Value) -> Result<(), Stop> {
         self.mcp_tool(name, &args, |server| call(server, name, args.clone()))
             .await
@@ -268,6 +322,33 @@ impl<'session> Turn<'session> {
                     "mode":"wait", "role":"test", "title":"Verify sidebar interactions",
                     "target":{"model":"sidebar-review"}, "task":"Check hover and context menus across both locales and drawer widths."
                 })).await?;
+            }
+            "delegate" if self.variant == Some("relay") => {
+                self.mcp_call(
+                    "delegate_task",
+                    json!({
+                        "target": {"model":"approvals"}, "task": "Review nested approvals", "title": "Nested approvals"
+                    }),
+                )
+                .await?;
+            }
+            "delegate" if self.variant == Some("nested") => {
+                self.mcp_call(
+                    "delegate_task",
+                    json!({
+                        "target": {"model":"delegate-relay"}, "task": "Relay the review to a nested agent", "title": "Sandbox relay"
+                    }),
+                )
+                .await?;
+                if self.capabilities.questions {
+                    self.mcp_call(
+                        "delegate_task",
+                        json!({
+                            "target": {"model":"inbox-question"}, "task": "Pick the sandbox change", "title": "Sandbox question"
+                        }),
+                    )
+                    .await?;
+                }
             }
             "delegate" => {
                 self.mcp_call(

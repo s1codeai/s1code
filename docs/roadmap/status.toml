@@ -135,8 +135,9 @@ note = "对话内子任务行可点击打开子线程；PR 18 加详情卡子任
 date = "2026-12-04"
 
 [items."M2.2"]
-status = "doing"
-note = "已做：直接子线程审批停靠在父线程并有等待横幅（PR 18）。未做：子线程提问上浮、全后代聚合。"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/30"
+note = "全后代审批内联、子提问横幅与 s1_pending_request 代答、答复后撤回父队列唤醒；Fake 场景 delegate-nested。"
 date = "2026-12-04"
 
 [items."M2.3"]
@@ -153,11 +154,29 @@ commit = "2742927f3012fe251860e4d1c05bcbea4b8c9c8f"
 note = "fake_plan_then_implement_restores_default_mode_and_runs_the_turn 覆盖。"
 date = "2026-12-04"
 
+[items."M2.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/30"
+note = "message.send 加 fresh_context，输入框 /clear 上膛；根与子线程均可用，Fake 每次新会话上报新 id。"
+date = "2026-12-04"
+
 [items."M2.6"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/14"
 commit = "a26a1fa110513e78cd593c69074f22297d668dd3"
 note = "空闲且非委派的线程可切换 Agent，下一条消息开启新上下文并出现分隔线。"
+date = "2026-12-04"
+
+[items."M2.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/30"
+note = "has_running_children、child_stop_failed、context_transfer_pending 类型化失败码与双语文案；child_stop_failed 暂无测试。"
+date = "2026-12-04"
+
+[items."M2.8"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/30"
+note = "FRONTEND 与 ORCHESTRATION 已与代码对齐。"
 date = "2026-12-04"
 
 [items."M2.H0"]
