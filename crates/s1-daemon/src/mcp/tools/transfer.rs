@@ -108,7 +108,7 @@ fn source_run<'a>(runs: &'a [RunRow], point: &SourcePoint) -> Option<&'a RunRow>
     }
 }
 
-pub fn transfer(cx: &Context<'_>, args: TransferArgs) -> ToolResult<TransferResult> {
+pub async fn transfer(cx: &Context<'_>, args: TransferArgs) -> ToolResult<TransferResult> {
     ensure_local(args.environment_id.as_deref())?;
     let id = args
         .thread_id
@@ -130,7 +130,7 @@ pub fn transfer(cx: &Context<'_>, args: TransferArgs) -> ToolResult<TransferResu
         return Ok(TransferResult::Listed { transfers });
     }
     let _reservation = if args.action == TransferAction::Fork {
-        let reservation = cx.engine.try_reserve_checkout()?;
+        let (_, reservation) = cx.engine.reserve_thread(&id).await?;
         cx.engine.thread_workspace(&id)?;
         Some(reservation)
     } else {

@@ -131,7 +131,7 @@ async fn on_question(
     if task.status.is_terminal() || task.completion_delivery == Some(CompletionDelivery::Disposed) {
         return Ok(());
     }
-    let _reservation = engine.workspace_creation().lock().await;
+    let (_, _reservation) = engine.reserve_thread(&task.parent_thread_id).await?;
     if engine
         .store()
         .thread(&task.parent_thread_id)?
@@ -210,7 +210,7 @@ pub fn wake_text(tasks: &[DelegatedTask]) -> String {
 }
 
 pub async fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
-    let _reservation = engine.workspace_creation().lock().await;
+    let (_, _reservation) = engine.reserve_thread(parent).await?;
     if engine.store().thread(parent)?.worktree_removed {
         return Ok(());
     }

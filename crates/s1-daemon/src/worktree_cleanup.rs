@@ -1184,7 +1184,6 @@ impl Engine {
         intent: RemovalIntent<'_>,
     ) -> Result<WorktreeRemoval, RpcError> {
         use WorktreeProtection::*;
-        let _guard = self.workspace_creation().lock().await;
         let path = if is_symlink(requested) {
             return Ok(kept(requested, None, Symlink));
         } else if let Some(path) = self
@@ -1265,6 +1264,24 @@ impl Engine {
         let Some(identity) = &rechecked.identity else {
             return Ok(kept(&path, Some(&current), InspectionFailed));
         };
+        let _checkout = self.checkout_lock(&path).lock_owned().await;
+        let _repo = self.checkout_lock(&identity.common).lock_owned().await;
+        let latest = self.owned_worktree(&path)?;
+        if latest.members != current.members
+            || latest.project != current.project
+            || latest.members.iter().any(|thread| thread.status.is_busy())
+            || after.worktree_cleanup != self.settings().worktree_cleanup
+        {
+            return Ok(inspected_removal(
+                &path,
+                &latest,
+                &rechecked,
+                ChangedSinceCheck,
+            ));
+        }
+        if let Some(reason) = self.cache_checkout_protection(&path, &latest).await? {
+            return Ok(inspected_removal(&path, &latest, &rechecked, reason));
+        }
         let branch = worktree::current_branch(&path).await;
         let head = worktree::head(&path).await.ok();
         let registration = self
@@ -1449,7 +1466,6 @@ impl Engine {
         authorization: CacheAuthorization<'_>,
     ) -> Result<WorktreeCacheEntry, RpcError> {
         use WorktreeProtection::*;
-        let _checkout = self.workspace_creation().lock().await;
         let path = path_key(requested);
         let candidate = self.owned_worktree(&path)?;
         let mut entry = WorktreeCacheEntry {
@@ -1480,6 +1496,8 @@ impl Engine {
             entry.reason = Some(InspectionFailed);
             return Ok(entry);
         };
+        let _checkout = self.checkout_lock(&path).lock_owned().await;
+        let candidate = self.owned_worktree(&path)?;
         if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
             entry.reason = Some(reason);
             return Ok(entry);
@@ -1488,6 +1506,10 @@ impl Engine {
             entry.reason = Some(ChangedSinceCheck);
             return Ok(entry);
         }
+        let Some(folders) = ignored_caches(&path, folders).await else {
+            entry.reason = Some(InspectionFailed);
+            return Ok(entry);
+        };
         let root = path.clone();
         let removed = tokio::task::spawn_blocking(
             move || -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
@@ -1775,10 +1797,8 @@ impl Engine {
             if thread.worktree_removed && physical.is_some()
                 || !thread.worktree_removed && !path.is_dir()
             {
-                if let Ok(reservation) = self.workspace_creation().try_lock()
-                    && let Err(error) = self
-                        .reconcile_worktree(&thread.thread_id, &reservation)
-                        .await
+                if let Ok(_reservation) = self.checkout_lock(path).try_lock_owned()
+                    && let Err(error) = self.reconcile_worktree(&thread.thread_id).await
                     && error.code != ErrorCode::WorktreeUnavailable
                 {
                     return Err(error);

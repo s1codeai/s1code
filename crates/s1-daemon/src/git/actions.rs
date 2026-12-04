@@ -508,8 +508,8 @@ impl Engine {
         if message.is_empty() || message.len() > 10_000 || message.contains('\0') {
             return Err(failure("invalid_commit_message"));
         }
-        let _guard = self.workspace_creation().lock().await;
-        let root = self.thread_workspace(&params.thread_id)?;
+        let (root, guard) = self.reserve_thread(&params.thread_id).await?;
+        self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
         let mut branch = worktree::current_branch(&root)
@@ -558,6 +558,10 @@ impl Engine {
             if params.feature_branch {
                 let subject = message.lines().next().unwrap_or_default();
                 let desired = format!("feature/{}", branch_name::sanitize_fragment(subject));
+                let common = worktree::common_dir(&root)
+                    .await
+                    .map_err(|_| ErrorCode::NotARepository)?;
+                let _repo = self.checkout_lock(&common).lock_owned().await;
                 let names = worktree::local_branches(&root).await;
                 let target = branch_name::resolve_available(&desired, &names)
                     .ok_or_else(|| failure("branch_exists"))?;
@@ -577,12 +581,17 @@ impl Engine {
                         Some("index_sync_failed" | "commit_result_unknown")
                     ) =>
             {
+                let common = worktree::common_dir(&root)
+                    .await
+                    .map_err(|_| ErrorCode::NotARepository)?;
+                let _repo = self.checkout_lock(&common).lock_owned().await;
                 Err(git
                     .rollback_feature_branch(&original, &branch, old_head.as_deref(), error)
                     .await)
             }
             other => other,
         };
+        drop(guard);
         let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
         let (output, commit_sha) = result?;
         Ok(GitCommitResult {
@@ -596,8 +605,8 @@ impl Engine {
 
 impl Engine {
     pub(crate) async fn pull_checkout(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
-        let _guard = self.workspace_creation().lock().await;
-        let root = self.thread_workspace(thread_id)?;
+        let (root, guard) = self.reserve_thread(thread_id).await?;
+        self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
         let info = self.git_action_info(thread_id).await?;
@@ -605,6 +614,7 @@ impl Engine {
             return Err(failure("pull_unavailable"));
         }
         let result = git.mutation(&["pull", "--ff-only"]).await;
+        drop(guard);
         let _ = status::refresh_thread(self.runtime_shared(), thread_id).await;
         result.map(|_| ())
     }
@@ -663,8 +673,8 @@ impl Engine {
     ) -> Result<s1_protocol::workbench::GitPushResult, RpcError> {
         use s1_protocol::workbench::{GitPushResult, GitPushStatus};
 
-        let _guard = self.workspace_creation().lock().await;
-        let root = self.thread_workspace(&params.thread_id)?;
+        let (root, guard) = self.reserve_thread(&params.thread_id).await?;
+        self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
         let branch = worktree::current_branch(&root)
@@ -677,6 +687,7 @@ impl Engine {
         {
             return Err(failure("branch_changed"));
         }
+        drop(guard);
         let target = git.push_target(&branch).await?;
         if !params.confirm_default && target.needs_confirmation(&branch) {
             let reason = if target.default.is_none() {
@@ -686,12 +697,18 @@ impl Engine {
             };
             return Err(failure(reason).with("branch", target.branch));
         }
-        let reference = format!("refs/heads/{branch}");
-        let destination = format!("refs/heads/{}", target.branch);
-        let refspec = format!("{reference}:{destination}");
-        if worktree::current_branch(&root).await.as_deref() != Some(&branch) {
+        let (current, guard) = self.reserve_thread(&params.thread_id).await?;
+        if current != root || worktree::current_branch(&root).await.as_deref() != Some(&branch) {
             return Err(failure("branch_changed"));
         }
+        self.assert_checkout_idle(&root, None).await?;
+        let reference = format!("refs/heads/{branch}");
+        let oid = worktree::resolve_commit(&root, &reference)
+            .await
+            .map_err(|_| failure("branch_changed"))?;
+        let destination = format!("refs/heads/{}", target.branch);
+        let refspec = format!("{oid}:{destination}");
+        drop(guard);
         let args = ["push", "--porcelain", "--", &target.remote, &refspec];
         let output = git
             .command(&args)
@@ -713,13 +730,20 @@ impl Engine {
             return Err(classify_push_failure(output));
         }
         let upstream_branch = format!("{}/{}", target.remote, target.branch);
+        let guard = self.checkout_lock(&root).lock_owned().await;
         if let Err(error) = self
             .store()
             .record_worktree_publish(&root, &format!("refs/remotes/{upstream_branch}"))
         {
             tracing::warn!(%error, "could not record the published worktree branch");
         }
+        let common = worktree::common_dir(&root).await.ok();
+        let _repo = match &common {
+            Some(common) => Some(self.checkout_lock(common).lock_owned().await),
+            None => None,
+        };
         let set_upstream = !target.configured
+            && worktree::current_branch(&root).await.as_deref() == Some(&branch)
             && git
                 .mutation(&[
                     "branch",
@@ -730,6 +754,8 @@ impl Engine {
                 ])
                 .await
                 .is_ok();
+        drop(_repo);
+        drop(guard);
         let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let up_to_date = stdout

@@ -146,7 +146,6 @@ enum Dispatch {
 
 pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     ensure_local(args.environment_id.as_deref())?;
-    let reservation = cx.engine.try_reserve_checkout()?;
     let caller = cx.live_caller()?;
     let target = cx.thread(
         &args.thread_id,
@@ -157,9 +156,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }
-    cx.engine
-        .reconcile_worktree(&target.thread_id, &reservation)
-        .await?;
+    cx.engine.reconcile_before_send(&target.thread_id).await?;
     let output_schema = args.output_schema.map(Value::Object);
     if let Some(problem) = output_schema
         .as_ref()
@@ -227,7 +224,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
     };
-    let accepted = cx.engine.send_reserved(
+    let (accepted, entry) = cx.engine.enqueue_message(
         &target.thread_id,
         &ClientMsgId::from_raw(format!("s1-send:{command}")),
         NewMessage {
@@ -246,13 +243,12 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
                 Placement::Back
             },
         },
-        &reservation,
     )?;
-    let entry = cx
-        .store()
-        .queued(&target.thread_id)?
-        .into_iter()
-        .find(|entry| entry.item_id == accepted.item_id);
+    let dispatch = if accepted.queued && matches!(dispatch, Dispatch::Start) {
+        Dispatch::Queue
+    } else {
+        dispatch
+    };
     let queued_run = entry.as_ref().map(|entry| entry.turn_id.clone());
     let (run_id, status, delivery) = match &dispatch {
         Dispatch::Steer(run) => {
@@ -280,6 +276,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             Delivery::Started,
         ),
     };
+    cx.engine.wake(&target.thread_id);
     let task_id = match (&dispatch, entry.as_ref()) {
         (Dispatch::Steer(_), _) | (_, None) => None,
         (_, Some(entry)) => follow_up_task(cx, &caller, &target, entry)?,

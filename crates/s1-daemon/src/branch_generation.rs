@@ -68,7 +68,9 @@ pub(crate) async fn rename_first_branch(
     let Some(branch) = generated_branch(provider.generate(request)).await else {
         return Some(expected);
     };
-    let _guard = shared.worktree_creation.lock().await;
+    let common = worktree::common_dir(cwd).await.ok()?;
+    let _guard = shared.checkout_lock(cwd).lock_owned().await;
+    let _repo = shared.checkout_lock(&common).lock_owned().await;
     let current = shared.store.thread(thread_id).ok()?;
     if current.worktree_removed
         || current.worktree_path.as_deref() != Some(&path)

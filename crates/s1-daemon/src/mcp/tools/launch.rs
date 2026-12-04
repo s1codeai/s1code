@@ -406,11 +406,19 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             .map_err(|_| ToolError::invalid("The project was not found."))?
     };
     let scratch = project.is_scratch();
-    let reservation = cx.engine.workspace_creation().lock().await;
     let command = args
         .client_request_id
         .as_ref()
         .map(|key| launch_command(cx, key));
+    let _request = match &command {
+        Some(command) => Some(
+            cx.engine
+                .checkout_lock(std::path::Path::new(command))
+                .lock_owned()
+                .await,
+        ),
+        None => None,
+    };
     if let Some(command) = &command
         && let Some(stored) = cx.store().receipt(command)?
     {
@@ -452,7 +460,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
     }
     let prepared = cx
         .engine
-        .prepare_workspace(&project, &strategy, &reservation)
+        .prepare_workspace(&project, &strategy)
         .await
         .map_err(|error| {
             worktree_problem(
@@ -526,7 +534,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         );
     }
     let run_id = if has_message {
-        let accepted = cx.engine.send_reserved(
+        let (_, entry) = cx.engine.enqueue_message(
             &thread.thread_id,
             &ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id)),
             NewMessage {
@@ -538,13 +546,9 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
                 attachments: claimed,
                 ..NewMessage::text(message)
             },
-            &reservation,
         )?;
-        cx.store()
-            .queued(&thread.thread_id)?
-            .into_iter()
-            .find(|entry| entry.item_id == accepted.item_id)
-            .map(|entry| entry.turn_id)
+        cx.engine.wake(&thread.thread_id);
+        entry.map(|entry| entry.turn_id)
     } else {
         None
     };
@@ -641,7 +645,6 @@ pub async fn create_threads(
             "threads must contain between 1 and {MAX_BATCH_THREADS} entries."
         )));
     }
-    let reservation = cx.engine.workspace_creation().lock().await;
     let parent = cx.live_caller().map_err(|_| {
         ToolError::new(
             FailureCode::ParentNotActive,
@@ -659,6 +662,11 @@ pub async fn create_threads(
             "command:mcp:{}:create-thread:{key}:{index}",
             cx.scope.provider_session_id
         );
+        let _request = cx
+            .engine
+            .checkout_lock(std::path::Path::new(&command))
+            .lock_owned()
+            .await;
         if let Some(stored) = cx.store().receipt(&command)? {
             created.push(serde_json::from_value(stored)?);
             continue;
@@ -715,9 +723,9 @@ pub async fn create_threads(
         });
         let run_id = match &request.prompt {
             Some(prompt) => {
-                let accepted = cx
+                let (_, entry) = cx
                     .engine
-                    .send_reserved(
+                    .enqueue_message(
                         &thread.thread_id,
                         &ClientMsgId::from_raw(format!("s1-create:{command}")),
                         NewMessage {
@@ -727,7 +735,6 @@ pub async fn create_threads(
                             }),
                             ..NewMessage::text(prompt.as_str())
                         },
-                        &reservation,
                     )
                     .map_err(|err| {
                         ToolError::new(
@@ -735,11 +742,8 @@ pub async fn create_threads(
                             format!("Unable to start thread {}: {err}", index + 1),
                         )
                     })?;
-                cx.store()
-                    .queued(&thread.thread_id)?
-                    .into_iter()
-                    .find(|entry| entry.item_id == accepted.item_id)
-                    .map(|entry| entry.turn_id)
+                cx.engine.wake(&thread.thread_id);
+                entry.map(|entry| entry.turn_id)
             }
             None => None,
         };

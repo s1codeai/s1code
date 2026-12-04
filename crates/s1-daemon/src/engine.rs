@@ -78,15 +78,16 @@ impl Engine {
         let hub = Arc::new(Hub::new());
         let worktree_cleanup_requested = Arc::new(tokio::sync::Notify::new());
         let worktree_sizes = Arc::new(crate::worktree_cleanup::WorktreeSizes::default());
-        Arc::new(Self {
+        Arc::new_cyclic(|engine| Self {
             shared: Shared {
+                engine: engine.clone(),
                 store,
                 hub: hub.clone(),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
-                worktree_creation: Arc::default(),
+                checkout_reservations: Arc::default(),
                 worktree_cleanup_requested: worktree_cleanup_requested.clone(),
                 worktree_sizes: worktree_sizes.clone(),
             },
@@ -104,14 +105,15 @@ impl Engine {
         })
     }
 
-    pub(crate) fn workspace_creation(&self) -> &tokio::sync::Mutex<()> {
-        &self.shared.worktree_creation
+    pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        self.shared.checkout_lock(path)
     }
 
-    pub(crate) fn try_reserve_checkout(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, RpcError> {
-        self.workspace_creation()
-            .try_lock()
-            .map_err(|_| RpcError::new(ErrorCode::CheckoutBusy).with("retryable", true))
+    pub(crate) async fn reserve_thread(
+        &self,
+        thread: &ThreadId,
+    ) -> crate::store::StoreResult<(PathBuf, tokio::sync::OwnedMutexGuard<()>)> {
+        self.shared.reserve_thread(thread).await
     }
 
     pub(crate) fn runtime_shared(&self) -> &Shared {
@@ -517,7 +519,7 @@ impl Engine {
         }
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
-        let _reservation = self.workspace_creation().lock().await;
+        let (_, _reservation) = self.reserve_thread(thread_id).await?;
         let thread = self.store().thread(thread_id)?;
         let children = self.store().delete_thread(thread_id)?;
         self.request_worktree_cleanup();
@@ -550,8 +552,8 @@ impl Engine {
         tokio::spawn(async move { checkpoints.clean_up(&store).await });
     }
 
-    pub fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
-        let _reservation = self.try_reserve_checkout()?;
+    pub async fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
+        let (_, _reservation) = self.reserve_thread(&params.parent_thread_id).await?;
         self.thread_workspace(&params.parent_thread_id)?;
         let parent = self.store().thread(&params.parent_thread_id)?;
         if parent.creation_source == CreationSource::SideChat {
@@ -753,14 +755,9 @@ impl Engine {
             }
             s1_protocol::ops::ThreadMoveToWorktree::NAME => {
                 let params = request.params::<s1_protocol::ops::ThreadMoveToWorktree>()?;
-                let reservation = self.try_reserve_checkout()?;
                 to_value(
-                    self.move_to_worktree(
-                        params,
-                        crate::workspace::MoveOrigin::Client,
-                        &reservation,
-                    )
-                    .await,
+                    self.move_to_worktree(params, crate::workspace::MoveOrigin::Client)
+                        .await,
                 )
             }
             s1_protocol::ops::WorktreeList::NAME => {
@@ -799,10 +796,12 @@ impl Engine {
             }
             GitStatusRefresh::NAME => {
                 let params = request.params::<GitStatusRefresh>()?;
-                let reservation = self.workspace_creation().lock().await;
-                if let Err(error) = self
-                    .reconcile_worktree(&params.thread_id, &reservation)
-                    .await
+                let path = self.shared.checkout_path(&params.thread_id)?;
+                let thread = self.store().thread(&params.thread_id)?;
+                if (thread.worktree_removed
+                    || thread.worktree_path.is_some() && !path.join(".git").exists())
+                    && let Ok(_guard) = self.checkout_lock(&path).try_lock_owned()
+                    && let Err(error) = self.reconcile_worktree(&params.thread_id).await
                 {
                     if error.code == ErrorCode::WorktreeUnavailable {
                         return to_value(Ok(Option::<s1_protocol::model::GitStatus>::None));
@@ -914,7 +913,7 @@ impl Engine {
             }
             ThreadFork::NAME => {
                 let params = request.params::<ThreadFork>()?;
-                to_value(self.fork_thread(&params))
+                to_value(self.fork_thread(&params).await)
             }
             WorkspaceFileRead::NAME => {
                 let params = request.params::<WorkspaceFileRead>()?;
@@ -923,9 +922,8 @@ impl Engine {
             }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;
-                let reservation = self.workspace_creation().lock().await;
-                self.reconcile_worktree(&params.thread_id, &reservation)
-                    .await?;
+                let (_, _reservation) = self.reserve_thread(&params.thread_id).await?;
+                self.reconcile_worktree(&params.thread_id).await?;
                 let cwd = self.thread_workspace(&params.thread_id)?;
                 to_value(self.terminals.open(
                     params.thread_id,
@@ -1023,10 +1021,7 @@ impl Engine {
                 let strategy = params
                     .workspace_strategy
                     .unwrap_or(WorkspaceStrategy::Root { branch: None });
-                let reservation = self.workspace_creation().lock().await;
-                let prepared = self
-                    .prepare_workspace(&project, &strategy, &reservation)
-                    .await?;
+                let prepared = self.prepare_workspace(&project, &strategy).await?;
                 let thread = match prepared.record(
                     self,
                     NewThread {
@@ -1068,15 +1063,7 @@ impl Engine {
             }
             MessageSend::NAME => {
                 let params = request.params::<MessageSend>()?;
-                #[cfg(all(debug_assertions, feature = "fake-agent"))]
-                let _fixture = (std::env::var_os("S1_FAKE_AGENT").is_some()
-                    && std::env::var_os("S1_FAKE_CHECKOUT_BUSY").is_some()
-                    && params.text == "Check the checkout reservation")
-                    .then(|| self.workspace_creation().try_lock().ok())
-                    .flatten();
-                let reservation = self.try_reserve_checkout()?;
-                self.reconcile_worktree(&params.thread_id, &reservation)
-                    .await?;
+                self.reconcile_before_send(&params.thread_id).await?;
                 if params.fresh_context
                     && !self
                         .store()
@@ -1086,14 +1073,13 @@ impl Engine {
                     return Err(RpcError::new(ErrorCode::ContextTransferPending)
                         .with("thread_id", params.thread_id.to_string()));
                 }
-                to_value(self.send_reserved(
+                to_value(self.send_message(
                     &params.thread_id,
                     &params.client_msg_id,
                     NewMessage {
                         fresh_context: params.fresh_context,
                         ..NewMessage::text(params.text)
                     },
-                    &reservation,
                 ))
             }
             RunCancel::NAME => {
@@ -1244,36 +1230,48 @@ impl Engine {
         client_msg_id: &ClientMsgId,
         message: NewMessage,
     ) -> Result<MessageAccepted, RpcError> {
-        let reservation = self.try_reserve_checkout()?;
-        self.send_reserved(thread_id, client_msg_id, message, &reservation)
+        let (accepted, _) = self.enqueue_message(thread_id, client_msg_id, message)?;
+        self.wake(thread_id);
+        Ok(accepted)
     }
 
-    pub(crate) fn send_reserved(
+    pub(crate) fn enqueue_message(
         &self,
         thread_id: &ThreadId,
         client_msg_id: &ClientMsgId,
         message: NewMessage,
-        _reservation: &tokio::sync::MutexGuard<'_, ()>,
-    ) -> Result<MessageAccepted, RpcError> {
+    ) -> Result<(MessageAccepted, Option<Box<crate::store::QueuedMessage>>), RpcError> {
+        let reservation = self
+            .checkout_lock(&self.shared.checkout_path(thread_id)?)
+            .try_lock_owned();
         let thread = self.store().thread(thread_id)?;
-        self.verify_worktree_present(&thread)?;
-        let busy = thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
+        if reservation.is_ok() {
+            self.verify_worktree_present(&thread)?;
+        }
+        let busy = reservation.is_err()
+            || thread.status.is_busy()
+            || self.store().queue_len(thread_id)? > 0;
         let accepted = match self
             .store()
             .enqueue(thread_id, client_msg_id, message, now_ms())?
         {
-            Enqueued::New(entry) => MessageAccepted {
-                item_id: entry.item_id,
-                queued: busy,
-                duplicate: false,
-            },
-            Enqueued::Duplicate(item_id) => MessageAccepted {
-                item_id,
-                queued: false,
-                duplicate: true,
-            },
+            Enqueued::New(entry) => (
+                MessageAccepted {
+                    item_id: entry.item_id.clone(),
+                    queued: busy,
+                    duplicate: false,
+                },
+                Some(entry),
+            ),
+            Enqueued::Duplicate(item_id) => (
+                MessageAccepted {
+                    item_id,
+                    queued: false,
+                    duplicate: true,
+                },
+                None,
+            ),
         };
-        self.wake(thread_id);
         Ok(accepted)
     }
 

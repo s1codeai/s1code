@@ -395,7 +395,6 @@ pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
 async fn prepare_worktree(
     engine: &Engine,
     parent: &ThreadSummary,
-    reservation: &tokio::sync::MutexGuard<'_, ()>,
 ) -> ToolResult<PreparedWorkspace> {
     let project = engine.store().project(&parent.project_id)?;
     let root = PathBuf::from(&project.workspace_root);
@@ -407,7 +406,7 @@ async fn prepare_worktree(
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
     let (tree, _) = engine
-        .prepare_worktree_from_base(&root, &base.into(), None, false, reservation)
+        .prepare_worktree_from_base(&root, &base.into(), None, false)
         .await
         .map_err(|err| {
             ToolError::new(
@@ -436,7 +435,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             "Linked environments are not enabled here; say to enable Settings → Labs → Linked environments.",
         ));
     }
-    let reservation = cx.engine.workspace_creation().lock().await;
+    let (_, reservation) = cx.engine.reserve_thread(&cx.scope.thread_id).await?;
     let parent = cx.caller()?;
     cx.engine.thread_workspace(&parent.thread_id)?;
     if target
@@ -488,16 +487,19 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     );
     let at = now_ms();
     let project = cx.store().project(&parent.project_id)?;
+    let reservation =
+        (isolation == Isolation::Shared || project.is_scratch()).then_some(reservation);
     let workspace = match (isolation, project.is_scratch()) {
         (_, true) => match &parent.worktree_path {
             Some(path) => PreparedWorkspace::Existing {
                 path: PathBuf::from(path),
                 branch: None,
+                _reservation: None,
             },
             None => PreparedWorkspace::Root(None),
         },
         (Isolation::Shared, false) => PreparedWorkspace::Root(None),
-        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent, &reservation).await?,
+        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent).await?,
     };
     let child = match workspace.record(
         cx.engine,
@@ -550,7 +552,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         completed_at: None,
     };
     cx.store().insert_task(&task)?;
-    cx.engine.send_reserved(
+    cx.engine.send_message(
         &child.thread_id,
         &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
         NewMessage {
@@ -560,7 +562,6 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             }),
             ..NewMessage::text(task_prompt(&task.task, args.role))
         },
-        &reservation,
     )?;
     drop(reservation);
     match mode {

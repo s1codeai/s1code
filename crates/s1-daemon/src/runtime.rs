@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use s1_protocol::event::{
@@ -37,15 +37,61 @@ const CLIENT_NAME: &str = "s1code";
 
 #[derive(Clone)]
 pub struct Shared {
+    pub(crate) engine: Weak<crate::engine::Engine>,
     pub store: Arc<Store>,
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
-    pub(crate) worktree_creation: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) checkout_reservations: Arc<CheckoutReservations>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
+}
+
+#[derive(Default)]
+pub(crate) struct CheckoutReservations(Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>);
+
+impl Shared {
+    pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let key =
+            crate::worktrees_directory::real_location(path).unwrap_or_else(|| path.to_owned());
+        let mut locks = self
+            .checkout_reservations
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(key, Arc::downgrade(&lock));
+        lock
+    }
+
+    pub(crate) fn checkout_path(&self, id: &ThreadId) -> crate::store::StoreResult<PathBuf> {
+        let thread = self.store.thread(id)?;
+        Ok(PathBuf::from(
+            match thread.worktree_path.filter(|path| !path.is_empty()) {
+                Some(path) => path,
+                None => self.store.project(&thread.project_id)?.workspace_root,
+            },
+        ))
+    }
+
+    pub(crate) async fn reserve_thread(
+        &self,
+        id: &ThreadId,
+    ) -> crate::store::StoreResult<(PathBuf, tokio::sync::OwnedMutexGuard<()>)> {
+        loop {
+            let path = self.checkout_path(id)?;
+            let guard = self.checkout_lock(&path).lock_owned().await;
+            if self.checkout_path(id)? == path {
+                return Ok((path, guard));
+            }
+        }
+    }
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -369,11 +415,19 @@ impl Runtime {
         {
             return;
         }
-        let checkout = self.shared.worktree_creation.clone().lock_owned().await;
-        if self
-            .store()
-            .thread(&self.thread_id)
-            .is_ok_and(|thread| thread.worktree_removed)
+        let Ok((path, checkout)) = self.shared.reserve_thread(&self.thread_id).await else {
+            return;
+        };
+        let Ok(thread) = self.store().thread(&self.thread_id) else {
+            return;
+        };
+        if thread.worktree_removed {
+            return;
+        }
+        if thread.worktree_path.is_some()
+            && !path.join(".git").exists()
+            && let Some(engine) = self.shared.engine.upgrade()
+            && engine.reconcile_worktree(&self.thread_id).await.is_err()
         {
             return;
         }
@@ -1542,7 +1596,7 @@ impl Runtime {
         &mut self,
         params: &s1_protocol::checkpoint::CheckpointRollbackParams,
     ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
-        let _reservation = self.shared.worktree_creation.clone().lock_owned().await;
+        let (_, _reservation) = self.shared.reserve_thread(&self.thread_id).await?;
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }

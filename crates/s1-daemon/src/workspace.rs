@@ -87,6 +87,7 @@ pub(crate) enum PreparedWorkspace {
     Existing {
         path: PathBuf,
         branch: Option<String>,
+        _reservation: Option<tokio::sync::OwnedMutexGuard<()>>,
     },
     New {
         repository: PathBuf,
@@ -103,7 +104,7 @@ impl PreparedWorkspace {
     ) -> Result<ThreadSummary, StoreError> {
         let (path, branch) = match self {
             Self::Root(branch) => (None, branch.as_deref()),
-            Self::Existing { path, branch } => (Some(path.as_path()), branch.as_deref()),
+            Self::Existing { path, branch, .. } => (Some(path.as_path()), branch.as_deref()),
             Self::New { tree, .. } => (Some(tree.path.as_path()), Some(tree.branch.as_str())),
         };
         engine.store().create_thread_at(
@@ -123,6 +124,10 @@ impl PreparedWorkspace {
 
     pub(crate) async fn rollback(self, engine: &Engine) {
         if let Self::New { repository, tree } = self {
+            let _repo = match worktree::common_dir(&repository).await {
+                Ok(common) => Some(engine.checkout_lock(&common).lock_owned().await),
+                Err(_) => None,
+            };
             engine.rollback_worktree_claim(&repository, &tree).await;
         }
     }
@@ -170,7 +175,6 @@ impl Engine {
         &self,
         project: &ProjectSummary,
         strategy: &WorkspaceStrategy,
-        reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<PreparedWorkspace, WorkspaceError> {
         if project.is_scratch() {
             return Ok(PreparedWorkspace::Root(None));
@@ -193,6 +197,7 @@ impl Engine {
                 let path = nonempty(worktree_path, "worktreePath")?;
                 let wanted =
                     std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
+                let reservation = self.checkout_lock(&wanted).lock_owned().await;
                 let registered = worktree::worktree_paths(root)
                     .await
                     .into_iter()
@@ -207,6 +212,7 @@ impl Engine {
                 Ok(PreparedWorkspace::Existing {
                     path: wanted,
                     branch,
+                    _reservation: Some(reservation),
                 })
             }
             WorkspaceStrategy::Worktree {
@@ -220,7 +226,6 @@ impl Engine {
                         base_ref,
                         branch,
                         start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
-                        reservation,
                     )
                     .await?;
                 Ok(PreparedWorkspace::New {
@@ -237,7 +242,6 @@ impl Engine {
         base_ref: &WorktreeBaseRef,
         branch: Option<&str>,
         start_from_origin: bool,
-        _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<(Worktree, bool), WorkspaceError> {
         let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
         let tree = self.add_worktree(root, &base, branch).await?;
@@ -313,6 +317,7 @@ impl Engine {
         base: &WorktreeBase,
         branch: Option<&str>,
     ) -> Result<Worktree, WorkspaceError> {
+        let _repo = self.checkout_lock(&base.common).lock_owned().await;
         let existing = worktree::local_branches(root).await;
         let branch = match branch {
             Some(branch) => {
@@ -372,7 +377,6 @@ impl Engine {
         &self,
         params: ThreadMoveToWorktreeParams,
         origin: MoveOrigin,
-        _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ThreadMovedToWorktree, RpcError> {
         let id = &params.thread_id;
         let thread = self.local_handoff_thread(id)?;
@@ -400,6 +404,9 @@ impl Engine {
             start_from_origin,
         )
         .await?;
+        let (_, reservation) = self.reserve_thread(id).await?;
+        self.local_handoff_thread(id)?;
+        self.assert_checkout_idle(root, exempt).await?;
         let tree = self.add_worktree(root, &base, branch).await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {
@@ -414,11 +421,13 @@ impl Engine {
         let updated = match applied {
             Ok(updated) => updated,
             Err(error) => {
+                let _repo = self.checkout_lock(&base.common).lock_owned().await;
                 self.rollback_worktree_claim(root, &tree).await;
                 return Err(error);
             }
         };
         self.release_worktree_claim(root, &tree).await;
+        drop(reservation);
         self.reload(id);
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(updated),
@@ -495,7 +504,6 @@ impl Engine {
     }
 
     pub async fn recover_worktree_claims(&self) -> Result<(), RpcError> {
-        let _checkout = self.workspace_creation().lock().await;
         let threads = self.store().threads()?;
         let roots = self.managed_worktree_roots();
         for claim in self.store().worktree_claims()? {
@@ -565,7 +573,6 @@ mod tests {
         let project = store
             .create_project(repo.to_str().unwrap(), "test", None, now_ms())
             .unwrap();
-        let reservation = engine.workspace_creation().lock().await;
         let prepared = engine
             .prepare_workspace(
                 &project,
@@ -574,7 +581,6 @@ mod tests {
                     branch: Some("recovery/recorded".into()),
                     start_from_origin: Some(false),
                 },
-                &reservation,
             )
             .await
             .unwrap();
@@ -604,7 +610,6 @@ mod tests {
                 .contains("locked s1code-create-")
         );
 
-        drop(reservation);
         engine.recover_worktree_claims().await.unwrap();
         assert!(store.worktree_claims().unwrap().is_empty());
         assert!(
@@ -614,37 +619,67 @@ mod tests {
                 .contains("locked")
         );
         let restored = store.thread(&thread.thread_id).unwrap();
-        let reservation = engine.workspace_creation().lock().await;
-        let message = s1_protocol::ids::ClientMsgId::new();
-        let sent = engine.send_message(
-            &thread.thread_id,
-            &message,
-            crate::store::NewMessage::text("reserved"),
-        );
-        let error = sent.unwrap_err();
-        assert_eq!(error.code, ErrorCode::CheckoutBusy);
-        assert_eq!(error.params["retryable"], true);
-        assert_eq!(store.queue_len(&thread.thread_id).unwrap(), 0);
-        store
-            .worktree_removed(&[restored.worktree_path.clone().unwrap()])
+        let local = store
+            .create_thread(
+                NewThread {
+                    project_id: thread.project_id.clone(),
+                    parent_thread_id: None,
+                    title: "Local checkout".into(),
+                    agent_id: thread.agent_id.clone(),
+                    model_id: None,
+                    effort: None,
+                    permission_mode: thread.permission_mode,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                now_ms(),
+            )
             .unwrap();
-        drop(reservation);
-        let sent = engine.send_message(
-            &thread.thread_id,
-            &message,
-            crate::store::NewMessage::text("reserved"),
-        );
-        assert_eq!(sent.unwrap_err().code, ErrorCode::WorktreeUnavailable);
-        assert!(!restored.worktree_removed);
-        assert_eq!(restored.worktree_path, thread.worktree_path);
+        let reservation = engine
+            .checkout_lock(Path::new(restored.worktree_path.as_deref().unwrap()))
+            .lock_owned()
+            .await;
+        let message = s1_protocol::ids::ClientMsgId::new();
+        engine
+            .send_message(
+                &local.thread_id,
+                &s1_protocol::ids::ClientMsgId::new(),
+                crate::store::NewMessage::text("local"),
+            )
+            .unwrap();
+        let sent = engine
+            .send_message(
+                &thread.thread_id,
+                &message,
+                crate::store::NewMessage::text("reserved"),
+            )
+            .unwrap();
+        assert!(sent.queued);
+        assert_eq!(store.queue_len(&thread.thread_id).unwrap(), 1);
         let path = Path::new(restored.worktree_path.as_deref().unwrap());
         assert_eq!(
             worktree::current_branch(path).await.as_deref(),
             Some("recovery/recorded")
         );
+        let head = worktree::head(path).await.unwrap();
+        worktree::git(&repo, &["worktree", "remove", "--", path.to_str().unwrap()])
+            .await
+            .unwrap();
+        store
+            .worktree_removed(&[path.to_string_lossy().into_owned()])
+            .unwrap();
+        drop(reservation);
+        assert_eq!(store.queue_len(&thread.thread_id).unwrap(), 1);
         assert_eq!(
-            worktree::head(path).await.unwrap(),
-            worktree::head(&repo).await.unwrap()
+            store.thread(&thread.thread_id).unwrap().worktree_recovery,
+            Some(s1_protocol::worktree::WorktreeRecovery::Restorable)
+        );
+        assert_eq!(
+            worktree::resolve_commit(&repo, "refs/heads/recovery/recorded")
+                .await
+                .unwrap(),
+            head
         );
     }
 }

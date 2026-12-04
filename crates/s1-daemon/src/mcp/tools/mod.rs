@@ -257,7 +257,7 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::ThreadOrganize => encode(manage::organize(cx, decode(args)?).await),
         ToolName::ThreadConfigure => encode(manage::configure(cx, decode(args)?).await),
         ToolName::ThreadSearch => encode(search::search(cx, decode(args)?)),
-        ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?)),
+        ToolName::ThreadTransfer => encode(transfer::transfer(cx, decode(args)?).await),
         ToolName::WorktreeStatus => encode(worktrees::status(cx, decode(args)?)),
         ToolName::WorktreeList => encode(worktrees::list(cx, decode(args)?).await),
         ToolName::WorktreeHandoff => encode(worktrees::handoff(cx, decode(args)?).await),

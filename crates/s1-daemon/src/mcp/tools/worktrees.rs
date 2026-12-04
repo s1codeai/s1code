@@ -502,7 +502,6 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let start_from_origin = args
         .start_from_origin
         .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
-    let reservation = cx.engine.try_reserve_checkout()?;
     let moved = cx
         .engine
         .move_to_worktree(
@@ -513,7 +512,6 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                 start_from_origin: Some(start_from_origin),
             },
             crate::workspace::MoveOrigin::Agent,
-            &reservation,
         )
         .await
         .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
@@ -523,7 +521,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let started_from_origin = moved.started_from_origin;
     let continuation = match args.continuation_prompt {
         Some(prompt) => {
-            let accepted = cx.engine.send_reserved(
+            let accepted = cx.engine.send_message(
                 &id,
                 &ClientMsgId::from_raw(format!("s1-handoff:{id}")),
                 NewMessage {
@@ -534,7 +532,6 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                     }),
                     ..NewMessage::text(prompt.as_str())
                 },
-                &reservation,
             );
             match accepted {
                 Ok(accepted) => Continuation::Scheduled {

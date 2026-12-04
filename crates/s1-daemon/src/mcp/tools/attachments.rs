@@ -308,7 +308,6 @@ fn resolve(
 }
 
 pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
-    let reservation = cx.engine.try_reserve_checkout()?;
     let caller = cx.live_caller()?;
     if args.attachments.is_empty() {
         return Err(ToolError::invalid("attachments needs at least one item."));
@@ -323,9 +322,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             "Unarchive the target thread before sending attachments.",
         ));
     }
-    cx.engine
-        .reconcile_worktree(&target.thread_id, &reservation)
-        .await?;
+    cx.engine.reconcile_before_send(&target.thread_id).await?;
     let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
     if let Some(problem) = limit_error(&resolved) {
         return Err(ToolError::new(FailureCode::OrchestrationError, problem));
@@ -365,7 +362,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
                 && target.status == ThreadStatus::Running
         })
         .map(|run| run.turn_id);
-    let accepted = cx.engine.send_reserved(
+    let accepted = cx.engine.enqueue_message(
         &target.thread_id,
         &ClientMsgId::from_raw(format!("mcp:{}", uuid::Uuid::new_v4())),
         NewMessage {
@@ -377,9 +374,8 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             attachments: resolved,
             ..NewMessage::text(args.message.0)
         },
-        &reservation,
     );
-    let accepted = match accepted {
+    let (accepted, entry) = match accepted {
         Ok(accepted) => accepted,
         Err(err) => {
             let dir = cx.engine.mcp().attachments.dir();
@@ -391,12 +387,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
             return Err(err.into());
         }
     };
-    let queued = cx
-        .store()
-        .queued(&target.thread_id)?
-        .into_iter()
-        .find(|entry| entry.item_id == accepted.item_id)
-        .map(|entry| entry.turn_id);
+    let queued = entry.map(|entry| entry.turn_id);
     let (run_id, status) = match steerable {
         Some(run) => {
             if let Some(queued) = &queued {
@@ -407,6 +398,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
         None if accepted.queued => (queued.unwrap_or_default(), Status::Queued),
         None => (queued.unwrap_or_default(), Status::Starting),
     };
+    cx.engine.wake(&target.thread_id);
     Ok(Sent {
         thread_id: target.thread_id,
         message_id: accepted.item_id,

@@ -194,11 +194,7 @@ impl Engine {
         ))
     }
 
-    pub(crate) async fn reconcile_worktree(
-        &self,
-        id: &ThreadId,
-        _reservation: &tokio::sync::MutexGuard<'_, ()>,
-    ) -> Result<(), RpcError> {
+    pub(crate) async fn reconcile_worktree(&self, id: &ThreadId) -> Result<(), RpcError> {
         let thread = self.store().thread(id)?;
         let Some(path) = &thread.worktree_path else {
             return Ok(());
@@ -214,12 +210,23 @@ impl Engine {
         }
     }
 
+    pub(crate) async fn reconcile_before_send(&self, id: &ThreadId) -> Result<(), RpcError> {
+        let path = self.runtime_shared().checkout_path(id)?;
+        if let Ok(_guard) = self.checkout_lock(&path).try_lock_owned() {
+            let thread = self.store().thread(id)?;
+            if thread.worktree_removed
+                || thread.worktree_path.is_some() && !path.join(".git").exists()
+            {
+                self.reconcile_worktree(id).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn reconcile_worktrees_on_startup(&self) -> Result<(), RpcError> {
-        let reservation = self.workspace_creation().lock().await;
         for thread in self.store().threads()? {
-            if let Err(error) = self
-                .reconcile_worktree(&thread.thread_id, &reservation)
-                .await
+            let (_, _reservation) = self.reserve_thread(&thread.thread_id).await?;
+            if let Err(error) = self.reconcile_worktree(&thread.thread_id).await
                 && error.code != ErrorCode::WorktreeUnavailable
             {
                 return Err(error);
@@ -229,8 +236,15 @@ impl Engine {
     }
 
     pub(crate) async fn restore_worktree(&self, id: &ThreadId) -> Result<(), RpcError> {
-        let _reservation = self.workspace_creation().lock().await;
+        let (_, reservation) = self.reserve_thread(id).await?;
         let thread = self.store().thread(id)?;
+        let project = self.store().project(&thread.project_id)?;
+        let repository = Path::new(&project.workspace_root);
+        let common = worktree::common_dir(repository).await.ok();
+        let _repo = match &common {
+            Some(common) => Some(self.checkout_lock(common).lock_owned().await),
+            None => None,
+        };
         let Some(path) = &thread.worktree_path else {
             return Err(RpcError::not_found("worktree", id));
         };
@@ -256,8 +270,6 @@ impl Engine {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
 
-        let project = self.store().project(&thread.project_id)?;
-        let repository = Path::new(&project.workspace_root);
         let tree = Worktree::new(PathBuf::from(path), plan.branch);
         let preserved_base = self
             .store()
@@ -301,6 +313,8 @@ impl Engine {
             return Err(unavailable(path, status));
         }
         self.publish_worktree_recovery(path, None)?;
+        drop(_repo);
+        drop(reservation);
         let _ = crate::git::status::refresh_thread(self.runtime_shared(), id).await;
         Ok(())
     }
