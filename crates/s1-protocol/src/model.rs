@@ -266,7 +266,6 @@ pub struct Capabilities {
     pub questions: bool,
     pub attachments: Vec<crate::attachment::AttachmentKind>,
     pub reports_usage: bool,
-    #[serde(default)]
     pub rollback: bool,
 }
 

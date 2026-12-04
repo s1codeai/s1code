@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 12;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -310,32 +310,18 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
                 files_json  TEXT NOT NULL DEFAULT '[]',
                 captured_at INTEGER NOT NULL,
                 PRIMARY KEY (thread_id, ordinal)
-            );",
-        )?;
-        tx.pragma_update(None, "user_version", 12)?;
-        tx.commit()?;
-    }
-    if version < 13 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE turns ADD COLUMN agent_id TEXT;
+            );
+             CREATE TABLE checkpoint_cleanups (
+                thread_id      TEXT PRIMARY KEY,
+                worktree_path  TEXT,
+                workspace_root TEXT NOT NULL
+            );
+             ALTER TABLE turns ADD COLUMN agent_id TEXT;
              ALTER TABLE turns ADD COLUMN native_turn_id TEXT;
              ALTER TABLE turns ADD COLUMN rolled_back_at INTEGER;
              ALTER TABLE threads ADD COLUMN resume_at TEXT;",
         )?;
-        tx.pragma_update(None, "user_version", 13)?;
-        tx.commit()?;
-    }
-    if version < 14 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE checkpoint_cleanups (
-                thread_id      TEXT PRIMARY KEY,
-                worktree_path  TEXT,
-                workspace_root TEXT NOT NULL
-            );",
-        )?;
-        tx.pragma_update(None, "user_version", 14)?;
+        tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
