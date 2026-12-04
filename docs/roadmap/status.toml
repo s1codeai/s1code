@@ -264,6 +264,36 @@ commit = "e5fb3c3"
 note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
 date = "2026-12-04"
 
+[items."M6.10"]
+status = "done"
+commit = "ced363b"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
+date = "2026-12-04"
+
+[items."M6.11"]
+status = "done"
+commit = "ced363b"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
+date = "2026-12-04"
+
+[items."M6.12"]
+status = "done"
+commit = "ced363b"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
+date = "2026-12-04"
+
+[items."M6.13"]
+status = "done"
+commit = "ced363b"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
+date = "2026-12-04"
+
+[items."M6.14"]
+status = "done"
+commit = "ced363b"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。"
+date = "2026-12-04"
+
 [items."M6.2"]
 status = "done"
 commit = "e5fb3c3"
