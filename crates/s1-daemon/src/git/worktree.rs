@@ -184,16 +184,6 @@ pub async fn fetch_remote_base(cwd: &Path, base_ref: &str) -> Option<(String, St
     Some((sha, tracking))
 }
 
-pub fn temporary_branch() -> String {
-    let hex: String = uuid::Uuid::new_v4()
-        .simple()
-        .to_string()
-        .chars()
-        .take(8)
-        .collect();
-    format!("s1code/{hex}")
-}
-
 fn branch_prefix(branch: &str) -> String {
     let flat = branch.replace('/', "-");
     let mut end = flat.len().min(BRANCH_PREFIX_MAX_BYTES);
@@ -401,6 +391,5 @@ pub(crate) mod tests {
             "feature/a-very-long-branch-name",
         );
         assert!(next.to_string_lossy().ends_with("-2"));
-        assert!(temporary_branch().starts_with("s1code/"));
     }
 }

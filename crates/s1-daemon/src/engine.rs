@@ -56,7 +56,6 @@ pub struct Engine {
     paths: Mutex<DaemonPaths>,
     refresh_now: tokio::sync::Notify,
     terminals: Arc<crate::terminal::Terminals>,
-    pub(crate) worktree_creation: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -79,6 +78,7 @@ impl Engine {
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
+                worktree_creation: Arc::default(),
             },
             clock,
             name: name.to_owned(),
@@ -86,8 +86,11 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
             terminals: Arc::default(),
-            worktree_creation: tokio::sync::Mutex::new(()),
         })
+    }
+
+    pub(crate) fn workspace_creation(&self) -> &tokio::sync::Mutex<()> {
+        &self.shared.worktree_creation
     }
 
     pub fn clock(&self) -> Clock {

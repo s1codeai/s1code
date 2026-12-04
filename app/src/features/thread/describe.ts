@@ -50,6 +50,7 @@ const systemTexts: Record<SystemCode, () => string> = {
   agentError: () => t("system.agentError"),
   agentAuthRequired: () => t("system.authRequired"),
   sideChatContext: () => t("system.sideChatContext"),
+  branchNotRenamed: () => t("system.branchNotRenamed"),
 };
 
 function systemText(code: SystemCode | null | undefined): string {

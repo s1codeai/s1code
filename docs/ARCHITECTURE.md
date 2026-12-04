@@ -243,7 +243,7 @@ Thread 流的订阅规则：
 
 侧聊由 `thread.fork { parent_thread_id }` 创建：新线程设 `parent_thread_id` 与 `creation_source: side_chat`，继承父线程的项目、worktree、Agent、模型、强度、权限档位与交互模式；侧聊里不能再开侧聊，父线程没有用户消息时也拒绝。前言不按厂商分支，也暂不使用原生会话 fork：创建时登记一条 `side_chat` 类型的待消费上下文转交，首轮在 provider 连接就绪后把固定框定语与父线程用户和 Agent 文本的摘要（保留最新，至多 8000 字符）拼到提示词前面，因此 Claude Code、Codex、agy 与 Fake 走同一条路径。用户可见的时间线里只多一条 `side_chat_context` 系统项，不复制父线程历史。删除或归档（含取消归档）父线程时级联到它的侧聊；侧聊仍在 `EnvSnapshot.threads` 中，客户端按 `creation_source` 把它们从左栏隐藏。
 
-`thread.create` 与 `s1_thread_launch` 共用工作区准备逻辑。工作区策略支持项目目录、已登记的工作树，以及从基准 ref 新建的工作树。创建时 Git 锁保护检出，Daemon 在同一条数据库记录保存线程、分支和路径后释放锁。设置的工作树目录只影响新检出，Daemon 记录自定义目录的历史。
+`thread.create` 与 `s1_thread_launch` 共用工作区准备逻辑。工作区策略支持项目目录、已登记的工作树，以及从基准 ref 新建的工作树。创建时 Git 锁保护检出，Daemon 在同一条数据库记录保存线程、分支和路径后释放锁。设置的工作树目录只影响新检出，Daemon 记录自定义目录的历史。新建工作树的临时分支在首次用户轮次启动驱动前由支持文本生成的 Agent 命名。命名失败或超过 20 秒会保留临时分支，并在线程中显示提示。重命名后，Daemon 同步该工作树上仍记录旧分支名的线程。
 
 ### 7.3 事件与条目
 

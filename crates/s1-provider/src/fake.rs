@@ -224,6 +224,9 @@ impl Provider for FakeProvider {
         &self,
         request: crate::TextRequest,
     ) -> BoxFuture<Result<serde_json::Value, crate::TextError>> {
+        if request.schema["properties"]["branch"].is_object() {
+            return Box::pin(async { Ok(serde_json::json!({ "branch": "fix-parser" })) });
+        }
         let title = if request.prompt.contains("The previous title was") {
             "Regenerated Title"
         } else {

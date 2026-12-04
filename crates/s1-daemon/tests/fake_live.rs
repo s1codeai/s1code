@@ -1282,12 +1282,13 @@ async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
             .then_some(tasks)
         })
         .await;
+    let root = std::fs::canonicalize(h.temp.path().join("daemon/worktrees")).unwrap();
     let mut paths = BTreeSet::new();
     let mut contents = BTreeSet::new();
     for task in tasks {
         let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
         let path = PathBuf::from(child.worktree_path.unwrap());
-        assert!(path.starts_with(h.temp.path().join("daemon/worktrees")));
+        assert!(path.starts_with(&root));
         contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
         paths.insert(path);
     }
@@ -1611,4 +1612,69 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
         if text.contains("No attachments or file mentions.")))
     );
     assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
+    use s1_protocol::ops::{ThreadCreate, ThreadCreateParams, WorkspaceStrategy};
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let create = |workspace_strategy| {
+        let params = ThreadCreateParams {
+            workspace_strategy: Some(workspace_strategy),
+            project_id: project.clone(),
+            agent_id: "fake".into(),
+            title: Some("Name branch".into()),
+            permission_mode: None,
+            model_id: Some("edit".into()),
+            effort: None,
+            interaction_mode: None,
+        };
+        let engine = h.engine.clone();
+        async move {
+            let request = Request::new::<ThreadCreate>("create", &params).unwrap();
+            let value = engine.handle(&request).await.unwrap();
+            serde_json::from_value::<s1_protocol::ThreadSummary>(value).unwrap()
+        }
+    };
+    let tree = create(WorkspaceStrategy::Worktree {
+        base_ref: "main".into(),
+        branch: None,
+        start_from_origin: Some(false),
+    })
+    .await;
+    assert!(tree.branch.as_deref().unwrap().starts_with("s1code/"));
+    let path = tree.worktree_path.unwrap();
+    let shared = create(WorkspaceStrategy::ExistingWorktree {
+        worktree_path: path.clone(),
+        branch: None,
+    })
+    .await;
+    let temporary = tree.branch.as_deref().unwrap();
+    for (id, expected) in [
+        (&shared.thread_id, temporary),
+        (&tree.thread_id, "s1code/fix-parser"),
+    ] {
+        let mut events = h.engine.hub().subscribe_thread(id);
+        h.engine
+            .send_message(id, &ClientMsgId::new(), NewMessage::text("Fix the parser"))
+            .unwrap();
+        loop {
+            if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event()
+            {
+                break;
+            }
+        }
+        let actual = git(Path::new(&path), &["branch", "--show-current"]);
+        assert_eq!(actual.trim(), expected);
+    }
+    for id in [tree.thread_id, shared.thread_id] {
+        assert_eq!(
+            h.engine.store().thread(&id).unwrap().branch.as_deref(),
+            Some("s1code/fix-parser")
+        );
+    }
 }

@@ -536,6 +536,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
         .prepare_worktree_from_base(&root, &base_ref, Some(&branch), start_from_origin)
         .await
         .map_err(|err| operation_failed(format!("Unable to create the worktree: {err}")))?;
+    let branch = tree.branch.clone();
     let fresh = match own_thread(cx) {
         Ok(thread) => thread,
         Err(err) => {

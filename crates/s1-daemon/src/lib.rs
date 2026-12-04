@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod awake;
+mod branch_generation;
 pub mod checkpoint;
 pub mod clock;
 pub mod db;

@@ -1,3 +1,4 @@
+pub(crate) mod branch_name;
 pub mod checkpoint;
 pub mod process;
 pub(crate) mod worktree;

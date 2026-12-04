@@ -263,7 +263,7 @@ impl Store {
     }
 
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        self.create_thread_at(new, at, None, None)
+        self.create_thread_at(new, at, None, None, false)
     }
 
     pub(crate) fn create_thread_at(
@@ -272,6 +272,7 @@ impl Store {
         at: Timestamp,
         worktree_path: Option<String>,
         branch: Option<String>,
+        name_worktree_branch: bool,
     ) -> StoreResult<ThreadSummary> {
         let thread = ThreadSummary {
             thread_id: ThreadId::new(),
@@ -301,8 +302,8 @@ impl Store {
         self.lock().execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -318,7 +319,8 @@ impl Store {
                 thread.created_by.as_str(),
                 thread.creation_source.as_str(),
                 thread.worktree_path,
-                thread.branch
+                thread.branch,
+                name_worktree_branch
             ],
         )?;
         Ok(thread)
@@ -887,6 +889,34 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn claim_branch_naming(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<bool> {
+        self.lock().execute(
+            "UPDATE threads SET name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3 AND name_worktree_branch = 1",
+            params![thread.as_str(), path, branch],
+        ).map(|changed| changed != 0).map_err(Into::into)
+    }
+
+    pub(crate) fn rename_workspace_branch(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        expected: &str,
+        replacement: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.lock().execute(
+            "UPDATE threads SET branch = ?4, git_status = NULL, name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3",
+            params![thread.as_str(), path, expected, replacement],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
     pub fn set_worktree(
         &self,
         thread: &ThreadId,
@@ -895,7 +925,8 @@ impl Store {
     ) -> StoreResult<ThreadSummary> {
         self.lock().execute(
             "UPDATE threads SET worktree_path = ?2, branch = ?3,
-                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END
+                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END,
+                name_worktree_branch = CASE WHEN worktree_path IS ?2 THEN name_worktree_branch ELSE 0 END
              WHERE thread_id = ?1",
             params![thread.as_str(), worktree_path, branch],
         )?;

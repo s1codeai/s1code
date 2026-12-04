@@ -158,6 +158,7 @@ mirror!(
         AgentError,
         AgentAuthRequired,
         SideChatContext,
+        BranchNotRenamed,
     }
 );
 

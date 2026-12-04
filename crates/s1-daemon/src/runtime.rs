@@ -43,6 +43,7 @@ pub struct Shared {
     pub mcp: Arc<crate::mcp::Mcp>,
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
+    pub(crate) worktree_creation: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -426,6 +427,22 @@ impl Runtime {
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
+        if !wake
+            && let Some(branch) = crate::branch_generation::rename_first_branch(
+                &self.shared,
+                &self.thread_id,
+                &turn_id,
+                &text,
+                &attachments,
+            )
+            .await
+        {
+            self.system_item(
+                &turn_id,
+                SystemCode::BranchNotRenamed,
+                Map::from_iter([("branch".into(), json!(branch))]),
+            );
+        }
         if let Err((error, code)) = self.ensure_conn().await {
             let mut params = Map::new();
             params.insert("error".into(), json!(error.code.as_str()));

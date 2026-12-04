@@ -5,6 +5,7 @@ use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::{ErrorCode, RpcError};
 
 use crate::engine::Engine;
+use crate::git::branch_name;
 use crate::git::worktree::{self, GitError, Worktree};
 use crate::store::{NewThread, StoreError};
 use crate::worktrees_directory::{self, DirectoryError};
@@ -88,6 +89,7 @@ impl PreparedWorkspace {
             at,
             path.map(|path| path.to_string_lossy().into_owned()),
             branch.map(str::to_owned),
+            matches!(self, Self::New { tree, .. } if branch_name::is_temporary(&tree.branch)),
         )
     }
 
@@ -145,6 +147,7 @@ impl Engine {
                 None => worktree::current_branch(root).await,
             })),
             WorkspaceStrategy::ExistingWorktree { worktree_path, .. } => {
+                let _checkout = self.workspace_creation().lock().await;
                 let path = nonempty(worktree_path, "worktreePath")?;
                 let wanted =
                     std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
@@ -211,14 +214,16 @@ impl Engine {
             None if lookup.starts_with(':') => lookup.to_owned(),
             None => return Err(WorkspaceError::BaseRef),
         };
-        let _checkout = self.worktree_creation.lock().await;
+        let _checkout = self.workspace_creation().lock().await;
         let existing = worktree::local_branches(root).await;
         let branch = match branch {
             Some(branch) => {
                 if existing.iter().any(|name| name == branch) {
                     return Err(WorkspaceError::BranchExists);
                 }
-                if let Some(conflicting) = existing.iter().find(|name| {
+                if let Some(flattened) = branch_name::flatten_if_blocked(branch, &existing) {
+                    flattened
+                } else if let Some(conflicting) = existing.iter().find(|name| {
                     name.starts_with(&format!("{branch}/"))
                         || branch.starts_with(&format!("{name}/"))
                 }) {
@@ -226,10 +231,14 @@ impl Engine {
                         branch: branch.to_owned(),
                         conflicting: conflicting.clone(),
                     });
+                } else {
+                    branch.to_owned()
                 }
-                branch.to_owned()
             }
-            None => worktree::temporary_branch(),
+            None => {
+                let branch = branch_name::temporary();
+                branch_name::flatten_if_blocked(&branch, &existing).unwrap_or(branch)
+            }
         };
         let directory = worktrees_directory::resolve(
             &self.settings().worktrees_directory,

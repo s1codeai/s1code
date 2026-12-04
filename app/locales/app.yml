@@ -3186,3 +3186,6 @@ settings.worktree.resetLocation:
 settings.worktree.invalidLocation:
   en: "Choose an absolute folder or a path starting with ~/ that is not a filesystem root."
   zh-CN: "请输入绝对文件夹路径或以 ~/ 开头的路径，且不能指向文件系统根目录。"
+system.branchNotRenamed:
+  en: "Branch not renamed"
+  zh-CN: "分支未重命名"
