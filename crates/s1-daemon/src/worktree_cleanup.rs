@@ -18,8 +18,8 @@ use s1_protocol::worktree::{
     BUILD_CACHE_DIRECTORIES, ManagedWorktree, WorktreeBudgetReport, WorktreeBulkEntry,
     WorktreeBulkParams, WorktreeCacheEntry, WorktreeCacheReport, WorktreeCacheTarget,
     WorktreeCleanupCause, WorktreeCleanupReport, WorktreeCleanupRules, WorktreeCleanupTrigger,
-    WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection, WorktreeRemoval,
-    WorktreeRemovalOutcome,
+    WorktreeDiskPressure, WorktreeKeepWhen, WorktreeList, WorktreeMember, WorktreeProtection,
+    WorktreeRemoval, WorktreeRemovalOutcome,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use sha2::{Digest, Sha256};
@@ -187,6 +187,33 @@ impl RemovalIntent<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum CacheAuthorization<'a> {
+    Manual(Option<&'a ProjectId>),
+    Idle(u32),
+    Budget(u32),
+}
+
+impl CacheAuthorization<'_> {
+    fn matches(self, candidate: &Candidate, rules: &WorktreeCleanupRules) -> bool {
+        match self {
+            Self::Manual(project) => project.is_none_or(|expected| {
+                candidate
+                    .project
+                    .as_ref()
+                    .is_some_and(|project| &project.project_id == expected)
+            }),
+            Self::Idle(days) => {
+                rules.cache_after_days == Some(days)
+                    && candidate_activity(candidate).is_some_and(|activity| {
+                        now_ms().saturating_sub(activity) >= i64::from(days) * DAY_MS
+                    })
+            }
+            Self::Budget(gb) => rules.storage_budget_gb == Some(gb),
+        }
+    }
+}
+
 struct Inspection {
     worktree: ManagedWorktree,
     same_head: bool,
@@ -287,6 +314,42 @@ fn lineage_owner(members: &[ThreadSummary]) -> Option<&ThreadSummary> {
         }
     }
     Some(owner)
+}
+
+fn disk_severe(free: u64, total: u64, already_severe: bool) -> bool {
+    let limit = (5 * 1024 * 1024 * 1024).min(total / 20);
+    let threshold = if already_severe { limit * 5 / 4 } else { limit };
+    free < threshold
+}
+
+fn sample_disk_pressure(
+    roots: BTreeSet<PathBuf>,
+    previous: Option<&WorktreeDiskPressure>,
+) -> Option<WorktreeDiskPressure> {
+    roots
+        .iter()
+        .filter_map(|root| {
+            let path = root.ancestors().find(|path| path.is_dir())?;
+            let stats = nix::sys::statvfs::statvfs(path).ok()?;
+            let block_size = stats.fragment_size();
+            let total = allocated_blocks(stats.blocks(), block_size);
+            let free = allocated_blocks(stats.blocks_available(), block_size);
+            let path = root.to_string_lossy().into_owned();
+            disk_severe(
+                free,
+                total,
+                previous.is_some_and(|prior| prior.path == path),
+            )
+            .then_some(WorktreeDiskPressure {
+                path,
+                free_bytes: free,
+            })
+        })
+        .min_by_key(|pressure| pressure.free_bytes)
+}
+
+fn allocated_blocks(blocks: impl Into<u64>, size: impl Into<u64>) -> u64 {
+    blocks.into().saturating_mul(size.into())
 }
 
 fn path_key(path: &Path) -> PathBuf {
@@ -1374,7 +1437,7 @@ impl Engine {
     async fn clear_cache_path(
         &self,
         requested: &Path,
-        expected_project: Option<&s1_protocol::ids::ProjectId>,
+        authorization: CacheAuthorization<'_>,
     ) -> Result<WorktreeCacheEntry, RpcError> {
         use WorktreeProtection::*;
         let _checkout = self.workspace_creation().lock().await;
@@ -1386,12 +1449,7 @@ impl Engine {
             reason: None,
             detail: None,
         };
-        if expected_project.is_some_and(|expected| {
-            candidate
-                .project
-                .as_ref()
-                .is_none_or(|project| &project.project_id != expected)
-        }) {
+        if !authorization.matches(&candidate, &self.settings().worktree_cleanup) {
             entry.reason = Some(ChangedSinceCheck);
             return Ok(entry);
         }
@@ -1415,6 +1473,10 @@ impl Engine {
         };
         if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
             entry.reason = Some(reason);
+            return Ok(entry);
+        }
+        if !authorization.matches(&candidate, &self.settings().worktree_cleanup) {
+            entry.reason = Some(ChangedSinceCheck);
             return Ok(entry);
         }
         let root = path.clone();
@@ -1454,7 +1516,8 @@ impl Engine {
             WorktreeCacheTarget::Path { path } => {
                 push_cache_entry(
                     &mut result,
-                    self.clear_cache_path(Path::new(&path), None).await?,
+                    self.clear_cache_path(Path::new(&path), CacheAuthorization::Manual(None))
+                        .await?,
                 );
             }
             WorktreeCacheTarget::Project { project_id } => {
@@ -1466,7 +1529,11 @@ impl Engine {
                     {
                         push_cache_entry(
                             &mut result,
-                            self.clear_cache_path(&path, Some(&project_id)).await?,
+                            self.clear_cache_path(
+                                &path,
+                                CacheAuthorization::Manual(Some(&project_id)),
+                            )
+                            .await?,
                         );
                     }
                 }
@@ -1524,7 +1591,9 @@ impl Engine {
                 {
                     continue;
                 }
-                let cache = self.clear_cache_path(&entry.path, None).await?;
+                let cache = self
+                    .clear_cache_path(&entry.path, CacheAuthorization::Budget(limit_gb))
+                    .await?;
                 total = total.saturating_sub(cache.recovered_bytes);
                 if let Some(reason) = cache.reason
                     && !blocked.contains(&reason)
@@ -1630,7 +1699,8 @@ impl Engine {
             {
                 push_cache_entry(
                     &mut report.caches,
-                    self.clear_cache_path(&path, None).await?,
+                    self.clear_cache_path(&path, CacheAuthorization::Idle(days))
+                        .await?,
                 );
             }
             let removal = self
@@ -1678,8 +1748,28 @@ impl Engine {
     }
 
     pub(crate) fn request_worktree_cleanup(&self) {
-        if self.settings().worktree_cleanup.enabled() {
-            self.worktree_cleanup_requested.notify_one();
+        self.worktree_cleanup_requested.notify_one();
+    }
+
+    async fn refresh_worktree_disk_pressure(&self) {
+        let roots = self.managed_worktree_roots();
+        let previous = self
+            .disk_pressure
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        let prior = previous.clone();
+        let next = tokio::task::spawn_blocking(move || sample_disk_pressure(roots, prior.as_ref()))
+            .await
+            .ok()
+            .flatten();
+        if previous != next {
+            *self
+                .disk_pressure
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = next.clone();
+            self.hub()
+                .publish_env(&EnvEvent::WorktreeDiskPressureChanged { pressure: next });
         }
     }
 
@@ -1699,6 +1789,8 @@ impl Engine {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(3600));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut pressure = tokio::time::interval(Duration::from_secs(5));
+            pressure.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 let reply = tokio::select! {
                     reply = manual.recv() => match reply {
@@ -1707,6 +1799,11 @@ impl Engine {
                     },
                     _ = interval.tick() => None,
                     _ = requested.notified() => None,
+                    _ = pressure.tick() => {
+                        let Some(engine) = weak.upgrade() else { break };
+                        engine.refresh_worktree_disk_pressure().await;
+                        continue;
+                    }
                 };
                 let Some(engine) = weak.upgrade() else { break };
                 if let Some(reply) = reply {
@@ -1814,4 +1911,19 @@ fn rule_cause(
         return Some(Unchanged);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn severe_disk_pressure_uses_the_smaller_limit_and_hysteresis() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert!(disk_severe(4 * GIB, 200 * GIB, false));
+        assert!(!disk_severe(4 * GIB, 64 * GIB, false));
+        assert!(!disk_severe(5 * GIB, 200 * GIB, false));
+        assert!(disk_severe(6 * GIB, 200 * GIB, true));
+        assert!(!disk_severe(7 * GIB, 200 * GIB, true));
+    }
 }

@@ -61,6 +61,8 @@ pub struct EnvSnapshot {
     pub settings: Settings,
     #[serde(default)]
     pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
+    #[serde(default)]
+    pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

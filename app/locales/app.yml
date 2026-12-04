@@ -3607,6 +3607,9 @@ worktree.alsoRemoveHint:
 worktree.keptAfterDelete:
   en: "The worktree was kept."
   zh-CN: "已保留工作树。"
+sidebar.lowDisk:
+  en: "Low disk space · %{free} free"
+  zh-CN: "磁盘空间不足 · 可用 %{free}"
 sidebar.checkoutLocation:
   en: "%{checkout} · %{path}"
   zh-CN: "%{checkout} · %{path}"

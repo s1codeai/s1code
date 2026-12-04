@@ -577,6 +577,14 @@ impl Client {
         workbench::project_worktree_options(project_id).await
     }
 
+    pub fn on_worktree_disk_pressure(
+        env_id: String,
+        #[args(pressure)] listener: Callback<Option<crate::worktree::WorktreeDiskPressureView>>,
+    ) -> Stop {
+        let id = SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.add(env_id.clone(), listener));
+        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.remove(&env_id, id)))
+    }
+
     pub fn on_worktree_cleanup(
         env_id: String,
         #[args(report)] listener: Callback<Option<crate::worktree::WorktreeCleanupReportView>>,

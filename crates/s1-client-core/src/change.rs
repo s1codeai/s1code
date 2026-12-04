@@ -77,6 +77,7 @@ fn merge_env(into: &mut EnvChange, other: EnvChange) {
     into.agents |= other.agents;
     into.settings |= other.settings;
     into.worktrees |= other.worktrees;
+    into.disk_pressure |= other.disk_pressure;
     for id in other.threads {
         if !into.threads.contains(&id) {
             into.threads.push(id);

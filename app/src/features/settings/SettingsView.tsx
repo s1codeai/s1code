@@ -9,7 +9,7 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { focusedWorktree, setSettingsOpen, setSettingsPage, settingsPage, type SettingsPage } from "../shell/state";
+import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, type SettingsPage } from "../shell/state";
 import { AboutPage } from "./pages/About";
 import { AgentsPage } from "./pages/Agents";
 import { ArchivedPage } from "./pages/Archived";
@@ -273,7 +273,7 @@ export function SettingsView() {
           </>
         }
       >
-        <If when={narrowNav() && !query() && !focusedWorktree()} else={<Content />}>
+        <If when={narrowNav() && !query() && !showWorktreeSettingsFirst()} else={<Content />}>
           <View class="h-full flex-1">
             <Nav />
           </View>

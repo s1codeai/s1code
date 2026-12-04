@@ -14,7 +14,6 @@ import {
   detailsOpen,
   focusWorktreeSettings,
   openSideChat,
-  openSettings,
   searchOpen,
   setSearchOpen,
   setSettingsOpen,
@@ -118,7 +117,7 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
-  else if (id === "action:worktrees") openSettings("workspaces");
+  else if (id === "action:worktrees") focusWorktreeSettings();
   else if (id === "action:worktree-settings") {
     const path = currentThread()?.worktreePath;
     if (path) focusWorktreeSettings(path);

@@ -99,6 +99,7 @@ impl ClientStore {
                 agents: true,
                 settings: true,
                 worktrees: true,
+                disk_pressure: true,
             },
             ..FrameChange::default()
         }
@@ -398,6 +399,7 @@ mod tests {
             agents: Vec::new(),
             settings: Default::default(),
             worktree_cleanup: None,
+            worktree_disk_pressure: None,
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);

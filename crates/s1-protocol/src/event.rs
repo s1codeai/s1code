@@ -208,6 +208,9 @@ pub enum EnvEvent {
     WorktreeCleanupUpdated {
         report: crate::worktree::WorktreeCleanupReport,
     },
+    WorktreeDiskPressureChanged {
+        pressure: Option<crate::worktree::WorktreeDiskPressure>,
+    },
 }
 
 #[cfg(test)]

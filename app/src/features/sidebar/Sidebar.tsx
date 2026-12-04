@@ -1,11 +1,13 @@
 import { effect, signal, View, Scroll } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, currentThread, currentThreadId, source } from "../../store/client";
+import { LOCAL, allThreads, currentThread, currentThreadId, environmentOf, source } from "../../store/client";
+import { storageSize } from "../../i18n/format";
+import { worktreeDiskPressure } from "../../store/worktrees";
 import { Kbd } from "../../ui/Kbd";
 import { ListItem } from "../../ui/ListItem";
 import { openSearch } from "../search/SearchPalette";
 import { SidebarHeader } from "../shell/Chrome";
-import { setDrawerOpen, setSettingsOpen } from "../shell/state";
+import { focusWorktreeSettings, setDrawerOpen, setSettingsOpen } from "../shell/state";
 import { newChat } from "./actions";
 import { SectionHeader } from "./SectionHeader";
 import { ThreadRow } from "./ThreadRow";
@@ -62,6 +64,14 @@ export function Sidebar() {
           }}
         />
       </View>
+      <If when={environmentOf(LOCAL)?.connection === "online" ? worktreeDiskPressure() : null}>
+        {(pressure) => <ListItem testID="sidebar-low-disk" icon="alert-circle"
+          label={t("sidebar.lowDisk", { free: storageSize(pressure().freeBytes) })}
+          onPress={() => {
+            setDrawerOpen(false);
+            focusWorktreeSettings();
+          }} />}
+      </If>
       <Scroll class="min-h-0 flex-1" contentClass="gap-4 pt-4 pb-2">
         <Pinned />
         <ChatsSection />

@@ -200,6 +200,16 @@ pub fn publish(change: &FrameChange) {
             .map(crate::worktree::WorktreeCleanupReportView::from);
         SUBSCRIBERS.with(|s| s.borrow().worktrees.post(&env_key, &report));
     }
+    if change.env.disk_pressure {
+        let pressure = crate::state::with_store(|store| {
+            store
+                .env()
+                .disk_pressure()
+                .map(crate::worktree::WorktreeDiskPressureView::from)
+        })
+        .flatten();
+        SUBSCRIBERS.with(|s| s.borrow().disk_pressure.post(&env_key, &pressure));
+    }
     let permissions =
         change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed);
     if permissions {

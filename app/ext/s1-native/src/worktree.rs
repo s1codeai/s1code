@@ -378,3 +378,18 @@ pub async fn bulk_remove(
         .ok()?;
     Some(removed.into_iter().map(Into::into).collect())
 }
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeDiskPressureView {
+    pub path: String,
+    pub free_bytes: f64,
+}
+
+impl From<&s1_protocol::worktree::WorktreeDiskPressure> for WorktreeDiskPressureView {
+    fn from(pressure: &s1_protocol::worktree::WorktreeDiskPressure) -> Self {
+        Self {
+            path: pressure.path.clone(),
+            free_bytes: pressure.free_bytes as f64,
+        }
+    }
+}

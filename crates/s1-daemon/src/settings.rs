@@ -180,7 +180,8 @@ impl SettingsStore {
         }
         Ok(Change {
             maintenance: before.maintenance != next.maintenance,
-            cleanup: before.worktree_cleanup != next.worktree_cleanup,
+            cleanup: before.worktree_cleanup != next.worktree_cleanup
+                || before.worktrees_directory != next.worktrees_directory,
             settings: next,
             relaunch,
             models,

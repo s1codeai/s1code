@@ -5,7 +5,7 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::settings::Settings;
-use s1_protocol::worktree::WorktreeCleanupReport;
+use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
@@ -16,6 +16,7 @@ pub struct EnvChange {
     pub agents: bool,
     pub settings: bool,
     pub worktrees: bool,
+    pub disk_pressure: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -27,6 +28,7 @@ pub struct EnvState {
     agents: Vec<AgentInfo>,
     settings: Settings,
     worktree_cleanup: Option<WorktreeCleanupReport>,
+    disk_pressure: Option<WorktreeDiskPressure>,
 }
 
 impl EnvState {
@@ -51,6 +53,7 @@ impl EnvState {
             agents: snapshot.agents,
             settings: snapshot.settings,
             worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
+            disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
         }
     }
 
@@ -125,6 +128,10 @@ impl EnvState {
         self.worktree_cleanup.as_ref()
     }
 
+    pub fn disk_pressure(&self) -> Option<&WorktreeDiskPressure> {
+        self.disk_pressure.as_ref()
+    }
+
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
         if seq != 0 && seq <= self.env_seq {
@@ -170,6 +177,10 @@ impl EnvState {
             EnvEvent::AgentsChanged { agents } => {
                 self.agents = agents;
                 change.agents = true;
+            }
+            EnvEvent::WorktreeDiskPressureChanged { pressure } => {
+                change.disk_pressure = self.disk_pressure != pressure;
+                self.disk_pressure = pressure;
             }
             EnvEvent::WorktreeCleanupUpdated { report } => {
                 self.worktree_cleanup = Some(report);

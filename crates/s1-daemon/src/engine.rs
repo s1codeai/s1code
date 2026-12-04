@@ -59,7 +59,8 @@ pub struct Engine {
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
         Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree_cleanup::CleanupRequest>>>,
-    pub(crate) worktree_sizes: crate::worktree_cleanup::WorktreeSizes,
+    pub(crate) disk_pressure: Mutex<Option<s1_protocol::worktree::WorktreeDiskPressure>>,
+    pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
     pub(crate) worktree_sweep: tokio::sync::Mutex<()>,
 }
 
@@ -75,6 +76,8 @@ impl Engine {
         clock: Clock,
     ) -> Arc<Self> {
         let hub = Arc::new(Hub::new());
+        let worktree_cleanup_requested = Arc::new(tokio::sync::Notify::new());
+        let worktree_sizes = Arc::new(crate::worktree_cleanup::WorktreeSizes::default());
         Arc::new(Self {
             shared: Shared {
                 store,
@@ -84,6 +87,8 @@ impl Engine {
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 worktree_creation: Arc::default(),
+                worktree_cleanup_requested: worktree_cleanup_requested.clone(),
+                worktree_sizes: worktree_sizes.clone(),
             },
             clock,
             name: name.to_owned(),
@@ -91,9 +96,10 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
             terminals: Arc::default(),
-            worktree_cleanup_requested: Arc::default(),
+            worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
-            worktree_sizes: Default::default(),
+            worktree_sizes,
+            disk_pressure: Mutex::default(),
             worktree_sweep: tokio::sync::Mutex::default(),
         })
     }
@@ -376,6 +382,12 @@ impl Engine {
             agents: self.agents(),
             settings: self.settings(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
+            worktree_disk_pressure: self
+                .disk_pressure
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone()
+                .map(Box::new),
         })
     }
 

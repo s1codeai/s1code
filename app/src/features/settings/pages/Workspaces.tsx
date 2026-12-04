@@ -1,4 +1,4 @@
-import { focusedWorktree } from "../../shell/state";
+import { showWorktreeSettingsFirst } from "../../shell/state";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { agents, saveWorktreeLaunch, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
@@ -121,7 +121,7 @@ export function WorkspacesPage() {
   return (
     <View testID="settings-page-workspaces">
       <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
-      <If when={focusedWorktree()}><WorktreeManagement /></If>
+      <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
       <SettingGroup
         trailing={
           <Button variant="outline" icon="plus" label={t("settings.workspace.add")} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
@@ -134,7 +134,7 @@ export function WorkspacesPage() {
         </If>
       </SettingGroup>
       <WorktreeLocation />
-      <If when={!focusedWorktree()}><WorktreeManagement /></If>
+      <If when={!showWorktreeSettingsFirst()}><WorktreeManagement /></If>
     </View>
   );
 }

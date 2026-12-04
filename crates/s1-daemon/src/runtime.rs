@@ -44,6 +44,8 @@ pub struct Shared {
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
     pub(crate) worktree_creation: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
+    pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -1488,6 +1490,8 @@ impl Runtime {
             StopReason::Failed => ThreadStatus::Failed,
             _ => ThreadStatus::Completed,
         });
+        self.shared.worktree_sizes.invalidate(&self.cwd);
+        self.request_checkout_cleanup();
         self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
     }
 
@@ -1558,11 +1562,34 @@ impl Runtime {
         self.session_allow.clear();
     }
 
-    fn drop_conn(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            let _ = conn.commands.send(DriverCommand::Shutdown);
+    fn request_checkout_cleanup(&self) {
+        if self
+            .store()
+            .thread(&self.thread_id)
+            .is_ok_and(|thread| thread.worktree_path.is_some())
+            && self
+                .shared
+                .launcher
+                .settings()
+                .get()
+                .worktree_cleanup
+                .enabled()
+        {
+            self.shared.worktree_cleanup_requested.notify_one();
         }
+    }
+
+    fn drop_conn(&mut self) {
+        let had_session = if let Some(conn) = self.conn.take() {
+            let _ = conn.commands.send(DriverCommand::Shutdown);
+            true
+        } else {
+            false
+        };
         self.shared.mcp.rosters.close(&self.thread_id);
+        if had_session {
+            self.request_checkout_cleanup();
+        }
         self.forget_kind_allows();
     }
 

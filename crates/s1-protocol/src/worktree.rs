@@ -3,6 +3,12 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ProjectId, ThreadId};
 use crate::model::Timestamp;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeDiskPressure {
+    pub path: String,
+    pub free_bytes: u64,
+}
+
 pub const BUILD_CACHE_DIRECTORIES: &[&str] = &[
     "target",
     "node_modules",
