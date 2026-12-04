@@ -180,7 +180,12 @@ impl RemovalIntent<'_> {
     ) -> Option<WorktreeCleanupCause> {
         match self {
             Self::Manual | Self::Bulk(_) => Some(WorktreeCleanupCause::Manual),
-            Self::Sweep => rule_cause(candidate, inspection, rules),
+            Self::Sweep => rule_cause(
+                candidate,
+                inspection.same_head,
+                inspection.worktree.unmerged,
+                rules,
+            ),
             Self::Budget(expected) => {
                 (rules.storage_budget_gb == Some(expected)).then_some(WorktreeCleanupCause::Budget)
             }
@@ -1013,7 +1018,7 @@ impl Engine {
         &self,
         path: &Path,
         candidate: &Candidate,
-        non_force: bool,
+        intent: RemovalIntent<'_>,
     ) -> Result<Inspection, RpcError> {
         use WorktreeProtection::*;
         let mut entry = ManagedWorktree {
@@ -1116,12 +1121,6 @@ impl Engine {
                 .map(|thread| &thread.thread_id)
                 .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
                 .collect::<Vec<_>>();
-            if members
-                .iter()
-                .any(|id| self.mcp().rosters.get(id).is_some())
-            {
-                break 'inspection Some(SessionOpen);
-            }
             if members.iter().any(|id| {
                 self.terminals()
                     .list(id)
@@ -1129,6 +1128,17 @@ impl Engine {
                     .any(|terminal| terminal.exited.is_none())
             }) {
                 break 'inspection Some(TerminalOpen);
+            }
+            let mut rules = self.settings().worktree_cleanup;
+            let sweep = matches!(intent, RemovalIntent::Sweep);
+            if sweep
+                && retention_cause(candidate, &rules).is_none()
+                && !(rules.worktree_on_merge && !candidate.members.is_empty())
+                && !(rules.worktree_unchanged
+                    && lineage_owner(&candidate.members)
+                        .is_some_and(|thread| thread.archived || thread.organization.settled()))
+            {
+                break 'inspection Some(NoRule);
             }
             if self
                 .store()
@@ -1155,16 +1165,6 @@ impl Engine {
             .any(|state| exists_or_inaccessible(&admin.join(state)))
             {
                 break 'inspection Some(OperationInProgress);
-            }
-            if let Some(reason) = inspect_repositories(path).await {
-                break 'inspection Some(reason);
-            }
-            let mut rules = self.settings().worktree_cleanup;
-            if non_force && rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
-                rules.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
-            }
-            if let Some(reason) = inspect_files(path, &rules).await {
-                break 'inspection Some(reason);
             }
             let Ok(head) = worktree::head(path).await else {
                 break 'inspection Some(InspectionFailed);
@@ -1196,6 +1196,24 @@ impl Engine {
                     1 => Some(true),
                     _ => None,
                 });
+            if sweep && rule_cause(candidate, same_head, entry.unmerged, &rules).is_none() {
+                break 'inspection Some(NoRule);
+            }
+            if intent.non_force() && rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
+                rules.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
+            }
+            if let Some(reason) = inspect_files(path, &rules).await {
+                break 'inspection Some(reason);
+            }
+            if members
+                .iter()
+                .any(|id| self.mcp().rosters.get(id).is_some())
+            {
+                break 'inspection Some(SessionOpen);
+            }
+            if let Some(reason) = inspect_repositories(path).await {
+                break 'inspection Some(reason);
+            }
             match entry.unmerged {
                 Some(false) => {}
                 Some(true) => break 'inspection Some(Unmerged),
@@ -1220,7 +1238,7 @@ impl Engine {
         let mut worktrees = Vec::new();
         for (path, candidate) in self.worktree_candidates().await? {
             let mut entry = self
-                .inspect_worktree(&path, &candidate, true)
+                .inspect_worktree(&path, &candidate, RemovalIntent::Manual)
                 .await?
                 .worktree;
             if entry.removal_incomplete && entry.protection.is_none() {
@@ -1414,9 +1432,7 @@ impl Engine {
         {
             return Ok(kept(&path, Some(&initial), ChangedSinceCheck));
         }
-        let checked = self
-            .inspect_worktree(&path, &initial, intent.non_force())
-            .await?;
+        let checked = self.inspect_worktree(&path, &initial, intent).await?;
         if let Some(reason) = checked.worktree.protection {
             return Ok(inspected_removal(&path, &initial, &checked, reason));
         }
@@ -1443,10 +1459,13 @@ impl Engine {
             .await
             .map_or(0, |usage| usage.allocated);
         let current = self.owned_worktree(&path)?;
-        let rechecked = self
-            .inspect_worktree(&path, &current, intent.non_force())
-            .await?;
+        let rechecked = self.inspect_worktree(&path, &current, intent).await?;
         if let Some(reason) = rechecked.worktree.protection {
+            let reason = if reason == Dirty {
+                ChangedSinceCheck
+            } else {
+                reason
+            };
             return Ok(inspected_removal(&path, &current, &rechecked, reason));
         }
         let after = self.settings();
@@ -1579,7 +1598,9 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|candidate| &candidate.project_id == project)
             {
-                let checked = self.inspect_worktree(&path, &candidate, true).await?;
+                let checked = self
+                    .inspect_worktree(&path, &candidate, RemovalIntent::Manual)
+                    .await?;
                 let ticket = checked.ticket();
                 preview.push(WorktreeBulkEntry {
                     path: checked.worktree.path,
@@ -2179,9 +2200,8 @@ fn candidate_activity(candidate: &Candidate) -> Option<i64> {
         .max()
 }
 
-fn rule_cause(
+fn retention_cause(
     candidate: &Candidate,
-    inspected: &Inspection,
     rules: &WorktreeCleanupRules,
 ) -> Option<WorktreeCleanupCause> {
     use WorktreeCleanupCause::*;
@@ -2203,12 +2223,25 @@ fn rule_cause(
     {
         return Some(Settled);
     }
-    if rules.worktree_on_merge && !inspected.same_head && inspected.worktree.unmerged == Some(false)
-    {
+    None
+}
+
+fn rule_cause(
+    candidate: &Candidate,
+    same_head: bool,
+    unmerged: Option<bool>,
+    rules: &WorktreeCleanupRules,
+) -> Option<WorktreeCleanupCause> {
+    use WorktreeCleanupCause::*;
+    if let Some(cause) = retention_cause(candidate, rules) {
+        return Some(cause);
+    }
+    let thread = lineage_owner(&candidate.members)?;
+    if rules.worktree_on_merge && !same_head && unmerged == Some(false) {
         return Some(Merged);
     }
     if rules.worktree_unchanged
-        && inspected.worktree.unmerged == Some(false)
+        && unmerged == Some(false)
         && (thread.archived || thread.organization.settled())
     {
         return Some(Unchanged);

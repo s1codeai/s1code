@@ -760,7 +760,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     };
     let report = h.engine.handle(&cleanup).await.unwrap();
     assert_eq!(report["kept"], 1);
-    assert_eq!(report["entries"][0]["reason"], "dirty");
+    assert_eq!(report["entries"][0]["reason"], "no_rule");
     assert!(std::path::Path::new(path).exists());
     std::fs::remove_file(std::path::Path::new(path).join("uncommitted")).unwrap();
     let git = |args: &[&str]| {
@@ -799,7 +799,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
         );
         assert_eq!(
             h.engine.handle(&cleanup).await.unwrap()["entries"][0]["reason"],
-            "nested_repository"
+            "no_rule"
         );
         assert!(cache.join("HEAD").is_file());
     }
