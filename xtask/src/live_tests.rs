@@ -20,6 +20,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/conversation.test.tsx",
     "app/visual/git-actions.test.tsx",
     "app/visual/git-push.test.tsx",
+    "app/visual/git-push-destination.test.tsx",
     "app/visual/git-push-unknown-default.test.tsx",
     "app/visual/git-merge.test.tsx",
     "app/visual/picker.test.tsx",
@@ -31,7 +32,9 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/worktree-management.test.tsx",
     "app/visual/worktree-move.test.tsx",
     "app/visual/worktree-recovery.test.tsx",
+    "app/visual/worktree-removal-retry.test.tsx",
     "app/visual/worktree-busy.test.tsx",
+    "app/visual/worktree-send.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
 #[derive(Debug)]
