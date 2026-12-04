@@ -1,5 +1,11 @@
 import { expect, open, test } from "nsh/test";
 
+async function closePicker(app: Awaited<ReturnType<typeof open>>) {
+  if (!app.shows("id:picker-search")) return;
+  await app.keyboard.press("escape");
+  await app.waitFor("id:picker-search", { state: "gone" });
+}
+
 for (const locale of ["en", "zh-CN"]) {
   test(`changing the selected scenario changes the next ordinary message in ${locale}`, async () => {
     const app = await open("./App.tsx", { width: 1200, height: 800, storage: { locale } });
@@ -10,6 +16,7 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press(first ? "id:new-agent-menu" : "id:agent-menu");
       await app.type("id:picker-search", model);
       await app.press(`id:model-${model}`);
+      await closePicker(app);
       await app.type(first ? "id:new-input" : "id:composer-input", "Please check this");
       await app.press(first ? "id:new-send" : "id:send");
       await app.waitUntil(() => app.texts().some(text => text.includes(result)), { timeout: 15000 });
@@ -34,6 +41,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-agent-menu");
     await app.type("id:picker-search", "tools-rich");
     await app.press("id:model-tools-rich");
+    await closePicker(app);
     await app.type("id:new-input", "Please inspect the parser");
     await app.press("id:new-send");
     await app.waitFor("text:Tool inspection complete. One command failed.", { timeout: 15000 });
@@ -43,18 +51,18 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:worked");
 
     const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
+    const read = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";
     const views = [
-      [tasks, "Inspect results", "tasks"],
-      ["parser-flow.svg", "id:viewed-image", "workspace-image"],
-      ["https://example.com/parser", "Parser reference", "web-fetch"],
-      ["parser documentation", "id:tool-web-results", "web-search"],
-      ["parser preview", "id:tool-image", "mcp-image"],
-      ["parser references", "text:/Two matches/", "mcp-structured"],
+      [`text:${tasks}`, "text:Inspect results", "tasks"],
+      [`role:button[${read}]`, "id:viewed-image", "workspace-image"],
+      ["text:https://example.com/parser", "text:Parser reference", "web-fetch"],
+      ["text:parser documentation", "id:tool-web-results", "web-search"],
+      ["text:parser preview", "id:tool-image", "mcp-image"],
+      ["text:parser references", "text:/Two matches/", "mcp-structured"],
     ] as const;
-    for (const [row, content, shot] of views) {
-      const locator = content.includes(":") ? content : `text:${content}`;
+    for (const [row, locator, shot] of views) {
       expect(app.shows(locator)).toBe(false);
-      await app.press(`text:${row}`);
+      await app.press(row);
       await app.waitFor(locator);
       if (shot === "web-search") {
         expect(app.texts()).toContain("Convert a source line into a key and value.");
@@ -63,7 +71,7 @@ for (const locale of ["en", "zh-CN"]) {
         await app.waitUntil(() => app.openedUrls().includes("https://example.com/parser"));
       }
       await capture(shot);
-      await app.press(`text:${row}`);
+      await app.press(row);
       await app.waitFor(locator, { state: "gone" });
     }
   });

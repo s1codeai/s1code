@@ -21,8 +21,9 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
     if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
     const worked = page.getByTestId("worked");
-    const thumbnail = page.getByTestId("viewed-image-thumbnail");
-    await expect(thumbnail).toBeVisible();
+    await expect(worked).toHaveAttribute("aria-expanded", "false");
+    const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
+    await expect(thumbnail).toHaveCount(1);
     expect((await thumbnail.boundingBox())?.height).toBeLessThanOrEqual(160);
     await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
@@ -30,7 +31,10 @@ for (const locale of ["en", "zh-CN"]) {
     await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
     const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
     const searchRow = page.getByRole("button", { name: /parser documentation/ });
-    const imageRow = page.getByRole("button", { name: /parser-flow\.svg/ });
+    const imageRow = page.getByRole("button", {
+      name: locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg",
+      exact: true,
+    });
     for (const [row, detail, image] of [
       [tasks, page.getByText("Inspect results", { exact: true }), "tasks"],
       [searchRow, page.getByTestId("tool-web-results"), "web-search"],

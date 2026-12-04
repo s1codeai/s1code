@@ -1,4 +1,4 @@
-import { openUrl } from "nsh/device";
+import { openUrl } from "nsh";
 import { currentThread, openThread, rootOf } from "../../store/client";
 import { openFileInWorkbench } from "../shell/state";
 import { fileTarget, threadTarget } from "./links";
