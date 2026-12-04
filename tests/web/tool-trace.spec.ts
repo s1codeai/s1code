@@ -133,12 +133,21 @@ async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("new-send").click();
 }
 
+async function expandWorked(page: Page) {
+  const worked = page.getByTestId("worked");
+  await expect(worked).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
+  await worked.click();
+}
+
 test("short delegated results are readable without a disclosure", async ({ page }) => {
   await startScenario(page, "tools", "Review parser cases");
   const convo = page.getByTestId("conversation");
   const task = convo.getByTestId(/^subagent-itm/);
-  await expect(task).toContainText("Reviewed all three cases.");
   await page.setViewportSize({ width: 360, height: 780 });
+  await expect(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
+  await expandWorked(page);
+  await expect(task).toContainText("Reviewed all three cases.");
+  await task.scrollIntoViewIfNeeded();
   await expect(task).toBeInViewport();
   await expect(task).not.toHaveAttribute("aria-expanded", /./);
   await expect(convo.getByRole("button", { name: /Review parser cases, completed/ })).toHaveCount(0);
@@ -150,7 +159,7 @@ test("delegated results expand in place and keep their state when the right pane
   const task = transcript.getByRole("button", { name: "Review parser cases, completed" });
   const title = task.getByText("Review parser cases", { exact: true });
   const result = task.getByTestId("subagent-result");
-  await expect(page.getByTestId("worked")).toHaveAttribute("aria-expanded", "false", { timeout: 15000 });
+  await expandWorked(page);
   await expect(result).toHaveText("Reviewed all three cases.");
   await expect(task).not.toContainText("Whitespace around the");
   await expect(result).not.toContainText("**");
@@ -172,9 +181,10 @@ test("delegated results expand in place and keep their state when the right pane
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath("subagent-full-result.png") });
   await page.getByTestId("worked").click();
-  await expect(task).toHaveAttribute("aria-expanded", "true");
+  await expect(task).toHaveCount(0);
   await expect(transcript.getByTestId("trace-segment")).toHaveCount(0);
-  await page.getByTestId("worked").click();
+  await expandWorked(page);
+  await expect(task).toHaveAttribute("aria-expanded", "true");
   await page.getByTestId("toggle-workbench").click();
   await expect(page.getByTestId("workbench-launcher")).toBeVisible();
   await expect(task).toHaveAttribute("aria-expanded", "true");
@@ -186,6 +196,7 @@ test("a subagent group keeps its header in place and opens each child thread", a
   const group = convo.getByTestId("subagent-group");
   const first = convo.getByRole("link", { name: "Sandbox worktree A, completed" });
   const second = convo.getByRole("link", { name: "Sandbox worktree B, completed" });
+  await expandWorked(page);
   await expect(first).toBeVisible({ timeout: 15000 });
   await expect(second).toBeVisible();
   await group.scrollIntoViewIfNeeded();
