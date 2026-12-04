@@ -258,6 +258,18 @@ impl ThreadState {
                     ..ThreadChange::default()
                 }
             }
+            ThreadEvent::RolledBack { turn_ids } => {
+                let before = (self.order.len(), self.turns.len());
+                self.items.retain(|_, item| !turn_ids.contains(&item.turn_id));
+                let items = &self.items;
+                self.order.retain(|id| items.contains_key(id));
+                self.turns.retain(|turn| !turn_ids.contains(&turn.turn_id));
+                ThreadChange {
+                    list_changed: before.0 != self.order.len(),
+                    turns_changed: before.1 != self.turns.len(),
+                    ..ThreadChange::default()
+                }
+            }
             ThreadEvent::Checkpoint { checkpoint } => {
                 let Some(turn) = checkpoint
                     .turn_id
@@ -596,5 +608,51 @@ mod tests {
             },
         );
         assert_eq!(state.turns()[0].checkpoint_files, None);
+    }
+
+    #[test]
+    fn a_rollback_removes_the_dropped_turns_and_their_items() {
+        let mut state = ThreadState::default();
+        let kept = TurnId::from_raw("trn_1");
+        let dropped = TurnId::from_raw("trn_2");
+        for (seq, turn) in [(1, &kept), (2, &dropped)] {
+            state.apply(
+                seq,
+                ThreadEvent::TurnStarted {
+                    turn_id: turn.clone(),
+                    trigger: TurnTrigger::User,
+                    at: seq as i64,
+                },
+            );
+        }
+        state.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq: 3,
+            items: vec![msg("itm_a", &kept, "a"), msg("itm_b", &dropped, "b")],
+            turns: state
+                .turns()
+                .iter()
+                .map(|turn| TurnSummary {
+                    turn_id: turn.turn_id.clone(),
+                    trigger: TurnTrigger::User,
+                    started_at: turn.started_at,
+                    ended_at: None,
+                    context_tokens: None,
+                    context_window: None,
+                    checkpoint_files: None,
+                })
+                .collect(),
+            has_more: false,
+        });
+        let change = state.apply(
+            4,
+            ThreadEvent::RolledBack {
+                turn_ids: vec![dropped],
+            },
+        );
+        assert!(change.list_changed && change.turns_changed);
+        let ids: Vec<&str> = state.item_ids().iter().map(|id| id.as_str()).collect();
+        assert_eq!(ids, ["itm_a"]);
+        let turns: Vec<&str> = state.turns().iter().map(|t| t.turn_id.as_str()).collect();
+        assert_eq!(turns, ["trn_1"]);
     }
 }

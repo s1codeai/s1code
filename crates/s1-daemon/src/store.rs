@@ -20,6 +20,7 @@ use crate::db;
 
 mod checkpoints;
 mod queue;
+mod rollback;
 mod receipts;
 mod tasks;
 mod transfers;
@@ -678,7 +679,8 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO turns (turn_id, thread_id, trigger, started_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id)
+             VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2))",
             params![turn.as_str(), thread.as_str(), trigger.as_str(), at],
         )?;
         Ok(())
@@ -752,7 +754,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT turn_id, stop_reason, started_at, ended_at, fresh_context, output_schema,
                  output_json FROM turns
-             WHERE thread_id = ?1 ORDER BY started_at ASC, rowid ASC",
+             WHERE thread_id = ?1 AND rolled_back_at IS NULL ORDER BY started_at ASC, rowid ASC",
         )?;
         let rows = stmt.query_map(params![thread.as_str()], |r| {
             Ok(RunRow {

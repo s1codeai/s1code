@@ -438,6 +438,75 @@ pub async fn capture(
     Ok(Range { from, to })
 }
 
+const CLEAN_PASSES: usize = 4;
+
+pub async fn restore(cwd: &Path, reference: &str) -> Result<(), CheckpointError> {
+    let result = restore_tree(cwd, &format!("{reference}^{{commit}}")).await;
+    let reset = GitCommand::new(cwd)
+        .args(["reset", "--quiet", "--", "."])
+        .allow_non_zero_exit()
+        .run()
+        .await;
+    result?;
+    reset?;
+    Ok(())
+}
+
+async fn restore_tree(cwd: &Path, commit: &str) -> Result<(), CheckpointError> {
+    let listed = GitCommand::new(cwd)
+        .args(["ls-tree", "-r", "--name-only", "-z", commit, "--", "."])
+        .max_output_bytes(4096)
+        .run()
+        .await?;
+    if listed.stdout.is_empty() {
+        GitCommand::new(cwd)
+            .args(["rm", "-r", "-q", "--ignore-unmatch", "--", "."])
+            .run()
+            .await?;
+    } else {
+        GitCommand::new(cwd)
+            .args(["restore", "--source", commit, "--worktree", "--staged", "--", "."])
+            .run()
+            .await?;
+    }
+    for _ in 0..CLEAN_PASSES {
+        let cleaned = GitCommand::new(cwd)
+            .args(["clean", "-fd", "--", "."])
+            .run()
+            .await?;
+        if cleaned.stdout.is_empty() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+pub async fn refs_under(cwd: &Path, prefix: &str) -> Result<Vec<String>, CheckpointError> {
+    let output = GitCommand::new(cwd)
+        .args(["for-each-ref", "--format=%(refname)", prefix])
+        .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
+        .run()
+        .await?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+pub async fn delete_refs(cwd: &Path, refs: &[String]) -> Result<(), CheckpointError> {
+    if refs.is_empty() {
+        return Ok(());
+    }
+    let input: String = refs.iter().map(|name| format!("delete {name}\n")).collect();
+    GitCommand::new(cwd)
+        .args(["update-ref", "--stdin"])
+        .stdin(input.into_bytes())
+        .run()
+        .await?;
+    Ok(())
+}
+
 pub async fn ref_turn(cwd: &Path, reference: &str) -> Result<Option<String>, CheckpointError> {
     let output = GitCommand::new(cwd)
         .args(["log", "-1", "--format=%B", &format!("{reference}^{{commit}}")])

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::attachment::Attachment;
 use crate::ids::{ThreadId, TurnId};
 use crate::model::Timestamp;
 use crate::names::{from_unit_name, unit_name};
@@ -39,4 +40,36 @@ pub struct Checkpoint {
     #[serde(default)]
     pub files: Vec<CheckpointFile>,
     pub captured_at: Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RollbackFailure {
+    RollbackTargetInvalid,
+    ActiveProviderChanged,
+    ProviderTurnUnavailable,
+    SharedWorkspace,
+    UnexpectedFailure,
+}
+
+impl RollbackFailure {
+    pub fn as_str(self) -> &'static str {
+        unit_name(&self)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointRollbackParams {
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
+    #[serde(default)]
+    pub restore_files: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointRollbackResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
 }

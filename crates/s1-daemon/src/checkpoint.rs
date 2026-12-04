@@ -100,6 +100,70 @@ impl Checkpoints {
         self.changes.send_modify(|count| *count += 1);
     }
 
+    pub async fn settle(&self, thread: &ThreadId) {
+        let pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(thread);
+        if let Some((_, capture)) = pending {
+            let _ = capture.await;
+        }
+    }
+
+    pub async fn restore(
+        &self,
+        store: &Store,
+        thread: &ThreadId,
+        cwd: &Path,
+        ordinal: u32,
+    ) -> Result<(), CheckpointError> {
+        let ready = store
+            .checkpoint(thread, ordinal)
+            .ok()
+            .flatten()
+            .is_some_and(|checkpoint| checkpoint.status == CheckpointStatus::Ready);
+        let target = checkpoint_ref(thread, ordinal);
+        if !ready || !git::has_ref(cwd, &target).await? {
+            return Err(CheckpointError::Unexpected("checkpoint ref"));
+        }
+        let _guard = self.lock(cwd).await;
+        let backup = format!("{REF_PREFIX}/{}/rollback", thread.as_str());
+        git::capture(cwd, &backup, None, None).await?;
+        let restored = git::restore(cwd, &target).await;
+        if restored.is_err()
+            && let Err(err) = git::restore(cwd, &backup).await
+        {
+            tracing::error!(thread = %thread, "workspace could not be put back after a failed restore: {err}");
+        }
+        if let Err(err) = git::delete_refs(cwd, &[backup]).await {
+            tracing::warn!(thread = %thread, "rollback backup ref was not removed: {err}");
+        }
+        restored
+    }
+
+    pub async fn forget_after(&self, cwd: &Path, thread: &ThreadId, ordinal: u32) {
+        let prefix = format!("{REF_PREFIX}/{}/ordinal/", thread.as_str());
+        let stale: Vec<String> = match git::refs_under(cwd, &prefix).await {
+            Ok(refs) => refs
+                .into_iter()
+                .filter(|name| {
+                    name.strip_prefix(&prefix)
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .is_some_and(|n| n > ordinal)
+                })
+                .collect(),
+            Err(CheckpointError::NotARepository) => return,
+            Err(err) => {
+                tracing::warn!(thread = %thread, "checkpoint refs could not be listed: {err}");
+                return;
+            }
+        };
+        if let Err(err) = git::delete_refs(cwd, &stale).await {
+            tracing::warn!(thread = %thread, "rolled back checkpoint refs were not removed: {err}");
+        }
+    }
+
     pub fn spawn_capture(self: &Arc<Self>, store: Arc<Store>, turn: TurnId, cwd: PathBuf) {
         let thread = match store.turn_ordinal(&turn) {
             Ok((thread, _)) => thread,

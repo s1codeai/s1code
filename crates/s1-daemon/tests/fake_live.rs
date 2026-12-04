@@ -394,6 +394,138 @@ async fn turn_and_thread_diffs_read_the_checkpoint_refs() {
     assert_eq!(gone.code, s1_protocol::ErrorCode::NotFound);
 }
 
+async fn roll_back(
+    h: &Harness,
+    turn_id: &s1_protocol::ids::TurnId,
+    restore_files: bool,
+) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, s1_protocol::RpcError> {
+    let request = s1_protocol::rpc::Request::new::<s1_protocol::ops::CheckpointRollback>(
+        "rollback",
+        &s1_protocol::checkpoint::CheckpointRollbackParams {
+            thread_id: h.thread.clone(),
+            turn_id: turn_id.clone(),
+            restore_files,
+        },
+    )
+    .unwrap();
+    h.engine
+        .handle(&request)
+        .await
+        .map(|value| serde_json::from_value(value).unwrap())
+}
+
+async fn settled_checkpoints(h: &Harness, count: usize) {
+    let mut changes = h.engine.checkpoints().subscribe();
+    while h.engine.store().checkpoints(&h.thread).unwrap().len() < count {
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn rolling_back_rewinds_the_conversation_and_restores_an_isolated_worktree() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.engine
+        .store()
+        .set_worktree(&h.thread, repo.to_str().unwrap(), None)
+        .unwrap();
+    for _ in 0..3 {
+        h.run("checkpoint").await;
+    }
+    settled_checkpoints(&h, 4).await;
+    let turns = h.engine.store().live_turns(&h.thread).unwrap();
+    let cursors: Vec<_> = turns
+        .iter()
+        .map(|turn| turn.native_turn_id.clone().unwrap())
+        .collect();
+    assert_eq!(cursors, ["fake-turn-1", "fake-turn-2", "fake-turn-3"]);
+    let result = roll_back(&h, &turns[1].turn_id, true).await.unwrap();
+    assert_eq!(
+        result.prompt.as_deref(),
+        Some("Please run the selected scenario.")
+    );
+    let read = |path: &str| std::fs::read_to_string(repo.join(path)).ok();
+    assert_eq!(read("fixture/modify.txt").as_deref(), Some("Checkpoint turn 1\n"));
+    assert!(read("fixture/turn-1.txt").is_some());
+    assert!(read("fixture/turn-2.txt").is_none());
+    assert!(read("fixture/turn-3.txt").is_none());
+    assert_eq!(h.engine.store().live_turns(&h.thread).unwrap().len(), 1);
+    let left: BTreeSet<_> = h
+        .engine
+        .store()
+        .timeline(&h.thread)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.turn_id)
+        .collect();
+    assert_eq!(left, BTreeSet::from([turns[0].turn_id.clone()]));
+    assert_eq!(
+        h.engine.store().resume_at(&h.thread).unwrap().as_deref(),
+        Some("fake-turn-1")
+    );
+    let refs = git(
+        &repo,
+        &["for-each-ref", "--format=%(refname)", "refs/s1/checkpoints"],
+    );
+    assert_eq!(refs.lines().count(), 2, "{refs}");
+    let ordinals: Vec<u32> = h
+        .engine
+        .store()
+        .checkpoints(&h.thread)
+        .unwrap()
+        .iter()
+        .map(|checkpoint| checkpoint.ordinal)
+        .collect();
+    assert_eq!(ordinals, [0, 1]);
+
+    h.run("checkpoint").await;
+    settled_checkpoints(&h, 3).await;
+    assert_eq!(read("fixture/modify.txt").as_deref(), Some("Checkpoint turn 2\n"));
+    assert_eq!(h.engine.store().resume_at(&h.thread).unwrap(), None);
+    let again = h.engine.store().live_turns(&h.thread).unwrap();
+    assert_eq!(again.len(), 2);
+    assert_eq!(again[1].native_turn_id.as_deref(), Some("fake-turn-2"));
+    assert_eq!(
+        h.engine.store().checkpoint(&h.thread, 2).unwrap().unwrap().turn_id,
+        Some(again[1].turn_id.clone())
+    );
+}
+
+#[tokio::test]
+async fn rolling_back_to_the_first_message_starts_a_fresh_session_and_keeps_shared_files() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    for _ in 0..2 {
+        h.run("checkpoint").await;
+    }
+    settled_checkpoints(&h, 3).await;
+    let turns = h.engine.store().live_turns(&h.thread).unwrap();
+    let shared = roll_back(&h, &turns[0].turn_id, true).await.unwrap_err();
+    assert_eq!(shared.code, s1_protocol::ErrorCode::RollbackFailed);
+    assert_eq!(shared.params["reason"], "shared-workspace");
+    assert_eq!(h.engine.store().live_turns(&h.thread).unwrap().len(), 2);
+    let invalid = roll_back(&h, &s1_protocol::ids::TurnId::from_raw("trn_gone"), false)
+        .await
+        .unwrap_err();
+    assert_eq!(invalid.params["reason"], "rollback-target-invalid");
+
+    roll_back(&h, &turns[0].turn_id, false).await.unwrap();
+    assert!(h.engine.store().live_turns(&h.thread).unwrap().is_empty());
+    assert_eq!(h.engine.store().agent_session(&h.thread).unwrap(), None);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("fixture/modify.txt")).unwrap(),
+        "Checkpoint turn 2\n"
+    );
+    h.run("checkpoint").await;
+    assert_eq!(
+        std::fs::read_to_string(repo.join("fixture/modify.txt")).unwrap(),
+        "Checkpoint turn 1\n"
+    );
+}
+
 #[tokio::test]
 async fn recovery_captures_the_checkpoint_of_a_turn_cut_short_by_a_crash() {
     let (temp, repo) = sandbox();

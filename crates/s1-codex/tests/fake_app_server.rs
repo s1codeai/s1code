@@ -71,6 +71,7 @@ impl Fake {
             service_tier: None,
             mode,
             resume: resume.map(str::to_owned),
+            resume_at: None,
             model: None,
             title: None,
             client_name: "s1code".into(),

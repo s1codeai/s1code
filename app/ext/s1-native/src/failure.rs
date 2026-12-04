@@ -18,6 +18,7 @@ pub enum FailureCode {
     AgentAuthRequired,
     NotARepository,
     Disconnected,
+    RollbackFailed,
     Internal,
     EmptyMessage,
     HomeUnknown,
@@ -47,6 +48,7 @@ impl From<ErrorCode> for FailureCode {
             ErrorCode::AgentAuthRequired => Self::AgentAuthRequired,
             ErrorCode::NotARepository => Self::NotARepository,
             ErrorCode::Disconnected => Self::Disconnected,
+            ErrorCode::RollbackFailed => Self::RollbackFailed,
             ErrorCode::Internal => Self::Internal,
         }
     }

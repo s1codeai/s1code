@@ -242,6 +242,7 @@ impl Harness {
             service_tier: None,
             mode: PermissionMode::ApprovalRequired,
             resume: resume.map(str::to_owned),
+            resume_at: None,
             model: None,
             title: Some("Fake thread".into()),
             client_name: "s1code".into(),

@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -313,6 +313,17 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
             );",
         )?;
         tx.pragma_update(None, "user_version", 12)?;
+        tx.commit()?;
+    }
+    if version < 13 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE turns ADD COLUMN agent_id TEXT;
+             ALTER TABLE turns ADD COLUMN native_turn_id TEXT;
+             ALTER TABLE turns ADD COLUMN rolled_back_at INTEGER;
+             ALTER TABLE threads ADD COLUMN resume_at TEXT;",
+        )?;
+        tx.pragma_update(None, "user_version", 13)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))

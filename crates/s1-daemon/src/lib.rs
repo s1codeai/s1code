@@ -10,6 +10,7 @@ pub mod git;
 pub mod hub;
 pub mod launcher;
 pub mod mcp;
+pub mod rollback;
 pub mod runtime;
 pub mod scratch;
 pub mod server;

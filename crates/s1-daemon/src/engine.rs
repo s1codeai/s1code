@@ -695,6 +695,10 @@ impl Engine {
                         .await,
                 )
             }
+            s1_protocol::ops::CheckpointRollback::NAME => {
+                let params = request.params::<s1_protocol::ops::CheckpointRollback>()?;
+                to_value(self.runtime(&params.thread_id).roll_back(params).await)
+            }
             GitRefsList::NAME => {
                 let params = request.params::<GitRefsList>()?;
                 to_value(self.thread_git(&params.thread_id)?.refs().await)

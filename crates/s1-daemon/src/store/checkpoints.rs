@@ -105,7 +105,9 @@ impl Store {
         self.lock()
             .query_row(
                 "SELECT t.thread_id,
-                    (SELECT COUNT(*) FROM turns o WHERE o.thread_id = t.thread_id AND o.rowid <= t.rowid)
+                    (SELECT COUNT(*) FROM turns o
+                     WHERE o.thread_id = t.thread_id AND o.rowid <= t.rowid
+                       AND o.rolled_back_at IS NULL)
                  FROM turns t WHERE t.turn_id = ?1",
                 [turn.as_str()],
                 |r| Ok((ThreadId::from_raw(r.get::<_, String>(0)?), r.get(1)?)),
@@ -119,7 +121,9 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT t.turn_id FROM turns t
              WHERE t.ended_at IS NOT NULL
-               AND t.rowid = (SELECT MAX(rowid) FROM turns WHERE thread_id = t.thread_id)
+               AND t.rolled_back_at IS NULL
+               AND t.rowid = (SELECT MAX(rowid) FROM turns
+                              WHERE thread_id = t.thread_id AND rolled_back_at IS NULL)
                AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id)
                AND NOT EXISTS (SELECT 1 FROM checkpoints c
                                WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id)",

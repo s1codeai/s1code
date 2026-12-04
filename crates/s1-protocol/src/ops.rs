@@ -334,6 +334,12 @@ op!(
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
 op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
+op!(
+    CheckpointRollback,
+    "checkpoint.rollback",
+    crate::checkpoint::CheckpointRollbackParams,
+    crate::checkpoint::CheckpointRollbackResult
+);
 op!(GitRefsList, "git.refs", ThreadRef, GitRefs);
 op!(
     GitCommitsList,
