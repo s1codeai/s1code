@@ -353,6 +353,7 @@ mirror!(
         TerminalOpen,
         Shared,
         Unmerged,
+        DefaultBranchUnknown,
         OperationInProgress,
         Locked,
         Orphan,

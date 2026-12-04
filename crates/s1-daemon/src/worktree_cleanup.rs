@@ -447,10 +447,18 @@ impl Engine {
             entry.ahead = Some(status.ahead);
             entry.behind = Some(status.behind);
             let head = worktree::head(path).await.ok();
-            let base = self.git_at(root).default_base().await;
-            if let (Some(head), Some(base)) = (&head, &base)
-                && let Ok(base) =
-                    worktree::git(root, &["rev-parse", "--verify", "--end-of-options", base]).await
+            let base = self.git_at(root).default_branch(true).await;
+            if let (Some(head), Ok(base)) = (&head, &base)
+                && let Ok(base) = worktree::git(
+                    root,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "--end-of-options",
+                        &base.reference(),
+                    ],
+                )
+                .await
             {
                 unchanged = head == &base;
                 entry.unmerged = GitCommand::new(root)
@@ -539,6 +547,9 @@ impl Engine {
             }
             if let Some(reason) = inspect_files(path, &self.settings().worktree_cleanup).await {
                 break 'inspection Some(reason);
+            }
+            if base.is_err() || entry.unmerged.is_none() && head.is_some() {
+                break 'inspection Some(DefaultBranchUnknown);
             }
             if entry.branch.is_none() || entry.unmerged.is_none() {
                 break 'inspection Some(InspectionFailed);

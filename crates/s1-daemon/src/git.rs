@@ -34,6 +34,26 @@ pub struct Git {
     path_env: Option<String>,
 }
 
+pub(crate) struct DefaultBranch {
+    pub(crate) name: String,
+    pub(crate) remote: Option<String>,
+}
+
+impl DefaultBranch {
+    pub(crate) fn reference(&self) -> String {
+        match &self.remote {
+            Some(remote) => format!("refs/remotes/{remote}/{}", self.name),
+            None => format!("refs/heads/{}", self.name),
+        }
+    }
+}
+
+pub(crate) enum DefaultBranchUnavailable {
+    AmbiguousRemote,
+    LocalHead,
+    RemoteHead,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusMap {
     files: HashMap<String, GitFileStatus>,
@@ -174,32 +194,95 @@ impl Git {
             .unwrap_or_default()
     }
 
-    pub async fn default_base(&self) -> Option<String> {
-        if let Some(origin) = self
-            .line(&["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"])
-            .await
+    pub(crate) async fn remote_default(&self, remote: &str, query_remote: bool) -> Option<String> {
+        let prefix = format!("refs/remotes/{remote}/");
+        let symbolic = format!("{prefix}HEAD");
+        if let Some(reference) = self.line(&["symbolic-ref", "--quiet", &symbolic]).await
+            && let Some(branch) = reference.strip_prefix(&prefix)
+            && branch != "HEAD"
+            && self.resolve(&reference).await.is_ok()
         {
-            return Some(origin);
+            return Some(branch.to_owned());
         }
-        for candidate in [
-            "refs/heads/main",
-            "refs/heads/master",
-            "refs/remotes/origin/main",
-            "refs/remotes/origin/master",
-        ] {
-            if self
-                .line(&["rev-parse", "--verify", "-q", candidate])
-                .await
-                .is_some()
-            {
-                let short = candidate
-                    .strip_prefix("refs/heads/")
-                    .or_else(|| candidate.strip_prefix("refs/remotes/"))
-                    .unwrap_or(candidate);
-                return Some(short.to_owned());
+        if !query_remote {
+            return None;
+        }
+        let output = self
+            .command(&["ls-remote", "--symref", "--", remote, "HEAD"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "never")
+            .env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .timeout(Duration::from_secs(5))
+            .run()
+            .await
+            .ok()?;
+        let output = std::str::from_utf8(&output.stdout).ok()?;
+        output.lines().find_map(|line| {
+            line.strip_prefix("ref: refs/heads/")?
+                .strip_suffix("\tHEAD")
+                .filter(|branch| !branch.is_empty())
+                .map(str::to_owned)
+        })
+    }
+
+    pub(crate) async fn default_branch(
+        &self,
+        query_remote: bool,
+    ) -> Result<DefaultBranch, DefaultBranchUnavailable> {
+        let remotes = worktree::remotes(&self.root).await;
+        let primary = remotes
+            .iter()
+            .find(|remote| remote.as_str() == "origin")
+            .or_else(|| (remotes.len() == 1).then(|| &remotes[0]));
+        if let Some(remote) = primary {
+            if let Some(branch) = self.remote_default(remote, query_remote).await {
+                return Ok(DefaultBranch {
+                    name: branch,
+                    remote: Some(remote.clone()),
+                });
             }
+            if query_remote {
+                return Err(DefaultBranchUnavailable::RemoteHead);
+            }
+        } else if !remotes.is_empty() {
+            return Err(DefaultBranchUnavailable::AmbiguousRemote);
         }
-        None
+
+        let local = worktree::local_branches(&self.root).await;
+        if let Some(configured) = self.line(&["config", "--get", "init.defaultBranch"]).await
+            && local.contains(&configured)
+        {
+            return Ok(DefaultBranch {
+                name: configured,
+                remote: None,
+            });
+        }
+        if let [only] = local.as_slice() {
+            return Ok(DefaultBranch {
+                name: only.clone(),
+                remote: None,
+            });
+        }
+        let conventional: Vec<_> = local
+            .iter()
+            .filter(|name| matches!(name.as_str(), "main" | "master"))
+            .collect();
+        if let [only] = conventional.as_slice() {
+            return Ok(DefaultBranch {
+                name: (*only).clone(),
+                remote: None,
+            });
+        }
+        Err(DefaultBranchUnavailable::LocalHead)
+    }
+
+    pub async fn default_base(&self) -> Option<String> {
+        let base = self.default_branch(false).await.ok()?;
+        Some(match base.remote {
+            Some(remote) => format!("{remote}/{}", base.name),
+            None => base.name,
+        })
     }
 
     async fn resolve(&self, name: &str) -> Result<String, RpcError> {

@@ -38,6 +38,10 @@ function errorText(result: GitActionView): string {
       return t("git.action.error.noChanges");
     case "branch_changed":
       return t("git.action.error.branchChanged");
+    case "default_branch_unknown":
+      return t("git.action.error.defaultBranchUnknown");
+    case "default_branch_confirmation":
+      return t("git.action.error.defaultBranchConfirmation");
     case "invalid_commit_message":
       return t("git.action.error.message");
     case "invalid_file_selection":

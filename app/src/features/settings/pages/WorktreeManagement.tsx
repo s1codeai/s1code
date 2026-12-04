@@ -32,6 +32,7 @@ const protections: Record<WorktreeProtection, () => string> = {
   terminalOpen: () => t("worktree.protection.terminalOpen"),
   shared: () => t("worktree.protection.shared"),
   unmerged: () => t("worktree.protection.unmerged"),
+  defaultBranchUnknown: () => t("git.action.error.defaultBranchUnknown"),
   operationInProgress: () => t("worktree.protection.operationInProgress"),
   locked: () => t("worktree.protection.locked"),
   orphan: () => t("worktree.protection.orphan"),

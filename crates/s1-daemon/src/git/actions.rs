@@ -35,6 +35,21 @@ fn command_failure(output: GitOutput) -> RpcError {
         .with("stderr", stderr)
 }
 
+struct PushTarget {
+    remote: String,
+    branch: String,
+    default: Option<String>,
+    configured: bool,
+}
+
+impl PushTarget {
+    fn needs_confirmation(&self, source: &str) -> bool {
+        self.default
+            .as_deref()
+            .is_none_or(|default| default == self.branch || default == source)
+    }
+}
+
 impl Git {
     async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
         let output = self
@@ -52,13 +67,6 @@ impl Git {
         } else {
             Err(command_failure(output))
         }
-    }
-
-    async fn is_default_branch(&self, branch: &str) -> bool {
-        let base = self.default_base().await;
-        base.as_deref()
-            .is_some_and(|base| base == branch || base.strip_prefix("origin/") == Some(branch))
-            || (base.is_none() && matches!(branch, "main" | "master"))
     }
 
     async fn changed_paths(
@@ -93,14 +101,78 @@ impl Git {
         Ok(paths.into_iter().collect())
     }
 
+    async fn config(&self, key: &str) -> Option<String> {
+        self.line(&["config", "--get", key]).await
+    }
+
     async fn push_remote(&self, branch: &str) -> Option<String> {
         let remotes = worktree::remotes(&self.root).await;
-        let remote_key = format!("branch.{branch}.remote");
-        let tracked_remote = self.line(&["config", "--get", &remote_key]).await;
-        tracked_remote
-            .filter(|remote| remotes.contains(remote))
-            .or_else(|| remotes.iter().find(|remote| *remote == "origin").cloned())
+        for key in [
+            format!("branch.{branch}.pushRemote"),
+            "remote.pushDefault".to_owned(),
+            format!("branch.{branch}.remote"),
+        ] {
+            if let Some(remote) = self.config(&key).await
+                && remotes.contains(&remote)
+            {
+                return Some(remote);
+            }
+        }
+        remotes
+            .iter()
+            .find(|remote| *remote == "origin")
+            .cloned()
             .or_else(|| (remotes.len() == 1).then(|| remotes[0].clone()))
+    }
+
+    async fn push_target(&self, branch: &str) -> Result<PushTarget, RpcError> {
+        let remote = self
+            .push_remote(branch)
+            .await
+            .ok_or_else(|| failure("no_remote"))?;
+        let tracked_remote = self.config(&format!("branch.{branch}.remote")).await;
+        let merge = self.config(&format!("branch.{branch}.merge")).await;
+        let base = self
+            .config(&format!("branch.{branch}.s1codeBaseUpstream"))
+            .await;
+        let tracked_branch = merge
+            .as_deref()
+            .and_then(|reference| reference.strip_prefix("refs/heads/"));
+        if let (Some(tracked_remote), Some(tracked_branch)) = (tracked_remote, tracked_branch)
+            && tracked_remote != "."
+            && worktree::remotes(&self.root)
+                .await
+                .contains(&tracked_remote)
+        {
+            let upstream = format!("refs/remotes/{tracked_remote}/{tracked_branch}");
+            let default = self.remote_default(&tracked_remote, true).await;
+            let own_name =
+                branch == tracked_branch || branch == format!("{tracked_remote}/{tracked_branch}");
+            let recorded_base = base.as_deref() == Some(&upstream);
+            if !recorded_base && (own_name || default.as_deref() != Some(tracked_branch)) {
+                return Ok(PushTarget {
+                    remote: tracked_remote,
+                    branch: tracked_branch.to_owned(),
+                    default,
+                    configured: true,
+                });
+            }
+            if remote == tracked_remote {
+                return Ok(PushTarget {
+                    remote,
+                    branch: branch.to_owned(),
+                    default,
+                    configured: false,
+                });
+            }
+        }
+        let default = self.remote_default(&remote, true).await;
+        Ok(PushTarget {
+            remote,
+            branch: branch.to_owned(),
+            default,
+            configured: false,
+        })
     }
 
     async fn merge_in_progress(&self) -> bool {
@@ -163,17 +235,22 @@ impl Engine {
         let Some(status) = git.live_status().await? else {
             return Ok(GitActionInfo::default());
         };
-        let is_default_branch = match &status.branch {
-            Some(branch) => git.is_default_branch(branch).await,
-            None => false,
-        };
+        let default = git.default_branch(true).await.ok();
+        let is_default_branch = status
+            .branch
+            .as_ref()
+            .is_some_and(|branch| default.as_ref().is_some_and(|base| base.name == *branch));
         let has_remote = match status.branch.as_deref() {
             Some(branch) => git.push_remote(branch).await.is_some(),
             None => false,
         };
-        let ahead_of_default = match git.default_base().await {
+        let ahead_of_default = match default {
             Some(base) => git
-                .line(&["rev-list", "--count", &format!("{base}..HEAD")])
+                .line(&[
+                    "rev-list",
+                    "--count",
+                    &format!("{}..HEAD", base.reference()),
+                ])
                 .await
                 .and_then(|count| count.parse().ok())
                 .unwrap_or(0),
@@ -304,9 +381,14 @@ impl Engine {
         {
             return Err(failure("branch_changed"));
         }
-        if git.is_default_branch(&branch).await && !params.confirm_default && !params.feature_branch
-        {
-            return Err(failure("default_branch_confirmation"));
+        if !params.confirm_default && !params.feature_branch {
+            let base = git
+                .default_branch(true)
+                .await
+                .map_err(|_| failure("default_branch_unknown"))?;
+            if base.name == branch {
+                return Err(failure("default_branch_confirmation"));
+            }
         }
         let paths = git
             .changed_paths(&params.thread_id, &params.file_paths)
@@ -433,17 +515,22 @@ impl Engine {
         {
             return Err(failure("branch_changed"));
         }
-        if !params.confirm_default && git.is_default_branch(&branch).await {
-            return Err(failure("default_branch_confirmation"));
+        let target = git.push_target(&branch).await?;
+        if !params.confirm_default && target.needs_confirmation(&branch) {
+            let reason = if target.default.is_none() {
+                "default_branch_unknown"
+            } else {
+                "default_branch_confirmation"
+            };
+            return Err(failure(reason).with("branch", target.branch));
         }
-        let remote = git
-            .push_remote(&branch)
-            .await
-            .ok_or_else(|| failure("no_remote"))?;
         let reference = format!("refs/heads/{branch}");
-        let refspec = format!("{reference}:{reference}");
-
-        let args = ["push", "--porcelain", "--", &remote, &refspec];
+        let destination = format!("refs/heads/{}", target.branch);
+        let refspec = format!("{reference}:{destination}");
+        if worktree::current_branch(&root).await.as_deref() != Some(&branch) {
+            return Err(failure("branch_changed"));
+        }
+        let args = ["push", "--porcelain", "--", &target.remote, &refspec];
         let output = git
             .command(&args)
             .env("GIT_ASKPASS", "")
@@ -463,12 +550,8 @@ impl Engine {
             let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
             return Err(classify_push_failure(output));
         }
-        let matching_upstream = format!("refs/remotes/{remote}/{branch}");
-        let upstream_branch = format!("{remote}/{branch}");
-        let branch_upstream = git
-            .line(&["for-each-ref", "--format=%(upstream)", &reference])
-            .await;
-        let set_upstream = branch_upstream.as_deref() != Some(&matching_upstream)
+        let upstream_branch = format!("{}/{}", target.remote, target.branch);
+        let set_upstream = !target.configured
             && git
                 .mutation(&[
                     "branch",
@@ -491,9 +574,7 @@ impl Engine {
                 GitPushStatus::Pushed
             },
             branch,
-            upstream_branch: (branch_upstream.as_deref() == Some(&matching_upstream)
-                || set_upstream)
-                .then_some(upstream_branch),
+            upstream_branch: (target.configured || set_upstream).then_some(upstream_branch),
             set_upstream,
             stdout,
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),

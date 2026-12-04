@@ -1861,6 +1861,85 @@ async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
 }
 
 #[tokio::test]
+async fn git_push_preserves_an_explicitly_configured_publish_branch() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    let main = git(&origin, &["rev-parse", "refs/heads/main"]);
+    git(&origin, &["update-ref", "refs/heads/release", main.trim()]);
+    git(&repo, &["fetch", "origin"]);
+    git(
+        &repo,
+        &["switch", "-c", "trunk", "--track", "origin/release"],
+    );
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Update release",
+        ],
+    );
+    let request = Request {
+        id: "push".into(),
+        op: "git.push".into(),
+        params: serde_json::json!({ "thread_id": h.thread, "expected_branch": "trunk" }),
+    };
+    let result = h.engine.handle(&request).await.unwrap();
+    assert_eq!(result["upstream_branch"], "origin/release");
+    assert_eq!(result["set_upstream"], false);
+    assert_eq!(
+        git(&origin, &["rev-parse", "refs/heads/release"]),
+        git(&repo, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&origin, &["branch", "--list", "trunk"]).trim(), "");
+}
+
+#[tokio::test]
+async fn git_commit_guards_a_nonconventional_default() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["branch", "-m", "trunk"]);
+    git(&repo, &["branch", "main"]);
+    git(&repo, &["remote", "rename", "origin", "upstream"]);
+    git(
+        &repo,
+        &["push", "upstream", "refs/heads/trunk:refs/heads/trunk"],
+    );
+    git(&origin, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    std::fs::write(repo.join("selected.txt"), "selected\n").unwrap();
+    let mut request = Request {
+        id: "commit".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Check default branch protection",
+            "file_paths": ["selected.txt"],
+            "expected_branch": "trunk",
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    git(&repo, &["remote", "remove", "upstream"]);
+    git(&repo, &["config", "init.defaultBranch", "trunk"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    git(&repo, &["switch", "main"]);
+    request.params["expected_branch"] = "main".into();
+    assert_eq!(h.engine.handle(&request).await.unwrap()["branch"], "main");
+}
+
+#[tokio::test]
 async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_edits() {
     use s1_protocol::rpc::Request;
 

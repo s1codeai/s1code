@@ -235,8 +235,14 @@ pub async fn add(repository: &Path, worktree: &Worktree, base: &str) -> Result<(
     )
     .await?;
     if base.starts_with("refs/remotes/") {
-        let upstream = format!("--set-upstream-to={base}");
-        let _ = git(repository, &["branch", &upstream, "--", &worktree.branch]).await;
+        let base_key = format!("branch.{}.s1codeBaseUpstream", worktree.branch);
+        if git(repository, &["config", "--local", &base_key, base])
+            .await
+            .is_ok()
+        {
+            let upstream = format!("--set-upstream-to={base}");
+            let _ = git(repository, &["branch", &upstream, "--", &worktree.branch]).await;
+        }
     }
     let path = worktree.path.to_string_lossy();
     if let Err(err) = git(

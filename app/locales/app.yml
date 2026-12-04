@@ -3310,6 +3310,12 @@ git.action.error.indexLocked:
 git.action.error.noChanges:
   en: "Staging found no changes."
   zh-CN: "没有可提交的改动。"
+git.action.error.defaultBranchUnknown:
+  en: "Git could not verify the repository’s default branch."
+  zh-CN: "Git 无法验证仓库的默认分支。"
+git.action.error.defaultBranchConfirmation:
+  en: "Confirm the operation on the default branch and try again."
+  zh-CN: "请确认要在默认分支上操作，然后重试。"
 git.action.error.branchChanged:
   en: "The checked-out branch changed. Review it before committing."
   zh-CN: "当前分支已变更。请确认分支后再提交。"
