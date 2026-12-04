@@ -20,6 +20,7 @@ pub fn checkpoint_ref(thread: &ThreadId, ordinal: u32) -> String {
 }
 
 pub struct Checkpoints {
+    hub: Option<Arc<crate::hub::Hub>>,
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     timeouts: Mutex<HashMap<PathBuf, u32>>,
     changes: watch::Sender<u64>,
@@ -28,6 +29,7 @@ pub struct Checkpoints {
 impl Default for Checkpoints {
     fn default() -> Self {
         Self {
+            hub: None,
             locks: Mutex::default(),
             timeouts: Mutex::default(),
             changes: watch::Sender::new(0),
@@ -41,6 +43,13 @@ struct Captured {
 }
 
 impl Checkpoints {
+    pub fn with_hub(hub: Arc<crate::hub::Hub>) -> Self {
+        Self {
+            hub: Some(hub),
+            ..Self::default()
+        }
+    }
+
     pub fn subscribe(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
     }
@@ -77,6 +86,16 @@ impl Checkpoints {
         if let Err(err) = store.record_checkpoint(&checkpoint) {
             tracing::warn!(thread = %checkpoint.thread_id, "checkpoint save failed: {err}");
             return;
+        }
+        let thread = checkpoint.thread_id.clone();
+        let event = s1_protocol::event::ThreadEvent::Checkpoint { checkpoint };
+        match store.append(&thread, &event, now_ms()) {
+            Ok(seq) => {
+                if let Some(hub) = &self.hub {
+                    hub.publish_thread(&thread, seq, &event);
+                }
+            }
+            Err(err) => tracing::warn!(thread = %thread, "checkpoint event failed: {err}"),
         }
         self.changes.send_modify(|count| *count += 1);
     }

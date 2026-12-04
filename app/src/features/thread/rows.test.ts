@@ -152,3 +152,21 @@ test("a turn with only delegations has a single disclosure", () => {
   });
   expect(rows.map((row) => row.kind)).toEqual(["delegates", "delegation", "delegation"]);
 });
+
+test("turn files come from the checkpoint and fall back to reported edits", () => {
+  const items = [
+    { itemId: "edit", turnId: "t", kind: "editDiff", path: "/repo/reported.txt", status: "completed", added: 1, removed: 0 },
+    { itemId: "answer", turnId: "t", kind: "agentMsg" },
+  ] as ItemView[];
+  const files = (turn: TurnView) =>
+    buildRows({
+      ids: items.map((item) => item.itemId),
+      item: (id) => items.find((item) => item.itemId === id),
+      turns: [turn],
+      isToggled: () => false,
+    }).flatMap((row) => (row.kind === "files" ? row.files.map((file) => [file.path, file.added, file.removed]) : []));
+  const ended = { turnId: "t", startedAt: 0, endedAt: 1 } as TurnView;
+  expect(files(ended)).toEqual([["/repo/reported.txt", 1, 0]]);
+  expect(files({ ...ended, checkpointFiles: [{ path: "src/real.rs", additions: 3, deletions: 2 }] })).toEqual([["src/real.rs", 3, 2]]);
+  expect(files({ ...ended, checkpointFiles: [] })).toEqual([]);
+});

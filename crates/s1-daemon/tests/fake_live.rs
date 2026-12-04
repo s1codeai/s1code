@@ -288,6 +288,103 @@ async fn checkpoint_turns_record_per_turn_files_from_hidden_refs() {
 }
 
 #[tokio::test]
+async fn turn_and_thread_diffs_read_the_checkpoint_refs() {
+    use s1_protocol::ops::GitDiffGet;
+    use s1_protocol::rpc::Request;
+    use s1_protocol::workbench::{DiffScope, GitDiff, GitDiffParams};
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let mut changes = h.engine.checkpoints().subscribe();
+    for _ in 0..2 {
+        h.run("checkpoint").await;
+    }
+    while h.engine.store().checkpoints(&h.thread).unwrap().len() < 3 {
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let turns: Vec<_> = h
+        .engine
+        .store()
+        .checkpoints(&h.thread)
+        .unwrap()
+        .into_iter()
+        .filter_map(|checkpoint| checkpoint.turn_id)
+        .collect();
+    let diff = |scope, turn_id| {
+        let request = Request::new::<GitDiffGet>(
+            "diff",
+            &GitDiffParams {
+                thread_id: h.thread.clone(),
+                scope,
+                base: None,
+                commit: None,
+                ignore_whitespace: false,
+                path: None,
+                turn_id,
+            },
+        )
+        .unwrap();
+        let engine = h.engine.clone();
+        async move {
+            engine
+                .handle(&request)
+                .await
+                .map(|value| serde_json::from_value::<GitDiff>(value).unwrap())
+        }
+    };
+    let paths = |diff: &GitDiff| -> Vec<(String, u32, u32)> {
+        diff.files
+            .iter()
+            .map(|file| (file.path.clone(), file.additions, file.deletions))
+            .collect()
+    };
+    let first = diff(DiffScope::Turn, Some(turns[0].clone())).await.unwrap();
+    assert_eq!(
+        paths(&first),
+        [
+            ("fixture/delete.txt".to_owned(), 0, 1),
+            ("fixture/modify.txt".to_owned(), 1, 1),
+            ("fixture/turn-1.txt".to_owned(), 1, 0),
+        ]
+    );
+    assert!(first.patch.contains("+Checkpoint turn 1"));
+    let latest = diff(DiffScope::Turn, None).await.unwrap();
+    assert!(latest.patch.contains("+Checkpoint turn 2"));
+    assert!(latest.patch.contains("-Checkpoint turn 1"));
+    let whole = diff(DiffScope::Thread, None).await.unwrap();
+    assert_eq!(
+        paths(&whole),
+        [
+            ("fixture/delete.txt".to_owned(), 0, 1),
+            ("fixture/modify.txt".to_owned(), 1, 1),
+            ("fixture/turn-2.txt".to_owned(), 1, 0),
+        ]
+    );
+    assert!(!whole.patch.contains("checkpoint.log"));
+    let missing = diff(
+        DiffScope::Turn,
+        Some(s1_protocol::ids::TurnId::from_raw("trn_missing")),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(missing.code, s1_protocol::ErrorCode::NotFound);
+    let replayed: Vec<_> = h
+        .engine
+        .store()
+        .events_after(&h.thread, 0, 1000)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(_, event)| match event {
+            ThreadEvent::Checkpoint { checkpoint } => Some(checkpoint.ordinal),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replayed, [0, 1, 2]);
+}
+
+#[tokio::test]
 async fn recovery_captures_the_checkpoint_of_a_turn_cut_short_by_a_crash() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;

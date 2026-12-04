@@ -75,6 +75,10 @@ fn git_failed(args: &[&str]) -> RpcError {
         .with("command", args.first().copied().unwrap_or_default())
 }
 
+pub fn missing_checkpoint() -> RpcError {
+    RpcError::new(ErrorCode::NotFound).with("kind", "checkpoint")
+}
+
 fn bad_ref(name: &str) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("ref", name)
 }
@@ -319,7 +323,11 @@ impl Git {
         })
     }
 
-    pub async fn diff(&self, params: &GitDiffParams) -> Result<GitDiff, RpcError> {
+    pub async fn diff(
+        &self,
+        params: &GitDiffParams,
+        checkpoints: Option<(String, String)>,
+    ) -> Result<GitDiff, RpcError> {
         if !self.is_repo().await {
             return Err(RpcError::new(ErrorCode::NotARepository));
         }
@@ -343,6 +351,14 @@ impl Git {
                     None => self.empty_tree().await?,
                 };
                 (vec![parent, sha], None, false)
+            }
+            DiffScope::Turn | DiffScope::Thread => {
+                let (from, to) = checkpoints.ok_or_else(missing_checkpoint)?;
+                (
+                    vec![format!("{from}^{{commit}}"), format!("{to}^{{commit}}")],
+                    None,
+                    false,
+                )
             }
         };
         let (mut files, mut patches) = self.tracked(&range, params.ignore_whitespace, true).await?;

@@ -79,6 +79,8 @@ pub struct TurnSummary {
     pub context_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_files: Option<Vec<crate::checkpoint::CheckpointFile>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

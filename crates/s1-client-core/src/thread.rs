@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use s1_protocol::checkpoint::{CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, TurnTrigger};
 use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
@@ -15,6 +16,7 @@ pub struct TurnState {
     pub stop_reason: Option<StopReason>,
     pub context_tokens: Option<u64>,
     pub context_window: Option<u64>,
+    pub checkpoint_files: Option<Vec<CheckpointFile>>,
 }
 
 impl From<TurnSummary> for TurnState {
@@ -27,6 +29,7 @@ impl From<TurnSummary> for TurnState {
             stop_reason: None,
             context_tokens: t.context_tokens,
             context_window: t.context_window,
+            checkpoint_files: t.checkpoint_files,
         }
     }
 }
@@ -210,6 +213,7 @@ impl ThreadState {
                         stop_reason: None,
                         context_tokens: None,
                         context_window: None,
+                        checkpoint_files: None,
                     });
                 }
                 ThreadChange {
@@ -251,6 +255,21 @@ impl ThreadState {
                 }
                 ThreadChange {
                     permissions_changed: true,
+                    ..ThreadChange::default()
+                }
+            }
+            ThreadEvent::Checkpoint { checkpoint } => {
+                let Some(turn) = checkpoint
+                    .turn_id
+                    .as_ref()
+                    .and_then(|id| self.turns.iter_mut().find(|t| &t.turn_id == id))
+                else {
+                    return ThreadChange::default();
+                };
+                turn.checkpoint_files =
+                    (checkpoint.status == CheckpointStatus::Ready).then_some(checkpoint.files);
+                ThreadChange {
+                    turns_changed: true,
                     ..ThreadChange::default()
                 }
             }
@@ -460,6 +479,7 @@ mod tests {
             ended_at: Some(at + 50),
             context_tokens: None,
             context_window: None,
+            checkpoint_files: None,
         };
         state.apply_subscription(ThreadSubscription::Snapshot {
             snapshot_seq: 10,
@@ -496,6 +516,7 @@ mod tests {
                 ended_at: Some(2),
                 context_tokens: Some(12_000),
                 context_window: Some(200_000),
+                checkpoint_files: None,
             }],
             has_more: false,
         });
@@ -526,5 +547,54 @@ mod tests {
         );
         assert_eq!(state.turns()[1].context_tokens, Some(15_500));
         assert_eq!(state.turns()[1].context_window, Some(200_000));
+    }
+
+    #[test]
+    fn ready_checkpoints_set_the_turn_files() {
+        let mut state = ThreadState::default();
+        let turn = TurnId::from_raw("trn_1");
+        state.apply(
+            1,
+            ThreadEvent::TurnStarted {
+                turn_id: turn.clone(),
+                trigger: TurnTrigger::User,
+                at: 1,
+            },
+        );
+        let file = CheckpointFile {
+            path: "src/lib.rs".into(),
+            additions: 2,
+            deletions: 1,
+        };
+        let checkpoint = |status, turn_id: Option<TurnId>| s1_protocol::checkpoint::Checkpoint {
+            thread_id: s1_protocol::ids::ThreadId::from_raw("th_1"),
+            ordinal: 1,
+            turn_id,
+            status,
+            files: vec![file.clone()],
+            captured_at: 2,
+        };
+        let baseline = state.apply(
+            2,
+            ThreadEvent::Checkpoint {
+                checkpoint: checkpoint(CheckpointStatus::Ready, None),
+            },
+        );
+        assert!(!baseline.turns_changed);
+        let ready = state.apply(
+            3,
+            ThreadEvent::Checkpoint {
+                checkpoint: checkpoint(CheckpointStatus::Ready, Some(turn.clone())),
+            },
+        );
+        assert!(ready.turns_changed);
+        assert_eq!(state.turns()[0].checkpoint_files, Some(vec![file.clone()]));
+        state.apply(
+            4,
+            ThreadEvent::Checkpoint {
+                checkpoint: checkpoint(CheckpointStatus::Error, Some(turn)),
+            },
+        );
+        assert_eq!(state.turns()[0].checkpoint_files, None);
     }
 }

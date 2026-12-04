@@ -128,6 +128,7 @@ impl Harness {
             commit: None,
             ignore_whitespace: false,
             path: None,
+            turn_id: None,
         };
         edit(&mut params);
         self.client.request::<GitDiffGet>(&params).await.unwrap()
@@ -327,6 +328,7 @@ async fn non_repository_workspaces_degrade_to_typed_results() {
             commit: None,
             ignore_whitespace: false,
             path: None,
+            turn_id: None,
         })
         .await
         .unwrap_err();
@@ -468,6 +470,7 @@ impl Harness {
             commit: None,
             ignore_whitespace: false,
             path: None,
+            turn_id: None,
         };
         edit(&mut params);
         self.client

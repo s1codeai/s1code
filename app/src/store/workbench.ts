@@ -47,6 +47,7 @@ export type GitDiffRequest = {
   scope: DiffScope;
   base?: string;
   commit?: string;
+  turnId?: string;
   ignoreWhitespace: boolean;
   path?: string;
 };
@@ -60,6 +61,7 @@ export async function gitDiff(threadId: string, request: GitDiffRequest, envId: 
     scope: request.scope,
     base: request.base ?? null,
     commit: request.commit ?? null,
+    turnId: request.turnId ?? null,
     ignoreWhitespace: request.ignoreWhitespace,
     path: request.path ?? null,
   });

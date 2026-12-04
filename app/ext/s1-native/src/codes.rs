@@ -168,7 +168,9 @@ mirror!(
     DiffScope = workbench::DiffScope {
         Base,
         Uncommitted,
-        Commit
+        Commit,
+        Turn,
+        Thread
     }
 );
 

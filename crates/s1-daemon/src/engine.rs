@@ -68,14 +68,15 @@ impl Engine {
         name: &str,
         clock: Clock,
     ) -> Arc<Self> {
+        let hub = Arc::new(Hub::new());
         Arc::new(Self {
             shared: Shared {
                 store,
-                hub: Arc::new(Hub::new()),
+                hub: hub.clone(),
                 launcher,
                 mcp: Arc::new(crate::mcp::Mcp::with_clock(clock)),
                 runtimes: Arc::default(),
-                checkpoints: Arc::default(),
+                checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
             },
             clock,
             name: name.to_owned(),
@@ -260,6 +261,40 @@ impl Engine {
 
     pub fn checkpoints(&self) -> &Arc<crate::checkpoint::Checkpoints> {
         &self.shared.checkpoints
+    }
+
+    fn checkpoint_range(
+        &self,
+        params: &s1_protocol::workbench::GitDiffParams,
+    ) -> Result<Option<(String, String)>, RpcError> {
+        use s1_protocol::checkpoint::CheckpointStatus;
+        use s1_protocol::workbench::DiffScope;
+        if !matches!(params.scope, DiffScope::Turn | DiffScope::Thread) {
+            return Ok(None);
+        }
+        let saved = self.store().checkpoints(&params.thread_id)?;
+        let ready = |ordinal: u32| {
+            saved
+                .iter()
+                .any(|c| c.ordinal == ordinal && c.status == CheckpointStatus::Ready)
+        };
+        let target = match &params.turn_id {
+            Some(turn) => saved.iter().find(|c| c.turn_id.as_ref() == Some(turn)),
+            None => saved.iter().rfind(|c| c.turn_id.is_some()),
+        }
+        .filter(|c| c.status == CheckpointStatus::Ready)
+        .ok_or_else(crate::git::missing_checkpoint)?;
+        let from = match params.scope {
+            DiffScope::Turn => target.ordinal.saturating_sub(1),
+            _ => 0,
+        };
+        if target.ordinal == 0 || !ready(from) {
+            return Err(crate::git::missing_checkpoint());
+        }
+        Ok(Some((
+            crate::checkpoint::checkpoint_ref(&params.thread_id, from),
+            crate::checkpoint::checkpoint_ref(&params.thread_id, target.ordinal),
+        )))
     }
 
     fn resume_checkpoints(&self) -> Result<(), RpcError> {
@@ -653,7 +688,12 @@ impl Engine {
             }
             GitDiffGet::NAME => {
                 let params = request.params::<GitDiffGet>()?;
-                to_value(self.thread_git(&params.thread_id)?.diff(&params).await)
+                let checkpoints = self.checkpoint_range(&params)?;
+                to_value(
+                    self.thread_git(&params.thread_id)?
+                        .diff(&params, checkpoints)
+                        .await,
+                )
             }
             GitRefsList::NAME => {
                 let params = request.params::<GitRefsList>()?;

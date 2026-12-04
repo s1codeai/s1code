@@ -2441,6 +2441,10 @@ diff.scope.turn:
   en: "Turn"
   zh-CN: "某一轮"
 
+diff.scope.thread:
+  en: "All turns"
+  zh-CN: "整个对话"
+
 diff.scope.turns:
   en: "Turns"
   zh-CN: "轮次"
@@ -2552,6 +2556,14 @@ diff.empty.uncommitted:
 diff.empty.turn:
   en: "No changes in this turn"
   zh-CN: "这一轮没有改动"
+
+diff.empty.thread:
+  en: "No changes in this conversation"
+  zh-CN: "这个对话没有改动"
+
+diff.checkpointNote:
+  en: "Changes outside the workspace folder aren't captured."
+  zh-CN: "工作区目录之外的改动不会被记录。"
 
 diff.empty.commit:
   en: "This commit changes nothing"

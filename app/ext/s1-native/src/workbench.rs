@@ -139,6 +139,10 @@ pub async fn diff(thread_id: String, options: GitDiffOptions) -> GitDiffView {
         scope: options.scope.into(),
         base: options.base.filter(|b| !b.is_empty()),
         commit: options.commit.filter(|c| !c.is_empty()),
+        turn_id: options
+            .turn_id
+            .filter(|t| !t.is_empty())
+            .map(s1_protocol::ids::TurnId::from_raw),
         ignore_whitespace: options.ignore_whitespace,
         path: options.path.filter(|p| !p.is_empty()),
     };

@@ -191,6 +191,14 @@ pub struct TurnView {
     pub ended_at: Option<f64>,
     pub context_tokens: Option<f64>,
     pub context_window: Option<f64>,
+    pub checkpoint_files: Option<Vec<CheckpointFileView>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct CheckpointFileView {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -511,6 +519,16 @@ pub fn turn(t: &TurnState) -> TurnView {
         ended_at: t.ended_at.map(|at| at as f64),
         context_tokens: t.context_tokens.map(|v| v as f64),
         context_window: t.context_window.map(|v| v as f64),
+        checkpoint_files: t.checkpoint_files.as_ref().map(|files| {
+            files
+                .iter()
+                .map(|file| CheckpointFileView {
+                    path: file.path.clone(),
+                    additions: file.additions,
+                    deletions: file.deletions,
+                })
+                .collect()
+        }),
     }
 }
 
@@ -943,6 +961,7 @@ pub struct GitDiffOptions {
     pub scope: crate::codes::DiffScope,
     pub base: Option<String>,
     pub commit: Option<String>,
+    pub turn_id: Option<String>,
     pub ignore_whitespace: bool,
     pub path: Option<String>,
 }

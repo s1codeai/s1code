@@ -128,6 +128,9 @@ pub enum ThreadEvent {
     System {
         item: Item,
     },
+    Checkpoint {
+        checkpoint: crate::checkpoint::Checkpoint,
+    },
 }
 
 impl ThreadEvent {
