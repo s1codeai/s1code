@@ -25,17 +25,23 @@ export type MenuProps = {
   placement?: "top" | "bottom";
   width?: "default" | "wide" | "narrow";
   hitSlop?: number;
+  onOpenChange?: (open: boolean) => void;
   testID?: string;
   children: JSX.Element;
 };
 
 export function Menu(props: MenuProps) {
   const open = signal(false);
+  const changeOpen = (next: boolean) => {
+    open.set(next);
+    props.onOpenChange?.(next);
+  };
   return (
     <If
       when={isNarrow()}
       else={
         <BaseMenu
+          onOpenChange={(event) => changeOpen(event.open)}
           offset={6}
           align={props.align ?? "start"}
           placement={props.placement ?? "bottom"}
@@ -57,11 +63,11 @@ export function Menu(props: MenuProps) {
         </BaseMenu>
       }
     >
-      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => open.set(true)} class="rounded-full">
+      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class="rounded-full">
         {props.trigger}
       </BaseButton>
-      <Sheet open={open()} label={props.label} onOpenChange={(next) => open.set(next)}>
-        <MenuContext.Provider value={{ sheet: true, close: () => open.set(false) }}>
+      <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
+        <MenuContext.Provider value={{ sheet: true, close: () => changeOpen(false) }}>
           <View class="px-2">{props.children}</View>
         </MenuContext.Provider>
       </Sheet>
@@ -71,6 +77,7 @@ export function Menu(props: MenuProps) {
 
 export type ContextMenuProps = {
   trigger: JSX.Element;
+  open?: boolean;
   disabled?: boolean;
   children: JSX.Element;
   onOpenChange?: (open: boolean) => void;
@@ -79,6 +86,7 @@ export type ContextMenuProps = {
 export function ContextMenu(props: ContextMenuProps) {
   return (
     <BaseContextMenu
+      open={props.open}
       disabled={props.disabled}
       offset={2}
       trigger={props.trigger}
@@ -192,6 +200,8 @@ export type MenuIconTriggerProps = {
   iconSize?: 14 | 16;
   variant?: "plain" | "row" | "round";
   active?: boolean;
+  label?: string;
+  description?: string;
   testID?: string;
 };
 
@@ -201,6 +211,8 @@ export function MenuIconTrigger(props: MenuIconTriggerProps) {
   return (
     <View
       testID={props.testID}
+      accessibilityLabel={props.label}
+      accessibilityDescription={props.description}
       class="group shrink-0 items-center justify-center"
       classList={{
         "size-7": size() === 28,

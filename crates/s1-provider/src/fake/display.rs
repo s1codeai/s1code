@@ -44,6 +44,7 @@ impl Turn<'_> {
                         true,
                     );
                 }
+                let preview_image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAANwAAABuCAIAAADDOuqoAAABK0lEQVR42u3awQnAIBBFQauym1RpJZZgBzkJnrSHBHSRgVeBzMXPptqGFKrkCQSlBKWglKAUlBKUglKCUoJSUEpQCkoJSkEphUX59il9DkpBKUEpKKEUlIISSkEpKKEUlBKUglKCUlBCKSgFJZSCUlBCKSglKAXlD5T5KToSlFBCCaWghBJKKHny0YESSpOQTEJQCkoJSkEpQSkooRSUghJKQSkooRSUkoMMBxlQQgkllFBCCSWUUApKKKGEUoJSUEpQCkooBaWghFJQCkooBaUEpaCUHGTomtMQKAUllFBCKSihhBJKQWkSkp1SUEIpKCUoBaUEpaCEUlAKSigFpaCEUlBKUApKKAWloJSiBKWglKAUlBKUglKCUlBKUEpQCkoJSkEpQSkopc0td7ByfOSc1dYAAAAASUVORK5CYII="});
                 for (tool, action, target, result) in [
                     (
                         "web_fetch",
@@ -53,18 +54,25 @@ impl Turn<'_> {
                     ),
                     (
                         "web_search",
-                        ActionCode::Fetch,
+                        ActionCode::Search,
                         "parser documentation",
                         json!({"web_results":[
                             {"title":"Parser documentation","url":"https://example.com/parser","snippet":"Convert a source line into a key and value."},
-                            {"snippet":"A reference without a title or link."}
+                            {"snippet":"A reference without a title or link."},
+                            {"url":"https://example.com/parser/options","snippet":"Options for parsing whitespace."}
                         ]}),
                     ),
                     (
                         "mcp__images__preview",
                         ActionCode::Call,
                         "parser preview",
-                        json!({"content":[{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAANwAAABuCAIAAADDOuqoAAABK0lEQVR42u3awQnAIBBFQauym1RpJZZgBzkJnrSHBHSRgVeBzMXPptqGFKrkCQSlBKWglKAUlBKUglKCUoJSUEpQCkoJSkEphUX59il9DkpBKUEpKKEUlIISSkEpKKEUlBKUglKCUlBCKSgFJZSCUlBCKSglKAXlD5T5KToSlFBCCaWghBJKKHny0YESSpOQTEJQCkoJSkEpQSkooRSUghJKQSkooRSUkoMMBxlQQgkllFBCCSWUUApKKKGEUoJSUEpQCkooBaWghFJQCkooBaUEpaCUHGTomtMQKAUllFBCKSihhBJKQWkSkp1SUEIpKCUoBaUEpaCEUlAKSigFpaCEUlBKUApKKAWloJSiBKWglKAUlBKUglKCUlBKUEpQCkoJSkEpQSkopc0td7ByfOSc1dYAAAAASUVORK5CYII="}]}),
+                        json!({"content":[preview_image.clone()]}),
+                    ),
+                    (
+                        "mcp__images__compare",
+                        ActionCode::Call,
+                        "parser previews",
+                        json!({"content":[preview_image.clone(),preview_image]}),
                     ),
                     (
                         "mcp__docs__lookup",

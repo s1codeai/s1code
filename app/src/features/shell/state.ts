@@ -25,6 +25,7 @@ export type FileStop = string | null;
 type ThreadWorkbenchState = {
   panes: WorkbenchPane[];
   activeId: string | null;
+  chatFocus: string[];
   open: boolean;
   maximized: boolean;
   back: FileStop[];
@@ -49,6 +50,7 @@ const DEFAULT_HIDDEN_ROWS: DetailsRow[] = [];
 const drawer = signal(false);
 const panesSignal = signal<WorkbenchPane[]>([]);
 const activePaneId = signal<string | null>(null);
+const chatFocus = signal<string[]>([]);
 const panelOpen = signal(false);
 const workbenchFile = signal<string | null>(null);
 const fileTargets = signal<Map<string, number>>(new Map());
@@ -94,6 +96,13 @@ export const activeSideChat = (): { envId: string; threadId: string } | null => 
   const pane = activeWorkbenchPane();
   return pane?.kind === "chat" ? { envId: pane.envId, threadId: pane.threadId } : null;
 };
+export function recentlyFocusedChats(): Extract<WorkbenchPane, { kind: "chat" }>[] {
+  return chatFocus().flatMap((id) => {
+    const pane = panesSignal().find((entry) => entry.id === id);
+    return pane?.kind === "chat" ? [pane] : [];
+  });
+}
+
 export const selectedFile = () => workbenchFile();
 export const fileLineTarget = (path: string) => fileTargets().get(path);
 export const workbenchWidthValue = () => workbenchWidth();
@@ -129,7 +138,7 @@ export function toggleContextExpanded() {
 }
 
 function snapshot(): ThreadWorkbenchState {
-  return { panes: panesSignal(), activeId: activePaneId(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
+  return { panes: panesSignal(), activeId: activePaneId(), chatFocus: chatFocus(), open: panelOpen(), maximized: workbenchMaximized(), back: fileBack(), forward: fileForward(), recent: fileRecent() };
 }
 
 function persist(threadId: string | null = currentThreadId()) {
@@ -145,6 +154,17 @@ function insertPane(panes: WorkbenchPane[], pane: WorkbenchPane, after: string |
   return [...panes.slice(0, anchor + 1), pane, ...panes.slice(anchor + 1)];
 }
 
+function recordChatFocus(historical: string[], id: string): string[] {
+  return [id, ...historical.filter((entry) => entry !== id)];
+}
+
+function focusPane(id: string | null) {
+  if (id && panesSignal().some((pane) => pane.id === id && pane.kind === "chat")) {
+    chatFocus.update((historical) => recordChatFocus(historical, id));
+  }
+  activePaneId.set(id);
+}
+
 export function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string | null) {
   const current = currentThreadId();
   const owner = targetThreadId ?? current;
@@ -156,6 +176,7 @@ export function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string |
       new Map(map).set(owner, {
         panes,
         activeId: pane.id,
+        chatFocus: pane.kind === "chat" ? recordChatFocus(saved?.chatFocus ?? [], pane.id) : saved?.chatFocus ?? [],
         open: true,
         maximized: saved?.maximized ?? false,
         back: saved?.back ?? [],
@@ -166,7 +187,7 @@ export function openWorkbenchPane(pane: WorkbenchPane, targetThreadId?: string |
     return;
   }
   panesSignal.set(insertPane(panesSignal(), pane, activePaneId()));
-  activePaneId.set(pane.id);
+  focusPane(pane.id);
   panelOpen.set(true);
   persist(owner);
 }
@@ -292,7 +313,7 @@ export function openSideChat(threadId: string, envId: string = LOCAL, parentThre
 
 export function selectWorkbenchPane(id: string) {
   if (!panesSignal().some((pane) => pane.id === id)) return;
-  activePaneId.set(id);
+  focusPane(id);
   panelOpen.set(true);
   persist();
 }
@@ -310,6 +331,7 @@ function removePanes(ids: Set<string>) {
   const removed = panes.filter((pane) => ids.has(pane.id));
   if (removed.length === 0) return;
   remember(removed);
+  chatFocus.update((historical) => historical.filter((id) => !ids.has(id)));
   const next = panes.filter((pane) => !ids.has(pane.id));
   const active = activePaneId();
   if (next.length === 0) {
@@ -327,7 +349,7 @@ function removePanes(ids: Set<string>) {
     nextActive = (before ?? next[0]!).id;
   }
   panesSignal.set(next);
-  activePaneId.set(nextActive);
+  focusPane(nextActive);
   persist();
 }
 
@@ -375,7 +397,7 @@ export function hideWorkbench() {
 export function showWorkbench() {
   if (panelOpen()) return;
   const panes = panesSignal();
-  if (panes.length > 0 && !panes.some((pane) => pane.id === activePaneId())) activePaneId.set(panes[0]!.id);
+  if (panes.length > 0 && !panes.some((pane) => pane.id === activePaneId())) focusPane(panes[0]!.id);
   panelOpen.set(true);
   persist();
 }
@@ -440,6 +462,7 @@ export function restoreWorkbenchForThread(threadId: string | null) {
     const saved = threadId ? workbenchByThread().get(threadId) : undefined;
     panesSignal.set(saved?.panes ?? []);
     activePaneId.set(saved?.activeId ?? null);
+    chatFocus.set(saved?.chatFocus ?? []);
     panelOpen.set(saved?.open ?? false);
     workbenchMaximized.set(saved?.maximized ?? false);
     fileBack.set(saved?.back ?? []);

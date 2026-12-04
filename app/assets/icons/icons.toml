@@ -303,3 +303,9 @@ family = "status"
 name = "loader"
 meaning = "进行中"
 family = "status"
+
+[[icon]]
+name = "web"
+meaning = "网页搜索"
+family = "action"
+micro = false

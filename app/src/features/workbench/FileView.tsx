@@ -22,6 +22,7 @@ const rendered = signal(true);
 export type FileDoc = {
   view: () => FileTextView | null;
   loading: () => boolean;
+  selectedRange: () => { start: number; end: number } | null;
   selection: () => SelectionRecord | null;
   select: (start: number, end: number) => void;
   clearSelection: () => void;
@@ -63,6 +64,7 @@ export function loadFile(path: () => string | null): FileDoc {
   return {
     view: () => view(),
     loading: () => loading(),
+    selectedRange: () => range(),
     selection,
     select: (start, end) => range.set({ start, end }),
     clearSelection: () => range.set(null),
@@ -97,6 +99,13 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
     return value && !value.binary && !value.error ? value : null;
   };
   const root = () => rootOf(currentThread()) ?? "";
+  const selectionDescription = () => {
+    const range = props.doc.selectedRange();
+    if (!range) return undefined;
+    const start = range.start + 1;
+    const end = range.end + 1;
+    return start === end ? t("files.selectedLine", { start }) : t("files.selectedLines", { start, end });
+  };
   return (
     <>
       <If when={isMarkdown(props.path)}>
@@ -110,7 +119,12 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
           testID="file-markdown-toggle"
         />
       </If>
-      <Menu label={t("files.more")} align="end" testID="file-more" trigger={<MenuIconTrigger icon="more" iconSize={14} testID="file-more-trigger" />}>
+      <Menu
+        label={t("files.more")}
+        align="end"
+        testID="file-more"
+        trigger={<MenuIconTrigger icon="more" iconSize={14} label={t("files.more")} description={selectionDescription()} testID="file-more-trigger" />}
+      >
         <If when={readable()}>
           {(value) => <MenuItem label={formatBytes(value().sizeBytes)} disabled />}
         </If>

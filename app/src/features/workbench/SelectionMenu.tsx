@@ -4,29 +4,34 @@ import { MenuItem } from "../../ui/Menu";
 import { addToChat, addToSideChat, isSideChat, launcherBlocked } from "./actions";
 import type { SelectionRecord } from "./selection";
 
+export function selectionActions(record: () => SelectionRecord | null) {
+  const actions = [{
+    id: "add-to-chat",
+    label: t("files.addToChat"),
+    disabled: !record(),
+    onSelect: () => {
+      const value = record();
+      if (value) addToChat(value);
+    },
+  }];
+  if (!isSideChat(currentThread())) {
+    actions.push({
+      id: "add-to-side-chat",
+      label: t("context.addToSideChat"),
+      disabled: !record() || launcherBlocked("side") !== null,
+      onSelect: () => {
+        const value = record();
+        if (value) void addToSideChat(value);
+      },
+    });
+  }
+  return actions;
+}
+
 export function SelectionMenu(props: { record: () => SelectionRecord | null; testID: string }) {
   return (
-    <>
-      <MenuItem
-        label={t("files.addToChat")}
-        testID={`${props.testID}-add-to-chat`}
-        disabled={!props.record()}
-        onSelect={() => {
-          const record = props.record();
-          if (record) addToChat(record);
-        }}
-      />
-      <If when={!isSideChat(currentThread())}>
-        <MenuItem
-          label={t("context.addToSideChat")}
-          testID={`${props.testID}-add-to-side-chat`}
-          disabled={!props.record() || launcherBlocked("side") !== null}
-          onSelect={() => {
-            const record = props.record();
-            if (record) void addToSideChat(record);
-          }}
-        />
-      </If>
-    </>
+    <Each of={selectionActions(props.record)} key={(action) => action.id}>
+      {(action) => <MenuItem label={action().label} testID={`${props.testID}-${action().id}`} disabled={action().disabled} onSelect={action().onSelect} />}
+    </Each>
   );
 }

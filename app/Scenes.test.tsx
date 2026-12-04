@@ -57,7 +57,7 @@ for (const locale of ["en", "zh-CN"]) {
       [`role:button[${read}]`, "id:viewed-image", "workspace-image"],
       ["text:https://example.com/parser", "text:Parser reference", "web-fetch"],
       ["text:parser documentation", "id:tool-web-results", "web-search"],
-      ["text:parser preview", "id:tool-image", "mcp-image"],
+      ["text:parser preview", "id:tool-output-image", "mcp-image"],
       ["text:parser references", "text:/Two matches/", "mcp-structured"],
     ] as const;
     for (const [row, locator, shot] of views) {

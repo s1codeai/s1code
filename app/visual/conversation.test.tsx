@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const shots = "shots/conversation";
+const shots = "app/shots/conversation";
 
 const sizes = [
   { tier: "wide", width: 1200, height: 640 },
@@ -39,4 +39,51 @@ for (const size of sizes) {
       });
     }
   }
+}
+
+for (const locale of locales) {
+  test(`M12 tool details in ${locale}`, async () => {
+    const app = await open("../App.tsx", {
+      width: 1280,
+      height: 800,
+      reducedMotion: true,
+      storage: { theme: "light", locale },
+    });
+    await app.waitFor("id:worked", { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.waitFor("id:new-agent-fake");
+    await app.press("id:new-agent-fake");
+    await app.waitFor("id:picker-search");
+    await app.type("id:picker-search", "tools-rich");
+    await app.waitFor("id:model-tools-rich");
+    await app.press("id:model-tools-rich");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.type("id:new-input", "Review these changes");
+    await app.press("id:new-send");
+    await app.waitFor("text:Tool inspection complete. One command failed.", { timeout: 15000 });
+    await app.press("id:worked");
+    const tasks = locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure";
+    const search = locale === "en" ? "Searched parser documentation" : "搜索 parser documentation";
+    const image = locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg";
+    for (const [label, detail, name] of [
+      [tasks, "text:Inspect results", "tasks"],
+      [search, "id:tool-web-results", "web-search"],
+      [image, "id:viewed-image", "image-view"],
+    ]) {
+      const row = `role:button[${label}]`;
+      await app.waitFor(row);
+      await app.press(row);
+      await app.waitFor(detail);
+      await app.scroll("id:conversation", 320);
+      await app.screenshot(`${shots}-m12-${locale}-${name}.png`);
+      if (name === "web-search") await app.waitFor("id:tool-web-results >> text:https://example.com/parser");
+      await app.press(row);
+    }
+    await app.press("text:parser preview");
+    const toolImage = "id:tool-output-image";
+    await app.waitFor(toolImage);
+    await app.waitUntil(() => app.accessibility(toolImage)?.label === (locale === "en" ? "Tool output image" : "工具输出图片"));
+  }, 60000);
 }

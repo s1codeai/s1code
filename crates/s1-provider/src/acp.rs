@@ -446,7 +446,18 @@ fn outcome(options: &Value, decision: Decision) -> Value {
 }
 
 fn action(tool: &Value) -> ActionCode {
-    serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call)
+    let action = serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call);
+    if matches!(
+        action,
+        ActionCode::Search | ActionCode::Fetch | ActionCode::Call
+    ) && tool["title"]
+        .as_str()
+        .is_some_and(s1_protocol::item::is_web_search_tool)
+    {
+        ActionCode::Search
+    } else {
+        action
+    }
 }
 
 const LAUNCH_TOOLS: [&str; 2] = ["invoke_subagent", "start_subagent"];
@@ -1001,7 +1012,11 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
             hunks: summary.hunks,
         };
     }
-    let target = update["locations"][0]["path"].as_str();
+    let tool = update["title"].as_str().unwrap_or(id);
+    let mut target = update["locations"][0]["path"].as_str();
+    if target.is_none() && s1_protocol::item::is_web_search_tool(tool) {
+        target = update["rawInput"]["query"].as_str();
+    }
     let viewed_image_path = target
         .filter(|path| {
             update["kind"] == "read"
@@ -1011,7 +1026,7 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
     ItemBody::Generic {
         viewed_image_path,
         action: action(update),
-        tool: update["title"].as_str().unwrap_or(id).into(),
+        tool: tool.into(),
         target: target.map(str::to_owned),
         result: update.get("content").cloned(),
     }
@@ -1020,6 +1035,27 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_search_uses_search_and_keeps_fetch_and_local_search_distinct() {
+        let search = tool_body(
+            &json!({"kind": "fetch", "title": "Web Search", "rawInput": {"query": "rust tokio"}}),
+            "search",
+        );
+        assert!(matches!(
+            search,
+            ItemBody::Generic { action: ActionCode::Search, target: Some(query), .. } if query == "rust tokio"
+        ));
+        for (kind, title, expected) in [
+            ("fetch", "Web Fetch", ActionCode::Fetch),
+            ("search", "Find in files", ActionCode::Search),
+        ] {
+            assert_eq!(
+                tool_body(&json!({"kind":kind, "title":title}), "tool").action(),
+                Some(expected)
+            );
+        }
+    }
 
     #[test]
     fn replays_standard_plan_updates() {

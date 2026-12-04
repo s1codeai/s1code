@@ -1,7 +1,7 @@
 import { createMotion, effect, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../i18n/format";
-import { approvals, environmentOf, rootOf, workspaceImageRead, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, environmentOf, rootOf, toolOutputImageRead, workspaceImageRead, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
@@ -27,7 +27,10 @@ function stepIcon(value: ItemView): IconName {
     case "question":
     case "userMsg": return "chat";
     case "system": return "alert-circle";
-    default: return value.action === "fetch" ? "cloud" : value.action === "read" ? "file" : "tool";
+    default:
+      if (value.action === "search") return value.webSearch ? "web" : "search";
+      if (value.action === "fetch") return "cloud";
+      return value.action === "read" ? "file" : "tool";
   }
 }
 
@@ -86,18 +89,22 @@ function ReadResult(props: { value: ItemView }) {
   );
 }
 
-function ViewedImage(props: { path: string; thumbnail?: boolean }) {
+type ImageSource = { path: string } | { itemId: string; index: number; updatedAt: number };
+
+function OutputImage(props: { source: ImageSource; label: string; description?: string; testID: string; thumbnail?: boolean }) {
   const scope = ThreadScopeContext();
   const src = signal<string | null | undefined>(undefined);
   effect(() => {
-    const path = props.path;
+    const source = props.source;
     const threadId = scope.threadId();
     const envId = scope.envId();
     if (!threadId || !envId || environmentOf(envId)?.connection !== "online") return;
     let active = true;
     src.set(undefined);
-    workspaceImageRead(envId, threadId, path)
-      .then(image => { if (active) src.set(image ?? null); })
+    const image = "path" in source
+      ? workspaceImageRead(envId, threadId, source.path)
+      : toolOutputImageRead(envId, threadId, source.itemId, source.index);
+    image.then(image => { if (active) src.set(image ?? null); })
       .catch(() => { if (active) src.set(null); });
     return () => { active = false; };
   });
@@ -110,15 +117,28 @@ function ViewedImage(props: { path: string; thumbnail?: boolean }) {
       <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
         {(image) => (
           <Image
-            testID={scopedTestId(scope, props.thumbnail ? "viewed-image-thumbnail" : "viewed-image")}
+            testID={scopedTestId(scope, props.testID)}
             src={image()}
-            accessibilityLabel={props.path}
+            role="image"
+            accessibilityLabel={props.label}
+            accessibilityDescription={props.description}
             class="h-full w-full rounded-md"
             style={{ objectFit: "contain" }}
           />
         )}
       </If>
     </View>
+  );
+}
+
+function ViewedImage(props: { path: string; thumbnail?: boolean }) {
+  return (
+    <OutputImage
+      source={{ path: props.path }}
+      label={props.path}
+      testID={props.thumbnail ? "viewed-image-thumbnail" : "viewed-image"}
+      thumbnail={props.thumbnail}
+    />
   );
 }
 
@@ -147,12 +167,19 @@ function SearchResults(props: { value: ItemView }) {
             <View class="items-start gap-0.5">
               <If when={externalWebLink(result().url)} else={<Txt size="step" tone="2">{label()}</Txt>}>
                 {(url) => (
-                  <Pressable shape="inline" label={label()} onPress={() => openLink(url())}>
-                    <View class="min-w-0 flex-row items-center gap-1">
-                      <Txt size="step" tone="2" hoverTone="1" shrink>{label()}</Txt>
-                      <Icon name="external" size={14} tone="3" />
-                    </View>
-                  </Pressable>
+                  <>
+                    <Pressable shape="inline" label={label()} onPress={() => openLink(url())}>
+                      <View class="min-w-0 flex-row items-center gap-1">
+                        <Txt size="step" tone="2" hoverTone="1" shrink>{label()}</Txt>
+                        <Icon name="external" size={14} tone="3" />
+                      </View>
+                    </Pressable>
+                    <If when={!!result().title && label() !== url()}>
+                      <View class="min-w-0 self-stretch" selectable>
+                        <Txt size="small" tone="3">{url()}</Txt>
+                      </View>
+                    </If>
+                  </>
                 )}
               </If>
               <If when={result().snippet}>{(snippet) => <Txt size="small" tone="4">{snippet()}</Txt>}</If>
@@ -171,11 +198,14 @@ function GenericDetail(props: { value: ItemView }) {
       <If when={props.value.images.length > 0}>
         <View class="gap-1.5" testID="tool-image">
           <Each of={props.value.images} key="index">
-            {(image) => (
-              <Image
-                src={image().src}
-                class="h-[256px] w-full rounded-md"
-                style={{ objectFit: "contain" }}
+            {(image, index) => (
+              <OutputImage
+                source={{ itemId: props.value.itemId, index: index(), updatedAt: props.value.updatedAt }}
+                label={props.value.images.length === 1
+                  ? t("detail.toolOutputImage")
+                  : t("detail.toolOutputImageNumber", { index: index() + 1 })}
+                description={image().mimeType}
+                testID="tool-output-image"
               />
             )}
           </Each>

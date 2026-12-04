@@ -399,7 +399,7 @@ export function DiffPanel(props: { width: number }) {
             </If>
             <IconButton icon="refresh" size={28} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
             <If when={selection()}>
-              <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" testID="diff-selection-actions" />}>
+              <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" label={t("context.selectionActions")} testID="diff-selection-actions" />}>
                 <SelectionMenu record={selection} testID="diff" />
               </Menu>
             </If>

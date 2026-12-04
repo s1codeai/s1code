@@ -1,5 +1,8 @@
-use s1_protocol::ids::ThreadId;
-use s1_protocol::ops::{WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageRead};
+use s1_protocol::ids::{ItemId, ThreadId};
+use s1_protocol::ops::{
+    ToolOutputImageParams, ToolOutputImageRead, WorkspaceFileParams, WorkspaceFileRead,
+    WorkspaceImageContent, WorkspaceImageRead,
+};
 
 use crate::failure::FailureCode;
 use crate::session;
@@ -43,8 +46,22 @@ pub async fn read_image(thread_id: String, path: String) -> Option<String> {
         })
         .await
         .ok()?;
-    Some(format!(
-        "data:{};base64,{}",
-        content.mime_type, content.data_base64
-    ))
+    Some(image_src(content))
+}
+
+pub async fn read_tool_image(thread_id: String, item_id: String, index: u32) -> Option<String> {
+    let session = session::current()?;
+    let content = session
+        .request::<ToolOutputImageRead>(&ToolOutputImageParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            item_id: ItemId::from_raw(item_id),
+            index,
+        })
+        .await
+        .ok()?;
+    Some(image_src(content))
+}
+
+fn image_src(content: WorkspaceImageContent) -> String {
+    format!("data:{};base64,{}", content.mime_type, content.data_base64)
 }

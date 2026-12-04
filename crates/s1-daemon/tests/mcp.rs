@@ -8,9 +8,9 @@ use s1_daemon::clock::Clock;
 use s1_daemon::engine::{DaemonPaths, Engine};
 use s1_daemon::mcp::Capability;
 use s1_daemon::store::{NewThread, Store};
-use s1_protocol::event::{EnvEvent, TurnTrigger};
+use s1_protocol::event::{EnvEvent, ThreadEvent, TurnTrigger};
 use s1_protocol::ids::{TaskId, TurnId};
-use s1_protocol::item::DelegationStatus;
+use s1_protocol::item::{DelegationStatus, Item, ItemBody, ItemStatus};
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{CompletionDelivery, CompletionWake};
@@ -1215,6 +1215,45 @@ async fn launch_and_create_threads_follow_t3() {
     assert_eq!(threads[2]["title"], "Parent thread 3");
     assert_eq!(threads[0]["createdBy"], "agent");
     assert_eq!(threads[0]["creationSource"], "mcp");
+}
+
+#[tokio::test]
+async fn thread_search_snippets_index_context_labels_instead_of_links() {
+    let h = harness().await;
+    let now = now_ms();
+    let item = Item::new(
+        TurnId::new(),
+        ItemStatus::Completed,
+        ItemBody::UserMsg {
+            text:
+                "Check [ThreadRow.tsx +6](s1-context://v1/review-comment/ctx_hidden) for overflow."
+                    .into(),
+            client_msg_id: None,
+            delegated_from: None,
+            attachments: Vec::new(),
+            context: None,
+        },
+        now,
+    );
+    h.engine
+        .store()
+        .append(&h.thread.thread_id, &ThreadEvent::for_item(item), now)
+        .unwrap();
+    let token = token(&h);
+    let found = call(&h, &token, "s1_thread_search", json!({"query":"threadrow"})).await;
+    assert_eq!(found["matches"][0]["source"], "user");
+    assert_eq!(
+        found["matches"][0]["snippet"],
+        "check threadrow.tsx +6 for overflow."
+    );
+    let hidden = call(
+        &h,
+        &token,
+        "s1_thread_search",
+        json!({"query":"ctx_hidden"}),
+    )
+    .await;
+    assert_eq!(hidden["matches"], json!([]));
 }
 
 #[tokio::test]

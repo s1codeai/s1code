@@ -494,9 +494,11 @@ export async function ensureScratchProject(): Promise<ActionResult> {
   return result;
 }
 
+export const plainContextText = (text: string) => Client.plainContextText(text);
+
 function readableTokens(text: string): string {
-  return text
-    .replace(/\[([^[\]\n]{0,512})\]\((?:s1-context:\/\/v1\/thread\/[A-Za-z0-9_-]+|\.\/[^)\s]+)\)/g, "$1")
+  return plainContextText(text)
+    .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
       const name = agentsSignal().find((agent) => agent.agentId === agentId)?.models.find((model) => model.modelId === modelId)?.name;
       return name ? name.replace(/ \((?:none|minimal|low|medium|high|xhigh|max|ultra)\)$/i, "") : token;
@@ -602,6 +604,10 @@ export function subagentItemForRowLayout(id: string) {
 
 export function workspaceImageRead(envId: string, threadId: string, path: string) {
   return Client.workspaceImageRead(envId, threadId, path);
+}
+
+export function toolOutputImageRead(envId: string, threadId: string, itemId: string, index: number) {
+  return Client.toolOutputImageRead(envId, threadId, itemId, index);
 }
 
 export async function workspaceFileRead(threadId: string, path: string, envId: string = LOCAL): Promise<FileTextView> {

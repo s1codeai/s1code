@@ -257,7 +257,6 @@ pub struct AttachmentView {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ImageView {
     pub mime_type: String,
-    pub src: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -376,6 +375,7 @@ pub struct ItemView {
     pub images: Vec<ImageView>,
     pub viewed_image: Option<String>,
     pub web_results: Vec<WebResultView>,
+    pub web_search: bool,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -542,7 +542,7 @@ pub fn thread(
                 preview: result.preview.clone(),
                 completed_at: result.completed_at as f64,
             }),
-        title: t.title.clone(),
+        title: s1_protocol::context::plain_context_text(&t.title).into_owned(),
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
@@ -637,6 +637,7 @@ pub fn item(i: &Item) -> ItemView {
             .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
             .map(str::to_owned),
         web_results: Vec::new(),
+        web_search: false,
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -844,6 +845,10 @@ pub fn item(i: &Item) -> ItemView {
                 }
                 view.images = result_images(result);
             }
+            view.web_search = s1_protocol::item::is_web_search_tool(tool);
+            if view.web_search && view.action == Some(ActionCode::Fetch) {
+                view.action = Some(ActionCode::Search);
+            }
             view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
@@ -854,23 +859,8 @@ pub fn item(i: &Item) -> ItemView {
 }
 
 fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
-    use s1_protocol::attachment::{MAX_TOOL_OUTPUT_IMAGES, tool_output_image};
-
-    result
-        .get("content")
-        .unwrap_or(result)
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(tool_output_image)
-        .take(MAX_TOOL_OUTPUT_IMAGES)
-        .map(|(mime_type, data)| {
-            let mime_type = mime_type.to_ascii_lowercase();
-            ImageView {
-                src: format!("data:{mime_type};base64,{data}"),
-                mime_type,
-            }
-        })
+    s1_protocol::attachment::tool_output_images(result)
+        .map(|(mime_type, _)| ImageView { mime_type: mime_type.to_ascii_lowercase() })
         .collect()
 }
 

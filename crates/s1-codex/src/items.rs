@@ -233,7 +233,7 @@ fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
         },
         "webSearch" => ItemBody::Generic {
             viewed_image_path: None,
-            action: ActionCode::Fetch,
+            action: ActionCode::Search,
             tool: "web_search".into(),
             target: web_search_target(item),
             result: {
@@ -1237,7 +1237,7 @@ mod tests {
         );
         assert!(matches!(
             out.as_slice(),
-            [DriverEvent::Tool { status: ItemStatus::Running, body: ItemBody::Generic { action: ActionCode::Fetch, target: Some(t), .. }, .. }] if t == "rust tokio"
+            [DriverEvent::Tool { status: ItemStatus::Running, body: ItemBody::Generic { action: ActionCode::Search, target: Some(t), .. }, .. }] if t == "rust tokio"
         ));
         let out = run(
             &mut items,

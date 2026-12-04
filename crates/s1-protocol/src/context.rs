@@ -118,9 +118,36 @@ pub struct ThreadContext {
     pub report: Option<ContextReport>,
 }
 
+pub fn plain_context_text(text: &str) -> std::borrow::Cow<'_, str> {
+    let references = references(text);
+    if references.is_empty() {
+        return text.into();
+    }
+    let mut plain = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for reference in references {
+        plain.push_str(&text[cursor..reference.range.start]);
+        plain.push_str(&reference.label);
+        cursor = reference.range.end;
+    }
+    plain.push_str(&text[cursor..]);
+    plain.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_context_text_uses_labels_and_keeps_literal_code() {
+        let text = "Check [parser.rs +13 to +14](s1-context://v1/review-comment/ctx_1) and [Terminal 2 lines 3-4](s1-context://v1/terminal/term) in [Deploy](s1-context://v1/thread/thr).";
+        assert_eq!(
+            plain_context_text(text),
+            "Check parser.rs +13 to +14 and Terminal 2 lines 3-4 in Deploy."
+        );
+        let code = "`[example](s1-context://v1/mention/demo)`";
+        assert_eq!(plain_context_text(code), code);
+    }
 
     #[test]
     fn turn_tokens_split_into_slices_that_add_up() {

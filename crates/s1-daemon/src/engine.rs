@@ -14,8 +14,8 @@ use s1_protocol::ops::{
     HelloParams, HelloResult, MessageAccepted, MessageSend, PermissionResolve, ProjectCreate,
     ProjectEnsureScratch, ProjectRemove, ProjectUpdate, QuestionAnswer, RunCancel, SettingsGet,
     SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
-    ThreadUpdateParams, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery,
+    ThreadUpdateParams, ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -755,6 +755,15 @@ impl Engine {
                 let params = request.params::<WorkspaceImageRead>()?;
                 let root = self.thread_workspace(&params.thread_id)?;
                 to_value(crate::files::read_image(&root, &params.path))
+            }
+            ToolOutputImageRead::NAME => {
+                let params = request.params::<ToolOutputImageRead>()?;
+                let store = self.shared.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    to_value(crate::tool_images::read(&store, &params))
+                })
+                .await
+                .map_err(RpcError::internal)?
             }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;

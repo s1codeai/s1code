@@ -63,6 +63,10 @@ pub struct Client;
 
 #[module]
 impl Client {
+    pub fn plain_context_text(text: String) -> String {
+        s1_protocol::context::plain_context_text(&text).into_owned()
+    }
+
     pub fn can_connect() -> bool {
         cfg!(not(target_arch = "wasm32"))
     }
@@ -757,6 +761,18 @@ impl Client {
             return None;
         }
         crate::workspace::read_image(thread_id, path).await
+    }
+
+    pub async fn tool_output_image_read(
+        env_id: String,
+        thread_id: String,
+        item_id: String,
+        index: u32,
+    ) -> Option<String> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::workspace::read_tool_image(thread_id, item_id, index).await
     }
 
     pub async fn terminal_open(

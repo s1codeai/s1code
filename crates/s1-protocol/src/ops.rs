@@ -242,6 +242,13 @@ pub struct WorkspaceImageContent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutputImageParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+    pub index: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionResolveParams {
     pub request_id: RequestId,
     pub decision: Decision,
@@ -371,6 +378,13 @@ op!(
     WorkspaceImageRead,
     "workspace.image.read",
     WorkspaceFileParams,
+    WorkspaceImageContent
+);
+
+op!(
+    ToolOutputImageRead,
+    "tool.output.image.read",
+    ToolOutputImageParams,
     WorkspaceImageContent
 );
 

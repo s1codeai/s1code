@@ -76,7 +76,7 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r4「全面对齐 T3 实现路径」**（已采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r5「Add selection to side chat」**（已采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
 **窗口内总进度**：🔄 进行中 · 已完成 37/89，进行中 3。
 
@@ -404,7 +404,7 @@ flowchart LR
 | ✅ 已完成 | `M12.9` | **差异面板**：差异面板：范围选择（改动对比基准为默认、未提交、最新一轮、轮次 ▸、提交 ▸）、基准选择、增删统计、⋯ 菜单（上下或左右布局、忽略空白、换行、全部折叠、刷新）、右侧文件树、粘顶单文件表头（点路径打开文件标签，右键在编辑器中打开、在 Finder 中显示、复制路径）、未改动行每次展开 100 行、超过 200 KB 或 1000 行的文件需点「加载 Diff」；轮次与提交范围在 M5.3、M5.4 落地后启用<br>完成标准：沙盒 `/edit` 后三种 git 范围的统计与详情卡改动数一致<br>[PR](https://github.com/s1codeai/s1code/pull/18)<br>提交 `a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1`<br>备注：基于补丁，未改动行无法展开到 hunk 之外；最新一轮由客户端从对话 hunk 拼出。 | M | C、N、A |
 | ✅ 已完成 | `M12.10` | **终端**：终端：Daemon 按线程管理 PTY 会话（工作目录取线程 worktree 或工作区根，继承用户登录 Shell 与环境）；协议增加 `terminal.open`、`terminal.attach` 输出流、`terminal.write`、`terminal.resize`、`terminal.close`；断线重连重放最近 512 KiB，Daemon 重启后会话标为已结束并可一键重开；客户端用 NSH `Terminal`；标签名取前台进程名或「终端 N」，可重命名；有前台进程时关闭需确认；右键复制、粘贴、全选、清屏、选区加入对话<br>完成标准：Web 与原生各跑通一次交互式命令；断线重连后输出完整<br>[PR](https://github.com/s1codeai/s1code/pull/18)<br>提交 `a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1`<br>备注：PTY 加连接时重放；原生窗口未单独核对；输出中的链接不可点击。 | L | P、D、C、N、A |
 | 🔄 进行中 | `M12.11` | **侧聊**：侧聊：协议增加 `thread.fork`（`creation_source` 记为侧聊），继承父线程的 Agent、模型、权限档位与 worktree，不出现在左栏列表；首轮提示词前加侧聊前言；入口为启动列表 `S`、`⇧⌘S` 与输入框里整条 `/side`、`/btw`；表头有「加入对话」（把侧聊作为引用插入父线程输入框）、删除与关闭；关闭未发过消息的侧聊即删除，运行中关闭先确认（关闭、停止并关闭、取消），其余关闭只隐藏，可从「+」菜单与详情卡重开；父线程删除或归档时级联；侧聊里不能再开侧聊<br>完成标准：Claude Code、Codex、agy 各在真实安装上跑通一次侧聊并录制<br>备注：侧聊已在 PR 18 落地；真实 Claude Code、Codex、agy 侧聊录制未做。 | L | P、D、C、N、A |
-| 🔄 进行中 | `M12.12` | **选区加入对话**：选区加入对话：照 T3 `ComposerContextRecord`，差异行号选区、文件查看器选区与终端选区以引用胶囊插入当前对话输入框；发送时照 T3 `<t3_context>` 信封结构包成 `<s1_context>`，连同文件、行号范围与片段交给 Agent，载荷中的同名标签转义<br>备注：PR 18 只插入 @path 引用；行号范围与片段未随消息发送。 | M | C、N、A |
+| 🔄 进行中 | `M12.12` | **选区加入对话与侧聊**：选区加入对话：照 T3 `ComposerContextRecord`，差异行号选区、文件查看器选区与终端选区以引用胶囊插入当前对话输入框；发送时照 T3 `<t3_context>` 信封结构包成 `<s1_context>`，连同文件、行号范围与片段交给 Agent，载荷中的同名标签转义；「加入侧聊」使用当前线程最近聚焦且仍打开的侧聊，没有则新建；有选区时按 `⇧⌘S` 始终新建并带入选区<br>备注：PR 18 只插入 @path 引用；行号范围与片段未随消息发送。 | M | C、N、A |
 
 **交互契约来源。** 外壳、详情卡、启动列表与各面板对照 T3 `apps/web/src/components/RightPanelTabs.tsx`、`chat/ThreadDetailsPanel.tsx`、`DiffPanel.tsx`、`files/FileBrowserPanel.tsx`、`ThreadTerminalDrawer.tsx`、`chat/useSideChat.ts`；视觉密度与「显示选项收进 ⋯ 菜单」「文件预览标签」「关闭侧聊只隐藏」取 Cursor Agents 窗口。逐项证据见 `docs/research/workbench-panels.md`。
 
@@ -664,6 +664,14 @@ flowchart LR
 ### 修订记录
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
+
+#### r5「Add selection to side chat」（2026-12-04，已采纳，自 r4 分叉）
+
+增加从工作台选区加入侧聊的入口，支持继续已有侧聊或新开侧聊。
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 调整范围 | `M12.12` | 开发者 2026-12-04 决定补充 Cursor 式的选区加入侧聊入口；菜单继续最近聚焦且仍打开的侧聊，快捷键始终新开。 |
 
 #### r4「全面对齐 T3 实现路径」（2026-12-04，已采纳，自 r3 分叉）
 

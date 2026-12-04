@@ -3,7 +3,7 @@ import { Popover } from "../../ui/Popover";
 import { reviewContextLabel, terminalContextLabel, terminalRange, terminalTitle } from "../composer/contextLabel";
 import { Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { openThread, type SelectionContextView } from "../../store/client";
+import { openThread, plainContextText, type SelectionContextView } from "../../store/client";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { MessageText, type MessagePart } from "../../ui/MessageText";
@@ -20,6 +20,7 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   const open = signal(false);
   const terminal = () => props.segment.contextKind === "terminal";
   const review = () => props.segment.contextKind === "review-comment";
+  const label = () => selectionLabel(props.segment);
   const start = () => props.record.lineStart;
   const end = () => props.record.lineEnd;
   return (
@@ -28,8 +29,8 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
       onOpenChange={(value) => open.set(value)}
       trigger={<Mention
         kind={terminal() ? "terminal" : "file"}
-        label={terminal() ? terminalContextLabel(props.segment.label) : review() ? reviewContextLabel(props.segment.label) : props.segment.label}
-        copyText={props.segment.text}
+        label={label()}
+        copyText={label()}
         place="message"
         testID="selection-context-chip"
       />}
@@ -49,10 +50,16 @@ function SelectionChip(props: { segment: Extract<MessageSegment, { kind: "contex
   );
 }
 
+function selectionLabel(segment: Extract<MessageSegment, { kind: "context" }>) {
+  if (segment.contextKind === "terminal") return terminalContextLabel(segment.label);
+  if (segment.contextKind === "review-comment") return reviewContextLabel(segment.label);
+  return segment.label;
+}
+
 function part(segment: MessageSegment, records: SelectionContextView[]): MessagePart {
   if (segment.kind === "context") {
     const record = records.find((entry) => entry.contextId === segment.contextId);
-    if (record) return { kind: "custom", copyText: segment.text, render: () => <SelectionChip segment={segment} record={record} /> };
+    if (record) return { kind: "custom", copyText: selectionLabel(segment), render: () => <SelectionChip segment={segment} record={record} /> };
   }
   if (segment.kind === "thread") {
     const threadId = segment.threadId;
@@ -60,7 +67,7 @@ function part(segment: MessageSegment, records: SelectionContextView[]): Message
       kind: "mention",
       mention: "thread",
       label: segment.title,
-      copyText: segment.text,
+      copyText: plainContextText(segment.text),
       hint: threadHint(threadId, segment.title),
       onPress: () => openThread(threadId),
     };
@@ -73,7 +80,7 @@ function part(segment: MessageSegment, records: SelectionContextView[]): Message
     const model = modelReference(segment.agentId, segment.modelId);
     if (model) return { kind: "mention", mention: "model", label: model.label, copyText: segment.text, agentKind: model.agentKind, hint: model.hint };
   }
-  return { kind: "text", text: segment.text };
+  return { kind: "text", text: plainContextText(segment.text) };
 }
 
 export function messageParts(text: string, records: SelectionContextView[] = []): MessagePart[] {

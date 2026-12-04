@@ -25,6 +25,12 @@ pub enum ActionCode {
     Call,
 }
 
+pub fn is_web_search_tool(tool: &str) -> bool {
+    ["websearch", "web_search", "web search"]
+        .iter()
+        .any(|name| tool.eq_ignore_ascii_case(name))
+}
+
 impl ActionCode {
     pub fn as_str(self) -> &'static str {
         unit_name(&self)

@@ -14,7 +14,6 @@ import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../shell/confirm";
 import { report } from "../shell/feedback";
 import {
-  activeSideChat,
   activeWorkbenchPane,
   appendDraftContext,
   closeWorkbenchPane,
@@ -25,6 +24,7 @@ import {
   openTerminalPane,
   openWorkbench,
   requestDraftFocus,
+  recentlyFocusedChats,
   toggleActiveKind,
   type WorkbenchPane,
 } from "../shell/state";
@@ -184,12 +184,11 @@ export function addToChat(record: SelectionRecord) {
 export async function addToSideChat(record: SelectionRecord, alwaysNew = false) {
   const parent = currentThread();
   if (!parent || launcherBlocked("side")) return;
-  const active = activeSideChat();
-  const existing = active && allThreads().find((thread) =>
-    thread.threadId === active.threadId && thread.envId === parent.envId &&
-    thread.parentThreadId === parent.threadId && isSideChat(thread),
-  );
-  const threadId = (!alwaysNew && existing ? existing.threadId : await createSideChat(parent));
+  const existing = alwaysNew ? undefined : recentlyFocusedChats().find((pane) => {
+    const thread = threadOf(pane);
+    return thread?.envId === parent.envId && thread.parentThreadId === parent.threadId && isSideChat(thread);
+  });
+  const threadId = existing?.threadId ?? await createSideChat(parent);
   if (!threadId) return;
   openSideChat(threadId, parent.envId, parent.threadId);
   addSelection(threadId, record);

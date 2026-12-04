@@ -68,7 +68,8 @@ pub fn approval_action(name: &str, input: &Value, creates: bool) -> ActionCode {
         "read" => ActionCode::Read,
         "grep" => ActionCode::Search,
         "glob" | "ls" => ActionCode::List,
-        "webfetch" | "websearch" => ActionCode::Fetch,
+        "webfetch" => ActionCode::Fetch,
+        "websearch" => ActionCode::Search,
         "agent" | "task" => ActionCode::Delegate,
         _ => ActionCode::Call,
     }
@@ -446,7 +447,7 @@ impl ToolView<'_> {
     }
 
     fn web_search(&self) -> ItemBody {
-        let mut body = self.generic(ActionCode::Fetch, input_str(self.input, &["query"]));
+        let mut body = self.generic(ActionCode::Search, input_str(self.input, &["query"]));
         let Some(output) = self.structured() else {
             return body;
         };
@@ -850,7 +851,7 @@ mod tests {
         );
         assert_eq!(
             approval_action("WebSearch", &json!({}), false),
-            ActionCode::Fetch
+            ActionCode::Search
         );
         assert_eq!(
             approval_action("mcp__github__create_issue", &json!({}), false),

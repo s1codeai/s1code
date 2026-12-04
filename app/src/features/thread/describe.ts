@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { currentThread, rootOf, allThreads } from "../../store/client";
+import { currentThread, rootOf, allThreads, plainContextText } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/client";
 import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
@@ -255,8 +255,10 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         expandable: item.answers.length > 0,
       };
     }
-    case "userMsg":
-      return { verb: t("step.delegationResult"), object: expanded ? item.text : firstLine(item.text), live: false, expandable: item.text.length > 0 };
+    case "userMsg": {
+      const text = plainContextText(item.text);
+      return { verb: t("step.delegationResult"), object: expanded ? text : firstLine(text), live: false, expandable: text.length > 0 };
+    }
     case "delegation": {
       const child = childStatus(item);
       const live = child === "running" || child === "starting";
