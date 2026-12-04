@@ -259,7 +259,10 @@ mod tests {
             &every!(RollbackFailure: RollbackTargetInvalid, ActiveProviderChanged, ProviderTurnUnavailable, SharedWorkspace, UnexpectedFailure),
             RollbackFailure::as_str,
         );
-        assert_eq!(RollbackFailure::SharedWorkspace.as_str(), "shared-workspace");
+        assert_eq!(
+            RollbackFailure::SharedWorkspace.as_str(),
+            "shared-workspace"
+        );
         round_trip(
             &every!(AgentKind: Claude, Codex, Agy, Fake),
             AgentKind::as_str,

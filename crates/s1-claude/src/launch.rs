@@ -157,6 +157,7 @@ pub struct LaunchSpec {
     pub cwd: PathBuf,
     pub session_id: String,
     pub resume: bool,
+    pub resume_at: Option<String>,
     pub mode: PermissionMode,
     pub interaction_mode: InteractionMode,
     pub model: Option<String>,
@@ -202,6 +203,9 @@ pub fn session_args(spec: &LaunchSpec) -> Vec<String> {
     args.push("--permission-prompt-tool=stdio".into());
     if spec.resume {
         args.push(format!("--resume={}", spec.session_id));
+        if let Some(message) = &spec.resume_at {
+            args.push(format!("--resume-session-at={message}"));
+        }
     }
     args.push("--tools=default".into());
     args.push(format!("--permission-mode={}", spec.permission_mode_flag()));
@@ -470,6 +474,7 @@ mod tests {
             cwd: PathBuf::from("/work/repo"),
             session_id: "11111111-2222-4333-8444-555555555555".into(),
             resume,
+            resume_at: None,
             mode,
             interaction_mode: InteractionMode::Default,
             model: Some("claude-opus-5-5".into()),
@@ -555,6 +560,20 @@ mod tests {
         );
         assert_eq!(args[args.len() - 1], "{\"showThinkingSummaries\":true}");
         assert_eq!(args[args.len() - 2], "--settings");
+        let rewound = session_args(&LaunchSpec {
+            resume_at: Some("message-uuid".into()),
+            ..spec(true, PermissionMode::FullAccess)
+        });
+        let at = rewound
+            .iter()
+            .position(|arg| arg == "--resume-session-at=message-uuid");
+        let resume = rewound.iter().position(|arg| arg.starts_with("--resume="));
+        assert_eq!(at, resume.map(|index| index + 1));
+        let fresh = session_args(&LaunchSpec {
+            resume_at: Some("message-uuid".into()),
+            ..spec(false, PermissionMode::FullAccess)
+        });
+        assert!(!fresh.iter().any(|arg| arg.starts_with("--resume")));
     }
 
     #[test]

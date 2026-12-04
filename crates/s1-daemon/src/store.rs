@@ -20,8 +20,8 @@ use crate::db;
 
 mod checkpoints;
 mod queue;
-mod rollback;
 mod receipts;
+mod rollback;
 mod tasks;
 mod transfers;
 

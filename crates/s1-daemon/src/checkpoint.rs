@@ -253,7 +253,9 @@ impl Checkpoints {
             .unwrap_or_else(|e| e.into_inner())
             .remove(thread);
         if let Some((turns, mut previous)) = previous
-            && tokio::time::timeout_at(deadline, &mut previous).await.is_err()
+            && tokio::time::timeout_at(deadline, &mut previous)
+                .await
+                .is_err()
         {
             previous.abort();
             if previous.await.is_err_and(|err| err.is_cancelled()) {
@@ -273,7 +275,12 @@ impl Checkpoints {
             let saved = store.checkpoint(thread, ordinal).ok().flatten();
             let captured = match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
                 Ok(true) if saved.is_some() => return,
-                Ok(true) if matches!(git::ref_turn(cwd, &checkpoint_ref(thread, ordinal)).await, Ok(None)) => {
+                Ok(true)
+                    if matches!(
+                        git::ref_turn(cwd, &checkpoint_ref(thread, ordinal)).await,
+                        Ok(None)
+                    ) =>
+                {
                     self.adopt(cwd, thread, ordinal).await
                 }
                 Ok(true) => self.snapshot(cwd, thread, ordinal, None).await,
@@ -312,7 +319,9 @@ impl Checkpoints {
             .checkpoint(&thread, ordinal)
             .ok()
             .flatten()
-            .is_some_and(|saved| saved.turn_id.as_ref() == Some(turn) && saved.status == CheckpointStatus::Ready)
+            .is_some_and(|saved| {
+                saved.turn_id.as_ref() == Some(turn) && saved.status == CheckpointStatus::Ready
+            })
         {
             return;
         }
@@ -632,12 +641,18 @@ mod tests {
             Some(&checkpoint_ref(&thread, 0)),
             Some(first.as_str()),
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
         std::fs::write(cwd.join("kept.txt"), "after crash\n").unwrap();
-        assert_eq!(store.turns_missing_checkpoints().unwrap(), std::slice::from_ref(&first));
+        assert_eq!(
+            store.turns_missing_checkpoints().unwrap(),
+            std::slice::from_ref(&first)
+        );
         checkpoints.capture(&store, &first, cwd).await;
-        assert_eq!(tree_file(cwd, &reference, "kept.txt").await, "at turn end\n");
+        assert_eq!(
+            tree_file(cwd, &reference, "kept.txt").await,
+            "at turn end\n"
+        );
         let saved = store.checkpoint(&thread, 1).unwrap().unwrap();
         assert_eq!(saved.turn_id, Some(first));
         assert_eq!(saved.status, CheckpointStatus::Ready);
@@ -675,7 +690,14 @@ mod tests {
                 captured_at: now_ms(),
             })
             .unwrap();
-        assert!(store.checkpoint(&thread, 1).unwrap().unwrap().turn_id.is_some());
+        assert!(
+            store
+                .checkpoint(&thread, 1)
+                .unwrap()
+                .unwrap()
+                .turn_id
+                .is_some()
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -751,7 +773,11 @@ mod tests {
         let saved = store.checkpoint(&thread, 1).unwrap().unwrap();
         assert_eq!(saved.status, CheckpointStatus::Error);
         assert_eq!(saved.turn_id, Some(first));
-        assert!(!git::has_ref(cwd, &checkpoint_ref(&thread, 1)).await.unwrap());
+        assert!(
+            !git::has_ref(cwd, &checkpoint_ref(&thread, 1))
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -787,7 +813,10 @@ mod tests {
             captured_at: now_ms(),
         };
         store
-            .record_checkpoint_event(&checkpoint(Some(first.clone()), CheckpointStatus::Missing), now_ms())
+            .record_checkpoint_event(
+                &checkpoint(Some(first.clone()), CheckpointStatus::Missing),
+                now_ms(),
+            )
             .unwrap();
         let (_, event) = store
             .record_checkpoint_event(&checkpoint(None, CheckpointStatus::Ready), now_ms())
@@ -808,7 +837,9 @@ mod tests {
         git::capture(cwd, &checkpoint_ref(&thread, 0), None, None)
             .await
             .unwrap();
-        Checkpoints::default().baseline(&store, &thread, cwd, 0).await;
+        Checkpoints::default()
+            .baseline(&store, &thread, cwd, 0)
+            .await;
         let saved = store.checkpoint(&thread, 0).unwrap().unwrap();
         assert_eq!(saved.status, CheckpointStatus::Ready);
         assert_eq!(store.events_after(&thread, 0, 10).unwrap().len(), 1);
@@ -850,6 +881,10 @@ mod tests {
                 (3, CheckpointStatus::Error),
             ]
         );
-        assert!(!git::has_ref(cwd, &checkpoint_ref(&thread, 2)).await.unwrap());
+        assert!(
+            !git::has_ref(cwd, &checkpoint_ref(&thread, 2))
+                .await
+                .unwrap()
+        );
     }
 }

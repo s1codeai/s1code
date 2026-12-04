@@ -769,6 +769,39 @@ async fn process_crash_ends_turn_then_exits_and_next_start_respawns() {
 }
 
 #[tokio::test]
+async fn a_resume_point_reverts_the_turns_after_it_like_t3() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let start = |kept: &str| {
+        let mut config = fake.config(PermissionMode::ApprovalRequired, Some("thr-old"));
+        config.resume_at = Some(kept.to_owned());
+        provider.start(config)
+    };
+    let mut handle = start("turn-1").await.unwrap();
+    assert_eq!(ready(&mut handle).await, "thr-old");
+    let reverts = fake.received("thread/revert");
+    assert_eq!(reverts.len(), 1);
+    assert_eq!(
+        reverts[0]["params"],
+        json!({ "threadId": "thr-old", "beforeTurnId": "turn-2" })
+    );
+    assert_eq!(fake.received("thread/turns/list").len(), 2);
+
+    let mut newest = start("turn-3").await.unwrap();
+    assert_eq!(ready(&mut newest).await, "thr-old");
+    assert_eq!(fake.received("thread/revert").len(), 1);
+
+    let mut unknown = start("turn-9").await.unwrap();
+    assert!(matches!(
+        next(&mut unknown).await,
+        DriverEvent::ResumeFailed { .. }
+    ));
+    assert_ne!(ready(&mut unknown).await, "thr-old");
+    assert_eq!(fake.received("thread/revert").len(), 1);
+    provider.shutdown().await;
+}
+
+#[tokio::test]
 async fn resume_uses_exclude_turns_and_falls_back_like_t3() {
     let fake = fake();
     let provider = CodexProvider::new();

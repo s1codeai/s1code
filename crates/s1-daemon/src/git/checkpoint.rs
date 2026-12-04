@@ -382,7 +382,11 @@ async fn commit_tree(
     }
     let output = command
         .args(["-m", &format!("s1 checkpoint ref={reference}")])
-        .args(turn.map(|turn| ["-m".to_owned(), format!("{TURN_TRAILER}{turn}")]).into_iter().flatten())
+        .args(
+            turn.map(|turn| ["-m".to_owned(), format!("{TURN_TRAILER}{turn}")])
+                .into_iter()
+                .flatten(),
+        )
         .run()
         .await?;
     oid(&output, "commit-tree")
@@ -500,7 +504,15 @@ async fn restore_tree(cwd: &Path, commit: &str) -> Result<(), CheckpointError> {
             .await?;
     } else {
         GitCommand::new(cwd)
-            .args(["restore", "--source", commit, "--worktree", "--staged", "--", "."])
+            .args([
+                "restore",
+                "--source",
+                commit,
+                "--worktree",
+                "--staged",
+                "--",
+                ".",
+            ])
             .run()
             .await?;
     }
@@ -544,7 +556,12 @@ pub async fn delete_refs(cwd: &Path, refs: &[String]) -> Result<(), CheckpointEr
 
 pub async fn ref_turn(cwd: &Path, reference: &str) -> Result<Option<String>, CheckpointError> {
     let output = GitCommand::new(cwd)
-        .args(["log", "-1", "--format=%B", &format!("{reference}^{{commit}}")])
+        .args([
+            "log",
+            "-1",
+            "--format=%B",
+            &format!("{reference}^{{commit}}"),
+        ])
         .run()
         .await?;
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -701,11 +718,16 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert_eq!(
-            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/1").await.unwrap().as_deref(),
+            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/1")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("trn_1")
         );
         assert_eq!(
-            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/0").await.unwrap(),
+            ref_turn(cwd, "refs/s1/checkpoints/t/ordinal/0")
+                .await
+                .unwrap(),
             None
         );
 

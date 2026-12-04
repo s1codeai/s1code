@@ -472,7 +472,10 @@ async fn rolling_back_rewinds_the_conversation_and_restores_an_isolated_worktree
         Some("Please run the selected scenario.")
     );
     let read = |path: &str| std::fs::read_to_string(repo.join(path)).ok();
-    assert_eq!(read("fixture/modify.txt").as_deref(), Some("Checkpoint turn 1\n"));
+    assert_eq!(
+        read("fixture/modify.txt").as_deref(),
+        Some("Checkpoint turn 1\n")
+    );
     assert!(read("fixture/turn-1.txt").is_some());
     assert!(read("fixture/turn-2.txt").is_none());
     assert!(read("fixture/turn-3.txt").is_none());
@@ -507,13 +510,21 @@ async fn rolling_back_rewinds_the_conversation_and_restores_an_isolated_worktree
 
     h.run("checkpoint").await;
     settled_checkpoints(&h, 3).await;
-    assert_eq!(read("fixture/modify.txt").as_deref(), Some("Checkpoint turn 2\n"));
+    assert_eq!(
+        read("fixture/modify.txt").as_deref(),
+        Some("Checkpoint turn 2\n")
+    );
     assert_eq!(h.engine.store().resume_at(&h.thread).unwrap(), None);
     let again = h.engine.store().live_turns(&h.thread).unwrap();
     assert_eq!(again.len(), 2);
     assert_eq!(again[1].native_turn_id.as_deref(), Some("fake-turn-2"));
     assert_eq!(
-        h.engine.store().checkpoint(&h.thread, 2).unwrap().unwrap().turn_id,
+        h.engine
+            .store()
+            .checkpoint(&h.thread, 2)
+            .unwrap()
+            .unwrap()
+            .turn_id,
         Some(again[1].turn_id.clone())
     );
 }

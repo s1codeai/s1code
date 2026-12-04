@@ -260,7 +260,8 @@ impl ThreadState {
             }
             ThreadEvent::RolledBack { turn_ids } => {
                 let before = (self.order.len(), self.turns.len());
-                self.items.retain(|_, item| !turn_ids.contains(&item.turn_id));
+                self.items
+                    .retain(|_, item| !turn_ids.contains(&item.turn_id));
                 let items = &self.items;
                 self.order.retain(|id| items.contains_key(id));
                 self.turns.retain(|turn| !turn_ids.contains(&turn.turn_id));

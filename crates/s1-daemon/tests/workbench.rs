@@ -286,7 +286,9 @@ async fn a_patch_past_the_output_cap_is_reported_as_truncated() {
     })
     .await;
     let only = h
-        .diff(DiffScope::Uncommitted, |p| p.path = Some("src/b.txt".into()))
+        .diff(DiffScope::Uncommitted, |p| {
+            p.path = Some("src/b.txt".into())
+        })
         .await;
     assert_eq!(paths(&only), vec!["src/b.txt"]);
     assert!(only.truncated);
@@ -302,7 +304,9 @@ async fn a_path_request_reads_its_file_past_a_huge_neighbour() {
     })
     .await;
     let only = h
-        .diff(DiffScope::Uncommitted, |p| p.path = Some("src/b.txt".into()))
+        .diff(DiffScope::Uncommitted, |p| {
+            p.path = Some("src/b.txt".into())
+        })
         .await;
     assert_eq!(paths(&only), vec!["src/b.txt"]);
     assert!(!only.truncated);

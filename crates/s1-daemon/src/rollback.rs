@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use s1_protocol::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult, RollbackFailure};
+use s1_protocol::checkpoint::{
+    CheckpointRollbackParams, CheckpointRollbackResult, RollbackFailure,
+};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::now_ms;
 use s1_protocol::{ErrorCode, RpcError};
