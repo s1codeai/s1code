@@ -63,15 +63,33 @@ impl ClientStore {
         }
     }
 
-    fn forget_removed_threads(&mut self) {
-        let env = &self.env;
-        self.threads.retain(|id, _| env.thread(id).is_some());
+    fn forget_thread(&mut self, thread_id: ThreadId) -> Option<(ThreadId, ThreadChange)> {
+        let state = self.threads.remove(&thread_id)?;
+        Some((
+            thread_id,
+            ThreadChange {
+                list_changed: true,
+                items: state.item_ids().to_vec(),
+                turns_changed: true,
+                permissions_changed: false,
+            },
+        ))
     }
 
     pub fn reset_env(&mut self, snapshot: EnvSnapshot) -> FrameChange {
         self.env = EnvState::from_snapshot(snapshot);
-        self.forget_removed_threads();
+        let gone: Vec<ThreadId> = self
+            .threads
+            .keys()
+            .filter(|id| self.env.thread(id).is_none())
+            .cloned()
+            .collect();
+        let threads = gone
+            .into_iter()
+            .filter_map(|id| self.forget_thread(id))
+            .collect();
         FrameChange {
+            threads,
             frames: 1,
             env: EnvChange {
                 projects: true,
@@ -102,20 +120,13 @@ impl ClientStore {
                 _ => Vec::new(),
             };
             change.env = self.env.apply(frame.seq, env_event);
-            for thread_id in removed {
-                if self.env.thread(&thread_id).is_some() {
-                    continue;
-                }
-                if let Some(state) = self.threads.remove(&thread_id) {
-                    change.threads.push((
-                        thread_id,
-                        ThreadChange {
-                            list_changed: true,
-                            items: state.item_ids().to_vec(),
-                            turns_changed: true,
-                            permissions_changed: false,
-                        },
-                    ));
+            if change.env.thread_list {
+                for thread_id in removed {
+                    if self.env.thread(&thread_id).is_none()
+                        && let Some(forgotten) = self.forget_thread(thread_id)
+                    {
+                        change.threads.push(forgotten);
+                    }
                 }
             }
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
@@ -356,5 +367,37 @@ mod tests {
         assert!(change.env.permissions);
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_none());
+    }
+
+    #[test]
+    fn a_reset_reports_pruned_threads_and_a_stale_removal_changes_nothing() {
+        let mut store = ClientStore::default();
+        let kept = ThreadId::from_raw("thr_kept");
+        let gone = ThreadId::from_raw("thr_gone");
+        store.apply_frame(&upserted(&kept, 5, ThreadStatus::Idle));
+        store.apply_frame(&turn(&kept, 1, None));
+        store.apply_frame(&turn(&gone, 1, None));
+        let stale = store.apply_frame(&EventFrame::env(
+            4,
+            &EnvEvent::ThreadRemoved {
+                thread_id: kept.clone(),
+            },
+        ));
+        assert!(stale.threads.is_empty());
+        assert!(store.thread(&kept).is_some());
+
+        let reset = store.reset_env(EnvSnapshot {
+            env_seq: 6,
+            projects: Vec::new(),
+            threads: store.env().thread(&kept).cloned().into_iter().collect(),
+            permissions: Vec::new(),
+            agents: Vec::new(),
+            settings: Default::default(),
+        });
+        let pruned = reset.thread(&gone).unwrap();
+        assert!(pruned.list_changed && pruned.turns_changed);
+        assert!(reset.thread(&kept).is_none());
+        assert!(store.thread(&gone).is_none());
+        assert!(store.thread(&kept).is_some());
     }
 }

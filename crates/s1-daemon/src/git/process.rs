@@ -86,6 +86,7 @@ pub struct GitCommand {
     timeout: Duration,
     max_output_bytes: usize,
     truncation_marker: bool,
+    keep_record: Option<fn(&[u8]) -> bool>,
 }
 
 impl GitCommand {
@@ -99,7 +100,13 @@ impl GitCommand {
             timeout: DEFAULT_TIMEOUT,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             truncation_marker: false,
+            keep_record: None,
         }
+    }
+
+    pub fn keep_records(mut self, keep: fn(&[u8]) -> bool) -> Self {
+        self.keep_record = Some(keep);
+        self
     }
 
     pub fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
@@ -190,8 +197,11 @@ impl GitCommand {
         let exchange = exchange(
             &mut child,
             self.stdin,
-            self.max_output_bytes,
-            self.truncation_marker,
+            Limits {
+                bytes: self.max_output_bytes,
+                marker: self.truncation_marker,
+                keep: self.keep_record,
+            },
         );
         let (status, stdout, stderr) = match tokio::time::timeout(self.timeout, exchange).await {
             Ok(result) => result?,
@@ -266,11 +276,17 @@ struct Captured {
     truncated: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Limits {
+    bytes: usize,
+    marker: bool,
+    keep: Option<fn(&[u8]) -> bool>,
+}
+
 async fn exchange(
     child: &mut Child,
     input: Option<Vec<u8>>,
-    limit: usize,
-    marker: bool,
+    limits: Limits,
 ) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
     let stdin = child.stdin.take();
     let write = async move {
@@ -282,8 +298,14 @@ async fn exchange(
     };
     let (written, stdout, stderr) = tokio::join!(
         write,
-        capture(child.stdout.take(), limit, marker),
-        capture(child.stderr.take(), limit, marker),
+        capture(child.stdout.take(), limits),
+        capture(
+            child.stderr.take(),
+            Limits {
+                keep: None,
+                ..limits
+            }
+        ),
     );
     written.map_err(GitProcessError::Stdin)?;
     let stdout = stdout.map_err(GitProcessError::Read)?;
@@ -292,28 +314,50 @@ async fn exchange(
     Ok((status, stdout, stderr))
 }
 
-async fn capture(
-    stream: Option<impl AsyncRead + Unpin>,
-    limit: usize,
-    marker: bool,
-) -> io::Result<Captured> {
+impl Captured {
+    fn push(&mut self, bytes: &[u8], limit: usize) {
+        let room = limit.saturating_sub(self.bytes.len());
+        if bytes.len() > room {
+            self.truncated = true;
+        }
+        self.bytes
+            .extend_from_slice(&bytes[..bytes.len().min(room)]);
+    }
+}
+
+async fn capture(stream: Option<impl AsyncRead + Unpin>, limits: Limits) -> io::Result<Captured> {
     let Some(mut stream) = stream else {
         return Ok(Captured::default());
     };
     let mut captured = Captured::default();
+    let mut record = Vec::new();
     let mut chunk = vec![0; READ_CHUNK_BYTES];
     loop {
         let read = stream.read(&mut chunk).await?;
         if read == 0 {
             break;
         }
-        let room = limit.saturating_sub(captured.bytes.len());
-        if read > room {
-            captured.truncated = true;
+        let Some(keep) = limits.keep else {
+            captured.push(&chunk[..read], limits.bytes);
+            continue;
+        };
+        for piece in chunk[..read].split_inclusive(|byte| *byte == 0) {
+            record.extend_from_slice(piece);
+            if record.last() == Some(&0) {
+                if keep(&record[..record.len() - 1]) {
+                    captured.push(&record, limits.bytes);
+                }
+                record.clear();
+            }
         }
-        captured.bytes.extend_from_slice(&chunk[..read.min(room)]);
     }
-    if captured.truncated && marker {
+    if let Some(keep) = limits.keep
+        && !record.is_empty()
+        && keep(&record)
+    {
+        captured.push(&record, limits.bytes);
+    }
+    if captured.truncated && limits.marker {
         captured.bytes.extend_from_slice(TRUNCATED_MARKER);
     }
     Ok(captured)
@@ -487,5 +531,29 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, GitProcessError::MissingCwd));
+    }
+
+    #[tokio::test]
+    async fn kept_records_count_against_the_output_limit_alone() {
+        let input: Vec<u8> = (0..5000)
+            .flat_map(|n| {
+                let tag = if n % 1000 == 7 { 'k' } else { 'H' };
+                format!("{tag} {n:0>60}\0").into_bytes()
+            })
+            .collect();
+        let limits = Limits {
+            bytes: 1024,
+            marker: false,
+            keep: Some(|record: &[u8]| record.first() == Some(&b'k')),
+        };
+        let captured = capture(Some(input.as_slice()), limits).await.unwrap();
+        assert!(!captured.truncated);
+        let kept: Vec<&[u8]> = captured
+            .bytes
+            .split(|byte| *byte == 0)
+            .filter(|record| !record.is_empty())
+            .collect();
+        assert_eq!(kept.len(), 5);
+        assert!(kept.iter().all(|record| record.starts_with(b"k ")));
     }
 }

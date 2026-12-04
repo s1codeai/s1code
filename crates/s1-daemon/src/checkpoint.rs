@@ -253,11 +253,16 @@ impl Checkpoints {
         };
         for cleanup in cleanups {
             let thread = &cleanup.thread_id;
-            let cwd = cleanup
-                .worktree_path
-                .map(PathBuf::from)
-                .filter(|path| path.is_dir())
-                .unwrap_or_else(|| PathBuf::from(&cleanup.workspace_root));
+            let root = PathBuf::from(&cleanup.workspace_root);
+            let cwd = match cleanup.worktree_path.map(PathBuf::from) {
+                Some(worktree)
+                    if worktree.is_dir()
+                        && matches!(git::is_repository(&root).await, Ok(false)) =>
+                {
+                    worktree
+                }
+                _ => root,
+            };
             if self.forget_thread(&cwd, thread).await
                 && let Err(err) = store.finish_checkpoint_cleanup(thread)
             {
@@ -1281,5 +1286,83 @@ mod tests {
             std::fs::read_to_string(cwd.join("kept.txt")).unwrap(),
             "local\n"
         );
+    }
+
+    #[tokio::test]
+    async fn flagged_edits_of_the_same_size_and_time_are_still_read() {
+        for flag in ["--skip-worktree", "--assume-unchanged"] {
+            let repo = repository(true).await;
+            let root = repo.path();
+            let cwd = root.join("sub");
+            std::fs::create_dir(&cwd).unwrap();
+            let path = cwd.join("note.txt");
+            std::fs::write(&path, "base\n").unwrap();
+            let past = std::time::SystemTime::now() - Duration::from_secs(3600);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(past)
+                .unwrap();
+            git(root, &["add", "-A"]).await;
+            git(root, &["commit", "-q", "-m", "sub"]).await;
+            let store = Store::open_in_memory().unwrap();
+            let thread = thread(&store, &cwd);
+            let checkpoints = Checkpoints::default();
+            checkpoints.baseline(&store, &thread, &cwd, 0).await;
+            git(root, &["config", "core.checkStat", "minimal"]).await;
+            git(root, &["config", "core.trustctime", "false"]).await;
+            git(&cwd, &["update-index", flag, "note.txt"]).await;
+            std::fs::write(&path, "edit\n").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(past)
+                .unwrap();
+
+            let reference = "refs/s1/checkpoints/t/ordinal/1";
+            git::capture(&cwd, reference, None, None).await.unwrap();
+            assert_eq!(
+                git(root, &["show", &format!("{reference}:sub/note.txt")]).await,
+                "edit\n",
+                "{flag}"
+            );
+            let restored = checkpoints.restore(&store, &thread, &cwd, 0).await.unwrap();
+            assert_eq!(
+                checkpoints.undo(&cwd, &thread, restored).await,
+                RestoreFailure::PutBack
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "edit\n", "{flag}");
+            let tag = git(&cwd, &["ls-files", "-v", "note.txt"]).await;
+            assert!(!tag.starts_with('H'), "{flag}: {tag}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_reused_at_a_removed_worktree_path_still_cleans_the_repository() {
+        let repo = repository(true).await;
+        let root = repo.path();
+        let outside = tempfile::tempdir().unwrap();
+        let worktree = outside.path().join("wt");
+        let worktree_text = worktree.to_string_lossy().into_owned();
+        git(root, &["worktree", "add", "-q", "-b", "wt", &worktree_text]).await;
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, root);
+        store
+            .set_worktree(&thread, &worktree_text, Some("wt"))
+            .unwrap();
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, &worktree, 0).await;
+        let reference = checkpoint_ref(&thread, 0);
+        assert!(git::has_ref(root, &reference).await.unwrap());
+        git(root, &["worktree", "remove", "--force", &worktree_text]).await;
+        std::fs::create_dir(&worktree).unwrap();
+
+        store.delete_thread(&thread).unwrap();
+        checkpoints.clean_up(&store).await;
+
+        assert!(store.checkpoint_cleanups().unwrap().is_empty());
+        assert!(!git::has_ref(root, &reference).await.unwrap());
     }
 }

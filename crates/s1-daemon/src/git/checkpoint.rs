@@ -399,9 +399,16 @@ async fn snapshot(
     exact: bool,
 ) -> Result<Snapshot, CheckpointError> {
     let repo = resolve(cwd).await?;
-    let flagged = flagged_entries(cwd).await?;
+    let keep: fn(&[u8]) -> bool = if sparse(cwd).await? {
+        assume_unchanged_only
+    } else {
+        manually_flagged
+    };
+    let flagged = !flagged_entries(GitCommand::new(cwd), keep)
+        .await?
+        .is_empty();
     if let Some(head) = &repo.head
-        && flagged.is_empty()
+        && !flagged
         && clean_head(cwd).await?.as_deref() == Some(head.as_str())
     {
         let tree = format!("{head}^{{tree}}");
@@ -418,17 +425,19 @@ async fn snapshot(
     let index = TempIndex::new(&repo.common_dir);
     if exact && tokio::fs::try_exists(&repo.index).await? {
         tokio::fs::copy(&repo.index, &index.0).await?;
+        keep_racy_time(&repo.index, &index).await;
     } else {
         prepare(cwd, &repo, &index).await?;
     }
-    if !flagged.is_empty() && tokio::fs::try_exists(&index.0).await? {
-        for flag in ["--no-assume-unchanged", "--no-skip-worktree"] {
+    if flagged && tokio::fs::try_exists(&index.0).await? {
+        let entries = flagged_entries(indexed(cwd, &index), keep).await?;
+        if !entries.is_empty() {
             indexed(cwd, &index)
-                .args(["update-index", flag, "-z", "--stdin"])
-                .stdin(flagged.clone())
-                .allow_non_zero_exit()
+                .args(["update-index", "-z", "--index-info"])
+                .stdin(entries)
                 .run()
                 .await?;
+            keep_racy_time(&repo.index, &index).await;
         }
     }
     stage(cwd, &index).await?;
@@ -442,25 +451,48 @@ async fn snapshot(
 
 const TURN_TRAILER: &str = "s1-turn: ";
 
-async fn flagged_entries(cwd: &Path) -> Result<Vec<u8>, CheckpointError> {
-    let output = GitCommand::new(cwd)
-        .args(["ls-files", "-v", "-z"])
+fn manually_flagged(record: &[u8]) -> bool {
+    matches!(record.first(), Some(tag) if tag.is_ascii_lowercase() || *tag == b'S')
+}
+
+fn assume_unchanged_only(record: &[u8]) -> bool {
+    matches!(record.first(), Some(tag) if tag.is_ascii_lowercase() && *tag != b's')
+}
+
+async fn flagged_entries(
+    command: GitCommand,
+    keep: fn(&[u8]) -> bool,
+) -> Result<Vec<u8>, CheckpointError> {
+    let output = command
+        .args(["ls-files", "--full-name", "--stage", "-v", "-z"])
+        .keep_records(keep)
         .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
         .run()
         .await?;
     if output.stdout_truncated {
         return Err(CheckpointError::Unexpected("ls-files"));
     }
-    let mut paths = Vec::new();
+    let mut entries = Vec::new();
     for record in output.stdout.split(|byte| *byte == 0) {
-        if let [tag, b' ', path @ ..] = record
-            && (tag.is_ascii_lowercase() || *tag == b'S')
+        if let [_, b' ', entry @ ..] = record
+            && !entry.starts_with(b"160000 ")
         {
-            paths.extend_from_slice(path);
-            paths.push(0);
+            entries.extend_from_slice(entry);
+            entries.push(0);
         }
     }
-    Ok(paths)
+    Ok(entries)
+}
+
+async fn keep_racy_time(user_index: &Path, index: &TempIndex) {
+    let seconds = tokio::fs::metadata(user_index)
+        .await
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(racy_mtime);
+    if let Some(seconds) = seconds {
+        let _ = set_mtime(&index.0, seconds);
+    }
 }
 
 pub async fn capture(
@@ -581,6 +613,14 @@ pub async fn sparse(cwd: &Path) -> Result<bool, CheckpointError> {
         .run()
         .await?;
     Ok(String::from_utf8_lossy(&output.stdout).trim() == "true")
+}
+
+pub async fn is_repository(cwd: &Path) -> Result<bool, CheckpointError> {
+    match resolve(cwd).await {
+        Ok(_) => Ok(true),
+        Err(CheckpointError::NotARepository) => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 pub async fn refs_under(cwd: &Path, prefix: &str) -> Result<Vec<String>, CheckpointError> {
