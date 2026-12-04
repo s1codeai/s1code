@@ -717,6 +717,10 @@ impl Engine {
                 let params = request.params::<s1_protocol::ops::GitCommitMessageGenerate>()?;
                 to_value(self.generate_commit_message(params).await)
             }
+            s1_protocol::ops::GitPush::NAME => {
+                let params = request.params::<s1_protocol::ops::GitPush>()?;
+                to_value(self.push_checkout(params).await)
+            }
             s1_protocol::ops::GitPull::NAME => {
                 let params = request.params::<s1_protocol::ops::GitPull>()?;
                 self.pull_checkout(&params.thread_id).await?;

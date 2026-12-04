@@ -473,3 +473,9 @@ op!(
     crate::workbench::GitCommitMessage
 );
 op!(GitPull, "git.pull", ThreadRef, Empty);
+op!(
+    GitPush,
+    "git.push",
+    crate::workbench::GitPushParams,
+    crate::workbench::GitPushResult
+);

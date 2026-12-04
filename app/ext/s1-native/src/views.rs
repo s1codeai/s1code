@@ -1201,6 +1201,8 @@ pub struct EditorsView {
 
 #[derive(Debug, Clone, JsObject)]
 pub struct GitActionInfoView {
+    pub can_commit: bool,
+    pub can_push: bool,
     pub repo: bool,
     pub action: crate::codes::GitQuickAction,
     pub branch: Option<String>,
@@ -1220,6 +1222,7 @@ pub struct GitCommitOptions {
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub upstream_branch: Option<String>,
     pub ok: bool,
     pub code: Option<FailureCode>,
     pub reason: Option<String>,

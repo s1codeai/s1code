@@ -133,3 +133,6 @@ export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread
 export const gitCommit = (thread: ThreadView, options: GitCommitOptions) => Client.gitCommit(thread.envId, thread.threadId, options);
 export const gitCommitMessage = (thread: ThreadView, filePaths: string[]) => Client.gitCommitMessage(thread.envId, thread.threadId, filePaths);
 export const gitPull = (thread: ThreadView) => Client.gitPull(thread.envId, thread.threadId);
+
+export const gitPush = (thread: ThreadView, expectedBranch: string | null | undefined, confirmDefault: boolean) =>
+  Client.gitPush(thread.envId, thread.threadId, expectedBranch ?? null, confirmDefault);

@@ -15,6 +15,19 @@ pub enum GitQuickAction {
     UpToDate,
 }
 
+pub fn can_commit(info: &GitActionInfo) -> bool {
+    info.repo && !info.busy && info.branch.is_some() && (info.dirty_files > 0 || info.merging)
+}
+
+pub fn can_push(info: &GitActionInfo) -> bool {
+    info.repo
+        && !info.busy
+        && info.branch.is_some()
+        && info.has_remote
+        && info.behind == 0
+        && (info.ahead > 0 || (!info.has_upstream && info.ahead_of_default > 0))
+}
+
 pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
     use GitQuickAction::*;
     if info.busy {

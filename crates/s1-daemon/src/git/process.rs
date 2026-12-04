@@ -83,7 +83,7 @@ pub struct GitCommand {
     env: Vec<(OsString, OsString)>,
     stdin: Option<Vec<u8>>,
     allow_non_zero_exit: bool,
-    timeout: Duration,
+    timeout: Option<Duration>,
     max_output_bytes: usize,
     truncation_marker: bool,
     keep_record: Option<fn(&[u8]) -> bool>,
@@ -97,7 +97,7 @@ impl GitCommand {
             env: Vec::new(),
             stdin: None,
             allow_non_zero_exit: false,
-            timeout: DEFAULT_TIMEOUT,
+            timeout: Some(DEFAULT_TIMEOUT),
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             truncation_marker: false,
             keep_record: None,
@@ -140,8 +140,13 @@ impl GitCommand {
         self
     }
 
+    pub fn unbounded(mut self) -> Self {
+        self.timeout = None;
+        self
+    }
+
     pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
+        self.timeout = Some(timeout);
         self
     }
 
@@ -203,12 +208,16 @@ impl GitCommand {
                 keep: self.keep_record,
             },
         );
-        let (status, stdout, stderr) = match tokio::time::timeout(self.timeout, exchange).await {
-            Ok(result) => result?,
-            Err(_) => {
-                terminate(&mut child).await;
-                return Err(GitProcessError::Timeout(self.timeout));
+        let (status, stdout, stderr) = if let Some(timeout) = self.timeout {
+            match tokio::time::timeout(timeout, exchange).await {
+                Ok(result) => result?,
+                Err(_) => {
+                    terminate(&mut child).await;
+                    return Err(GitProcessError::Timeout(timeout));
+                }
             }
+        } else {
+            exchange.await?
         };
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {

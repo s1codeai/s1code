@@ -445,6 +445,8 @@ pub async fn git_action_info(thread_id: String) -> Option<crate::views::GitActio
         .ok()?;
     Some(crate::views::GitActionInfoView {
         action: s1_client_core::git_actions::resolve_quick_action(&info).into(),
+        can_commit: s1_client_core::git_actions::can_commit(&info),
+        can_push: s1_client_core::git_actions::can_push(&info),
         repo: info.repo,
         branch: info.branch,
         is_default_branch: info.is_default_branch,
@@ -500,6 +502,27 @@ pub async fn git_pull(thread_id: String) -> crate::views::GitActionView {
             ok: true,
             ..Default::default()
         }
+    })
+    .await
+}
+
+pub async fn git_push(
+    thread_id: String,
+    expected_branch: Option<String>,
+    confirm_default: bool,
+) -> crate::views::GitActionView {
+    let params = s1_protocol::workbench::GitPushParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        expected_branch,
+        confirm_default,
+    };
+    git_action::<s1_protocol::ops::GitPush>(params, |result| crate::views::GitActionView {
+        ok: true,
+        branch: Some(result.branch),
+        upstream_branch: result.upstream_branch,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        ..Default::default()
     })
     .await
 }

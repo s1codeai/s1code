@@ -596,6 +596,21 @@ impl Client {
         workbench::git_pull(thread_id).await
     }
 
+    pub async fn git_push(
+        env_id: String,
+        thread_id: String,
+        expected_branch: Option<String>,
+        confirm_default: bool,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_push(thread_id, expected_branch, confirm_default).await
+    }
+
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         match remote(&env_id) {
             Some(view) => view,

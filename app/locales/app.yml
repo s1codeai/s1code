@@ -3321,3 +3321,57 @@ git.action.error.generation:
 git.action.error.operation:
   en: "Complete the Git operation in progress before committing selected files."
   zh-CN: "请先完成当前 Git 操作，再提交所选文件。"
+git.action.push:
+  en: "Push"
+  zh-CN: "推送"
+git.action.commitPush:
+  en: "Commit & push"
+  zh-CN: "提交并推送"
+git.action.commitPushTo:
+  en: "Commit & push to %{branch}"
+  zh-CN: "提交并推送到 %{branch}"
+git.action.confirmPush:
+  en: "Push to default ref?"
+  zh-CN: "推送到默认引用？"
+git.action.confirmPushBody:
+  en: "This action will push local commits on \"%{branch}\"."
+  zh-CN: "此操作会推送「%{branch}」上的本机提交。"
+git.action.pushTo:
+  en: "Push to %{branch}"
+  zh-CN: "推送到 %{branch}"
+git.action.confirmCommitPush:
+  en: "Commit & push to default ref?"
+  zh-CN: "提交并推送到默认引用？"
+git.action.confirmCommitPushBody:
+  en: "This action will commit and push changes on \"%{branch}\". You can continue on this ref or create a feature ref and run the same action there."
+  zh-CN: "此操作会提交并推送「%{branch}」上的改动。可以在此引用继续，也可以创建功能分支后执行相同操作。"
+git.action.retryPush:
+  en: "Retry push"
+  zh-CN: "重试推送"
+git.action.commitSucceeded:
+  en: "The commit was created. Retry to push it."
+  zh-CN: "提交已创建。可以重试推送。"
+git.action.output:
+  en: "Git output"
+  zh-CN: "Git 输出"
+git.action.upstream:
+  en: "Upstream %{branch}"
+  zh-CN: "上游 %{branch}"
+git.action.error.noRemote:
+  en: "Cannot push because no Git remote is configured for this repository."
+  zh-CN: "此仓库没有可用的推送远端。"
+git.action.error.pushRejected:
+  en: "The remote rejected the push. Push this branch from a terminal to see the server's message."
+  zh-CN: "远端拒绝推送。可在终端推送此分支以查看服务器消息。"
+git.action.error.nonFastForward:
+  en: "The remote has commits this branch doesn't have. Pull or rebase, then push again."
+  zh-CN: "远端有当前分支缺少的提交。请先拉取或变基，再推送。"
+git.action.error.authentication:
+  en: "Git authentication failed. Check the credentials for this remote."
+  zh-CN: "Git 鉴权失败。请检查此远端的凭据。"
+git.action.error.hostKey:
+  en: "Git could not verify the remote host key."
+  zh-CN: "Git 无法验证远端主机密钥。"
+git.action.error.remote:
+  en: "Git could not reach the remote repository."
+  zh-CN: "Git 无法访问远端仓库。"

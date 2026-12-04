@@ -337,3 +337,29 @@ pub struct GitCommitMessageParams {
 pub struct GitCommitMessage {
     pub message: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPushParams {
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub expected_branch: Option<String>,
+    #[serde(default)]
+    pub confirm_default: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitPushStatus {
+    Pushed,
+    SkippedUpToDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPushResult {
+    pub status: GitPushStatus,
+    pub branch: String,
+    pub upstream_branch: Option<String>,
+    pub set_upstream: bool,
+    pub stdout: String,
+    pub stderr: String,
+}

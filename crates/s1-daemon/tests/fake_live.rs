@@ -1777,3 +1777,85 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
         "unselected.txt"
     );
 }
+
+#[tokio::test]
+async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    git(
+        &repo,
+        &["switch", "-c", "feature/chosen", "--track", "origin/main"],
+    );
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "Publish the chosen branch"],
+    );
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nprintf 'local pre-push output\\n' >&2\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = Request {
+        id: "push".into(),
+        op: "git.push".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "expected_branch": "feature/chosen"
+        }),
+    };
+    let pushed = h.engine.handle(&request).await.unwrap();
+    assert_eq!(pushed["status"], "pushed");
+    assert_eq!(pushed["upstream_branch"], "origin/feature/chosen");
+    assert_eq!(pushed["set_upstream"], true);
+    assert!(
+        pushed["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("local pre-push output\n")
+    );
+    assert_eq!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&origin, &["rev-parse", "feature/chosen"])
+    );
+    assert_ne!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&origin, &["rev-parse", "main"])
+    );
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap()["status"],
+        "skipped_up_to_date"
+    );
+
+    git(&origin, &["update-ref", "-d", "refs/heads/feature/chosen"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+
+    let hook = origin.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'hook says non-fast-forward\\n' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "Rejected by remote hook"],
+    );
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "push_rejected_by_remote");
+    assert!(
+        error.params["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("hook says non-fast-forward")
+    );
+    git(&repo, &["remote", "remove", "origin"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "no_remote");
+}
