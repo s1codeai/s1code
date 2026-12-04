@@ -23,6 +23,7 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/settings.test.tsx",
     "app/visual/walk.test.tsx",
     "app/visual/workbench.test.tsx",
+    "app/visual/worktree-location.test.tsx",
 ];
 #[derive(Debug)]
 pub struct Open {
