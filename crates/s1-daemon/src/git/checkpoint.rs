@@ -300,28 +300,12 @@ async fn prepare(cwd: &Path, repo: &Repository, index: &TempIndex) -> Result<(),
     Ok(())
 }
 
-async fn add(
-    cwd: &Path,
-    index: &TempIndex,
-    exclusions: &[String],
-    ignore_errors: bool,
-) -> Result<(), CheckpointError> {
-    let mut command = indexed(cwd, index).args(["-c", "core.safecrlf=false", "add"]);
-    if ignore_errors {
-        command = command.arg("--ignore-errors").allow_non_zero_exit();
-    }
-    let output = command
-        .args(["-A", "--", "."])
+async fn add(cwd: &Path, index: &TempIndex, exclusions: &[String]) -> Result<(), CheckpointError> {
+    indexed(cwd, index)
+        .args(["-c", "core.safecrlf=false", "add", "-A", "--", "."])
         .args(exclusions)
         .run()
         .await?;
-    if output.code > 1 {
-        return Err(GitProcessError::Exit {
-            code: output.code,
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        }
-        .into());
-    }
     Ok(())
 }
 
@@ -363,11 +347,11 @@ async fn uncommitted_nested_repositories(
 }
 
 async fn stage(cwd: &Path, index: &TempIndex) -> Result<(), CheckpointError> {
-    match add(cwd, index, &[], false).await {
+    match add(cwd, index, &[]).await {
         Err(CheckpointError::Git(err @ GitProcessError::Exit { .. })) => {
             match uncommitted_nested_repositories(cwd).await? {
-                Some(exclusions) => add(cwd, index, &exclusions, true).await,
-                None => Err(err.into()),
+                Some(exclusions) if !exclusions.is_empty() => add(cwd, index, &exclusions).await,
+                _ => Err(err.into()),
             }
         }
         other => other,
@@ -683,6 +667,22 @@ pub(crate) mod tests {
         let tree = git(cwd, &["ls-tree", "-r", "--name-only", &range.to.commit]).await;
         assert!(tree.contains("outer.txt"));
         assert!(!tree.contains("vendor"));
+    }
+
+    #[tokio::test]
+    async fn unreadable_files_fail_the_capture_instead_of_leaving_them_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let locked = cwd.join("locked.txt");
+        std::fs::write(&locked, "secret\n").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
+        let reference = "refs/s1/checkpoints/t/ordinal/0";
+        let outcome = capture(cwd, reference, None).await;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(matches!(outcome, Err(CheckpointError::Git(_))));
+        assert!(!has_ref(cwd, reference).await.unwrap());
+        assert!(leftover_indexes(cwd).is_empty());
     }
 
     #[tokio::test]

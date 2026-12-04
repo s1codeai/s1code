@@ -29,9 +29,14 @@ fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Chec
 impl Store {
     pub fn record_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT OR REPLACE INTO checkpoints
+            "INSERT INTO checkpoints
              (thread_id, ordinal, turn_id, status, files_json, captured_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (thread_id, ordinal) DO UPDATE SET
+               turn_id = COALESCE(excluded.turn_id, checkpoints.turn_id),
+               status = excluded.status,
+               files_json = excluded.files_json,
+               captured_at = excluded.captured_at",
             params![
                 checkpoint.thread_id.as_str(),
                 checkpoint.ordinal,

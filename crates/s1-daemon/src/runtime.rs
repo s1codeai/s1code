@@ -1408,11 +1408,11 @@ impl Runtime {
     }
 
     fn capture_checkpoint(&self, turn: &TurnId) {
-        let checkpoints = self.shared.checkpoints.clone();
-        let store = self.shared.store.clone();
-        let turn = turn.clone();
-        let cwd = self.cwd.clone();
-        tokio::spawn(async move { checkpoints.capture(&store, &turn, &cwd).await });
+        self.shared.checkpoints.spawn_capture(
+            self.shared.store.clone(),
+            turn.clone(),
+            self.cwd.clone(),
+        );
     }
 
     fn cancel(&mut self) {

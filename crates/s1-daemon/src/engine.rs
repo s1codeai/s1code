@@ -303,9 +303,9 @@ impl Engine {
             let thread = self.store().thread(&thread_id)?;
             let project = self.store().project(&thread.project_id)?;
             let cwd = PathBuf::from(thread.worktree_path.unwrap_or(project.workspace_root));
-            let checkpoints = self.shared.checkpoints.clone();
-            let store = self.shared.store.clone();
-            tokio::spawn(async move { checkpoints.capture(&store, &turn, &cwd).await });
+            self.shared
+                .checkpoints
+                .spawn_capture(self.shared.store.clone(), turn, cwd);
         }
         Ok(())
     }

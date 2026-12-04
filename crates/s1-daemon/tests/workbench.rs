@@ -279,6 +279,22 @@ async fn too_large_files_are_left_out_unless_asked_for_by_path() {
 }
 
 #[tokio::test]
+async fn a_patch_past_the_output_cap_is_reported_as_truncated() {
+    let h = setup(|dir| {
+        repo(dir);
+        write(dir, "src/b.txt", &"x".repeat(10_100_000));
+    })
+    .await;
+    let only = h
+        .diff(DiffScope::Uncommitted, |p| p.path = Some("src/b.txt".into()))
+        .await;
+    assert_eq!(paths(&only), vec!["src/b.txt"]);
+    assert!(only.truncated);
+    assert!(only.files[0].too_large);
+    assert!(only.patch.is_empty());
+}
+
+#[tokio::test]
 async fn refs_and_commits_follow_the_base() {
     let h = setup(repo).await;
     let refs = h

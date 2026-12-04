@@ -124,7 +124,7 @@ impl Git {
         Ok(whole_records(self.run(args, command).await?, separator))
     }
 
-    async fn patch(&self, args: &[&str]) -> Result<String, RpcError> {
+    async fn patch(&self, args: &[&str]) -> Result<(String, bool), RpcError> {
         let command = self.command(args).max_output_bytes(PATCH_MAX_OUTPUT_BYTES);
         let output = self.run(args, command).await?;
         let mut text = lossy(&output.stdout);
@@ -132,7 +132,7 @@ impl Git {
             let end = text.rfind("\ndiff --git ").map_or(0, |at| at + 1);
             text.truncate(end);
         }
-        Ok(text)
+        Ok((text, output.stdout_truncated))
     }
 
     async fn line(&self, args: &[&str]) -> Option<String> {
@@ -225,7 +225,7 @@ impl Git {
         range: &[String],
         ignore_whitespace: bool,
         with_patch: bool,
-    ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>), RpcError> {
+    ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>, bool), RpcError> {
         let mut base: Vec<&str> = vec![
             "diff",
             "--relative",
@@ -247,13 +247,23 @@ impl Git {
         };
         let numstat = self.listing(&with(&["--numstat", "-z"]), 0).await?;
         let statuses = self.listing(&with(&["--name-status", "-z"]), 0).await?;
-        let files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
-        let patches = if with_patch {
-            split_patch(&self.patch(&with(&[])).await?)
-        } else {
-            HashMap::new()
-        };
-        Ok((files, patches))
+        let mut files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
+        if !with_patch {
+            return Ok((files, HashMap::new(), false));
+        }
+        let (text, truncated) = self.patch(&with(&[])).await?;
+        let patches = split_patch(&text);
+        if truncated {
+            for file in &mut files {
+                if !file.binary
+                    && file.additions + file.deletions > 0
+                    && !patches.contains_key(&header_for(file))
+                {
+                    file.too_large = true;
+                }
+            }
+        }
+        Ok((files, patches, truncated))
     }
 
     fn untracked_paths(&self, listed: &[u8]) -> Vec<String> {
@@ -300,13 +310,13 @@ impl Git {
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, _) = self.tracked(&[head], false, false).await?;
+        let (tracked, ..) = self.tracked(&[head], false, false).await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, _) = self.tracked(&[from], false, false).await?;
+                let (tracked, ..) = self.tracked(&[from], false, false).await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),
@@ -361,7 +371,8 @@ impl Git {
                 )
             }
         };
-        let (mut files, mut patches) = self.tracked(&range, params.ignore_whitespace, true).await?;
+        let (mut files, mut patches, truncated) =
+            self.tracked(&range, params.ignore_whitespace, true).await?;
         if include_untracked {
             for untracked in self.untracked(true).await? {
                 if let Some(patch) = untracked.patch {
@@ -370,7 +381,9 @@ impl Git {
                 files.push(untracked.file);
             }
         }
-        Ok(assemble(base_ref, files, &patches, params.path.as_deref()))
+        let mut diff = assemble(base_ref, files, &patches, params.path.as_deref());
+        diff.truncated |= truncated;
+        Ok(diff)
     }
 
     pub async fn refs(&self) -> Result<GitRefs, RpcError> {
@@ -533,7 +546,8 @@ fn assemble(
         }
         let patch = patches.get(&header_for(&file));
         let lines = file.additions + file.deletions;
-        file.too_large = lines > TOO_LARGE_LINES
+        file.too_large = file.too_large
+            || lines > TOO_LARGE_LINES
             || patch.is_some_and(|patch| patch.len() > TOO_LARGE_PATCH_BYTES);
         if let Some(patch) = patch
             && (!file.too_large || only.is_some())

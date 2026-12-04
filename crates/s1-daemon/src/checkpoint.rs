@@ -7,6 +7,7 @@ use s1_protocol::checkpoint::{Checkpoint, CheckpointFile, CheckpointStatus};
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::now_ms;
 use tokio::sync::{OwnedMutexGuard, watch};
+use tokio::task::JoinHandle;
 
 use crate::git::checkpoint::{self as git, CheckpointError};
 use crate::store::Store;
@@ -23,6 +24,7 @@ pub struct Checkpoints {
     hub: Option<Arc<crate::hub::Hub>>,
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     timeouts: Mutex<HashMap<PathBuf, u32>>,
+    pending: Mutex<HashMap<ThreadId, JoinHandle<()>>>,
     changes: watch::Sender<u64>,
 }
 
@@ -32,6 +34,7 @@ impl Default for Checkpoints {
             hub: None,
             locks: Mutex::default(),
             timeouts: Mutex::default(),
+            pending: Mutex::default(),
             changes: watch::Sender::new(0),
         }
     }
@@ -100,46 +103,76 @@ impl Checkpoints {
         self.changes.send_modify(|count| *count += 1);
     }
 
-    pub async fn baseline(&self, store: &Store, thread: &ThreadId, cwd: &Path, ordinal: u32) {
-        let reference = checkpoint_ref(thread, ordinal);
-        let _guard = self.lock(cwd).await;
-        match git::has_ref(cwd, &reference).await {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(CheckpointError::NotARepository) => {}
+    pub fn spawn_capture(self: &Arc<Self>, store: Arc<Store>, turn: TurnId, cwd: PathBuf) {
+        let thread = match store.turn_ordinal(&turn) {
+            Ok((thread, _)) => thread,
             Err(err) => {
-                tracing::warn!(thread = %thread, "checkpoint baseline lookup failed: {err}");
+                tracing::warn!(turn = %turn, "checkpoint turn lookup failed: {err}");
                 return;
             }
+        };
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        pending.retain(|_, capture| !capture.is_finished());
+        let previous = pending.remove(&thread);
+        let checkpoints = Arc::clone(self);
+        let capture = tokio::spawn(async move {
+            if let Some(previous) = previous {
+                let _ = previous.await;
+            }
+            checkpoints.capture(&store, &turn, &cwd).await;
+        });
+        pending.insert(thread, capture);
+    }
+
+    pub async fn baseline(&self, store: &Store, thread: &ThreadId, cwd: &Path, ordinal: u32) {
+        let deadline = tokio::time::Instant::now() + BASELINE_BUDGET;
+        let previous = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(thread);
+        if let Some(previous) = previous
+            && tokio::time::timeout_at(deadline, previous).await.is_err()
+        {
+            tracing::warn!(thread = %thread, "checkpoint baseline left to the running turn capture");
+            return;
         }
         if self.baseline_blocked(cwd) {
             tracing::warn!(thread = %thread, "checkpoint baseline skipped after repeated timeouts");
             return;
         }
-        let captured = match tokio::time::timeout(
-            BASELINE_BUDGET,
-            self.snapshot(cwd, thread, ordinal),
-        )
-        .await
-        {
-            Ok(captured) => captured,
-            Err(_) => {
-                self.note_timeout(cwd, true);
-                tracing::warn!(thread = %thread, "checkpoint baseline ran out of time");
-                return;
+        let work = async {
+            let _guard = self.lock(cwd).await;
+            match git::has_ref(cwd, &checkpoint_ref(thread, ordinal)).await {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(CheckpointError::NotARepository) => {
+                    if store.checkpoint(thread, ordinal).ok().flatten().is_some() {
+                        return;
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(thread = %thread, "checkpoint baseline lookup failed: {err}");
+                    return;
+                }
             }
+            let captured = self.snapshot(cwd, thread, ordinal).await;
+            self.record(
+                store,
+                Checkpoint {
+                    thread_id: thread.clone(),
+                    ordinal,
+                    turn_id: None,
+                    status: captured.status,
+                    files: captured.files,
+                    captured_at: now_ms(),
+                },
+            );
         };
-        self.record(
-            store,
-            Checkpoint {
-                thread_id: thread.clone(),
-                ordinal,
-                turn_id: None,
-                status: captured.status,
-                files: captured.files,
-                captured_at: now_ms(),
-            },
-        );
+        if tokio::time::timeout_at(deadline, work).await.is_err() {
+            self.note_timeout(cwd, true);
+            tracing::warn!(thread = %thread, "checkpoint baseline ran out of time");
+        }
     }
 
     pub async fn capture(&self, store: &Store, turn: &TurnId, cwd: &Path) {
@@ -159,7 +192,10 @@ impl Checkpoints {
         {
             return;
         }
-        let captured = self.snapshot(cwd, &thread, ordinal).await;
+        let captured = match git::has_ref(cwd, &checkpoint_ref(&thread, ordinal)).await {
+            Ok(true) => self.adopt(cwd, &thread, ordinal).await,
+            _ => self.snapshot(cwd, &thread, ordinal).await,
+        };
         self.record(
             store,
             Checkpoint {
@@ -171,6 +207,34 @@ impl Checkpoints {
                 captured_at: now_ms(),
             },
         );
+    }
+
+    async fn adopt(&self, cwd: &Path, thread: &ThreadId, ordinal: u32) -> Captured {
+        let files = match ordinal.checked_sub(1).map(|n| checkpoint_ref(thread, n)) {
+            Some(previous) if matches!(git::has_ref(cwd, &previous).await, Ok(true)) => {
+                self.files(cwd, thread, ordinal, &previous).await
+            }
+            _ => Vec::new(),
+        };
+        Captured {
+            status: CheckpointStatus::Ready,
+            files,
+        }
+    }
+
+    async fn files(
+        &self,
+        cwd: &Path,
+        thread: &ThreadId,
+        ordinal: u32,
+        previous: &str,
+    ) -> Vec<CheckpointFile> {
+        git::changed_files(cwd, previous, &checkpoint_ref(thread, ordinal))
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!(thread = %thread, ordinal, "checkpoint summary failed: {err}");
+                Vec::new()
+            })
     }
 
     async fn snapshot(&self, cwd: &Path, thread: &ThreadId, ordinal: u32) -> Captured {
@@ -197,14 +261,9 @@ impl Checkpoints {
             }
         };
         let files = match (&range.from, previous) {
-            (Some(_), Some(previous)) if !range.unchanged() => git::changed_files(
-                cwd, &previous, &reference,
-            )
-            .await
-            .unwrap_or_else(|err| {
-                tracing::warn!(thread = %thread, ordinal, "checkpoint summary failed: {err}");
-                Vec::new()
-            }),
+            (Some(_), Some(previous)) if !range.unchanged() => {
+                self.files(cwd, thread, ordinal, &previous).await
+            }
             _ => Vec::new(),
         };
         Captured {
@@ -347,5 +406,115 @@ mod tests {
             .await;
         let lost = turn(&store, &thread);
         assert_eq!(store.turns_missing_checkpoints().unwrap(), [lost]);
+    }
+
+    async fn tree_file(cwd: &Path, reference: &str, path: &str) -> String {
+        git(cwd, &["show", &format!("{reference}:{path}")]).await
+    }
+
+    #[tokio::test]
+    async fn the_next_baseline_waits_for_the_previous_turn_capture() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let thread = thread(&store, cwd);
+        let checkpoints = Arc::new(Checkpoints::default());
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        let first = turn(&store, &thread);
+        std::fs::write(cwd.join("kept.txt"), "turn 1\n").unwrap();
+        let guard = checkpoints.lock(cwd).await;
+        checkpoints.spawn_capture(store.clone(), first.clone(), cwd.to_path_buf());
+        let next = {
+            let checkpoints = checkpoints.clone();
+            let store = store.clone();
+            let thread = thread.clone();
+            let cwd = cwd.to_path_buf();
+            tokio::spawn(async move { checkpoints.baseline(&store, &thread, &cwd, 1).await })
+        };
+        tokio::task::yield_now().await;
+        drop(guard);
+        next.await.unwrap();
+        std::fs::write(cwd.join("kept.txt"), "turn 2\n").unwrap();
+        assert_eq!(
+            tree_file(cwd, &checkpoint_ref(&thread, 1), "kept.txt").await,
+            "turn 1\n"
+        );
+        assert_eq!(
+            store.checkpoint(&thread, 1).unwrap().unwrap().turn_id,
+            Some(first)
+        );
+    }
+
+    #[tokio::test]
+    async fn recovery_keeps_a_ref_written_before_a_crash() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        let first = turn(&store, &thread);
+        let reference = checkpoint_ref(&thread, 1);
+        std::fs::write(cwd.join("kept.txt"), "at turn end\n").unwrap();
+        git::capture(cwd, &reference, Some(&checkpoint_ref(&thread, 0)))
+            .await
+            .unwrap();
+        std::fs::write(cwd.join("kept.txt"), "after crash\n").unwrap();
+        assert_eq!(store.turns_missing_checkpoints().unwrap(), std::slice::from_ref(&first));
+        checkpoints.capture(&store, &first, cwd).await;
+        assert_eq!(tree_file(cwd, &reference, "kept.txt").await, "at turn end\n");
+        let saved = store.checkpoint(&thread, 1).unwrap().unwrap();
+        assert_eq!(saved.turn_id, Some(first));
+        assert_eq!(saved.status, CheckpointStatus::Ready);
+        assert_eq!(
+            saved
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            ["kept.txt"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_baseline_outside_git_keeps_the_turn_of_an_existing_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, dir.path());
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, dir.path(), 0).await;
+        let first = turn(&store, &thread);
+        checkpoints.capture(&store, &first, dir.path()).await;
+        checkpoints.baseline(&store, &thread, dir.path(), 1).await;
+        assert_eq!(
+            store.checkpoint(&thread, 1).unwrap().unwrap().turn_id,
+            Some(first)
+        );
+        store
+            .record_checkpoint(&Checkpoint {
+                thread_id: thread.clone(),
+                ordinal: 1,
+                turn_id: None,
+                status: CheckpointStatus::Missing,
+                files: Vec::new(),
+                captured_at: now_ms(),
+            })
+            .unwrap();
+        assert!(store.checkpoint(&thread, 1).unwrap().unwrap().turn_id.is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_baseline_budget_covers_waiting_for_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, dir.path());
+        let checkpoints = Checkpoints::default();
+        let _held = checkpoints.lock(dir.path()).await;
+        let started = tokio::time::Instant::now();
+        checkpoints.baseline(&store, &thread, dir.path(), 0).await;
+        assert_eq!(started.elapsed(), BASELINE_BUDGET);
+        assert!(store.checkpoint(&thread, 0).unwrap().is_none());
+        checkpoints.baseline(&store, &thread, dir.path(), 0).await;
+        assert!(checkpoints.baseline_blocked(dir.path()));
     }
 }
