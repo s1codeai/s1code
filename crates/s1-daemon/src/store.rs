@@ -464,6 +464,7 @@ impl Store {
             rows.map(|r| r.map(ThreadId::from_raw))
                 .collect::<Result<_, _>>()?
         };
+        checkpoints::queue_cleanups(&tx, "t.thread_id = ?1", id.as_str())?;
         let changed = tx.execute("DELETE FROM threads WHERE thread_id = ?1", [id.as_str()])?;
         if changed == 0 {
             return Err(StoreError::NotFound("thread"));
@@ -502,6 +503,7 @@ impl Store {
             rows.map(|r| r.map(ThreadId::from_raw))
                 .collect::<Result<_, _>>()?
         };
+        checkpoints::queue_cleanups(&tx, "t.project_id = ?1", id.as_str())?;
         let changed = tx.execute("DELETE FROM projects WHERE project_id = ?1", [id.as_str()])?;
         if changed == 0 {
             return Err(StoreError::NotFound("project"));

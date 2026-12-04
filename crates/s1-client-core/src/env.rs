@@ -119,8 +119,12 @@ impl EnvState {
             EnvEvent::ProjectRemoved { project_id } => {
                 self.projects.remove(&project_id);
                 self.threads.retain(|_, t| t.project_id != project_id);
+                let threads = &self.threads;
+                self.permissions
+                    .retain(|_, p| threads.contains_key(&p.thread_id));
                 change.projects = true;
                 change.thread_list = true;
+                change.permissions = true;
             }
             EnvEvent::ThreadUpserted { thread } => {
                 let id = thread.thread_id.clone();
@@ -265,5 +269,31 @@ mod tests {
         assert!(env.settings().maintenance.keep_awake);
         let same = env.apply(7, EnvEvent::SettingsChanged { settings });
         assert!(!same.settings);
+    }
+
+    #[test]
+    fn removing_a_project_drops_the_approvals_of_its_threads() {
+        let mut env = EnvState::default();
+        env.apply(
+            1,
+            EnvEvent::ThreadUpserted {
+                thread: Box::new(thread("thr_p", None, 5)),
+            },
+        );
+        env.apply(
+            2,
+            EnvEvent::PermissionPending {
+                permission: permission("prq_1", "thr_p"),
+            },
+        );
+        let change = env.apply(
+            3,
+            EnvEvent::ProjectRemoved {
+                project_id: ProjectId::from_raw("prj_1"),
+            },
+        );
+        assert!(change.permissions);
+        assert_eq!(env.threads().count(), 0);
+        assert_eq!(env.permissions().count(), 0);
     }
 }

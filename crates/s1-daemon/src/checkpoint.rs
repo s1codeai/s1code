@@ -35,6 +35,7 @@ pub struct Checkpoints {
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     timeouts: Mutex<HashMap<PathBuf, u32>>,
     pending: Mutex<HashMap<ThreadId, Pending>>,
+    cleaning: tokio::sync::Mutex<()>,
     changes: watch::Sender<u64>,
 }
 
@@ -45,6 +46,7 @@ impl Default for Checkpoints {
             locks: Mutex::default(),
             timeouts: Mutex::default(),
             pending: Mutex::default(),
+            cleaning: tokio::sync::Mutex::default(),
             changes: watch::Sender::new(0),
         }
     }
@@ -236,7 +238,32 @@ impl Checkpoints {
         }
     }
 
-    pub async fn forget_thread(&self, cwd: &Path, thread: &ThreadId) {
+    pub async fn clean_up(&self, store: &Store) {
+        let _cleaning = self.cleaning.lock().await;
+        let cleanups = match store.checkpoint_cleanups() {
+            Ok(cleanups) => cleanups,
+            Err(err) => {
+                tracing::warn!("checkpoint cleanups could not be read: {err}");
+                return;
+            }
+        };
+        for cleanup in cleanups {
+            let thread = &cleanup.thread_id;
+            let cwd = cleanup
+                .worktree_path
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .unwrap_or_else(|| PathBuf::from(&cleanup.workspace_root));
+            if self.forget_thread(&cwd, thread).await
+                && let Err(err) = store.finish_checkpoint_cleanup(thread)
+            {
+                tracing::warn!(thread = %thread, "checkpoint cleanup could not be closed: {err}");
+            }
+        }
+        self.changes.send_modify(|count| *count += 1);
+    }
+
+    async fn forget_thread(&self, cwd: &Path, thread: &ThreadId) -> bool {
         let pending = self
             .pending
             .lock()
@@ -246,18 +273,25 @@ impl Checkpoints {
             capture.abort();
             let _ = capture.await;
         }
+        if !cwd.is_dir() {
+            return true;
+        }
         let _guard = self.lock(cwd).await;
         let prefix = format!("{REF_PREFIX}/{}/ordinal/", thread.as_str());
         let refs = match git::refs_under(cwd, &prefix).await {
             Ok(refs) => refs,
-            Err(CheckpointError::NotARepository) => return,
+            Err(CheckpointError::NotARepository) => return true,
             Err(err) => {
                 tracing::warn!(thread = %thread, "checkpoint refs could not be listed: {err}");
-                return;
+                return false;
             }
         };
-        if let Err(err) = git::delete_refs(cwd, &refs).await {
-            tracing::warn!(thread = %thread, "checkpoint refs of a deleted thread were kept: {err}");
+        match git::delete_refs(cwd, &refs).await {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::warn!(thread = %thread, "checkpoint refs of a deleted thread were kept: {err}");
+                false
+            }
         }
     }
 
@@ -1063,5 +1097,40 @@ mod tests {
         checkpoints.finish(cwd, &thread, first).await;
         let prefix = format!("{REF_PREFIX}/{}/backup/", thread.as_str());
         assert!(git::refs_under(cwd, &prefix).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_deleted_thread_keeps_its_cleanup_until_the_refs_are_gone() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let sub = cwd.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let neighbour = super::tests::thread(&store, &sub);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        checkpoints.baseline(&store, &neighbour, &sub, 0).await;
+        store
+            .set_worktree(&thread, &cwd.join("removed").to_string_lossy(), None)
+            .unwrap();
+        let reference = checkpoint_ref(&thread, 0);
+        let lock = cwd.join(".git").join(format!("{reference}.lock"));
+        std::fs::write(&lock, "").unwrap();
+
+        store.delete_thread(&thread).unwrap();
+        checkpoints.clean_up(&store).await;
+        assert_eq!(store.checkpoint_cleanups().unwrap().len(), 1);
+        assert!(git::has_ref(cwd, &reference).await.unwrap());
+
+        std::fs::remove_file(&lock).unwrap();
+        checkpoints.clean_up(&store).await;
+        assert!(store.checkpoint_cleanups().unwrap().is_empty());
+        assert!(!git::has_ref(cwd, &reference).await.unwrap());
+        assert!(
+            git::has_ref(cwd, &checkpoint_ref(&neighbour, 0))
+                .await
+                .unwrap()
+        );
     }
 }

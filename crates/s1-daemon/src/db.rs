@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -326,6 +326,18 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 13)?;
         tx.commit()?;
     }
+    if version < 14 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE checkpoint_cleanups (
+                thread_id      TEXT PRIMARY KEY,
+                worktree_path  TEXT,
+                workspace_root TEXT NOT NULL
+            );",
+        )?;
+        tx.pragma_update(None, "user_version", 14)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -515,7 +527,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 12);
+        assert_eq!(tables, 13);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

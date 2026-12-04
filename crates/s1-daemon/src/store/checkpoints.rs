@@ -45,6 +45,31 @@ fn upsert(conn: &rusqlite::Connection, checkpoint: &Checkpoint) -> StoreResult<(
     Ok(())
 }
 
+pub(super) fn queue_cleanups(
+    tx: &rusqlite::Transaction<'_>,
+    filter: &str,
+    key: &str,
+) -> StoreResult<()> {
+    tx.execute(
+        &format!(
+            "INSERT OR REPLACE INTO checkpoint_cleanups (thread_id, worktree_path, workspace_root)
+             SELECT t.thread_id, t.worktree_path, p.workspace_root
+             FROM threads t JOIN projects p ON p.project_id = t.project_id
+             WHERE {filter}
+               AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id)"
+        ),
+        [key],
+    )?;
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckpointCleanup {
+    pub thread_id: ThreadId,
+    pub worktree_path: Option<String>,
+    pub workspace_root: String,
+}
+
 fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Checkpoint> {
     checkpoint.files = serde_json::from_str(&files)?;
     Ok(checkpoint)
@@ -124,6 +149,30 @@ impl Store {
                 .collect::<Result<_, _>>()?
         };
         rows.into_iter().map(with_files).collect()
+    }
+
+    pub fn checkpoint_cleanups(&self) -> StoreResult<Vec<CheckpointCleanup>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT thread_id, worktree_path, workspace_root FROM checkpoint_cleanups
+             ORDER BY thread_id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(CheckpointCleanup {
+                thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
+                worktree_path: r.get(1)?,
+                workspace_root: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn finish_checkpoint_cleanup(&self, thread: &ThreadId) -> StoreResult<()> {
+        self.lock().execute(
+            "DELETE FROM checkpoint_cleanups WHERE thread_id = ?1",
+            [thread.as_str()],
+        )?;
+        Ok(())
     }
 
     pub fn turn_ordinal(&self, turn: &TurnId) -> StoreResult<(ThreadId, u32)> {

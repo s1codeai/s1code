@@ -295,7 +295,15 @@ async fn checkpoint_turns_record_per_turn_files_from_hidden_refs() {
         },
     )
     .unwrap();
+    let mut changes = h.engine.checkpoints().subscribe();
+    changes.mark_unchanged();
     h.engine.handle(&request).await.unwrap();
+    while !h.engine.store().checkpoint_cleanups().unwrap().is_empty() {
+        tokio::time::timeout(Duration::from_secs(10), changes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+    }
     let refs = git(
         &repo,
         &["for-each-ref", "--format=%(refname)", "refs/s1/checkpoints"],
