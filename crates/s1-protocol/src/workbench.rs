@@ -106,6 +106,10 @@ pub struct GitRefs {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectWorktreeRefs {
     pub repository: bool,
+    #[serde(default)]
+    pub has_remote: bool,
+    #[serde(default)]
+    pub default_remote: bool,
     pub current_branch: Option<String>,
     pub worktree_paths: Vec<String>,
     pub refs: GitRefs,

@@ -76,6 +76,7 @@ pub enum Action {
         thread_id: String,
         text: String,
         fresh_context: bool,
+        initial: bool,
     },
     CancelRun {
         thread_id: String,
@@ -92,7 +93,11 @@ pub enum Action {
 }
 
 pub fn failed(error: RpcError) -> ActionResult {
-    ActionResult::failed(error.code)
+    let mut result = ActionResult::failed(error.code);
+    if matches!(error.code, s1_protocol::ErrorCode::WorktreeFetchFailed | s1_protocol::ErrorCode::WorktreeCreateFailed) {
+        result.detail = error.params.get("detail").and_then(serde_json::Value::as_str).map(str::to_owned);
+    }
+    result
 }
 
 fn done<T>(result: Result<T, RpcError>) -> ActionResult {
@@ -186,7 +191,8 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             thread_id,
             text,
             fresh_context,
-        } => send_message(session, thread_id, text, fresh_context).await,
+            initial,
+        } => send_message(session, thread_id, text, fresh_context, initial).await,
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
         }
@@ -268,10 +274,16 @@ async fn send_message(
     thread_id: String,
     text: String,
     fresh_context: bool,
+    initial: bool,
 ) -> ActionResult {
+    let client_msg_id = if initial {
+        s1_protocol::ids::ClientMsgId::from_raw(format!("cm_initial_{thread_id}"))
+    } else {
+        session::client_msg_id(&session)
+    };
     let params = MessageSendParams {
         thread_id: ThreadId::from_raw(thread_id),
-        client_msg_id: session::client_msg_id(&session),
+        client_msg_id,
         text,
         fresh_context,
     };

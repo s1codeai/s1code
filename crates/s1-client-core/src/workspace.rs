@@ -1,7 +1,7 @@
 use s1_protocol::ids::ProjectId;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::settings::ThreadEnvMode;
-use s1_protocol::workbench::ProjectWorktreeRefs;
+use s1_protocol::workbench::{GitRef, ProjectWorktreeRefs};
 use s1_protocol::worktree::WorktreeRecovery;
 
 use crate::EnvState;
@@ -19,7 +19,7 @@ pub struct WorktreeSeed {
 
 pub struct WorktreeOptions {
     pub available: bool,
-    pub base_ref: Option<String>,
+    pub base_ref: Option<GitRef>,
     pub prefer_worktree: bool,
     pub start_from_origin: bool,
     pub previous: Option<WorktreeSeed>,
@@ -32,16 +32,16 @@ pub fn worktree_options(
 ) -> WorktreeOptions {
     let settings = &env.settings().worktree_launch;
     let base_ref = [
-        refs.refs.default_base.as_ref(),
-        refs.current_branch.as_ref(),
+        (refs.refs.default_base.as_ref(), refs.default_remote),
+        (refs.current_branch.as_ref(), false),
     ]
     .into_iter()
-    .flatten()
-    .find(|name| {
+    .filter_map(|(name, remote)| name.map(|name| (name, remote)))
+    .find_map(|(name, remote)| {
         refs.refs
             .branches
             .iter()
-            .any(|branch| &branch.name == *name)
+            .find(|branch| branch.name == *name && branch.remote == remote)
     })
     .cloned();
     let previous = env
@@ -62,7 +62,7 @@ pub fn worktree_options(
         prefer_worktree: refs.repository
             && base_ref.is_some()
             && settings.mode == Some(ThreadEnvMode::Worktree),
-        start_from_origin: settings.start_from_origin.unwrap_or(true),
+        start_from_origin: refs.has_remote && settings.start_from_origin.unwrap_or(true),
         base_ref,
         previous,
     }

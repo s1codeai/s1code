@@ -539,12 +539,16 @@ impl Git {
             Err(error) if error.code == ErrorCode::NotARepository => return Ok(Default::default()),
             Err(error) => return Err(error),
         };
-        let (current_branch, worktree_paths) = tokio::join!(
+        let (current_branch, worktree_paths, remotes, default) = tokio::join!(
             self.line(&["symbolic-ref", "--quiet", "--short", "HEAD"]),
             worktree::worktree_paths(&self.root),
+            worktree::remotes(&self.root),
+            self.default_branch(false),
         );
         Ok(s1_protocol::workbench::ProjectWorktreeRefs {
             repository: true,
+            has_remote: !remotes.is_empty(),
+            default_remote: default.is_ok_and(|base| base.remote.is_some()),
             current_branch,
             worktree_paths: worktree_paths
                 .into_iter()

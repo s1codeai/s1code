@@ -3220,6 +3220,45 @@ new.worktree.from:
 new.worktree.fromRemote:
   en: "From %{branch} (remote)"
   zh-CN: "从 %{branch}（远端）创建"
+new.worktree.loading:
+  en: "Loading worktree options. You can start in the current checkout."
+  zh-CN: "正在加载工作树选项。你可以先在当前检出目录开始。"
+new.worktree.optionsFailed:
+  en: "Worktree options couldn’t load. You can still use the current checkout."
+  zh-CN: "无法加载工作树选项。你仍可使用当前检出目录。"
+new.worktree.noCommits:
+  en: "Create an initial Git commit to use a worktree. You can start in the current checkout."
+  zh-CN: "创建首个 Git 提交后即可使用工作树。你可以先在当前检出目录开始。"
+new.worktree.fetchFailed:
+  en: "Fetching the remote base failed. Retry or use the local base."
+  zh-CN: "拉取远端基准失败。请重试或使用本机基准。"
+new.worktree.createFailed:
+  en: "Git couldn’t create the worktree."
+  zh-CN: "Git 无法创建工作树。"
+new.worktree.useLocalBase:
+  en: "Use local base"
+  zh-CN: "使用本机基准"
+new.worktree.retry:
+  en: "Retry"
+  zh-CN: "重试"
+new.worktree.localRef:
+  en: "Local branch"
+  zh-CN: "本机分支"
+new.worktree.remoteRef:
+  en: "Remote branch"
+  zh-CN: "远端分支"
+new.worktree.creating:
+  en: "Creating worktree…"
+  zh-CN: "正在创建工作树…"
+new.worktree.creatingThread:
+  en: "Creating thread…"
+  zh-CN: "正在创建对话…"
+new.worktree.sendingFirst:
+  en: "Sending the first message…"
+  zh-CN: "正在发送第一条消息…"
+new.worktree.firstMessageFailed:
+  en: "The thread was created. Retry to send the first message there."
+  zh-CN: "对话已创建。请重试，在同一对话中发送第一条消息。"
 new.worktree.startFromOrigin:
   en: "Start from remote"
   zh-CN: "从远端开始"

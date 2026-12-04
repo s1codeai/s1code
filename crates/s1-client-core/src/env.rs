@@ -321,6 +321,8 @@ mod tests {
         let project = ProjectId::from_raw("prj_1");
         let mut refs = ProjectWorktreeRefs {
             repository: true,
+            has_remote: true,
+            default_remote: true,
             current_branch: Some("main".into()),
             worktree_paths: vec![
                 "/tree/older".into(),
@@ -339,7 +341,10 @@ mod tests {
         assert!(options.available);
         assert!(options.prefer_worktree);
         assert!(!options.start_from_origin);
-        assert_eq!(options.base_ref.as_deref(), Some("main"));
+        assert_eq!(
+            options.base_ref.as_ref().map(|branch| branch.name.as_str()),
+            Some("main")
+        );
         assert_eq!(options.previous.unwrap().branch.as_deref(), Some("valid"));
         refs.refs.branches.push(GitRef {
             name: "origin/main".into(),
@@ -348,7 +353,8 @@ mod tests {
         assert_eq!(
             crate::workspace::worktree_options(&env, &project, &refs)
                 .base_ref
-                .as_deref(),
+                .as_ref()
+                .map(|branch| branch.name.as_str()),
             Some("origin/main")
         );
         refs.refs.branches.clear();

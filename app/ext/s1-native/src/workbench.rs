@@ -149,43 +149,35 @@ pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -
     }
 }
 
-pub async fn project_worktree_options(project_id: String) -> WorktreeOptionsView {
-    let Some(session) = session::current() else {
-        return WorktreeOptionsView::default();
-    };
+pub async fn project_worktree_options(project_id: String) -> Option<WorktreeOptionsView> {
+    let session = session::current()?;
     let project_id = ProjectId::from_raw(project_id);
-    let Ok(refs) = session
+    let refs = session
         .request::<ProjectWorktreeRefsGet>(&ProjectRef {
             project_id: project_id.clone(),
         })
         .await
-    else {
-        return WorktreeOptionsView::default();
-    };
+        .ok()?;
     crate::state::with_store(|store| {
         let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
         let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
             (Some(previous.path), previous.branch)
         });
+        let view = |branch: &s1_protocol::workbench::GitRef| GitRefView {
+            name: branch.name.clone(),
+            remote: branch.remote,
+        };
         WorktreeOptionsView {
             repository: options.available,
+            has_remote: refs.has_remote,
             prefer_worktree: options.prefer_worktree,
             start_from_origin: options.start_from_origin,
-            base_ref: options.base_ref,
-            branches: refs
-                .refs
-                .branches
-                .iter()
-                .map(|branch| GitRefView {
-                    name: branch.name.clone(),
-                    remote: branch.remote,
-                })
-                .collect(),
+            base_ref: options.base_ref.as_ref().map(view),
+            branches: refs.refs.branches.iter().map(view).collect(),
             previous_path,
             previous_branch,
         }
     })
-    .unwrap_or_default()
 }
 
 pub async fn refresh_git_status(thread_id: String) {

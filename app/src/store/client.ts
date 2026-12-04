@@ -198,7 +198,7 @@ const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | 
 
 export const draftWorkspaceSeed = () => workspaceSeed();
 export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
-export const projectWorktreeOptions = (project: ProjectView): Promise<WorktreeOptionsView> =>
+export const projectWorktreeOptions = (project: ProjectView): Promise<WorktreeOptionsView | null | undefined> =>
   Client.projectWorktreeOptions(project.envId, project.projectId);
 
 export function startNewThreadOnBranch(thread: ThreadView) {
@@ -543,14 +543,18 @@ function titleFrom(text: string): string {
 
 export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string; plan: boolean; workspace?: WorkspaceRequest };
 
-export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
+export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
   const { projectId, agentId, mode, model, effort, plan, workspace } = choice;
   const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text), workspace });
-  if (!created.ok || !created.id) return created;
-  preferredProjectSignal.set(projectId);
-  openThread(created.id, LOCAL);
-  return Client.sendMessage(LOCAL, created.id, text, false);
+  if (created.ok && created.id) preferredProjectSignal.set(projectId);
+  return created;
+}
+
+export async function sendInitialMessage(threadId: string, text: string): Promise<ActionResult> {
+  const sent = await Client.sendInitialMessage(LOCAL, threadId, text);
+  if (sent.ok) openThread(threadId, LOCAL);
+  return sent;
 }
 
 const subagentSelection = signal<Selection | null>(null);

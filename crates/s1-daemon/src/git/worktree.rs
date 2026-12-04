@@ -144,8 +144,11 @@ fn plain_branch(name: &str) -> bool {
 
 pub async fn remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)> {
     let known = remotes(cwd).await;
-    let local = format!("refs/heads/{base_ref}");
-    let upstream = if succeeds(cwd, &["show-ref", "--verify", "--quiet", &local]).await {
+    let local_name = base_ref.strip_prefix("refs/heads/").unwrap_or(base_ref);
+    let local = format!("refs/heads/{local_name}");
+    let has_local = !base_ref.starts_with("refs/remotes/")
+        && succeeds(cwd, &["show-ref", "--verify", "--quiet", &local]).await;
+    let upstream = if has_local {
         git(
             cwd,
             &[
@@ -165,42 +168,46 @@ pub async fn remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)>
         None
     };
     let parsed = || {
-        let mut sorted = known.clone();
-        sorted.sort_by_key(|remote| std::cmp::Reverse(remote.len()));
-        sorted.into_iter().find_map(|remote| {
-            base_ref
-                .strip_prefix(&format!("{remote}/"))
-                .map(|branch| (remote.clone(), branch.to_owned()))
-        })
+        if has_local || base_ref.starts_with("refs/heads/") {
+            return None;
+        }
+        let name = base_ref.strip_prefix("refs/remotes/").unwrap_or(base_ref);
+        known
+            .iter()
+            .filter_map(|remote| {
+                name.strip_prefix(&format!("{remote}/"))
+                    .map(|branch| (remote.clone(), branch.to_owned()))
+            })
+            .max_by_key(|(remote, _)| remote.len())
     };
-    let (remote, branch) = upstream
-        .or_else(parsed)
-        .unwrap_or_else(|| ("origin".to_owned(), base_ref.to_owned()));
+    let preferred = || {
+        if base_ref.starts_with("refs/remotes/") {
+            return None;
+        }
+        known
+            .iter()
+            .find(|remote| remote.as_str() == "origin")
+            .or_else(|| (known.len() == 1).then(|| &known[0]))
+            .map(|remote| (remote.clone(), local_name.to_owned()))
+    };
+    let (remote, branch) = upstream.or_else(parsed).or_else(preferred)?;
     (known.contains(&remote) && plain_branch(&branch)).then_some((remote, branch))
 }
 
-pub async fn fetch_remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)> {
-    let (remote, branch) = remote_base(cwd, base_ref).await?;
-    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+pub async fn fetch_remote_base(
+    cwd: &Path,
+    remote: &str,
+    branch: &str,
+) -> Result<(String, String), GitError> {
+    let tracking = format!("refs/remotes/{remote}/{branch}");
+    let refspec = format!("+refs/heads/{branch}:{tracking}");
     git(
         cwd,
-        &["fetch", "--quiet", "--no-tags", "--", &remote, &refspec],
+        &["fetch", "--quiet", "--no-tags", "--", remote, &refspec],
     )
-    .await
-    .ok()?;
-    let tracking = format!("refs/remotes/{remote}/{branch}");
-    let sha = git(
-        cwd,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{tracking}^{{commit}}"),
-        ],
-    )
-    .await
-    .ok()?;
-    Some((sha, tracking))
+    .await?;
+    let sha = resolve_commit(cwd, &tracking).await?;
+    Ok((sha, tracking))
 }
 
 fn branch_prefix(branch: &str) -> String {

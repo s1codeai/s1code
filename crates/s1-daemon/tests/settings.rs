@@ -950,3 +950,72 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
         commit
     );
 }
+
+#[tokio::test]
+async fn worktree_creation_uses_exact_refs_and_surfaces_fetch_failure() {
+    use s1_protocol::rpc::Request;
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(&h.project.workspace_root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
+    };
+    let origin = h._dir.path().join("origin.git");
+    git(&[
+        "init",
+        "--bare",
+        "--initial-branch=release",
+        origin.to_str().unwrap(),
+    ]);
+    git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&["push", "origin", "refs/heads/main:refs/heads/release"]);
+    let remote = git(&["rev-parse", "refs/remotes/origin/release"]);
+    git(&["commit", "--allow-empty", "-m", "Local collision"]);
+    git(&["branch", "origin/release"]);
+    assert_ne!(git(&["rev-parse", "refs/heads/origin/release"]), remote);
+    let mut request = Request {
+        id: "exact-base".into(),
+        op: "thread.create".into(),
+        params: serde_json::to_value(create(&h)).unwrap(),
+    };
+    request.params["workspace_strategy"] = serde_json::json!({
+        "type": "worktree",
+        "baseRef": { "kind": "remote", "refName": "refs/remotes/origin/release" },
+        "branch": "test/exact",
+        "startFromOrigin": false,
+    });
+    let created = h.engine.handle(&request).await.unwrap();
+    let path = created["worktree_path"].as_str().unwrap();
+    assert_eq!(git(&["-C", path, "rev-parse", "HEAD"]), remote);
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        h._dir.path().join("unreachable.git").to_str().unwrap(),
+    ]);
+    request.params["workspace_strategy"] = serde_json::json!({
+        "type": "worktree",
+        "baseRef": { "kind": "local", "refName": "refs/heads/main" },
+        "branch": "test/fetch",
+        "startFromOrigin": true,
+    });
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.code.as_str(), "worktree_fetch_failed");
+    assert!(
+        error.params["detail"]
+            .as_str()
+            .is_some_and(|text| text.contains("unreachable.git"))
+    );
+    request.params["workspace_strategy"]["startFromOrigin"] = false.into();
+    assert!(h.engine.handle(&request).await.is_ok());
+}

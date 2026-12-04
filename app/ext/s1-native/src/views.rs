@@ -62,7 +62,7 @@ pub struct WorkspaceRequest {
     pub mode: WorkspaceMode,
     pub path: Option<String>,
     pub branch: Option<String>,
-    pub base_ref: Option<String>,
+    pub base_ref: Option<GitRefView>,
     pub start_from_origin: Option<bool>,
 }
 
@@ -78,7 +78,14 @@ impl From<WorkspaceRequest> for s1_protocol::ops::WorkspaceStrategy {
         match mode {
             WorkspaceMode::Root => Self::Root { branch },
             WorkspaceMode::Worktree => Self::Worktree {
-                base_ref: base_ref.unwrap_or_default(),
+                base_ref: base_ref.map_or_else(|| "".into(), |base| {
+                    use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
+                    WorktreeBaseRef::Exact(if base.remote {
+                        ExactWorktreeBase::Remote { ref_name: format!("refs/remotes/{}", base.name) }
+                    } else {
+                        ExactWorktreeBase::Local { ref_name: format!("refs/heads/{}", base.name) }
+                    })
+                }),
                 branch,
                 start_from_origin,
             },
@@ -93,9 +100,10 @@ impl From<WorkspaceRequest> for s1_protocol::ops::WorkspaceStrategy {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct WorktreeOptionsView {
     pub repository: bool,
+    pub has_remote: bool,
     pub prefer_worktree: bool,
     pub start_from_origin: bool,
-    pub base_ref: Option<String>,
+    pub base_ref: Option<GitRefView>,
     pub branches: Vec<GitRefView>,
     pub previous_path: Option<String>,
     pub previous_branch: Option<String>,

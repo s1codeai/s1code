@@ -407,7 +407,7 @@ async fn prepare_worktree(
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
     let (tree, _) = engine
-        .prepare_worktree_from_base(&root, &base, None, false, reservation)
+        .prepare_worktree_from_base(&root, &base.into(), None, false, reservation)
         .await
         .map_err(|err| {
             ToolError::new(

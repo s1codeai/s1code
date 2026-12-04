@@ -10,10 +10,10 @@ test("a Git workspace shows status and can launch from a ref or reuse a worktree
   await app.waitFor("text:Current checkout");
   await app.press("id:new-worktree-mode");
   await app.press("id:new-mode-worktree");
-  await app.waitFor("text:From main (remote)");
+  await app.waitFor("text:From main");
   await app.press("id:new-worktree-base");
   await app.press("id:new-worktree-ref-alternate");
-  await app.waitFor("text:From alternate (remote)");
+  await app.waitFor("text:From alternate");
   await app.screenshot("app/shots/worktree-composer.png");
   await app.type("id:new-input", "Fix the parser separately");
   await app.press("id:new-send");
@@ -39,6 +39,6 @@ test("the workspace and base selectors fit a compact window in zh-CN", async () 
   await app.waitFor("text:当前检出");
   await app.press("id:new-worktree-mode");
   await app.press("id:new-mode-worktree");
-  await app.waitFor("text:从 main（远端）创建");
+  await app.waitFor("text:从 main 创建");
   await app.screenshot("app/shots/worktree-composer-zh.png");
 });

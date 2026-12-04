@@ -3,6 +3,53 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{ProjectId, ThreadId};
 use crate::model::Timestamp;
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum WorktreeBaseRef {
+    Exact(ExactWorktreeBase),
+    Legacy(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ExactWorktreeBase {
+    Local { ref_name: String },
+    Remote { ref_name: String },
+}
+
+impl ExactWorktreeBase {
+    pub fn ref_name(&self) -> &str {
+        match self {
+            Self::Local { ref_name } | Self::Remote { ref_name } => ref_name,
+        }
+    }
+}
+
+impl std::fmt::Display for WorktreeBaseRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Exact(base) => base.ref_name(),
+            Self::Legacy(name) => name,
+        })
+    }
+}
+
+impl From<&str> for WorktreeBaseRef {
+    fn from(name: &str) -> Self {
+        Self::Legacy(name.to_owned())
+    }
+}
+
+impl From<String> for WorktreeBaseRef {
+    fn from(name: String) -> Self {
+        Self::Legacy(name)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorktreeRecovery {

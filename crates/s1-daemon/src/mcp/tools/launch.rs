@@ -331,6 +331,11 @@ fn worktree_problem(
             "Branch \"{branch}\" cannot be created in project \"{}\": branch \"{conflicting}\" exists.",
             project.name
         ),
+        WorkspaceError::Fetch(err) => format!("Could not fetch the worktree base: {err}"),
+        WorkspaceError::FetchRemote => "Could not determine the remote to fetch. Retry with an exact remote ref or set startFromOrigin to false.".into(),
+        WorkspaceError::NoCommits => {
+            "The repository needs an initial commit before it can create a worktree.".into()
+        }
         WorkspaceError::Create(err) => {
             return ToolError::new(
                 FailureCode::OrchestrationError,

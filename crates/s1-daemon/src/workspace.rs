@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::worktree::{ThreadMoveToWorktreeParams, ThreadMovedToWorktree};
+use s1_protocol::worktree::{
+    ExactWorktreeBase, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBaseRef,
+};
 
 use s1_protocol::model::{ProjectSummary, ThreadSummary, Timestamp};
 use s1_protocol::ops::WorkspaceStrategy;
@@ -20,6 +22,12 @@ pub(crate) enum WorkspaceError {
     NotRepository,
     #[error("base ref does not resolve to a commit")]
     BaseRef,
+    #[error("repository does not have an initial commit")]
+    NoCommits,
+    #[error(transparent)]
+    Fetch(GitError),
+    #[error("cannot determine which remote to fetch")]
+    FetchRemote,
     #[error("branch already exists")]
     BranchExists,
     #[error("branch conflicts with {conflicting}")]
@@ -41,6 +49,13 @@ impl From<WorkspaceError> for RpcError {
         match error {
             WorkspaceError::NotRepository => ErrorCode::NotARepository.into(),
             WorkspaceError::BaseRef => Self::new(ErrorCode::InvalidParams).with("field", "baseRef"),
+            WorkspaceError::NoCommits => ErrorCode::WorktreeNoCommits.into(),
+            WorkspaceError::FetchRemote => {
+                Self::new(ErrorCode::WorktreeFetchFailed).with("reason", "remote_unknown")
+            }
+            WorkspaceError::Fetch(error) => {
+                Self::new(ErrorCode::WorktreeFetchFailed).with("detail", error.to_string())
+            }
             WorkspaceError::BranchExists => {
                 Self::new(ErrorCode::AlreadyExists).with("kind", "branch")
             }
@@ -61,7 +76,7 @@ impl From<WorkspaceError> for RpcError {
             WorkspaceError::Store(error) => error.into(),
             WorkspaceError::Create(error) => {
                 tracing::warn!("worktree creation failed: {error}");
-                Self::new(ErrorCode::Internal).with("operation", "worktree_create")
+                Self::new(ErrorCode::WorktreeCreateFailed).with("detail", error.to_string())
             }
         }
     }
@@ -123,7 +138,8 @@ fn nonempty<'a>(value: &'a str, field: &'static str) -> Result<&'a str, Workspac
 
 struct WorktreeBase {
     common: PathBuf,
-    start: String,
+    oid: String,
+    tracking: Option<String>,
     remote: bool,
 }
 
@@ -198,7 +214,6 @@ impl Engine {
                 start_from_origin,
                 ..
             } => {
-                let base_ref = nonempty(base_ref, "baseRef")?;
                 let (tree, _) = self
                     .prepare_worktree_from_base(
                         root,
@@ -219,7 +234,7 @@ impl Engine {
     pub(crate) async fn prepare_worktree_from_base(
         &self,
         root: &Path,
-        base_ref: &str,
+        base_ref: &WorktreeBaseRef,
         branch: Option<&str>,
         start_from_origin: bool,
         _reservation: &tokio::sync::MutexGuard<'_, ()>,
@@ -231,31 +246,64 @@ impl Engine {
 
     async fn resolve_worktree_base(
         root: &Path,
-        base_ref: &str,
+        base_ref: &WorktreeBaseRef,
         start_from_origin: bool,
     ) -> Result<WorktreeBase, WorkspaceError> {
         let common = worktree::common_dir(root)
             .await
             .map_err(|_| WorkspaceError::NotRepository)?;
-        let lookup = if base_ref == "-" { "@{-1}" } else { base_ref };
-        let fetched = if start_from_origin {
-            worktree::fetch_remote_base(root, base_ref)
-                .await
-                .map(|(_, tracking)| tracking)
-        } else {
-            None
+        let lookup = match base_ref {
+            WorktreeBaseRef::Exact(exact) => {
+                let reference = exact.ref_name();
+                let prefix = match exact {
+                    ExactWorktreeBase::Local { .. } => "refs/heads/",
+                    ExactWorktreeBase::Remote { .. } => "refs/remotes/",
+                };
+                if !reference.starts_with(prefix)
+                    || worktree::git(root, &["check-ref-format", reference])
+                        .await
+                        .is_err()
+                {
+                    return Err(WorkspaceError::InvalidField("baseRef"));
+                }
+                reference
+            }
+            WorktreeBaseRef::Legacy(name) => match nonempty(name, "baseRef")? {
+                "-" => "@{-1}",
+                name => name,
+            },
         };
-        let started_from_origin = fetched.is_some();
-        let start = match fetched {
-            Some(tracking) => tracking,
-            None if worktree::has_commit(root, lookup).await => lookup.to_owned(),
-            None if lookup.starts_with(':') => lookup.to_owned(),
-            None => return Err(WorkspaceError::BaseRef),
+        if start_from_origin {
+            if let Some((remote, branch)) = worktree::remote_base(root, lookup).await {
+                let (oid, tracking) = worktree::fetch_remote_base(root, &remote, &branch)
+                    .await
+                    .map_err(WorkspaceError::Fetch)?;
+                return Ok(WorktreeBase {
+                    common,
+                    oid,
+                    tracking: Some(tracking),
+                    remote: true,
+                });
+            }
+            if !worktree::remotes(root).await.is_empty() {
+                return Err(WorkspaceError::FetchRemote);
+            }
+        }
+        let oid = match worktree::resolve_commit(root, lookup).await {
+            Ok(oid) => oid,
+            Err(_)
+                if worktree::local_branches(root).await.is_empty()
+                    && !worktree::has_commit(root, "HEAD").await =>
+            {
+                return Err(WorkspaceError::NoCommits);
+            }
+            Err(_) => return Err(WorkspaceError::BaseRef),
         };
         Ok(WorktreeBase {
             common,
-            start,
-            remote: started_from_origin,
+            oid,
+            tracking: None,
+            remote: false,
         })
     }
 
@@ -298,11 +346,9 @@ impl Engine {
         let path = worktrees_directory::managed_location(&candidate, &directory)
             .ok_or(DirectoryError::Unavailable)?;
         let tree = Worktree::new(path, branch);
-        let oid = worktree::resolve_commit(root, &base.start)
-            .await
-            .map_err(WorkspaceError::Create)?;
-        self.store().claim_worktree(root, &tree, &oid, &oid)?;
-        if let Err(error) = worktree::add(root, &tree, &oid, Some(&base.start)).await {
+        self.store()
+            .claim_worktree(root, &tree, &base.oid, &base.oid)?;
+        if let Err(error) = worktree::add(root, &tree, &base.oid, base.tracking.as_deref()).await {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
@@ -348,7 +394,12 @@ impl Engine {
         let start_from_origin = params
             .start_from_origin
             .unwrap_or_else(|| self.worktree_start_from_origin());
-        let base = Self::resolve_worktree_base(root, &base_ref, start_from_origin).await?;
+        let base = Self::resolve_worktree_base(
+            root,
+            &WorktreeBaseRef::from(base_ref.as_str()),
+            start_from_origin,
+        )
+        .await?;
         let tree = self.add_worktree(root, &base, branch).await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {

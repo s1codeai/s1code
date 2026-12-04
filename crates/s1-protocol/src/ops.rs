@@ -141,7 +141,7 @@ pub enum WorkspaceStrategy {
         branch: Option<String>,
     },
     Worktree {
-        base_ref: String,
+        base_ref: crate::worktree::WorktreeBaseRef,
         branch: Option<String>,
         start_from_origin: Option<bool>,
     },

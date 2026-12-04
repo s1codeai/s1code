@@ -371,9 +371,22 @@ impl Client {
                 thread_id,
                 text,
                 fresh_context,
+                initial: false,
             })
         };
         run(&env_id, action).await
+    }
+
+    pub async fn send_initial_message(env_id: String, thread_id: String, text: String) -> ActionResult {
+        if text.trim().is_empty() {
+            return ActionResult::failed(FailureCode::EmptyMessage);
+        }
+        run(&env_id, Ok(Action::SendMessage {
+            thread_id,
+            text,
+            fresh_context: false,
+            initial: true,
+        })).await
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -549,9 +562,9 @@ impl Client {
     pub async fn project_worktree_options(
         env_id: String,
         project_id: String,
-    ) -> WorktreeOptionsView {
+    ) -> Option<WorktreeOptionsView> {
         if !local(&env_id) {
-            return WorktreeOptionsView::default();
+            return None;
         }
         workbench::project_worktree_options(project_id).await
     }
