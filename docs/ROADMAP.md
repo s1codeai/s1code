@@ -76,9 +76,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r4「全面对齐 T3 实现路径」**（已采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r5「设置内的 Worktrees 管理列表」**（草案，待开发者采纳，2026-12-04）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 37/89，进行中 3。
+**窗口内总进度**：🔄 进行中 · 已完成 47/89，进行中 3。
 
 ### 执行顺序
 
@@ -87,7 +87,7 @@
 | [M11：Fake Agent 验证底座](#m11fake-agent-验证底座) | 关键路径 | 第 1–2 周（12-01 → 12-14） | — | ✅ 已完成 · 已完成 11/11 |
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1–3 周（12-01 → 12-21） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M11 | ✅ 已完成 · 已完成 8/8 |
-| [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ⬜ 未开始 · 已完成 0/10 |
+| [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M5 | ✅ 已完成 · 已完成 10/10 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 关键路径 | 第 7–10 周（01-12 → 02-08） | M6 | ⬜ 未开始 · 已完成 0/8 |
 | [M3a：远程客户端：WebSocket、配对、Noise](#m3a远程客户端websocket配对noise) | 关键路径 | 第 9–10 周（01-26 → 02-08） | M2 | ⬜ 未开始 · 已完成 0/6 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 2–10 周（12-08 → 02-08） | M2、M11 | 🔄 进行中 · 已完成 7/10，进行中 3 |
@@ -105,7 +105,7 @@
 | 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |
 | :--- | :--- | :--- | :--- | :--- |
 | G1 单线程自举 | 第 5 周 | 开发者在 s1code 里完成 s1code 的单线程开发，变更面板与「回到这条消息之前」可用，文件恢复在 worktree 线程上验证通过 | M2、M5、M12 | 🔄 进行中 · 已完成 26/29，进行中 3 |
-| G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ⬜ 未开始 · 已完成 0/10 |
+| G2 worktree 与推送 | 第 7 周 | 每条线程一个 worktree，在 s1code 里完成提交与推送 | M6 | ✅ 已完成 · 已完成 10/10 |
 | G3 PR 闭环 | 第 10 周 | 跑通 PR 闭环，T3 只留作对照参考 | M7 | ⬜ 未开始 · 已完成 0/8 |
 | G4 两台机器直连 | 第 12 周 | 开发者自己的两台机器经 M3a 的配对直连互连（局域网或 Tailscale）；本窗口最先允许顺延的一道 | M3a | ⬜ 未开始 · 已完成 0/6 |
 
@@ -293,7 +293,7 @@ flowchart LR
 
 ### M6：Worktree 生命周期、根目录、提交与推送
 
-**轨道**：关键路径 · **周次**：第 5–7 周（12-29 → 01-18） · **依赖**：M5 · **进度**：⬜ 未开始 · 已完成 0/10
+**轨道**：关键路径 · **周次**：第 5–7 周（12-29 → 01-18） · **依赖**：M5 · **进度**：✅ 已完成 · 已完成 10/10
 
 **目标。** 每条线程从创建到清理完整拥有自己的检出目录；worktree 集中放在一个受管根目录下，位置由用户决定；代码无需开终端就能离开本机。
 
@@ -301,16 +301,16 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M6.H1` | **沙盒双 worktree 与自定义根目录断言**：沙盒增加双 worktree 与自定义根目录断言 | S | s1-provider、D 测试 |
-| ⬜ 未开始 | `M6.1` | **工作区策略抽进 engine**：把工作区策略从 `mcp/tools/launch.rs` 抽进 engine，使 `thread.create` 与 MCP launch 共用一条路径 | M | D |
-| ⬜ 未开始 | `M6.2` | **`worktreesDirectory` 设置与路径校验**：`worktreesDirectory` 与 `previousWorktreesDirectories` 设置、受管路径校验、设置 › 工作区里的存放位置项 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M6.3` | **新对话页运行位置选择器**：新对话页运行位置选择器：本机检出或新建 worktree，配基准 ref 选择器；默认值与记忆规则照 T3（决策 6） | M | P、D、C、N、A |
-| ⬜ 未开始 | `M6.4` | **分支、领先落后与脏状态显示**：桥接 `worktree_path` 与 `branch`；状态行与线程详情显示分支、领先落后数与脏文件数；每轮结束与窗口聚焦时刷新 | M | C、N、A |
-| ⬜ 未开始 | `M6.5` | **移到新 worktree**：照 T3：线程菜单与 `⌘K` 增加「移到新 worktree」，复用现有 `handoff` 核心；只有本机检出到 worktree 的单向移交，不搬运未提交改动；运行中线程禁用；切换与建分支前照 T3 `assertCheckoutIdle` 做共享检出保护 | M | P、D、N、A |
-| ⬜ 未开始 | `M6.6` | **Worktree 清理规则与「Delete now」**：照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；不做 Worktrees 列表与逐个移除。移除前的安全检查照 T3：符号链接、受管目录之外、非链接 worktree、未提交改动、运行中或会话未关、多线程共享、有未合入提交、进行中的 rebase 或 merge、`locked`，移除前二次检查；孤儿只报告；清理不删分支；项目级规则覆盖延后 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M6.7` | **提交弹层与 `git.commit`**：提交弹层：从详情卡 Git 快捷操作进入，主按钮文案随仓库状态变化（提交、提交并推送、推送、拉取等，照 T3）；按文件勾选、提交信息输入与生成、`git.commit`；在默认分支上操作先确认 | M | P、D、C、N、A |
-| ⬜ 未开始 | `M6.8` | **带 upstream 的推送**：带 upstream 设置的推送，覆盖无远端、被拒绝、鉴权失败等类型化错误 | S | P、D、N、A |
-| ⬜ 未开始 | `M6.9` | **临时分支命名**：照 T3：开线程时用临时分支 `s1code/<8hex>`，首条消息到达后由文本模型生成分支名并改名，20 秒超时则保留临时名并告知线程；共享该 worktree 的线程一并更新；只做 `static` 模式，移植 T3 分支名函数与测试 | S | D |
+| ✅ 已完成 | `M6.H1` | **沙盒双 worktree 与自定义根目录断言**：沙盒增加双 worktree 与自定义根目录断言<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | S | s1-provider、D 测试 |
+| ✅ 已完成 | `M6.1` | **工作区策略抽进 engine**：把工作区策略从 `mcp/tools/launch.rs` 抽进 engine，使 `thread.create` 与 MCP launch 共用一条路径<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | D |
+| ✅ 已完成 | `M6.2` | **`worktreesDirectory` 设置与路径校验**：`worktreesDirectory` 与 `previousWorktreesDirectories` 设置、受管路径校验、设置 › 工作区里的存放位置项<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M6.3` | **新对话页运行位置选择器**：新对话页运行位置选择器：本机检出或新建 worktree，配基准 ref 选择器；默认值与记忆规则照 T3（决策 6）<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M6.4` | **分支、领先落后与脏状态显示**：桥接 `worktree_path` 与 `branch`；状态行与线程详情显示分支、领先落后数与脏文件数；每轮结束与窗口聚焦时刷新<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | C、N、A |
+| ✅ 已完成 | `M6.5` | **移到新 worktree**：照 T3：线程菜单与 `⌘K` 增加「移到新 worktree」，复用现有 `handoff` 核心；只有本机检出到 worktree 的单向移交，不搬运未提交改动；运行中线程禁用；切换与建分支前照 T3 `assertCheckoutIdle` 做共享检出保护<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、N、A |
+| ✅ 已完成 | `M6.6` | **Worktree 清理规则、「Delete now」与管理列表**：照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、非链接 worktree、未提交改动、运行中或会话未关、多线程共享、有未合入提交、进行中的 rebase 或 merge、`locked`，移除前二次检查；孤儿只报告；清理不删分支；项目级规则覆盖延后<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M6.7` | **提交弹层与 `git.commit`**：提交弹层：从详情卡 Git 快捷操作进入，主按钮文案随仓库状态变化（提交、提交并推送、推送、拉取等，照 T3）；按文件勾选、提交信息输入与生成、`git.commit`；在默认分支上操作先确认<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | M | P、D、C、N、A |
+| ✅ 已完成 | `M6.8` | **带 upstream 的推送**：带 upstream 设置的推送，覆盖无远端、被拒绝、鉴权失败等类型化错误<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | S | P、D、N、A |
+| ✅ 已完成 | `M6.9` | **临时分支命名**：照 T3：开线程时用临时分支 `s1code/<8hex>`，首条消息到达后由文本模型生成分支名并改名，20 秒超时则保留临时名并告知线程；共享该 worktree 的线程一并更新；只做 `static` 模式，移植 T3 分支名函数与测试<br>提交 `e5fb3c3`<br>备注：分支 t3/m6-worktree-management，尚未开 PR；Fake 场景与沙盒验证。 | S | D |
 
 **根目录规则。** 照 T3 `apps/server/src/worktreesDirectory.ts` 与 `apps/server/src/config.ts:166`：默认根目录是数据目录下的 `worktrees/`（s1code 为 `~/.s1code/worktrees`），其下按 `仓库名/分支名加哈希` 存放（已由 `crates/s1-daemon/src/mcp/worktree.rs:199` 实现）。新增设置 `worktreesDirectory`：必须是本机绝对路径或以 `~/` 开头，拒绝文件系统根；改路径只影响新建的 worktree，旧路径记入 `previousWorktreesDirectories`，清理与孤儿检测同时覆盖新旧目录；只有落在受管目录内且形如「根 / 仓库 / 分支」的路径才允许被 s1code 重建或删除。
 
@@ -664,6 +664,14 @@ flowchart LR
 ### 修订记录
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
+
+#### r5「设置内的 Worktrees 管理列表」（2026-12-04，草案，自 r4 分叉）
+
+开发者 2026-12-04 要求在设置里管理多个 worktree：M6.6 在照 T3 的清理规则、「Delete now」与清理报告之外，增加设置 › 工作区里的 Worktrees 管理列表与逐个移除，移除走与清理相同的安全检查；这是 T3 没有的界面
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 调整范围 | `M6.6` | 开发者 2026-12-04 要求在设置里管理多个 worktree：在 T3 的清理规则与「Delete now」之外增加 Worktrees 管理列表与逐个移除，安全检查与清理共用；偏离 T3 |
 
 #### r4「全面对齐 T3 实现路径」（2026-12-04，已采纳，自 r3 分叉）
 
