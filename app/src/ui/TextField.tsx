@@ -31,7 +31,7 @@ export function TextField(props: TextFieldProps) {
       readonly={props.disabled}
       autoFocus={props.autoFocus}
       autoCorrect={false}
-      submitBehavior="blurAndSubmit"
+      submitBehavior={props.submitOnly ? "submit" : "blurAndSubmit"}
       onChange={({ value }) => draft.set(value)}
       onSubmit={() => commit(true)}
       onBlur={() => commit()}
