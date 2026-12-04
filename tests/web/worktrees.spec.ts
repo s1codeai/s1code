@@ -9,6 +9,8 @@ test("Worktrees is reachable from search and retention stays off until the days 
 
   await expect(page.getByTestId("settings-managed-worktrees")).toBeVisible();
   await expect(page.getByTestId("worktrees-location")).toBeVisible();
+  await expect(page.getByTestId("worktree-storage-overview")).toBeVisible();
+  await expect(page.getByTestId("worktree-cleanup-run")).toBeDisabled();
   const retention = page.getByTestId("worktree-cleanup-enable-inactive");
   const days = page.getByTestId("worktree-cleanup-after-days");
   await expect(days).toHaveCount(0);

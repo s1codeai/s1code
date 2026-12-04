@@ -326,6 +326,15 @@ fn sample_disk_pressure(
     roots: BTreeSet<PathBuf>,
     previous: Option<&WorktreeDiskPressure>,
 ) -> Option<WorktreeDiskPressure> {
+    #[cfg(all(debug_assertions, feature = "fake-agent"))]
+    if std::env::var_os("S1_FAKE_AGENT").is_some()
+        && std::env::var_os("S1_FAKE_DISK_PRESSURE").is_some()
+    {
+        return roots.first().map(|path| WorktreeDiskPressure {
+            path: path.display().to_string(),
+            free_bytes: 2 * 1024 * 1024 * 1024,
+        });
+    }
     roots
         .iter()
         .filter_map(|root| {

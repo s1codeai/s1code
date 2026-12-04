@@ -3,6 +3,8 @@ import { open, test } from "nsh/test";
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
   const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "en" } });
   await app.waitFor("id:git-status", { timeout: 20000 });
+  await app.waitFor("id:sidebar-low-disk");
+  await app.screenshot("app/shots/worktree-low-disk-en.png");
   await app.press("id:nav-new");
   await app.waitFor("text:Current checkout");
   await app.press("id:new-worktree-mode");
@@ -19,6 +21,11 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.waitFor("id:settings-managed-worktrees");
   await app.waitFor("text:Agent session is still open");
   await app.screenshot("app/shots/managed-worktrees.png");
+  await app.press("text:Remove eligible worktrees…");
+  await app.waitFor("id:worktree-bulk-dialog");
+  await app.screenshot("app/shots/worktree-bulk-en.png");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:worktree-bulk-dialog", { state: "gone" });
   await app.scroll("id:settings-page-scroll", 650);
   await app.press("id:worktree-cleanup-enable-inactive");
   await app.waitFor("id:worktree-cleanup-after-days");
@@ -48,4 +55,18 @@ test("Worktrees lists linked checkouts and reports why cleanup keeps them", asyn
   await app.scroll("id:settings-page-scroll", 700);
   await app.waitFor("text:0 removed, 1 kept, 0 failed");
   await app.screenshot("app/shots/worktree-cleanup-report.png");
+});
+
+
+test("the Worktrees storage overview and workspace preview in zh-CN", async () => {
+  const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "zh-CN" } });
+  await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
+  await app.screenshot("app/shots/worktree-low-disk-zh-CN.png");
+  await app.press("id:sidebar-low-disk");
+  await app.waitFor("id:worktree-storage-overview", { timeout: 20000 });
+  await app.waitFor("text:工作树磁盘占用");
+  await app.screenshot("app/shots/worktree-management-zh-CN.png");
+  await app.press("text:移除符合条件的工作树…");
+  await app.waitFor("id:worktree-bulk-dialog");
+  await app.screenshot("app/shots/worktree-bulk-zh-CN.png");
 });

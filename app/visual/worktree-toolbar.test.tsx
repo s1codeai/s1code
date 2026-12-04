@@ -21,6 +21,7 @@ test("a Git workspace shows status and can launch from a ref or reuse a worktree
   await app.waitFor("id:approval-once", { timeout: 20000 });
   await app.press("id:approval-once");
   await app.waitFor("text:s1code/fix-parser · Clean", { timeout: 20000 });
+  await app.screenshot("app/shots/worktree-sidebar-en.png");
   await app.rightClick("id:thread-title");
   await app.press("id:thread-menu-new-on-branch");
   await app.waitFor("text:Current worktree");
