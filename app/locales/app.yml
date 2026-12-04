@@ -3295,6 +3295,9 @@ git.action.unavailable:
 git.action.detached:
   en: "Check out a branch before committing or pushing."
   zh-CN: "提交或推送前请先检出分支。"
+git.action.syncRef:
+  en: "Sync ref"
+  zh-CN: "同步分支"
 git.action.diverged:
   en: "Branch has diverged from upstream. Rebase/merge first."
   zh-CN: "分支已与上游分叉。请先变基或合并。"

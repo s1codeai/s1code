@@ -122,6 +122,7 @@ export function GitActions(props: { thread: ThreadView }) {
   const canCommit = () => choice() === "commit" || choice() === "commitPush";
   const primaryLabel = () => {
     switch (choice()) {
+      case "diverged": return t("git.action.syncRef");
       case "pull": return t("git.action.pull");
       case "noCommitsToPush":
       case "push": return t("git.action.push");
