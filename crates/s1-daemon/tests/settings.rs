@@ -648,6 +648,31 @@ async fn forced_cleanup_keeps_tracked_edits_made_during_the_base_fetch() {
         std::fs::read_to_string(path.join("tracked")).unwrap(),
         "edited"
     );
+    git(&["-C", path.to_str().unwrap(), "restore", "tracked"]);
+    std::fs::remove_file(&fetched).unwrap();
+    let merge = std::process::Command::new("git")
+        .current_dir(&path)
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "MERGE_HEAD",
+        ])
+        .output()
+        .unwrap();
+    assert!(merge.status.success());
+    let merge = std::path::PathBuf::from(String::from_utf8(merge.stdout).unwrap().trim());
+    std::fs::write(&upload_pack, format!(
+        "#!/bin/sh\nif test -e '{}'; then git -C '{}' rev-parse HEAD > '{}'; else touch '{}'; fi\nexec git-upload-pack \"$@\"\n",
+        fetched.display(), path.display(), merge.display(), fetched.display(),
+    )).unwrap();
+    let report = h
+        .client
+        .request::<s1_protocol::ops::WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    assert_eq!(report.removed, 0);
+    assert!(merge.is_file());
 }
 
 #[tokio::test]

@@ -378,6 +378,21 @@ fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink())
 }
 
+fn operation_in_progress(admin: &Path) -> bool {
+    [
+        "MERGE_HEAD",
+        "MERGE_AUTOSTASH",
+        "rebase-merge",
+        "rebase-apply",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "sequencer",
+    ]
+    .iter()
+    .any(|state| exists_or_inaccessible(&admin.join(state)))
+}
+
 fn exists_or_inaccessible(path: &Path) -> bool {
     !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
@@ -1149,19 +1164,7 @@ impl Engine {
             if exists_or_inaccessible(&admin.join("locked")) {
                 break 'inspection Some(Locked);
             }
-            if [
-                "MERGE_HEAD",
-                "MERGE_AUTOSTASH",
-                "rebase-merge",
-                "rebase-apply",
-                "CHERRY_PICK_HEAD",
-                "REVERT_HEAD",
-                "BISECT_LOG",
-                "sequencer",
-            ]
-            .iter()
-            .any(|state| exists_or_inaccessible(&admin.join(state)))
-            {
+            if operation_in_progress(&admin) {
                 break 'inspection Some(OperationInProgress);
             }
             let Ok(head) = worktree::head(path).await else {
@@ -1535,6 +1538,7 @@ impl Engine {
         }
         if inspect_repositories(&path).await.is_some()
             || inspect_files(&path, &keep).await.is_some()
+            || operation_in_progress(&identity.registration.admin)
         {
             return Ok(inspected_removal(
                 &path,
