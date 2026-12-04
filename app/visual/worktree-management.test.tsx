@@ -72,9 +72,9 @@ test("the Worktrees storage overview and workspace preview in zh-CN", async () =
   await app.screenshot("app/shots/worktree-low-disk-zh-CN.png");
   await app.press("id:sidebar-low-disk");
   await app.waitFor("id:worktree-storage-overview", { timeout: 20000 });
-  await app.waitFor("text:工作树磁盘占用");
+  await app.waitFor("text:Worktree 磁盘占用");
   await app.screenshot("app/shots/worktree-management-zh-CN.png");
-  await app.press("text:移除符合条件的工作树…");
+  await app.press("text:移除符合条件的 Worktree…");
   await app.waitFor("id:worktree-bulk-dialog");
   await app.screenshot("app/shots/worktree-bulk-zh-CN.png");
   await app.press("id:worktree-bulk-dialog >> text:取消");

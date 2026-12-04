@@ -8,7 +8,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:git-commit-dialog");
     await app.waitFor(locale === "en"
       ? "text:The merge commit includes all staged changes."
-      : "text:合并提交将包含所有已暂存的更改。");
+      : "text:合并提交将包含所有已暂存的改动。");
     expect(app.shows("id:git-include-merge.txt")).toBe(false);
     expect(app.shows("id:git-commit-on-branch")).toBe(false);
     await app.screenshot(`app/shots/git-merge-${locale}.png`);

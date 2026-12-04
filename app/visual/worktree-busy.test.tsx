@@ -7,8 +7,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:composer-input", "Check the checkout reservation");
     await app.press("id:send");
     await app.waitFor(locale === "en"
-      ? "text:A checkout operation is in progress. Wait for it to finish and try again."
-      : "text:正在操作检出目录，请等待操作完成后重试。");
+      ? "text:Another operation is using this checkout. Wait for it to finish and try again."
+      : "text:另一项操作正在使用此检出目录，请等待完成后重试。");
     await app.screenshot(`app/shots/worktree-busy-${locale}.png`);
   });
 }
