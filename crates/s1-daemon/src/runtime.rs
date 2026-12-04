@@ -859,6 +859,7 @@ impl Runtime {
                 self.end_subagents();
                 self.conn = None;
                 self.shared.mcp.rosters.close(&self.thread_id);
+                self.request_checkout_cleanup();
                 self.forget_kind_allows();
                 if self.turn.is_some() {
                     self.end_turn(
@@ -875,6 +876,7 @@ impl Runtime {
         self.end_subagents();
         self.conn = None;
         self.shared.mcp.rosters.close(&self.thread_id);
+        self.request_checkout_cleanup();
         if self.turn.is_some() {
             self.end_turn(
                 StopReason::Failed,
