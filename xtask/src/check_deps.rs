@@ -7,6 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use crate::git_gate;
 use crate::source::relative;
 
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "app/ext/s1-native/Cargo.toml"];
@@ -233,13 +234,14 @@ pub fn run(root: &Path) -> Result<bool> {
     for manifest in MANIFESTS {
         graph.add(root, metadata(root, manifest)?);
     }
-    let problems = problems(&graph, ALLOWED);
+    let mut problems = problems(&graph, ALLOWED);
+    problems.extend(git_gate::check(root)?);
     for problem in &problems {
         eprintln!("{problem}");
     }
     if problems.is_empty() {
         println!(
-            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}",
+            "check-deps: {} crate(s) and {} internal edge(s) match {TABLE}; daemon git runs only through the gate",
             graph.crates.len(),
             graph.edges.len()
         );

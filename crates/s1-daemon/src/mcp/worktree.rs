@@ -1,36 +1,32 @@
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
+
+use crate::git::process::{GitCommand, GitProcessError};
 
 const BRANCH_PREFIX_MAX_BYTES: usize = 23;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
-    #[error("git could not start: {0}")]
-    Spawn(#[from] std::io::Error),
+    #[error(transparent)]
+    Process(GitProcessError),
     #[error("{0}")]
     Failed(String),
 }
 
 pub async fn git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(cwd)
+    let output = GitCommand::new(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "")
-        .kill_on_drop(true)
-        .output()
-        .await?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-    } else {
-        Err(GitError::Failed(
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ))
-    }
+        .run()
+        .await
+        .map_err(|err| match err {
+            GitProcessError::Exit { stderr, .. } => GitError::Failed(stderr),
+            other => GitError::Process(other),
+        })?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 async fn succeeds(cwd: &Path, args: &[&str]) -> bool {

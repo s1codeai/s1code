@@ -1,0 +1,486 @@
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
+use std::time::Duration;
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, Command};
+use tokio::sync::Semaphore;
+
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
+const TRUNCATED_MARKER: &[u8] = b"\n\n[truncated]";
+const CONCURRENCY: usize = 8;
+const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
+const READ_CHUNK_BYTES: usize = 64 * 1024;
+const COUNT_KEY: &str = "GIT_CONFIG_COUNT";
+
+const REPOSITORY_SELECTORS: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+const SERVER_CONFIG: [(&str, &str); 3] = [
+    ("safe.bareRepository", "explicit"),
+    ("maintenance.auto", "false"),
+    ("gc.auto", "0"),
+];
+
+static PERMITS: Semaphore = Semaphore::const_new(CONCURRENCY);
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitProcessError {
+    #[error("git is not installed")]
+    NotInstalled,
+    #[error("git cannot run in a folder that does not exist")]
+    MissingCwd,
+    #[error("git could not start: {0}")]
+    Spawn(io::Error),
+    #[error("git could not read its input: {0}")]
+    Stdin(io::Error),
+    #[error("git output could not be read: {0}")]
+    Read(io::Error),
+    #[error("git timed out after {} ms", .0.as_millis())]
+    Timeout(Duration),
+    #[error("git ended without an exit code")]
+    MissingExitCode,
+    #[error("{}", exit_detail(*.code, .stderr))]
+    Exit { code: i32, stderr: String },
+}
+
+fn exit_detail(code: i32, stderr: &str) -> String {
+    if stderr.is_empty() {
+        format!("git exited with code {code}")
+    } else {
+        stderr.to_owned()
+    }
+}
+
+#[derive(Debug)]
+pub struct GitOutput {
+    pub code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub stdout_truncated: bool,
+    pub stderr_truncated: bool,
+}
+
+impl GitOutput {
+    pub fn success(&self) -> bool {
+        self.code == 0
+    }
+}
+
+#[must_use]
+pub struct GitCommand {
+    cwd: PathBuf,
+    args: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
+    stdin: Option<Vec<u8>>,
+    allow_non_zero_exit: bool,
+    timeout: Duration,
+    max_output_bytes: usize,
+    truncation_marker: bool,
+}
+
+impl GitCommand {
+    pub fn new(cwd: &Path) -> Self {
+        Self {
+            cwd: cwd.to_path_buf(),
+            args: Vec::new(),
+            env: Vec::new(),
+            stdin: None,
+            allow_non_zero_exit: false,
+            timeout: DEFAULT_TIMEOUT,
+            max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+            truncation_marker: false,
+        }
+    }
+
+    pub fn args<I, S>(mut self, args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.args
+            .extend(args.into_iter().map(|arg| arg.as_ref().to_os_string()));
+        self
+    }
+
+    pub fn env(mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> Self {
+        self.env
+            .push((key.as_ref().to_os_string(), value.as_ref().to_os_string()));
+        self
+    }
+
+    pub fn stdin(mut self, bytes: Vec<u8>) -> Self {
+        self.stdin = Some(bytes);
+        self
+    }
+
+    pub fn allow_non_zero_exit(mut self) -> Self {
+        self.allow_non_zero_exit = true;
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn max_output_bytes(mut self, bytes: usize) -> Self {
+        self.max_output_bytes = bytes;
+        self
+    }
+
+    pub fn append_truncation_marker(mut self) -> Self {
+        self.truncation_marker = true;
+        self
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new("git");
+        command
+            .args(&self.args)
+            .current_dir(&self.cwd)
+            .stdin(if self.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        for name in REPOSITORY_SELECTORS {
+            command.env_remove(name);
+        }
+        command.env("LANGUAGE", "C");
+        for (key, value) in &self.env {
+            command.env(key, value);
+        }
+        let inherited = self
+            .env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == COUNT_KEY)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(COUNT_KEY));
+        for (key, value) in server_config_env(inherited.as_deref()) {
+            command.env(key, value);
+        }
+        command
+    }
+
+    pub async fn run(self) -> Result<GitOutput, GitProcessError> {
+        let _permit = PERMITS.acquire().await;
+        let mut child = self
+            .command()
+            .spawn()
+            .map_err(|err| spawn_error(err, &self.cwd))?;
+        let exchange = exchange(
+            &mut child,
+            self.stdin,
+            self.max_output_bytes,
+            self.truncation_marker,
+        );
+        let (status, stdout, stderr) = match tokio::time::timeout(self.timeout, exchange).await {
+            Ok(result) => result?,
+            Err(_) => {
+                terminate(&mut child).await;
+                return Err(GitProcessError::Timeout(self.timeout));
+            }
+        };
+        let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
+        if code != 0 && !self.allow_non_zero_exit {
+            return Err(GitProcessError::Exit {
+                code,
+                stderr: String::from_utf8_lossy(&stderr.bytes).trim().to_owned(),
+            });
+        }
+        Ok(GitOutput {
+            code,
+            stdout: stdout.bytes,
+            stderr: stderr.bytes,
+            stdout_truncated: stdout.truncated,
+            stderr_truncated: stderr.truncated,
+        })
+    }
+}
+
+fn server_config_env(inherited: Option<&OsStr>) -> Vec<(String, String)> {
+    let start = match inherited.map(OsStr::to_str) {
+        None => 0,
+        Some(Some("")) => 0,
+        Some(Some(text)) => match config_count(text) {
+            Some(count) => count,
+            None => return Vec::new(),
+        },
+        Some(None) => return Vec::new(),
+    };
+    let mut env = Vec::with_capacity(SERVER_CONFIG.len() * 2 + 1);
+    for (offset, (key, value)) in SERVER_CONFIG.iter().enumerate() {
+        let index = start + offset;
+        env.push((format!("GIT_CONFIG_KEY_{index}"), (*key).to_owned()));
+        env.push((format!("GIT_CONFIG_VALUE_{index}"), (*value).to_owned()));
+    }
+    env.push((
+        COUNT_KEY.to_owned(),
+        (start + SERVER_CONFIG.len()).to_string(),
+    ));
+    env
+}
+
+fn config_count(text: &str) -> Option<usize> {
+    let number = text.trim_start_matches([' ', '\t', '\r', '\n', '\x0b', '\x0c']);
+    if let Some(zeros) = number.strip_prefix('-') {
+        return (!zeros.is_empty() && zeros.bytes().all(|byte| byte == b'0')).then_some(0);
+    }
+    let digits = number.strip_prefix('+').unwrap_or(number);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn spawn_error(err: io::Error, cwd: &Path) -> GitProcessError {
+    match err.kind() {
+        io::ErrorKind::NotFound if !cwd.is_dir() => GitProcessError::MissingCwd,
+        io::ErrorKind::NotFound => GitProcessError::NotInstalled,
+        _ => GitProcessError::Spawn(err),
+    }
+}
+
+#[derive(Default)]
+struct Captured {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
+async fn exchange(
+    child: &mut Child,
+    input: Option<Vec<u8>>,
+    limit: usize,
+    marker: bool,
+) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
+    let stdin = child.stdin.take();
+    let write = async move {
+        if let (Some(mut pipe), Some(bytes)) = (stdin, input) {
+            pipe.write_all(&bytes).await?;
+            pipe.shutdown().await?;
+        }
+        Ok::<(), io::Error>(())
+    };
+    let (written, stdout, stderr) = tokio::join!(
+        write,
+        capture(child.stdout.take(), limit, marker),
+        capture(child.stderr.take(), limit, marker),
+    );
+    written.map_err(GitProcessError::Stdin)?;
+    let stdout = stdout.map_err(GitProcessError::Read)?;
+    let stderr = stderr.map_err(GitProcessError::Read)?;
+    let status = child.wait().await.map_err(GitProcessError::Read)?;
+    Ok((status, stdout, stderr))
+}
+
+async fn capture(
+    stream: Option<impl AsyncRead + Unpin>,
+    limit: usize,
+    marker: bool,
+) -> io::Result<Captured> {
+    let Some(mut stream) = stream else {
+        return Ok(Captured::default());
+    };
+    let mut captured = Captured::default();
+    let mut chunk = vec![0; READ_CHUNK_BYTES];
+    loop {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        let room = limit.saturating_sub(captured.bytes.len());
+        if read > room {
+            captured.truncated = true;
+        }
+        captured.bytes.extend_from_slice(&chunk[..read.min(room)]);
+    }
+    if captured.truncated && marker {
+        captured.bytes.extend_from_slice(TRUNCATED_MARKER);
+    }
+    Ok(captured)
+}
+
+async fn terminate(child: &mut Child) {
+    if let Some(pid) = child.id().and_then(|id| i32::try_from(id).ok()) {
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+        if tokio::time::timeout(FORCE_KILL_AFTER, child.wait())
+            .await
+            .is_ok()
+        {
+            return;
+        }
+    }
+    let _ = child.kill().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn repository() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        GitCommand::new(dir.path())
+            .args(["init", "-q", "-b", "main"])
+            .run()
+            .await
+            .unwrap();
+        dir
+    }
+
+    fn text(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).trim().to_owned()
+    }
+
+    #[test]
+    fn config_count_follows_git_strtoul() {
+        assert_eq!(config_count("2"), Some(2));
+        assert_eq!(config_count(" \t+3"), Some(3));
+        assert_eq!(config_count("-0"), Some(0));
+        assert_eq!(config_count("-1"), None);
+        assert_eq!(config_count("2x"), None);
+        assert_eq!(config_count("+"), None);
+    }
+
+    #[test]
+    fn server_config_appends_after_inherited_entries() {
+        let fresh = server_config_env(None);
+        assert!(fresh.contains(&("GIT_CONFIG_KEY_0".into(), "safe.bareRepository".into())));
+        assert!(fresh.contains(&("GIT_CONFIG_VALUE_2".into(), "0".into())));
+        assert!(fresh.contains(&(COUNT_KEY.into(), "3".into())));
+        let after = server_config_env(Some(OsStr::new("2")));
+        assert!(after.contains(&("GIT_CONFIG_KEY_2".into(), "safe.bareRepository".into())));
+        assert!(after.contains(&(COUNT_KEY.into(), "5".into())));
+        assert!(server_config_env(Some(OsStr::new("bad"))).is_empty());
+    }
+
+    #[test]
+    fn command_unsets_inherited_repository_selectors() {
+        let command = GitCommand::new(Path::new("/"))
+            .env("GIT_INDEX_FILE", "/tmp/index")
+            .command();
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        assert!(envs.contains(&(OsStr::new("GIT_DIR"), None)));
+        assert!(envs.contains(&(OsStr::new("GIT_WORK_TREE"), None)));
+        assert!(envs.contains(&(OsStr::new("LANGUAGE"), Some(OsStr::new("C")))));
+        assert!(envs.contains(&(OsStr::new("GIT_INDEX_FILE"), Some(OsStr::new("/tmp/index")))));
+    }
+
+    #[tokio::test]
+    async fn runs_with_server_config_without_touching_user_config() {
+        let repo = repository().await;
+        for (key, value) in [
+            ("safe.bareRepository", "explicit"),
+            ("gc.auto", "0"),
+            ("maintenance.auto", "false"),
+        ] {
+            let output = GitCommand::new(repo.path())
+                .args(["config", "--get", key])
+                .run()
+                .await
+                .unwrap();
+            assert_eq!(text(&output.stdout), value);
+        }
+        let local = GitCommand::new(repo.path())
+            .args(["config", "--local", "--get", "gc.auto"])
+            .allow_non_zero_exit()
+            .run()
+            .await
+            .unwrap();
+        assert!(!local.success());
+    }
+
+    #[tokio::test]
+    async fn reports_non_zero_exits_unless_allowed() {
+        let repo = repository().await;
+        let args = ["rev-parse", "--verify", "--quiet", "nope^{commit}"];
+        let err = GitCommand::new(repo.path())
+            .args(args)
+            .run()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GitProcessError::Exit { code: 1, .. }));
+        let output = GitCommand::new(repo.path())
+            .args(args)
+            .allow_non_zero_exit()
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(output.code, 1);
+    }
+
+    #[tokio::test]
+    async fn passes_stdin_through() {
+        let repo = repository().await;
+        let output = GitCommand::new(repo.path())
+            .args(["hash-object", "--stdin"])
+            .stdin(b"hi\n".to_vec())
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(
+            text(&output.stdout),
+            "45b983be36b73c0788dc9cbcb76cbb80fc7bb057"
+        );
+    }
+
+    #[tokio::test]
+    async fn truncates_output_at_the_limit() {
+        let repo = repository().await;
+        let output = GitCommand::new(repo.path())
+            .args(["--version"])
+            .max_output_bytes(4)
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(output.stdout, b"git ");
+        assert!(output.stdout_truncated);
+        let marked = GitCommand::new(repo.path())
+            .args(["--version"])
+            .max_output_bytes(4)
+            .append_truncation_marker()
+            .run()
+            .await
+            .unwrap();
+        assert_eq!(marked.stdout, b"git \n\n[truncated]");
+    }
+
+    #[tokio::test]
+    async fn times_out_and_stops_git() {
+        let repo = repository().await;
+        let err = GitCommand::new(repo.path())
+            .args(["-c", "alias.hang=!sleep 2", "hang"])
+            .timeout(Duration::from_millis(100))
+            .run()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GitProcessError::Timeout(_)));
+    }
+
+    #[tokio::test]
+    async fn names_a_missing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = GitCommand::new(&dir.path().join("gone"))
+            .args(["status"])
+            .run()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GitProcessError::MissingCwd));
+    }
+}
