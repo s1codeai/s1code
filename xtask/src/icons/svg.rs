@@ -6,8 +6,10 @@ use resvg::usvg::{Options, Tree};
 
 pub const BOUNDS_SCALE: u32 = 64;
 pub const BOUNDS_TOLERANCE: f32 = 0.02;
+pub const STROKE: &str = "1";
+const CENTER_TOLERANCE: f32 = 0.25;
 const MIN_DOT: f32 = 1.0;
-const MAX_DOT: f32 = 1.75;
+const MAX_DOT: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Grid {
@@ -26,7 +28,7 @@ impl Grid {
     pub fn header(self) -> String {
         let size = self.size();
         format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\" fill=\"none\" stroke=\"black\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\" fill=\"none\" stroke=\"black\" stroke-width=\"{STROKE}\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
         )
     }
 }
@@ -40,6 +42,7 @@ pub enum Rule {
     Solid,
     Dot,
     Bounds,
+    Center,
     Parse,
 }
 
@@ -53,6 +56,7 @@ impl Rule {
             Rule::Solid => "icon-solid",
             Rule::Dot => "icon-dot",
             Rule::Bounds => "icon-bounds",
+            Rule::Center => "icon-center",
             Rule::Parse => "icon-parse",
         }
     }
@@ -72,11 +76,14 @@ impl Rule {
                 "Icons are tinted at runtime, so `fill` and `stroke` may only be `black` or `none`"
             }
             Rule::Solid => {
-                "Draw structure in outline; at most one solid element, or one group of identical shapes, written as fill=\"black\" stroke=\"none\""
+                "Draw in outline; solids are only one group of identical dots or squares, or a single solid shape that is the whole icon, written as fill=\"black\" stroke=\"none\""
             }
-            Rule::Dot => "Solid dots use a radius from 1 to 1.75",
+            Rule::Dot => "Solid dots use a radius from 1 to 1.25",
             Rule::Bounds => {
                 "Ink, stroke included, stays inside the 1 px safe margin; shrink or shift the drawing minimally"
+            }
+            Rule::Center => {
+                "The ink box, stroke included, is centred on the grid within 0.25 on both axes; rebalance the drawing so neighbouring icons share their margins"
             }
             Rule::Parse => "Fix the markup so it parses as SVG",
         }
@@ -151,6 +158,7 @@ pub fn validate(source: &str, grid: Grid) -> Vec<Finding> {
         return found;
     }
     let mut solids = Vec::new();
+    let mut elements = 0;
     for child in root.children() {
         if child.is_comment() {
             found.push(finding(Rule::Child, "comment"));
@@ -170,6 +178,7 @@ pub fn validate(source: &str, grid: Grid) -> Vec<Finding> {
             found.push(finding(Rule::Child, format!("`<{tag}>`")));
             continue;
         }
+        elements += 1;
         if child.children().any(|inner| !inner.is_text()) {
             found.push(finding(
                 Rule::Child,
@@ -206,13 +215,15 @@ pub fn validate(source: &str, grid: Grid) -> Vec<Finding> {
         }
     }
     if let Some(first) = solids.first() {
-        let group = solids.len() > 1;
         let identical = solids.iter().all(|solid| solid == first);
-        if group && (first.tag == "path" || !identical) {
+        let square = first.tag == "rect" && first.shape.first() == first.shape.get(1);
+        let marks = identical && (first.tag == "circle" || square);
+        let whole = solids.len() == 1 && elements == 1;
+        if !marks && !whole {
             found.push(finding(
                 Rule::Solid,
                 format!(
-                    "{} solid elements that are not one group of identical shapes",
+                    "{} solid elements that are neither one group of identical dots or squares nor the whole icon",
                     solids.len()
                 ),
             ));
@@ -288,6 +299,20 @@ pub fn bounds_finding(bounds: Option<Bounds>, grid: Grid) -> Option<Finding> {
     })
 }
 
+pub fn center_finding(bounds: Option<Bounds>, grid: Grid) -> Option<Finding> {
+    let bounds = bounds?;
+    let middle = grid.size() as f32 / 2.0;
+    let dx = (bounds.left + bounds.right) / 2.0 - middle;
+    let dy = (bounds.top + bounds.bottom) / 2.0 - middle;
+    let limit = CENTER_TOLERANCE + BOUNDS_TOLERANCE;
+    (dx.abs() > limit || dy.abs() > limit).then(|| {
+        finding(
+            Rule::Center,
+            format!("the ink box is off centre by x {dx:.2}, y {dy:.2}"),
+        )
+    })
+}
+
 pub fn fingerprint(source: &str, grid: Grid) -> Result<u64, String> {
     let pixmap = render(source, grid.size(), 4)?;
     let mut hasher = DefaultHasher::new();
@@ -317,10 +342,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_outline_with_one_solid_group() {
+    fn accepts_outline_with_one_group_of_dots() {
         let source = icon(
             Grid::Standard,
-            "<rect x=\"2.25\" y=\"4.75\" width=\"11.5\" height=\"8.5\" rx=\"3.5\"/><circle cx=\"5.9\" cy=\"9\" r=\"1.2\" fill=\"black\" stroke=\"none\"/><circle cx=\"10.1\" cy=\"9\" r=\"1.2\" fill=\"black\" stroke=\"none\"/><path d=\"M8 2.25v2.5\"/>",
+            "<rect x=\"2.5\" y=\"5\" width=\"11\" height=\"8.5\" rx=\"3.5\"/><circle cx=\"6\" cy=\"9.25\" r=\"1.25\" fill=\"black\" stroke=\"none\"/><circle cx=\"10\" cy=\"9.25\" r=\"1.25\" fill=\"black\" stroke=\"none\"/><path d=\"M8 2.5V5\"/>",
         );
         assert!(validate(&source, Grid::Standard).is_empty());
     }
@@ -329,7 +354,7 @@ mod tests {
     fn root_must_match_its_grid() {
         let source = icon(Grid::Standard, "<path d=\"M3 6h6\"/>");
         assert_eq!(rules(&source, Grid::Micro), vec![Rule::Root]);
-        let loose = source.replace("stroke-width=\"1.5\"", "stroke-width=\"2\"");
+        let loose = source.replace("stroke-width=\"1\"", "stroke-width=\"1.5\"");
         assert_eq!(rules(&loose, Grid::Standard), vec![Rule::Root]);
     }
 
@@ -352,17 +377,37 @@ mod tests {
     }
 
     #[test]
-    fn solids_are_one_element_or_one_identical_group() {
+    fn solids_are_identical_marks_or_the_whole_icon() {
         let stroked = icon(
             Grid::Standard,
-            "<circle cx=\"8\" cy=\"8\" r=\"1.5\" fill=\"black\"/>",
+            "<circle cx=\"8\" cy=\"8\" r=\"1.25\" fill=\"black\"/>",
         );
         assert_eq!(rules(&stroked, Grid::Standard), vec![Rule::Solid]);
         let mixed = icon(
             Grid::Standard,
-            "<circle cx=\"4\" cy=\"8\" r=\"1.5\" fill=\"black\" stroke=\"none\"/><circle cx=\"10\" cy=\"8\" r=\"1.25\" fill=\"black\" stroke=\"none\"/>",
+            "<circle cx=\"4\" cy=\"8\" r=\"1.25\" fill=\"black\" stroke=\"none\"/><circle cx=\"10\" cy=\"8\" r=\"1\" fill=\"black\" stroke=\"none\"/>",
         );
         assert_eq!(rules(&mixed, Grid::Standard), vec![Rule::Solid]);
+        let whole = icon(
+            Grid::Standard,
+            "<rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"7\" rx=\"2\" fill=\"black\" stroke=\"none\"/>",
+        );
+        assert!(validate(&whole, Grid::Standard).is_empty());
+        let accent = icon(
+            Grid::Standard,
+            "<path d=\"M3 13h10\"/><rect x=\"4.5\" y=\"4.5\" width=\"7\" height=\"5\" rx=\"2\" fill=\"black\" stroke=\"none\"/>",
+        );
+        assert_eq!(rules(&accent, Grid::Standard), vec![Rule::Solid]);
+        let pixels = icon(
+            Grid::Standard,
+            "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"10.5\" width=\"3\" height=\"3\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
+        );
+        assert!(validate(&pixels, Grid::Standard).is_empty());
+        let bars = icon(
+            Grid::Standard,
+            "<rect x=\"2.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/><rect x=\"10.5\" y=\"2.5\" width=\"3\" height=\"5\" rx=\"0.75\" fill=\"black\" stroke=\"none\"/>",
+        );
+        assert_eq!(rules(&bars, Grid::Standard), vec![Rule::Solid]);
         let paths = icon(
             Grid::Standard,
             "<path d=\"M3 3h2v2z\" fill=\"black\" stroke=\"none\"/><path d=\"M9 9h2v2z\" fill=\"black\" stroke=\"none\"/>",
@@ -381,7 +426,7 @@ mod tests {
 
     #[test]
     fn bounds_include_the_stroke() {
-        let inside = icon(Grid::Standard, "<path d=\"M1.75 8h12.5\"/>");
+        let inside = icon(Grid::Standard, "<path d=\"M1.5 8h13\"/>");
         let measured = ink_bounds(&inside, Grid::Standard).unwrap().unwrap();
         assert!(
             (measured.left - 1.0).abs() <= BOUNDS_TOLERANCE,
@@ -392,15 +437,31 @@ mod tests {
             "{measured:?}"
         );
         assert_eq!(bounds_finding(Some(measured), Grid::Standard), None);
-        let outside = icon(Grid::Standard, "<path d=\"M1.25 8h12.5\"/>");
+        let outside = icon(Grid::Standard, "<path d=\"M1 8h13\"/>");
         let measured = ink_bounds(&outside, Grid::Standard).unwrap();
         assert_eq!(
             bounds_finding(measured, Grid::Standard).map(|found| found.rule),
             Some(Rule::Bounds)
         );
-        let micro = icon(Grid::Micro, "<path d=\"M2 6h8.5\"/>");
+        let micro = icon(Grid::Micro, "<path d=\"M1.5 6h9.5\"/>");
         let measured = ink_bounds(&micro, Grid::Micro).unwrap();
         assert!(bounds_finding(measured, Grid::Micro).is_some());
+    }
+
+    #[test]
+    fn ink_box_is_centred() {
+        let centred = icon(Grid::Standard, "<path d=\"M3 8h10\"/>");
+        let measured = ink_bounds(&centred, Grid::Standard).unwrap();
+        assert_eq!(center_finding(measured, Grid::Standard), None);
+        let nudged = icon(Grid::Standard, "<path d=\"M3.25 8.25h10\"/>");
+        let measured = ink_bounds(&nudged, Grid::Standard).unwrap();
+        assert_eq!(center_finding(measured, Grid::Standard), None);
+        let shifted = icon(Grid::Standard, "<path d=\"M3 8.5h10\"/>");
+        let measured = ink_bounds(&shifted, Grid::Standard).unwrap();
+        assert_eq!(
+            center_finding(measured, Grid::Standard).map(|found| found.rule),
+            Some(Rule::Center)
+        );
     }
 
     #[test]

@@ -175,23 +175,13 @@ meaning = "对话"
 family = "object"
 
 [[icon]]
-name = "workspace"
-meaning = "工作区"
-family = "object"
-
-[[icon]]
-name = "workspace-open"
-meaning = "展开的工作区"
-family = "object"
-
-[[icon]]
 name = "folder"
-meaning = "文件夹"
+meaning = "文件夹与工作区"
 family = "object"
 
 [[icon]]
 name = "folder-open"
-meaning = "展开的文件夹"
+meaning = "展开的文件夹与工作区"
 family = "object"
 
 [[icon]]

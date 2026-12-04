@@ -32,7 +32,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         ) : undefined
       }
       testID={`workspace-${props.project.projectId}`}
-      leading={<Icon name="workspace" size={16} tone="3" />}
+      leading={<Icon name="folder" size={16} tone="3" />}
     >
       <Select
         testID={`workspace-${props.project.projectId}-agent`}
