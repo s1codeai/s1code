@@ -35,7 +35,7 @@ test("expanding the turn shows individual tool rows on either side of prose", as
   await app.press("id:worked");
   expect(app.count("id:trace-segment")).toBe(0);
   const texts = app.texts();
-  for (const expected of ["Thought", "Plan", "3 items, 3 done", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
+  for (const expected of ["Thought", "Tasks 3/3", "Edited", "parser.rs", "Ran", "cargo test", "+1", "−1"]) {
     expect(texts).toContain(expected);
   }
   expect(texts.some((text) => text.includes("The test expects keys and values to be trimmed"))).toBe(true);
