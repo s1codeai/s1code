@@ -230,7 +230,12 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
       detail={
         <View class="items-start gap-1">
           <If when={focusedWorktree() === entry().path}><Txt testID="managed-worktree-focused" size="small" tone="2">{t("worktree.focused")}</Txt></If>
-          <Txt size="small" tone={badge() ? "warning" : "3"}>{status()}</Txt>
+          <Txt size="small" tone={badge() || entry().removalIncomplete ? "warning" : "3"}>{
+            entry().removalIncomplete ? t("worktree.protection.removalIncomplete") : status()
+          }</Txt>
+          <If when={entry().removalIncomplete && badge() != null && badge() !== "removalIncomplete"}>
+            <Txt size="small" tone="3">{status()}</Txt>
+          </If>
           <If when={entry().orphan && badge() !== "orphan"}><Txt size="small" tone="3">{t("worktree.protection.orphan")}</Txt></If>
           <Txt size="small" tone="3">{entry().allocatedBytes == null
             ? t("worktree.sizeUnknown") : storageSize(entry().allocatedBytes ?? 0)}</Txt>
@@ -249,8 +254,10 @@ function WorktreeRow(props: { entry: ManagedWorktreeView; busy: boolean; remove:
         <Button variant="outline" label={t("worktree.cache.clear")} disabled={props.busy || source() !== "live"}
           testID={`clear-worktree-cache-${entry().path}`} onPress={props.clearCache} />
       </If>
-      <Button variant="outline" testID={`remove-worktree-${entry().path}`} label={t("worktree.remove")}
-        disabled={props.busy || badge() != null || source() !== "live"} onPress={props.remove} />
+      <Button variant="outline"
+        testID={`${entry().removalIncomplete ? "retry-worktree" : "remove-worktree"}-${entry().path}`}
+        label={entry().removalIncomplete ? t("worktree.retryRemoval") : t("worktree.remove")}
+        disabled={props.busy || (!entry().removalIncomplete && badge() != null) || source() !== "live"} onPress={props.remove} />
     </SettingRow>
   );
 }
@@ -350,7 +357,7 @@ export function WorktreeManagement() {
     if (busy()) return;
     busy.set(true);
     try {
-      const confirmed = await askConfirm({
+      const confirmed = entry.removalIncomplete || await askConfirm({
         title: t("worktree.removeTitle"),
         target: { icon: "folder", name: entry.path },
         body: t("worktree.removeHint"),

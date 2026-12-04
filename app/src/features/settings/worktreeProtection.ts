@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import type { WorktreeProtection } from "../../store/worktrees";
 
 const protections: Record<WorktreeProtection, () => string> = {
+  removalIncomplete: () => t("worktree.protection.removalIncomplete"),
   symlink: () => t("worktree.protection.symlink"),
   outsideManaged: () => t("worktree.protection.outsideManaged"),
   notLinked: () => t("worktree.protection.notLinked"),
