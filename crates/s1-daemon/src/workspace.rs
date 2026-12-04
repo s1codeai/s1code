@@ -115,6 +115,13 @@ fn nonempty<'a>(value: &'a str, field: &'static str) -> Result<&'a str, Workspac
 }
 
 impl Engine {
+    pub(crate) fn worktree_start_from_origin(&self) -> bool {
+        self.settings()
+            .worktree_launch
+            .start_from_origin
+            .unwrap_or(true)
+    }
+
     fn default_worktrees_root(&self) -> PathBuf {
         let home = self.home();
         if home.as_os_str().is_empty() {
@@ -178,7 +185,7 @@ impl Engine {
                         root,
                         base_ref,
                         branch,
-                        start_from_origin.unwrap_or(true),
+                        start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
                     )
                     .await?;
                 Ok(PreparedWorkspace::New {

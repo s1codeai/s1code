@@ -1,0 +1,61 @@
+use s1_protocol::ids::ProjectId;
+use s1_protocol::settings::ThreadEnvMode;
+use s1_protocol::workbench::ProjectWorktreeRefs;
+
+use crate::EnvState;
+
+pub struct WorktreeSeed {
+    pub path: String,
+    pub branch: Option<String>,
+}
+
+pub struct WorktreeOptions {
+    pub available: bool,
+    pub base_ref: Option<String>,
+    pub prefer_worktree: bool,
+    pub start_from_origin: bool,
+    pub previous: Option<WorktreeSeed>,
+}
+
+pub fn worktree_options(
+    env: &EnvState,
+    project_id: &ProjectId,
+    refs: &ProjectWorktreeRefs,
+) -> WorktreeOptions {
+    let settings = &env.settings().worktree_launch;
+    let base_ref = [
+        refs.refs.default_base.as_ref(),
+        refs.current_branch.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|name| {
+        refs.refs
+            .branches
+            .iter()
+            .any(|branch| &branch.name == *name)
+    })
+    .cloned();
+    let previous = env
+        .threads_in(project_id)
+        .into_iter()
+        .filter(|thread| !thread.archived)
+        .filter_map(|thread| {
+            let path = thread.worktree_path.as_ref()?;
+            refs.worktree_paths.contains(path).then_some((thread, path))
+        })
+        .max_by_key(|(thread, _)| thread.updated_at)
+        .map(|(thread, path)| WorktreeSeed {
+            path: path.clone(),
+            branch: thread.branch.clone(),
+        });
+    WorktreeOptions {
+        available: refs.repository,
+        prefer_worktree: refs.repository
+            && base_ref.is_some()
+            && settings.mode == Some(ThreadEnvMode::Worktree),
+        start_from_origin: settings.start_from_origin.unwrap_or(true),
+        base_ref,
+        previous,
+    }
+}

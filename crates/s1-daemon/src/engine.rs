@@ -13,9 +13,9 @@ use s1_protocol::ops::{
     EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitStatusRefresh,
     GitSummaryGet, Hello, HelloParams, HelloResult, MessageAccepted, MessageSend,
     PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate, ThreadContextGet, ThreadCreate,
-    ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams, WorkspaceEntriesList,
-    WorkspaceFileRead, WorkspaceSearchQuery, WorkspaceStrategy,
+    ProjectWorktreeRefsGet, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
+    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
+    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery, WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -717,6 +717,18 @@ impl Engine {
             s1_protocol::ops::CheckpointRollback::NAME => {
                 let params = request.params::<s1_protocol::ops::CheckpointRollback>()?;
                 to_value(self.runtime(&params.thread_id).roll_back(params).await)
+            }
+            ProjectWorktreeRefsGet::NAME => {
+                let params = request.params::<ProjectWorktreeRefsGet>()?;
+                let project = self.store().project(&params.project_id)?;
+                let refs = if project.is_scratch() {
+                    Default::default()
+                } else {
+                    self.git_at(Path::new(&project.workspace_root))
+                        .project_worktree_refs()
+                        .await?
+                };
+                to_value(Ok(refs))
             }
             GitRefsList::NAME => {
                 let params = request.params::<GitRefsList>()?;

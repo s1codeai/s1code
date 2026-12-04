@@ -513,3 +513,20 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
         a
     );
 }
+
+#[tokio::test]
+async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
+    use s1_protocol::rpc::Request;
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    let request = Request {
+        id: "refs".into(),
+        op: "project.worktree.refs".into(),
+        params: serde_json::json!({ "project_id": h.project.project_id }),
+    };
+    let result = h.engine.handle(&request).await.unwrap();
+    assert_eq!(result["repository"], true);
+    assert_eq!(result["current_branch"], "main");
+    assert_eq!(result["refs"]["branches"][0]["name"], "main");
+    assert!(h.store.threads().unwrap().is_empty());
+}

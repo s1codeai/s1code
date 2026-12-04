@@ -61,6 +61,8 @@ const searchIndex: [SettingsPage, string, () => string][] = [
   ["chat", "settings.followUp", () => t("settings.followUp")],
   ["workspaces", "settings.workspace.add", () => t("settings.workspace.add")],
   ["workspaces", "settings.workspace.agent", () => t("settings.workspace.agent")],
+  ["chat", "settings.worktree.defaultWorkspace", () => t("settings.worktree.defaultWorkspace")],
+  ["workspaces", "new.worktree.startFromOrigin", () => t("new.worktree.startFromOrigin")],
   ["workspaces", "settings.worktree.location", () => t("settings.worktree.location")],
   ["archived", "settings.archived.restore", () => t("settings.archived.restore")],
   ["shortcuts", "settings.key.newChat", () => t("settings.key.newChat")],

@@ -359,6 +359,12 @@ op!(
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
 op!(
+    ProjectWorktreeRefsGet,
+    "project.worktree.refs",
+    ProjectRef,
+    crate::workbench::ProjectWorktreeRefs
+);
+op!(
     GitStatusRefresh,
     "git.status.refresh",
     ThreadRef,

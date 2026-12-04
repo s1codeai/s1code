@@ -295,6 +295,7 @@ fn worktree_problem(
     error: WorkspaceError,
     project: &ProjectSummary,
     strategy: &WorkspaceStrategy,
+    start_from_origin_by_default: bool,
 ) -> ToolError {
     let WorkspaceStrategy::Worktree {
         base_ref,
@@ -340,7 +341,10 @@ fn worktree_problem(
     };
     ToolError::invalid(format!(
         "{message} No thread was created. {}",
-        worktree_hint(&error, start_from_origin.unwrap_or(true))
+        worktree_hint(
+            &error,
+            start_from_origin.unwrap_or(start_from_origin_by_default)
+        )
     ))
 }
 
@@ -444,7 +448,14 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         .engine
         .prepare_workspace(&project, &strategy)
         .await
-        .map_err(|error| worktree_problem(error, &project, &strategy))?;
+        .map_err(|error| {
+            worktree_problem(
+                error,
+                &project,
+                &strategy,
+                cx.engine.worktree_start_from_origin(),
+            )
+        })?;
     let thread = match prepared.record(
         cx.engine,
         NewThread {

@@ -34,7 +34,8 @@ pub use views::{
     GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, HunkView, ImageView,
     ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, RollbackView,
     SearchHitView, SettingsView, TerminalChunk, TerminalListView, TerminalView, ThreadOptions,
-    ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceSearchView,
+    ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceMode,
+    WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
 };
 
 #[native_module("s1-native")]

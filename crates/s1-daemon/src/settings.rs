@@ -125,6 +125,9 @@ impl SettingsStore {
                 }
             }
         }
+        if let Some(launch) = params.worktree_launch {
+            next.worktree_launch = launch;
+        }
         if next != before {
             self.persist(&next)?;
             *guard = next.clone();

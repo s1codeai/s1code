@@ -122,6 +122,21 @@ fn trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|v| !v.is_empty())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadEnvMode {
+    Local,
+    Worktree,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeLaunchSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ThreadEnvMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_from_origin: Option<bool>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default)]
@@ -132,6 +147,8 @@ pub struct Settings {
     pub maintenance: Maintenance,
     #[serde(default)]
     pub worktrees_directory: String,
+    #[serde(default)]
+    pub worktree_launch: WorktreeLaunchSettings,
     #[serde(default)]
     pub previous_worktrees_directories: Vec<String>,
 }
@@ -181,6 +198,8 @@ pub struct SettingsUpdateParams {
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_launch: Option<WorktreeLaunchSettings>,
 }
 
 #[cfg(test)]

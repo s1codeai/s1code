@@ -103,6 +103,14 @@ pub struct GitRefs {
     pub branches: Vec<GitRef>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectWorktreeRefs {
+    pub repository: bool,
+    pub current_branch: Option<String>,
+    pub worktree_paths: Vec<String>,
+    pub refs: GitRefs,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitCommitsParams {
     pub thread_id: ThreadId,

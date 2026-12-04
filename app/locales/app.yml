@@ -3195,3 +3195,42 @@ envbar.gitAhead:
 envbar.gitBehind:
   en: "↓%{count}"
   zh-CN: "↓%{count}"
+new.worktree.current:
+  en: "Current checkout"
+  zh-CN: "当前检出"
+new.worktree.new:
+  en: "New worktree"
+  zh-CN: "新建 Worktree"
+new.worktree.previous:
+  en: "Previous worktree"
+  zh-CN: "上一个 Worktree"
+new.worktree.previousBranch:
+  en: "Previous worktree (%{branch})"
+  zh-CN: "上一个 Worktree（%{branch}）"
+new.worktree.selectRef:
+  en: "Select ref"
+  zh-CN: "选择引用"
+new.worktree.from:
+  en: "From %{branch}"
+  zh-CN: "从 %{branch} 创建"
+new.worktree.fromRemote:
+  en: "From %{branch} (remote)"
+  zh-CN: "从 %{branch}（远端）创建"
+new.worktree.startFromOrigin:
+  en: "Start from remote"
+  zh-CN: "从远端开始"
+new.worktree.newOnBranch:
+  en: "New thread on branch"
+  zh-CN: "在此分支新建对话"
+new.worktree.currentWorktree:
+  en: "Current worktree"
+  zh-CN: "当前 Worktree"
+settings.worktree.defaultWorkspace:
+  en: "Default workspace"
+  zh-CN: "默认运行位置"
+settings.worktree.defaultWorkspaceHint:
+  en: "Where new threads start."
+  zh-CN: "新对话的默认运行位置。"
+settings.worktree.startFromRemoteDefault:
+  en: "Start new worktrees from remote by default"
+  zh-CN: "默认从远端开始新建 Worktree"

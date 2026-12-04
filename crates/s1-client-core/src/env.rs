@@ -282,6 +282,78 @@ mod tests {
     }
 
     #[test]
+    fn worktree_options_use_listed_refs_and_the_latest_available_checkout() {
+        use s1_protocol::settings::{ThreadEnvMode, WorktreeLaunchSettings};
+        use s1_protocol::workbench::{GitRef, GitRefs, ProjectWorktreeRefs};
+
+        let mut env = EnvState::default();
+        env.apply(
+            1,
+            EnvEvent::SettingsChanged {
+                settings: Settings {
+                    worktree_launch: WorktreeLaunchSettings {
+                        mode: Some(ThreadEnvMode::Worktree),
+                        start_from_origin: Some(false),
+                    },
+                    ..Default::default()
+                },
+            },
+        );
+        for (seq, id, path, archived) in [
+            (2, "older", "/tree/older", false),
+            (3, "valid", "/tree/valid", false),
+            (4, "missing", "/tree/missing", false),
+            (5, "archived", "/tree/archived", true),
+        ] {
+            let mut thread = thread(id, None, seq);
+            thread.worktree_path = Some(path.to_owned());
+            thread.branch = Some(id.to_owned());
+            thread.archived = archived;
+            env.apply(
+                u64::try_from(seq).unwrap(),
+                EnvEvent::ThreadUpserted {
+                    thread: Box::new(thread),
+                },
+            );
+        }
+        let project = ProjectId::from_raw("prj_1");
+        let mut refs = ProjectWorktreeRefs {
+            repository: true,
+            current_branch: Some("main".into()),
+            worktree_paths: vec![
+                "/tree/older".into(),
+                "/tree/valid".into(),
+                "/tree/archived".into(),
+            ],
+            refs: GitRefs {
+                default_base: Some("origin/main".into()),
+                branches: vec![GitRef {
+                    name: "main".into(),
+                    remote: false,
+                }],
+            },
+        };
+        let options = crate::workspace::worktree_options(&env, &project, &refs);
+        assert!(options.available);
+        assert!(options.prefer_worktree);
+        assert!(!options.start_from_origin);
+        assert_eq!(options.base_ref.as_deref(), Some("main"));
+        assert_eq!(options.previous.unwrap().branch.as_deref(), Some("valid"));
+        refs.refs.branches.push(GitRef {
+            name: "origin/main".into(),
+            remote: true,
+        });
+        assert_eq!(
+            crate::workspace::worktree_options(&env, &project, &refs)
+                .base_ref
+                .as_deref(),
+            Some("origin/main")
+        );
+        refs.refs.branches.clear();
+        assert!(!crate::workspace::worktree_options(&env, &project, &refs).prefer_worktree);
+    }
+
+    #[test]
     fn removing_a_project_drops_the_approvals_of_its_threads() {
         let mut env = EnvState::default();
         env.apply(

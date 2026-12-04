@@ -1,11 +1,11 @@
 use s1_protocol::Op;
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
-use s1_protocol::ids::{ThreadId, TurnId};
+use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
 use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
-    GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList,
-    WorkspaceSearchQuery,
+    GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
+    ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
@@ -20,7 +20,7 @@ use crate::views::{
     EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
     GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, RollbackView,
     SearchHitView, SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceSearchView,
+    WorkspaceEntryView, WorkspaceSearchView, WorktreeOptionsView,
 };
 
 pub trait Fallible: Default {
@@ -149,9 +149,50 @@ pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -
     }
 }
 
+pub async fn project_worktree_options(project_id: String) -> WorktreeOptionsView {
+    let Some(session) = session::current() else {
+        return WorktreeOptionsView::default();
+    };
+    let project_id = ProjectId::from_raw(project_id);
+    let Ok(refs) = session
+        .request::<ProjectWorktreeRefsGet>(&ProjectRef {
+            project_id: project_id.clone(),
+        })
+        .await
+    else {
+        return WorktreeOptionsView::default();
+    };
+    crate::state::with_store(|store| {
+        let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
+        let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
+            (Some(previous.path), previous.branch)
+        });
+        WorktreeOptionsView {
+            repository: options.available,
+            prefer_worktree: options.prefer_worktree,
+            start_from_origin: options.start_from_origin,
+            base_ref: options.base_ref,
+            branches: refs
+                .refs
+                .branches
+                .iter()
+                .map(|branch| GitRefView {
+                    name: branch.name.clone(),
+                    remote: branch.remote,
+                })
+                .collect(),
+            previous_path,
+            previous_branch,
+        }
+    })
+    .unwrap_or_default()
+}
+
 pub async fn refresh_git_status(thread_id: String) {
     if let Some(session) = session::current() {
-        let _ = session.request::<GitStatusRefresh>(&thread_ref(thread_id)).await;
+        let _ = session
+            .request::<GitStatusRefresh>(&thread_ref(thread_id))
+            .await;
     }
 }
 

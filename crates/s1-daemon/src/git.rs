@@ -447,6 +447,30 @@ impl Git {
         Ok(diff)
     }
 
+    pub(crate) async fn project_worktree_refs(
+        &self,
+    ) -> Result<s1_protocol::workbench::ProjectWorktreeRefs, RpcError> {
+        let refs = match self.refs().await {
+            Ok(refs) => refs,
+            Err(error) if error.code == ErrorCode::NotARepository => return Ok(Default::default()),
+            Err(error) => return Err(error),
+        };
+        let (current_branch, worktree_paths) = tokio::join!(
+            self.line(&["symbolic-ref", "--quiet", "--short", "HEAD"]),
+            worktree::worktree_paths(&self.root),
+        );
+        Ok(s1_protocol::workbench::ProjectWorktreeRefs {
+            repository: true,
+            current_branch,
+            worktree_paths: worktree_paths
+                .into_iter()
+                .filter_map(|path| path.canonicalize().ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+            refs,
+        })
+    }
+
     pub async fn refs(&self) -> Result<GitRefs, RpcError> {
         if !self.is_repo().await {
             return Err(RpcError::new(ErrorCode::NotARepository));

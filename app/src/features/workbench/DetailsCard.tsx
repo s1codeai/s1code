@@ -109,7 +109,7 @@ function EditorRow(props: { thread: ThreadView }) {
 
 function BranchRow(props: { thread: ThreadView }) {
   const status = () => props.thread.gitStatus;
-  const checkedOut = () => status() ? status()?.branch : summaryOf(props.thread)?.branch ?? props.thread.branch;
+  const checkedOut = () => status() ? status()?.branch : props.thread.branch ?? summaryOf(props.thread)?.branch;
   const label = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
   return (
     <If when={label()}>

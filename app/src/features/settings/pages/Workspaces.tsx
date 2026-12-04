@@ -1,11 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
+import { agents, saveWorktreeLaunch, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
 import { persist, reportAsync, reveal } from "../../shell/feedback";
@@ -100,6 +101,15 @@ function WorktreeLocation() {
             onPress={() => save("")}
           />
         </If>
+      </SettingRow>
+      <SettingRow title={t("new.worktree.startFromOrigin")}>
+        <Switch
+          testID="setting-worktrees-start-from-origin"
+          label={t("settings.worktree.startFromRemoteDefault")}
+          checked={settings().newWorktreesStartFromOrigin}
+          disabled={!live()}
+          onChange={(startFromOrigin) => persist(saveWorktreeLaunch({ startFromOrigin }))}
+        />
       </SettingRow>
     </SettingGroup>
   );

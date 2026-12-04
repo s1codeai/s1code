@@ -50,8 +50,60 @@ pub struct CapabilityView {
     pub rollback: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum WorkspaceMode {
+    Root,
+    Worktree,
+    ExistingWorktree,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorkspaceRequest {
+    pub mode: WorkspaceMode,
+    pub path: Option<String>,
+    pub branch: Option<String>,
+    pub base_ref: Option<String>,
+    pub start_from_origin: Option<bool>,
+}
+
+impl From<WorkspaceRequest> for s1_protocol::ops::WorkspaceStrategy {
+    fn from(workspace: WorkspaceRequest) -> Self {
+        let WorkspaceRequest {
+            mode,
+            path,
+            branch,
+            base_ref,
+            start_from_origin,
+        } = workspace;
+        match mode {
+            WorkspaceMode::Root => Self::Root { branch },
+            WorkspaceMode::Worktree => Self::Worktree {
+                base_ref: base_ref.unwrap_or_default(),
+                branch,
+                start_from_origin,
+            },
+            WorkspaceMode::ExistingWorktree => Self::ExistingWorktree {
+                worktree_path: path.unwrap_or_default(),
+                branch,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorktreeOptionsView {
+    pub repository: bool,
+    pub prefer_worktree: bool,
+    pub start_from_origin: bool,
+    pub base_ref: Option<String>,
+    pub branches: Vec<GitRefView>,
+    pub previous_path: Option<String>,
+    pub previous_branch: Option<String>,
+}
+
 #[derive(Debug, Clone, JsObject)]
 pub struct ThreadOptions {
+    pub workspace: Option<WorkspaceRequest>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: crate::codes::InteractionMode,
     pub model: String,
@@ -104,6 +156,8 @@ pub struct SettingsView {
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub worktrees_directory: String,
+    pub default_to_worktree: bool,
+    pub new_worktrees_start_from_origin: bool,
     pub agents: Vec<AgentSettingsView>,
 }
 
@@ -444,6 +498,9 @@ pub fn settings(s: &Settings) -> SettingsView {
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         worktrees_directory: s.worktrees_directory.clone(),
+        default_to_worktree: s.worktree_launch.mode
+            == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
+        new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
         agents: s.agents.iter().map(agent_settings).collect(),
     }
 }

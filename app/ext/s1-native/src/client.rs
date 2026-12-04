@@ -18,7 +18,7 @@ use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
     ItemUpdate, ItemView, ProjectView, RollbackView, SettingsView, ThreadOptions, ThreadView,
-    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
+    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -290,6 +290,7 @@ impl Client {
             project_id,
             agent_id,
             ThreadOptions {
+                workspace: None,
                 permission_mode,
                 interaction_mode: InteractionMode::Default,
                 model,
@@ -307,6 +308,7 @@ impl Client {
         options: ThreadOptions,
     ) -> ActionResult {
         let ThreadOptions {
+            workspace,
             permission_mode,
             interaction_mode,
             model,
@@ -314,6 +316,7 @@ impl Client {
             title,
         } = options;
         let action = Action::CreateThread(NewThread {
+            workspace_strategy: workspace.map(Into::into),
             interaction_mode: interaction_mode.into(),
             project_id,
             agent_id,
@@ -533,6 +536,16 @@ impl Client {
         if local(&env_id) {
             workbench::refresh_git_status(thread_id).await;
         }
+    }
+
+    pub async fn project_worktree_options(
+        env_id: String,
+        project_id: String,
+    ) -> WorktreeOptionsView {
+        if !local(&env_id) {
+            return WorktreeOptionsView::default();
+        }
+        workbench::project_worktree_options(project_id).await
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

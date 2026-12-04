@@ -21,6 +21,7 @@ case "$file" in
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
   app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
+    git -C "$work/sandbox" branch alternate
     printf '\n#[test]\nfn trims_both_sides() {\n    assert_eq!(parse_line(" a = b "), Some(("a", "b")));\n}\n' >>"$work/sandbox/src/parser.rs" ;;
   *) seed sandbox "fix parser" ;;
 esac

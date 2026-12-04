@@ -16,6 +16,7 @@ use crate::session::{self, Session};
 use crate::views::{self, DaemonInfoView};
 
 pub struct NewThread {
+    pub workspace_strategy: Option<s1_protocol::ops::WorkspaceStrategy>,
     pub interaction_mode: s1_protocol::task::InteractionMode,
     pub project_id: String,
     pub agent_id: String,
@@ -210,7 +211,7 @@ async fn create_project(session: Session, workspace_root: String) -> ActionResul
 
 async fn create_thread(session: Session, new: NewThread) -> ActionResult {
     let params = ThreadCreateParams {
-        workspace_strategy: None,
+        workspace_strategy: new.workspace_strategy,
         project_id: ProjectId::from_raw(new.project_id),
         agent_id: new.agent_id,
         title: optional(new.title),

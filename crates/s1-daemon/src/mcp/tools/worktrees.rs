@@ -79,7 +79,7 @@ pub fn status(cx: &Context<'_>, _args: StatusArgs) -> ToolResult<WorktreeStatus>
         worktree_path: thread.worktree_path.clone(),
         branch: thread.branch.clone(),
         project_workspace_root: root.to_string_lossy().into_owned(),
-        default_start_from_origin: true,
+        default_start_from_origin: cx.engine.worktree_start_from_origin(),
     })
 }
 
@@ -530,7 +530,9 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             )
         })?,
     };
-    let start_from_origin = args.start_from_origin.unwrap_or(true);
+    let start_from_origin = args
+        .start_from_origin
+        .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
     let (tree, started_from_origin) = cx
         .engine
         .prepare_worktree_from_base(&root, &base_ref, Some(&branch), start_from_origin)
