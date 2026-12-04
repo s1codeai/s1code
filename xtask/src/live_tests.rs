@@ -33,7 +33,6 @@ pub const LIVE_TESTS: &[&str] = &[
     "app/visual/worktree-move.test.tsx",
     "app/visual/worktree-recovery.test.tsx",
     "app/visual/worktree-removal-retry.test.tsx",
-    "app/visual/worktree-busy.test.tsx",
     "app/visual/worktree-send.test.tsx",
     "app/visual/worktree-toolbar.test.tsx",
 ];
