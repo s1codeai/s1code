@@ -1182,4 +1182,41 @@ mod tests {
             "mine\n"
         );
     }
+
+    #[tokio::test]
+    async fn a_capture_waiting_for_the_folder_cannot_outlive_its_deleted_thread() {
+        let repo = repository(true).await;
+        let cwd = repo.path().to_path_buf();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let thread = thread(&store, &cwd);
+        let first = turn(&store, &thread);
+        let checkpoints = Arc::new(Checkpoints::default());
+        let held = checkpoints.lock(&cwd).await;
+        checkpoints.spawn_capture(Arc::clone(&store), first, cwd.clone());
+        tokio::task::yield_now().await;
+        store.delete_thread(&thread).unwrap();
+        let cleaning = {
+            let checkpoints = Arc::clone(&checkpoints);
+            let store = Arc::clone(&store);
+            tokio::spawn(async move { checkpoints.clean_up(&store).await })
+        };
+        drop(held);
+        cleaning.await.unwrap();
+        checkpoints.settle(&thread).await;
+        let prefix = format!("{REF_PREFIX}/{}/", thread.as_str());
+        assert!(git::refs_under(&cwd, &prefix).await.unwrap().is_empty());
+        assert!(store.checkpoint_cleanups().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_deleted_thread_outside_git_closes_its_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, dir.path());
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, dir.path(), 0).await;
+        store.delete_thread(&thread).unwrap();
+        checkpoints.clean_up(&store).await;
+        assert!(store.checkpoint_cleanups().unwrap().is_empty());
+    }
 }

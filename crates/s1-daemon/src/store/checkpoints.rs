@@ -55,8 +55,7 @@ pub(super) fn queue_cleanups(
             "INSERT OR REPLACE INTO checkpoint_cleanups (thread_id, worktree_path, workspace_root)
              SELECT t.thread_id, t.worktree_path, p.workspace_root
              FROM threads t JOIN projects p ON p.project_id = t.project_id
-             WHERE {filter}
-               AND EXISTS (SELECT 1 FROM checkpoints c WHERE c.thread_id = t.thread_id)"
+             WHERE {filter}"
         ),
         [key],
     )?;

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use s1_protocol::event::ThreadEvent;
+use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::item::Item;
 use s1_protocol::model::{ThreadStatus, ThreadSummary};
@@ -9,7 +9,7 @@ use s1_protocol::rpc::EventFrame;
 
 use crate::change::{FrameChange, ItemDelta};
 use crate::env::{EnvChange, EnvState};
-use crate::thread::ThreadState;
+use crate::thread::{ThreadChange, ThreadState};
 
 #[derive(Clone, Debug, Default)]
 pub struct ClientStore {
@@ -91,9 +91,32 @@ impl ClientStore {
             ..FrameChange::default()
         };
         if let Some(env_event) = frame.env_event() {
+            let removed: Vec<ThreadId> = match &env_event {
+                EnvEvent::ThreadRemoved { thread_id } => vec![thread_id.clone()],
+                EnvEvent::ProjectRemoved { project_id } => self
+                    .env
+                    .threads()
+                    .filter(|t| &t.project_id == project_id)
+                    .map(|t| t.thread_id.clone())
+                    .collect(),
+                _ => Vec::new(),
+            };
             change.env = self.env.apply(frame.seq, env_event);
-            if change.env.thread_list {
-                self.forget_removed_threads();
+            for thread_id in removed {
+                if self.env.thread(&thread_id).is_some() {
+                    continue;
+                }
+                if let Some(state) = self.threads.remove(&thread_id) {
+                    change.threads.push((
+                        thread_id,
+                        ThreadChange {
+                            list_changed: true,
+                            items: state.item_ids().to_vec(),
+                            turns_changed: true,
+                            permissions_changed: false,
+                        },
+                    ));
+                }
             }
         } else if let Some((thread_id, thread_event)) = frame.thread_event() {
             let before = self.status_of(&thread_id);
@@ -288,6 +311,21 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_subscribed_before_its_summary_survives_other_list_changes() {
+        let mut store = ClientStore::default();
+        let early = ThreadId::from_raw("thr_early");
+        store.apply_frame(&turn(&early, 7, None));
+        store.apply_frame(&upserted(
+            &ThreadId::from_raw("thr_other"),
+            1,
+            ThreadStatus::Idle,
+        ));
+        assert!(store.thread(&early).is_some());
+        store.apply_frame(&upserted(&early, 2, ThreadStatus::Idle));
+        assert_eq!(store.thread(&early).unwrap().last_seq, 7);
+    }
+
+    #[test]
     fn removing_a_thread_or_its_project_forgets_its_details_and_approvals() {
         let mut store = ClientStore::default();
         let kept = ThreadId::from_raw("thr_kept");
@@ -296,12 +334,14 @@ mod tests {
         store.apply_frame(&upserted(&gone, 2, ThreadStatus::Idle));
         store.apply_frame(&turn(&kept, 1, None));
         store.apply_frame(&turn(&gone, 1, None));
-        store.apply_frame(&EventFrame::env(
+        let removed = store.apply_frame(&EventFrame::env(
             3,
             &EnvEvent::ThreadRemoved {
                 thread_id: gone.clone(),
             },
         ));
+        let invalidated = removed.thread(&gone).unwrap();
+        assert!(invalidated.list_changed && invalidated.turns_changed);
         assert!(store.thread(&gone).is_none());
         assert!(store.thread(&kept).is_some());
 

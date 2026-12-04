@@ -543,6 +543,7 @@ pub async fn sparse(cwd: &Path) -> Result<bool, CheckpointError> {
 }
 
 pub async fn refs_under(cwd: &Path, prefix: &str) -> Result<Vec<String>, CheckpointError> {
+    resolve(cwd).await?;
     let output = GitCommand::new(cwd)
         .args(["for-each-ref", "--format=%(refname)", prefix])
         .max_output_bytes(LISTING_MAX_OUTPUT_BYTES)
