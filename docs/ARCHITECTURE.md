@@ -344,11 +344,14 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 
 ### 9.3 原生子 Agent
 
-照 T3：Agent 自己开的子 Agent（Codex 的 `subAgentActivity` / `spawnAgent`、Claude 的 `Agent` / `Task`、Gemini 的 `invoke_subagent`）也得到一个子 Thread。驱动把子 Agent 的事件包成 `DriverEvent::Subagent { key, update }`，`key` 等于父对话里那一行委派条目的 key；`update` 依次是 `Started`（标题、模型、可续接的原生会话 id）、`Prompt`（子 Agent 收到的任务）与 `Event`（子 Agent 自己的文本、工具、计划、审批与轮次结束）。
+照 T3：Agent 自己开的子 Agent（Codex 的 `subAgentActivity` / `spawnAgent`、Claude 的 `Agent` / `Task`、Gemini 的 `invoke_subagent`）也得到一个子 Thread。驱动把子 Agent 的事件包成 `DriverEvent::Subagent { key, update }`，`key` 等于父对话里那一行委派条目的 key；`update` 依次是 `Started`（标题与模型）、`Prompt`（子 Agent 收到的任务）与 `Event`（子 Agent 自己的文本、工具、计划、审批与轮次结束）。
 
 - Daemon 第一次见到某个 `key` 时在父对话下建子 Thread（`creation_source = provider`，沿用父对话的 Agent、权限档位与工作目录），把父对话那一行改写为带 `child_thread_id` 的委派条目，再把 `Event` 回放成子 Thread 的一轮「镜像轮次」。子 Agent 的审批落在子 Thread 上，答复经父对话的驱动回给 Agent；子 Agent 结束时，用它最后一段回答更新父对话那一行的结果与状态。后台子 Agent 可以在父对话这一轮结束后才收尾。
-- 各 Agent 能拿到的信息不同：Codex 在同一连接上推送子线程的全部事件，子 Thread 记下原生线程 id，追问时直接续接；Claude 从带 `parent_tool_use_id` 的 sidechain 帧还原子 Agent 的文本与工具，不能续接；Gemini（agy）只把需要审批的子 Agent 工具调用带 `<子 Agent id>:` 前缀转发出来，回答只出现在父对话的正文里，所以子 Thread 只有任务、受审批的工具与审批。
-- 不能续接的子 Thread 被追问时，Daemon 先把它自己的历史作为上下文交给新会话（与分叉相同的上下文转交），再发送这条消息。
+- 各 Agent 能拿到的信息不同：
+  - Codex 在同一连接上推送子线程的全部事件。multi-agent v2 拒绝直接向子线程输入（`direct app-server input is not allowed for multi-agent v2 sub-agents`），子 Thread 因此不记原生线程 id。子 Agent 收到的任务在模型层是加密的，子 Thread 只有任务名、没有任务原文。
+  - Claude 从带 `parent_tool_use_id` 的 sidechain 帧还原子 Agent 的文本与工具。同步运行的子 Agent 不单独发出最终文本，驱动用 `task_notification` 的 `summary` 或 `Agent` 工具结果里的 `tool_use_result.content` 补上（通知先到）；`can_use_tool` 不标明来源，驱动按 `tool_use_id` 属于哪个子 Agent 把审批路由到子 Thread。
+  - Gemini（agy）的 ACP 只转发需要审批的子 Agent 调用（带 `<子会话 id>:` 前缀）。照 T3，驱动另外读 agy 落盘的子会话：父会话 `brain/<id>/.system_generated/subagents/` 给出子会话 id，子会话 `logs/transcript.jsonl` 给出思考、工具与回报，父会话 `messages/` 收件箱表明子 Agent 已回报。驱动在子 Agent 运行期间每秒读一次，与 ACP 转发的同一调用按工具名和参数合并成一行；子 Agent 回报（`send_message`）后停下即提前收尾，回报作为子 Thread 的最终回答和父对话那一行的结论，回报之后不再调用工具的收尾步骤不显示。
+- 三家的原生子会话都不能从外部续接（T3 把这类子对话设为只读）。子 Thread 被追问时，Daemon 先把它自己的历史作为上下文交给新会话（与分叉相同的上下文转交），再发送这条消息。
 
 ---
 

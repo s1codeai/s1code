@@ -1452,22 +1452,13 @@ impl Runtime {
     }
 
     fn subagent_thread(&mut self, key: &str, update: &SubagentUpdate) -> Option<ThreadId> {
-        let (title, model, session) = match update {
-            SubagentUpdate::Started {
-                title,
-                model,
-                session,
-            } => (title.clone(), model.clone(), session.clone()),
-            _ => (None, None, None),
-        };
         if let Some(child) = self.subagents.get(key) {
-            if let Some(session) = &session
-                && let Err(err) = self.store().adopt_agent_session(child, session)
-            {
-                tracing::warn!(thread = %child, "subagent session save failed: {err}");
-            }
             return Some(child.clone());
         }
+        let (title, model) = match update {
+            SubagentUpdate::Started { title, model } => (title.clone(), model.clone()),
+            _ => (None, None),
+        };
         let parent = self.store().thread(&self.thread_id).ok()?;
         let title = title
             .or_else(|| match self.tools.get(key).map(|t| &t.body) {
@@ -1507,11 +1498,6 @@ impl Runtime {
                 .set_branch(&child.thread_id, parent.branch.as_deref())
                 .and_then(|()| self.store().thread(&child.thread_id)),
         };
-        if let Some(session) = &session
-            && let Err(err) = self.store().adopt_agent_session(&child.thread_id, session)
-        {
-            tracing::warn!(thread = %child.thread_id, "subagent session save failed: {err}");
-        }
         self.shared.hub.publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(placed.unwrap_or(child.clone())),
         });

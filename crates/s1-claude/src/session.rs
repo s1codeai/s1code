@@ -107,6 +107,7 @@ struct PendingQuestion {
     request_id: String,
     tool_use_id: String,
     input: Value,
+    owner: Option<String>,
 }
 
 struct PendingApproval {
@@ -115,6 +116,14 @@ struct PendingApproval {
     tool_use_id: String,
     input: Option<Box<RawValue>>,
     suggestions: Option<Vec<OrderedObject>>,
+    owner: Option<String>,
+}
+
+fn owned(owner: Option<&str>, event: DriverEvent) -> DriverEvent {
+    match owner {
+        Some(key) => DriverEvent::subagent(key, event),
+        None => event,
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -865,14 +874,20 @@ impl Session {
 
     fn withdraw_pending(&mut self) {
         for pending in std::mem::take(&mut self.pending) {
-            self.emit(DriverEvent::ApprovalWithdrawn {
-                request_key: pending.request_id,
-            });
+            self.emit(owned(
+                pending.owner.as_deref(),
+                DriverEvent::ApprovalWithdrawn {
+                    request_key: pending.request_id,
+                },
+            ));
         }
         for question in std::mem::take(&mut self.questions) {
-            self.emit(DriverEvent::QuestionWithdrawn {
-                request_key: question.request_id,
-            });
+            self.emit(owned(
+                question.owner.as_deref(),
+                DriverEvent::QuestionWithdrawn {
+                    request_key: question.request_id,
+                },
+            ));
         }
     }
 
@@ -940,7 +955,15 @@ impl Session {
         ));
         if matches!(choice, UserChoice::Accept | UserChoice::AcceptForSession) {
             let mut out = Vec::new();
-            if let Some(turn) = self.turn.as_mut() {
+            if let Some(owner) = pending.owner.as_deref() {
+                self.subagents.set_tool_status(
+                    owner,
+                    &pending.tool_use_id,
+                    ItemStatus::Running,
+                    &self.config.cwd,
+                    &mut out,
+                );
+            } else if let Some(turn) = self.turn.as_mut() {
                 turn.set_tool_status(
                     &pending.tool_use_id,
                     ItemStatus::Running,
@@ -1187,7 +1210,16 @@ impl Session {
         } else {
             ItemStatus::Running
         };
-        if let Some(turn) = self.turn.as_mut() {
+        let owner = self.subagents.owner_of(&tool_use_id);
+        if let Some(key) = owner.as_deref() {
+            self.subagents.ensure_tool(
+                key,
+                (&tool_use_id, &tool_name, input.clone()),
+                status,
+                &cwd,
+                &mut out,
+            );
+        } else if let Some(turn) = self.turn.as_mut() {
             turn.ensure_tool(
                 &tool_use_id,
                 &tool_name,
@@ -1209,12 +1241,16 @@ impl Session {
                     request_id: request_id.to_owned(),
                     tool_use_id: tool_use_id.clone(),
                     input: input.clone(),
+                    owner: owner.clone(),
                 });
-                self.emit(DriverEvent::Question {
-                    request_key: request_id.to_owned(),
-                    tool_key: Some(tool_use_id.clone()),
-                    questions,
-                });
+                self.emit(owned(
+                    owner.as_deref(),
+                    DriverEvent::Question {
+                        request_key: request_id.to_owned(),
+                        tool_key: Some(tool_use_id.clone()),
+                        questions,
+                    },
+                ));
                 return;
             }
             "ExitPlanMode" => {
@@ -1274,19 +1310,23 @@ impl Session {
             tool_use_id: tool_use_id.clone(),
             input: raw_input,
             suggestions,
+            owner: owner.clone(),
         });
-        self.emit(DriverEvent::Approval(ApprovalRequest {
-            request_key: request_id.to_owned(),
-            tool_key: Some(tool_use_id),
-            action,
-            title,
-            command,
-            path,
-            cwd: cwd_text,
-            offers_session,
-            session_covers_kind: false,
-            always_ask: false,
-        }));
+        self.emit(owned(
+            owner.as_deref(),
+            DriverEvent::Approval(ApprovalRequest {
+                request_key: request_id.to_owned(),
+                tool_key: Some(tool_use_id),
+                action,
+                title,
+                command,
+                path,
+                cwd: cwd_text,
+                offers_session,
+                session_covers_kind: false,
+                always_ask: false,
+            }),
+        ));
     }
 
     fn on_cancel(&mut self, request_id: &str) {
@@ -1304,9 +1344,12 @@ impl Session {
                 suggestions: pending.suggestions.as_deref(),
             },
         ));
-        self.emit(DriverEvent::ApprovalWithdrawn {
-            request_key: pending.request_id,
-        });
+        self.emit(owned(
+            pending.owner.as_deref(),
+            DriverEvent::ApprovalWithdrawn {
+                request_key: pending.request_id,
+            },
+        ));
     }
 
     fn on_message(&mut self, frame: &Value) {

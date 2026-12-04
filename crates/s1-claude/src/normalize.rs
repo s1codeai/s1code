@@ -464,7 +464,7 @@ impl Turn {
         text
     }
 
-    fn emit_whole(&mut self, key: &str, text: &str, out: &mut Vec<DriverEvent>) {
+    pub(crate) fn emit_whole(&mut self, key: &str, text: &str, out: &mut Vec<DriverEvent>) {
         if text.is_empty() || !self.emitted_items.insert(key.to_owned()) {
             return;
         }
@@ -1284,7 +1284,6 @@ mod tests {
                     SubagentUpdate::Started {
                         title: Some("Explore repo".into()),
                         model: Some("haiku".into()),
-                        session: None,
                     }
                 ),
                 (
@@ -1307,7 +1306,6 @@ mod tests {
                 SubagentUpdate::Started {
                     title: Some("general-purpose".into()),
                     model: None,
-                    session: None,
                 }
             )]
         );
@@ -1353,14 +1351,39 @@ mod tests {
         assert!(
             matches!(parent.as_slice(), [DriverEvent::Tool { key, status: ItemStatus::Completed, .. }] if key == "toolu_agent")
         );
-        assert_eq!(child.len(), 1);
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
         assert!(matches!(
-            child_event(&child[0].1),
-            DriverEvent::TurnEnded { stop: StopReason::EndTurn, failure: None, usage } if usage.context_tokens == Some(90000)
+            events.as_slice(),
+            [
+                DriverEvent::Text { key, .. },
+                DriverEvent::TextDone { text: Some(reply), .. },
+                DriverEvent::TurnEnded { stop: StopReason::EndTurn, failure: None, usage },
+            ] if key == "toolu_agent:reply" && reply == "done" && usage.context_tokens == Some(90000)
         ));
 
         f.feed(json!({"type": "assistant", "message": {"id": "child_3", "content": [{"type": "text", "text": "late"}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c5"}));
         assert!(f.take().is_empty());
+    }
+
+    #[test]
+    fn a_synchronous_agent_reply_already_streamed_is_not_repeated() {
+        let mut f = Fixture::new();
+        f.feed(explore_call());
+        f.feed(json!({"type": "assistant", "message": {"id": "child_1", "content": [{"type": "text", "text": "All crates listed."}]}, "parent_tool_use_id": "toolu_agent", "uuid": "c1"}));
+        f.take();
+        f.feed(agent_result("toolu_agent", false, json!({"status": "completed", "content": [{"type": "text", "text": "All crates listed.\n"}]})));
+        let (_, child) = split(f.take());
+        let events: Vec<&DriverEvent> = child.iter().map(|(_, u)| child_event(u)).collect();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    ..
+                }]
+            ),
+            "{events:?}"
+        );
     }
 
     #[test]

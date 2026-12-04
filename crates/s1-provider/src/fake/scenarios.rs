@@ -601,7 +601,6 @@ impl Turn<'_> {
             crate::SubagentUpdate::Started {
                 title: Some("Parser reviewer".into()),
                 model: None,
-                session: None,
             },
             crate::SubagentUpdate::Prompt("Review the parser change and run its tests.".into()),
         ] {

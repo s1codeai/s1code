@@ -129,7 +129,6 @@ pub enum SubagentUpdate {
     Started {
         title: Option<String>,
         model: Option<String>,
-        session: Option<String>,
     },
     Prompt(String),
     Event(Box<DriverEvent>),

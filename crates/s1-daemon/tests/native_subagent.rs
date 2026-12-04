@@ -104,7 +104,6 @@ fn driver(log: Log) -> DriverHandle {
                             update: SubagentUpdate::Started {
                                 title: Some("Reviewer".into()),
                                 model: None,
-                                session: None,
                             },
                         },
                         DriverEvent::Subagent {
@@ -129,9 +128,6 @@ fn driver(log: Log) -> DriverHandle {
                     }
                 }
                 DriverCommand::Prompt { text, .. } if text.starts_with("delegate") => {
-                    let session = text
-                        .contains("resumable")
-                        .then(|| "child-native".to_owned());
                     let send = |event| {
                         let _ = tx.send(event);
                     };
@@ -146,7 +142,6 @@ fn driver(log: Log) -> DriverHandle {
                         update: SubagentUpdate::Started {
                             title: Some("Reviewer".into()),
                             model: None,
-                            session,
                         },
                     });
                     send(DriverEvent::Subagent {
@@ -354,7 +349,7 @@ impl Harness {
 async fn native_subagent_becomes_a_linked_child_thread_with_its_own_approval() {
     let mut h = harness().await;
     let parent = h.thread.clone();
-    h.send(&parent, "delegate resumable").await;
+    h.send(&parent, "delegate").await;
     let asked = h.until_turn_ends(&parent).await;
     let child = h.child();
     assert_eq!(asked, vec![child.thread_id.clone()]);
@@ -362,10 +357,7 @@ async fn native_subagent_becomes_a_linked_child_thread_with_its_own_approval() {
     assert_eq!(child.creation_source, CreationSource::Provider);
     assert_eq!(child.title, "Reviewer");
     assert_eq!(child.agent_id, "nat");
-    assert_eq!(
-        h.store.agent_session(&child.thread_id).unwrap().as_deref(),
-        Some("child-native")
-    );
+    assert_eq!(h.store.agent_session(&child.thread_id).unwrap(), None);
     let row = h
         .store
         .timeline(&parent)
@@ -416,49 +408,37 @@ async fn native_subagent_becomes_a_linked_child_thread_with_its_own_approval() {
 }
 
 #[tokio::test]
-async fn follow_ups_resume_or_seed_a_native_subagent_thread() {
-    for resumable in [true, false] {
-        let mut h = harness().await;
-        let parent = h.thread.clone();
-        let text = if resumable {
-            "delegate resumable"
-        } else {
-            "delegate"
-        };
-        h.send(&parent, text).await;
-        h.until_turn_ends(&parent).await;
-        let child = h.child().thread_id;
-        h.client
-            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
-                thread_id: child.clone(),
-                after_seq: None,
-            })
-            .await
-            .unwrap();
-        h.send(&child, "anything else?").await;
-        h.until_turn_ends(&child).await;
-        let config = h.configs.lock().unwrap().last().unwrap().clone();
-        let prompt = h
-            .log
-            .lock()
-            .unwrap()
-            .iter()
-            .rev()
-            .find_map(|c| match c {
-                DriverCommand::Prompt { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .unwrap();
-        if resumable {
-            assert_eq!(config.resume.as_deref(), Some("child-native"));
-            assert_eq!(prompt, "anything else?");
-        } else {
-            assert_eq!(config.resume, None);
-            assert!(prompt.contains("review the parser"), "{prompt}");
-            assert!(prompt.contains("Parser looks fine"), "{prompt}");
-            assert!(prompt.ends_with("anything else?"), "{prompt}");
-        }
-    }
+async fn follow_ups_seed_a_native_subagent_thread_with_its_history() {
+    let mut h = harness().await;
+    let parent = h.thread.clone();
+    h.send(&parent, "delegate").await;
+    h.until_turn_ends(&parent).await;
+    let child = h.child().thread_id;
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: child.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    h.send(&child, "anything else?").await;
+    h.until_turn_ends(&child).await;
+    let config = h.configs.lock().unwrap().last().unwrap().clone();
+    let prompt = h
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            DriverCommand::Prompt { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(config.resume, None);
+    assert!(prompt.contains("review the parser"), "{prompt}");
+    assert!(prompt.contains("Parser looks fine"), "{prompt}");
+    assert!(prompt.ends_with("anything else?"), "{prompt}");
 }
 
 #[tokio::test]

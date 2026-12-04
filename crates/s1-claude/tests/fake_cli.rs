@@ -8,7 +8,9 @@ use s1_protocol::event::{DeltaChannel, StopReason};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, Question, QuestionOption};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_provider::shell_env::inherited;
-use s1_provider::{DriverCommand, DriverEvent, DriverHandle, SessionConfig, SubagentUpdate};
+use s1_provider::{
+    ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, SubagentUpdate,
+};
 use serde_json::Value;
 
 const FAKE_CLAUDE: &str = r##"#!/usr/bin/env python3
@@ -159,6 +161,19 @@ while True:
         result("launched")
         out({"type": "assistant", "message": {"id": "msg_child_2", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "pong"}]}, "parent_tool_use_id": "toolu_agent", "agent_id": "a97", "session_id": session, "uuid": "c-2"})
         out({"type": "system", "subtype": "task_notification", "task_id": "a97", "tool_use_id": "toolu_agent", "status": "completed", "output_file": "", "summary": "pong", "session_id": session})
+    elif text == "delegate-sync":
+        init()
+        agent = {"description": "List files", "prompt": "Run ls.", "subagent_type": "general-purpose"}
+        out({"type": "assistant", "message": {"id": "msg_agent", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_agent", "name": "Agent", "input": agent}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-agent"})
+        sub_input = {"command": "ls", "description": "List files"}
+        out({"type": "assistant", "message": {"id": "msg_sub", "model": "claude-sonnet-4-6", "content": [{"type": "tool_use", "id": "toolu_sub", "name": "Bash", "input": sub_input}]}, "parent_tool_use_id": "toolu_agent", "session_id": session, "uuid": "c-tool"})
+        out({"type": "control_request", "request_id": "req-sub", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": sub_input, "display_name": "Bash", "tool_use_id": "toolu_sub"}})
+        wait_response("req-sub")
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_sub", "type": "tool_result", "content": "a.txt", "is_error": False}]}, "parent_tool_use_id": "toolu_agent", "session_id": session, "uuid": "c-result", "tool_use_result": {"stdout": "a.txt\n", "stderr": "", "interrupted": False}})
+        out({"type": "system", "subtype": "task_notification", "task_id": "a1", "tool_use_id": "toolu_agent", "status": "completed", "summary": "files: a.txt", "session_id": session})
+        out({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_agent", "type": "tool_result", "content": [{"type": "text", "text": "[Subagent hand-back] files: a.txt"}]}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "u-agent", "tool_use_result": {"status": "completed", "prompt": "Run ls.", "content": [{"type": "text", "text": "files: a.txt"}]}})
+        out({"type": "assistant", "message": {"id": "msg_done", "model": "claude-sonnet-4-6", "content": [{"type": "text", "text": "It found a.txt"}]}, "parent_tool_use_id": None, "session_id": session, "uuid": "a-done"})
+        result("It found a.txt")
     elif text == "wait":
         init()
         stream(0, "msg_wait", ["working"])
@@ -677,7 +692,7 @@ async fn background_agent_mirrors_into_a_subagent_that_outlives_the_turn() {
     let started = turn.iter().position(|e| {
         matches!(
             e,
-            DriverEvent::Subagent { key, update: SubagentUpdate::Started { title: Some(title), session: None, .. } }
+            DriverEvent::Subagent { key, update: SubagentUpdate::Started { title: Some(title), .. } }
                 if key == "toolu_agent" && title == "Say pong"
         )
     });
@@ -711,5 +726,77 @@ async fn background_agent_mirrors_into_a_subagent_that_outlives_the_turn() {
         Some(DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. })
             if matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::EndTurn, .. })
     ));
+    shutdown(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_tool_approval_is_asked_in_the_child_and_its_reply_closes_the_child() {
+    let harness = Harness::new();
+    let mut handle = ClaudeProvider::new()
+        .start(harness.config(None))
+        .await
+        .expect("start");
+    assert!(matches!(next(&mut handle).await, DriverEvent::Ready { .. }));
+    handle.send(DriverCommand::prompt("delegate-sync"));
+    let asked = until(&mut handle, |e| {
+        matches!(e, DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. } if matches!(**inner, DriverEvent::Approval(_)))
+    })
+    .await;
+    assert!(
+        !asked.iter().any(|e| matches!(e, DriverEvent::Tool { key, .. } | DriverEvent::Approval(ApprovalRequest { tool_key: Some(key), .. }) if key == "toolu_sub")),
+        "{asked:?}"
+    );
+    let Some(DriverEvent::Subagent {
+        key,
+        update: SubagentUpdate::Event(inner),
+    }) = asked.last()
+    else {
+        panic!("{asked:?}")
+    };
+    let DriverEvent::Approval(request) = &**inner else {
+        panic!("{inner:?}")
+    };
+    assert_eq!(key, "toolu_agent");
+    assert_eq!(request.tool_key.as_deref(), Some("toolu_sub"));
+    assert!(asked.iter().any(|e| matches!(
+        e,
+        DriverEvent::Subagent { key, update: SubagentUpdate::Event(inner) }
+            if key == "toolu_agent" && matches!(&**inner, DriverEvent::Tool { key, status: ItemStatus::Pending, .. } if key == "toolu_sub")
+    )));
+    handle.send(DriverCommand::Answer {
+        request_key: request.request_key.clone(),
+        decision: Decision::AllowOnce,
+    });
+    let rest = until(&mut handle, turn_ended).await;
+    let child: Vec<&DriverEvent> = rest
+        .iter()
+        .filter_map(|e| match e {
+            DriverEvent::Subagent {
+                update: SubagentUpdate::Event(inner),
+                ..
+            } => Some(&**inner),
+            _ => None,
+        })
+        .collect();
+    assert!(child.iter().any(|e| matches!(e, DriverEvent::Tool { key, status: ItemStatus::Completed, .. } if key == "toolu_sub")));
+    let reply = child
+        .iter()
+        .position(
+            |e| matches!(e, DriverEvent::TextDone { text: Some(t), .. } if t == "files: a.txt"),
+        )
+        .expect("child reply");
+    let ended = child
+        .iter()
+        .position(|e| {
+            matches!(
+                e,
+                DriverEvent::TurnEnded {
+                    stop: StopReason::EndTurn,
+                    ..
+                }
+            )
+        })
+        .expect("child ended");
+    assert!(reply < ended, "{child:?}");
     shutdown(handle).await;
 }

@@ -526,8 +526,8 @@ async fn native_subagent_streams_into_its_own_child_events() {
     );
     assert!(matches!(
         &children[0].1,
-        SubagentUpdate::Started { title: Some(title), model: Some(model), session: Some(session) }
-            if title == "say hello" && model == "gpt-child" && session.starts_with("child-")
+        SubagentUpdate::Started { title: Some(title), model: Some(model) }
+            if title == "say hello" && model == "gpt-child"
     ));
     assert!(
         children.iter().any(

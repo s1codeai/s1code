@@ -769,7 +769,6 @@ impl Session {
             update: SubagentUpdate::Started {
                 title: spawn.title,
                 model: spawn.model,
-                session: Some(spawn.thread.clone()),
             },
         });
         self.children.insert(
