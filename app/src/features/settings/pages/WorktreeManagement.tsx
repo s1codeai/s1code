@@ -172,7 +172,7 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
         )}
       </Each>
       <If when={report().omittedCount > 0}>
-        <SettingRow title={t("worktree.cleanup.omitted", { count: report().omittedCount })} />
+        <SettingRow title={tn("worktree.cleanup.omitted", report().omittedCount)} />
       </If>
     </SettingGroup>
   );

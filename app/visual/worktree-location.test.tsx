@@ -18,8 +18,8 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:worktrees-location", "relative");
     await app.keyboard.press("enter");
     await app.waitFor(locale === "en"
-      ? "text:Choose an absolute folder or a path starting with ~/ that is not a filesystem root."
-      : "text:请输入绝对文件夹路径或以 ~/ 开头的路径，且不能指向文件系统根目录。");
+      ? "text:Enter an absolute path or a path starting with ~/, not a filesystem root."
+      : "text:请输入绝对路径或以 ~/ 开头的路径，且不能是文件系统根目录。");
     expect(app.shows("id:worktrees-location-reset")).toBe(false);
   });
 }

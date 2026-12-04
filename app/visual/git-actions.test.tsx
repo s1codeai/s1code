@@ -12,7 +12,7 @@ test("selected Git changes can be committed with a generated message", async () 
   await app.waitFor("text:Update selected files");
   await app.screenshot("app/shots/git-commit-dialog.png");
   await app.press("id:git-commit-confirm");
-  await app.waitFor("text:Commit to the default branch?");
+  await app.waitFor("text:Commit to default branch?");
   await app.press("id:git-commit-confirm");
   await app.waitFor("id:git-commit-dialog", { state: "gone" });
   await app.waitFor("text:main · Clean");

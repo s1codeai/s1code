@@ -8,7 +8,7 @@ test("committing and pushing keeps the upstream and hook output visible", async 
   await app.waitFor("id:git-commit-dialog");
   await app.screenshot("app/shots/git-commit-push-dialog.png");
   await app.press("id:git-commit-confirm");
-  await app.waitFor("text:Commit & push to default ref?");
+  await app.waitFor("text:Commit & push to default branch?");
   await app.press("id:git-commit-confirm");
   await app.waitFor("id:git-commit-dialog", { state: "gone" });
   await app.waitFor("text:main · Clean");
