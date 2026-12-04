@@ -3481,8 +3481,8 @@ worktree.cleanup.afterSettledDays:
   en: "Delete settled worktrees"
   zh-CN: "删除已结算的 Worktree"
 worktree.cleanup.daysHint:
-  en: "Days. Leave empty to turn this rule off."
-  zh-CN: "天数。留空可关闭此规则。"
+  en: "Press Enter to save the number of days."
+  zh-CN: "按回车保存天数。"
 worktree.cleanup.off:
   en: "Off"
   zh-CN: "关闭"
@@ -3558,3 +3558,6 @@ worktree.moveTitle:
 worktree.moveHint:
   en: "The new worktree starts from the branch’s committed files."
   zh-CN: "新 Worktree 从当前分支已提交的文件开始。"
+worktree.cleanup.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
