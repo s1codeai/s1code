@@ -1215,6 +1215,7 @@ pub struct GitActionInfoView {
     pub is_default_branch: bool,
     pub can_generate: bool,
     pub merging: bool,
+    pub unresolved_conflicts: bool,
 }
 
 #[derive(Debug, Clone, JsObject)]

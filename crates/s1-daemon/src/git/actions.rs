@@ -17,6 +17,18 @@ fn failure(reason: &'static str) -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", reason)
 }
 
+fn commit_oid(output: &GitOutput) -> Option<&str> {
+    let output = std::str::from_utf8(&output.stdout).ok()?;
+    let mut found = output.lines().filter_map(|line| {
+        let (summary, _) = line.strip_prefix('[')?.split_once("] ")?;
+        let oid = summary.split_whitespace().last()?;
+        (matches!(oid.len(), 40 | 64) && oid.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then_some(oid)
+    });
+    let oid = found.next()?;
+    found.next().is_none().then_some(oid)
+}
+
 fn command_failure(output: GitOutput) -> RpcError {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let reason = if stderr.lines().any(|line| {
@@ -52,8 +64,19 @@ impl PushTarget {
 
 impl Git {
     async fn mutation(&self, args: &[&str]) -> Result<GitOutput, RpcError> {
-        let output = self
-            .command(args)
+        self.index_mutation(args, None).await
+    }
+
+    async fn index_mutation(
+        &self,
+        args: &[&str],
+        index: Option<&TempIndex>,
+    ) -> Result<GitOutput, RpcError> {
+        let mut command = self.command(args);
+        if let Some(index) = index {
+            command = command.env("GIT_INDEX_FILE", &index.0);
+        }
+        let output = command
             .max_output_bytes(1_000_000)
             .allow_non_zero_exit()
             .run()
@@ -175,6 +198,116 @@ impl Git {
         })
     }
 
+    async fn unresolved_conflicts(&self) -> Result<bool, RpcError> {
+        let args = ["ls-files", "--unmerged", "-z"];
+        let output = self.run(&args, self.command(&args)).await?;
+        Ok(!output.stdout.is_empty() || output.stdout_truncated)
+    }
+
+    async fn prepare_commit_index(&self, paths: &[String]) -> Result<TempIndex, RpcError> {
+        let path = self
+            .line(&["rev-parse", "--path-format=absolute", "--git-path", "index"])
+            .await
+            .ok_or_else(|| failure("index_unavailable"))?;
+        let parent = Path::new(&path)
+            .parent()
+            .ok_or_else(|| failure("index_unavailable"))?;
+        let index = TempIndex::new(parent);
+        if let Err(error) = tokio::fs::copy(path, &index.0).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(failure("index_unavailable"));
+        }
+        let mut stage = vec![
+            "--literal-pathspecs",
+            "-c",
+            "splitIndex.sharedIndexExpire=never",
+            "add",
+            "-A",
+            "--",
+        ];
+        stage.extend(paths.iter().map(String::as_str));
+        self.index_mutation(&stage, Some(&index)).await?;
+        Ok(index)
+    }
+
+    async fn require_branch(&self, branch: &str) -> Result<(), RpcError> {
+        if worktree::current_branch(&self.root).await.as_deref() != Some(branch) {
+            return Err(failure("branch_changed"));
+        }
+        Ok(())
+    }
+
+    async fn selected_commit(
+        &self,
+        branch: &str,
+        message: &str,
+        paths: &[String],
+        index: Option<&TempIndex>,
+    ) -> Result<(GitOutput, String), RpcError> {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "-c",
+            "core.abbrev=no",
+            "commit",
+            "-m",
+            message,
+        ];
+        if index.is_some() {
+            args.extend(["--only", "--"]);
+            args.extend(paths.iter().map(String::as_str));
+        }
+        self.require_branch(branch).await?;
+        let output = self.index_mutation(&args, index).await?;
+        let commit = commit_oid(&output)
+            .map(str::to_owned)
+            .or(self
+                .line(&["rev-parse", "--verify", &format!("refs/heads/{branch}")])
+                .await)
+            .ok_or_else(|| failure("commit_result_unknown").with("branch", branch.to_owned()))?;
+        if index.is_some() {
+            let mut sync = vec!["--literal-pathspecs", "reset", "--quiet", &commit, "--"];
+            sync.extend(paths.iter().map(String::as_str));
+            if self.require_branch(branch).await.is_err() || self.mutation(&sync).await.is_err() {
+                return Err(failure("index_sync_failed")
+                    .with("branch", branch.to_owned())
+                    .with("commit_sha", commit));
+            }
+        }
+        Ok((output, commit))
+    }
+
+    async fn rollback_feature_branch(
+        &self,
+        original: &str,
+        created: &str,
+        old_head: Option<&str>,
+        error: RpcError,
+    ) -> RpcError {
+        let current = worktree::current_branch(&self.root).await;
+        if current.as_deref() == Some(original) {
+            return error;
+        }
+        if current.as_deref() == Some(created)
+            && self.head().await.as_deref() == old_head
+            && self.mutation(&["switch", "--", original]).await.is_ok()
+        {
+            if self
+                .mutation(&["branch", "-d", "--", created])
+                .await
+                .is_ok()
+            {
+                return error;
+            }
+            return error
+                .with("reason", "feature_branch_retained")
+                .with("branch", created.to_owned());
+        }
+        error
+            .with("reason", "feature_branch_rollback_failed")
+            .with("branch", created.to_owned())
+    }
+
     async fn merge_in_progress(&self) -> bool {
         self.line(&[
             "rev-parse",
@@ -272,6 +405,7 @@ impl Engine {
             ahead_of_default,
             can_generate,
             merging: git.merge_in_progress().await,
+            unresolved_conflicts: git.unresolved_conflicts().await?,
             busy: thread.status.is_busy(),
         })
     }
@@ -283,10 +417,17 @@ impl Engine {
         let thread = self.store().thread(&params.thread_id)?;
         let root = self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
+        let merging = git.merge_in_progress().await;
+        if git.unresolved_conflicts().await? {
+            return Err(failure("unresolved_conflicts"));
+        }
         let paths = git
             .changed_paths(&params.thread_id, &params.file_paths)
             .await?;
-        if paths.is_empty() && !git.merge_in_progress().await {
+        if merging && !paths.is_empty() {
+            return Err(failure("merge_requires_full_index"));
+        }
+        if paths.is_empty() && !merging {
             return Err(failure("nothing_to_commit"));
         }
         let Some((provider, effective)) = self.launcher().text_generator(&thread.agent_id) else {
@@ -295,32 +436,32 @@ impl Engine {
         let Some(model) = provider.text_model() else {
             return Err(failure("generation_unavailable"));
         };
-        let common = worktree::common_dir(&root)
-            .await
-            .map_err(|_| failure("command_failed"))?;
-        let index = TempIndex::new(&common);
-        let read = if git.head().await.is_some() {
-            ["read-tree", "HEAD"]
+        let diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv"];
+        let command = git.command(&diff).max_output_bytes(50_000);
+        let index = if merging {
+            None
         } else {
-            ["read-tree", "--empty"]
-        };
-        git.run(&read, git.command(&read).env("GIT_INDEX_FILE", &index.0))
-            .await?;
-        if !paths.is_empty() {
+            let common = worktree::common_dir(&root)
+                .await
+                .map_err(|_| failure("command_failed"))?;
+            let index = TempIndex::new(&common);
+            let read = if git.head().await.is_some() {
+                ["read-tree", "HEAD"]
+            } else {
+                ["read-tree", "--empty"]
+            };
+            git.index_mutation(&read, Some(&index)).await?;
             let mut stage = vec!["--literal-pathspecs", "add", "-A", "--"];
             stage.extend(paths.iter().map(String::as_str));
-            git.run(&stage, git.command(&stage).env("GIT_INDEX_FILE", &index.0))
-                .await?;
-        }
-        let diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv"];
-        let output = git
-            .run(
-                &diff,
-                git.command(&diff)
-                    .env("GIT_INDEX_FILE", &index.0)
-                    .max_output_bytes(50_000),
-            )
-            .await?;
+            git.index_mutation(&stage, Some(&index)).await?;
+            Some(index)
+        };
+        let command = if let Some(index) = &index {
+            command.env("GIT_INDEX_FILE", &index.0)
+        } else {
+            command
+        };
+        let output = git.run(&diff, command).await?;
         let patch = String::from_utf8_lossy(&output.stdout);
         let selected = paths.join("\n");
         let request = TextRequest {
@@ -390,39 +531,60 @@ impl Engine {
                 return Err(failure("default_branch_confirmation"));
             }
         }
-        let paths = git
-            .changed_paths(&params.thread_id, &params.file_paths)
-            .await?;
         let merging = git.merge_in_progress().await;
-        if merging && (!paths.is_empty() || params.feature_branch) {
-            return Err(failure("operation_in_progress"));
+        if git.unresolved_conflicts().await? {
+            return Err(failure("unresolved_conflicts"));
         }
+        if merging && (!params.file_paths.is_empty() || params.feature_branch) {
+            return Err(failure("merge_requires_full_index"));
+        }
+        let paths = if merging {
+            Vec::new()
+        } else {
+            git.changed_paths(&params.thread_id, &params.file_paths)
+                .await?
+        };
         if paths.is_empty() && !merging {
             return Err(failure("nothing_to_commit"));
         }
+        let original = branch.clone();
+        let old_head = git.head().await;
+        let index = if paths.is_empty() {
+            None
+        } else {
+            Some(git.prepare_commit_index(&paths).await?)
+        };
         let result = async {
             if params.feature_branch {
                 let subject = message.lines().next().unwrap_or_default();
                 let desired = format!("feature/{}", branch_name::sanitize_fragment(subject));
                 let names = worktree::local_branches(&root).await;
-                branch = branch_name::resolve_available(&desired, &names)
+                let target = branch_name::resolve_available(&desired, &names)
                     .ok_or_else(|| failure("branch_exists"))?;
+                git.require_branch(&original).await?;
+                branch = target;
                 git.mutation(&["switch", "-c", &branch]).await?;
             }
-            let mut commit = vec!["--literal-pathspecs", "commit", "-m", message];
-            if !paths.is_empty() {
-                let mut stage = vec!["--literal-pathspecs", "add", "-A", "--"];
-                stage.extend(paths.iter().map(String::as_str));
-                git.mutation(&stage).await?;
-                commit.extend(["--only", "--"]);
-                commit.extend(paths.iter().map(String::as_str));
-            }
-            git.mutation(&commit).await
+            git.selected_commit(&branch, message, &paths, index.as_ref())
+                .await
         }
         .await;
+        let result = match result {
+            Err(error)
+                if branch != original
+                    && !matches!(
+                        error.params.get("reason").and_then(Value::as_str),
+                        Some("index_sync_failed" | "commit_result_unknown")
+                    ) =>
+            {
+                Err(git
+                    .rollback_feature_branch(&original, &branch, old_head.as_deref(), error)
+                    .await)
+            }
+            other => other,
+        };
         let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
-        let output = result?;
-        let commit_sha = git.head().await.ok_or_else(|| failure("command_failed"))?;
+        let (output, commit_sha) = result?;
         Ok(GitCommitResult {
             branch,
             commit_sha,

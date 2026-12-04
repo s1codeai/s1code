@@ -49,6 +49,20 @@ function errorText(result: GitActionView): string {
     case "generation_failed":
     case "generation_unavailable":
       return t("git.action.error.generation");
+    case "unresolved_conflicts":
+      return t("git.action.error.unresolvedConflicts");
+    case "merge_requires_full_index":
+      return t("git.action.mergeFullIndex");
+    case "index_unavailable":
+      return t("git.action.error.indexUnavailable");
+    case "index_sync_failed":
+      return t("git.action.error.indexSyncFailed", { commit: result.commitSha ?? "", branch: result.branch ?? "" });
+    case "commit_result_unknown":
+      return t("git.action.error.commitResultUnknown", { branch: result.branch ?? "" });
+    case "feature_branch_retained":
+      return t("git.action.error.featureBranchRetained", { branch: result.branch ?? "" });
+    case "feature_branch_rollback_failed":
+      return t("git.action.error.featureBranchRollbackFailed", { branch: result.branch ?? "" });
     case "operation_in_progress":
       return t("git.action.error.operation");
     default:
@@ -111,21 +125,25 @@ export function GitActions(props: { thread: ThreadView }) {
     }
   };
   const allSelected = () => files().length > 0 && selected().length === files().length;
-  const canSubmit = () => (selected().length > 0 || dialogInfo()?.merging === true)
+  const canSubmit = () => !dialogInfo()?.unresolvedConflicts
+    && result()?.reason !== "index_sync_failed" && result()?.reason !== "commit_result_unknown"
+    && (selected().length > 0 || dialogInfo()?.merging === true)
     && !busy() && (message().trim().length > 0 || dialogInfo()?.canGenerate === true);
 
   const loadFiles = async (push: boolean) => {
     const thread = props.thread;
     const options = info();
     if (!options) return;
-    const diff = await gitDiff(thread.threadId, { scope: "uncommitted", ignoreWhitespace: false }, thread.envId);
-    if (diff.error) {
+    const diff = options.merging ? null : await gitDiff(
+      thread.threadId, { scope: "uncommitted", ignoreWhitespace: false }, thread.envId,
+    );
+    if (diff?.error) {
       showToast(() => failureText(diff.error));
       return;
     }
     if (props.thread.threadId !== thread.threadId) return;
-    files.set(diff.files);
-    selected.set(diff.files.map((file) => file.path));
+    files.set(diff?.files ?? []);
+    selected.set(diff?.files.map((file) => file.path) ?? []);
     result.set(null);
     message.set("");
     confirmation.set(false);
@@ -288,7 +306,13 @@ export function GitActions(props: { thread: ThreadView }) {
         <If when={retryBranch()}>
           <Txt>{t("git.action.commitSucceeded")}</Txt>
         </If>
-        <If when={!retryBranch() && files().length > 0}>
+        <If when={dialogInfo()?.unresolvedConflicts}>
+          <Txt tone="warning">{t("git.action.error.unresolvedConflicts")}</Txt>
+        </If>
+        <If when={dialogInfo()?.merging && !dialogInfo()?.unresolvedConflicts}>
+          <Txt>{t("git.action.mergeFullIndex")}</Txt>
+        </If>
+        <If when={!retryBranch() && files().length > 0 && !dialogInfo()?.unresolvedConflicts}>
           <View class="flex-row items-center justify-between gap-2">
             <Txt grow>{t("git.action.includeAll")}</Txt>
             <Txt tone="3">{t("git.action.selected", { selected: selected().length, total: files().length })}</Txt>
@@ -313,7 +337,7 @@ export function GitActions(props: { thread: ThreadView }) {
             placeholder={dialogInfo()?.canGenerate ? t("git.action.messagePlaceholder") : t("git.action.message")}
             onChange={(value) => message.set(value)} />
           <If when={dialogInfo()?.canGenerate}>
-            <Button label={t("git.action.generate")} testID="git-commit-generate" disabled={busy() || (!selected().length && !dialogInfo()?.merging)}
+            <Button label={t("git.action.generate")} testID="git-commit-generate" disabled={busy() || dialogInfo()?.unresolvedConflicts || (!selected().length && !dialogInfo()?.merging)}
               onPress={() => void withBusy(async () => { await generate(); })} />
           </If>
         </View></If>

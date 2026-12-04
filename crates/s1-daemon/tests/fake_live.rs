@@ -1767,6 +1767,39 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     let error = h.engine.handle(&request).await.unwrap_err();
     assert_eq!(error.params["reason"], "default_branch_confirmation");
     request.params["confirm_default"] = true.into();
+    let index = repo.join(".git/index");
+    let before = std::fs::read(index).unwrap();
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let hook = repo.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'hook rejected the commit\\n' >&2\nexit 1\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "command_failed");
+    assert!(
+        error.params["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("hook rejected the commit")
+    );
+    assert!(std::fs::read(repo.join(".git/index")).unwrap() == before);
+    request.params["feature_branch"] = true.into();
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "command_failed");
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git(&repo, &["diff", "--cached", "--name-only"]).trim(),
+        "unselected.txt"
+    );
+    request.params["feature_branch"] = false.into();
+    std::fs::remove_file(hook).unwrap();
     let result = h.engine.handle(&request).await.unwrap();
     assert_eq!(result["branch"], "main");
     assert!(result["commit_sha"].is_string());
@@ -1776,6 +1809,58 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
         git(&repo, &["diff", "--cached", "--name-only"]).trim(),
         "unselected.txt"
     );
+}
+
+#[tokio::test]
+async fn git_commit_requires_resolved_merge_and_commits_the_whole_index() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    std::fs::write(repo.join("merge.txt"), "base\n").unwrap();
+    git(&repo, &["add", "merge.txt"]);
+    git(&repo, &["commit", "-m", "Base"]);
+    git(&repo, &["switch", "-c", "other"]);
+    std::fs::write(repo.join("merge.txt"), "other\n").unwrap();
+    git(&repo, &["commit", "-am", "Other"]);
+    git(&repo, &["switch", "main"]);
+    std::fs::write(repo.join("merge.txt"), "main\n").unwrap();
+    git(&repo, &["commit", "-am", "Main"]);
+    let conflict = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["merge", "other"])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    let mut request = Request {
+        id: "merge".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Resolve merge",
+            "file_paths": [],
+            "expected_branch": "main",
+            "confirm_default": true,
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "unresolved_conflicts");
+    std::fs::write(repo.join("merge.txt"), "resolved\n").unwrap();
+    git(&repo, &["add", "merge.txt"]);
+    request.params["file_paths"] = serde_json::json!(["merge.txt"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "merge_requires_full_index");
+    request.params["file_paths"] = serde_json::json!([]);
+    h.engine.handle(&request).await.unwrap();
+    assert_eq!(
+        git(&repo, &["show", "-s", "--format=%P", "HEAD"])
+            .split_whitespace()
+            .count(),
+        2
+    );
+    assert_eq!(git(&repo, &["show", "HEAD:merge.txt"]), "resolved\n");
 }
 
 #[tokio::test]

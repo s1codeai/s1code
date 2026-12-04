@@ -3310,6 +3310,27 @@ git.action.error.indexLocked:
 git.action.error.noChanges:
   en: "Staging found no changes."
   zh-CN: "没有可提交的改动。"
+git.action.mergeFullIndex:
+  en: "The merge commit includes all staged changes."
+  zh-CN: "合并提交将包含所有已暂存的更改。"
+git.action.error.unresolvedConflicts:
+  en: "Resolve and stage all conflicts before committing."
+  zh-CN: "请解决并暂存所有冲突，再提交。"
+git.action.error.indexUnavailable:
+  en: "Git could not prepare the index for the selected files."
+  zh-CN: "Git 无法为所选文件准备索引。"
+git.action.error.indexSyncFailed:
+  en: "Commit %{commit} was created on %{branch}, but Git could not update the staging area."
+  zh-CN: "已在 %{branch} 创建提交 %{commit}，但 Git 无法更新暂存区。"
+git.action.error.commitResultUnknown:
+  en: "Git finished committing but could not verify the commit on %{branch}. Check the Git history before retrying."
+  zh-CN: "Git 已执行提交，但无法验证 %{branch} 上的提交。重试前请检查 Git 历史。"
+git.action.error.featureBranchRetained:
+  en: "The commit failed. Git returned to the original branch and kept %{branch}."
+  zh-CN: "提交失败。Git 已切回原分支，并保留 %{branch}。"
+git.action.error.featureBranchRollbackFailed:
+  en: "The commit failed and Git could not roll back the switch to %{branch}. Check the current branch before retrying."
+  zh-CN: "提交失败，Git 也无法撤销切换到 %{branch} 的操作。重试前请检查当前分支。"
 git.action.error.defaultBranchUnknown:
   en: "Git could not verify the repository’s default branch."
   zh-CN: "Git 无法验证仓库的默认分支。"

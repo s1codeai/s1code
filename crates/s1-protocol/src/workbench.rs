@@ -303,6 +303,8 @@ pub struct GitActionInfo {
     pub ahead_of_default: u32,
     pub can_generate: bool,
     pub merging: bool,
+    #[serde(default)]
+    pub unresolved_conflicts: bool,
     pub busy: bool,
 }
 

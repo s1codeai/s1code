@@ -419,6 +419,8 @@ fn git_action_error(error: s1_protocol::RpcError) -> crate::views::GitActionView
     crate::views::GitActionView {
         code: Some(error.code.into()),
         reason: text("reason"),
+        branch: text("branch"),
+        commit_sha: text("commit_sha"),
         stdout: text("stdout").unwrap_or_default(),
         stderr: text("stderr").unwrap_or_default(),
         ..Default::default()
@@ -452,6 +454,7 @@ pub async fn git_action_info(thread_id: String) -> Option<crate::views::GitActio
         is_default_branch: info.is_default_branch,
         can_generate: info.can_generate,
         merging: info.merging,
+        unresolved_conflicts: info.unresolved_conflicts,
     })
 }
 
