@@ -1027,6 +1027,33 @@ impl Engine {
         })
     }
 
+    fn thread_protection(
+        &self,
+        candidate: &Candidate,
+    ) -> Result<Option<WorktreeProtection>, RpcError> {
+        use WorktreeProtection::*;
+        if candidate.members.len() > 1 && lineage_owner(&candidate.members).is_none() {
+            return Ok(Some(Shared));
+        }
+        for thread in &candidate.members {
+            if thread.status.is_busy() || self.store().queue_len(&thread.thread_id)? > 0 {
+                return Ok(Some(Running));
+            }
+        }
+        let open = candidate
+            .members
+            .iter()
+            .map(|thread| &thread.thread_id)
+            .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
+            .any(|id| {
+                self.terminals()
+                    .list(id)
+                    .iter()
+                    .any(|terminal| terminal.exited.is_none())
+            });
+        Ok(open.then_some(TerminalOpen))
+    }
+
     async fn inspect_worktree(
         &self,
         path: &Path,
@@ -1069,7 +1096,25 @@ impl Engine {
         };
         let mut same_head = false;
         let mut identity = None;
+        let mut rules = self.settings().worktree_cleanup;
+        let sweep = matches!(intent, RemovalIntent::Sweep);
         entry.protection = 'inspection: {
+            if sweep && !entry.orphan {
+                if candidate.members.is_empty() && !rules.worktree_on_delete {
+                    break 'inspection Some(NoRule);
+                }
+                if let Some(reason) = self.thread_protection(candidate)? {
+                    break 'inspection Some(reason);
+                }
+                let git_rule = lineage_owner(&candidate.members).is_some_and(|thread| {
+                    rules.worktree_on_merge
+                        || rules.worktree_unchanged
+                            && (thread.archived || thread.organization.settled())
+                });
+                if !git_rule && retention_cause(candidate, &rules).is_none() {
+                    break 'inspection Some(NoRule);
+                }
+            }
             if is_symlink(path) {
                 break 'inspection Some(Symlink);
             }
@@ -1117,41 +1162,8 @@ impl Engine {
                 break 'inspection Some(ChangedSinceCheck);
             }
             entry.provisioned = true;
-            if candidate.members.len() > 1 && lineage_owner(&candidate.members).is_none() {
-                break 'inspection Some(Shared);
-            }
-            for thread in &candidate.members {
-                if thread.status.is_busy() || self.store().queue_len(&thread.thread_id)? > 0 {
-                    entry.protection = Some(Running);
-                }
-            }
-            if entry.protection.is_some() {
-                break 'inspection entry.protection;
-            }
-            let members = candidate
-                .members
-                .iter()
-                .map(|thread| &thread.thread_id)
-                .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
-                .collect::<Vec<_>>();
-            if members.iter().any(|id| {
-                self.terminals()
-                    .list(id)
-                    .iter()
-                    .any(|terminal| terminal.exited.is_none())
-            }) {
-                break 'inspection Some(TerminalOpen);
-            }
-            let mut rules = self.settings().worktree_cleanup;
-            let sweep = matches!(intent, RemovalIntent::Sweep);
-            if sweep
-                && retention_cause(candidate, &rules).is_none()
-                && !(rules.worktree_on_merge && !candidate.members.is_empty())
-                && !(rules.worktree_unchanged
-                    && lineage_owner(&candidate.members)
-                        .is_some_and(|thread| thread.archived || thread.organization.settled()))
-            {
-                break 'inspection Some(NoRule);
+            if !sweep && let Some(reason) = self.thread_protection(candidate)? {
+                break 'inspection Some(reason);
             }
             if self
                 .store()
@@ -1206,8 +1218,11 @@ impl Engine {
             if let Some(reason) = inspect_files(path, &rules).await {
                 break 'inspection Some(reason);
             }
-            if members
+            if candidate
+                .members
                 .iter()
+                .map(|thread| &thread.thread_id)
+                .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
                 .any(|id| self.mcp().rosters.get(id).is_some())
             {
                 break 'inspection Some(SessionOpen);
@@ -1413,7 +1428,9 @@ impl Engine {
         intent: RemovalIntent<'_>,
     ) -> Result<WorktreeRemoval, RpcError> {
         use WorktreeProtection::*;
-        let path = if is_symlink(requested) {
+        let path = if matches!(intent, RemovalIntent::Sweep) {
+            path_key(requested)
+        } else if is_symlink(requested) {
             return Ok(kept(requested, None, Symlink));
         } else if let Some(path) = self
             .managed_worktree_roots()

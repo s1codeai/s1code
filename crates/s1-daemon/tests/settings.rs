@@ -788,6 +788,18 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     assert_eq!(report["entries"][0]["reason"], "no_rule");
     assert!(std::path::Path::new(path).exists());
     std::fs::remove_file(std::path::Path::new(path).join("uncommitted")).unwrap();
+    let pointer = std::path::Path::new(path).join(".git");
+    let saved = pointer.with_file_name("pointer");
+    std::fs::rename(&pointer, &saved).unwrap();
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "not_linked"
+    );
+    assert_eq!(
+        h.engine.handle(&cleanup).await.unwrap()["entries"][0]["reason"],
+        "no_rule"
+    );
+    std::fs::rename(saved, pointer).unwrap();
     let git = |args: &[&str]| {
         let result = std::process::Command::new("git")
             .current_dir(&h.project.workspace_root)
