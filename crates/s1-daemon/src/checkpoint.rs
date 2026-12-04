@@ -18,6 +18,14 @@ pub const REF_PREFIX: &str = "refs/s1/checkpoints";
 const BASELINE_BUDGET: Duration = Duration::from_secs(5);
 const BASELINE_TIMEOUT_LIMIT: u32 = 2;
 
+fn owns(ordinal: u32, owner: Option<&TurnId>, found: Option<&str>) -> bool {
+    match (ordinal, owner, found) {
+        (0, _, found) => found.is_none(),
+        (_, Some(owner), Some(found)) => owner.as_str() == found,
+        _ => false,
+    }
+}
+
 pub fn checkpoint_ref(thread: &ThreadId, ordinal: u32) -> String {
     format!("{REF_PREFIX}/{}/ordinal/{ordinal}", thread.as_str())
 }
@@ -159,7 +167,11 @@ impl Checkpoints {
             tracing::warn!(thread = %thread, "user index could not be saved: {err}");
             RestoreFailure::Unavailable
         })?;
-        let backup = format!("{REF_PREFIX}/{}/rollback", thread.as_str());
+        let backup = format!(
+            "{REF_PREFIX}/{}/backup/{}",
+            thread.as_str(),
+            uuid::Uuid::new_v4().simple()
+        );
         if let Err(err) = git::capture(cwd, &backup, None, None).await {
             tracing::warn!(thread = %thread, "rollback backup failed: {err}");
             return Err(RestoreFailure::Unavailable);
@@ -279,20 +291,21 @@ impl Checkpoints {
             let _guard = self.lock(cwd).await;
             let saved = store.checkpoint(thread, ordinal).ok().flatten();
             let reference = checkpoint_ref(thread, ordinal);
+            let owner = self.owner(store, thread, ordinal);
             let captured = match git::has_ref(cwd, &reference).await {
                 Ok(true) => match git::ref_turn(cwd, &reference).await {
-                    Ok(owner) if owner.is_none() || owner == self.owner(store, thread, ordinal) => {
+                    Ok(found) if owns(ordinal, owner.as_ref(), found.as_deref()) => {
                         if saved.is_some() {
                             return;
                         }
                         self.adopt(cwd, thread, ordinal).await
                     }
                     Err(_) if saved.is_some() => return,
-                    _ => self.snapshot(cwd, thread, ordinal, None).await,
+                    _ => self.snapshot(cwd, thread, ordinal, owner.as_ref()).await,
                 },
                 Err(CheckpointError::NotARepository) if saved.is_some() => return,
                 Ok(false) | Err(CheckpointError::NotARepository) => {
-                    self.snapshot(cwd, thread, ordinal, None).await
+                    self.snapshot(cwd, thread, ordinal, owner.as_ref()).await
                 }
                 Err(err) => {
                     tracing::warn!(thread = %thread, "checkpoint baseline lookup failed: {err}");
@@ -317,13 +330,10 @@ impl Checkpoints {
         }
     }
 
-    fn owner(&self, store: &Store, thread: &ThreadId, ordinal: u32) -> Option<String> {
+    fn owner(&self, store: &Store, thread: &ThreadId, ordinal: u32) -> Option<TurnId> {
         let index = usize::try_from(ordinal.checked_sub(1)?).ok()?;
         let turns = store.live_turns(thread).ok()?;
-        turns
-            .into_iter()
-            .nth(index)
-            .map(|turn| turn.turn_id.as_str().to_owned())
+        turns.into_iter().nth(index).map(|turn| turn.turn_id)
     }
 
     fn abandon(&self, store: &Store, turn: &TurnId) {
@@ -915,7 +925,10 @@ mod tests {
 
         std::fs::write(cwd.join("kept.txt"), "new layout\n").unwrap();
         checkpoints.baseline(&store, &thread, cwd, 1).await;
-        assert_eq!(git::ref_turn(cwd, &reference).await.unwrap(), None);
+        assert_eq!(
+            git::ref_turn(cwd, &reference).await.unwrap().as_deref(),
+            Some(current.as_str())
+        );
         assert_eq!(
             store.checkpoint(&thread, 1).unwrap().unwrap().status,
             CheckpointStatus::Ready
@@ -931,7 +944,32 @@ mod tests {
         .unwrap();
         std::fs::write(cwd.join("kept.txt"), "newer layout\n").unwrap();
         checkpoints.baseline(&store, &thread, cwd, 1).await;
-        assert_eq!(git::ref_turn(cwd, &reference).await.unwrap(), None);
+        assert_eq!(
+            git::ref_turn(cwd, &reference).await.unwrap().as_deref(),
+            Some(current.as_str())
+        );
+
+        git::capture(cwd, &reference, Some(&checkpoint_ref(&thread, 0)), None)
+            .await
+            .unwrap();
+        store
+            .abandon_checkpoint(
+                &Checkpoint {
+                    thread_id: thread.clone(),
+                    ordinal: 1,
+                    turn_id: None,
+                    status: CheckpointStatus::Error,
+                    files: Vec::new(),
+                    captured_at: now_ms(),
+                },
+                now_ms(),
+            )
+            .unwrap();
+        checkpoints.baseline(&store, &thread, cwd, 1).await;
+        assert_eq!(
+            git::ref_turn(cwd, &reference).await.unwrap().as_deref(),
+            Some(current.as_str())
+        );
 
         git::capture(
             cwd,
@@ -977,5 +1015,28 @@ mod tests {
             store.checkpoint(&thread, 1).unwrap().unwrap().status,
             CheckpointStatus::Ready
         );
+    }
+
+    #[tokio::test]
+    async fn every_rewind_attempt_keeps_its_own_backup() {
+        let repo = repository(true).await;
+        let cwd = repo.path();
+        let store = Store::open_in_memory().unwrap();
+        let thread = thread(&store, cwd);
+        let checkpoints = Checkpoints::default();
+        checkpoints.baseline(&store, &thread, cwd, 0).await;
+        std::fs::write(cwd.join("kept.txt"), "first\n").unwrap();
+        let first = checkpoints.restore(&store, &thread, cwd, 0).await.unwrap();
+        std::fs::write(cwd.join("kept.txt"), "second\n").unwrap();
+        let second = checkpoints.restore(&store, &thread, cwd, 0).await.unwrap();
+        assert_ne!(first.backup, second.backup);
+        let show = |backup: &str| format!("{backup}:kept.txt");
+        assert_eq!(git(cwd, &["show", &show(&first.backup)]).await, "first\n");
+        assert_eq!(git(cwd, &["show", &show(&second.backup)]).await, "second\n");
+        checkpoints.finish(cwd, &thread, second).await;
+        assert_eq!(git(cwd, &["show", &show(&first.backup)]).await, "first\n");
+        checkpoints.finish(cwd, &thread, first).await;
+        let prefix = format!("{REF_PREFIX}/{}/backup/", thread.as_str());
+        assert!(git::refs_under(cwd, &prefix).await.unwrap().is_empty());
     }
 }

@@ -492,17 +492,13 @@ pub async fn restore(cwd: &Path, reference: &str) -> Result<(), CheckpointError>
 }
 
 async fn restore_tree(cwd: &Path, commit: &str) -> Result<(), CheckpointError> {
-    let listed = GitCommand::new(cwd)
-        .args(["ls-tree", "-r", "--name-only", "-z", commit, "--", "."])
+    let tree = format!("--with-tree={commit}");
+    let tracked = GitCommand::new(cwd)
+        .args(["ls-files", "--cached", &tree, "-z", "--", "."])
         .max_output_bytes(4096)
         .run()
         .await?;
-    if listed.stdout.is_empty() {
-        GitCommand::new(cwd)
-            .args(["rm", "-r", "-q", "--ignore-unmatch", "--", "."])
-            .run()
-            .await?;
-    } else {
+    if !tracked.stdout.is_empty() {
         GitCommand::new(cwd)
             .args([
                 "restore",
@@ -879,5 +875,25 @@ pub(crate) mod tests {
             capture(plain.path(), "refs/s1/checkpoints/t/ordinal/0", None, None).await,
             Err(CheckpointError::NotARepository)
         ));
+    }
+
+    #[tokio::test]
+    async fn restoring_an_empty_tree_removes_files_with_staged_and_unstaged_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        git(cwd, &["init", "-q", "-b", "main"]).await;
+        let reference = "refs/s1/checkpoints/t/ordinal/0";
+        capture(cwd, reference, None, None).await.unwrap();
+        std::fs::write(cwd.join("new.txt"), "staged\n").unwrap();
+        git(cwd, &["add", "new.txt"]).await;
+        std::fs::write(cwd.join("new.txt"), "edited again\n").unwrap();
+        std::fs::create_dir(cwd.join("nested")).unwrap();
+        std::fs::write(cwd.join("nested/loose.txt"), "loose\n").unwrap();
+
+        restore(cwd, reference).await.unwrap();
+
+        assert!(!cwd.join("new.txt").exists());
+        assert!(!cwd.join("nested").exists());
+        assert_eq!(git(cwd, &["ls-files"]).await, "");
     }
 }
