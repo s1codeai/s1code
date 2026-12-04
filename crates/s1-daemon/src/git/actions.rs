@@ -796,7 +796,7 @@ impl Engine {
         let oid = worktree::resolve_commit(&root, &reference)
             .await
             .map_err(|_| failure("branch_changed"))?;
-        let refspec = format!("{oid}:{destination}");
+        let refspec = format!("{reference}:{destination}");
         drop(guard);
         let args = ["push", "--porcelain", "--", &target.remote, &refspec];
         let output = git
