@@ -1,0 +1,186 @@
+use nsh_core::prelude::*;
+use s1_protocol::ops::{Empty, WorktreeCleanup, WorktreeList, WorktreeRemove};
+use s1_protocol::worktree::{
+    ManagedWorktree, WorktreeCleanupReport, WorktreeCleanupRules, WorktreePathParams,
+    WorktreeRemoval,
+};
+
+use crate::codes::{
+    WorktreeCleanupCause, WorktreeCleanupTrigger, WorktreeKeepWhen, WorktreeProtection,
+    WorktreeRemovalOutcome,
+};
+use crate::session;
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct WorktreeCleanupRulesView {
+    pub keep_when: WorktreeKeepWhen,
+    pub after_days: Option<u32>,
+    pub settled_after_days: Option<u32>,
+    pub on_merge: bool,
+    pub on_delete: bool,
+    pub unchanged: bool,
+}
+
+impl From<&WorktreeCleanupRules> for WorktreeCleanupRulesView {
+    fn from(rules: &WorktreeCleanupRules) -> Self {
+        Self {
+            keep_when: rules.worktree_keep_when.into(),
+            after_days: rules.worktree_after_days,
+            settled_after_days: rules.worktree_settled_after_days,
+            on_merge: rules.worktree_on_merge,
+            on_delete: rules.worktree_on_delete,
+            unchanged: rules.worktree_unchanged,
+        }
+    }
+}
+
+impl From<WorktreeCleanupRulesView> for WorktreeCleanupRules {
+    fn from(rules: WorktreeCleanupRulesView) -> Self {
+        Self {
+            worktree_keep_when: rules.keep_when.into(),
+            worktree_after_days: rules.after_days,
+            worktree_settled_after_days: rules.settled_after_days,
+            worktree_on_merge: rules.on_merge,
+            worktree_on_delete: rules.on_delete,
+            worktree_unchanged: rules.unchanged,
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeMemberView {
+    pub thread_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct ManagedWorktreeView {
+    pub path: String,
+    pub branch: Option<String>,
+    pub threads: Vec<WorktreeMemberView>,
+    pub orphan: bool,
+    pub dirty_files: Option<u32>,
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    pub unmerged: Option<bool>,
+    pub protection: Option<WorktreeProtection>,
+}
+
+impl From<ManagedWorktree> for ManagedWorktreeView {
+    fn from(entry: ManagedWorktree) -> Self {
+        Self {
+            path: entry.path,
+            branch: entry.branch,
+            threads: entry
+                .threads
+                .into_iter()
+                .map(|thread| WorktreeMemberView {
+                    thread_id: thread.thread_id.to_string(),
+                    title: thread.title,
+                })
+                .collect(),
+            orphan: entry.orphan,
+            dirty_files: entry.dirty_files,
+            ahead: entry.ahead,
+            behind: entry.behind,
+            unmerged: entry.unmerged,
+            protection: entry.protection.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeGroupView {
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    pub worktrees: Vec<ManagedWorktreeView>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeRemovalView {
+    pub path: String,
+    pub project_name: Option<String>,
+    pub outcome: WorktreeRemovalOutcome,
+    pub thread_titles: Vec<String>,
+    pub reason: Option<WorktreeProtection>,
+    pub cause: Option<WorktreeCleanupCause>,
+}
+
+impl From<WorktreeRemoval> for WorktreeRemovalView {
+    fn from(removal: WorktreeRemoval) -> Self {
+        Self {
+            path: removal.path,
+            project_name: removal.project_name,
+            outcome: removal.outcome.into(),
+            thread_titles: removal.thread_titles,
+            reason: removal.reason.map(Into::into),
+            cause: removal.cause.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeCleanupReportView {
+    pub trigger: WorktreeCleanupTrigger,
+    pub at: f64,
+    pub removed: u32,
+    pub kept: u32,
+    pub failed: u32,
+    pub omitted_count: u32,
+    pub entries: Vec<WorktreeRemovalView>,
+}
+
+impl From<WorktreeCleanupReport> for WorktreeCleanupReportView {
+    fn from(report: WorktreeCleanupReport) -> Self {
+        Self {
+            trigger: report.trigger.into(),
+            at: report.at as f64,
+            removed: report.removed,
+            kept: report.kept,
+            failed: report.failed,
+            omitted_count: report.omitted_count,
+            entries: report.entries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorktreeListView {
+    pub groups: Vec<WorktreeGroupView>,
+    pub last_run: Option<WorktreeCleanupReportView>,
+}
+
+pub async fn list() -> Option<WorktreeListView> {
+    let listed = session::current()?
+        .request::<WorktreeList>(&Empty {})
+        .await
+        .ok()?;
+    let groups = s1_client_core::workspace::group_worktrees(listed.worktrees);
+    Some(WorktreeListView {
+        groups: groups
+            .into_iter()
+            .map(|group| WorktreeGroupView {
+                project_id: group.project_id.map(|id| id.to_string()),
+                project_name: group.project_name,
+                worktrees: group.worktrees.into_iter().map(Into::into).collect(),
+            })
+            .collect(),
+        last_run: listed.last_run.map(Into::into),
+    })
+}
+
+pub async fn remove(path: String) -> Option<WorktreeRemovalView> {
+    session::current()?
+        .request::<WorktreeRemove>(&WorktreePathParams { path })
+        .await
+        .ok()
+        .map(Into::into)
+}
+
+pub async fn cleanup() -> Option<WorktreeCleanupReportView> {
+    session::current()?
+        .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .ok()
+        .map(Into::into)
+}

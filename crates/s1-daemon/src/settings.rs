@@ -22,6 +22,7 @@ pub struct Change {
     pub relaunch: Vec<String>,
     pub models: bool,
     pub maintenance: bool,
+    pub cleanup: bool,
 }
 
 impl SettingsStore {
@@ -128,6 +129,21 @@ impl SettingsStore {
         if let Some(launch) = params.worktree_launch {
             next.worktree_launch = launch;
         }
+        if let Some(cleanup) = params.worktree_cleanup {
+            if cleanup
+                .worktree_after_days
+                .is_some_and(|days| !(1..=3650).contains(&days))
+            {
+                return Err(invalid("worktree_after_days"));
+            }
+            if cleanup
+                .worktree_settled_after_days
+                .is_some_and(|days| days > 3650)
+            {
+                return Err(invalid("worktree_settled_after_days"));
+            }
+            next.worktree_cleanup = cleanup;
+        }
         if next != before {
             self.persist(&next)?;
             *guard = next.clone();
@@ -152,6 +168,7 @@ impl SettingsStore {
         }
         Ok(Change {
             maintenance: before.maintenance != next.maintenance,
+            cleanup: before.worktree_cleanup != next.worktree_cleanup,
             settings: next,
             relaunch,
             models,

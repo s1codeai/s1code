@@ -3375,3 +3375,177 @@ git.action.error.hostKey:
 git.action.error.remote:
   en: "Git could not reach the remote repository."
   zh-CN: "Git 无法访问远端仓库。"
+settings.worktree.manage:
+  en: "Worktrees"
+  zh-CN: "Worktree"
+thread.worktreeRemoved:
+  en: "This thread’s worktree was removed."
+  zh-CN: "此对话的 Worktree 已移除。"
+worktree.remove:
+  en: "Remove"
+  zh-CN: "移除"
+worktree.removeTitle:
+  en: "Remove this worktree?"
+  zh-CN: "移除此 Worktree？"
+worktree.removeHint:
+  en: "Git keeps the branch and its commits."
+  zh-CN: "Git 会保留此分支及其提交。"
+worktree.refresh:
+  en: "Refresh"
+  zh-CN: "刷新"
+worktree.empty:
+  en: "No managed worktrees"
+  zh-CN: "没有受管 Worktree"
+worktree.unknownProject:
+  en: "Unknown project"
+  zh-CN: "未知工作区"
+worktree.operationFailed:
+  en: "Could not complete the worktree operation."
+  zh-CN: "无法完成 Worktree 操作。"
+worktree.status.available:
+  en: "Available to remove"
+  zh-CN: "可移除"
+worktree.status.merged:
+  en: "All commits are in the default branch"
+  zh-CN: "所有提交均已进入默认分支"
+worktree.protection.symlink:
+  en: "Worktree is a symbolic link"
+  zh-CN: "Worktree 是符号链接"
+worktree.protection.outsideManaged:
+  en: "Outside the managed worktree folder"
+  zh-CN: "位于受管 Worktree 目录之外"
+worktree.protection.notLinked:
+  en: "Not a linked worktree"
+  zh-CN: "没有登记为链接 Worktree"
+worktree.protection.dirty:
+  en: "Has uncommitted changes"
+  zh-CN: "有未提交的改动"
+worktree.protection.ignoredFiles:
+  en: "Has ignored files"
+  zh-CN: "包含已忽略的文件"
+worktree.protection.running:
+  en: "Thread is running or has pending work"
+  zh-CN: "线程正在运行或有待办任务"
+worktree.protection.sessionOpen:
+  en: "Provider session is still open"
+  zh-CN: "Provider 会话仍在打开"
+worktree.protection.terminalOpen:
+  en: "Terminal is still open"
+  zh-CN: "终端仍在打开"
+worktree.protection.shared:
+  en: "Shared by multiple threads"
+  zh-CN: "由多个对话共享"
+worktree.protection.unmerged:
+  en: "Has commits beyond the default branch"
+  zh-CN: "有尚未进入默认分支的提交"
+worktree.protection.operationInProgress:
+  en: "A Git operation is in progress"
+  zh-CN: "Git 操作正在进行"
+worktree.protection.locked:
+  en: "Worktree is locked"
+  zh-CN: "Worktree 已锁定"
+worktree.protection.orphan:
+  en: "Orphan worktree"
+  zh-CN: "孤立的 Worktree"
+worktree.protection.containsProject:
+  en: "Contains a project checkout"
+  zh-CN: "包含工作区的检出目录"
+worktree.protection.inspectionFailed:
+  en: "Could not verify removal safety"
+  zh-CN: "无法确认是否可以安全移除"
+worktree.protection.noRule:
+  en: "No cleanup rules apply"
+  zh-CN: "未满足清理规则"
+worktree.protection.changedSinceCheck:
+  en: "Worktree or cleanup settings changed during inspection"
+  zh-CN: "检查期间 Worktree 或清理设置已变化"
+worktree.cleanup.label:
+  en: "Cleanup"
+  zh-CN: "清理"
+worktree.cleanup.keepWhen:
+  en: "Keep worktrees with local changes"
+  zh-CN: "保留有本机改动的 Worktree"
+worktree.cleanup.anyFiles:
+  en: "Any local files"
+  zh-CN: "任何本机文件"
+worktree.cleanup.uncommitted:
+  en: "Uncommitted changes"
+  zh-CN: "未提交的改动"
+worktree.cleanup.tracked:
+  en: "Edited tracked files"
+  zh-CN: "已修改的跟踪文件"
+worktree.cleanup.afterDays:
+  en: "Delete inactive worktrees"
+  zh-CN: "删除不活跃的 Worktree"
+worktree.cleanup.afterSettledDays:
+  en: "Delete settled worktrees"
+  zh-CN: "删除已结算的 Worktree"
+worktree.cleanup.daysHint:
+  en: "Days. Leave empty to turn this rule off."
+  zh-CN: "天数。留空可关闭此规则。"
+worktree.cleanup.off:
+  en: "Off"
+  zh-CN: "关闭"
+worktree.cleanup.invalidDays:
+  en: "Enter a whole number of days up to 3650."
+  zh-CN: "请输入不超过 3650 的整数天数。"
+worktree.cleanup.onDelete:
+  en: "Delete worktrees with deleted threads"
+  zh-CN: "删除已移除对话的 Worktree"
+worktree.cleanup.onMerge:
+  en: "Delete merged worktrees"
+  zh-CN: "删除已合并的 Worktree"
+worktree.cleanup.onUnchanged:
+  en: "Delete unchanged worktrees"
+  zh-CN: "删除无改动的 Worktree"
+worktree.cleanup.unchangedHint:
+  en: "Remove worktrees with no commits beyond the default branch."
+  zh-CN: "移除没有超出默认分支提交的 Worktree。"
+worktree.cleanup.deleteNow:
+  en: "Delete now"
+  zh-CN: "立即删除"
+worktree.cleanup.deleting:
+  en: "Deleting…"
+  zh-CN: "正在删除…"
+worktree.cleanup.lastRun:
+  en: "Last run"
+  zh-CN: "上次清理"
+worktree.cleanup.summary:
+  en: "%{removed} removed, %{kept} kept, %{failed} failed"
+  zh-CN: "已移除 %{removed} 项，保留 %{kept} 项，失败 %{failed} 项"
+worktree.cleanup.detail:
+  en: "%{outcome} · %{reason}"
+  zh-CN: "%{outcome} · %{reason}"
+worktree.cleanup.omitted:
+  en: "%{count} additional results"
+  zh-CN: "另有 %{count} 项结果"
+worktree.cleanup.removed:
+  en: "Removed"
+  zh-CN: "已移除"
+worktree.cleanup.kept:
+  en: "Kept"
+  zh-CN: "已保留"
+worktree.cleanup.failed:
+  en: "Failed"
+  zh-CN: "失败"
+worktree.cleanup.manual:
+  en: "Removed manually"
+  zh-CN: "手动移除"
+worktree.cleanup.threadDeleted:
+  en: "Thread was deleted"
+  zh-CN: "对话已删除"
+worktree.cleanup.inactive:
+  en: "Inactive thread"
+  zh-CN: "不活跃的对话"
+worktree.cleanup.settled:
+  en: "Settled thread"
+  zh-CN: "已结算的对话"
+worktree.cleanup.merged:
+  en: "Merged worktree"
+  zh-CN: "已合并的 Worktree"
+worktree.cleanup.unchanged:
+  en: "Unchanged worktree"
+  zh-CN: "无改动的 Worktree"
+worktree.cleanup.trackedHint:
+  en: "Cleanup can delete untracked files with this option."
+  zh-CN: "使用此选项时，清理可以删除未跟踪文件。"

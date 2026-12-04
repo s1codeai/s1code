@@ -56,6 +56,7 @@ pub struct Engine {
     paths: Mutex<DaemonPaths>,
     refresh_now: tokio::sync::Notify,
     terminals: Arc<crate::terminal::Terminals>,
+    pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
 }
 
 impl Engine {
@@ -86,6 +87,7 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             refresh_now: tokio::sync::Notify::new(),
             terminals: Arc::default(),
+            worktree_cleanup_requested: Arc::default(),
         })
     }
 
@@ -182,6 +184,9 @@ impl Engine {
             self.shared.launcher.forget(id);
         }
         self.publish_agents();
+        if change.cleanup {
+            self.request_worktree_cleanup();
+        }
         if change.maintenance {
             self.refresh_now.notify_one();
         }
@@ -437,6 +442,9 @@ impl Engine {
 
     pub(crate) fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
         let thread = self.store().thread(thread_id)?;
+        if thread.worktree_removed {
+            return Err(RpcError::not_found("worktree", thread_id));
+        }
         let project = self.store().project(&thread.project_id)?;
         match thread.worktree_path {
             Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
@@ -481,6 +489,7 @@ impl Engine {
         self.stop_runtime(thread_id).await;
         self.terminals.close_thread(thread_id);
         let children = self.store().delete_thread(thread_id)?;
+        self.request_worktree_cleanup();
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ThreadRemoved {
             thread_id: thread_id.clone(),
@@ -701,6 +710,23 @@ impl Engine {
                 let report = self.store().context_report(&params.thread_id)?;
                 to_value(Ok(s1_protocol::context::ThreadContext { report }))
             }
+            s1_protocol::ops::WorktreeList::NAME => {
+                request.params::<s1_protocol::ops::WorktreeList>()?;
+                to_value(self.managed_worktrees().await)
+            }
+            s1_protocol::ops::WorktreeRemove::NAME => {
+                let params = request.params::<s1_protocol::ops::WorktreeRemove>()?;
+                to_value(self.remove_managed_worktree(Path::new(&params.path)).await)
+            }
+            s1_protocol::ops::WorktreeCleanup::NAME => {
+                request.params::<s1_protocol::ops::WorktreeCleanup>()?;
+                to_value(
+                    self.run_worktree_cleanup(
+                        s1_protocol::worktree::WorktreeCleanupTrigger::Manual,
+                    )
+                    .await,
+                )
+            }
             GitStatusRefresh::NAME => {
                 let params = request.params::<GitStatusRefresh>()?;
                 to_value(crate::git::status::refresh_thread(&self.shared, &params.thread_id).await)
@@ -799,6 +825,7 @@ impl Engine {
             }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;
+                let _workspace = self.workspace_creation().lock().await;
                 let cwd = self.thread_workspace(&params.thread_id)?;
                 to_value(self.terminals.open(
                     params.thread_id,
@@ -1045,6 +1072,10 @@ impl Engine {
         }
         if thread.archived {
             self.terminals.close_thread(&thread.thread_id);
+            if !before.archived {
+                self.reload(&thread.thread_id);
+                self.request_worktree_cleanup();
+            }
         }
         self.hub().publish_env(&EnvEvent::ThreadUpserted {
             thread: Box::new(thread.clone()),
@@ -1083,6 +1114,10 @@ impl Engine {
                 pinned: None,
             };
             let side = self.store().update_thread(&patch, now_ms())?;
+            if archived {
+                self.terminals.close_thread(&side.thread_id);
+                self.reload(&side.thread_id);
+            }
             self.hub().publish_env(&EnvEvent::ThreadUpserted {
                 thread: Box::new(side),
             });
@@ -1097,6 +1132,9 @@ impl Engine {
         message: NewMessage,
     ) -> Result<MessageAccepted, RpcError> {
         let thread = self.store().thread(thread_id)?;
+        if thread.worktree_removed {
+            return Err(RpcError::not_found("worktree", thread_id));
+        }
         let busy = thread.status.is_busy() || self.store().queue_len(thread_id)? > 0;
         let accepted = match self
             .store()

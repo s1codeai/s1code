@@ -1,0 +1,135 @@
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{ProjectId, ThreadId};
+use crate::model::Timestamp;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorktreeKeepWhen {
+    AnyLocalFiles,
+    #[default]
+    UncommittedChanges,
+    TrackedChanges,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorktreeCleanupRules {
+    pub worktree_keep_when: WorktreeKeepWhen,
+    pub worktree_after_days: Option<u32>,
+    pub worktree_settled_after_days: Option<u32>,
+    pub worktree_on_merge: bool,
+    pub worktree_on_delete: bool,
+    pub worktree_unchanged: bool,
+}
+
+impl WorktreeCleanupRules {
+    pub fn enabled(&self) -> bool {
+        self.worktree_after_days.is_some()
+            || self.worktree_settled_after_days.is_some()
+            || self.worktree_on_merge
+            || self.worktree_on_delete
+            || self.worktree_unchanged
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeProtection {
+    Symlink,
+    OutsideManaged,
+    NotLinked,
+    Dirty,
+    IgnoredFiles,
+    Running,
+    SessionOpen,
+    TerminalOpen,
+    Shared,
+    Unmerged,
+    OperationInProgress,
+    Locked,
+    Orphan,
+    ContainsProject,
+    InspectionFailed,
+    NoRule,
+    ChangedSinceCheck,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeMember {
+    pub thread_id: ThreadId,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagedWorktree {
+    pub path: String,
+    pub project_id: Option<ProjectId>,
+    pub project_name: Option<String>,
+    pub branch: Option<String>,
+    pub threads: Vec<WorktreeMember>,
+    pub orphan: bool,
+    pub dirty_files: Option<u32>,
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    pub unmerged: Option<bool>,
+    pub protection: Option<WorktreeProtection>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreePathParams {
+    pub path: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeRemovalOutcome {
+    Removed,
+    Kept,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeCleanupCause {
+    Manual,
+    ThreadDeleted,
+    Inactive,
+    Settled,
+    Merged,
+    Unchanged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeRemoval {
+    pub path: String,
+    pub project_name: Option<String>,
+    pub outcome: WorktreeRemovalOutcome,
+    pub thread_titles: Vec<String>,
+    pub reason: Option<WorktreeProtection>,
+    pub cause: Option<WorktreeCleanupCause>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeCleanupTrigger {
+    Automatic,
+    Manual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeCleanupReport {
+    pub trigger: WorktreeCleanupTrigger,
+    pub at: Timestamp,
+    pub removed: u32,
+    pub kept: u32,
+    pub failed: u32,
+    pub omitted_count: u32,
+    pub entries: Vec<WorktreeRemoval>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeList {
+    pub worktrees: Vec<ManagedWorktree>,
+    pub last_run: Option<WorktreeCleanupReport>,
+}

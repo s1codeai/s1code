@@ -548,6 +548,46 @@ impl Client {
         workbench::project_worktree_options(project_id).await
     }
 
+    pub async fn managed_worktrees(env_id: String) -> Option<crate::worktree::WorktreeListView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::list().await
+    }
+
+    pub async fn remove_worktree(
+        env_id: String,
+        path: String,
+    ) -> Option<crate::worktree::WorktreeRemovalView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::remove(path).await
+    }
+
+    pub async fn run_worktree_cleanup(
+        env_id: String,
+    ) -> Option<crate::worktree::WorktreeCleanupReportView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::cleanup().await
+    }
+
+    pub async fn update_worktree_cleanup(
+        env_id: String,
+        rules: crate::worktree::WorktreeCleanupRulesView,
+    ) -> ActionResult {
+        run(
+            &env_id,
+            Ok(Action::UpdateSettings(SettingsUpdateParams {
+                worktree_cleanup: Some(rules.into()),
+                ..SettingsUpdateParams::default()
+            })),
+        )
+        .await
+    }
+
     pub async fn git_action_info(
         env_id: String,
         thread_id: String,

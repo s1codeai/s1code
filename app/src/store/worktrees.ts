@@ -1,0 +1,19 @@
+import { Client, type WorktreeCleanupRulesView } from "s1-native";
+import { LOCAL, settings } from "./client";
+
+export type {
+  ManagedWorktreeView,
+  WorktreeCleanupCause,
+  WorktreeCleanupReportView,
+  WorktreeCleanupRulesView,
+  WorktreeKeepWhen,
+  WorktreeListView,
+  WorktreeProtection,
+  WorktreeRemovalOutcome,
+} from "s1-native";
+
+export const managedWorktrees = () => Client.managedWorktrees(LOCAL);
+export const removeWorktree = (path: string) => Client.removeWorktree(LOCAL, path);
+export const runWorktreeCleanup = () => Client.runWorktreeCleanup(LOCAL);
+export const saveWorktreeCleanup = (patch: Partial<WorktreeCleanupRulesView>) =>
+  Client.updateWorktreeCleanup(LOCAL, { ...settings().worktreeCleanup, ...patch });

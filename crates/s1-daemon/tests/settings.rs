@@ -497,6 +497,25 @@ async fn worktree_locations_preserve_history_and_reject_invalid_roots() {
         }
     }
     assert!(created.iter().all(|path| path.join(".git").is_file()));
+    let orphan = std::path::Path::new(&b).join("unowned/orphan");
+    std::fs::create_dir_all(&orphan).unwrap();
+    let list = h
+        .client
+        .request::<s1_protocol::ops::WorktreeList>(&Empty {})
+        .await
+        .unwrap();
+    assert!(
+        list.worktrees
+            .iter()
+            .any(|worktree| worktree.orphan && worktree.path.ends_with("/unowned/orphan"))
+    );
+    for path in &created {
+        assert!(
+            list.worktrees
+                .iter()
+                .any(|worktree| std::path::Path::new(&worktree.path) == path)
+        );
+    }
     for (value, reason) in [
         ("relative", "not_absolute"),
         ("/", "filesystem_root"),
@@ -529,4 +548,209 @@ async fn a_project_exposes_checkout_refs_before_a_thread_exists() {
     assert_eq!(result["current_branch"], "main");
     assert_eq!(result["refs"]["branches"][0]["name"], "main");
     assert!(h.store.threads().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
+    use s1_protocol::ops::WorkspaceStrategy;
+    use s1_protocol::rpc::Request;
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let owned = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("cleanup/owned".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = owned.worktree_path.as_deref().unwrap();
+    let remove = Request {
+        id: "remove".into(),
+        op: "worktree.remove".into(),
+        params: serde_json::json!({ "path": path }),
+    };
+    std::fs::write(std::path::Path::new(path).join("uncommitted"), "keep").unwrap();
+    let result = h.engine.handle(&remove).await.unwrap();
+    assert_eq!(result["reason"], "dirty");
+    let cleanup = Request {
+        id: "sweep".into(),
+        op: "worktree.cleanup".into(),
+        params: serde_json::json!({}),
+    };
+    let report = h.engine.handle(&cleanup).await.unwrap();
+    assert_eq!(report["kept"], 1);
+    assert_eq!(report["entries"][0]["reason"], "dirty");
+    assert!(std::path::Path::new(path).exists());
+    std::fs::remove_file(std::path::Path::new(path).join("uncommitted")).unwrap();
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(&h.project.workspace_root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    git(&["worktree", "lock", path]);
+    assert_eq!(h.engine.handle(&remove).await.unwrap()["reason"], "locked");
+    git(&["worktree", "unlock", path]);
+    let alias = std::path::Path::new(path).with_file_name("symlink");
+    std::os::unix::fs::symlink(path, &alias).unwrap();
+    let mut check = remove.clone();
+    check.params["path"] = serde_json::json!(alias);
+    assert_eq!(h.engine.handle(&check).await.unwrap()["reason"], "symlink");
+    check.params["path"] = serde_json::json!(h._dir.path().join("outside"));
+    assert_eq!(
+        h.engine.handle(&check).await.unwrap()["reason"],
+        "outside_managed"
+    );
+    h.store
+        .set_status(
+            &owned.thread_id,
+            s1_protocol::model::ThreadStatus::Running,
+            0,
+        )
+        .unwrap();
+    assert_eq!(h.engine.handle(&remove).await.unwrap()["reason"], "running");
+    h.store
+        .set_status(&owned.thread_id, s1_protocol::model::ThreadStatus::Idle, 0)
+        .unwrap();
+    h.engine.mcp().rosters.open(&owned.thread_id);
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "session_open"
+    );
+    h.engine.mcp().rosters.close(&owned.thread_id);
+    git(&[
+        "-C",
+        path,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Unmerged",
+    ]);
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["reason"],
+        "unmerged"
+    );
+    git(&["-C", path, "reset", "--hard", "main"]);
+    let shared = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::ExistingWorktree {
+                worktree_path: path.into(),
+                branch: None,
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.engine.handle(&remove).await.unwrap()["reason"], "shared");
+    h.client
+        .request::<ThreadDelete>(&ThreadRef {
+            thread_id: shared.thread_id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        h.engine.handle(&remove).await.unwrap()["outcome"],
+        "removed"
+    );
+    assert!(!std::path::Path::new(path).exists());
+    git(&["show-ref", "--verify", "refs/heads/cleanup/owned"]);
+    let state = serde_json::to_value(h.store.thread(&owned.thread_id).unwrap()).unwrap();
+    assert_eq!(state["worktree_removed"], true);
+}
+
+#[tokio::test]
+async fn cleanup_rules_keep_orphans_and_record_removed_deleted_threads() {
+    use s1_protocol::ops::{WorkspaceStrategy, WorktreeCleanup, WorktreeList};
+    use s1_protocol::worktree::{WorktreeCleanupCause, WorktreeCleanupRules, WorktreeProtection};
+
+    let h = harness(Duration::ZERO).await;
+    seed_git(&h);
+    h.engine.set_paths(DaemonPaths {
+        home: h._dir.path().join("daemon"),
+        ..DaemonPaths::default()
+    });
+    let owned = h
+        .client
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                base_ref: "main".into(),
+                branch: Some("cleanup/deleted".into()),
+                start_from_origin: Some(false),
+            }),
+            ..create(&h)
+        })
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(owned.worktree_path.unwrap());
+    let orphan = path.with_file_name("orphan-folder");
+    std::fs::create_dir(&orphan).unwrap();
+
+    h.client
+        .request::<ThreadDelete>(&ThreadRef {
+            thread_id: owned.thread_id,
+        })
+        .await
+        .unwrap();
+    let disabled = h
+        .client
+        .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    assert_eq!((disabled.removed, disabled.kept), (0, 2));
+    assert!(
+        disabled
+            .entries
+            .iter()
+            .any(|entry| entry.reason == Some(WorktreeProtection::NoRule))
+    );
+    update(
+        &h,
+        SettingsUpdateParams {
+            worktree_cleanup: Some(WorktreeCleanupRules {
+                worktree_on_delete: true,
+                ..WorktreeCleanupRules::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let report = h
+        .client
+        .request::<WorktreeCleanup>(&Empty {})
+        .await
+        .unwrap();
+    assert_eq!((report.removed, report.kept, report.failed), (1, 1, 0));
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| entry.cause == Some(WorktreeCleanupCause::ThreadDeleted))
+    );
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| entry.reason == Some(WorktreeProtection::Orphan))
+    );
+    assert!(!path.exists());
+    assert!(orphan.exists());
+    let list = h.client.request::<WorktreeList>(&Empty {}).await.unwrap();
+    assert_eq!(list.last_run, Some(report));
 }

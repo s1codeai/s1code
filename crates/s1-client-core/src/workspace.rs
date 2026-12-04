@@ -59,3 +59,29 @@ pub fn worktree_options(
         previous,
     }
 }
+
+pub struct WorktreeGroup {
+    pub project_id: Option<ProjectId>,
+    pub project_name: Option<String>,
+    pub worktrees: Vec<s1_protocol::worktree::ManagedWorktree>,
+}
+
+pub fn group_worktrees(
+    worktrees: Vec<s1_protocol::worktree::ManagedWorktree>,
+) -> Vec<WorktreeGroup> {
+    let mut groups = std::collections::BTreeMap::new();
+    for worktree in worktrees {
+        groups
+            .entry((worktree.project_name.clone(), worktree.project_id.clone()))
+            .or_insert_with(Vec::new)
+            .push(worktree);
+    }
+    groups
+        .into_iter()
+        .map(|((project_name, project_id), worktrees)| WorktreeGroup {
+            project_id,
+            project_name,
+            worktrees,
+        })
+        .collect()
+}

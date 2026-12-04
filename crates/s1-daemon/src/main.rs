@@ -270,6 +270,7 @@ async fn serve(
         println!("S1_DEV_WS_PORT={port}");
     }
     engine.spawn_agent_refresh();
+    engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {

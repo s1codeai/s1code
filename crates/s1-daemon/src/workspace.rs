@@ -122,7 +122,7 @@ impl Engine {
             .unwrap_or(true)
     }
 
-    fn default_worktrees_root(&self) -> PathBuf {
+    pub(crate) fn default_worktrees_root(&self) -> PathBuf {
         let home = self.home();
         if home.as_os_str().is_empty() {
             std::env::temp_dir().join("s1code-worktrees")

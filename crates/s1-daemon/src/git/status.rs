@@ -14,6 +14,9 @@ pub(crate) async fn refresh_thread(
     id: &ThreadId,
 ) -> Result<Option<GitStatus>, RpcError> {
     let thread = shared.store.thread(id)?;
+    if thread.worktree_removed {
+        return Ok(None);
+    }
     let project = shared.store.project(&thread.project_id)?;
     let path = thread
         .worktree_path

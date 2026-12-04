@@ -12,6 +12,7 @@ import { agentName, workspaceName } from "../shell/names";
 import {
   detailsOpen,
   openSideChat,
+  openSettings,
   searchOpen,
   setSearchOpen,
   setSettingsOpen,
@@ -58,6 +59,7 @@ function items(): CommandItem[] {
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
       : [
@@ -105,6 +107,7 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:worktrees") openSettings("workspaces");
   else if (id === "action:workbench") toggleWorkbench();
   else if (id === "action:details") toggleDetails();
   else if (id === "action:maximize") toggleWorkbenchMaximized();

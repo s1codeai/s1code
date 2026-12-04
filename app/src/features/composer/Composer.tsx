@@ -1,3 +1,4 @@
+import { Txt } from "../../ui/Txt";
 import { signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import {
@@ -121,6 +122,9 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
+      <If when={scope.thread()?.worktreeRemoved}>
+        <Txt testID={id("worktree-removed")} tone="warning">{t("thread.worktreeRemoved")}</Txt>
+      </If>
       <View class="w-full gap-1">
         <ComposerBar
           project={projectOf(scope.thread())}
@@ -149,7 +153,7 @@ export function Composer() {
           onChange={(value) => setDraft(scope.threadId(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || sending()}
+          disabled={!draft().trim() || sending() || scope.thread()?.worktreeRemoved === true}
           onSend={(text) => void send(text)}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}

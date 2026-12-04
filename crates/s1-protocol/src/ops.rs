@@ -479,3 +479,22 @@ op!(
     crate::workbench::GitPushParams,
     crate::workbench::GitPushResult
 );
+
+op!(
+    WorktreeList,
+    "worktree.list",
+    Empty,
+    crate::worktree::WorktreeList
+);
+op!(
+    WorktreeRemove,
+    "worktree.remove",
+    crate::worktree::WorktreePathParams,
+    crate::worktree::WorktreeRemoval
+);
+op!(
+    WorktreeCleanup,
+    "worktree.cleanup",
+    Empty,
+    crate::worktree::WorktreeCleanupReport
+);

@@ -150,6 +150,8 @@ pub struct Settings {
     #[serde(default)]
     pub worktree_launch: WorktreeLaunchSettings,
     #[serde(default)]
+    pub worktree_cleanup: crate::worktree::WorktreeCleanupRules,
+    #[serde(default)]
     pub previous_worktrees_directories: Vec<String>,
 }
 
@@ -200,6 +202,8 @@ pub struct SettingsUpdateParams {
     pub worktrees_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_launch: Option<WorktreeLaunchSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupRules>,
 }
 
 #[cfg(test)]

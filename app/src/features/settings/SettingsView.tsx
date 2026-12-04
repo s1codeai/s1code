@@ -63,6 +63,8 @@ const searchIndex: [SettingsPage, string, () => string][] = [
   ["workspaces", "settings.workspace.agent", () => t("settings.workspace.agent")],
   ["chat", "settings.worktree.defaultWorkspace", () => t("settings.worktree.defaultWorkspace")],
   ["workspaces", "new.worktree.startFromOrigin", () => t("new.worktree.startFromOrigin")],
+  ["workspaces", "settings.worktree.manage", () => t("settings.worktree.manage")],
+  ["workspaces", "worktree.cleanup.label", () => t("worktree.cleanup.label")],
   ["workspaces", "settings.worktree.location", () => t("settings.worktree.location")],
   ["archived", "settings.archived.restore", () => t("settings.archived.restore")],
   ["shortcuts", "settings.key.newChat", () => t("settings.key.newChat")],
@@ -240,7 +242,7 @@ function Content() {
           </Txt>
         </If>
       </TitleBar>
-      <Scroll class="flex-1" contentClass="items-center pb-12">
+      <Scroll testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
         <View
           testID="settings-content"
           class="w-full max-w-[680px]"

@@ -181,6 +181,7 @@ mod tests {
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,
+            worktree_removed: false,
             branch: None,
             git_status: None,
             context_updated_at: None,

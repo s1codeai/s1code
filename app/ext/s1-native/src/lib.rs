@@ -15,17 +15,21 @@ mod terminal;
 mod views;
 mod workbench;
 mod workspace;
+mod worktree;
 
 use nsh_core::prelude::*;
 
 pub use client::Client;
-pub use codes::GitQuickAction;
 pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextKind, ContextResetReason,
     CreationSource, Decision, DelegationStatus, DiffScope, EditorKind, EntryKind, EnvironmentKind,
     FollowUp, GitFileStatus, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason,
     PermissionMode, PlanEntryStatus, RollbackReason, SystemCode, TerminalChunkKind, ThreadStatus,
     Transport,
+};
+pub use codes::{
+    GitQuickAction, WorktreeCleanupCause, WorktreeCleanupTrigger, WorktreeKeepWhen,
+    WorktreeProtection, WorktreeRemovalOutcome,
 };
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
@@ -39,6 +43,10 @@ pub use views::{
     WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
 };
 pub use views::{GitActionInfoView, GitActionView, GitCommitOptions};
+pub use worktree::{
+    ManagedWorktreeView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeGroupView,
+    WorktreeListView, WorktreeMemberView, WorktreeRemovalView,
+};
 
 #[native_module("s1-native")]
 fn native(registry: &mut Registry) {

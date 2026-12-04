@@ -471,7 +471,7 @@ impl Runtime {
             attachments,
             wake,
         }) {
-            self.conn = None;
+            self.drop_conn();
             self.end_turn(
                 StopReason::Failed,
                 Some((SystemCode::AgentExited, String::new())),
@@ -488,6 +488,12 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if thread.worktree_removed {
+            return Err((
+                RpcError::not_found("worktree", &self.thread_id),
+                SystemCode::AgentError,
+            ));
+        }
         if let Some(path) = &thread.worktree_path {
             self.cwd = PathBuf::from(path);
         } else if let Ok(project) = self.store().project(&thread.project_id) {

@@ -20,4 +20,5 @@ pub mod store;
 pub mod terminal;
 pub mod titles;
 mod workspace;
+mod worktree_cleanup;
 mod worktrees_directory;

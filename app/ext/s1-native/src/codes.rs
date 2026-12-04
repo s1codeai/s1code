@@ -329,3 +329,52 @@ mirror!(
         UpToDate,
     }
 );
+
+use s1_protocol::worktree;
+
+mirror!(
+    WorktreeKeepWhen = worktree::WorktreeKeepWhen {
+        AnyLocalFiles,
+        UncommittedChanges,
+        TrackedChanges
+    }
+);
+mirror!(
+    WorktreeProtection = worktree::WorktreeProtection {
+        Symlink,
+        OutsideManaged,
+        NotLinked,
+        Dirty,
+        IgnoredFiles,
+        Running,
+        SessionOpen,
+        TerminalOpen,
+        Shared,
+        Unmerged,
+        OperationInProgress,
+        Locked,
+        Orphan,
+        ContainsProject,
+        InspectionFailed,
+        NoRule,
+        ChangedSinceCheck,
+    }
+);
+mirror!(
+    WorktreeRemovalOutcome = worktree::WorktreeRemovalOutcome {
+        Removed,
+        Kept,
+        Failed
+    }
+);
+mirror!(
+    WorktreeCleanupCause = worktree::WorktreeCleanupCause {
+        Manual,
+        ThreadDeleted,
+        Inactive,
+        Settled,
+        Merged,
+        Unchanged
+    }
+);
+mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, Manual });

@@ -15,6 +15,7 @@ import { shortPath } from "../../shell/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { isRenaming, startRename } from "../../shell/state";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
+import { WorktreeManagement } from "./WorktreeManagement";
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const live = () => source() === "live";
@@ -131,6 +132,7 @@ export function WorkspacesPage() {
         </If>
       </SettingGroup>
       <WorktreeLocation />
+      <WorktreeManagement />
     </View>
   );
 }

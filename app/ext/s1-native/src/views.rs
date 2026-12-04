@@ -156,6 +156,7 @@ pub struct SettingsView {
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub worktrees_directory: String,
+    pub worktree_cleanup: crate::worktree::WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
     pub new_worktrees_start_from_origin: bool,
     pub agents: Vec<AgentSettingsView>,
@@ -217,6 +218,7 @@ pub struct ThreadView {
     pub status: ThreadStatus,
     pub busy: bool,
     pub worktree_path: Option<String>,
+    pub worktree_removed: bool,
     pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
@@ -498,6 +500,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         worktrees_directory: s.worktrees_directory.clone(),
+        worktree_cleanup: (&s.worktree_cleanup).into(),
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
@@ -547,6 +550,7 @@ pub fn thread(
         status: status.into(),
         busy: status.is_busy(),
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
+        worktree_removed: t.worktree_removed,
         branch: t.branch.clone(),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
