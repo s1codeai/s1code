@@ -3,7 +3,7 @@ use std::fmt;
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
 pub const WIRE_VERSION: u8 = 1;
-pub const MAX_FRAME_LEN: usize = 4 * 1024 * 1024;
+pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 pub const HEADER_LEN: usize = 1 + 1 + 8;
 const LEN_PREFIX: usize = 4;
 

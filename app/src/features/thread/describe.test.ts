@@ -56,7 +56,7 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
 
 test("a tool call names the tool and its server", () => {
   const call = (tool: string, target: string) => describeItem({
-    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [],
+    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [], webResults: [],
   } as unknown as ItemView, undefined);
   const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
   expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);
@@ -150,7 +150,7 @@ test("dispatch completion and task completion have distinct states", () => {
 });
 
 test("s1 orchestration tools read as one sentence with the S1 mark", () => {
-  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [] } as unknown as ItemView;
+  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [], webResults: [] } as unknown as ItemView;
   const text = describeItem(item, undefined);
   expect([text.verb, text.object, text.mark]).toEqual(["Got orchestration capabilities", undefined, "s1"]);
   const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;

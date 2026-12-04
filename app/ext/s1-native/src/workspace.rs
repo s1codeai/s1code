@@ -1,5 +1,5 @@
 use s1_protocol::ids::ThreadId;
-use s1_protocol::ops::{WorkspaceFileParams, WorkspaceFileRead};
+use s1_protocol::ops::{WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageRead};
 
 use crate::failure::FailureCode;
 use crate::session;
@@ -32,4 +32,19 @@ pub async fn read(thread_id: String, path: String) -> FileTextView {
         },
         Err(error) => failed_text(path, error.code.into()),
     }
+}
+
+pub async fn read_image(thread_id: String, path: String) -> Option<String> {
+    let session = session::current()?;
+    let content = session
+        .request::<WorkspaceImageRead>(&WorkspaceFileParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            path,
+        })
+        .await
+        .ok()?;
+    Some(format!(
+        "data:{};base64,{}",
+        content.mime_type, content.data_base64
+    ))
 }

@@ -236,6 +236,12 @@ pub struct WorkspaceFileContent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceImageContent {
+    pub mime_type: String,
+    pub data_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionResolveParams {
     pub request_id: RequestId,
     pub decision: Decision,
@@ -359,6 +365,13 @@ op!(
     "workspace.file.read",
     WorkspaceFileParams,
     WorkspaceFileContent
+);
+
+op!(
+    WorkspaceImageRead,
+    "workspace.image.read",
+    WorkspaceFileParams,
+    WorkspaceImageContent
 );
 
 #[cfg(test)]

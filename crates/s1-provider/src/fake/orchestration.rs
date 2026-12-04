@@ -235,6 +235,7 @@ impl<'session> Turn<'session> {
         let body = |result: Option<Value>| {
             crate::delegation::delegation_body(server_name, name, args, result.as_ref())
                 .unwrap_or_else(|| ItemBody::Generic {
+                    viewed_image_path: None,
                     action: ActionCode::Call,
                     tool: name.into(),
                     target: (!server_name.is_empty()).then(|| server_name.to_owned()),

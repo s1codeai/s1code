@@ -1,7 +1,7 @@
-import { createMotion, Image, View } from "nsh";
+import { createMotion, effect, Image, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../i18n/format";
-import { approvals, rootOf, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, environmentOf, rootOf, workspaceImageRead, type ContextResetReason, type ItemView } from "../../store/client";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
@@ -13,6 +13,7 @@ import { CodeText, CommandOutput, prettyStructured, ToolDetail } from "./ToolDet
 import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
 import { itemKey } from "./rows";
+import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { StepLine } from "./StepLine";
 
@@ -26,7 +27,7 @@ function stepIcon(value: ItemView): IconName {
     case "question":
     case "userMsg": return "chat";
     case "system": return "alert-circle";
-    default: return value.action === "fetch" ? "cloud" : "tool";
+    default: return value.action === "fetch" ? "cloud" : value.action === "read" ? "file" : "tool";
   }
 }
 
@@ -85,6 +86,84 @@ function ReadResult(props: { value: ItemView }) {
   );
 }
 
+function ViewedImage(props: { path: string; thumbnail?: boolean }) {
+  const scope = ThreadScopeContext();
+  const src = signal<string | null | undefined>(undefined);
+  effect(() => {
+    const path = props.path;
+    const threadId = scope.threadId();
+    const envId = scope.envId();
+    if (!threadId || !envId || environmentOf(envId)?.connection !== "online") return;
+    let active = true;
+    src.set(undefined);
+    workspaceImageRead(envId, threadId, path)
+      .then(image => { if (active) src.set(image ?? null); })
+      .catch(() => { if (active) src.set(null); });
+    return () => { active = false; };
+  });
+
+  return (
+    <View
+      class="min-w-0 justify-center"
+      classList={{ "h-[160px] w-[200px] shrink-0": props.thumbnail === true, "h-[256px] w-full": !props.thumbnail }}
+    >
+      <If when={src()} else={<If when={src() === null}><Txt size="small" tone="4">{t("detail.imageUnavailable")}</Txt></If>}>
+        {(image) => (
+          <Image
+            testID={scopedTestId(scope, props.thumbnail ? "viewed-image-thumbnail" : "viewed-image")}
+            src={image()}
+            accessibilityLabel={props.path}
+            class="h-full w-full rounded-md"
+            style={{ objectFit: "contain" }}
+          />
+        )}
+      </If>
+    </View>
+  );
+}
+
+function ViewedImages(props: { itemIds: string[] }) {
+  const scope = ThreadScopeContext();
+  const paths = () => [...new Set(props.itemIds.flatMap(id => {
+    const image = scope.item(id)?.viewedImage;
+    return image ? [image] : [];
+  }))];
+  return (
+    <If when={paths().length > 0}>
+      <Scroll horizontal class="mt-1 max-h-[160px] w-full" contentClass="flex-row gap-2" scrollbar={false}>
+        <Each of={paths()}>{(path) => <ViewedImage path={path()} thumbnail />}</Each>
+      </Scroll>
+    </If>
+  );
+}
+
+function SearchResults(props: { value: ItemView }) {
+  return (
+    <View class="gap-2" testID="tool-web-results">
+      <Each of={props.value.webResults} key="index">
+        {(result) => {
+          const label = () => result().title ?? result().url ?? t("detail.searchResult");
+          return (
+            <View class="items-start gap-0.5">
+              <If when={externalWebLink(result().url)} else={<Txt size="step" tone="2">{label()}</Txt>}>
+                {(url) => (
+                  <Pressable shape="inline" label={label()} onPress={() => openLink(url())}>
+                    <View class="min-w-0 flex-row items-center gap-1">
+                      <Txt size="step" tone="2" hoverTone="1" shrink>{label()}</Txt>
+                      <Icon name="external" size={14} tone="3" />
+                    </View>
+                  </Pressable>
+                )}
+              </If>
+              <If when={result().snippet}>{(snippet) => <Txt size="small" tone="4">{snippet()}</Txt>}</If>
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
 function GenericDetail(props: { value: ItemView }) {
   const formatted = () => prettyStructured(props.value.preview).replace(/\n$/, "");
   return (
@@ -95,7 +174,7 @@ function GenericDetail(props: { value: ItemView }) {
             {(image) => (
               <Image
                 src={image().src}
-                class="max-h-[240px] w-full rounded-md"
+                class="h-[256px] w-full rounded-md"
                 style={{ objectFit: "contain" }}
               />
             )}
@@ -105,6 +184,7 @@ function GenericDetail(props: { value: ItemView }) {
           </Txt>
         </View>
       </If>
+      <If when={props.value.webResults.length > 0}><SearchResults value={props.value} /></If>
       <If when={formatted().length > 0}>
         <CodeText text={formatted()} />
       </If>
@@ -119,12 +199,15 @@ function Detail(props: { value: ItemView }) {
     (props.value.status === "pending" || props.value.status === "running");
   return (
     <If when={kind() !== "userMsg" && !awaitingOutput()}>
-      <ToolDetail follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
+      <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
         <If when={kind() === "thought"}>
           <Txt size="step" tone="3">{props.value.text}</Txt>
         </If>
         <If when={kind() === "plan"}><PlanList value={props.value} /></If>
-        <If when={kind() === "readSearch"}><ReadResult value={props.value} /></If>
+        <If when={props.value.viewedImage}>{(path) => <ViewedImage path={path()} />}</If>
+        <If when={kind() === "readSearch" && (props.value.preview || props.value.locations.length > 0)}>
+          <ReadResult value={props.value} />
+        </If>
         <If when={kind() === "generic"}><GenericDetail value={props.value} /></If>
         <If when={kind() === "editDiff"}><DiffBlock hunks={props.value.hunks} /></If>
         <If when={kind() === "execCommand"}>
@@ -178,17 +261,20 @@ export function ExploredStep(props: { rowKey: string; itemIds: string[]; open: b
   const scope = ThreadScopeContext();
   const values = () => props.itemIds.map((id) => scope.item(id)).filter((value): value is ItemView => value !== undefined);
   return (
-    <StepLine
-      testID={scopedTestId(scope, "trace-segment")}
-      icon="tool"
-      text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : exploredSummary(values())}
-      open={props.open}
-      onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
-    />
+    <View>
+      <StepLine
+        testID={scopedTestId(scope, "trace-segment")}
+        icon="tool"
+        text={props.open ? { verb: t("explore.tools"), live: false, expandable: true } : exploredSummary(values())}
+        open={props.open}
+        onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
+      />
+      <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>
+    </View>
   );
 }
 
-export function WorkedStep(props: { rowKey: string; durationMs: number; arriving: boolean; open: boolean }) {
+export function WorkedStep(props: { rowKey: string; durationMs: number; arriving: boolean; open: boolean; itemIds: string[] }) {
   const scope = ThreadScopeContext();
   const motion = createMotion({ enter: props.arriving
     ? { duration: 220, keyframes: { opacity: [0, 1] } }
@@ -201,6 +287,7 @@ export function WorkedStep(props: { rowKey: string; durationMs: number; arriving
         open={props.open}
         onToggle={() => toggleExpanded(scope.threadId(), props.rowKey)}
       />
+      <If when={!props.open}><ViewedImages itemIds={props.itemIds} /></If>
     </View>
   );
 }

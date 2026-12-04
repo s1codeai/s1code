@@ -600,6 +600,10 @@ export function subagentItemForRowLayout(id: string) {
   return untracked(() => subagentItems.get(id)?.value());
 }
 
+export function workspaceImageRead(envId: string, threadId: string, path: string) {
+  return Client.workspaceImageRead(envId, threadId, path);
+}
+
 export async function workspaceFileRead(threadId: string, path: string, envId: string = LOCAL): Promise<FileTextView> {
   return Client.workspaceFileRead(envId, threadId, path);
 }

@@ -748,6 +748,17 @@ impl Client {
         crate::workspace::read(thread_id, path).await
     }
 
+    pub async fn workspace_image_read(
+        env_id: String,
+        thread_id: String,
+        path: String,
+    ) -> Option<String> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::workspace::read_image(thread_id, path).await
+    }
+
     pub async fn terminal_open(
         env_id: String,
         thread_id: String,

@@ -514,6 +514,7 @@ impl Turn<'_> {
         self.plan(0);
         let read_key = format!("read-{n}");
         let read = ItemBody::ReadSearch {
+            viewed_image_path: None,
             action: ActionCode::Read,
             target: self.path("src/parser.rs"),
             locations: vec![Location {
@@ -530,6 +531,7 @@ impl Turn<'_> {
         self.tool(&read_key, ItemStatus::Completed, read, true);
         let search_key = format!("search-{n}");
         let search = ItemBody::ReadSearch {
+            viewed_image_path: None,
             action: ActionCode::Search,
             target: "parse_line".into(),
             locations: vec![

@@ -123,6 +123,7 @@ impl Turn<'_> {
                     self.development_tool(
                         "reference",
                         ItemBody::Generic {
+                            viewed_image_path: None,
                             action,
                             tool: tool.into(),
                             target: Some(arg.into()),
@@ -244,6 +245,7 @@ impl Turn<'_> {
         self.development_tool(
             "inspect",
             ItemBody::ReadSearch {
+                viewed_image_path: None,
                 action: ActionCode::Read,
                 target: location.clone(),
                 locations: vec![Location {
