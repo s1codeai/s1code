@@ -286,13 +286,13 @@ impl Engine {
         &self,
         params: GitCommitParams,
     ) -> Result<GitCommitResult, RpcError> {
-        let root = self.thread_workspace(&params.thread_id)?;
-        let git = self.git_at(&root);
         let message = params.message.trim();
         if message.is_empty() || message.len() > 10_000 || message.contains('\0') {
             return Err(failure("invalid_commit_message"));
         }
         let _guard = self.workspace_creation().lock().await;
+        let root = self.thread_workspace(&params.thread_id)?;
+        let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
         let mut branch = worktree::current_branch(&root)
             .await
@@ -352,9 +352,9 @@ impl Engine {
 
 impl Engine {
     pub(crate) async fn pull_checkout(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
+        let _guard = self.workspace_creation().lock().await;
         let root = self.thread_workspace(thread_id)?;
         let git = self.git_at(&root);
-        let _guard = self.workspace_creation().lock().await;
         self.assert_checkout_idle(&root, None).await?;
         let info = self.git_action_info(thread_id).await?;
         if info.branch.is_none() || !info.has_upstream || info.ahead > 0 || info.dirty_files > 0 {
@@ -419,9 +419,9 @@ impl Engine {
     ) -> Result<s1_protocol::workbench::GitPushResult, RpcError> {
         use s1_protocol::workbench::{GitPushResult, GitPushStatus};
 
+        let _guard = self.workspace_creation().lock().await;
         let root = self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
-        let guard = self.workspace_creation().lock().await;
         self.assert_checkout_idle(&root, None).await?;
         let branch = worktree::current_branch(&root)
             .await
@@ -442,7 +442,6 @@ impl Engine {
             .ok_or_else(|| failure("no_remote"))?;
         let reference = format!("refs/heads/{branch}");
         let refspec = format!("{reference}:{reference}");
-        drop(guard);
 
         let args = ["push", "--porcelain", "--", &remote, &refspec];
         let output = git
@@ -466,7 +465,6 @@ impl Engine {
         }
         let matching_upstream = format!("refs/remotes/{remote}/{branch}");
         let upstream_branch = format!("{remote}/{branch}");
-        let _guard = self.workspace_creation().lock().await;
         let branch_upstream = git
             .line(&["for-each-ref", "--format=%(upstream)", &reference])
             .await;

@@ -238,7 +238,7 @@ mod tests {
             ActionCode::as_str,
         );
         round_trip(
-            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, NotARepository, Disconnected, RollbackFailed, ContextTransferPending, HasRunningChildren, ChildStopFailed, Internal),
+            &every!(ErrorCode: ProtocolMismatch, HandshakeRequired, UnknownOp, InvalidParams, NotFound, AlreadyExists, ThreadBusy, CheckoutBusy, AlreadyResolved, PermissionExpired, AgentNotFound, AgentDisabled, AgentStartFailed, AgentAuthRequired, NotARepository, Disconnected, RollbackFailed, ContextTransferPending, HasRunningChildren, ChildStopFailed, Internal),
             ErrorCode::as_str,
         );
         round_trip(

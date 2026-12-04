@@ -146,6 +146,7 @@ enum Dispatch {
 
 pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     ensure_local(args.environment_id.as_deref())?;
+    let reservation = cx.engine.try_reserve_checkout()?;
     let caller = cx.live_caller()?;
     let target = cx.thread(
         &args.thread_id,
@@ -223,7 +224,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
     };
-    let accepted = cx.engine.send_message(
+    let accepted = cx.engine.send_reserved(
         &target.thread_id,
         &ClientMsgId::from_raw(format!("s1-send:{command}")),
         NewMessage {
@@ -242,6 +243,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
                 Placement::Back
             },
         },
+        &reservation,
     )?;
     let entry = cx
         .store()

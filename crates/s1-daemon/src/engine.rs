@@ -95,6 +95,12 @@ impl Engine {
         &self.shared.worktree_creation
     }
 
+    pub(crate) fn try_reserve_checkout(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, RpcError> {
+        self.workspace_creation()
+            .try_lock()
+            .map_err(|_| RpcError::new(ErrorCode::CheckoutBusy).with("retryable", true))
+    }
+
     pub(crate) fn runtime_shared(&self) -> &Shared {
         &self.shared
     }
@@ -511,6 +517,8 @@ impl Engine {
     }
 
     pub fn fork_thread(&self, params: &ThreadForkParams) -> Result<ThreadSummary, RpcError> {
+        let _reservation = self.try_reserve_checkout()?;
+        self.thread_workspace(&params.parent_thread_id)?;
         let parent = self.store().thread(&params.parent_thread_id)?;
         if parent.creation_source == CreationSource::SideChat {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("reason", "side_chat_parent"));
@@ -712,9 +720,14 @@ impl Engine {
             }
             s1_protocol::ops::ThreadMoveToWorktree::NAME => {
                 let params = request.params::<s1_protocol::ops::ThreadMoveToWorktree>()?;
+                let reservation = self.try_reserve_checkout()?;
                 to_value(
-                    self.move_to_worktree(params, crate::workspace::MoveOrigin::Client)
-                        .await,
+                    self.move_to_worktree(
+                        params,
+                        crate::workspace::MoveOrigin::Client,
+                        &reservation,
+                    )
+                    .await,
                 )
             }
             s1_protocol::ops::WorktreeList::NAME => {
@@ -930,7 +943,10 @@ impl Engine {
                 let strategy = params
                     .workspace_strategy
                     .unwrap_or(WorkspaceStrategy::Root { branch: None });
-                let prepared = self.prepare_workspace(&project, &strategy).await?;
+                let reservation = self.workspace_creation().lock().await;
+                let prepared = self
+                    .prepare_workspace(&project, &strategy, &reservation)
+                    .await?;
                 let thread = match prepared.record(
                     self,
                     NewThread {
@@ -1137,6 +1153,17 @@ impl Engine {
         thread_id: &ThreadId,
         client_msg_id: &ClientMsgId,
         message: NewMessage,
+    ) -> Result<MessageAccepted, RpcError> {
+        let reservation = self.try_reserve_checkout()?;
+        self.send_reserved(thread_id, client_msg_id, message, &reservation)
+    }
+
+    pub(crate) fn send_reserved(
+        &self,
+        thread_id: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+        _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<MessageAccepted, RpcError> {
         let thread = self.store().thread(thread_id)?;
         if thread.worktree_removed {

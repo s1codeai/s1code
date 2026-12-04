@@ -395,6 +395,7 @@ pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
 async fn prepare_worktree(
     engine: &Engine,
     parent: &ThreadSummary,
+    reservation: &tokio::sync::MutexGuard<'_, ()>,
 ) -> ToolResult<PreparedWorkspace> {
     let project = engine.store().project(&parent.project_id)?;
     let root = PathBuf::from(&project.workspace_root);
@@ -406,7 +407,7 @@ async fn prepare_worktree(
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
     let (tree, _) = engine
-        .prepare_worktree_from_base(&root, &base, None, false)
+        .prepare_worktree_from_base(&root, &base, None, false, reservation)
         .await
         .map_err(|err| {
             ToolError::new(
@@ -435,7 +436,9 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             "Linked environments are not enabled here; say to enable Settings → Labs → Linked environments.",
         ));
     }
+    let reservation = cx.engine.workspace_creation().lock().await;
     let parent = cx.caller()?;
+    cx.engine.thread_workspace(&parent.thread_id)?;
     if target
         .project_id
         .as_ref()
@@ -494,7 +497,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             None => PreparedWorkspace::Root(None),
         },
         (Isolation::Shared, false) => PreparedWorkspace::Root(None),
-        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent).await?,
+        (Isolation::Worktree, false) => prepare_worktree(cx.engine, &parent, &reservation).await?,
     };
     let child = match workspace.record(
         cx.engine,
@@ -547,7 +550,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         completed_at: None,
     };
     cx.store().insert_task(&task)?;
-    cx.engine.send_message(
+    cx.engine.send_reserved(
         &child.thread_id,
         &ClientMsgId::from_raw(format!("s1-task:{}", task.task_id)),
         NewMessage {
@@ -557,7 +560,9 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
             }),
             ..NewMessage::text(task_prompt(&task.task, args.role))
         },
+        &reservation,
     )?;
+    drop(reservation);
     match mode {
         DelegationMode::Async => Ok(respond(cx.engine, &task, false)?),
         DelegationMode::Wait => {
@@ -604,7 +609,7 @@ async fn await_settled(
         .update_task(task_id, TaskUpdate::wake(CompletionWake::Always), now_ms())?;
     let task = load(engine, task_id)?;
     if task.status.is_terminal() {
-        wake::deliver(engine, &task.parent_thread_id)?;
+        wake::deliver(engine, &task.parent_thread_id).await?;
     }
     Ok(view(engine, &load(engine, task_id)?, true)?)
 }

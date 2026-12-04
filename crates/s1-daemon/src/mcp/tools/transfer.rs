@@ -129,6 +129,13 @@ pub fn transfer(cx: &Context<'_>, args: TransferArgs) -> ToolResult<TransferResu
             .collect();
         return Ok(TransferResult::Listed { transfers });
     }
+    let _reservation = if args.action == TransferAction::Fork {
+        let reservation = cx.engine.try_reserve_checkout()?;
+        cx.engine.thread_workspace(&id)?;
+        Some(reservation)
+    } else {
+        None
+    };
     let caller = cx.live_caller()?;
     let source = cx.thread(&id, "The thread was not found.")?;
     cx.within_limits(&caller, &source)?;

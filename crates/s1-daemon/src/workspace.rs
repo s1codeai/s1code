@@ -1,6 +1,4 @@
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 
 use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
@@ -129,26 +127,6 @@ struct WorktreeBase {
     remote: bool,
 }
 
-static HANDOFFS: LazyLock<Mutex<HashSet<ThreadId>>> = LazyLock::new(Mutex::default);
-
-struct HandoffGuard(ThreadId);
-
-impl HandoffGuard {
-    fn claim(thread: &ThreadId) -> Option<Self> {
-        let mut active = HANDOFFS.lock().unwrap_or_else(|error| error.into_inner());
-        active.insert(thread.clone()).then(|| Self(thread.clone()))
-    }
-}
-
-impl Drop for HandoffGuard {
-    fn drop(&mut self) {
-        HANDOFFS
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(&self.0);
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MoveOrigin {
     Client,
@@ -176,6 +154,7 @@ impl Engine {
         &self,
         project: &ProjectSummary,
         strategy: &WorkspaceStrategy,
+        reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<PreparedWorkspace, WorkspaceError> {
         if project.is_scratch() {
             return Ok(PreparedWorkspace::Root(None));
@@ -195,7 +174,6 @@ impl Engine {
                 None => worktree::current_branch(root).await,
             })),
             WorkspaceStrategy::ExistingWorktree { worktree_path, .. } => {
-                let _checkout = self.workspace_creation().lock().await;
                 let path = nonempty(worktree_path, "worktreePath")?;
                 let wanted =
                     std::fs::canonicalize(path).map_err(|_| WorkspaceError::ExistingWorktree)?;
@@ -227,6 +205,7 @@ impl Engine {
                         base_ref,
                         branch,
                         start_from_origin.unwrap_or_else(|| self.worktree_start_from_origin()),
+                        reservation,
                     )
                     .await?;
                 Ok(PreparedWorkspace::New {
@@ -243,9 +222,9 @@ impl Engine {
         base_ref: &str,
         branch: Option<&str>,
         start_from_origin: bool,
+        _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<(Worktree, bool), WorkspaceError> {
         let base = Self::resolve_worktree_base(root, base_ref, start_from_origin).await?;
-        let _checkout = self.workspace_creation().lock().await;
         let tree = self.add_worktree(root, &base, branch).await?;
         Ok((tree, base.remote))
     }
@@ -344,11 +323,9 @@ impl Engine {
         &self,
         params: ThreadMoveToWorktreeParams,
         origin: MoveOrigin,
+        _reservation: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ThreadMovedToWorktree, RpcError> {
         let id = &params.thread_id;
-        let _operation = HandoffGuard::claim(id).ok_or_else(|| {
-            RpcError::new(ErrorCode::ThreadBusy).with("reason", "handoff_in_progress")
-        })?;
         let thread = self.local_handoff_thread(id)?;
         let project = self.store().project(&thread.project_id)?;
         let root = Path::new(&project.workspace_root);
@@ -369,9 +346,6 @@ impl Engine {
             .start_from_origin
             .unwrap_or_else(|| self.worktree_start_from_origin());
         let base = Self::resolve_worktree_base(root, &base_ref, start_from_origin).await?;
-        let _checkout = self.workspace_creation().lock().await;
-        self.local_handoff_thread(id)?;
-        self.assert_checkout_idle(root, exempt).await?;
         let tree = self.add_worktree(root, &base, branch).await?;
         let path = tree.path.to_string_lossy().into_owned();
         let applied = async {
@@ -498,6 +472,7 @@ mod tests {
         let project = store
             .create_project(repo.to_str().unwrap(), "test", None, now_ms())
             .unwrap();
+        let reservation = engine.workspace_creation().lock().await;
         let prepared = engine
             .prepare_workspace(
                 &project,
@@ -506,6 +481,7 @@ mod tests {
                     branch: Some("recovery/recorded".into()),
                     start_from_origin: Some(false),
                 },
+                &reservation,
             )
             .await
             .unwrap();
@@ -535,6 +511,7 @@ mod tests {
                 .contains("locked s1code-create-")
         );
 
+        drop(reservation);
         engine.recover_worktree_claims().await.unwrap();
         assert!(store.worktree_claims().unwrap().is_empty());
         assert!(
@@ -544,6 +521,27 @@ mod tests {
                 .contains("locked")
         );
         let restored = store.thread(&thread.thread_id).unwrap();
+        let reservation = engine.workspace_creation().lock().await;
+        let message = s1_protocol::ids::ClientMsgId::new();
+        let sent = engine.send_message(
+            &thread.thread_id,
+            &message,
+            crate::store::NewMessage::text("reserved"),
+        );
+        let error = sent.unwrap_err();
+        assert_eq!(error.code, ErrorCode::CheckoutBusy);
+        assert_eq!(error.params["retryable"], true);
+        assert_eq!(store.queue_len(&thread.thread_id).unwrap(), 0);
+        store
+            .worktree_removed(&[restored.worktree_path.clone().unwrap()])
+            .unwrap();
+        drop(reservation);
+        let sent = engine.send_message(
+            &thread.thread_id,
+            &message,
+            crate::store::NewMessage::text("reserved"),
+        );
+        assert_eq!(sent.unwrap_err().code, ErrorCode::NotFound);
         assert!(!restored.worktree_removed);
         assert_eq!(restored.worktree_path, thread.worktree_path);
         let path = Path::new(restored.worktree_path.as_deref().unwrap());

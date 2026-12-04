@@ -13,6 +13,7 @@ pub enum ErrorCode {
     NotFound,
     AlreadyExists,
     ThreadBusy,
+    CheckoutBusy,
     AlreadyResolved,
     PermissionExpired,
     AgentNotFound,

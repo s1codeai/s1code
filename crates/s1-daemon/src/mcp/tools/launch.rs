@@ -401,6 +401,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
             .map_err(|_| ToolError::invalid("The project was not found."))?
     };
     let scratch = project.is_scratch();
+    let reservation = cx.engine.workspace_creation().lock().await;
     let command = args
         .client_request_id
         .as_ref()
@@ -446,7 +447,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
     }
     let prepared = cx
         .engine
-        .prepare_workspace(&project, &strategy)
+        .prepare_workspace(&project, &strategy, &reservation)
         .await
         .map_err(|error| {
             worktree_problem(
@@ -520,7 +521,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
         );
     }
     let run_id = if has_message {
-        let accepted = cx.engine.send_message(
+        let accepted = cx.engine.send_reserved(
             &thread.thread_id,
             &ClientMsgId::from_raw(format!("s1-launch:{}", thread.thread_id)),
             NewMessage {
@@ -532,6 +533,7 @@ pub async fn launch(cx: &Context<'_>, args: LaunchArgs) -> ToolResult<LaunchResu
                 attachments: claimed,
                 ..NewMessage::text(message)
             },
+            &reservation,
         )?;
         cx.store()
             .queued(&thread.thread_id)?
@@ -634,12 +636,14 @@ pub async fn create_threads(
             "threads must contain between 1 and {MAX_BATCH_THREADS} entries."
         )));
     }
+    let reservation = cx.engine.workspace_creation().lock().await;
     let parent = cx.live_caller().map_err(|_| {
         ToolError::new(
             FailureCode::ParentNotActive,
             "Thread creation requires an active run owned by this MCP provider session.",
         )
     })?;
+    cx.engine.thread_workspace(&parent.thread_id)?;
     let key = args
         .client_request_id
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), RequestKey::into_string);
@@ -708,7 +712,7 @@ pub async fn create_threads(
             Some(prompt) => {
                 let accepted = cx
                     .engine
-                    .send_message(
+                    .send_reserved(
                         &thread.thread_id,
                         &ClientMsgId::from_raw(format!("s1-create:{command}")),
                         NewMessage {
@@ -718,6 +722,7 @@ pub async fn create_threads(
                             }),
                             ..NewMessage::text(prompt.as_str())
                         },
+                        &reservation,
                     )
                     .map_err(|err| {
                         ToolError::new(

@@ -69,7 +69,11 @@ pub(crate) async fn rename_first_branch(
         return Some(expected);
     };
     let _guard = shared.worktree_creation.lock().await;
-    if worktree::current_branch(cwd).await.as_deref() != Some(expected.as_str()) {
+    let current = shared.store.thread(thread_id).ok()?;
+    if current.worktree_removed
+        || current.worktree_path.as_deref() != Some(&path)
+        || worktree::current_branch(cwd).await.as_deref() != Some(expected.as_str())
+    {
         return None;
     }
     let existing = worktree::local_branches(cwd).await;

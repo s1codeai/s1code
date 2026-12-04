@@ -506,6 +506,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let start_from_origin = args
         .start_from_origin
         .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
+    let reservation = cx.engine.try_reserve_checkout()?;
     let moved = cx
         .engine
         .move_to_worktree(
@@ -516,30 +517,17 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                 start_from_origin: Some(start_from_origin),
             },
             crate::workspace::MoveOrigin::Agent,
+            &reservation,
         )
         .await
-        .map_err(|error| {
-            if error
-                .params
-                .get("reason")
-                .and_then(serde_json::Value::as_str)
-                == Some("handoff_in_progress")
-            {
-                ToolError::worktree(
-                    FailureCode::HandoffInProgress,
-                    format!("A worktree handoff is already in progress for thread '{id}'."),
-                )
-            } else {
-                operation_failed(format!("Unable to create the worktree: {error}"))
-            }
-        })?;
+        .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
     let path = moved.worktree_path;
     let branch = moved.branch;
     let base_ref = moved.base_ref;
     let started_from_origin = moved.started_from_origin;
     let continuation = match args.continuation_prompt {
         Some(prompt) => {
-            let accepted = cx.engine.send_message(
+            let accepted = cx.engine.send_reserved(
                 &id,
                 &ClientMsgId::from_raw(format!("s1-handoff:{}", uuid::Uuid::new_v4())),
                 NewMessage {
@@ -550,6 +538,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                     }),
                     ..NewMessage::text(prompt.as_str())
                 },
+                &reservation,
             )?;
             Continuation::Scheduled {
                 delivery: if accepted.queued { "queued" } else { "started" },

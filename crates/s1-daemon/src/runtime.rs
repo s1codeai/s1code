@@ -359,14 +359,23 @@ impl Runtime {
     }
 
     async fn start_next(&mut self) {
+        if self.rejected.is_empty()
+            && self
+                .store()
+                .queue_len(&self.thread_id)
+                .is_ok_and(|len| len == 0)
+        {
+            return;
+        }
+        let checkout = self.shared.worktree_creation.clone().lock_owned().await;
         if !self.rejected.is_empty() {
             let (texts, attachments): (Vec<_>, Vec<_>) =
                 std::mem::take(&mut self.rejected).into_iter().unzip();
             let text = texts.join("\n\n");
-            self.start_turn(Next::Rejected(
-                text,
-                attachments.into_iter().flatten().collect(),
-            ))
+            self.start_turn(
+                Next::Rejected(text, attachments.into_iter().flatten().collect()),
+                checkout,
+            )
             .await;
             return;
         }
@@ -378,11 +387,11 @@ impl Runtime {
                 return;
             }
         };
-        self.start_turn(Next::Queued(Box::new(entry))).await;
+        self.start_turn(Next::Queued(Box::new(entry)), checkout)
+            .await;
     }
 
-    async fn start_turn(&mut self, next: Next) {
-        let checkout = self.shared.worktree_creation.clone().lock_owned().await;
+    async fn start_turn(&mut self, next: Next, checkout: tokio::sync::OwnedMutexGuard<()>) {
         let (turn_id, fresh, schema) = match &next {
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
@@ -1520,12 +1529,20 @@ impl Runtime {
         &mut self,
         params: &s1_protocol::checkpoint::CheckpointRollbackParams,
     ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
+        let _reservation = self.shared.worktree_creation.clone().lock_owned().await;
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();
-        let cwd = self.cwd.clone();
+        let current = shared.store.thread(&thread)?;
+        if current.worktree_removed {
+            return Err(RpcError::not_found("worktree", &thread));
+        }
+        let cwd = match current.worktree_path {
+            Some(path) => PathBuf::from(path),
+            None => PathBuf::from(shared.store.project(&current.project_id)?.workspace_root),
+        };
         crate::rollback::roll_back(&shared, &thread, &cwd, params, || self.reset_driver()).await
     }
 

@@ -308,6 +308,7 @@ fn resolve(
 }
 
 pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
+    let reservation = cx.engine.try_reserve_checkout()?;
     let caller = cx.live_caller()?;
     if args.attachments.is_empty() {
         return Err(ToolError::invalid("attachments needs at least one item."));
@@ -361,7 +362,7 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
                 && target.status == ThreadStatus::Running
         })
         .map(|run| run.turn_id);
-    let accepted = cx.engine.send_message(
+    let accepted = cx.engine.send_reserved(
         &target.thread_id,
         &ClientMsgId::from_raw(format!("mcp:{}", uuid::Uuid::new_v4())),
         NewMessage {
@@ -373,6 +374,7 @@ pub fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Sent> {
             attachments: resolved,
             ..NewMessage::text(args.message.0)
         },
+        &reservation,
     );
     let accepted = match accepted {
         Ok(accepted) => accepted,
