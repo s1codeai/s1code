@@ -437,8 +437,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-new");
     await app.type("id:new-input", prompt);
     await app.press("id:new-send");
-    await app.waitUntil(() => app.shows("id:approval-dock") || ready(), { timeout: 15000 });
-    if (app.shows("id:approval-dock")) await app.press("id:approval-once");
+    await app.waitFor("id:approval-dock", { timeout: 15000 });
+    await app.press("id:approval-once");
+    await app.waitFor("id:approval-dock", { state: "gone" });
     await app.waitUntil(ready, { timeout: 15000 });
     await app.press(entry);
     await app.waitFor("id:confirm-dialog");
