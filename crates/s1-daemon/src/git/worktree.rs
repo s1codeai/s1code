@@ -345,6 +345,52 @@ pub(crate) fn admin_directory(path: &Path, common: &Path) -> Option<PathBuf> {
         .then_some(admin)
 }
 
+pub(crate) fn clear_stale_registration(path: &Path, common: &Path) -> Result<(), GitError> {
+    let clear = || -> Option<()> {
+        let registrations = common.join("worktrees");
+        if !registrations.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+        let gitfile = path.join(".git");
+        if !matches!(gitfile.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return None;
+        }
+        let mut matching = None;
+        for entry in registrations.read_dir().ok()? {
+            let entry = entry.ok()?;
+            if !entry.file_type().ok()?.is_dir() {
+                continue;
+            }
+            let admin = entry.path();
+            let Some(backlink) = read_pointer(&admin.join("gitdir")) else {
+                continue;
+            };
+            let target = admin.join(backlink.trim());
+            if target.file_name().is_some_and(|name| name == ".git")
+                && target
+                    .parent()
+                    .and_then(crate::worktrees_directory::real_location)
+                    .as_deref()
+                    == Some(path)
+            {
+                if matching.is_some() {
+                    return None;
+                }
+                matching = Some(admin);
+            }
+        }
+        let admin = matching?;
+        if !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return None;
+        }
+        std::fs::remove_dir_all(admin).ok()
+    };
+    clear()
+        .ok_or_else(|| GitError::Failed("Could not clear the stale worktree registration".into()))
+}
+
 pub(crate) fn linked_branch_hint(path: &Path) -> Option<Option<String>> {
     let pointer = read_pointer(&path.join(".git"))?;
     let admin = path.join(pointer.trim().strip_prefix("gitdir: ")?);

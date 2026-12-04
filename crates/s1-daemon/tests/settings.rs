@@ -922,17 +922,36 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     assert_eq!(error.code.as_str(), "worktree_unavailable");
     assert_eq!(error.params["status"], "restorable");
     assert_eq!(h.store.queue_len(&owned.thread_id).unwrap(), 0);
-    git(&["worktree", "prune", "--expire", "now"]);
-    git(&["switch", "managed/restore"]);
+    let unrelated = h._dir.path().join("unrelated");
+    git(&[
+        "worktree",
+        "add",
+        "-b",
+        "unrelated",
+        unrelated.to_str().unwrap(),
+    ]);
+    std::fs::remove_dir_all(&unrelated).unwrap();
     let restore = Request {
         id: "restore".into(),
         op: "worktree.restore".into(),
         params: serde_json::json!({ "thread_id": owned.thread_id }),
     };
+    h.engine.handle(&restore).await.unwrap();
+    assert!(git(&["worktree", "list", "--porcelain"]).contains(unrelated.to_str().unwrap()));
+    git(&["worktree", "remove", path.to_str().unwrap()]);
+    let other = h._dir.path().join("other");
+    git(&[
+        "worktree",
+        "add",
+        other.to_str().unwrap(),
+        "managed/restore",
+    ]);
+    std::fs::remove_dir_all(&other).unwrap();
     let error = h.engine.handle(&restore).await.unwrap_err();
     assert_eq!(error.params["status"], "branch_in_use");
     assert!(!path.exists());
-    git(&["switch", "main"]);
+    assert!(git(&["worktree", "list", "--porcelain"]).contains(other.to_str().unwrap()));
+    git(&["worktree", "remove", other.to_str().unwrap()]);
     h.engine.handle(&restore).await.unwrap();
     let summary = h.store.thread(&owned.thread_id).unwrap();
     assert!(!summary.worktree_removed);

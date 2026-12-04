@@ -16,6 +16,7 @@ struct RestorePlan {
     branch: String,
     oid: String,
     create_branch: bool,
+    stale_registration: bool,
 }
 
 pub(crate) fn unavailable(path: &str, status: WorktreeRecovery) -> RpcError {
@@ -50,6 +51,7 @@ async fn plan(
     let listing = worktree::git(repository, &["worktree", "list", "--porcelain", "-z"])
         .await
         .map_err(|_| Failed)?;
+    let mut stale_registration = false;
     for record in listing.split("\0\0") {
         let mut fields = record.split('\0');
         let Some(other) = fields
@@ -64,10 +66,12 @@ async fn plan(
             on_branch |= field.strip_prefix("branch ") == Some(&reference);
             prunable |= field.starts_with("prunable ");
         }
-        if on_branch
-            && !prunable
-            && crate::worktrees_directory::real_location(Path::new(other)).as_deref() != Some(path)
-        {
+        if crate::worktrees_directory::real_location(Path::new(other)).as_deref() == Some(path) {
+            if !prunable {
+                return Err(Failed);
+            }
+            stale_registration = true;
+        } else if on_branch {
             return Err(BranchInUse);
         }
     }
@@ -76,6 +80,7 @@ async fn plan(
             branch: branch.to_owned(),
             oid,
             create_branch: false,
+            stale_registration,
         });
     }
     let oid = if let Some(published) = provision.published_ref
@@ -105,6 +110,7 @@ async fn plan(
         branch: branch.to_owned(),
         oid,
         create_branch: true,
+        stale_registration,
     })
 }
 
@@ -259,7 +265,10 @@ impl Engine {
             .and_then(|record| record.base_oid)
             .ok_or_else(|| unavailable(path, WorktreeRecovery::Missing))?;
         let result = async {
-            worktree::git(repository, &["worktree", "prune", "--expire", "now"]).await?;
+            if plan.stale_registration {
+                let common = worktree::common_dir(repository).await?;
+                worktree::clear_stale_registration(&tree.path, &common)?;
+            }
             self.store()
                 .claim_worktree(repository, &tree, &preserved_base, &plan.oid)
                 .map_err(|error| worktree::GitError::Failed(error.to_string()))?;
