@@ -1,4 +1,4 @@
-import { View, type JSX } from "nsh";
+import { View, type JSX, type ViewRef } from "nsh";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
@@ -51,13 +51,22 @@ export type SettingRowProps = {
   dense?: boolean;
   clamp?: boolean;
   editor?: JSX.Element;
+  body?: JSX.Element;
+  rowRef?: (view: ViewRef) => void;
+  focusable?: boolean;
   testID?: string;
   children?: JSX.Element;
 };
 
 export function SettingRow(props: SettingRowProps) {
   return (
-    <View testID={props.testID} class="mx-3 border-t border-line-1">
+    <View
+      testID={props.testID}
+      ref={props.rowRef}
+      focusable={props.focusable}
+      accessibilityLabel={props.focusable ? props.title : undefined}
+      class="mx-3 border-t border-line-1 focus:rounded-(--radius-row) focus:bg-surface-2 focus:ring-2 focus:ring-focus"
+    >
       <View
         class="flex-row gap-4"
         classList={{
@@ -86,6 +95,9 @@ export function SettingRow(props: SettingRowProps) {
           <View class="shrink-0 flex-row items-center gap-1.5">{props.children}</View>
         </If>
       </View>
+      <If when={props.body}>
+        <View class="pb-2.5">{props.body}</View>
+      </If>
     </View>
   );
 }

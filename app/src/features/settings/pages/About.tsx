@@ -1,13 +1,14 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText, Target } from "../rows";
 import { agents, appVersion } from "../../../store/client";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
-import { SettingCard, SettingGroup, SettingHeroRow, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingCard, SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { statusText } from "../common";
 import { copyText } from "../../shell/feedback";
-import { currentDaemonInfo, loadDaemonInfo } from "./Environment";
+import { currentDaemonInfo } from "./Environment";
 
 function Value(props: { text: string }) {
   return (
@@ -30,39 +31,53 @@ function diagnostics(): string {
   return lines.join("\n");
 }
 
+const copy = settingText("settings.about.copy");
+const product = settingText("settings.about.product", { aliases: ["settings.group.versions"] });
+const daemonVersion = settingText("settings.about.daemon");
+const protocol = settingText("settings.about.protocol");
+const agentVersion = (id: string, name: string) => settingText("settings.group.versions", { scope: id, label: name });
+
+export const aboutRows = () => [
+  copy,
+  product,
+  ...(currentDaemonInfo() ? [daemonVersion, protocol] : []),
+  ...agents().map((agent) => agentVersion(agent.agentId, agent.name)),
+];
+
 export function AboutPage() {
-  loadDaemonInfo();
   return (
     <View testID="settings-page-about">
       <SettingsHeader title={t("settings.page.about")} />
       <View class="pt-6">
         <SettingCard>
           <SettingHeroRow leading={<AppMark />} title={t("settings.about.product")} description={appVersion()}>
-            <Button variant="outline" icon="copy" label={t("settings.about.copy")} onPress={() => copyText(diagnostics())} testID="about-copy" />
+            <Target entry={copy}>
+              <Button variant="outline" icon="copy" label={copy.label()} onPress={() => copyText(diagnostics())} testID="about-copy" />
+            </Target>
           </SettingHeroRow>
         </SettingCard>
       </View>
       <SettingGroup label={t("settings.group.versions")}>
-        <SettingRow dense title={t("settings.about.product")}>
+        <Row dense entry={product}>
           <Value text={appVersion()} />
-        </SettingRow>
+        </Row>
         <If when={currentDaemonInfo()}>
           {(daemon) => (
             <>
-              <SettingRow dense title={t("settings.about.daemon")}>
+              <Row dense entry={daemonVersion}>
                 <Value text={daemon().daemonVersion} />
-              </SettingRow>
-              <SettingRow dense title={t("settings.about.protocol")}>
+              </Row>
+              <Row dense entry={protocol}>
                 <Value text={daemon().protocol} />
-              </SettingRow>
+              </Row>
             </>
           )}
         </If>
         <Each of={agents()} key={(agent) => agent.agentId}>
           {(agent) => (
-            <SettingRow dense title={agent().name}>
+            <Row dense entry={agentVersion(agent().agentId, agent().name)}>
               <Value text={agent().version ?? statusText(agent())} />
-            </SettingRow>
+            </Row>
           )}
         </Each>
       </SettingGroup>

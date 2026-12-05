@@ -1,14 +1,26 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
 import { archivedThreads, projectOf, restoreThread, source, type ThreadView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingCard, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingCard, SettingsHeader } from "../../../ui/Setting";
 import { persist } from "../../shell/feedback";
 import { workspaceName } from "../../shell/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
+
+const archivedEntry = (thread: ThreadView) => settingText("settings.archived.restore", {
+  scope: thread.threadId,
+  context: thread.title,
+  aliases: ["settings.archived.delete"],
+  keywords: [thread.title],
+});
+
+const noArchived = settingText("settings.archived.none", { aliases: ["settings.archived.restore", "settings.archived.delete"] });
+
+export const archivedRows = () => archivedThreads().length ? archivedThreads().map(archivedEntry) : [noArchived];
 
 function ArchivedRow(props: { thread: ThreadView }) {
   const live = () => source() === "live";
@@ -18,7 +30,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
     return name ? t("settings.archived.meta", { workspace: name, when }) : when;
   };
   return (
-    <SettingRow title={props.thread.title || t("thread.untitled")} description={meta()} testID={`archived-${props.thread.threadId}`}>
+    <Row entry={archivedEntry(props.thread)} title={props.thread.title || t("thread.untitled")} description={meta()} testID={`archived-${props.thread.threadId}`}>
       <Button
         variant="outline"
         label={t("settings.archived.restore")}
@@ -35,7 +47,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
         onPress={() => void deleteWithConfirm(props.thread)}
         testID={`archived-${props.thread.threadId}-delete`}
       />
-    </SettingRow>
+    </Row>
   );
 }
 
@@ -46,7 +58,7 @@ export function ArchivedPage() {
       <SettingsHeader title={t("settings.page.archived")} description={t("settings.archivedHint")} />
       <View class="pt-6">
         <SettingCard>
-          <If when={list().length > 0} else={<SettingRow title={t("settings.archived.none")} description={t("settings.archived.noneHint")} />}>
+          <If when={list().length > 0} else={<Row entry={noArchived} description={t("settings.archived.noneHint")} />}>
             <Each of={list()} key={(thread) => thread.threadId}>
               {(thread) => <ArchivedRow thread={thread()} />}
             </Each>

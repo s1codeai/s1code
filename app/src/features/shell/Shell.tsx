@@ -8,6 +8,7 @@ import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
 import { SettingsView } from "../settings/SettingsView";
+import { closeSettings } from "../settings/navigation";
 import { Sidebar } from "../sidebar/Sidebar";
 import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed, sidebarWidth } from "../sidebar/view";
 import { Conversation } from "../thread/Conversation";
@@ -25,7 +26,6 @@ import {
   reopenClosedPane,
   restoreWorkbenchForThread,
   setDrawerOpen,
-  setSettingsOpen,
   setWorkbenchWidth,
   settingsOpen,
   toggleDetails,
@@ -97,7 +97,7 @@ export function Shell() {
     "mod+n": () => {
       if (source() === "pending") return;
       setDrawerOpen(false);
-      setSettingsOpen(false);
+      closeSettings();
       startNewThread();
     },
     "mod+,": () => {

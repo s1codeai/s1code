@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText, Target } from "../rows";
 import { agents, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -7,17 +8,29 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { pickProject } from "../../newthread/actions";
-import { persist, reveal } from "../../shell/feedback";
+import { saveSetting } from "../save";
+import { reveal } from "../../shell/feedback";
 import { shortPath } from "../../shell/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { isRenaming, startRename } from "../../shell/state";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 
+const addWorkspace = settingText("settings.workspace.add");
+const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
+  scope: project.projectId,
+  context: project.name,
+  aliases: ["settings.workspace.rename", "settings.workspace.reveal", "settings.workspace.remove"],
+  keywords: [project.name],
+});
+
+export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry)];
+
 function WorkspaceRow(props: { project: ProjectView }) {
   const live = () => source() === "live";
   const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
   return (
-    <SettingRow
+    <Row
+      entry={workspaceEntry(props.project)}
       title={props.project.name}
       description={shortPath(props.project.workspaceRoot)}
       clamp
@@ -45,7 +58,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
             .filter((agent) => agent.enabled)
             .map((agent) => ({ value: agent.agentId, label: agent.name })),
         ]}
-        onChange={(value) => persist(setProjectAgent(props.project, value))}
+        onChange={(value) => saveSetting(setProjectAgent(props.project, value))}
       />
       <Menu
         label={t("settings.workspace.more")}
@@ -64,7 +77,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
           testID={`workspace-${props.project.projectId}-remove`}
         />
       </Menu>
-    </SettingRow>
+    </Row>
   );
 }
 
@@ -74,7 +87,9 @@ export function WorkspacesPage() {
       <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
       <SettingGroup
         trailing={
-          <Button variant="outline" icon="plus" label={t("settings.workspace.add")} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+          <Target entry={addWorkspace}>
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+          </Target>
         }
       >
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>

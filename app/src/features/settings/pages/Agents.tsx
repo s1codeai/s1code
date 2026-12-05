@@ -1,5 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText, agentEnabled, defaultModel } from "../rows";
 import { formatAge } from "../../../i18n/format";
 import {
   agentSettings,
@@ -17,11 +18,13 @@ import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
 import { Select } from "../../../ui/Select";
-import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../shell/feedback";
+import { openSetting } from "../navigation";
+import { saveSetting } from "../save";
 import { statusGlyph, statusText } from "../common";
 
 const checking = signal(false);
@@ -39,6 +42,35 @@ const kindDetails: Record<AgentKind, KindDetails> = {
   agy: { homeVariable: null, homePlaceholder: "", argsPlaceholder: "", signInCommand: "agy" },
   fake: { homeVariable: null, homePlaceholder: "~/.codex", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
 };
+
+const rows = {
+  healthInterval: settingText("settings.healthInterval"),
+  checkAll: settingText("settings.checkAll"),
+};
+
+function agentRows(agent: AgentView) {
+  const scope = { scope: agent.agentId, context: agent.name };
+  return {
+    enabled: agentEnabled(agent),
+    executable: settingText("settings.agent.executable", scope),
+    configDir: settingText("settings.agent.configDir", scope),
+    launchArgs: settingText("settings.agent.launchArgs", scope),
+    env: settingText("settings.agent.env", { ...scope, aliases: ["settings.agent.addVar"] }),
+    status: settingText("settings.agent.status", { ...scope, aliases: ["settings.agent.checkNow"] }),
+  };
+}
+
+export const agentsRows = () => [
+  ...agents().flatMap((agent) => {
+    const entries = agentRows(agent);
+    if (!agent.enabled) return [entries.enabled];
+    return [
+      entries.enabled, entries.executable, ...(homeVariable(agent) ? [entries.configDir] : []),
+      entries.launchArgs, entries.env, entries.status,
+    ];
+  }),
+  ...Object.values(rows),
+];
 
 const homeVariable = (agent: AgentView) => kindDetails[agent.kind].homeVariable;
 const homePlaceholder = (agent: AgentView) => kindDetails[agent.kind].homePlaceholder;
@@ -62,9 +94,9 @@ function statusHint(agent: AgentView): string {
 
 function Status(props: { agent: AgentView }) {
   return (
-    <View class="flex-row items-center gap-1.5">
+    <View class="min-w-0 flex-row items-center gap-1.5">
       <Glyph kind={statusGlyph(props.agent)} />
-      <Txt size="small" tone="3" lines={1} shrink>
+      <Txt size="small" tone="3" shrink>
         {props.agent.version && props.agent.status !== "notInstalled"
           ? t("settings.agent.statusVersion", { status: statusText(props.agent), version: props.agent.version })
           : statusText(props.agent)}
@@ -76,7 +108,7 @@ function Status(props: { agent: AgentView }) {
 function EnvEditor(props: { agent: AgentView }) {
   const blanks = signal(0);
   const saved = () => agentSettings(props.agent.agentId).env;
-  const save = (env: { key: string; value: string }[]) => persist(saveAgentSettings(props.agent.agentId, { env }));
+  const save = (env: { key: string; value: string }[]) => saveSetting(saveAgentSettings(props.agent.agentId, { env }));
   const setAt = (index: number, change: { key?: string; value?: string }) => {
     const list = saved().map((pair) => ({ ...pair }));
     const current = list[index];
@@ -166,60 +198,66 @@ function AgentCard(props: { agent: AgentView }) {
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id());
   const live = () => source() === "live";
+  const entries = () => agentRows(props.agent);
   return (
     <SettingGroup testID={`agent-${id()}`}>
-      <SettingRow title={props.agent.name} detail={<Status agent={props.agent} />}>
+      <Row entry={entries().enabled} title={props.agent.name} detail={<Status agent={props.agent} />}>
+        <If when={props.agent.enabled}>
+          <Button label={t("settings.agent.openModels")} testID={`agent-${id()}-open-models`} onPress={() => openSetting("models", defaultModel(props.agent).id)} />
+        </If>
         <Switch
           testID={`agent-${id()}-enabled`}
           label={t("settings.agent.enabled", { agent: props.agent.name })}
           checked={props.agent.enabled}
           disabled={!live()}
-          onChange={(checked) => persist(saveAgentSettings(id(), { enabled: checked }))}
+          onChange={(checked) => saveSetting(saveAgentSettings(id(), { enabled: checked }))}
         />
-      </SettingRow>
+      </Row>
       <If when={props.agent.enabled}>
-        <SettingRow title={t("settings.agent.executable")} description={t("settings.agent.executableHint")}>
+        <Row entry={entries().executable} description={t("settings.agent.executableHint")}>
           <TextField
             mono
             testID={`agent-${id()}-binary`}
             label={t("settings.agent.executable")}
             placeholder={props.agent.kind}
             value={config().binaryPath}
-            onCommit={(value) => persist(saveAgentSettings(id(), { binaryPath: value }))}
+            onCommit={(value) => saveSetting(saveAgentSettings(id(), { binaryPath: value }))}
           />
-        </SettingRow>
+        </Row>
         <If when={homeVariable(props.agent)}>
           {(variable) => (
-            <SettingRow title={t("settings.agent.configDir")} description={t("settings.agent.configDirHint", { variable: variable(), path: homePlaceholder(props.agent) })}>
+            <Row entry={entries().configDir} description={t("settings.agent.configDirHint", { variable: variable(), path: homePlaceholder(props.agent) })}>
               <TextField
                 mono
                 testID={`agent-${id()}-home`}
                 label={t("settings.agent.configDir")}
                 placeholder={homePlaceholder(props.agent)}
                 value={config().homeDir}
-                onCommit={(value) => persist(saveAgentSettings(id(), { homeDir: value }))}
+                onCommit={(value) => saveSetting(saveAgentSettings(id(), { homeDir: value }))}
               />
-            </SettingRow>
+            </Row>
           )}
         </If>
-        <SettingRow title={t("settings.agent.launchArgs")} description={t("settings.agent.launchArgsHint")}>
+        <Row
+          entry={entries().launchArgs}
+          description={t("settings.agent.launchArgsHint")}
+          reset={{
+            visible: config().launchArgs.trim() !== "",
+            disabled: !live(),
+            action: () => saveSetting(saveAgentSettings(id(), { launchArgs: "" })),
+          }}
+        >
           <TextField
             mono
             testID={`agent-${id()}-args`}
             label={t("settings.agent.launchArgs")}
             placeholder={argsPlaceholder(props.agent)}
             value={config().launchArgs}
-            onCommit={(value) => persist(saveAgentSettings(id(), { launchArgs: value }))}
+            onCommit={(value) => saveSetting(saveAgentSettings(id(), { launchArgs: value }))}
           />
-        </SettingRow>
-        <SettingBlock>
-          <Txt>{t("settings.agent.env")}</Txt>
-          <Txt size="small" tone="3">
-            {t("settings.agent.envHint")}
-          </Txt>
-          <EnvEditor agent={props.agent} />
-        </SettingBlock>
-        <SettingRow title={t("settings.agent.status")} description={statusHint(props.agent)}>
+        </Row>
+        <Row entry={entries().env} description={t("settings.agent.envHint")} body={<EnvEditor agent={props.agent} />} />
+        <Row entry={entries().status} description={statusHint(props.agent)}>
           <Button
             variant="outline"
             icon="refresh"
@@ -228,7 +266,7 @@ function AgentCard(props: { agent: AgentView }) {
             onPress={checkAll}
             testID={`agent-${id()}-check`}
           />
-        </SettingRow>
+        </Row>
       </If>
     </SettingGroup>
   );
@@ -253,17 +291,17 @@ export function AgentsPage() {
         </Each>
       </If>
       <SettingGroup label={t("settings.group.health")}>
-        <SettingRow title={t("settings.healthInterval")} description={t("settings.healthIntervalHint")}>
+        <Row entry={rows.healthInterval} effect={t("settings.effect.health")} description={t("settings.healthIntervalHint")}>
           <Select
             testID="setting-health-interval"
             label={t("settings.healthInterval")}
             value={String(settings().healthCheckMinutes)}
             disabled={source() !== "live"}
             options={[1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: t("settings.minutes", { n }) }))}
-            onChange={(value) => persist(saveMaintenance({ healthCheckMinutes: Number(value) }))}
+            onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
           />
-        </SettingRow>
-        <SettingRow title={t("settings.checkAll")} description={t("settings.checkAllHint")}>
+        </Row>
+        <Row entry={rows.checkAll} description={t("settings.checkAllHint")}>
           <Button
             variant="outline"
             icon="refresh"
@@ -272,7 +310,7 @@ export function AgentsPage() {
             onPress={checkAll}
             testID="agents-check-all"
           />
-        </SettingRow>
+        </Row>
       </SettingGroup>
     </View>
   );
