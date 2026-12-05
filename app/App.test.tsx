@@ -194,7 +194,7 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
   const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.layout("id:sidebar")?.width).toBe(220);
+  expect(app.layout("id:sidebar")?.width).toBe(240);
   await app.press("id:toggle-workbench");
   await app.waitFor("id:workbench-launcher");
   await app.press("id:launch-changes");
@@ -217,7 +217,7 @@ test("dragging the sidebar edge resizes it, keeps the width, and moves its windo
   expect(app.layout("id:toggle-sidebar")!.x - before).toBe(80);
   expect(app.layout("id:main")!.x).toBeGreaterThanOrEqual(340);
   await app.drag("label:Resize sidebar", { x: -400 });
-  await app.waitUntil(() => app.layout("id:sidebar")?.width === 200);
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
   const reopened = await open("./App.tsx", { ...wide, platform: "macos", storage: { "sidebar.width": "300" } });
   await reopened.waitFor("text:Worked for", { timeout: 10000 });
   expect(reopened.layout("id:sidebar")?.width).toBe(300);

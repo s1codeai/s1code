@@ -20,7 +20,7 @@ Pick the lowest step in the ladder below that actually proves the changed behavi
 | Client-daemon bridge & crash recovery | `./scripts/live-e2e.sh` | Real daemon + fake agent connect, approval, restart catch-up |
 | Only when the developer asks in this task: native window, focus, shortcuts, IME | `./scripts/native.sh <port>` | Real macOS host against an isolated daemon |
 
-Run `cargo xtask lint` for fast static checks (comments, i18n, deps, `lint-app`, `dev-commands`).
+Run `cargo xtask lint` for fast static checks (rustfmt for the workspace and `s1-native`, comments, i18n, deps, `lint-app`, `dev-commands`).
 
 ## 2. Preview and isolation rules
 

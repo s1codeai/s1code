@@ -43,7 +43,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
-- **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`、`check-icons`）。
+- **静态快检**：`cargo xtask lint`（聚合 workspace 与 `s1-native` 的 `cargo fmt --check`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`、`check-icons`）。
 - **日常预览只有一条命令**：`./scripts/dev.sh`。它在本 worktree 启动（或复用）唯一的 Web 预览并打印固定 URL；TSX 保存即热更新，Daemon 的 Rust 改动由它自动重编并重启。重复运行不会开新端口。用完 `./scripts/dev.sh stop`。子 Agent 不开预览，只跑定向测试。
 - **不构建 macOS app**：不跑 `./scripts/native.sh`、`./scripts/package-macos.sh`、`nsh run --target macos`，除非开发者在当前任务里明确要求。`./scripts/web.sh <port>` 只给自动化测试用。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。
