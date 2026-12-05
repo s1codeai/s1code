@@ -48,7 +48,7 @@ time.workspace = true
 jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true
-nix.workspace = true
+nix = { workspace = true, features = ["dir"] }
 
 [dev-dependencies]
 s1-provider = { workspace = true, features = ["fake-agent"] }

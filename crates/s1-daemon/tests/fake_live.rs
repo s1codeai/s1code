@@ -15,7 +15,7 @@ use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::{
     ActionCode, ContextResetReason, DelegationStatus, Item, ItemBody, ItemStatus,
 };
-use s1_protocol::model::{GitStatus, PendingRequestKind, now_ms};
+use s1_protocol::model::{PendingRequestKind, now_ms};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{CompletionDelivery, DelegationMode, InteractionMode};
 use tokio::sync::broadcast;
@@ -28,12 +28,16 @@ struct Harness {
 
 impl Harness {
     async fn new(temp: tempfile::TempDir, workspace: &Path) -> Self {
+        Self::with_launcher(temp, workspace, common::fake_launcher(Duration::ZERO)).await
+    }
+
+    async fn with_launcher(
+        temp: tempfile::TempDir,
+        workspace: &Path,
+        launcher: Arc<s1_daemon::launcher::Launcher>,
+    ) -> Self {
         let store = Arc::new(Store::open_in_memory().unwrap());
-        let engine = Engine::new(
-            store.clone(),
-            common::fake_launcher(Duration::ZERO),
-            "fake-live",
-        );
+        let engine = Engine::new(store.clone(), launcher, "fake-live");
         engine.set_paths(DaemonPaths {
             home: temp.path().join("daemon"),
             ..Default::default()
@@ -180,18 +184,16 @@ fn exit_code(items: &[Item]) -> Option<i32> {
 
 fn assert_git_status(h: &Harness, dirty_files: u32) {
     let snapshot = h.engine.env_snapshot(h.engine.hub().env_seq()).unwrap();
-    assert_eq!(
-        snapshot
-            .threads
-            .iter()
-            .find(|thread| thread.thread_id == h.thread)
-            .unwrap()
-            .git_status,
-        Some(GitStatus {
-            branch: Some("main".into()),
-            dirty_files
-        })
-    );
+    let status = snapshot
+        .threads
+        .iter()
+        .find(|thread| thread.thread_id == h.thread)
+        .unwrap()
+        .git_status
+        .as_ref()
+        .unwrap();
+    assert_eq!(status.branch.as_deref(), Some("main"));
+    assert_eq!(status.dirty_files, dirty_files);
 }
 
 #[tokio::test]
@@ -1282,12 +1284,13 @@ async fn fake_worktree_writes_in_two_separate_managed_checkouts() {
             .then_some(tasks)
         })
         .await;
+    let root = std::fs::canonicalize(h.temp.path().join("daemon/worktrees")).unwrap();
     let mut paths = BTreeSet::new();
     let mut contents = BTreeSet::new();
     for task in tasks {
         let child = store.thread(&task.child_thread_id.unwrap()).unwrap();
         let path = PathBuf::from(child.worktree_path.unwrap());
-        assert!(path.starts_with(h.temp.path().join("daemon/worktrees")));
+        assert!(path.starts_with(&root));
         contents.insert(std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap());
         paths.insert(path);
     }
@@ -1620,4 +1623,967 @@ async fn fake_attach_demo_uploads_a_file_then_echoes_the_saved_attachment_and_me
         if text.contains("No attachments or file mentions.")))
     );
     assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
+    use s1_protocol::ops::{ThreadCreate, ThreadCreateParams, WorkspaceStrategy};
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let create = |workspace_strategy| {
+        let params = ThreadCreateParams {
+            workspace_strategy: Some(workspace_strategy),
+            project_id: project.clone(),
+            agent_id: "fake".into(),
+            title: Some("Name branch".into()),
+            permission_mode: None,
+            model_id: Some("edit".into()),
+            effort: None,
+            interaction_mode: None,
+        };
+        let engine = h.engine.clone();
+        async move {
+            let request = Request::new::<ThreadCreate>("create", &params).unwrap();
+            let value = engine.handle(&request).await.unwrap();
+            serde_json::from_value::<s1_protocol::ThreadSummary>(value).unwrap()
+        }
+    };
+    let tree = create(WorkspaceStrategy::Worktree {
+        base_ref: "main".into(),
+        branch: None,
+        start_from_origin: Some(false),
+    })
+    .await;
+    assert!(tree.branch.as_deref().unwrap().starts_with("s1code/"));
+    let path = tree.worktree_path.unwrap();
+    let shared = create(WorkspaceStrategy::ExistingWorktree {
+        worktree_path: path.clone(),
+        branch: None,
+    })
+    .await;
+    let temporary = tree.branch.as_deref().unwrap();
+    for (id, expected) in [
+        (&shared.thread_id, temporary),
+        (&tree.thread_id, "s1code/fix-parser"),
+    ] {
+        let mut events = h.engine.hub().subscribe_thread(id);
+        h.engine
+            .send_message(id, &ClientMsgId::new(), NewMessage::text("Fix the parser"))
+            .unwrap();
+        loop {
+            if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event()
+            {
+                break;
+            }
+        }
+        let actual = git(Path::new(&path), &["branch", "--show-current"]);
+        assert_eq!(actual.trim(), expected);
+    }
+    for id in [tree.thread_id, shared.thread_id] {
+        assert_eq!(
+            h.engine.store().thread(&id).unwrap().branch.as_deref(),
+            Some("s1code/fix-parser")
+        );
+    }
+}
+
+#[tokio::test]
+async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
+    use s1_protocol::ops::{GitStatusRefresh, ThreadRef};
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Ahead",
+        ],
+    );
+    let mut events = h.engine.hub().subscribe_env();
+    let _ = h.run("edit").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let Some(EnvEvent::ThreadUpserted { thread }) =
+                events.recv().await.unwrap().env_event()
+            else {
+                continue;
+            };
+            if thread.thread_id == h.thread {
+                let status = serde_json::to_value(&thread.git_status).unwrap();
+                if status["has_upstream"] == true {
+                    assert_eq!(status["ahead"], 1);
+                    assert_eq!(status["behind"], 0);
+                    assert_eq!(status["branch"], "main");
+                    assert_eq!(status["dirty_files"], 7);
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("turn completion refreshes Git divergence");
+    let snapshot = h.engine.store().thread(&h.thread).unwrap();
+    let status = serde_json::to_value(snapshot.git_status).unwrap();
+    assert_eq!(status["ahead"], 1);
+    git(
+        &repo,
+        &["restore", "--worktree", "--", "fixture/modify.txt"],
+    );
+    let request = Request::new::<GitStatusRefresh>(
+        "refresh",
+        &ThreadRef {
+            thread_id: h.thread.clone(),
+        },
+    )
+    .unwrap();
+    let refreshed = h.engine.handle(&request).await.unwrap();
+    assert_eq!(refreshed["ahead"], 1);
+    assert_eq!(refreshed["dirty_files"], 6);
+    let stored = h.engine.store().thread(&h.thread).unwrap();
+    assert_eq!(serde_json::to_value(stored.git_status).unwrap(), refreshed);
+}
+
+#[tokio::test]
+async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    std::fs::write(repo.join("selected.txt"), "selected\n").unwrap();
+    std::fs::write(repo.join("unselected.txt"), "keep staged\n").unwrap();
+    git(&repo, &["add", "--", "unselected.txt"]);
+    let mut request = Request {
+        id: "commit".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Commit the selected file",
+            "file_paths": ["selected.txt"],
+            "expected_branch": "main",
+            "confirm_default": false
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    request.params["confirm_default"] = true.into();
+    let index = repo.join(".git/index");
+    let before = std::fs::read(index).unwrap();
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let hook = repo.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'hook rejected the commit\\n' >&2\nexit 1\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "command_failed");
+    assert!(
+        error.params["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("hook rejected the commit")
+    );
+    assert!(std::fs::read(repo.join(".git/index")).unwrap() == before);
+    request.params["feature_branch"] = true.into();
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "command_failed");
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git(&repo, &["diff", "--cached", "--name-only"]).trim(),
+        "unselected.txt"
+    );
+    request.params["feature_branch"] = false.into();
+    std::fs::remove_file(hook).unwrap();
+    let result = h.engine.handle(&request).await.unwrap();
+    assert_eq!(result["branch"], "main");
+    assert!(result["commit_sha"].is_string());
+    let files = git(&repo, &["show", "--format=", "--name-only", "HEAD"]);
+    assert_eq!(files.trim(), "selected.txt");
+    assert_eq!(
+        git(&repo, &["diff", "--cached", "--name-only"]).trim(),
+        "unselected.txt"
+    );
+}
+
+#[tokio::test]
+async fn git_commit_requires_resolved_merge_and_commits_the_whole_index() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    std::fs::write(repo.join("merge.txt"), "base\n").unwrap();
+    git(&repo, &["add", "merge.txt"]);
+    git(&repo, &["commit", "-m", "Base"]);
+    git(&repo, &["switch", "-c", "other"]);
+    std::fs::write(repo.join("merge.txt"), "other\n").unwrap();
+    git(&repo, &["commit", "-am", "Other"]);
+    git(&repo, &["switch", "main"]);
+    std::fs::write(repo.join("merge.txt"), "main\n").unwrap();
+    git(&repo, &["commit", "-am", "Main"]);
+    let conflict = std::process::Command::new("git")
+        .current_dir(&repo)
+        .args(["merge", "other"])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    let mut request = Request {
+        id: "merge".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Resolve merge",
+            "file_paths": [],
+            "expected_branch": "main",
+            "confirm_default": true,
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "unresolved_conflicts");
+    std::fs::write(repo.join("merge.txt"), "resolved\n").unwrap();
+    git(&repo, &["add", "merge.txt"]);
+    request.params["file_paths"] = serde_json::json!(["merge.txt"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "merge_requires_full_index");
+    request.params["file_paths"] = serde_json::json!([]);
+    h.engine.handle(&request).await.unwrap();
+    assert_eq!(
+        git(&repo, &["show", "-s", "--format=%P", "HEAD"])
+            .split_whitespace()
+            .count(),
+        2
+    );
+    assert_eq!(git(&repo, &["show", "HEAD:merge.txt"]), "resolved\n");
+}
+
+#[tokio::test]
+async fn git_push_publishes_its_own_branch_and_preserves_hook_output() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    git(
+        &repo,
+        &["switch", "-c", "feature/chosen", "--track", "origin/main"],
+    );
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "Publish the chosen branch"],
+    );
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nprintf 'local pre-push output\\n' >&2\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = Request {
+        id: "push".into(),
+        op: "git.push".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "expected_branch": "feature/chosen"
+        }),
+    };
+    let pushed = h.engine.handle(&request).await.unwrap();
+    assert_eq!(pushed["status"], "pushed");
+    assert_eq!(pushed["upstream_branch"], "origin/feature/chosen");
+    assert_eq!(pushed["set_upstream"], true);
+    assert!(
+        pushed["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("local pre-push output\n")
+    );
+    assert_eq!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&origin, &["rev-parse", "feature/chosen"])
+    );
+    assert_ne!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&origin, &["rev-parse", "main"])
+    );
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap()["status"],
+        "skipped_up_to_date"
+    );
+
+    git(&origin, &["update-ref", "-d", "refs/heads/feature/chosen"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+
+    let hook = origin.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'hook says non-fast-forward\\n' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "Rejected by remote hook"],
+    );
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "push_rejected_by_remote");
+    assert!(
+        error.params["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("hook says non-fast-forward")
+    );
+    git(&repo, &["remote", "remove", "origin"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "no_remote");
+}
+
+#[tokio::test]
+async fn git_push_confirms_a_renamed_upstream_and_honors_push_remote_precedence() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    let main = git(&origin, &["rev-parse", "refs/heads/main"]);
+    git(&origin, &["update-ref", "refs/heads/release", main.trim()]);
+    git(&repo, &["fetch", "origin"]);
+    git(
+        &repo,
+        &["switch", "-c", "trunk", "--track", "origin/release"],
+    );
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Update release",
+        ],
+    );
+    let mut request = Request {
+        id: "push".into(),
+        op: "git.push".into(),
+        params: serde_json::json!({ "thread_id": h.thread, "expected_branch": "trunk" }),
+    };
+    request.params["confirm_default"] = true.into();
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "push_destination_differs");
+    assert_eq!(error.params["remote_ref"], "origin:refs/heads/release");
+    assert_eq!(git(&origin, &["rev-parse", "release"]), main);
+    request.params["confirm_destination"] = "origin:refs/heads/release".into();
+    let result = h.engine.handle(&request).await.unwrap();
+    assert_eq!(result["upstream_branch"], "origin/release");
+    assert_eq!(result["set_upstream"], false);
+    assert_eq!(
+        git(&origin, &["rev-parse", "refs/heads/release"]),
+        git(&repo, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&origin, &["branch", "--list", "trunk"]).trim(), "");
+    request
+        .params
+        .as_object_mut()
+        .unwrap()
+        .remove("confirm_destination");
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap()["status"],
+        "skipped_up_to_date"
+    );
+
+    let mirror = repo.with_file_name("mirror.git");
+    let fork = repo.with_file_name("fork.git");
+    for (name, remote) in [("mirror", &mirror), ("fork", &fork)] {
+        git(
+            &repo,
+            &[
+                "clone",
+                "--bare",
+                origin.to_str().unwrap(),
+                remote.to_str().unwrap(),
+            ],
+        );
+        git(&repo, &["remote", "add", name, remote.to_str().unwrap()]);
+        git(&repo, &["fetch", name]);
+        git(&repo, &["remote", "set-head", name, "main"]);
+    }
+    git(&repo, &["config", "remote.pushDefault", "mirror"]);
+    git(&repo, &["config", "branch.trunk.pushRemote", "fork"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+    assert_eq!(
+        git(&fork, &["rev-parse", "trunk"]),
+        git(&repo, &["rev-parse", "trunk"])
+    );
+    assert_eq!(git(&mirror, &["branch", "--list", "trunk"]).trim(), "");
+    git(&repo, &["config", "--unset", "branch.trunk.pushRemote"]);
+    assert_eq!(h.engine.handle(&request).await.unwrap()["status"], "pushed");
+    assert_eq!(
+        git(&mirror, &["rev-parse", "trunk"]),
+        git(&repo, &["rev-parse", "trunk"])
+    );
+}
+
+#[tokio::test]
+async fn git_commit_guards_a_nonconventional_default() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
+    git(&repo, &["branch", "-m", "trunk"]);
+    git(&repo, &["branch", "main"]);
+    git(&repo, &["remote", "rename", "origin", "upstream"]);
+    git(
+        &repo,
+        &["push", "upstream", "refs/heads/trunk:refs/heads/trunk"],
+    );
+    git(&origin, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    std::fs::write(repo.join("selected.txt"), "selected\n").unwrap();
+    let mut request = Request {
+        id: "commit".into(),
+        op: "git.commit".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "message": "Check default branch protection",
+            "file_paths": ["selected.txt"],
+            "expected_branch": "trunk",
+        }),
+    };
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    git(&repo, &["remote", "remove", "upstream"]);
+    git(&repo, &["config", "init.defaultBranch", "trunk"]);
+    let error = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(error.params["reason"], "default_branch_confirmation");
+    git(&repo, &["switch", "main"]);
+    request.params["expected_branch"] = "main".into();
+    assert_eq!(h.engine.handle(&request).await.unwrap()["branch"], "main");
+}
+
+#[tokio::test]
+async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_edits() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let nested = h
+        .engine
+        .store()
+        .create_project(
+            repo.join("fixture").to_str().unwrap(),
+            "Nested project",
+            None,
+            now_ms(),
+        )
+        .unwrap();
+    let sibling = h
+        .engine
+        .store()
+        .create_thread(
+            NewThread {
+                project_id: nested.project_id,
+                parent_thread_id: None,
+                title: "Busy in nested project".into(),
+                agent_id: "fake".into(),
+                model_id: None,
+                effort: None,
+                permission_mode: PermissionMode::ApprovalRequired,
+                interaction_mode: InteractionMode::Default,
+                created_by: Default::default(),
+                creation_source: Default::default(),
+            },
+            now_ms(),
+        )
+        .unwrap();
+    let local = repo.join("fixture/modify.txt");
+    std::fs::write(&local, "Source checkout changes\n").unwrap();
+    let request = Request {
+        id: "move".into(),
+        op: "thread.move_to_worktree".into(),
+        params: serde_json::json!({
+            "thread_id": h.thread,
+            "branch": "move/parser",
+            "start_from_origin": false
+        }),
+    };
+    h.engine
+        .store()
+        .set_status(
+            &sibling.thread_id,
+            s1_protocol::model::ThreadStatus::Running,
+            now_ms(),
+        )
+        .unwrap();
+    let busy = h.engine.handle(&request).await.unwrap_err();
+    assert_eq!(busy.code, ErrorCode::ThreadBusy);
+    assert_eq!(busy.params["thread_id"], sibling.thread_id.to_string());
+    h.engine
+        .store()
+        .set_status(
+            &sibling.thread_id,
+            s1_protocol::model::ThreadStatus::Idle,
+            now_ms(),
+        )
+        .unwrap();
+
+    let moved = h.engine.handle(&request).await.unwrap();
+    let path = PathBuf::from(moved["worktree_path"].as_str().unwrap());
+    assert_eq!(moved["branch"], "move/parser");
+    assert_eq!(
+        std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+        "Original text\n"
+    );
+    use s1_client_core::net::DaemonClient;
+    use s1_daemon::server::handle_connection;
+    use s1_protocol::ops::{MessageSend, MessageSendParams};
+    use s1_transport::Connection;
+
+    h.select("edit").await;
+    let mut events = h.engine.hub().subscribe_thread(&h.thread);
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("before-worktree-reconnect").await.unwrap();
+    let params = MessageSendParams {
+        thread_id: h.thread.clone(),
+        client_msg_id: ClientMsgId::new(),
+        text: "Continue after moving the workspace.".into(),
+        fresh_context: false,
+        context: None,
+    };
+    client.request::<MessageSend>(&params).await.unwrap();
+    drop(client);
+    loop {
+        if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event() {
+            break;
+        }
+    }
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("after-worktree-reconnect").await.unwrap();
+    assert!(
+        client
+            .request::<MessageSend>(&params)
+            .await
+            .unwrap()
+            .duplicate
+    );
+    assert_eq!(h.engine.store().runs(&h.thread).unwrap().len(), 1);
+    let items = h.engine.store().timeline(&h.thread).unwrap();
+    assert_eq!(exit_code(&items), Some(0));
+
+    assert_eq!(
+        std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+        "Edited in turn 1\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(local).unwrap(),
+        "Source checkout changes\n"
+    );
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
+    assert_eq!(
+        h.engine
+            .store()
+            .thread(&h.thread)
+            .unwrap()
+            .branch
+            .as_deref(),
+        Some("move/parser")
+    );
+}
+
+#[tokio::test]
+async fn worktrees_at_current_and_previous_roots_keep_edits_isolated() {
+    use s1_protocol::ops::{
+        Empty, SettingsUpdate, ThreadCreate, ThreadCreateParams, WorkspaceStrategy, WorktreeList,
+    };
+    use s1_protocol::rpc::Request;
+    use s1_protocol::settings::SettingsUpdateParams;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let project_id = h.engine.store().thread(&h.thread).unwrap().project_id;
+    let mut paths = Vec::new();
+
+    for (variant, directory, expected) in [
+        ("edit-alpha", "previous", "Edited in worktree A\n"),
+        ("edit-beta", "current", "Edited in worktree B\n"),
+    ] {
+        let directory = h.temp.path().join(directory);
+        let update = Request::new::<SettingsUpdate>(
+            "worktree-location",
+            &SettingsUpdateParams {
+                worktrees_directory: Some(directory.display().to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        h.engine.handle(&update).await.unwrap();
+        let create = Request::new::<ThreadCreate>(
+            "worktree",
+            &ThreadCreateParams {
+                project_id: project_id.clone(),
+                agent_id: "fake".into(),
+                model_id: Some(variant.into()),
+                title: Some(variant.into()),
+                permission_mode: None,
+                effort: None,
+                interaction_mode: None,
+                workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                    base_ref: "main".into(),
+                    branch: Some(format!("test/{variant}")),
+                    start_from_origin: Some(false),
+                }),
+            },
+        )
+        .unwrap();
+        let reply = h.engine.handle(&create).await.unwrap();
+        let created: s1_protocol::ThreadSummary = serde_json::from_value(reply).unwrap();
+        let path = PathBuf::from(created.worktree_path.unwrap());
+        assert!(path.starts_with(directory.canonicalize().unwrap()));
+        let mut events = h.engine.hub().subscribe_thread(&created.thread_id);
+        h.engine
+            .send_message(
+                &created.thread_id,
+                &ClientMsgId::new(),
+                NewMessage::text("Edit the sandbox"),
+            )
+            .unwrap();
+        loop {
+            if let Some((_, ThreadEvent::TurnEnded { stop_reason, .. })) =
+                next(&mut events).await.thread_event()
+            {
+                assert_eq!(stop_reason, s1_protocol::event::StopReason::EndTurn);
+                break;
+            }
+        }
+        paths.push((path, expected));
+    }
+    let listed = Request::new::<WorktreeList>("list", &Empty {}).unwrap();
+    let result: s1_protocol::worktree::WorktreeList =
+        serde_json::from_value(h.engine.handle(&listed).await.unwrap()).unwrap();
+    for (path, expected) in paths {
+        assert_eq!(
+            std::fs::read_to_string(path.join("fixture/modify.txt")).unwrap(),
+            expected
+        );
+        assert!(
+            result
+                .worktrees
+                .iter()
+                .any(|entry| { Path::new(&entry.path) == path && entry.dirty_files == Some(7) })
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(repo.join("fixture/modify.txt")).unwrap(),
+        "Original text\n"
+    );
+}
+
+#[tokio::test]
+async fn git_pull_fast_forwards_to_the_configured_upstream() {
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    let writer = repo.with_file_name("writer");
+    git(
+        &repo,
+        &["clone", origin.to_str().unwrap(), writer.to_str().unwrap()],
+    );
+    git(
+        &writer,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "From upstream",
+        ],
+    );
+    git(&writer, &["push", "origin", "main"]);
+    let h = Harness::new(temp, &repo).await;
+    h.engine
+        .handle(&Request {
+            id: "pull".into(),
+            op: "git.pull".into(),
+            params: serde_json::json!({ "thread_id": h.thread }),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        git(&repo, &["rev-parse", "HEAD"]),
+        git(&writer, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
+}
+
+#[tokio::test]
+async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    use s1_client_core::net::DaemonClient;
+    use s1_protocol::ops::{GitPush, MessageSend, MessageSendParams};
+    use s1_protocol::rpc::Request;
+    use s1_protocol::workbench::GitPushParams;
+    use s1_transport::Connection;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::net::unix::pipe::Receiver;
+
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    git(&repo, &["switch", "-c", "hook-gate"]);
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Gate push",
+        ],
+    );
+    git(&repo, &["config", "core.hooksPath", ".git/hooks"]);
+    let ready = repo.join(".git/hook-ready");
+    let release = repo.join(".git/hook-release");
+    let pipe = |path: &Path| {
+        nix::unistd::mkfifo(
+            path,
+            nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR,
+        )
+        .unwrap();
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(path)
+            .unwrap()
+    };
+    let mut ready = BufReader::new(Receiver::from_file(pipe(&ready)).unwrap()).lines();
+    let mut release = pipe(&release);
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nprintf 'ready\\n' > .git/hook-ready\nread -r release < .git/hook-release\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let other = h.engine.handle(&Request {
+        id: "other".into(),
+        op: "thread.create".into(),
+        params: serde_json::json!({
+            "project_id": h.engine.store().thread(&h.thread).unwrap().project_id,
+            "agent_id": "fake",
+            "workspace_strategy": { "type": "worktree", "baseRef": "main", "branch": "other", "startFromOrigin": false },
+        }),
+    }).await.unwrap();
+    let other = ThreadId::from_raw(other["thread_id"].as_str().unwrap());
+    let mut local_events = h.engine.hub().subscribe_thread(&h.thread);
+    let mut other_events = h.engine.hub().subscribe_thread(&other);
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(s1_daemon::server::handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _) = DaemonClient::over(Connection::new(client_io));
+    client.hello("push-with-sends").await.unwrap();
+    let params = GitPushParams {
+        thread_id: h.thread.clone(),
+        expected_branch: Some("hook-gate".into()),
+        confirm_default: false,
+        confirm_destination: None,
+    };
+    let client = Arc::new(client);
+    let push_client = client.clone();
+    let push = tokio::spawn(async move { push_client.request::<GitPush>(&params).await });
+    let entered = tokio::time::timeout(Duration::from_secs(10), ready.next_line()).await;
+    let sends = tokio::time::timeout(Duration::from_secs(5), async {
+        for thread in [&h.thread, &other] {
+            client
+                .request::<MessageSend>(&MessageSendParams {
+                    thread_id: thread.clone(),
+                    client_msg_id: ClientMsgId::new(),
+                    text: "runs during push".into(),
+                    fresh_context: false,
+                    context: None,
+                })
+                .await
+                .unwrap();
+        }
+    })
+    .await;
+    let started = tokio::time::timeout(Duration::from_secs(5), async {
+        for events in [&mut local_events, &mut other_events] {
+            loop {
+                let event = events.recv().await.unwrap();
+                if matches!(
+                    event.thread_event(),
+                    Some((_, ThreadEvent::TurnStarted { .. }))
+                ) {
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+    release.write_all(b"go\n").unwrap();
+    assert_eq!(entered.unwrap().unwrap().as_deref(), Some("ready"));
+    sends.unwrap();
+    started.unwrap();
+    assert_eq!(
+        push.await.unwrap().unwrap().status,
+        s1_protocol::workbench::GitPushStatus::Pushed
+    );
+}
+
+#[tokio::test]
+async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
+    use s1_daemon::launcher::Launcher;
+    use s1_protocol::model::{AgentKind, Capabilities};
+    use s1_protocol::rpc::Request;
+    use s1_provider::fake::FakeProvider;
+    use s1_provider::{
+        AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+        ProviderStatus, SessionConfig, StartError, TextError, TextRequest,
+    };
+    use tokio::sync::Notify;
+
+    struct GatedGenerator {
+        driver: FakeProvider,
+        generating: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+
+    impl Provider for GatedGenerator {
+        fn capabilities(&self) -> Capabilities {
+            self.driver.capabilities()
+        }
+        fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+            self.driver.start(config)
+        }
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            self.driver.probe(command)
+        }
+        fn text_model(&self) -> Option<&'static str> {
+            self.driver.text_model()
+        }
+        fn generate(
+            &self,
+            request: TextRequest,
+        ) -> BoxFuture<Result<serde_json::Value, TextError>> {
+            let branch = request.schema["properties"]["branch"].is_object();
+            let generate = self.driver.generate(request);
+            let generating = self.generating.clone();
+            let release = self.release.clone();
+            Box::pin(async move {
+                if branch {
+                    generating.notify_one();
+                    release.notified().await;
+                }
+                generate.await
+            })
+        }
+    }
+
+    let driver = Arc::new(GatedGenerator {
+        driver: FakeProvider::new(Duration::ZERO),
+        generating: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+    });
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
+            Env::new(),
+        )
+        .with_provider(AgentKind::Fake, driver.clone()),
+    );
+    let (temp, repo) = sandbox();
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    let parent = h.engine.store().thread(&h.thread).unwrap();
+    let mut checkouts = Vec::new();
+    for branch in [None, Some("other")] {
+        let thread = h.engine.handle(&Request {
+            id: "checkout".into(),
+            op: "thread.create".into(),
+            params: serde_json::json!({
+                "project_id": parent.project_id,
+                "agent_id": "fake",
+                "workspace_strategy": { "type": "worktree", "baseRef": "main", "branch": branch, "startFromOrigin": false },
+            }),
+        }).await.unwrap();
+        checkouts.push(ThreadId::from_raw(thread["thread_id"].as_str().unwrap()));
+    }
+    let mut other = h.engine.hub().subscribe_thread(&checkouts[1]);
+    h.engine
+        .send_message(
+            &checkouts[0],
+            &ClientMsgId::new(),
+            NewMessage::text("name the worktree"),
+        )
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), driver.generating.notified())
+        .await
+        .unwrap();
+    let accepted = h.engine.send_message(
+        &checkouts[1],
+        &ClientMsgId::new(),
+        NewMessage::text("independent turn"),
+    );
+    let started = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if matches!(
+                other.recv().await.unwrap().thread_event(),
+                Some((_, ThreadEvent::TurnStarted { .. }))
+            ) {
+                break;
+            }
+        }
+    })
+    .await;
+    driver.release.notify_one();
+    assert!(!accepted.unwrap().queued);
+    started.unwrap();
 }

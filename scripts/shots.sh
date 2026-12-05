@@ -14,13 +14,94 @@ case "${2:-}" in
   *) exit 2 ;;
 esac
 source "$(dirname "$0")/lib/daemon.sh"
+if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
+  export S1_FAKE_DISK_PRESSURE=1
+fi
 start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
-  app/visual/workbench.test.tsx)
+  app/visual/worktree-setup.test.tsx)
+    SEED_GIT=1 seed sandbox "setup"
+    mkdir -p "$work/sandbox/.git/hooks"
+    mkfifo "$work/gate"
+    git -C "$work/sandbox" config core.hooksPath "$work/sandbox/.git/hooks"
+    printf '#!/bin/sh\nexec cat "%s"\n' "$work/gate" > "$work/sandbox/.git/hooks/post-checkout"
+    chmod +x "$work/sandbox/.git/hooks/post-checkout" ;;
+  app/visual/git-diverged.test.tsx)
     SEED_GIT=1 seed sandbox "fix parser"
+    git init -q --bare --initial-branch=main "$work/origin.git"
+    git -C "$work/sandbox" remote add origin "$work/origin.git"
+    git -C "$work/sandbox" push -q -u origin main
+    git -C "$work/sandbox" remote set-head origin main
+    git -C "$work/sandbox" switch -qc peer
+    git -C "$work/sandbox" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m Peer
+    git -C "$work/sandbox" push -q origin peer:main
+    git -C "$work/sandbox" switch -q main
+    git -C "$work/sandbox" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m Local ;;
+  app/visual/workbench.test.tsx|app/visual/worktree-toolbar.test.tsx|app/visual/git-actions.test.tsx|app/visual/git-push.test.tsx|app/visual/git-push-destination.test.tsx|app/visual/git-push-unknown-default.test.tsx|app/visual/git-merge.test.tsx|app/visual/worktree-management.test.tsx|app/visual/worktree-move.test.tsx|app/visual/worktree-send.test.tsx|app/visual/worktree-recovery.test.tsx|app/visual/worktree-removal-retry.test.tsx)
+    if [ "$file" = "app/visual/worktree-recovery.test.tsx" ]; then
+      SEED_GIT=1 seed sandbox "Recovery en" "Recovery zh-CN" "Terminal en" "Terminal zh-CN"
+    else
+      SEED_GIT=1 seed sandbox "fix parser"
+    fi
+    git -C "$work/sandbox" branch alternate
+    git -C "$work/sandbox" config user.name "S1 Fake Agent"
+    git -C "$work/sandbox" config user.email fake@example.invalid
+    if [ "$file" = "app/visual/git-push.test.tsx" ]; then
+      git init -q --bare --initial-branch=main "$work/origin.git"
+      git -C "$work/sandbox" remote add origin "$work/origin.git"
+      git -C "$work/sandbox" push -q --set-upstream origin main
+      printf '#!/bin/sh\nprintf "local pre-push output\\n" >&2\n' >"$work/sandbox/.git/hooks/pre-push"
+      chmod +x "$work/sandbox/.git/hooks/pre-push"
+    fi
+    if [ "$file" = "app/visual/git-push-destination.test.tsx" ]; then
+      git init -q --bare --initial-branch=main "$work/origin.git"
+      git -C "$work/sandbox" remote add origin "$work/origin.git"
+      git -C "$work/sandbox" push -q origin main main:release
+      git -C "$work/sandbox" remote set-head origin main
+      git -C "$work/sandbox" switch -q -c trunk --track origin/release
+      git -C "$work/sandbox" commit -q --allow-empty -m 'Update release'
+    fi
+    if [ "$file" = "app/visual/worktree-removal-retry.test.tsx" ]; then
+      trap 'for dir in "$work"/home/worktrees/*/*/blocked; do if [ -d "$dir" ]; then chmod u+w "$dir"; fi; done; cleanup' EXIT
+      printf '\nblocked/\n' >>"$work/sandbox/.git/info/exclude"
+      mkdir -p "$work/sandbox/.git/hooks"
+      git -C "$work/sandbox" config core.hooksPath "$work/sandbox/.git/hooks"
+      printf '#!/bin/sh\nmkdir -p blocked\nprintf fixture > blocked/artifact\nchmod 555 blocked\n' >"$work/sandbox/.git/hooks/post-checkout"
+      chmod +x "$work/sandbox/.git/hooks/post-checkout"
+    fi
+    if [ "$file" = "app/visual/git-push-unknown-default.test.tsx" ]; then
+      git init -q --bare --initial-branch=main "$work/origin.git"
+      git -C "$work/sandbox" remote add origin "$work/origin.git"
+      git -C "$work/sandbox" push -q --set-upstream origin main
+      git -C "$work/sandbox" commit -q --allow-empty -m 'Ready to publish'
+      git -C "$work/sandbox" remote set-url origin "$work/unreachable.git"
+    fi
+    if [ "$file" = "app/visual/git-merge.test.tsx" ]; then
+      printf 'base\n' >"$work/sandbox/merge.txt"
+      git -C "$work/sandbox" add merge.txt
+      git -C "$work/sandbox" commit -q -m 'Merge base'
+      git -C "$work/sandbox" switch -q -c merge-source
+      printf 'source\n' >"$work/sandbox/merge.txt"
+      git -C "$work/sandbox" commit -qam 'Source'
+      git -C "$work/sandbox" switch -q main
+      printf 'main\n' >"$work/sandbox/merge.txt"
+      git -C "$work/sandbox" commit -qam 'Main'
+      if git -C "$work/sandbox" merge merge-source; then
+        exit 1
+      fi
+      printf 'resolved\n' >"$work/sandbox/merge.txt"
+      git -C "$work/sandbox" add merge.txt
+    fi
+    if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
+      printf '\ntarget/\n' >>"$work/sandbox/.git/info/exclude"
+      mkdir -p "$work/sandbox/.git/hooks"
+      git -C "$work/sandbox" config core.hooksPath "$work/sandbox/.git/hooks"
+      printf '#!/bin/sh\nmkdir -p target\nprintf fixture > target/build-cache\n' >"$work/sandbox/.git/hooks/post-checkout"
+      chmod +x "$work/sandbox/.git/hooks/post-checkout"
+    fi
     printf '\n#[test]\nfn trims_both_sides() {\n    assert_eq!(parse_line(" a = b "), Some(("a", "b")));\n}\n' >>"$work/sandbox/src/parser.rs" ;;
   *) seed sandbox "fix parser" ;;
 esac

@@ -15,6 +15,7 @@ mod terminal;
 mod views;
 mod workbench;
 mod workspace;
+mod worktree;
 
 use nsh_core::prelude::*;
 
@@ -26,6 +27,10 @@ pub use codes::{
     PermissionMode, PlanEntryStatus, RollbackReason, SystemCode, TerminalChunkKind, ThreadStatus,
     Transport,
 };
+pub use codes::{
+    GitQuickAction, WorktreeCleanupCause, WorktreeCleanupTrigger, WorktreeKeepWhen,
+    WorktreeProtection, WorktreeRemovalOutcome,
+};
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
     AgentSettingsView, AgentView, ApprovalView, CapabilityView, ContextFileView, ContextReportView,
@@ -35,7 +40,12 @@ pub use views::{
     ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, RollbackView,
     SearchHitView, SelectionContextView, SettingsView, TerminalChunk, TerminalListView,
     TerminalView, ThreadOptions, ThreadView, TierView, TurnView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceSearchView,
+    WorkspaceEntryView, WorkspaceMode, WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
+};
+pub use views::{GitActionInfoView, GitActionView, GitCommitOptions};
+pub use worktree::{
+    ManagedWorktreeView, WorktreeCleanupReportView, WorktreeCleanupRulesView, WorktreeGroupView,
+    WorktreeListView, WorktreeMemberView, WorktreeRemovalView,
 };
 
 #[native_module("s1-native")]

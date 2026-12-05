@@ -9,7 +9,7 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { setSettingsOpen, setSettingsPage, settingsPage, type SettingsPage } from "../shell/state";
+import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, type SettingsPage } from "../shell/state";
 import { AboutPage } from "./pages/About";
 import { AgentsPage } from "./pages/Agents";
 import { ArchivedPage } from "./pages/Archived";
@@ -61,6 +61,11 @@ const searchIndex: [SettingsPage, string, () => string][] = [
   ["chat", "settings.followUp", () => t("settings.followUp")],
   ["workspaces", "settings.workspace.add", () => t("settings.workspace.add")],
   ["workspaces", "settings.workspace.agent", () => t("settings.workspace.agent")],
+  ["chat", "settings.worktree.defaultWorkspace", () => t("settings.worktree.defaultWorkspace")],
+  ["workspaces", "new.worktree.startFromOrigin", () => t("new.worktree.startFromOrigin")],
+  ["workspaces", "settings.worktree.manage", () => t("settings.worktree.manage")],
+  ["workspaces", "worktree.cleanup.label", () => t("worktree.cleanup.label")],
+  ["workspaces", "settings.worktree.location", () => t("settings.worktree.location")],
   ["archived", "settings.archived.restore", () => t("settings.archived.restore")],
   ["shortcuts", "settings.key.newChat", () => t("settings.key.newChat")],
   ["shortcuts", "settings.key.workbenchPanel", () => t("settings.key.workbenchPanel")],
@@ -237,7 +242,7 @@ function Content() {
           </Txt>
         </If>
       </TitleBar>
-      <Scroll class="flex-1" contentClass="items-center pb-12">
+      <Scroll testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
         <View
           testID="settings-content"
           class="w-full max-w-[680px]"
@@ -268,7 +273,7 @@ export function SettingsView() {
           </>
         }
       >
-        <If when={narrowNav() && !query()} else={<Content />}>
+        <If when={narrowNav() && !query() && !showWorktreeSettingsFirst()} else={<Content />}>
           <View class="h-full flex-1">
             <Nav />
           </View>

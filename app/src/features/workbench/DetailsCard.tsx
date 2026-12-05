@@ -1,3 +1,4 @@
+import { gitStatusDetail } from "../composer/EnvBar";
 import { locale, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
@@ -28,6 +29,7 @@ import { isSideChat } from "./actions";
 import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
 import { Crew } from "./AgentCrew";
+import { GitActions } from "./GitActions";
 
 function Row(props: {
   icon: IconName;
@@ -107,12 +109,16 @@ function EditorRow(props: { thread: ThreadView }) {
 }
 
 function BranchRow(props: { thread: ThreadView }) {
-  const summary = () => summaryOf(props.thread);
+  const status = () => props.thread.gitStatus;
+  const checkedOut = () => status() ? status()?.branch : props.thread.branch ?? summaryOf(props.thread)?.branch;
+  const label = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
   return (
-    <If when={summary()?.branch}>
+    <If when={label()}>
       {(branch) => (
-        <ContextMenu trigger={<Row icon="branch" label={branch()} testID="details-branch" tooltip={branch()} />}>
-          <MenuItem label={t("details.copyBranch")} onSelect={() => copyText(branch())} />
+        <ContextMenu trigger={<Row icon="branch" label={branch()} testID="details-branch" tooltip={branch()} detail={
+          <If when={status()}>{(git) => <Txt size="small" tone="3" lines={1}>{gitStatusDetail(git())}</Txt>}</If>
+        } />}>
+          <MenuItem label={t("details.copyBranch")} disabled={!checkedOut()} onSelect={() => copyText(checkedOut() ?? "")} />
         </ContextMenu>
       )}
     </If>
@@ -402,6 +408,8 @@ function rowLabel(row: DetailsRow): string {
       return t("details.row.branch");
     case "changes":
       return t("details.row.changes");
+    case "git":
+      return t("git.action.label");
     case "subagents":
       return t("details.row.subagents");
     default:
@@ -409,7 +417,7 @@ function rowLabel(row: DetailsRow): string {
   }
 }
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "changes", "git", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -452,6 +460,9 @@ export function DetailsCard() {
               </If>
               <If when={detailsRowVisible("changes")}>
                 <ChangesRow thread={thread()} />
+              </If>
+              <If when={detailsRowVisible("git")}>
+                <GitActions thread={thread()} />
               </If>
               <If when={detailsRowVisible("subagents")}>
                 <SubagentsRow thread={thread()} />

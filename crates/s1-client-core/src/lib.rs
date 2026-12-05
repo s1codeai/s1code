@@ -1,10 +1,12 @@
 pub mod change;
 pub mod draft;
 pub mod env;
+pub mod git_actions;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod store;
 pub mod thread;
+pub mod workspace;
 
 pub use change::{FrameChange, ItemDelta};
 pub use env::{EnvChange, EnvState};

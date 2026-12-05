@@ -251,9 +251,17 @@ async fn serve(
         database,
         log: log.exists().then_some(log),
     });
+    engine
+        .recover_worktree_claims()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree recovery failed: {error}"))?;
     let report = engine
         .recover()
         .map_err(|e| anyhow::anyhow!("recovery failed: {e}"))?;
+    engine
+        .reconcile_worktrees_on_startup()
+        .await
+        .map_err(|error| anyhow::anyhow!("worktree reconciliation failed: {error}"))?;
     tracing::info!(
         interrupted = report.interrupted_threads.len(),
         expired = report.expired_permissions.len(),
@@ -270,6 +278,7 @@ async fn serve(
         println!("S1_DEV_WS_PORT={port}");
     }
     engine.spawn_agent_refresh();
+    engine.start_worktree_cleanup();
     s1_daemon::awake::spawn(engine.clone());
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
@@ -337,6 +346,7 @@ async fn chat(
     let title: String = prompt.chars().take(60).collect();
     let thread = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id,
             agent_id: agent.to_owned(),
             title: Some(title),

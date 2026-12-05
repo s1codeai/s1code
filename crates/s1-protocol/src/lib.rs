@@ -33,3 +33,4 @@ pub use settings::{
     AgentSettings, ChatDefaults, FollowUp, Maintenance, Settings, SettingsUpdateParams,
 };
 pub use version::{PROTOCOL_VERSION, ProtocolVersion};
+pub mod worktree;

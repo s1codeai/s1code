@@ -457,6 +457,9 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
         .store()
         .set_organization(&id, &organization, touch, now_ms())?;
     publish(cx.engine, &thread);
+    if args.action == OrganizeAction::Settle {
+        cx.engine.request_worktree_cleanup();
+    }
     Ok(OrganizeResult::Applied {
         sequence: thread.last_seq,
     })
@@ -483,7 +486,8 @@ async fn archive(
                 "Thread {id} has running delegated tasks. Wait for them or cancel them before archiving."
             )));
         }
-        cx.store().clear_queue(id)?;
+        cx.engine
+            .mutate_queue(id, crate::store::QueueMutation::Clear)?;
         cx.engine.interrupt(id);
     } else if !target.archived {
         return Err(refused(format!("Thread {id} is not archived.")));
@@ -562,6 +566,7 @@ fn settle_when_done(
         .store()
         .set_organization(thread, &organization, true, now_ms())?;
     publish(engine, &updated);
+    engine.request_worktree_cleanup();
     Ok(Some(()))
 }
 

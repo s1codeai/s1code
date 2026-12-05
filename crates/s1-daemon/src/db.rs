@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 20;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -324,6 +324,100 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
         tx.pragma_update(None, "user_version", 12)?;
         tx.commit()?;
     }
+    if version < 13 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN name_worktree_branch INTEGER NOT NULL DEFAULT 0;",
+        )?;
+        tx.pragma_update(None, "user_version", 13)?;
+        tx.commit()?;
+    }
+    if version < 14 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN worktree_removed INTEGER NOT NULL DEFAULT 0;
+             CREATE TABLE deleted_worktrees (
+                 path TEXT PRIMARY KEY,
+                 project_id TEXT NOT NULL,
+                 thread_id TEXT NOT NULL,
+                 title TEXT NOT NULL
+             );
+             CREATE TABLE worktree_cleanup_report (
+                 id INTEGER PRIMARY KEY CHECK(id = 1),
+                 payload TEXT NOT NULL
+             );",
+        )?;
+        tx.pragma_update(None, "user_version", 14)?;
+        tx.commit()?;
+    }
+    if version < 15 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE worktree_claims (
+                path TEXT PRIMARY KEY,
+                repository TEXT NOT NULL,
+                branch TEXT NOT NULL,
+                lock_reason TEXT NOT NULL,
+                interrupted INTEGER NOT NULL DEFAULT 0
+             );",
+        )?;
+        tx.pragma_update(None, "user_version", 15)?;
+        tx.commit()?;
+    }
+    if version < 16 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE provisioned_worktrees (
+                path TEXT PRIMARY KEY,
+                identity TEXT NOT NULL
+             );",
+        )?;
+        tx.pragma_update(None, "user_version", 16)?;
+        tx.commit()?;
+    }
+    if version < 17 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN worktree_recovery TEXT;
+             ALTER TABLE provisioned_worktrees ADD COLUMN base_oid TEXT;
+             ALTER TABLE provisioned_worktrees ADD COLUMN published_ref TEXT;
+             ALTER TABLE worktree_claims ADD COLUMN base_oid TEXT;
+             ALTER TABLE worktree_claims ADD COLUMN branch_oid TEXT;
+             ALTER TABLE worktree_claims ADD COLUMN rollback_failed INTEGER NOT NULL DEFAULT 0;",
+        )?;
+        tx.pragma_update(None, "user_version", 17)?;
+        tx.commit()?;
+    }
+    if version < 18 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE worktree_automatic_report (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                payload TEXT NOT NULL
+             );",
+        )?;
+        tx.pragma_update(None, "user_version", 18)?;
+        tx.commit()?;
+    }
+    if version < 19 {
+        let tx = conn.transaction()?;
+        tx.execute(
+            "ALTER TABLE provisioned_worktrees ADD COLUMN removal_incomplete INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+        tx.pragma_update(None, "user_version", 19)?;
+        tx.commit()?;
+    }
+    if version < 20 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE threads ADD COLUMN worktree_setup TEXT;
+            ALTER TABLE threads ADD COLUMN worktree_strategy TEXT;
+            ALTER TABLE worktree_claims ADD COLUMN rename_to TEXT;",
+        )?;
+        tx.pragma_update(None, "user_version", 20)?;
+        tx.commit()?;
+    }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
 }
 
@@ -435,6 +529,9 @@ mod tests {
                     s1_protocol::model::GitStatus {
                         branch: Some("main".into()),
                         dirty_files: 1,
+                        ahead: 0,
+                        behind: 0,
+                        has_upstream: false,
                     }
                 })
             );
@@ -513,7 +610,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 13);
+        assert_eq!(tables, 18);
         let effort: i64 = conn
             .query_row(
                 "SELECT count(*) FROM pragma_table_info('threads') WHERE name = 'effort'",

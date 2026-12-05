@@ -3,11 +3,14 @@ use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, Hello, HistoryPage, ThreadHistory, ThreadSubscribe, ThreadSubscription,
-    ThreadUnsubscribe,
+    Empty, EnvSubscribe, GitCommitCreate, GitCommitMessageGenerate, GitPull, GitPush,
+    GitStatusRefresh, Hello, HistoryPage, ThreadCreate, ThreadDelete, ThreadFork, ThreadHistory,
+    ThreadMoveToWorktree, ThreadSubscribe, ThreadSubscription, ThreadUnsubscribe,
+    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
+    WorktreeRefresh, WorktreeRemove, WorktreeRestore,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
-use s1_protocol::terminal::{TerminalAttach, TerminalDetach};
+use s1_protocol::terminal::{TerminalAttach, TerminalDetach, TerminalOpen};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
 use tokio::sync::{Notify, broadcast, mpsc};
@@ -87,12 +90,16 @@ struct Session {
     lagged: Arc<Notify>,
 }
 
+fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMessage {
+    ServerMessage::Response(match result {
+        Ok(value) => Response::success(id, value),
+        Err(error) => Response::failure(id, error),
+    })
+}
+
 impl Session {
     fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
-        let _ = self.out.send(ServerMessage::Response(match result {
-            Ok(value) => Response::success(id, value),
-            Err(error) => Response::failure(id, error),
-        }));
+        let _ = self.out.send(response(id, result));
     }
 
     async fn on_request(&mut self, request: Request) {
@@ -174,6 +181,37 @@ impl Session {
                 });
                 self.reply(&request.id, result);
             }
+            GitCommitCreate::NAME
+            | GitCommitMessageGenerate::NAME
+            | GitPull::NAME
+            | GitPush::NAME
+            | GitStatusRefresh::NAME
+            | TerminalOpen::NAME
+            | s1_protocol::ops::ThreadProvision::NAME
+            | s1_protocol::ops::WorktreeSetupRetry::NAME
+            | s1_protocol::ops::WorktreeSetupLocal::NAME
+            | s1_protocol::ops::MessageSend::NAME
+            | ThreadCreate::NAME
+            | ThreadDelete::NAME
+            | ThreadFork::NAME
+            | ThreadMoveToWorktree::NAME
+            | WorktreeBulkPreview::NAME
+            | WorktreeBulkRemove::NAME
+            | WorktreeCleanup::NAME
+            | WorktreeClearCaches::NAME
+            | WorktreeList::NAME
+            | WorktreeRefresh::NAME
+            | WorktreeRemove::NAME
+            | WorktreeRestore::NAME => {
+                let engine = self.engine.clone();
+                let out = self.out.downgrade();
+                tokio::spawn(async move {
+                    let result = engine.handle(&request).await;
+                    if let Some(out) = out.upgrade() {
+                        let _ = out.send(response(&request.id, result));
+                    }
+                });
+            }
             _ => {
                 let result = self.engine.handle(&request).await;
                 self.reply(&request.id, result);
@@ -233,7 +271,8 @@ impl Session {
             .map(|t| t.last_seq)
             .unwrap_or(0);
         let catchup = params.after_seq.filter(|after| {
-            *after <= last_seq
+            thread.worktree_setup.is_none()
+                && *after <= last_seq
                 && store
                     .event_count_after(&thread.thread_id, *after)
                     .is_ok_and(|n| n <= CATCHUP_LIMIT)

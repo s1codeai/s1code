@@ -22,6 +22,7 @@ pub struct Change {
     pub relaunch: Vec<String>,
     pub models: bool,
     pub maintenance: bool,
+    pub cleanup: bool,
 }
 
 impl SettingsStore {
@@ -111,6 +112,50 @@ impl SettingsStore {
         if let Some(maintenance) = params.maintenance {
             next.maintenance = maintenance;
         }
+        if let Some(directory) = params.worktrees_directory {
+            let directory = directory.trim().to_owned();
+            if !directory.is_empty() {
+                crate::worktrees_directory::resolve(&directory, Path::new(""))?;
+            }
+            if directory != next.worktrees_directory {
+                let previous = &mut next.previous_worktrees_directories;
+                previous.retain(|old| *old != directory);
+                let old = std::mem::replace(&mut next.worktrees_directory, directory);
+                if !old.is_empty() && !previous.contains(&old) {
+                    previous.push(old);
+                }
+            }
+        }
+        if let Some(launch) = params.worktree_launch {
+            next.worktree_launch = launch;
+        }
+        if let Some(cleanup) = params.worktree_cleanup {
+            if cleanup
+                .worktree_after_days
+                .is_some_and(|days| !(1..=3650).contains(&days))
+            {
+                return Err(invalid("worktree_after_days"));
+            }
+            if cleanup
+                .worktree_settled_after_days
+                .is_some_and(|days| days > 3650)
+            {
+                return Err(invalid("worktree_settled_after_days"));
+            }
+            if cleanup
+                .cache_after_days
+                .is_some_and(|days| !(1..=3650).contains(&days))
+            {
+                return Err(invalid("cache_after_days"));
+            }
+            if cleanup
+                .storage_budget_gb
+                .is_some_and(|gb| !(1..=1_000_000).contains(&gb))
+            {
+                return Err(invalid("storage_budget_gb"));
+            }
+            next.worktree_cleanup = cleanup;
+        }
         if next != before {
             self.persist(&next)?;
             *guard = next.clone();
@@ -135,6 +180,8 @@ impl SettingsStore {
         }
         Ok(Change {
             maintenance: before.maintenance != next.maintenance,
+            cleanup: before.worktree_cleanup != next.worktree_cleanup
+                || before.worktrees_directory != next.worktrees_directory,
             settings: next,
             relaunch,
             models,
@@ -271,6 +318,7 @@ mod tests {
                         keep_awake: true,
                         health_check_minutes: Some(15),
                     }),
+                    ..SettingsUpdateParams::default()
                 },
                 known,
             )

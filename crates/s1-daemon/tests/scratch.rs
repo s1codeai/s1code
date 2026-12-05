@@ -56,6 +56,7 @@ impl Harness {
     async fn chat(&self, project: &ProjectSummary, title: &str) -> ThreadSummary {
         self.client
             .request::<ThreadCreate>(&ThreadCreateParams {
+                workspace_strategy: None,
                 project_id: project.project_id.clone(),
                 agent_id: "fake".into(),
                 title: Some(title.into()),

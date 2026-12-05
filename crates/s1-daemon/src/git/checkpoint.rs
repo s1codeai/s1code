@@ -77,10 +77,10 @@ struct Repository {
     head: Option<String>,
 }
 
-struct TempIndex(PathBuf);
+pub(super) struct TempIndex(pub(super) PathBuf);
 
 impl TempIndex {
-    fn new(common_dir: &Path) -> Self {
+    pub(super) fn new(common_dir: &Path) -> Self {
         Self(common_dir.join(format!(
             "s1-checkpoint-index-{}",
             uuid::Uuid::new_v4().simple()

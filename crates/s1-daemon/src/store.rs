@@ -24,7 +24,9 @@ mod receipts;
 mod rollback;
 mod tasks;
 mod transfers;
+pub(crate) mod worktree;
 
+pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
 pub use transfers::ContextTransfer;
@@ -39,6 +41,8 @@ pub enum StoreError {
     NotFound(&'static str),
     #[error("already exists")]
     AlreadyExists,
+    #[error("thread busy")]
+    ThreadBusy,
     #[error("already resolved")]
     AlreadyResolved,
 }
@@ -48,6 +52,7 @@ impl From<StoreError> for RpcError {
         match err {
             StoreError::NotFound(kind) => RpcError::new(ErrorCode::NotFound).with("kind", kind),
             StoreError::AlreadyExists => RpcError::new(ErrorCode::AlreadyExists),
+            StoreError::ThreadBusy => RpcError::new(ErrorCode::ThreadBusy),
             StoreError::AlreadyResolved => RpcError::new(ErrorCode::AlreadyResolved),
             other => RpcError::internal(other),
         }
@@ -263,7 +268,20 @@ impl Store {
     }
 
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        let thread = ThreadSummary {
+        self.create_thread_at(new, at, None, None, false, None)
+    }
+
+    pub(crate) fn create_thread_at(
+        &self,
+        new: NewThread,
+        at: Timestamp,
+        worktree_path: Option<String>,
+        branch: Option<String>,
+        name_worktree_branch: bool,
+        setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
+    ) -> StoreResult<ThreadSummary> {
+        let (strategy, initial) = setup.unzip();
+        let mut thread = ThreadSummary {
             thread_id: ThreadId::new(),
             project_id: new.project_id,
             parent_thread_id: new.parent_thread_id,
@@ -279,8 +297,11 @@ impl Store {
             organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
-            worktree_path: None,
-            branch: None,
+            worktree_path,
+            worktree_removed: false,
+            worktree_recovery: None,
+            worktree_setup: strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase),
+            branch,
             git_status: None,
             context_updated_at: None,
             pending_request: None,
@@ -288,11 +309,13 @@ impl Store {
             created_at: at,
             updated_at: at,
         };
-        self.lock().execute(
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -306,9 +329,29 @@ impl Store {
                 at,
                 thread.effort,
                 thread.created_by.as_str(),
-                thread.creation_source.as_str()
+                thread.creation_source.as_str(),
+                thread.worktree_path,
+                thread.branch,
+                name_worktree_branch,
+                thread.worktree_setup.map(|stage| stage.as_str()),
+                strategy.map(serde_json::to_string).transpose()?,
             ],
         )?;
+        if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
+            let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
+            if let Enqueued::New(entry) =
+                Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?
+            {
+                let event = ThreadEvent::UserMsg {
+                    item: entry.pending_item(),
+                };
+                let seq = next_seq(&tx, &thread.thread_id)?;
+                insert_event(&tx, &thread.thread_id, seq, &event, at)?;
+                bump_thread(&tx, &thread.thread_id, seq, at)?;
+                thread.last_seq = seq;
+            }
+        }
+        tx.commit()?;
         Ok(thread)
     }
 
@@ -380,6 +423,24 @@ impl Store {
             return Ok(None);
         }
         self.thread(id).map(Some)
+    }
+
+    pub(crate) fn record_git_status(
+        &self,
+        id: &ThreadId,
+        expected_path: Option<&str>,
+        expected_branch: Option<&str>,
+        branch: Option<&str>,
+        status: Option<&GitStatus>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = status.map(serde_json::to_string).transpose()?;
+        let changed = self.lock().execute(
+            "UPDATE threads SET git_status = ?4, branch = ?5
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3
+               AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
+            params![id.as_str(), expected_path, expected_branch, value, branch],
+        )?;
+        (changed != 0).then(|| self.thread(id)).transpose()
     }
 
     pub fn set_context_report(
@@ -458,6 +519,9 @@ impl Store {
     pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM threads WHERE thread_id=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled')))", [id.as_str()], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::ThreadBusy);
+        }
         let children: Vec<ThreadId> = {
             let mut stmt =
                 tx.prepare("SELECT thread_id FROM threads WHERE parent_thread_id = ?1")?;
@@ -466,6 +530,12 @@ impl Store {
                 .collect::<Result<_, _>>()?
         };
         checkpoints::queue_cleanups(&tx, "t.thread_id = ?1", id.as_str())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO deleted_worktrees(path, project_id, thread_id, title)
+             SELECT worktree_path, project_id, thread_id, title FROM threads
+             WHERE thread_id = ?1 AND worktree_path IS NOT NULL AND worktree_removed = 0",
+            [id.as_str()],
+        )?;
         let changed = tx.execute("DELETE FROM threads WHERE thread_id = ?1", [id.as_str()])?;
         if changed == 0 {
             return Err(StoreError::NotFound("thread"));
@@ -498,6 +568,9 @@ impl Store {
     pub fn remove_project(&self, id: &ProjectId) -> StoreResult<Vec<ThreadId>> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM threads WHERE project_id=?1 AND worktree_setup IS NOT NULL AND (worktree_path IS NOT NULL OR worktree_setup NOT IN ('failed','cancelled')))", [id.as_str()], |row| row.get::<_, bool>(0))? {
+            return Err(StoreError::ThreadBusy);
+        }
         let threads: Vec<ThreadId> = {
             let mut stmt = tx.prepare("SELECT thread_id FROM threads WHERE project_id = ?1")?;
             let rows = stmt.query_map([id.as_str()], |r| r.get::<_, String>(0))?;
@@ -633,6 +706,9 @@ impl Store {
                 Ok(item)
             })
             .collect::<StoreResult<Vec<Item>>>()?;
+        if let Some(pending) = queue::pending_initial(&conn, thread)? {
+            items.insert(0, pending);
+        }
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
         items.reverse();
@@ -646,14 +722,22 @@ impl Store {
         limit: u32,
     ) -> StoreResult<(Vec<Item>, bool)> {
         let conn = self.lock();
-        let anchor: i64 = conn
+        let anchor: Option<i64> = conn
             .query_row(
                 "SELECT first_seq FROM thread_items WHERE thread_id = ?1 AND item_id = ?2",
                 params![thread.as_str(), before_item.as_str()],
                 |r| r.get(0),
             )
-            .optional()?
-            .ok_or(StoreError::NotFound("item"))?;
+            .optional()?;
+        let anchor = match anchor {
+            Some(seq) => seq,
+            None if queue::pending_initial(&conn, thread)?
+                .is_some_and(|item| &item.item_id == before_item) =>
+            {
+                i64::MAX
+            }
+            None => return Err(StoreError::NotFound("item")),
+        };
         let mut stmt = conn.prepare(
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND first_seq < ?2
              ORDER BY first_seq DESC LIMIT ?3",
@@ -887,6 +971,48 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn claim_branch_naming(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<bool> {
+        self.lock().execute(
+            "UPDATE threads SET name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3 AND name_worktree_branch = 1",
+            params![thread.as_str(), path, branch],
+        ).map(|changed| changed != 0).map_err(Into::into)
+    }
+
+    pub(crate) fn rename_workspace_branch(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        expected: &str,
+        replacement: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.lock().execute(
+            "UPDATE threads SET branch = ?4, git_status = NULL, name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3",
+            params![thread.as_str(), path, expected, replacement],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
+    pub(crate) fn attach_local_worktree(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.lock().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3, git_status = NULL
+             WHERE thread_id = ?1 AND worktree_path IS NULL AND archived_at IS NULL AND worktree_removed = 0",
+            params![thread.as_str(), path, branch],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
     pub fn set_worktree(
         &self,
         thread: &ThreadId,
@@ -895,7 +1021,10 @@ impl Store {
     ) -> StoreResult<ThreadSummary> {
         self.lock().execute(
             "UPDATE threads SET worktree_path = ?2, branch = ?3,
-                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END
+                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END,
+                name_worktree_branch = CASE WHEN worktree_path IS ?2 THEN name_worktree_branch ELSE 0 END,
+                worktree_removed = CASE WHEN worktree_path IS ?2 THEN worktree_removed ELSE 0 END,
+                worktree_recovery = CASE WHEN worktree_path IS ?2 THEN worktree_recovery ELSE NULL END
              WHERE thread_id = ?1",
             params![thread.as_str(), worktree_path, branch],
         )?;
@@ -1103,7 +1232,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1145,6 +1274,12 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         status: parsed(r, 8, ThreadStatus::parse)?,
         last_seq: r.get::<_, i64>(9)? as u64,
         worktree_path: r.get(10)?,
+        worktree_removed: r.get(31)?,
+        worktree_recovery: json_column(32, r.get(32)?)?,
+        worktree_setup: r
+            .get::<_, Option<String>>(33)?
+            .map(|value| parse_column(33, &value, s1_protocol::worktree::WorktreeSetup::parse))
+            .transpose()?,
         branch: r.get(11)?,
         git_status: json_column(27, r.get(27)?)?,
         delegation_result: json_column(28, r.get(28)?)?,

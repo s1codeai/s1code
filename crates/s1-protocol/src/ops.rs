@@ -59,6 +59,10 @@ pub struct EnvSnapshot {
     pub agents: Vec<AgentInfo>,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub worktree_cleanup: Option<Box<crate::worktree::WorktreeCleanupReport>>,
+    #[serde(default)]
+    pub worktree_disk_pressure: Option<Box<crate::worktree::WorktreeDiskPressure>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,7 +131,30 @@ pub struct ProjectCreateParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum WorkspaceStrategy {
+    Root {
+        branch: Option<String>,
+    },
+    ExistingWorktree {
+        worktree_path: String,
+        branch: Option<String>,
+    },
+    Worktree {
+        base_ref: crate::worktree::WorktreeBaseRef,
+        branch: Option<String>,
+        start_from_origin: Option<bool>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadCreateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_strategy: Option<WorkspaceStrategy>,
     pub project_id: ProjectId,
     pub agent_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -322,7 +349,12 @@ op!(
     Settings
 );
 op!(DaemonInfoGet, "daemon.info", Empty, DaemonInfo);
-op!(ThreadDelete, "thread.delete", ThreadRef, Empty);
+op!(
+    ThreadDelete,
+    "thread.delete",
+    ThreadRef,
+    crate::worktree::ThreadDeleted
+);
 op!(
     ProjectUpdate,
     "project.update",
@@ -350,6 +382,18 @@ op!(
 );
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
+op!(
+    ProjectWorktreeRefsGet,
+    "project.worktree.refs",
+    ProjectRef,
+    crate::workbench::ProjectWorktreeRefs
+);
+op!(
+    GitStatusRefresh,
+    "git.status.refresh",
+    ThreadRef,
+    Option<crate::model::GitStatus>
+);
 op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
 op!(
     CheckpointRollback,
@@ -447,3 +491,101 @@ mod tests {
         assert_eq!(snapshot.settings, Settings::default());
     }
 }
+
+op!(
+    GitActionInfoGet,
+    "git.action.info",
+    ThreadRef,
+    crate::workbench::GitActionInfo
+);
+op!(
+    GitCommitCreate,
+    "git.commit",
+    crate::workbench::GitCommitParams,
+    crate::workbench::GitCommitResult
+);
+op!(
+    GitCommitMessageGenerate,
+    "git.commit.message",
+    crate::workbench::GitCommitMessageParams,
+    crate::workbench::GitCommitMessage
+);
+op!(GitPull, "git.pull", ThreadRef, Empty);
+op!(
+    GitPush,
+    "git.push",
+    crate::workbench::GitPushParams,
+    crate::workbench::GitPushResult
+);
+
+op!(
+    WorktreeList,
+    "worktree.list",
+    Empty,
+    crate::worktree::WorktreeList
+);
+op!(
+    WorktreeRefresh,
+    "worktree.refresh",
+    Empty,
+    crate::worktree::WorktreeList
+);
+op!(
+    WorktreeRemove,
+    "worktree.remove",
+    crate::worktree::WorktreePathParams,
+    crate::worktree::WorktreeRemoval
+);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadProvisionParams {
+    #[serde(flatten)]
+    pub create: ThreadCreateParams,
+    #[serde(default)]
+    pub initial_message: Option<String>,
+}
+
+op!(
+    ThreadProvision,
+    "thread.provision",
+    ThreadProvisionParams,
+    ThreadSummary
+);
+op!(
+    WorktreeSetupCancel,
+    "worktree.setup.cancel",
+    ThreadRef,
+    Empty
+);
+op!(WorktreeSetupRetry, "worktree.setup.retry", ThreadRef, Empty);
+op!(WorktreeSetupLocal, "worktree.setup.local", ThreadRef, Empty);
+op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
+op!(
+    WorktreeBulkPreview,
+    "worktree.bulk_preview",
+    ProjectRef,
+    Vec<crate::worktree::WorktreeBulkEntry>
+);
+op!(
+    WorktreeBulkRemove,
+    "worktree.bulk_remove",
+    crate::worktree::WorktreeBulkParams,
+    Vec<crate::worktree::WorktreeRemoval>
+);
+op!(
+    WorktreeClearCaches,
+    "worktree.clear_caches",
+    crate::worktree::WorktreeCacheTarget,
+    crate::worktree::WorktreeCacheReport
+);
+op!(
+    WorktreeCleanup,
+    "worktree.cleanup",
+    Empty,
+    crate::worktree::WorktreeCleanupReport
+);
+op!(
+    ThreadMoveToWorktree,
+    "thread.move_to_worktree",
+    crate::worktree::ThreadMoveToWorktreeParams,
+    crate::worktree::ThreadMovedToWorktree
+);

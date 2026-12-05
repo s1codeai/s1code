@@ -139,6 +139,7 @@ async fn harness(steer: bool) -> Harness {
         .unwrap();
     let thread = client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: project.project_id,
             agent_id: "man".into(),
             title: Some("steer".into()),

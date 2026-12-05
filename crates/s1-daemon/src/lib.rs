@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod awake;
+mod branch_generation;
 pub mod checkpoint;
 pub mod clock;
 pub mod db;
@@ -19,3 +20,7 @@ pub mod store;
 pub mod terminal;
 pub mod titles;
 mod tool_images;
+mod workspace;
+mod worktree_cleanup;
+mod worktree_recovery;
+mod worktrees_directory;

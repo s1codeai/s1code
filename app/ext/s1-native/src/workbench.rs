@@ -1,11 +1,11 @@
 use s1_protocol::Op;
 use s1_protocol::checkpoint::{CheckpointRollbackParams, RollbackFailure};
-use s1_protocol::ids::{ThreadId, TurnId};
+use s1_protocol::ids::{ProjectId, ThreadId, TurnId};
 use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
-    GitDiffGet, GitRefsList, GitSummaryGet, ThreadContextGet, ThreadRef, WorkspaceEntriesList,
-    WorkspaceSearchQuery,
+    GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
+    ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
@@ -20,7 +20,7 @@ use crate::views::{
     EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
     GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, RollbackView,
     SearchHitView, SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceSearchView,
+    WorkspaceEntryView, WorkspaceSearchView, WorktreeOptionsView,
 };
 
 pub trait Fallible: Default {
@@ -153,6 +153,45 @@ pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -
                 ..RollbackView::default()
             }
         }
+    }
+}
+
+pub async fn project_worktree_options(project_id: String) -> Option<WorktreeOptionsView> {
+    let session = session::current()?;
+    let project_id = ProjectId::from_raw(project_id);
+    let refs = session
+        .request::<ProjectWorktreeRefsGet>(&ProjectRef {
+            project_id: project_id.clone(),
+        })
+        .await
+        .ok()?;
+    crate::state::with_store(|store| {
+        let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
+        let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
+            (Some(previous.path), previous.branch)
+        });
+        let view = |branch: &s1_protocol::workbench::GitRef| GitRefView {
+            name: branch.name.clone(),
+            remote: branch.remote,
+        };
+        WorktreeOptionsView {
+            repository: options.available,
+            has_remote: refs.has_remote,
+            prefer_worktree: options.prefer_worktree,
+            start_from_origin: options.start_from_origin,
+            base_ref: options.base_ref.as_ref().map(view),
+            branches: refs.refs.branches.iter().map(view).collect(),
+            previous_path,
+            previous_branch,
+        }
+    })
+}
+
+pub async fn refresh_git_status(thread_id: String) {
+    if let Some(session) = session::current() {
+        let _ = session
+            .request::<GitStatusRefresh>(&thread_ref(thread_id))
+            .await;
     }
 }
 
@@ -366,4 +405,129 @@ pub async fn open_editor(
         Ok(_) => ActionResult::ok(),
         Err(error) => ActionResult::failed(error.code),
     }
+}
+
+fn git_action_error(error: s1_protocol::RpcError) -> crate::views::GitActionView {
+    let text = |key: &str| {
+        error
+            .params
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    crate::views::GitActionView {
+        code: Some(error.code.into()),
+        reason: text("reason"),
+        remote_ref: text("remote_ref"),
+        branch: text("branch"),
+        commit_sha: text("commit_sha"),
+        stdout: text("stdout").unwrap_or_default(),
+        stderr: text("stderr").unwrap_or_default(),
+        ..Default::default()
+    }
+}
+
+async fn git_action<O: Op>(
+    params: O::Params,
+    map: impl FnOnce(O::Output) -> crate::views::GitActionView,
+) -> crate::views::GitActionView {
+    match session::current() {
+        Some(session) => match session.request::<O>(&params).await {
+            Ok(result) => map(result),
+            Err(error) => git_action_error(error),
+        },
+        None => git_action_error(s1_protocol::ErrorCode::Disconnected.into()),
+    }
+}
+
+pub async fn git_action_info(thread_id: String) -> Option<crate::views::GitActionInfoView> {
+    let info = session::current()?
+        .request::<s1_protocol::ops::GitActionInfoGet>(&thread_ref(thread_id))
+        .await
+        .ok()?;
+    Some(crate::views::GitActionInfoView {
+        action: s1_client_core::git_actions::resolve_quick_action(&info).into(),
+        can_commit: s1_client_core::git_actions::can_commit(&info),
+        can_push: s1_client_core::git_actions::can_push(&info),
+        repo: info.repo,
+        branch: info.branch,
+        is_default_branch: info.is_default_branch,
+        can_generate: info.can_generate,
+        merging: info.merging,
+        unresolved_conflicts: info.unresolved_conflicts,
+    })
+}
+
+pub async fn git_commit(
+    thread_id: String,
+    options: crate::views::GitCommitOptions,
+) -> crate::views::GitActionView {
+    let params = s1_protocol::workbench::GitCommitParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        message: options.message,
+        file_paths: options.file_paths,
+        expected_branch: options.expected_branch,
+        confirm_default: options.confirm_default,
+        feature_branch: options.feature_branch,
+    };
+    git_action::<s1_protocol::ops::GitCommitCreate>(params, |result| crate::views::GitActionView {
+        ok: true,
+        branch: Some(result.branch),
+        commit_sha: Some(result.commit_sha),
+        stdout: result.stdout,
+        stderr: result.stderr,
+        ..Default::default()
+    })
+    .await
+}
+
+pub async fn git_commit_message(
+    thread_id: String,
+    file_paths: Vec<String>,
+) -> crate::views::GitActionView {
+    git_action::<s1_protocol::ops::GitCommitMessageGenerate>(
+        s1_protocol::workbench::GitCommitMessageParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            file_paths,
+        },
+        |result| crate::views::GitActionView {
+            ok: true,
+            message: Some(result.message),
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+pub async fn git_pull(thread_id: String) -> crate::views::GitActionView {
+    git_action::<s1_protocol::ops::GitPull>(thread_ref(thread_id), |_| {
+        crate::views::GitActionView {
+            ok: true,
+            ..Default::default()
+        }
+    })
+    .await
+}
+
+pub async fn git_push(
+    thread_id: String,
+    expected_branch: Option<String>,
+    confirm_default: bool,
+    confirm_destination: Option<String>,
+) -> crate::views::GitActionView {
+    let params = s1_protocol::workbench::GitPushParams {
+        thread_id: ThreadId::from_raw(thread_id),
+        expected_branch,
+        confirm_default,
+        confirm_destination,
+    };
+    git_action::<s1_protocol::ops::GitPush>(params, |result| crate::views::GitActionView {
+        ok: true,
+        branch: Some(result.branch),
+        upstream_branch: result.upstream_branch,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        ..Default::default()
+    })
+    .await
 }

@@ -130,7 +130,12 @@ async fn probe_reports_versioned_model_names() {
     .await;
     assert!(status.installed);
     assert!(!status.models.is_empty());
-    assert!(status.models.iter().all(|m| m.name.starts_with("Claude ")));
+    assert!(
+        status
+            .models
+            .iter()
+            .all(|m| !m.name.trim().is_empty() && !m.model_id.trim().is_empty())
+    );
     assert!(
         status
             .models

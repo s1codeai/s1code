@@ -258,6 +258,16 @@ impl ThreadState {
                     ..ThreadChange::default()
                 }
             }
+            ThreadEvent::QueuedMessageRemoved { item_id } => {
+                let removed = self.items.remove(&item_id).is_some();
+                if removed {
+                    self.order.retain(|id| id != &item_id);
+                }
+                ThreadChange {
+                    list_changed: removed,
+                    ..ThreadChange::default()
+                }
+            }
             ThreadEvent::RolledBack { turn_ids } => {
                 let before = (self.order.len(), self.turns.len());
                 self.items

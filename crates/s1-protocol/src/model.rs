@@ -141,6 +141,12 @@ pub struct GitStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub dirty_files: u32,
+    #[serde(default)]
+    pub ahead: u32,
+    #[serde(default)]
+    pub behind: u32,
+    #[serde(default)]
+    pub has_upstream: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -185,6 +191,12 @@ pub struct ThreadSummary {
     pub last_seq: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_removed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_recovery: Option<crate::worktree::WorktreeRecovery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_setup: Option<crate::worktree::WorktreeSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

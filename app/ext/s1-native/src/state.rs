@@ -31,6 +31,8 @@ pub struct Subscribers {
     pub threads: Keyed<String, Vec<ThreadView>>,
     pub agents: Keyed<String, Vec<AgentView>>,
     pub settings: Keyed<String, SettingsView>,
+    pub worktrees: Keyed<String, Option<crate::worktree::WorktreeCleanupReportView>>,
+    pub disk_pressure: Keyed<String, Option<crate::worktree::WorktreeDiskPressureView>>,
     pub approvals: Listeners<Vec<ApprovalView>>,
     pub items: Keyed<ThreadKey, Vec<String>>,
     pub turns: Keyed<ThreadKey, Vec<TurnView>>,

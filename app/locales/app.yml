@@ -1025,6 +1025,10 @@ failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
 
+failure.checkoutBusy:
+  en: "Another operation is using this checkout. Wait for it to finish and try again."
+  zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"
+
 failure.threadBusy:
   en: "The chat is still running"
   zh-CN: "对话仍在运行"
@@ -3187,6 +3191,666 @@ rewind.failure.unexpected:
 rewind.failure.stranded:
   en: "Could not rewind, and your files could not be put back. They are saved at %{backup}."
   zh-CN: "回退失败，文件也未能恢复，已保存在 %{backup}。"
+settings.worktree.location:
+  en: "Worktree location"
+  zh-CN: "Worktree 存放位置"
+settings.worktree.locationHint:
+  en: "Folder where new worktrees are created, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use the s1code data folder."
+  zh-CN: "新建 Worktree 存放的文件夹，例如 ~/worktrees。现有 Worktree 保持原位置。留空时使用 s1code 数据目录。"
+settings.worktree.defaultLocation:
+  en: "Default"
+  zh-CN: "默认"
+settings.worktree.reset:
+  en: "Reset"
+  zh-CN: "重置"
+settings.worktree.resetLocation:
+  en: "Reset worktree location to default"
+  zh-CN: "恢复默认 Worktree 存放位置"
+settings.worktree.invalidLocation:
+  en: "Enter an absolute path or a path starting with ~/, not a filesystem root."
+  zh-CN: "请输入绝对路径或以 ~/ 开头的路径，且不能是文件系统根目录。"
+system.branchNotRenamed:
+  en: "Branch not renamed"
+  zh-CN: "分支未重命名"
+envbar.gitAhead:
+  en: "↑%{count}"
+  zh-CN: "↑%{count}"
+envbar.gitBehind:
+  en: "↓%{count}"
+  zh-CN: "↓%{count}"
+new.worktree.current:
+  en: "Current checkout"
+  zh-CN: "当前检出"
+new.worktree.new:
+  en: "New worktree"
+  zh-CN: "新建 Worktree"
+new.worktree.previous:
+  en: "Previous worktree"
+  zh-CN: "上一个 Worktree"
+new.worktree.previousBranch:
+  en: "Previous worktree (%{branch})"
+  zh-CN: "上一个 Worktree（%{branch}）"
+new.worktree.selectRef:
+  en: "Select ref"
+  zh-CN: "选择引用"
+new.worktree.from:
+  en: "From %{branch}"
+  zh-CN: "从 %{branch} 创建"
+new.worktree.fromRemote:
+  en: "From %{branch} (remote)"
+  zh-CN: "从 %{branch}（远端）创建"
+new.worktree.loading:
+  en: "Loading worktree options. You can start in the current checkout."
+  zh-CN: "正在加载 Worktree 选项。你可以先在当前检出目录开始。"
+new.worktree.optionsFailed:
+  en: "Couldn't load worktree options. You can still use the current checkout."
+  zh-CN: "无法加载 Worktree 选项。你仍可使用当前检出目录。"
+new.worktree.noCommits:
+  en: "Create an initial Git commit to use a worktree. You can start in the current checkout."
+  zh-CN: "创建首个 Git 提交后即可使用 Worktree。你可以先在当前检出目录开始。"
+new.worktree.fetchFailed:
+  en: "Couldn't fetch the remote base. Retry or use the local base."
+  zh-CN: "无法拉取远端基准。请重试或使用本地基准。"
+new.worktree.createFailed:
+  en: "Git couldn't create the worktree."
+  zh-CN: "Git 无法创建 Worktree。"
+new.worktree.useLocalBase:
+  en: "Use local base"
+  zh-CN: "使用本地基准"
+new.worktree.retry:
+  en: "Retry"
+  zh-CN: "重试"
+new.worktree.localRef:
+  en: "Local branch"
+  zh-CN: "本地分支"
+new.worktree.remoteRef:
+  en: "Remote branch"
+  zh-CN: "远端分支"
+new.worktree.creating:
+  en: "Creating worktree…"
+  zh-CN: "正在创建 Worktree…"
+new.worktree.creatingThread:
+  en: "Creating thread…"
+  zh-CN: "正在创建对话…"
+new.worktree.sendingFirst:
+  en: "Sending first message…"
+  zh-CN: "正在发送第一条消息…"
+new.worktree.firstMessageFailed:
+  en: "Thread created. Retry to send the first message in this thread."
+  zh-CN: "对话已创建。请重试，在此对话中发送第一条消息。"
+new.worktree.startFromOrigin:
+  en: "Start from remote"
+  zh-CN: "从远端开始"
+new.worktree.newOnBranch:
+  en: "New thread on branch"
+  zh-CN: "在此分支新建对话"
+new.worktree.currentWorktree:
+  en: "Current worktree"
+  zh-CN: "当前 Worktree"
+settings.worktree.defaultWorkspace:
+  en: "Default workspace"
+  zh-CN: "默认运行位置"
+settings.worktree.defaultWorkspaceHint:
+  en: "Where new threads start."
+  zh-CN: "新对话的起始位置。"
+settings.worktree.startFromRemoteDefault:
+  en: "Start new worktrees from remote by default"
+  zh-CN: "默认从远端创建新 Worktree"
+git.action.label:
+  en: "Git"
+  zh-CN: "Git"
+git.action.commit:
+  en: "Commit"
+  zh-CN: "提交"
+git.action.pull:
+  en: "Pull"
+  zh-CN: "拉取"
+git.action.busy:
+  en: "Git action in progress."
+  zh-CN: "Git 操作进行中。"
+git.action.unavailable:
+  en: "Git status is unavailable."
+  zh-CN: "无法获取 Git 状态。"
+git.action.detached:
+  en: "Check out a branch before committing or pushing."
+  zh-CN: "提交或推送前请先检出分支。"
+git.action.syncRef:
+  en: "Sync branch"
+  zh-CN: "同步分支"
+git.action.diverged:
+  en: "Branch has diverged from upstream. Rebase/merge first."
+  zh-CN: "分支已与上游分叉。请先变基或合并。"
+git.action.noRemote:
+  en: "Add an \"origin\" remote before pushing."
+  zh-CN: "请先添加 origin 远端再推送。"
+git.action.noCommitsToPush:
+  en: "No local commits to push."
+  zh-CN: "没有可推送的本地提交。"
+git.action.upToDate:
+  en: "Branch is up to date. No action needed."
+  zh-CN: "分支已是最新，无需操作。"
+git.action.folder:
+  en: "Folder %{path}"
+  zh-CN: "文件夹 %{path}"
+git.action.branch:
+  en: "Branch %{branch}"
+  zh-CN: "分支 %{branch}"
+git.action.confirmDefault:
+  en: "Commit to default branch?"
+  zh-CN: "提交到默认分支？"
+git.action.confirmBody:
+  en: "This will commit your selected files on \"%{branch}\". You can continue here or commit on a new branch."
+  zh-CN: "所选文件将提交到「%{branch}」。可以继续，也可以在新分支上提交。"
+git.action.commitTo:
+  en: "Commit to %{branch}"
+  zh-CN: "提交到 %{branch}"
+git.action.onNewBranch:
+  en: "Commit on new branch"
+  zh-CN: "在新分支上提交"
+git.action.includeAll:
+  en: "Include all files"
+  zh-CN: "包含所有文件"
+git.action.includeFile:
+  en: "Include %{path}"
+  zh-CN: "包含 %{path}"
+git.action.selected:
+  en: "(%{selected} of %{total})"
+  zh-CN: "（%{selected} / %{total}）"
+git.action.message:
+  en: "Commit message"
+  zh-CN: "提交信息"
+git.action.messageOptional:
+  en: "Commit message (optional)"
+  zh-CN: "提交信息（可选）"
+git.action.messagePlaceholder:
+  en: "Leave empty to auto-generate"
+  zh-CN: "留空则自动生成"
+git.action.generate:
+  en: "Generate"
+  zh-CN: "生成"
+git.action.error.indexLocked:
+  en: "Git's index is locked. Wait for other Git operations to finish, then try again."
+  zh-CN: "Git 索引已锁定。请在其他 Git 操作完成后重试。"
+git.action.error.noChanges:
+  en: "Staging found no changes."
+  zh-CN: "没有可提交的改动。"
+git.action.mergeFullIndex:
+  en: "The merge commit includes all staged changes."
+  zh-CN: "合并提交将包含所有已暂存的改动。"
+git.action.error.unresolvedConflicts:
+  en: "Resolve and stage all conflicts before committing."
+  zh-CN: "请先解决并暂存所有冲突，再提交。"
+git.action.error.indexUnavailable:
+  en: "Git could not stage the selected files. Try again."
+  zh-CN: "Git 无法暂存所选文件，请重试。"
+git.action.error.indexSyncFailed:
+  en: "Commit %{commit} was created on %{branch}, but Git could not update the staging area."
+  zh-CN: "已在 %{branch} 上创建提交 %{commit}，但 Git 无法更新暂存区。"
+git.action.error.commitResultUnknown:
+  en: "Git could not confirm the commit on %{branch}. Check the Git history before retrying."
+  zh-CN: "Git 无法确认 %{branch} 上的提交是否成功。重试前请检查 Git 历史。"
+git.action.error.featureBranchRetained:
+  en: "The commit failed. Git returned to the original branch and kept %{branch}."
+  zh-CN: "提交失败。Git 已切回原分支，并保留 %{branch}。"
+git.action.error.featureBranchRollbackFailed:
+  en: "The commit failed, and Git could not switch back from %{branch}. Check the current branch before retrying."
+  zh-CN: "提交失败，Git 也无法从 %{branch} 切回原分支。重试前请检查当前分支。"
+git.action.error.defaultBranchUnknown:
+  en: "Git could not determine the default branch."
+  zh-CN: "Git 无法确定默认分支。"
+git.action.error.defaultBranchConfirmation:
+  en: "Confirm this action on the default branch and try again."
+  zh-CN: "请确认要在默认分支上执行此操作，然后重试。"
+git.action.error.branchChanged:
+  en: "The checked-out branch changed. Review it before committing."
+  zh-CN: "当前分支已变更。请确认分支后再提交。"
+git.action.error.message:
+  en: "Enter a valid commit message."
+  zh-CN: "请输入有效的提交信息。"
+git.action.error.selection:
+  en: "The selected files changed. Reopen the commit dialog and select the files again."
+  zh-CN: "所选文件已变更。请重新打开提交窗口并重新选择。"
+git.action.error.generation:
+  en: "Could not generate a commit message."
+  zh-CN: "无法生成提交信息。"
+git.action.error.operation:
+  en: "Complete the Git operation in progress before committing selected files."
+  zh-CN: "请先完成当前 Git 操作，再提交所选文件。"
+git.action.push:
+  en: "Push"
+  zh-CN: "推送"
+git.action.commitPush:
+  en: "Commit & push"
+  zh-CN: "提交并推送"
+git.action.commitPushTo:
+  en: "Commit & push to %{branch}"
+  zh-CN: "提交并推送到 %{branch}"
+git.action.pushDestinationTitle:
+  en: "Push to a different branch?"
+  zh-CN: "推送到不同名的分支？"
+git.action.pushDestinationBody:
+  en: "This branch tracks %{ref}. Confirm the remote branch before pushing."
+  zh-CN: "此分支跟踪 %{ref}。请确认远端分支后再推送。"
+git.action.pushDestinationAction:
+  en: "Push to remote branch"
+  zh-CN: "推送到远端分支"
+git.action.confirmPush:
+  en: "Push to default branch?"
+  zh-CN: "推送到默认分支？"
+git.action.confirmPushBody:
+  en: "This action will push local commits on \"%{branch}\"."
+  zh-CN: "此操作会推送「%{branch}」上的本地提交。"
+git.action.pushTo:
+  en: "Push to %{branch}"
+  zh-CN: "推送到 %{branch}"
+git.action.confirmCommitPush:
+  en: "Commit & push to default branch?"
+  zh-CN: "提交并推送到默认分支？"
+git.action.confirmCommitPushBody:
+  en: "This action will commit and push changes on \"%{branch}\". You can continue on this branch or create a feature branch and run the same action there."
+  zh-CN: "此操作会提交并推送「%{branch}」上的改动。可以在此分支继续，也可以创建功能分支并执行相同操作。"
+git.action.retryPush:
+  en: "Retry push"
+  zh-CN: "重试推送"
+git.action.commitSucceeded:
+  en: "The commit was created. Retry to push it."
+  zh-CN: "提交已创建，可重试推送。"
+git.action.output:
+  en: "Git output"
+  zh-CN: "Git 输出"
+git.action.upstream:
+  en: "Upstream %{branch}"
+  zh-CN: "上游 %{branch}"
+git.action.error.noRemote:
+  en: "Cannot push because no Git remote is configured for this repository."
+  zh-CN: "此仓库未配置 Git 远端，无法推送。"
+git.action.error.pushRejected:
+  en: "The remote rejected the push. Push this branch from a terminal to see the server's message."
+  zh-CN: "远端拒绝推送。请在终端推送此分支以查看服务器信息。"
+git.action.error.nonFastForward:
+  en: "The remote has commits this branch doesn't have. Pull or rebase, then push again."
+  zh-CN: "远端有当前分支缺少的提交。请先拉取或变基，再推送。"
+git.action.error.authentication:
+  en: "Git authentication failed. Check the credentials for this remote."
+  zh-CN: "Git 认证失败。请检查此远端的凭据。"
+git.action.error.hostKey:
+  en: "Git could not verify the remote host key."
+  zh-CN: "Git 无法验证远端主机密钥。"
+git.action.error.remote:
+  en: "Git could not reach the remote repository."
+  zh-CN: "Git 无法访问远端仓库。"
+settings.worktree.manage:
+  en: "Worktrees"
+  zh-CN: "Worktree"
+thread.worktreeUnavailable:
+  en: "This thread's worktree is missing."
+  zh-CN: "找不到此对话的 Worktree。"
+thread.worktreeRestoring:
+  en: "Restoring worktree…"
+  zh-CN: "正在恢复 Worktree…"
+thread.worktreeRestorable:
+  en: "Worktree auto-restores when you send or open a terminal."
+  zh-CN: "发送消息或打开终端时会自动恢复此 Worktree。"
+thread.worktreeBranchInUse:
+  en: "This branch is checked out elsewhere. Switch that checkout to another branch, then retry."
+  zh-CN: "此分支已在别处检出。请先在那里切换到其他分支，再重试。"
+thread.worktreeRestoreFailed:
+  en: "Couldn't restore the worktree. Check the folder and Git status, then retry."
+  zh-CN: "无法恢复 Worktree。请检查目录和 Git 状态后重试。"
+thread.restoreWorktree:
+  en: "Restore worktree"
+  zh-CN: "恢复 Worktree"
+worktree.remove:
+  en: "Remove"
+  zh-CN: "移除"
+worktree.removeTitle:
+  en: "Remove this worktree?"
+  zh-CN: "移除此 Worktree？"
+worktree.removeHint:
+  en: "Git keeps the branch and its commits."
+  zh-CN: "Git 会保留此分支及其提交。"
+worktree.refresh:
+  en: "Refresh"
+  zh-CN: "刷新"
+worktree.empty:
+  en: "No managed worktrees"
+  zh-CN: "没有受管的 Worktree"
+worktree.unknownProject:
+  en: "Unknown workspace"
+  zh-CN: "未知工作区"
+worktree.operationFailed:
+  en: "Could not complete the worktree operation."
+  zh-CN: "无法完成 Worktree 操作。"
+worktree.status.available:
+  en: "Available to remove"
+  zh-CN: "可移除"
+worktree.status.merged:
+  en: "All commits are in the default branch"
+  zh-CN: "所有提交均已合入默认分支"
+worktree.protection.removalIncomplete:
+  en: "Removal incomplete"
+  zh-CN: "移除未完成"
+worktree.retryRemoval:
+  en: "Retry removal"
+  zh-CN: "重试移除"
+worktree.protection.symlink:
+  en: "Worktree is a symbolic link"
+  zh-CN: "Worktree 是符号链接"
+worktree.protection.outsideManaged:
+  en: "Outside the managed worktree folder"
+  zh-CN: "位于受管 Worktree 目录之外"
+worktree.storage.title:
+  en: "Worktree disk usage"
+  zh-CN: "Worktree 磁盘占用"
+worktree.storage.total:
+  en: "%{size} used by worktrees"
+  zh-CN: "Worktree 占用 %{size}"
+worktree.storage.incomplete.one:
+  en: "%{count} worktree not measured"
+  zh-CN: "无法获取 %{count} 个 Worktree 的磁盘占用"
+worktree.storage.incomplete.other:
+  en: "%{count} worktrees not measured"
+  zh-CN: "无法获取 %{count} 个 Worktree 的磁盘占用"
+worktree.storage.group.one:
+  en: "%{size} across %{count} worktree"
+  zh-CN: "%{size} · %{count} 个 Worktree"
+worktree.storage.group.other:
+  en: "%{size} across %{count} worktrees"
+  zh-CN: "%{size} · %{count} 个 Worktree"
+worktree.storage.rowWithCache:
+  en: "%{total} · %{cache} build cache"
+  zh-CN: "%{total} · 构建缓存 %{cache}"
+worktree.cache.unavailable:
+  en: "Clear cache unavailable: %{reason}"
+  zh-CN: "无法清理缓存：%{reason}"
+worktree.budget.rule:
+  en: "Keep worktrees under a storage budget"
+  zh-CN: "将 Worktree 占用控制在预算内"
+worktree.budget.hint:
+  en: "Press Enter to save the budget in GB."
+  zh-CN: "按 Enter 保存预算（单位：GB）。"
+worktree.budget.invalid:
+  en: "Enter a whole number of GB from 1 to 1,000,000."
+  zh-CN: "请输入 1 到 1,000,000 之间的整数（GB）。"
+worktree.budget.cause:
+  en: "Storage budget"
+  zh-CN: "存储预算"
+worktree.budget.report:
+  en: "Storage budget result"
+  zh-CN: "存储预算结果"
+worktree.budget.met:
+  en: "Within budget"
+  zh-CN: "在预算内"
+worktree.budget.unmet:
+  en: "Budget not met"
+  zh-CN: "未控制在预算内"
+worktree.budget.remaining:
+  en: "%{used} used of %{limit}"
+  zh-CN: "已用 %{used}，预算 %{limit}"
+worktree.bulk.open:
+  en: "Remove eligible worktrees…"
+  zh-CN: "移除符合条件的 Worktree…"
+worktree.bulk.title:
+  en: "Review worktrees before removal"
+  zh-CN: "移除前检查 Worktree"
+worktree.bulk.report:
+  en: "Worktree removal results"
+  zh-CN: "Worktree 移除结果"
+worktree.bulk.willRemove:
+  en: "Will be removed"
+  zh-CN: "将移除"
+worktree.bulk.willKeep:
+  en: "Will be kept"
+  zh-CN: "将保留"
+worktree.cache.idleRule:
+  en: "Clear build caches in idle worktrees"
+  zh-CN: "清理空闲 Worktree 的构建缓存"
+worktree.cache.clear:
+  en: "Clear cache"
+  zh-CN: "清理缓存"
+worktree.cache.clearProject:
+  en: "Clear workspace caches"
+  zh-CN: "清理工作区缓存"
+worktree.cache.result:
+  en: "Build cache cleanup"
+  zh-CN: "构建缓存清理"
+worktree.cache.freed:
+  en: "%{size} freed from build caches"
+  zh-CN: "构建缓存已释放 %{size}"
+worktree.cache.directoryTitle:
+  en: "Build cache directories"
+  zh-CN: "构建缓存目录"
+worktree.cache.directories:
+  en: "Only cleared when ignored by Git: %{directories}"
+  zh-CN: "只清理被 Git 忽略的目录：%{directories}"
+worktree.loading:
+  en: "Loading worktrees…"
+  zh-CN: "正在加载 Worktree…"
+worktree.listFailed:
+  en: "Couldn't load worktrees."
+  zh-CN: "无法加载 Worktree。"
+worktree.listStale:
+  en: "Showing the last loaded list."
+  zh-CN: "显示上次加载的列表。"
+worktree.branchUnknown:
+  en: "Unknown branch"
+  zh-CN: "未知分支"
+worktree.sizeUnknown:
+  en: "Disk usage unavailable"
+  zh-CN: "无法获取磁盘占用"
+worktree.cleanup.measurement:
+  en: "%{bytes} freed in %{seconds}s"
+  zh-CN: "用时 %{seconds} 秒，释放 %{bytes}"
+worktree.openManagement:
+  en: "Show worktree in Settings"
+  zh-CN: "在设置中显示 Worktree"
+worktree.focused:
+  en: "Current thread's worktree"
+  zh-CN: "当前对话的 Worktree"
+worktree.focusMissing:
+  en: "This thread's worktree isn't in this list."
+  zh-CN: "当前列表中没有此对话的 Worktree。"
+worktree.alsoRemove:
+  en: "Also remove the worktree?"
+  zh-CN: "同时移除 Worktree？"
+worktree.alsoRemoveHint:
+  en: "Cancel to keep the worktree. Removing it runs the same safety checks as Worktrees settings."
+  zh-CN: "取消会保留 Worktree。移除时会执行与 Worktree 设置相同的安全检查。"
+worktree.keptAfterDelete:
+  en: "Worktree kept."
+  zh-CN: "已保留 Worktree。"
+sidebar.lowDisk:
+  en: "Low disk space · %{free} free"
+  zh-CN: "磁盘空间不足 · 可用 %{free}"
+sidebar.checkoutLocation:
+  en: "%{checkout} · %{path}"
+  zh-CN: "%{checkout} · %{path}"
+sidebar.checkoutMismatch:
+  en: "Expected %{expected} · Checked out %{actual}"
+  zh-CN: "预期 %{expected} · 当前检出 %{actual}"
+sidebar.checkoutShared:
+  en: "%{branch} · Shared by %{count} threads"
+  zh-CN: "%{branch} · %{count} 个对话共用"
+worktree.checkedBase:
+  en: "Compared with %{ref}"
+  zh-CN: "与 %{ref} 对比"
+worktree.protection.external:
+  en: "Created outside s1code"
+  zh-CN: "在 s1code 之外创建"
+worktree.protection.nestedRepository:
+  en: "Contains a nested Git repository"
+  zh-CN: "包含嵌套的 Git 仓库"
+worktree.protection.notLinked:
+  en: "Not a linked worktree"
+  zh-CN: "不是关联的 Worktree"
+worktree.protection.dirty:
+  en: "Has uncommitted changes"
+  zh-CN: "有未提交的改动"
+worktree.protection.ignoredFiles:
+  en: "Has ignored files"
+  zh-CN: "包含已忽略的文件"
+worktree.protection.running:
+  en: "Thread is running or has pending work"
+  zh-CN: "对话正在运行或有待处理任务"
+worktree.protection.sessionOpen:
+  en: "Agent session is still open"
+  zh-CN: "Agent 会话尚未关闭"
+worktree.protection.terminalOpen:
+  en: "Terminal is still open"
+  zh-CN: "终端尚未关闭"
+worktree.protection.shared:
+  en: "Shared by multiple threads"
+  zh-CN: "由多个对话共享"
+worktree.protection.unmerged:
+  en: "Has commits beyond the default branch"
+  zh-CN: "有尚未合入默认分支的提交"
+worktree.protection.operationInProgress:
+  en: "A Git operation is in progress"
+  zh-CN: "Git 操作进行中"
+worktree.protection.locked:
+  en: "Worktree is locked"
+  zh-CN: "Worktree 已锁定"
+worktree.protection.orphan:
+  en: "Orphan worktree"
+  zh-CN: "孤立的 Worktree"
+worktree.protection.containsProject:
+  en: "Contains a workspace checkout"
+  zh-CN: "包含工作区的检出目录"
+worktree.protection.inspectionFailed:
+  en: "Could not verify removal safety"
+  zh-CN: "无法确认是否可以安全移除"
+worktree.protection.noRule:
+  en: "No cleanup rules apply"
+  zh-CN: "没有适用的清理规则"
+worktree.protection.changedSinceCheck:
+  en: "Worktree or cleanup settings changed during inspection"
+  zh-CN: "检查期间 Worktree 或清理设置已变化"
+worktree.cleanup.label:
+  en: "Cleanup"
+  zh-CN: "清理"
+worktree.cleanup.keepWhen:
+  en: "Keep worktrees with local changes"
+  zh-CN: "保留有本地改动的 Worktree"
+worktree.cleanup.anyFiles:
+  en: "Any local files"
+  zh-CN: "任何本地文件"
+worktree.cleanup.uncommitted:
+  en: "Uncommitted changes"
+  zh-CN: "未提交的改动"
+worktree.cleanup.tracked:
+  en: "Edited tracked files"
+  zh-CN: "已修改的跟踪文件"
+worktree.cleanup.afterDays:
+  en: "Delete inactive worktrees"
+  zh-CN: "删除不活跃的 Worktree"
+worktree.cleanup.afterSettledDays:
+  en: "Delete settled worktrees"
+  zh-CN: "删除已收尾的 Worktree"
+worktree.cleanup.daysHint:
+  en: "Press Enter to save the number of days."
+  zh-CN: "按 Enter 保存天数。"
+worktree.cleanup.off:
+  en: "Off"
+  zh-CN: "关闭"
+worktree.cleanup.invalidDays:
+  en: "Enter a whole number of days up to 3650."
+  zh-CN: "请输入不超过 3650 的整数天数。"
+worktree.cleanup.onDelete:
+  en: "Delete worktrees with deleted threads"
+  zh-CN: "删除对话时删除 Worktree"
+worktree.cleanup.onMerge:
+  en: "Delete merged worktrees"
+  zh-CN: "删除已合并的 Worktree"
+worktree.cleanup.onUnchanged:
+  en: "Delete unchanged worktrees"
+  zh-CN: "删除无改动的 Worktree"
+worktree.cleanup.unchangedHint:
+  en: "Remove worktrees with no commits beyond the default branch."
+  zh-CN: "移除相比默认分支没有新增提交的 Worktree。"
+worktree.cleanup.deleteNow:
+  en: "Delete now"
+  zh-CN: "立即删除"
+worktree.cleanup.deleting:
+  en: "Deleting…"
+  zh-CN: "正在删除…"
+worktree.cleanup.lastRun:
+  en: "Last run"
+  zh-CN: "上次清理"
+worktree.cleanup.summary:
+  en: "%{removed} removed, %{kept} kept, %{failed} failed"
+  zh-CN: "已移除 %{removed} 项，保留 %{kept} 项，失败 %{failed} 项"
+worktree.cleanup.detail:
+  en: "%{outcome} · %{reason}"
+  zh-CN: "%{outcome} · %{reason}"
+worktree.cleanup.omitted.one:
+  en: "%{count} more result"
+  zh-CN: "另有 %{count} 项结果"
+worktree.cleanup.omitted.other:
+  en: "%{count} more results"
+  zh-CN: "另有 %{count} 项结果"
+worktree.cleanup.removed:
+  en: "Removed"
+  zh-CN: "已移除"
+worktree.cleanup.kept:
+  en: "Kept"
+  zh-CN: "已保留"
+worktree.cleanup.failed:
+  en: "Failed"
+  zh-CN: "失败"
+worktree.cleanup.manual:
+  en: "Removed manually"
+  zh-CN: "手动移除"
+worktree.cleanup.threadDeleted:
+  en: "Thread was deleted"
+  zh-CN: "对话已删除"
+worktree.cleanup.inactive:
+  en: "Inactive thread"
+  zh-CN: "不活跃的对话"
+worktree.cleanup.settled:
+  en: "Settled thread"
+  zh-CN: "已收尾的对话"
+worktree.cleanup.merged:
+  en: "Merged worktree"
+  zh-CN: "已合并的 Worktree"
+worktree.cleanup.unchanged:
+  en: "Unchanged worktree"
+  zh-CN: "无改动的 Worktree"
+worktree.cleanup.trackedHint:
+  en: "Deletes untracked and ignored files, including .env."
+  zh-CN: "会删除未跟踪和已忽略的文件，包括 .env。"
+worktree.move:
+  en: "Move to new worktree"
+  zh-CN: "移到新 Worktree"
+worktree.moveTitle:
+  en: "Move to a new worktree?"
+  zh-CN: "移到新 Worktree？"
+worktree.moveHint:
+  en: "The new worktree starts from the branch's committed files."
+  zh-CN: "新 Worktree 从当前分支已提交的文件开始。"
+worktree.cleanup.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+worktree.protection.creationInterrupted:
+  en: "Worktree creation was interrupted"
+  zh-CN: "Worktree 创建已中断"
+worktree.setup.fetching:
+  en: "Fetching base branch…"
+  zh-CN: "正在获取基准分支…"
+worktree.setup.naming:
+  en: "Naming branch…"
+  zh-CN: "正在命名分支…"
+worktree.setup.cancelling:
+  en: "Canceling worktree setup…"
+  zh-CN: "正在取消创建 Worktree…"
+worktree.setup.cancelled:
+  en: "Worktree setup canceled."
+  zh-CN: "已取消创建 Worktree。"
+worktree.setup.failed:
+  en: "Worktree setup failed."
+  zh-CN: "Worktree 创建失败。"
+worktree.setup.local:
+  en: "Use current checkout"
+  zh-CN: "使用当前检出"
 
 context.addToSideChat:
   en: "Add to side chat"

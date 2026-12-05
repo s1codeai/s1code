@@ -171,12 +171,18 @@ fn write_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
             {
                 return Err(refused(problem));
             }
-            cx.store().edit_queued(entry, &text)?;
+            cx.engine.mutate_queue(
+                &entry.thread_id,
+                crate::store::QueueMutation::Edit(entry, &text),
+            )?;
             written(cx, &thread.thread_id)
         }
         QueueAction::Cancel => {
             let entry = entry.ok_or_else(|| refused(format!("Run {run} is not queued.")))?;
-            cx.store().remove_queued(&entry.queue_id)?;
+            cx.engine.mutate_queue(
+                &entry.thread_id,
+                crate::store::QueueMutation::Remove(&entry.queue_id),
+            )?;
             if is_automatic(entry) {
                 dispose_wake(cx, entry)?;
             }

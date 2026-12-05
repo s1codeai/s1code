@@ -103,6 +103,20 @@ pub struct GitRefs {
     pub branches: Vec<GitRef>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectWorktreeRefs {
+    pub repository: bool,
+    #[serde(default)]
+    pub has_remote: bool,
+    #[serde(default)]
+    pub default_remote: bool,
+    pub current_branch: Option<String>,
+    pub worktree_paths: Vec<String>,
+    #[serde(default)]
+    pub worktree_aliases: std::collections::BTreeMap<String, String>,
+    pub refs: GitRefs,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitCommitsParams {
     pub thread_id: ThreadId,
@@ -280,4 +294,82 @@ mod tests {
         assert_eq!(serde_json::to_value(EditorKind::Vscode).unwrap(), "vscode");
         assert_eq!(serde_json::to_value(EntryKind::Dir).unwrap(), "dir");
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitActionInfo {
+    pub repo: bool,
+    pub branch: Option<String>,
+    pub dirty_files: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_upstream: bool,
+    pub has_remote: bool,
+    pub is_default_branch: bool,
+    pub ahead_of_default: u32,
+    pub can_generate: bool,
+    pub merging: bool,
+    #[serde(default)]
+    pub unresolved_conflicts: bool,
+    pub busy: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitParams {
+    pub thread_id: ThreadId,
+    pub message: String,
+    pub file_paths: Vec<String>,
+    #[serde(default)]
+    pub expected_branch: Option<String>,
+    #[serde(default)]
+    pub confirm_default: bool,
+    #[serde(default)]
+    pub feature_branch: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitResult {
+    pub branch: String,
+    pub commit_sha: String,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitMessageParams {
+    pub thread_id: ThreadId,
+    pub file_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitCommitMessage {
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPushParams {
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub expected_branch: Option<String>,
+    #[serde(default)]
+    pub confirm_default: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_destination: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitPushStatus {
+    Pushed,
+    SkippedUpToDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPushResult {
+    pub status: GitPushStatus,
+    pub branch: String,
+    pub upstream_branch: Option<String>,
+    pub set_upstream: bool,
+    pub stdout: String,
+    pub stderr: String,
 }

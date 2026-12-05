@@ -10,6 +10,12 @@ pub enum FailureCode {
     NotFound,
     AlreadyExists,
     ThreadBusy,
+    CheckoutBusy,
+    WorktreeUnavailable,
+    WorktreeFetchFailed,
+    WorktreeCreateFailed,
+    WorktreeNoCommits,
+
     AlreadyResolved,
     PermissionExpired,
     AgentNotFound,
@@ -43,6 +49,12 @@ impl From<ErrorCode> for FailureCode {
             ErrorCode::NotFound => Self::NotFound,
             ErrorCode::AlreadyExists => Self::AlreadyExists,
             ErrorCode::ThreadBusy => Self::ThreadBusy,
+            ErrorCode::CheckoutBusy => Self::CheckoutBusy,
+            ErrorCode::WorktreeUnavailable => Self::WorktreeUnavailable,
+            ErrorCode::WorktreeFetchFailed => Self::WorktreeFetchFailed,
+            ErrorCode::WorktreeCreateFailed => Self::WorktreeCreateFailed,
+            ErrorCode::WorktreeNoCommits => Self::WorktreeNoCommits,
+
             ErrorCode::AlreadyResolved => Self::AlreadyResolved,
             ErrorCode::PermissionExpired => Self::PermissionExpired,
             ErrorCode::AgentNotFound => Self::AgentNotFound,
@@ -65,6 +77,7 @@ pub struct ActionResult {
     pub ok: bool,
     pub code: Option<FailureCode>,
     pub id: Option<String>,
+    pub detail: Option<String>,
 }
 
 impl ActionResult {
@@ -73,6 +86,7 @@ impl ActionResult {
             ok: true,
             code: None,
             id: None,
+            detail: None,
         }
     }
 
@@ -81,6 +95,7 @@ impl ActionResult {
             ok: true,
             code: None,
             id: Some(id),
+            detail: None,
         }
     }
 
@@ -89,6 +104,7 @@ impl ActionResult {
             ok: false,
             code: Some(code.into()),
             id: None,
+            detail: None,
         }
     }
 }

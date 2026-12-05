@@ -1,4 +1,5 @@
 use nsh_core::prelude::*;
+use s1_client_core::git_actions;
 use s1_protocol::{checkpoint, context, item, model, permission, settings, task, workbench};
 
 macro_rules! mirror {
@@ -158,6 +159,7 @@ mirror!(
         AgentError,
         AgentAuthRequired,
         SideChatContext,
+        BranchNotRenamed,
     }
 );
 
@@ -312,3 +314,93 @@ pub enum OfflineReason {
     Disconnected,
     Rejected,
 }
+
+mirror!(
+    GitQuickAction = git_actions::GitQuickAction {
+        Unavailable,
+        Busy,
+        Detached,
+        Commit,
+        CommitPush,
+        Push,
+        Pull,
+        Diverged,
+        NoRemote,
+        NoCommitsToPush,
+        UpToDate,
+    }
+);
+
+use s1_protocol::worktree;
+
+mirror!(
+    WorktreeKeepWhen = worktree::WorktreeKeepWhen {
+        AnyLocalFiles,
+        UncommittedChanges,
+        TrackedChanges
+    }
+);
+mirror!(
+    WorktreeSetup = worktree::WorktreeSetup {
+        FetchingBase,
+        Creating,
+        Naming,
+        Cancelling,
+        Cancelled,
+        Failed
+    }
+);
+mirror!(
+    WorktreeRecovery = worktree::WorktreeRecovery {
+        Missing,
+        Restorable,
+        Restoring,
+        BranchInUse,
+        Failed
+    }
+);
+mirror!(
+    WorktreeProtection = worktree::WorktreeProtection {
+        Symlink,
+        OutsideManaged,
+        NotLinked,
+        External,
+        NestedRepository,
+        Dirty,
+        IgnoredFiles,
+        Running,
+        SessionOpen,
+        TerminalOpen,
+        Shared,
+        Unmerged,
+        DefaultBranchUnknown,
+        OperationInProgress,
+        Locked,
+        Orphan,
+        ContainsProject,
+        InspectionFailed,
+        NoRule,
+        ChangedSinceCheck,
+        CreationInterrupted,
+        RemovalIncomplete,
+    }
+);
+mirror!(
+    WorktreeRemovalOutcome = worktree::WorktreeRemovalOutcome {
+        Removed,
+        Kept,
+        Failed
+    }
+);
+mirror!(
+    WorktreeCleanupCause = worktree::WorktreeCleanupCause {
+        Manual,
+        ThreadDeleted,
+        Inactive,
+        Budget,
+        Settled,
+        Merged,
+        Unchanged
+    }
+);
+mirror!(WorktreeCleanupTrigger = worktree::WorktreeCleanupTrigger { Automatic, Manual });

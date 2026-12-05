@@ -98,6 +98,8 @@ impl ClientStore {
                 permissions: true,
                 agents: true,
                 settings: true,
+                worktrees: true,
+                disk_pressure: true,
             },
             ..FrameChange::default()
         }
@@ -264,6 +266,9 @@ mod tests {
                     status,
                     last_seq: 0,
                     worktree_path: None,
+                    worktree_removed: false,
+                    worktree_recovery: None,
+                    worktree_setup: None,
                     branch: None,
                     git_status: None,
                     context_updated_at: None,
@@ -394,6 +399,8 @@ mod tests {
             permissions: Vec::new(),
             agents: Vec::new(),
             settings: Default::default(),
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
         });
         let pruned = reset.thread(&gone).unwrap();
         assert!(pruned.list_changed && pruned.turns_changed);

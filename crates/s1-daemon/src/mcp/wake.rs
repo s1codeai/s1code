@@ -19,14 +19,14 @@ pub fn spawn(engine: Arc<Engine>) {
         return;
     };
     tokio::spawn(async move {
-        if let Err(err) = deliver_pending(&engine) {
+        if let Err(err) = deliver_pending(&engine).await {
             tracing::warn!("delivering pending completion wakes failed: {err}");
         }
         while let Some(notice) = notices.recv().await {
             let result = match &notice {
-                Notice::TurnEnded { thread, stop } => on_turn_ended(&engine, thread, *stop),
+                Notice::TurnEnded { thread, stop } => on_turn_ended(&engine, thread, *stop).await,
                 Notice::QuestionAsked { thread, request_id } => {
-                    on_question(&engine, thread, request_id)
+                    on_question(&engine, thread, request_id).await
                 }
                 Notice::QuestionSettled { thread, request_id } => {
                     withdraw_question(&engine, thread, request_id)
@@ -80,13 +80,13 @@ pub(super) fn publish_result(engine: &Engine, child: &ThreadId) -> StoreResult<(
     Ok(())
 }
 
-fn on_turn_ended(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
-    let result = settle_child(engine, thread, stop);
+async fn on_turn_ended(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
+    let result = settle_child(engine, thread, stop).await;
     engine.notices().status_changed();
     result
 }
 
-fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
+async fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreResult<()> {
     let Some(task) = engine.store().task_for_child(thread)? else {
         return Ok(());
     };
@@ -109,7 +109,7 @@ fn settle_child(engine: &Engine, thread: &ThreadId, stop: StopReason) -> StoreRe
         now_ms(),
     )?;
     publish_result(engine, thread)?;
-    deliver(engine, &task.parent_thread_id)
+    deliver(engine, &task.parent_thread_id).await
 }
 
 pub fn question_text(task: &DelegatedTask, child: &ThreadId, request_id: &RequestId) -> String {
@@ -119,12 +119,24 @@ pub fn question_text(task: &DelegatedTask, child: &ThreadId, request_id: &Reques
     )
 }
 
-fn on_question(engine: &Engine, thread: &ThreadId, request_id: &RequestId) -> StoreResult<()> {
+async fn on_question(
+    engine: &Engine,
+    thread: &ThreadId,
+    request_id: &RequestId,
+) -> StoreResult<()> {
     engine.notices().status_changed();
     let Some(task) = engine.store().task_for_child(thread)? else {
         return Ok(());
     };
     if task.status.is_terminal() || task.completion_delivery == Some(CompletionDelivery::Disposed) {
+        return Ok(());
+    }
+    let (_, _reservation) = engine.reserve_thread(&task.parent_thread_id).await?;
+    if engine
+        .store()
+        .thread(&task.parent_thread_id)?
+        .worktree_removed
+    {
         return Ok(());
     }
     engine.store().enqueue_message(
@@ -158,7 +170,10 @@ fn withdraw_question(
             .as_ref()
             .is_some_and(|id| id.as_str() == wake)
         {
-            withdrawn |= engine.store().remove_queued(&entry.queue_id)?;
+            withdrawn |= engine.mutate_queue(
+                &entry.thread_id,
+                crate::store::QueueMutation::Remove(&entry.queue_id),
+            )? != 0;
         }
     }
     if withdrawn {
@@ -197,7 +212,11 @@ pub fn wake_text(tasks: &[DelegatedTask]) -> String {
         .join("\n\n")
 }
 
-pub fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
+pub async fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
+    let (_, _reservation) = engine.reserve_thread(parent).await?;
+    if engine.store().thread(parent)?.worktree_removed {
+        return Ok(());
+    }
     let due: Vec<DelegatedTask> = engine
         .store()
         .tasks_for_parent(parent)?
@@ -230,9 +249,9 @@ pub fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
     Ok(())
 }
 
-fn deliver_pending(engine: &Engine) -> StoreResult<()> {
+async fn deliver_pending(engine: &Engine) -> StoreResult<()> {
     for parent in engine.store().parents_awaiting_wakes()? {
-        deliver(engine, &parent)?;
+        deliver(engine, &parent).await?;
     }
     Ok(())
 }

@@ -19,6 +19,8 @@ import {
   type PermissionMode,
   type ProjectView,
   type SettingsView,
+  type WorkspaceRequest,
+  type WorktreeOptionsView,
   type ThreadView,
   type TurnView,
 } from "s1-native";
@@ -60,6 +62,8 @@ export type {
   ThreadView,
   Transport,
   TurnView,
+  WorkspaceRequest,
+  WorktreeOptionsView,
 } from "s1-native";
 
 export type Source = "pending" | "live";
@@ -188,9 +192,33 @@ export function openThread(threadId: string, envId: string = LOCAL) {
     Client.onThreadItems(envId, threadId, (ids) => syncItems(envId, ids)),
     Client.onTurns(envId, threadId, (next) => turnsSignal.set(next)),
   ];
+  void Client.refreshGitStatus(envId, threadId);
+}
+
+const workspaceSeed = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
+
+export const draftWorkspaceSeed = () => workspaceSeed();
+export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
+export const projectWorktreeOptions = (project: ProjectView): Promise<WorktreeOptionsView | null | undefined> =>
+  Client.projectWorktreeOptions(project.envId, project.projectId);
+
+export function startNewThreadOnBranch(thread: ThreadView) {
+  batch(() => {
+    startNewThread(thread.projectId);
+    workspaceSeed.set({
+      projectId: thread.projectId,
+      request: {
+        mode: thread.worktreePath ? "existingWorktree" : "root",
+        path: thread.worktreePath,
+        branch: thread.gitStatus?.branch ?? thread.branch,
+        startFromOrigin: false,
+      },
+    });
+  });
 }
 
 export function startNewThread(projectId?: string) {
+  workspaceSeed.set(null);
   if (projectId) preferredProjectSignal.set(projectId);
   releaseThread();
   selection.set(null);
@@ -304,6 +332,23 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
       health_check_minutes: change.healthCheckMinutes ?? current.healthCheckMinutes,
     },
   });
+}
+
+export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
+  const current = settingsSignal();
+  return updateSettings({
+    worktree_launch: {
+      mode: change.mode ?? (current.defaultToWorktree ? "worktree" : "local"),
+      start_from_origin: change.startFromOrigin ?? current.newWorktreesStartFromOrigin,
+    },
+  });
+}
+
+export const saveWorktreesDirectory = (directory: string) => updateSettings({ worktrees_directory: directory });
+
+export function refreshCurrentGitStatus() {
+  const thread = currentThread();
+  if (thread) void Client.refreshGitStatus(thread.envId, thread.threadId);
 }
 
 export const refreshAgents = () => Client.refreshAgents(LOCAL);
@@ -511,16 +556,20 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
-export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string; plan: boolean };
+export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string; plan: boolean; workspace?: WorkspaceRequest };
 
-export async function startThread(choice: ThreadChoice, text: string): Promise<ActionResult> {
+export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
-  const { projectId, agentId, mode, model, effort, plan } = choice;
-  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text) });
-  if (!created.ok || !created.id) return created;
-  preferredProjectSignal.set(projectId);
-  openThread(created.id, LOCAL);
-  return Client.sendMessage(LOCAL, created.id, text, false);
+  const { projectId, agentId, mode, model, effort, plan, workspace } = choice;
+  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text), initialMessage: text, workspace });
+  if (created.ok && created.id) preferredProjectSignal.set(projectId);
+  return created;
+}
+
+export async function sendInitialMessage(threadId: string, text: string): Promise<ActionResult> {
+  const sent = await Client.sendInitialMessage(LOCAL, threadId, text);
+  if (sent.ok) openThread(threadId, LOCAL);
+  return sent;
 }
 
 const subagentSelection = signal<Selection | null>(null);

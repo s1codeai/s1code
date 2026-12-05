@@ -153,6 +153,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     )?;
     cx.within_limits(&caller, &target)?;
     let command = command_id(cx, "thread-send", args.client_request_id.as_ref());
+    let _request = cx.engine.reserve_request(&command).await;
     if let Some(stored) = cx.store().receipt(&command)? {
         return Ok(serde_json::from_value(stored)?);
     }
@@ -223,32 +224,35 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
     };
-    let accepted = cx.engine.send_message(
-        &target.thread_id,
-        &ClientMsgId::from_raw(format!("s1-send:{command}")),
-        NewMessage {
-            text: args.message.as_str().to_owned(),
-            delegated_from: Some(DelegatedFrom {
-                parent_thread_id: caller.thread_id.clone(),
-                agent_id: caller.agent_id.clone(),
-            }),
-            fresh_context: args.fresh_context,
-            output_schema,
-            own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
-            attachments: Vec::new(),
-            context: None,
-            placement: if matches!(dispatch, Dispatch::Restart) {
-                Placement::Front
-            } else {
-                Placement::Back
+    let (accepted, entry) = cx
+        .engine
+        .enqueue_for_delivery(
+            &target.thread_id,
+            &ClientMsgId::from_raw(format!("s1-send:{command}")),
+            NewMessage {
+                text: args.message.as_str().to_owned(),
+                delegated_from: Some(DelegatedFrom {
+                    parent_thread_id: caller.thread_id.clone(),
+                    agent_id: caller.agent_id.clone(),
+                }),
+                fresh_context: args.fresh_context,
+                output_schema,
+                own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
+                attachments: Vec::new(),
+                context: None,
+                placement: if matches!(dispatch, Dispatch::Restart) {
+                    Placement::Front
+                } else {
+                    Placement::Back
+                },
             },
-        },
-    )?;
-    let entry = cx
-        .store()
-        .queued(&target.thread_id)?
-        .into_iter()
-        .find(|entry| entry.item_id == accepted.item_id);
+        )
+        .await?;
+    let dispatch = if accepted.queued && matches!(dispatch, Dispatch::Start) {
+        Dispatch::Queue
+    } else {
+        dispatch
+    };
     let queued_run = entry.as_ref().map(|entry| entry.turn_id.clone());
     let (run_id, status, delivery) = match &dispatch {
         Dispatch::Steer(run) => {
@@ -276,6 +280,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             Delivery::Started,
         ),
     };
+    cx.engine.wake(&target.thread_id);
     let task_id = match (&dispatch, entry.as_ref()) {
         (Dispatch::Steer(_), _) | (_, None) => None,
         (_, Some(entry)) => follow_up_task(cx, &caller, &target, entry)?,
@@ -584,7 +589,10 @@ pub fn interrupt(cx: &Context<'_>, args: InterruptArgs) -> ToolResult<InterruptR
         return Ok(requested(active.map(|run| run.turn_id)));
     };
     if let Some(entry) = cx.store().queued_run(&target.thread_id, &run_id)? {
-        cx.store().remove_queued(&entry.queue_id)?;
+        cx.engine.mutate_queue(
+            &entry.thread_id,
+            crate::store::QueueMutation::Remove(&entry.queue_id),
+        )?;
         cx.engine.notices().status_changed();
         return Ok(requested(Some(run_id)));
     }

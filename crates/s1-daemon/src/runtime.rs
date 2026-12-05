@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use s1_protocol::event::{
@@ -37,12 +37,79 @@ const CLIENT_NAME: &str = "s1code";
 
 #[derive(Clone)]
 pub struct Shared {
+    pub(crate) engine: Weak<crate::engine::Engine>,
     pub store: Arc<Store>,
     pub hub: Arc<Hub>,
     pub launcher: Arc<Launcher>,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
+    pub(crate) checkout_reservations: Arc<CheckoutReservations>,
+    pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
+    pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum ReservationKey {
+    Checkout(PathBuf),
+    Request(String),
+}
+
+#[derive(Default)]
+pub(crate) struct CheckoutReservations(
+    Mutex<HashMap<ReservationKey, Weak<tokio::sync::Mutex<()>>>>,
+);
+
+impl CheckoutReservations {
+    fn lock_for(&self, key: ReservationKey) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(lock) = locks.get(&key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(key, Arc::downgrade(&lock));
+        lock
+    }
+}
+
+impl Shared {
+    pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let path =
+            crate::worktrees_directory::real_location(path).unwrap_or_else(|| path.to_owned());
+        self.checkout_reservations
+            .lock_for(ReservationKey::Checkout(path))
+    }
+
+    pub(crate) async fn reserve_request(&self, command: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        self.checkout_reservations
+            .lock_for(ReservationKey::Request(command.to_owned()))
+            .lock_owned()
+            .await
+    }
+
+    pub(crate) fn checkout_path(&self, id: &ThreadId) -> crate::store::StoreResult<PathBuf> {
+        let thread = self.store.thread(id)?;
+        Ok(PathBuf::from(
+            match thread.worktree_path.filter(|path| !path.is_empty()) {
+                Some(path) => path,
+                None => self.store.project(&thread.project_id)?.workspace_root,
+            },
+        ))
+    }
+
+    pub(crate) async fn reserve_thread(
+        &self,
+        id: &ThreadId,
+    ) -> crate::store::StoreResult<(PathBuf, tokio::sync::OwnedMutexGuard<()>)> {
+        loop {
+            let path = self.checkout_path(id)?;
+            let guard = self.checkout_lock(&path).lock_owned().await;
+            if self.checkout_path(id)? == path {
+                return Ok((path, guard));
+            }
+        }
+    }
 }
 
 pub type Runtimes = std::sync::Mutex<HashMap<ThreadId, RuntimeHandle>>;
@@ -358,14 +425,41 @@ impl Runtime {
     }
 
     async fn start_next(&mut self) {
+        if self.rejected.is_empty()
+            && self
+                .store()
+                .queue_len(&self.thread_id)
+                .is_ok_and(|len| len == 0)
+        {
+            return;
+        }
+        let Ok((path, checkout)) = self.shared.reserve_thread(&self.thread_id).await else {
+            return;
+        };
+        let Ok(thread) = self.store().thread(&self.thread_id) else {
+            return;
+        };
+        if thread.worktree_setup.is_some() {
+            return;
+        }
+        if thread.worktree_path.is_some()
+            && (thread.worktree_removed || !path.join(".git").exists())
+            && let Some(engine) = self.shared.engine.upgrade()
+            && engine
+                .restore_reserved_worktree(&self.thread_id, false)
+                .await
+                .is_err()
+        {
+            return;
+        }
         if !self.rejected.is_empty() {
             let (texts, attachments): (Vec<_>, Vec<_>) =
                 std::mem::take(&mut self.rejected).into_iter().unzip();
             let text = texts.join("\n\n");
-            self.start_turn(Next::Rejected(
-                text,
-                attachments.into_iter().flatten().collect(),
-            ))
+            self.start_turn(
+                Next::Rejected(text, attachments.into_iter().flatten().collect()),
+                checkout,
+            )
             .await;
             return;
         }
@@ -377,10 +471,11 @@ impl Runtime {
                 return;
             }
         };
-        self.start_turn(Next::Queued(Box::new(entry))).await;
+        self.start_turn(Next::Queued(Box::new(entry)), checkout)
+            .await;
     }
 
-    async fn start_turn(&mut self, next: Next) {
+    async fn start_turn(&mut self, next: Next, checkout: tokio::sync::OwnedMutexGuard<()>) {
         let (turn_id, fresh, schema) = match &next {
             Next::Queued(entry) => (
                 entry.turn_id.clone(),
@@ -426,6 +521,23 @@ impl Runtime {
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
+        drop(checkout);
+        if !wake
+            && let Some(branch) = crate::branch_generation::rename_first_branch(
+                &self.shared,
+                &self.thread_id,
+                &turn_id,
+                &text,
+                &attachments,
+            )
+            .await
+        {
+            self.system_item(
+                &turn_id,
+                SystemCode::BranchNotRenamed,
+                Map::from_iter([("branch".into(), json!(branch))]),
+            );
+        }
         if let Err((error, code)) = self.ensure_conn().await {
             let mut params = Map::new();
             params.insert("error".into(), json!(error.code.as_str()));
@@ -452,7 +564,7 @@ impl Runtime {
             attachments,
             wake,
         }) {
-            self.conn = None;
+            self.drop_conn();
             self.end_turn(
                 StopReason::Failed,
                 Some((SystemCode::AgentExited, String::new())),
@@ -469,6 +581,17 @@ impl Runtime {
             .store()
             .thread(&self.thread_id)
             .map_err(|e| (e.into(), SystemCode::AgentError))?;
+        if thread.worktree_removed
+            || thread
+                .worktree_path
+                .as_deref()
+                .is_some_and(|path| !Path::new(path).is_dir())
+        {
+            return Err((
+                RpcError::not_found("worktree", &self.thread_id),
+                SystemCode::AgentError,
+            ));
+        }
         if let Some(path) = &thread.worktree_path {
             self.cwd = PathBuf::from(path);
         } else if let Ok(project) = self.store().project(&thread.project_id) {
@@ -812,6 +935,7 @@ impl Runtime {
                 self.end_subagents();
                 self.conn = None;
                 self.shared.mcp.rosters.close(&self.thread_id);
+                self.request_checkout_cleanup();
                 self.forget_kind_allows();
                 if self.turn.is_some() {
                     self.end_turn(
@@ -828,6 +952,7 @@ impl Runtime {
         self.end_subagents();
         self.conn = None;
         self.shared.mcp.rosters.close(&self.thread_id);
+        self.request_checkout_cleanup();
         if self.turn.is_some() {
             self.end_turn(
                 StopReason::Failed,
@@ -1410,6 +1535,13 @@ impl Runtime {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
         }
         self.capture_checkpoint(turn);
+        let shared = self.shared.clone();
+        let thread = self.thread_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = crate::git::status::refresh_thread(&shared, &thread).await {
+                tracing::debug!(%thread, "unable to refresh Git status: {error}");
+            }
+        });
         if let Some((item_id, entries)) = self.plan.take() {
             let item = Item {
                 item_id,
@@ -1443,6 +1575,8 @@ impl Runtime {
             StopReason::Failed => ThreadStatus::Failed,
             _ => ThreadStatus::Completed,
         });
+        self.shared.worktree_sizes.invalidate(&self.cwd);
+        self.request_checkout_cleanup();
         self.shared.mcp.notices.turn_ended(&self.thread_id, stop);
     }
 
@@ -1491,12 +1625,20 @@ impl Runtime {
         &mut self,
         params: &s1_protocol::checkpoint::CheckpointRollbackParams,
     ) -> Result<s1_protocol::checkpoint::CheckpointRollbackResult, RpcError> {
+        let (_, _reservation) = self.shared.reserve_thread(&self.thread_id).await?;
         if self.turn.is_some() || self.store().queue_len(&self.thread_id)? > 0 {
             return Err(RpcError::new(ErrorCode::ThreadBusy));
         }
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();
-        let cwd = self.cwd.clone();
+        let current = shared.store.thread(&thread)?;
+        if current.worktree_removed {
+            return Err(RpcError::not_found("worktree", &thread));
+        }
+        let cwd = match current.worktree_path {
+            Some(path) => PathBuf::from(path),
+            None => PathBuf::from(shared.store.project(&current.project_id)?.workspace_root),
+        };
         crate::rollback::roll_back(&shared, &thread, &cwd, params, || self.reset_driver()).await
     }
 
@@ -1505,11 +1647,34 @@ impl Runtime {
         self.session_allow.clear();
     }
 
-    fn drop_conn(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            let _ = conn.commands.send(DriverCommand::Shutdown);
+    fn request_checkout_cleanup(&self) {
+        if self
+            .store()
+            .thread(&self.thread_id)
+            .is_ok_and(|thread| thread.worktree_path.is_some())
+            && self
+                .shared
+                .launcher
+                .settings()
+                .get()
+                .worktree_cleanup
+                .enabled()
+        {
+            self.shared.worktree_cleanup_requested.notify_one();
         }
+    }
+
+    fn drop_conn(&mut self) {
+        let had_session = if let Some(conn) = self.conn.take() {
+            let _ = conn.commands.send(DriverCommand::Shutdown);
+            true
+        } else {
+            false
+        };
         self.shared.mcp.rosters.close(&self.thread_id);
+        if had_session {
+            self.request_checkout_cleanup();
+        }
         self.forget_kind_allows();
     }
 

@@ -1,16 +1,18 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
+import { LOCAL, currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
+import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { pickProject } from "../newthread/actions";
 import { agentName, workspaceName } from "../shell/names";
 import {
   detailsOpen,
+  focusWorktreeSettings,
   openSideChat,
   searchOpen,
   setSearchOpen,
@@ -54,10 +56,19 @@ function items(): CommandItem[] {
     group: t("search.workspaces"),
     disabled: source() === "pending",
   }));
+  const active = currentThread();
   const actions = [
+    ...(active?.envId === LOCAL && active.worktreePath ? [{
+      id: "action:worktree-settings", label: t("worktree.openManagement"), group: t("search.workbench"),
+    }] : []),
+    ...(active && hasLocalCheckout(active) ? [{
+      id: "action:move-to-worktree", label: t("worktree.move"), group: t("search.workbench"),
+      disabled: !canMoveToWorktree(active),
+    }] : []),
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    { id: "action:worktrees", label: t("settings.worktree.manage"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
       : [
@@ -85,6 +96,7 @@ function iconOf(id: string): IconName {
   if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "workbench";
   if (id === "action:new") return "new-chat";
   if (id === "action:open") return "workspace-add";
+  if (id === "action:move-to-worktree" || id === "action:worktree-settings") return "branch";
   return "settings";
 }
 
@@ -105,6 +117,15 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:worktrees") focusWorktreeSettings();
+  else if (id === "action:worktree-settings") {
+    const path = currentThread()?.worktreePath;
+    if (path) focusWorktreeSettings(path);
+  }
+  else if (id === "action:move-to-worktree") {
+    const active = currentThread();
+    if (active) void moveThreadToWorktree(active);
+  }
   else if (id === "action:workbench") toggleWorkbench();
   else if (id === "action:details") toggleDetails();
   else if (id === "action:maximize") toggleWorkbenchMaximized();

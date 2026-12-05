@@ -1,27 +1,35 @@
-import { signal, View } from "nsh";
+import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
   agentSettings,
   agents,
+  clearDraftWorkspaceSeed,
+  draftWorkspaceSeed,
   ensureScratchProject,
   environmentOf,
   LOCAL,
   NO_WORKSPACE,
   preferredProject,
+  projectWorktreeOptions,
   scratchProject,
   setPreferredProject,
   settings,
-  startThread,
+  createThreadFromDraft,
+  sendInitialMessage,
   source,
   workspaces,
   type AgentView,
   type PermissionMode,
   type ProjectView,
+  type WorkspaceRequest,
+  type WorktreeOptionsView,
 } from "../../store/client";
 import type { IconName } from "../../ui/icons";
 import { ListItem } from "../../ui/ListItem";
 import { composerInset } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
+import { Button } from "../../ui/Button";
+import { failureText } from "../shell/failures";
 import { Txt } from "../../ui/Txt";
 import { ComposerBar } from "../composer/ComposerBar";
 import { connectionDetail } from "../composer/EnvBar";
@@ -37,6 +45,8 @@ const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
 const planChoice = signal(false);
+const pendingInitialMessage = signal<{ threadId: string; text: string } | null>(null);
+const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
   { id: "explain", icon: "search", label: () => t("new.starter.explain"), prompt: () => t("new.starter.explainPrompt") },
@@ -134,6 +144,64 @@ function WorkspaceMenu() {
   );
 }
 
+function WorktreePickers(props: {
+  options: WorktreeOptionsView;
+  workspace: WorkspaceRequest;
+  onChange: (request: WorkspaceRequest) => void;
+}) {
+  const mode = () => props.workspace.mode;
+  const previousLabel = () => props.options.previousBranch
+    ? t("new.worktree.previousBranch", { branch: props.options.previousBranch })
+    : t("new.worktree.previous");
+  const label = () => mode() === "worktree"
+    ? t("new.worktree.new")
+    : mode() === "existingWorktree" ? t("new.worktree.currentWorktree") : t("new.worktree.current");
+  const refLabel = () => {
+    const branch = props.workspace.baseRef;
+    if (!branch) return t("new.worktree.selectRef");
+    const fromRemote = props.workspace.startFromOrigin && !branch.remote;
+    return fromRemote ? t("new.worktree.fromRemote", { branch: branch.name }) : t("new.worktree.from", { branch: branch.name });
+  };
+  return (
+    <>
+      <Menu label={t("envbar.runOn")} align="start" placement="bottom" testID="new-worktree-mode"
+        trigger={<MenuTrigger variant="inline" testID="new-worktree-mode" icon="folder" label={label()} />}
+      >
+        <MenuItem testID="new-mode-root" checkable checked={mode() === "root"} label={t("new.worktree.current")}
+          onSelect={() => props.onChange({ mode: "root" })} />
+        <MenuItem testID="new-mode-worktree" checkable checked={mode() === "worktree"} label={t("new.worktree.new")}
+          disabled={props.options.branches.length === 0}
+          onSelect={() => props.onChange({
+            mode: "worktree", baseRef: props.options.baseRef, startFromOrigin: props.options.startFromOrigin,
+          })} />
+        <If when={props.options.previousPath}>
+          {(path) => <MenuItem testID="new-mode-existing" checkable checked={mode() === "existingWorktree"} label={previousLabel()}
+            onSelect={() => props.onChange({
+              mode: "existingWorktree", path: path(), branch: props.options.previousBranch, startFromOrigin: false,
+            })} />}
+        </If>
+      </Menu>
+      <If when={mode() === "worktree"}>
+        <Menu label={t("new.worktree.selectRef")} align="start" placement="bottom" testID="new-worktree-base"
+          trigger={<MenuTrigger variant="inline" testID="new-worktree-base" icon="branch" label={refLabel()} />}
+        >
+          <If when={props.options.hasRemote}>
+            <MenuItem checkable checked={props.workspace.startFromOrigin ?? false} label={t("new.worktree.startFromOrigin")}
+              onSelect={() => props.onChange({ ...props.workspace, startFromOrigin: !props.workspace.startFromOrigin })} />
+            <MenuSeparator />
+          </If>
+          <Each of={props.options.branches} key={(ref) => `${ref.remote}:${ref.name}`}>
+            {(ref) => <MenuItem testID={`new-worktree-ref-${ref().remote ? "remote-" : ""}${ref().name}`} label={ref().name} checkable
+              description={ref().remote ? t("new.worktree.remoteRef") : t("new.worktree.localRef")}
+              checked={props.workspace.baseRef?.name === ref().name && props.workspace.baseRef?.remote === ref().remote}
+              onSelect={() => props.onChange({ ...props.workspace, baseRef: ref() })} />}
+          </Each>
+        </Menu>
+      </If>
+    </>
+  );
+}
+
 function Starters(props: { onPick: (prompt: string) => void }) {
   return (
     <View testID="new-starters" class="absolute left-0 right-0 top-full px-1 pt-4">
@@ -152,9 +220,43 @@ function Starters(props: { onPick: (prompt: string) => void }) {
 }
 
 function Compose() {
-  const sending = signal(false);
+  const stage = signal<"creating" | "sending" | null>(null);
+  const sending = () => stage() !== null;
+  const error = signal<{ text: string; detail?: string | null; localFallback?: boolean } | null>(null);
+  const reloadOptions = signal(0);
   const insertion = signal<{ id: number; text: string } | undefined>(undefined);
-  const ready = () => source() === "live" && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined && !sending();
+  const loaded = signal<{ projectId: string; options: WorktreeOptionsView | null } | null>(null);
+  let requestNumber = 0;
+  effect(() => {
+    reloadOptions();
+    const id = ++requestNumber;
+    const project = chosenProject();
+    loaded.set(null);
+    if (source() !== "live" || !project || noWorkspace()) return;
+    const apply = (options: WorktreeOptionsView | null) => {
+      if (requestNumber === id) loaded.set({ projectId: project.projectId, options });
+    };
+    void projectWorktreeOptions(project).then((options) => apply(options ?? null), () => apply(null));
+  });
+  const options = () => loaded()?.projectId === chosenProject()?.projectId ? loaded()?.options : undefined;
+  const optionsExpected = () => source() === "live" && !noWorkspace() && chosenProject() !== undefined;
+  const workspace = (): WorkspaceRequest => {
+    const preferred = draftWorkspaceSeed() ?? workspaceChoice();
+    if (preferred && preferred.projectId === chosenProject()?.projectId) return preferred.request;
+    return options()?.preferWorktree
+      ? { mode: "worktree", baseRef: options()?.baseRef, startFromOrigin: options()?.startFromOrigin }
+      : { mode: "root" };
+  };
+  const chooseWorkspace = (request: WorkspaceRequest) => {
+    const projectId = chosenProject()?.projectId;
+    if (projectId) {
+      clearDraftWorkspaceSeed();
+      workspaceChoice.set({ projectId, request });
+    }
+  };
+  const ready = () => source() === "live" && !sending() && (pendingInitialMessage() !== null
+    || (workspace().mode !== "worktree" || workspace().baseRef != null)
+    && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined);
   const target = async (): Promise<string | undefined> => {
     if (!noWorkspace()) return chosenProject()?.projectId;
     const existing = scratchProject()?.projectId;
@@ -165,24 +267,44 @@ function Compose() {
   };
   const submit = async () => {
     if (!ready()) return;
-    const agent = chosenAgent();
-    if (!agent) return;
-    sending.set(true);
+    error.set(null);
     try {
-      const projectId = await target();
-      if (!projectId) return;
-      const { model, effort } = chosenModel(agent);
-      const plan = planChoice() && agent.capabilities.plan;
-      const result = await startThread({ projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, plan }, draft());
+      let pending = pendingInitialMessage();
+      if (!pending) {
+        const agent = chosenAgent();
+        if (!agent) return;
+        const chosenWorkspace = workspace();
+        const text = draft();
+        stage.set("creating");
+        const projectId = await target();
+        if (!projectId) return;
+        const { model, effort } = chosenModel(agent);
+        const plan = planChoice() && agent.capabilities.plan;
+        const result = await createThreadFromDraft({
+          projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, plan, workspace: chosenWorkspace,
+        }, text);
+        if (!result.ok || !result.id) {
+          error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
+          return;
+        }
+        pending = { threadId: result.id, text };
+        pendingInitialMessage.set(pending);
+      }
+      stage.set("sending");
+      const result = await sendInitialMessage(pending.threadId, pending.text);
       if (result.ok) {
+        pendingInitialMessage.set(null);
         draft.set("");
         planChoice.set(false);
+        workspaceChoice.set(null);
+        clearDraftWorkspaceSeed();
+      } else {
+        error.set({ text: t("new.worktree.firstMessageFailed"), detail: failureText(result.code) });
       }
-      else report(result);
     } catch {
-      report({ ok: false });
+      error.set({ text: failureText(undefined) });
     } finally {
-      sending.set(false);
+      stage.set(null);
     }
   };
   const choose = (agentId: string, model: string, effort: string) => {
@@ -212,7 +334,7 @@ function Compose() {
         roomy
         insertion={insertion()}
         disabled={!ready()}
-        onChange={(value) => draft.set(value)}
+        onChange={(value) => { if (!pendingInitialMessage()) draft.set(value); }}
         onSend={() => void submit()}
         picker={(open) => (
           <ModelPicker
@@ -228,9 +350,48 @@ function Compose() {
           />
         )}
       />
-      <View testID="new-status-line" class="h-6 flex-row items-center" style={{ paddingHorizontal: composerInset }}>
+      <View testID="new-status-line" class="h-6 flex-row items-center gap-3" style={{ paddingHorizontal: composerInset }}>
         <WorkspaceMenu />
+        <If when={options()?.repository ? options() : undefined}>
+          {(available) => <WorktreePickers options={available()} workspace={workspace()} onChange={chooseWorkspace} />}
+        </If>
       </View>
+      <If when={optionsExpected() && options() == null}>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Txt size="small" tone={options() === null ? "warning" : "3"} shrink>
+            {options() === null ? t("new.worktree.optionsFailed") : t("new.worktree.loading")}
+          </Txt>
+          <If when={options() === null}>
+            <Button label={t("new.worktree.retry")} onPress={() => reloadOptions.update((n) => n + 1)} />
+          </If>
+          <If when={workspace().mode !== "root"}>
+            <Button label={t("new.worktree.current")} onPress={() => chooseWorkspace({ mode: "root" })} />
+          </If>
+        </View>
+      </If>
+      <If when={options()?.repository && options()?.branches.length === 0}>
+        <Txt size="small" tone="3">{t("new.worktree.noCommits")}</Txt>
+      </If>
+      <If when={stage()}>
+        {(value) => <Txt size="small" tone="3" testID="new-launch-stage">{value() === "sending"
+          ? t("new.worktree.sendingFirst")
+          : workspace().mode === "worktree" ? t("new.worktree.creating") : t("new.worktree.creatingThread")}</Txt>}
+      </If>
+      <If when={error()}>
+        {(problem) => <View class="gap-1" testID="new-launch-error">
+          <Txt size="small" tone="warning">{problem().text}</Txt>
+          <If when={problem().detail}>{(detail) => <Txt size="code" tone="3">{detail()}</Txt>}</If>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button label={t("new.worktree.retry")} disabled={!ready()} onPress={() => void submit()} />
+            <If when={problem().localFallback}>
+              <Button testID="new-worktree-use-local-base" label={t("new.worktree.useLocalBase")} onPress={() => {
+                chooseWorkspace({ ...workspace(), startFromOrigin: false });
+                void submit();
+              }} />
+            </If>
+          </View>
+        </View>}
+      </If>
       <If when={draft().length === 0 && !noWorkspace()}>
         <Starters onPick={(text) => insertion.set({ id: (insertion()?.id ?? 0) + 1, text })} />
       </If>

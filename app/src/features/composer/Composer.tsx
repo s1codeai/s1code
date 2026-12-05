@@ -1,3 +1,6 @@
+import { Button } from "../../ui/Button";
+import { restoreWorktree, type WorktreeRecovery } from "../../store/worktrees";
+import { Txt } from "../../ui/Txt";
 import { signal, View, type Signal } from "nsh";
 import { t } from "nsh/i18n";
 import {
@@ -80,14 +83,39 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
   );
 }
 
+function worktreeMessage(status: WorktreeRecovery): string {
+  switch (status) {
+    case "missing": return t("thread.worktreeUnavailable");
+    case "restoring": return t("thread.worktreeRestoring");
+    case "restorable": return t("thread.worktreeRestorable");
+    case "branchInUse": return t("thread.worktreeBranchInUse");
+    case "failed": return t("thread.worktreeRestoreFailed");
+  }
+}
+
 export function Composer() {
   const scope = ThreadScopeContext();
   const agent = () => agents().find((a) => a.agentId === scope.thread()?.agentId);
   const sending = signal(false);
+  const restoring = signal(false);
+  const recovery = () => scope.thread()?.worktreeRecovery;
+  const blocked = () => Boolean(recovery() && recovery() !== "restorable");
+  const setup = () => scope.thread()?.worktreeSetup;
+  const restore = async () => {
+    const thread = scope.thread();
+    if (!thread || restoring()) return;
+    restoring.set(true);
+    try {
+      const outcome = await restoreWorktree(thread);
+      if (!outcome.ok && outcome.code !== "worktreeUnavailable") report(outcome);
+    } finally {
+      restoring.set(false);
+    }
+  };
   const busy = () => scope.thread()?.busy ?? false;
   const draft = () => draftOf(scope.threadId());
   const send = async (text: string) => {
-    if (sending() || !text.trim()) return;
+    if (sending() || setup() || blocked() || !text.trim()) return;
     const threadId = scope.threadId();
     const side = scope === mainScope ? sideQuestion(text) : null;
     sending.set(true);
@@ -121,6 +149,21 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
+      <If when={setup() ? undefined : recovery()}>
+        {(status) => <View class="flex-row flex-wrap items-center gap-2">
+          <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessage(status())}</Txt>
+          <If when={status() === "failed" || status() === "branchInUse"}>
+            <Button
+              testID={id("worktree-restore")}
+              label={t("thread.restoreWorktree")}
+              variant="outline"
+              busy={restoring()}
+              disabled={restoring() || busy()}
+              onPress={() => void restore()}
+            />
+          </If>
+        </View>}
+      </If>
       <View class="w-full gap-1">
         <ComposerBar
           project={projectOf(scope.thread())}
@@ -149,7 +192,7 @@ export function Composer() {
           onChange={(value) => setDraft(scope.threadId(), value)}
           placeholder={placeholder()}
           busy={busy()}
-          disabled={!draft().trim() || sending()}
+          disabled={!draft().trim() || sending() || !!setup() || blocked()}
           onSend={(text) => void send(text)}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}

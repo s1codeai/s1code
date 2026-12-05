@@ -1,25 +1,20 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::ThreadSummary;
-use s1_protocol::permission::PermissionMode;
-use s1_protocol::task::InteractionMode;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::Context;
+use crate::git::worktree;
 use crate::mcp::args::{Name, Prompt};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::registry::Capability;
-use crate::mcp::worktree;
 use crate::store::NewMessage;
 
 const DEFAULT_LIST_LIMIT: usize = 100;
-
-static HANDOFFS: LazyLock<Mutex<HashSet<ThreadId>>> = LazyLock::new(Mutex::default);
 
 fn worktree_capability(cx: &Context<'_>) -> ToolResult<()> {
     if cx.scope.has(Capability::Worktree) {
@@ -79,7 +74,7 @@ pub fn status(cx: &Context<'_>, _args: StatusArgs) -> ToolResult<WorktreeStatus>
         worktree_path: thread.worktree_path.clone(),
         branch: thread.branch.clone(),
         project_workspace_root: root.to_string_lossy().into_owned(),
-        default_start_from_origin: true,
+        default_start_from_origin: cx.engine.worktree_start_from_origin(),
     })
 }
 
@@ -414,23 +409,21 @@ pub struct HandoffArgs {
     branch: Name,
     base_ref: Option<Name>,
     start_from_origin: Option<bool>,
-    run_setup_script: Option<bool>,
     continuation_prompt: Option<Prompt>,
 }
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "status")]
-pub enum SetupScript {
-    #[serde(rename = "no-script")]
-    NoScript,
-    #[serde(rename = "skipped")]
-    Skipped,
+#[serde(rename_all = "snake_case")]
+pub enum HandoffRetention {
+    DeleteWithThread,
+    KeepAfterThreadDeletion,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Continuation {
     Scheduled { delivery: &'static str },
+    Failed { code: s1_protocol::ErrorCode },
     Skipped,
 }
 
@@ -441,27 +434,9 @@ pub struct HandoffResult {
     branch: String,
     base_ref: String,
     started_from_origin: bool,
-    setup_script: SetupScript,
+    retention: HandoffRetention,
     continuation: Continuation,
     note: String,
-}
-
-struct HandoffGuard(ThreadId);
-
-impl HandoffGuard {
-    fn claim(thread: &ThreadId) -> Option<Self> {
-        let mut active = HANDOFFS.lock().unwrap_or_else(|e| e.into_inner());
-        active.insert(thread.clone()).then(|| Self(thread.clone()))
-    }
-}
-
-impl Drop for HandoffGuard {
-    fn drop(&mut self) {
-        HANDOFFS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.0);
-    }
 }
 
 fn operation_failed(message: impl Into<String>) -> ToolError {
@@ -472,12 +447,6 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let caller = cx.live_caller()?;
     worktree_capability(cx)?;
     let id = caller.thread_id.clone();
-    let Some(_guard) = HandoffGuard::claim(&id) else {
-        return Err(ToolError::worktree(
-            FailureCode::HandoffInProgress,
-            format!("A worktree handoff is already in progress for thread '{id}'."),
-        ));
-    };
     let thread = own_thread(cx)?;
     if let Some(path) = &thread.worktree_path {
         return Err(ToolError::worktree(
@@ -530,69 +499,31 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             )
         })?,
     };
-    let start_from_origin = args.start_from_origin.unwrap_or(true);
-    let fetched = if start_from_origin {
-        worktree::fetch_remote_base(&root, &base_ref).await
-    } else {
-        None
-    };
-    let (start, started_from_origin) = match &fetched {
-        Some((_, tracking)) => (tracking.clone(), true),
-        None => (base_ref.clone(), false),
-    };
-    let common = worktree::common_dir(&root)
+    let start_from_origin = args
+        .start_from_origin
+        .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
+    let moved = cx
+        .engine
+        .move_to_worktree(
+            s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: id.clone(),
+                branch: Some(branch),
+                base_ref: Some(base_ref),
+                start_from_origin: Some(start_from_origin),
+            },
+            crate::workspace::MoveOrigin::Agent,
+        )
         .await
-        .unwrap_or_else(|_| root.join(".git"));
-    let home = cx.engine.home();
-    let worktrees = if home.as_os_str().is_empty() {
-        std::env::temp_dir().join("s1code-worktrees")
-    } else {
-        home.join("worktrees")
-    };
-    let tree = worktree::Worktree {
-        path: worktree::managed_path(&worktrees, &root, &common, &branch),
-        branch: branch.clone(),
-    };
-    worktree::add(&root, &tree, &start)
-        .await
-        .map_err(|err| operation_failed(format!("Unable to create the worktree: {err}")))?;
-    let fresh = own_thread(cx)?;
-    if fresh.worktree_path.is_some() || fresh.archived {
-        worktree::remove(&root, &tree).await;
-        return Err(match fresh.worktree_path {
-            Some(path) => ToolError::worktree(
-                FailureCode::AlreadyInWorktree,
-                format!("Thread '{id}' is already attached to worktree '{path}'."),
-            ),
-            None => ToolError::worktree(
-                FailureCode::InvalidRequest,
-                format!(
-                    "Thread '{id}' was archived while the worktree was being created; the handoff was rolled back."
-                ),
-            ),
-        });
-    }
-    let path = tree.path.to_string_lossy().into_owned();
-    let updated = match cx.store().set_worktree(&id, &path, Some(&branch)) {
-        Ok(updated) => updated,
-        Err(err) => {
-            worktree::remove(&root, &tree).await;
-            return Err(operation_failed(format!(
-                "Unable to re-point the thread at the worktree: {err}"
-            )));
-        }
-    };
-    cx.engine
-        .hub()
-        .publish_env(&s1_protocol::event::EnvEvent::ThreadUpserted {
-            thread: Box::new(updated),
-        });
-    cx.engine.reload(&id);
+        .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
+    let path = moved.worktree_path;
+    let branch = moved.branch;
+    let base_ref = moved.base_ref;
+    let started_from_origin = moved.started_from_origin;
     let continuation = match args.continuation_prompt {
         Some(prompt) => {
             let accepted = cx.engine.send_message(
                 &id,
-                &ClientMsgId::from_raw(format!("s1-handoff:{}", uuid::Uuid::new_v4())),
+                &ClientMsgId::from_raw(format!("s1-handoff:{id}")),
                 NewMessage {
                     own_turn: true,
                     delegated_from: Some(DelegatedFrom {
@@ -601,35 +532,44 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
                     }),
                     ..NewMessage::text(prompt.as_str())
                 },
-            )?;
-            Continuation::Scheduled {
-                delivery: if accepted.queued { "queued" } else { "started" },
+            );
+            match accepted {
+                Ok(accepted) => Continuation::Scheduled {
+                    delivery: if accepted.queued { "queued" } else { "started" },
+                },
+                Err(error) => Continuation::Failed { code: error.code },
             }
         }
         None => Continuation::Skipped,
     };
-    let full_access = thread.permission_mode == PermissionMode::FullAccess
-        && thread.interaction_mode == InteractionMode::Default;
-    let setup_script = if args.run_setup_script.unwrap_or(true) && full_access {
-        SetupScript::NoScript
+    let (retention, retention_note) = if cx.engine.settings().worktree_cleanup.worktree_on_delete {
+        (
+            HandoffRetention::DeleteWithThread,
+            "Delete-with-thread is enabled. Cleanup may remove this worktree when the last thread is deleted and the safety checks pass.",
+        )
     } else {
-        SetupScript::Skipped
+        (
+            HandoffRetention::KeepAfterThreadDeletion,
+            "Delete-with-thread is off. Deleting the thread keeps its worktree unless removal is confirmed separately. Other enabled cleanup rules still apply.",
+        )
     };
-    let mut note = match continuation {
-        Continuation::Scheduled { .. } => "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the queued continuation prompt then starts the next turn inside the worktree with the conversation preserved. The worktree is not removed automatically when the thread is deleted.".to_owned(),
-        Continuation::Skipped => "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted.".to_owned(),
+    let continuation_note = match continuation {
+        Continuation::Scheduled { delivery: "queued" } => {
+            "The continuation is queued. It can start in the new worktree after the current turn settles."
+        }
+        Continuation::Scheduled { .. } => "The continuation was accepted in the new worktree.",
+        Continuation::Failed { .. } => {
+            "The handoff was saved, but the continuation could not be queued. Send the next message to continue in the new worktree."
+        }
+        Continuation::Skipped => "The next message continues the conversation in the new worktree.",
     };
-    if args.run_setup_script.unwrap_or(true) && !full_access {
-        note.push_str(
-            " Project setup scripts do not run for a handoff from a thread below Full access.",
-        );
-    }
+    let note = format!("Handoff saved. {continuation_note} {retention_note}");
     Ok(HandoffResult {
         worktree_path: path,
         branch,
         base_ref,
         started_from_origin,
-        setup_script,
+        retention,
         continuation,
         note,
     })
@@ -662,8 +602,8 @@ mod tests {
             serde_json::json!({ "status": "scheduled", "delivery": "queued" })
         );
         assert_eq!(
-            serde_json::to_value(SetupScript::NoScript).unwrap(),
-            serde_json::json!({ "status": "no-script" })
+            serde_json::to_value(HandoffRetention::DeleteWithThread).unwrap(),
+            serde_json::json!("delete_with_thread")
         );
     }
 }

@@ -368,6 +368,7 @@ pub enum SystemCode {
     AgentError,
     AgentAuthRequired,
     SideChatContext,
+    BranchNotRenamed,
 }
 
 #[cfg(test)]

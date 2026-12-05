@@ -50,8 +50,76 @@ pub struct CapabilityView {
     pub rollback: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum WorkspaceMode {
+    Root,
+    Worktree,
+    ExistingWorktree,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct WorkspaceRequest {
+    pub mode: WorkspaceMode,
+    pub path: Option<String>,
+    pub branch: Option<String>,
+    pub base_ref: Option<GitRefView>,
+    pub start_from_origin: Option<bool>,
+}
+
+impl From<WorkspaceRequest> for s1_protocol::ops::WorkspaceStrategy {
+    fn from(workspace: WorkspaceRequest) -> Self {
+        let WorkspaceRequest {
+            mode,
+            path,
+            branch,
+            base_ref,
+            start_from_origin,
+        } = workspace;
+        match mode {
+            WorkspaceMode::Root => Self::Root { branch },
+            WorkspaceMode::Worktree => Self::Worktree {
+                base_ref: base_ref.map_or_else(
+                    || "".into(),
+                    |base| {
+                        use s1_protocol::worktree::{ExactWorktreeBase, WorktreeBaseRef};
+                        WorktreeBaseRef::Exact(if base.remote {
+                            ExactWorktreeBase::Remote {
+                                ref_name: format!("refs/remotes/{}", base.name),
+                            }
+                        } else {
+                            ExactWorktreeBase::Local {
+                                ref_name: format!("refs/heads/{}", base.name),
+                            }
+                        })
+                    },
+                ),
+                branch,
+                start_from_origin,
+            },
+            WorkspaceMode::ExistingWorktree => Self::ExistingWorktree {
+                worktree_path: path.unwrap_or_default(),
+                branch,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WorktreeOptionsView {
+    pub repository: bool,
+    pub has_remote: bool,
+    pub prefer_worktree: bool,
+    pub start_from_origin: bool,
+    pub base_ref: Option<GitRefView>,
+    pub branches: Vec<GitRefView>,
+    pub previous_path: Option<String>,
+    pub previous_branch: Option<String>,
+}
+
 #[derive(Debug, Clone, JsObject)]
 pub struct ThreadOptions {
+    pub initial_message: Option<String>,
+    pub workspace: Option<WorkspaceRequest>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: crate::codes::InteractionMode,
     pub model: String,
@@ -103,6 +171,10 @@ pub struct SettingsView {
     pub follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
+    pub worktrees_directory: String,
+    pub worktree_cleanup: crate::worktree::WorktreeCleanupRulesView,
+    pub default_to_worktree: bool,
+    pub new_worktrees_start_from_origin: bool,
     pub agents: Vec<AgentSettingsView>,
 }
 
@@ -134,6 +206,9 @@ pub struct ProjectView {
 pub struct GitStatusView {
     pub branch: Option<String>,
     pub dirty_files: u32,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_upstream: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -160,6 +235,11 @@ pub struct ThreadView {
     pub busy: bool,
     pub has_activity: bool,
     pub worktree_path: Option<String>,
+    pub worktree_members: u32,
+    pub worktree_removed: bool,
+    pub worktree_setup: Option<crate::codes::WorktreeSetup>,
+    pub worktree_recovery: Option<crate::codes::WorktreeRecovery>,
+    pub branch: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<crate::codes::PendingRequestKind>,
@@ -505,6 +585,11 @@ pub fn settings(s: &Settings) -> SettingsView {
         follow_up: s.follow_up().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
+        worktrees_directory: s.worktrees_directory.clone(),
+        worktree_cleanup: (&s.worktree_cleanup).into(),
+        default_to_worktree: s.worktree_launch.mode
+            == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
+        new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
         agents: s.agents.iter().map(agent_settings).collect(),
     }
 }
@@ -528,6 +613,7 @@ pub fn thread(
     env_id: &str,
     t: &ThreadSummary,
     status: s1_protocol::model::ThreadStatus,
+    worktree_members: u32,
 ) -> ThreadView {
     ThreadView {
         env_id: env_id.to_owned(),
@@ -552,9 +638,17 @@ pub fn thread(
         busy: status.is_busy(),
         has_activity: t.last_seq > 0,
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
+        worktree_members,
+        worktree_removed: t.worktree_removed,
+        worktree_setup: t.worktree_setup.map(Into::into),
+        worktree_recovery: s1_client_core::workspace::worktree_recovery(t).map(Into::into),
+        branch: t.branch.clone(),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
             dirty_files: git.dirty_files,
+            ahead: git.ahead,
+            behind: git.behind,
+            has_upstream: git.has_upstream,
         }),
         context_updated_at: t.context_updated_at.map(|at| at as f64),
         pending_request: t
@@ -1255,4 +1349,40 @@ pub struct EditorView {
 pub struct EditorsView {
     pub editors: Vec<EditorView>,
     pub error: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitActionInfoView {
+    pub can_commit: bool,
+    pub can_push: bool,
+    pub repo: bool,
+    pub action: crate::codes::GitQuickAction,
+    pub branch: Option<String>,
+    pub is_default_branch: bool,
+    pub can_generate: bool,
+    pub merging: bool,
+    pub unresolved_conflicts: bool,
+}
+
+#[derive(Debug, Clone, JsObject)]
+pub struct GitCommitOptions {
+    pub message: String,
+    pub file_paths: Vec<String>,
+    pub expected_branch: Option<String>,
+    pub confirm_default: bool,
+    pub feature_branch: bool,
+}
+
+#[derive(Debug, Clone, Default, JsObject)]
+pub struct GitActionView {
+    pub remote_ref: Option<String>,
+    pub upstream_branch: Option<String>,
+    pub ok: bool,
+    pub code: Option<FailureCode>,
+    pub reason: Option<String>,
+    pub branch: Option<String>,
+    pub commit_sha: Option<String>,
+    pub message: Option<String>,
+    pub stdout: String,
+    pub stderr: String,
 }

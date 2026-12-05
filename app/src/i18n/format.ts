@@ -56,3 +56,14 @@ export function splitAtSlot(text: string): { before: string; after: string } {
   if (at < 0) return { before: text, after: "" };
   return { before: text.slice(0, at).trimEnd(), after: text.slice(at + slot.length).trimStart() };
 }
+
+export function storageSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}

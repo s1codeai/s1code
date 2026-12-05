@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, saveChatDefaults, settings } from "../../../store/client";
+import { agents, saveChatDefaults, saveWorktreeLaunch, settings, source } from "../../../store/client";
 import { Segmented } from "../../../ui/Segmented";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
@@ -37,6 +37,21 @@ export function ChatPage() {
               description: permissionHint(mode),
             }))}
             onChange={(value) => persist(saveChatDefaults({ permission: value }))}
+          />
+        </SettingRow>
+      </SettingGroup>
+      <SettingGroup>
+        <SettingRow title={t("settings.worktree.defaultWorkspace")} description={t("settings.worktree.defaultWorkspaceHint")}>
+          <Select<"local" | "worktree">
+            testID="setting-default-workspace"
+            label={t("settings.worktree.defaultWorkspace")}
+            value={settings().defaultToWorktree ? "worktree" : "local"}
+            options={[
+              { value: "local", label: t("new.worktree.current") },
+              { value: "worktree", label: t("new.worktree.new") },
+            ]}
+            disabled={source() !== "live"}
+            onChange={(mode) => persist(saveWorktreeLaunch({ mode }))}
           />
         </SettingRow>
       </SettingGroup>

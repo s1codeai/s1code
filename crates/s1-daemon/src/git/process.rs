@@ -31,10 +31,16 @@ const SERVER_CONFIG: [(&str, &str); 3] = [
     ("gc.auto", "0"),
 ];
 
+tokio::task_local! {
+    pub(crate) static SETUP_CANCEL: tokio::sync::watch::Receiver<bool>;
+}
+
 static PERMITS: Semaphore = Semaphore::const_new(CONCURRENCY);
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitProcessError {
+    #[error("git operation cancelled")]
+    Cancelled,
     #[error("git is not installed")]
     NotInstalled,
     #[error("git cannot run in a folder that does not exist")]
@@ -83,7 +89,7 @@ pub struct GitCommand {
     env: Vec<(OsString, OsString)>,
     stdin: Option<Vec<u8>>,
     allow_non_zero_exit: bool,
-    timeout: Duration,
+    timeout: Option<Duration>,
     max_output_bytes: usize,
     truncation_marker: bool,
     keep_record: Option<fn(&[u8]) -> bool>,
@@ -97,7 +103,7 @@ impl GitCommand {
             env: Vec::new(),
             stdin: None,
             allow_non_zero_exit: false,
-            timeout: DEFAULT_TIMEOUT,
+            timeout: Some(DEFAULT_TIMEOUT),
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             truncation_marker: false,
             keep_record: None,
@@ -140,8 +146,18 @@ impl GitCommand {
         self
     }
 
+    #[cfg(test)]
+    pub(super) fn deadline(&self) -> Option<Duration> {
+        self.timeout
+    }
+
+    pub fn unbounded(mut self) -> Self {
+        self.timeout = None;
+        self
+    }
+
     pub fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
+        self.timeout = Some(timeout);
         self
     }
 
@@ -190,26 +206,60 @@ impl GitCommand {
 
     pub async fn run(self) -> Result<GitOutput, GitProcessError> {
         let _permit = PERMITS.acquire().await;
-        let mut child = self
-            .command()
-            .spawn()
-            .map_err(|err| spawn_error(err, &self.cwd))?;
-        let exchange = exchange(
-            &mut child,
-            self.stdin,
-            Limits {
-                bytes: self.max_output_bytes,
-                marker: self.truncation_marker,
-                keep: self.keep_record,
-            },
-        );
-        let (status, stdout, stderr) = match tokio::time::timeout(self.timeout, exchange).await {
-            Ok(result) => result?,
-            Err(_) => {
-                terminate(&mut child).await;
-                return Err(GitProcessError::Timeout(self.timeout));
+        let mut cancellation = SETUP_CANCEL.try_with(Clone::clone).ok();
+        if cancellation.as_ref().is_some_and(|token| *token.borrow()) {
+            return Err(GitProcessError::Cancelled);
+        }
+        if self.args.first().is_some_and(|arg| arg == "update-ref") {
+            cancellation = None;
+        }
+        let grouped = cancellation.is_some();
+        let mut command = self.command();
+        if grouped {
+            command.process_group(0);
+        }
+        let mut child = command.spawn().map_err(|err| spawn_error(err, &self.cwd))?;
+        let result = {
+            let output = exchange(
+                &mut child,
+                self.stdin,
+                Limits {
+                    bytes: self.max_output_bytes,
+                    marker: self.truncation_marker,
+                    keep: self.keep_record,
+                },
+            );
+            let timed = async {
+                match self.timeout {
+                    Some(timeout) => tokio::time::timeout(timeout, output)
+                        .await
+                        .map_err(|_| GitProcessError::Timeout(timeout))?,
+                    None => output.await,
+                }
+            };
+            match cancellation.as_mut() {
+                Some(token) => tokio::select! {
+                    result = timed => result,
+                    _ = token.wait_for(|cancel| *cancel) => Err(GitProcessError::Cancelled),
+                },
+                None => timed.await,
             }
         };
+        if matches!(
+            result,
+            Err(GitProcessError::Timeout(_) | GitProcessError::Cancelled)
+        ) {
+            if grouped && let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
+                let _ = nix::sys::signal::killpg(
+                    nix::unistd::Pid::from_raw(pid),
+                    nix::sys::signal::Signal::SIGKILL,
+                );
+                let _ = child.wait().await;
+            } else {
+                terminate(&mut child).await;
+            }
+        }
+        let (status, stdout, stderr) = result?;
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {
             return Err(GitProcessError::Exit {

@@ -13,6 +13,12 @@ pub enum ErrorCode {
     NotFound,
     AlreadyExists,
     ThreadBusy,
+    CheckoutBusy,
+    WorktreeUnavailable,
+    WorktreeFetchFailed,
+    WorktreeCreateFailed,
+    WorktreeNoCommits,
+
     AlreadyResolved,
     PermissionExpired,
     AgentNotFound,

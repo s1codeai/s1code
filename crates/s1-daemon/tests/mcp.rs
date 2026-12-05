@@ -1163,7 +1163,8 @@ async fn launch_and_create_threads_follow_t3() {
     assert_eq!(thread.parent_thread_id, None);
     assert_eq!(thread.created_by, s1_protocol::model::Actor::Agent);
     let worktree = thread.worktree_path.clone().unwrap();
-    assert!(worktree.starts_with(&home.path().join("worktrees").display().to_string()));
+    let managed = std::fs::canonicalize(home.path().join("worktrees")).unwrap();
+    assert!(std::path::Path::new(&worktree).starts_with(managed));
     assert!(thread.branch.as_deref().unwrap().starts_with("s1code/"));
     let replay = call(
         &h,
@@ -1494,6 +1495,7 @@ async fn worktree_tools_follow_t3() {
     .await;
     assert_eq!(taken["_tag"], "WorktreeMcpFailure");
     assert_eq!(taken["code"], "invalid_request");
+    let mut frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     let moved = call(
         &h,
         &token,
@@ -1504,14 +1506,24 @@ async fn worktree_tools_follow_t3() {
     assert_eq!(moved["branch"], "feature/y", "{moved}");
     assert_eq!(moved["baseRef"], "main");
     assert_eq!(moved["startedFromOrigin"], false);
-    assert_eq!(moved["setupScript"], json!({ "status": "skipped" }));
+    assert!(moved.get("setupScript").is_none());
+    assert_eq!(moved["retention"], "keep_after_thread_deletion");
     assert_eq!(
         moved["continuation"],
         json!({ "status": "scheduled", "delivery": "queued" })
     );
-    assert!(moved["note"].as_str().unwrap().ends_with(
-        "Project setup scripts do not run for a handoff from a thread below Full access."
-    ));
+    assert!(
+        moved["note"]
+            .as_str()
+            .unwrap()
+            .contains("Delete-with-thread is off.")
+    );
+    assert!(
+        moved["note"]
+            .as_str()
+            .unwrap()
+            .contains("The continuation is queued.")
+    );
     let thread = h.engine.store().thread(&h.thread.thread_id).unwrap();
     assert_eq!(thread.branch.as_deref(), Some("feature/y"));
     let again = call(
@@ -1531,6 +1543,59 @@ async fn worktree_tools_follow_t3() {
     )
     .await;
     assert_eq!(stop["message"], "This workflow is no longer running.");
+    let mut permissions = h.engine.hub().subscribe_env();
+    for permission in h.engine.store().pending_permissions().unwrap() {
+        h.engine
+            .resolve_permission(
+                permission.request_id,
+                s1_protocol::permission::Decision::AllowOnce,
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            tokio::select! {
+                event = permissions.recv() => {
+                    if let Some(s1_protocol::event::EnvEvent::PermissionPending { permission }) = event.unwrap().env_event() {
+                        let accepted = h.engine.resolve_permission(
+                            permission.request_id, s1_protocol::permission::Decision::AllowOnce, None,
+                        ).await;
+                        assert!(accepted.is_ok() || accepted.unwrap_err().code == s1_protocol::ErrorCode::AlreadyResolved);
+                    }
+                }
+                frame = frames.recv() => {
+                    if let Some((_, s1_protocol::event::ThreadEvent::TurnEnded { turn_id, .. })) = frame.unwrap().thread_event()
+                        && h.engine.store().timeline(&h.thread.thread_id).unwrap().iter().any(|item| {
+                            item.turn_id == turn_id && matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text == "Continue there")
+                        })
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    }).await.unwrap();
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(s1_daemon::server::handle_connection(
+        h.engine.clone(),
+        s1_transport::Connection::new(server_io),
+    ));
+    let (client, _events) =
+        s1_client_core::net::DaemonClient::over(s1_transport::Connection::new(client_io));
+    client.hello("mcp-handoff-reconnect").await.unwrap();
+    let snapshot = client
+        .request::<s1_protocol::ops::ThreadSubscribe>(&s1_protocol::ops::ThreadSubscribeParams {
+            thread_id: h.thread.thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let s1_protocol::ops::ThreadSubscription::Snapshot { items, .. } = snapshot else {
+        panic!("expected a reconnect snapshot");
+    };
+    assert_eq!(items.iter().filter(|item| matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text == "Continue there")).count(), 1);
 }
 
 #[tokio::test]

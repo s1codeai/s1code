@@ -22,7 +22,7 @@ use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
     ItemUpdate, ItemView, ProjectView, RollbackView, SettingsView, ThreadOptions, ThreadView,
-    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
+    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -312,6 +312,8 @@ impl Client {
             project_id,
             agent_id,
             ThreadOptions {
+                initial_message: None,
+                workspace: None,
                 permission_mode,
                 interaction_mode: InteractionMode::Default,
                 model,
@@ -329,6 +331,8 @@ impl Client {
         options: ThreadOptions,
     ) -> ActionResult {
         let ThreadOptions {
+            initial_message,
+            workspace,
             permission_mode,
             interaction_mode,
             model,
@@ -336,6 +340,8 @@ impl Client {
             title,
         } = options;
         let action = Action::CreateThread(NewThread {
+            initial_message,
+            workspace_strategy: workspace.map(Into::into),
             interaction_mode: interaction_mode.into(),
             project_id,
             agent_id,
@@ -444,10 +450,32 @@ impl Client {
                 thread_id,
                 text,
                 fresh_context,
+                initial: false,
                 context,
             })
         };
         run(&env_id, action).await
+    }
+
+    pub async fn send_initial_message(
+        env_id: String,
+        thread_id: String,
+        text: String,
+    ) -> ActionResult {
+        if text.trim().is_empty() {
+            return ActionResult::failed(FailureCode::EmptyMessage);
+        }
+        run(
+            &env_id,
+            Ok(Action::SendMessage {
+                thread_id,
+                text,
+                fresh_context: false,
+                initial: true,
+                context: None,
+            }),
+        )
+        .await
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
@@ -587,6 +615,26 @@ impl Client {
         ActionResult::ok()
     }
 
+    pub async fn move_to_worktree(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::MoveToWorktree { thread_id })).await
+    }
+
+    pub async fn cancel_setup(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::CancelSetup(thread_id))).await
+    }
+
+    pub async fn retry_setup(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::RetrySetup(thread_id))).await
+    }
+
+    pub async fn use_local_checkout(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::UseLocal(thread_id))).await
+    }
+
+    pub async fn restore_worktree(env_id: String, thread_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::RestoreWorktree { thread_id })).await
+    }
+
     pub async fn fork_thread(
         env_id: String,
         parent_thread_id: String,
@@ -604,6 +652,183 @@ impl Client {
             Some(view) => view,
             None => workbench::context(thread_id).await,
         }
+    }
+
+    pub async fn refresh_git_status(env_id: String, thread_id: String) {
+        if local(&env_id) {
+            workbench::refresh_git_status(thread_id).await;
+        }
+    }
+
+    pub async fn project_worktree_options(
+        env_id: String,
+        project_id: String,
+    ) -> Option<WorktreeOptionsView> {
+        if !local(&env_id) {
+            return None;
+        }
+        workbench::project_worktree_options(project_id).await
+    }
+
+    pub fn on_worktree_disk_pressure(
+        env_id: String,
+        #[args(pressure)] listener: Callback<Option<crate::worktree::WorktreeDiskPressureView>>,
+    ) -> Stop {
+        let id = SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.add(env_id.clone(), listener));
+        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.remove(&env_id, id)))
+    }
+
+    pub fn on_worktree_cleanup(
+        env_id: String,
+        #[args(report)] listener: Callback<Option<crate::worktree::WorktreeCleanupReportView>>,
+    ) -> Stop {
+        let id = SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.add(env_id.clone(), listener));
+        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.remove(&env_id, id)))
+    }
+
+    pub async fn managed_worktrees(
+        env_id: String,
+        refresh_sizes: bool,
+    ) -> Option<crate::worktree::WorktreeListView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::list(refresh_sizes).await
+    }
+
+    pub async fn remove_worktree(
+        env_id: String,
+        path: String,
+    ) -> Option<crate::worktree::WorktreeRemovalView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::remove(path).await
+    }
+
+    pub async fn preview_bulk_worktrees(
+        env_id: String,
+        project_id: String,
+    ) -> Option<Vec<crate::worktree::WorktreeBulkEntryView>> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::bulk_preview(project_id).await
+    }
+
+    pub async fn remove_bulk_worktrees(
+        env_id: String,
+        project_id: String,
+        entries: Vec<crate::worktree::WorktreeBulkEntryView>,
+    ) -> Option<Vec<crate::worktree::WorktreeRemovalView>> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::bulk_remove(project_id, entries).await
+    }
+
+    pub async fn clear_worktree_caches(
+        env_id: String,
+        path: Option<String>,
+        project_id: Option<String>,
+    ) -> Option<crate::worktree::WorktreeCacheReportView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::clear_caches(path, project_id).await
+    }
+
+    pub async fn run_worktree_cleanup(
+        env_id: String,
+    ) -> Option<crate::worktree::WorktreeCleanupReportView> {
+        if !local(&env_id) {
+            return None;
+        }
+        crate::worktree::cleanup().await
+    }
+
+    pub async fn update_worktree_cleanup(
+        env_id: String,
+        rules: crate::worktree::WorktreeCleanupRulesView,
+    ) -> ActionResult {
+        run(
+            &env_id,
+            Ok(Action::UpdateSettings(SettingsUpdateParams {
+                worktree_cleanup: Some(rules.into()),
+                ..SettingsUpdateParams::default()
+            })),
+        )
+        .await
+    }
+
+    pub async fn git_action_info(
+        env_id: String,
+        thread_id: String,
+    ) -> Option<crate::views::GitActionInfoView> {
+        if !local(&env_id) {
+            return None;
+        }
+        workbench::git_action_info(thread_id).await
+    }
+
+    pub async fn git_commit(
+        env_id: String,
+        thread_id: String,
+        options: crate::views::GitCommitOptions,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_commit(thread_id, options).await
+    }
+
+    pub async fn git_commit_message(
+        env_id: String,
+        thread_id: String,
+        file_paths: Vec<String>,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_commit_message(thread_id, file_paths).await
+    }
+
+    pub async fn git_pull(env_id: String, thread_id: String) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_pull(thread_id).await
+    }
+
+    pub async fn git_push(
+        env_id: String,
+        thread_id: String,
+        expected_branch: Option<String>,
+        confirm_default: bool,
+        confirm_destination: Option<String>,
+    ) -> crate::views::GitActionView {
+        if !local(&env_id) {
+            return crate::views::GitActionView {
+                code: Some(FailureCode::UnknownEnvironment),
+                ..Default::default()
+            };
+        }
+        workbench::git_push(
+            thread_id,
+            expected_branch,
+            confirm_default,
+            confirm_destination,
+        )
+        .await
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

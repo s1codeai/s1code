@@ -260,3 +260,93 @@ pr = "https://github.com/s1codeai/s1code/pull/29"
 commit = "133908d"
 note = "Fake /checkpoint 沙盒场景（crates/s1-provider/src/fake/sandbox.rs），fake_live 检查点与回退测试都用它。"
 date = "2026-12-04"
+
+[items."M6.1"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.10"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.11"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.12"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.13"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.14"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.2"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.3"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.4"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.5"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.6"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.7"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.8"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.9"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"
+
+[items."M6.H1"]
+status = "done"
+commit = "596b807"
+note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-04"

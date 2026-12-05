@@ -27,6 +27,57 @@ pub struct QueuedMessage {
     pub created_at: Timestamp,
 }
 
+pub(crate) enum QueueMutation<'a> {
+    Edit(&'a QueuedMessage, &'a str),
+    Remove(&'a str),
+    Clear,
+}
+
+impl QueuedMessage {
+    pub(super) fn pending_item(&self) -> Item {
+        self.user_item(&self.turn_id, ItemStatus::Pending, self.created_at)
+    }
+
+    fn user_item(&self, turn: &TurnId, status: ItemStatus, at: Timestamp) -> Item {
+        Item {
+            item_id: self.item_id.clone(),
+            turn_id: turn.clone(),
+            status,
+            body: ItemBody::UserMsg {
+                text: self.text.clone(),
+                client_msg_id: self.client_msg_id.clone(),
+                delegated_from: self.delegated_from.clone(),
+                attachments: self.attachments.clone(),
+                context: self.context.clone(),
+            },
+            created_at: if self.client_msg_id.as_ref()
+                == Some(&ClientMsgId::initial(&self.thread_id))
+            {
+                self.created_at
+            } else {
+                at
+            },
+            updated_at: at,
+        }
+    }
+}
+
+pub(super) fn pending_initial(
+    conn: &rusqlite::Connection,
+    thread: &ThreadId,
+) -> StoreResult<Option<Item>> {
+    let row = conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM thread_queue WHERE thread_id=?1 AND client_msg_id=?2"),
+            params![thread.as_str(), ClientMsgId::initial(thread).as_str()],
+            read_entry,
+        )
+        .optional()?;
+    row.map(entry_of)
+        .transpose()
+        .map(|entry| entry.map(|entry| entry.pending_item()))
+}
+
 #[derive(Serialize, Deserialize)]
 struct QueuePayload {
     item_id: ItemId,
@@ -129,7 +180,45 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
     }
 }
 
+fn accepted_item(
+    conn: &rusqlite::Connection,
+    thread: &ThreadId,
+    client_msg_id: &ClientMsgId,
+) -> StoreResult<Option<ItemId>> {
+    let delivered: Option<String> = conn
+        .query_row(
+            "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
+                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
+            params![thread.as_str(), client_msg_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(item_id) = delivered {
+        return Ok(Some(ItemId::from_raw(item_id)));
+    }
+    let queued: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
+            params![thread.as_str(), client_msg_id.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(json) = queued {
+        let payload: QueuePayload = serde_json::from_str(&json)?;
+        return Ok(Some(payload.item_id));
+    }
+    Ok(None)
+}
+
 impl Store {
+    pub(crate) fn accepted_item(
+        &self,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+    ) -> StoreResult<Option<ItemId>> {
+        accepted_item(&self.lock(), thread, client_msg_id)
+    }
+
     pub fn enqueue_message(
         &self,
         thread: &ThreadId,
@@ -149,27 +238,20 @@ impl Store {
     ) -> StoreResult<Enqueued> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        let delivered: Option<String> = tx
-            .query_row(
-                "SELECT item_id FROM thread_items WHERE thread_id = ?1 AND kind = 'user_msg'
-                 AND json_extract(payload_json, '$.client_msg_id') = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(item_id) = delivered {
-            return Ok(Enqueued::Duplicate(ItemId::from_raw(item_id)));
-        }
-        let queued: Option<String> = tx
-            .query_row(
-                "SELECT payload_json FROM thread_queue WHERE thread_id = ?1 AND client_msg_id = ?2",
-                params![thread.as_str(), client_msg_id.as_str()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(json) = queued {
-            let payload: QueuePayload = serde_json::from_str(&json)?;
-            return Ok(Enqueued::Duplicate(payload.item_id));
+        let result = Self::enqueue_in(&tx, thread, client_msg_id, message, at)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub(super) fn enqueue_in(
+        tx: &rusqlite::Transaction<'_>,
+        thread: &ThreadId,
+        client_msg_id: &ClientMsgId,
+        message: NewMessage,
+        at: Timestamp,
+    ) -> StoreResult<Enqueued> {
+        if let Some(item) = accepted_item(tx, thread, client_msg_id)? {
+            return Ok(Enqueued::Duplicate(item));
         }
         let entry = QueuedMessage {
             queue_id: format!(
@@ -214,7 +296,6 @@ impl Store {
                 position
             ],
         )?;
-        tx.commit()?;
         Ok(Enqueued::New(Box::new(entry)))
     }
 
@@ -245,23 +326,80 @@ impl Store {
             .find(|entry| entry.turn_id == *turn))
     }
 
-    pub fn edit_queued(&self, entry: &QueuedMessage, text: &str) -> StoreResult<()> {
-        let edited = QueuedMessage {
-            text: text.to_owned(),
-            ..entry.clone()
+    pub(crate) fn mutate_queue(
+        &self,
+        thread: &ThreadId,
+        mutation: QueueMutation<'_>,
+    ) -> StoreResult<(usize, Option<(u64, ThreadEvent)>)> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let before = pending_initial(&tx, thread)?;
+        let count = match mutation {
+            QueueMutation::Edit(entry, text) => {
+                let mut payload = payload_of(entry);
+                payload.text = text.to_owned();
+                tx.execute(
+                    "UPDATE thread_queue SET payload_json=?3 WHERE thread_id=?1 AND queue_id=?2",
+                    params![
+                        thread.as_str(),
+                        entry.queue_id,
+                        serde_json::to_string(&payload)?
+                    ],
+                )?
+            }
+            QueueMutation::Remove(id) => tx.execute(
+                "DELETE FROM thread_queue WHERE thread_id=?1 AND queue_id=?2",
+                params![thread.as_str(), id],
+            )?,
+            QueueMutation::Clear => tx.execute(
+                "DELETE FROM thread_queue WHERE thread_id=?1",
+                [thread.as_str()],
+            )?,
         };
-        self.lock().execute(
-            "UPDATE thread_queue SET payload_json = ?2 WHERE queue_id = ?1",
-            params![entry.queue_id, serde_json::to_string(&payload_of(&edited))?],
-        )?;
+        let mut update = None;
+        if count != 0
+            && let Some(before) = before
+        {
+            let after = pending_initial(&tx, thread)?;
+            if after.as_ref() != Some(&before) {
+                let event = match after {
+                    Some(item) => ThreadEvent::UserMsg { item },
+                    None => ThreadEvent::QueuedMessageRemoved {
+                        item_id: before.item_id,
+                    },
+                };
+                let seq = next_seq(&tx, thread)?;
+                let at = s1_protocol::model::now_ms();
+                insert_event(&tx, thread, seq, &event, at)?;
+                bump_thread(&tx, thread, seq, at)?;
+                update = Some((seq, event));
+            }
+        }
+        tx.commit()?;
+        Ok((count, update))
+    }
+
+    pub fn edit_queued(&self, entry: &QueuedMessage, text: &str) -> StoreResult<()> {
+        self.mutate_queue(&entry.thread_id, QueueMutation::Edit(entry, text))?;
         Ok(())
     }
 
     pub fn remove_queued(&self, queue_id: &str) -> StoreResult<bool> {
-        Ok(self
+        let thread = self
             .lock()
-            .execute("DELETE FROM thread_queue WHERE queue_id = ?1", [queue_id])?
-            > 0)
+            .query_row(
+                "SELECT thread_id FROM thread_queue WHERE queue_id=?1",
+                [queue_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        let Some(thread) = thread else {
+            return Ok(false);
+        };
+        Ok(self
+            .mutate_queue(&ThreadId::from_raw(thread), QueueMutation::Remove(queue_id))?
+            .0
+            != 0)
     }
 
     pub fn move_queued(
@@ -293,10 +431,7 @@ impl Store {
     }
 
     pub fn clear_queue(&self, thread: &ThreadId) -> StoreResult<usize> {
-        Ok(self.lock().execute(
-            "DELETE FROM thread_queue WHERE thread_id = ?1",
-            [thread.as_str()],
-        )?)
+        Ok(self.mutate_queue(thread, QueueMutation::Clear)?.0)
     }
 
     pub fn queue_len(&self, thread: &ThreadId) -> StoreResult<u64> {
@@ -314,20 +449,7 @@ impl Store {
         turn: &TurnId,
         at: Timestamp,
     ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
-        let item = Item {
-            item_id: entry.item_id.clone(),
-            turn_id: turn.clone(),
-            status: ItemStatus::Completed,
-            body: ItemBody::UserMsg {
-                text: entry.text.clone(),
-                client_msg_id: entry.client_msg_id.clone(),
-                delegated_from: entry.delegated_from.clone(),
-                attachments: entry.attachments.clone(),
-                context: entry.context.clone(),
-            },
-            created_at: at,
-            updated_at: at,
-        };
+        let item = entry.user_item(turn, ItemStatus::Completed, at);
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let thread = entry.thread_id.as_str();
@@ -425,6 +547,50 @@ mod tests {
             .into_iter()
             .map(|entry| entry.text)
             .collect()
+    }
+
+    #[test]
+    fn pending_initial_snapshot_tracks_edits_and_withdrawal_before_delivery() {
+        use s1_client_core::thread::ThreadState;
+        use s1_protocol::ops::ThreadSubscription;
+
+        let store = Store::open_in_memory().unwrap();
+        let id = thread(&store);
+        let Enqueued::New(first) = store
+            .enqueue_message(&id, &ClientMsgId::initial(&id), "Original prompt", 1)
+            .unwrap()
+        else {
+            panic!("expected new entry")
+        };
+        store
+            .enqueue_message(&id, &ClientMsgId::new(), "Later prompt", 2)
+            .unwrap();
+        let (snapshot_seq, items, has_more) = store.snapshot(&id, 100).unwrap();
+        assert_eq!(items, [first.pending_item()]);
+        let mut view = ThreadState::new(id.clone());
+        view.apply_subscription(ThreadSubscription::Snapshot {
+            snapshot_seq,
+            items,
+            turns: Vec::new(),
+            has_more,
+        });
+        let (_, update) = store
+            .mutate_queue(&id, QueueMutation::Edit(&first, "Edited prompt"))
+            .unwrap();
+        let (seq, event) = update.unwrap();
+        assert!(!view.apply(seq, event).list_changed);
+        assert_eq!(
+            view.items().cloned().collect::<Vec<_>>(),
+            store.snapshot(&id, 100).unwrap().1
+        );
+        let (_, update) = store
+            .mutate_queue(&id, QueueMutation::Remove(&first.queue_id))
+            .unwrap();
+        let (seq, event) = update.unwrap();
+        assert!(view.apply(seq, event).list_changed);
+        assert_eq!(view.items().count(), 0);
+        assert!(store.snapshot(&id, 100).unwrap().1.is_empty());
+        assert_eq!(store.queue_len(&id).unwrap(), 1);
     }
 
     #[test]

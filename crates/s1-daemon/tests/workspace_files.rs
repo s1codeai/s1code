@@ -51,6 +51,7 @@ async fn setup() -> Harness {
 async fn create_thread(h: &Harness) -> ThreadSummary {
     h.client
         .request::<ThreadCreate>(&ThreadCreateParams {
+            workspace_strategy: None,
             project_id: h.project.project_id.clone(),
             agent_id: "fake".into(),
             title: Some("files".into()),

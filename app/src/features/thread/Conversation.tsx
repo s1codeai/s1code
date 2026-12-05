@@ -7,6 +7,7 @@ import { Tip } from "../../ui/Tip";
 import { isExpanded, lastToggled } from "../shell/state";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
+import { WorktreeSetup } from "./WorktreeSetup";
 import { FileList } from "./FileList";
 import { PlanCard } from "./PlanCard";
 import { activeAnchor, anchorsOf, NavRail, type Anchor } from "./NavRail";
@@ -28,6 +29,8 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     return last as RowOf<K>;
   };
   switch (kind) {
+    case "worktreeSetup":
+      return <WorktreeSetup scope={scope} />;
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
@@ -73,7 +76,7 @@ export function Conversation(props: { gutter: number }) {
     const previousActive = activeTurnId;
     const turns = scope.turns();
     activeTurnId = turns.findLast((turn) => turn.endedAt == null)?.turnId;
-    return buildRows({
+    const timeline = buildRows({
       ids: scope.itemIds(),
       item: scope.itemForRowLayout,
       turns,
@@ -81,6 +84,13 @@ export function Conversation(props: { gutter: number }) {
       isToggled: (key) => isExpanded(scope.threadId(), key),
       delegationActive: subagentActive,
     });
+    if (scope.thread()?.worktreeSetup) {
+      const bubble = timeline.findIndex((row) => row.kind === "bubble");
+      timeline.splice(bubble < 0 ? timeline.length : bubble + 1, 0, {
+        kind: "worktreeSetup", key: "worktree-setup", gap: bubble < 0 ? 0 : 12,
+      });
+    }
+    return timeline;
   });
   const anchors = computed(() => anchorsOf(rows()));
   const visible = signal<{ first: number; last: number }>({ first: 0, last: 0 });

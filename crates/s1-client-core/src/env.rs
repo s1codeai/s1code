@@ -5,6 +5,7 @@ use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::settings::Settings;
+use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
@@ -14,6 +15,8 @@ pub struct EnvChange {
     pub permissions: bool,
     pub agents: bool,
     pub settings: bool,
+    pub worktrees: bool,
+    pub disk_pressure: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -24,6 +27,8 @@ pub struct EnvState {
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
     settings: Settings,
+    worktree_cleanup: Option<WorktreeCleanupReport>,
+    disk_pressure: Option<WorktreeDiskPressure>,
 }
 
 impl EnvState {
@@ -47,6 +52,8 @@ impl EnvState {
                 .collect(),
             agents: snapshot.agents,
             settings: snapshot.settings,
+            worktree_cleanup: snapshot.worktree_cleanup.map(|report| *report),
+            disk_pressure: snapshot.worktree_disk_pressure.map(|pressure| *pressure),
         }
     }
 
@@ -60,6 +67,20 @@ impl EnvState {
 
     pub fn threads(&self) -> impl Iterator<Item = &ThreadSummary> {
         self.threads.values()
+    }
+
+    pub fn worktree_member_counts(&self) -> BTreeMap<&str, u32> {
+        let mut counts = BTreeMap::new();
+        for thread in self
+            .threads
+            .values()
+            .filter(|thread| !thread.worktree_removed)
+        {
+            if let Some(path) = thread.worktree_path.as_deref() {
+                *counts.entry(path).or_default() += 1;
+            }
+        }
+        counts
     }
 
     pub fn threads_in(&self, project: &ProjectId) -> Vec<&ThreadSummary> {
@@ -101,6 +122,14 @@ impl EnvState {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    pub fn worktree_cleanup(&self) -> Option<&WorktreeCleanupReport> {
+        self.worktree_cleanup.as_ref()
+    }
+
+    pub fn disk_pressure(&self) -> Option<&WorktreeDiskPressure> {
+        self.disk_pressure.as_ref()
     }
 
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
@@ -149,6 +178,14 @@ impl EnvState {
                 self.agents = agents;
                 change.agents = true;
             }
+            EnvEvent::WorktreeDiskPressureChanged { pressure } => {
+                change.disk_pressure = self.disk_pressure != pressure;
+                self.disk_pressure = pressure;
+            }
+            EnvEvent::WorktreeCleanupUpdated { report } => {
+                self.worktree_cleanup = Some(report);
+                change.worktrees = true;
+            }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != settings;
                 self.settings = settings;
@@ -181,6 +218,9 @@ mod tests {
             status: ThreadStatus::Idle,
             last_seq: 0,
             worktree_path: None,
+            worktree_removed: false,
+            worktree_recovery: None,
+            worktree_setup: None,
             branch: None,
             git_status: None,
             context_updated_at: None,
@@ -258,7 +298,11 @@ mod tests {
         assert_eq!(env.permissions().count(), 0);
         let stale = env.apply(5, EnvEvent::AgentsChanged { agents: vec![] });
         assert!(!stale.agents);
-        let mut settings = Settings::default();
+        let mut settings = Settings {
+            worktrees_directory: "/worktrees".into(),
+            previous_worktrees_directories: vec!["/old-worktrees".into()],
+            ..Settings::default()
+        };
         settings.maintenance.keep_awake = true;
         let changed = env.apply(
             6,
@@ -268,8 +312,94 @@ mod tests {
         );
         assert!(changed.settings);
         assert!(env.settings().maintenance.keep_awake);
+        assert_eq!(env.settings().worktrees_directory, "/worktrees");
+        assert_eq!(
+            env.settings().previous_worktrees_directories,
+            ["/old-worktrees"]
+        );
         let same = env.apply(7, EnvEvent::SettingsChanged { settings });
         assert!(!same.settings);
+    }
+
+    #[test]
+    fn worktree_options_use_listed_refs_and_the_latest_available_checkout() {
+        use s1_protocol::settings::{ThreadEnvMode, WorktreeLaunchSettings};
+        use s1_protocol::workbench::{GitRef, GitRefs, ProjectWorktreeRefs};
+
+        let mut env = EnvState::default();
+        env.apply(
+            1,
+            EnvEvent::SettingsChanged {
+                settings: Settings {
+                    worktree_launch: WorktreeLaunchSettings {
+                        mode: Some(ThreadEnvMode::Worktree),
+                        start_from_origin: Some(false),
+                    },
+                    ..Default::default()
+                },
+            },
+        );
+        for (seq, id, path, archived) in [
+            (2, "older", "/tree/older", false),
+            (3, "valid", "/tree/alias", false),
+            (4, "missing", "/tree/missing", false),
+            (5, "archived", "/tree/archived", true),
+        ] {
+            let mut thread = thread(id, None, seq);
+            thread.worktree_path = Some(path.to_owned());
+            thread.branch = Some(id.to_owned());
+            thread.archived = archived;
+            env.apply(
+                u64::try_from(seq).unwrap(),
+                EnvEvent::ThreadUpserted {
+                    thread: Box::new(thread),
+                },
+            );
+        }
+        let project = ProjectId::from_raw("prj_1");
+        let mut refs = ProjectWorktreeRefs {
+            repository: true,
+            has_remote: true,
+            default_remote: true,
+            current_branch: Some("main".into()),
+            worktree_aliases: BTreeMap::from([("/tree/alias".into(), "/tree/valid".into())]),
+            worktree_paths: vec![
+                "/tree/older".into(),
+                "/tree/valid".into(),
+                "/tree/archived".into(),
+            ],
+            refs: GitRefs {
+                default_base: Some("origin/main".into()),
+                branches: vec![GitRef {
+                    name: "main".into(),
+                    remote: false,
+                }],
+            },
+        };
+        let options = crate::workspace::worktree_options(&env, &project, &refs);
+        assert!(options.available);
+        assert!(options.prefer_worktree);
+        assert!(!options.start_from_origin);
+        assert_eq!(
+            options.base_ref.as_ref().map(|branch| branch.name.as_str()),
+            Some("main")
+        );
+        let previous = options.previous.unwrap();
+        assert_eq!(previous.branch.as_deref(), Some("valid"));
+        assert_eq!(previous.path, "/tree/valid");
+        refs.refs.branches.push(GitRef {
+            name: "origin/main".into(),
+            remote: true,
+        });
+        assert_eq!(
+            crate::workspace::worktree_options(&env, &project, &refs)
+                .base_ref
+                .as_ref()
+                .map(|branch| branch.name.as_str()),
+            Some("origin/main")
+        );
+        refs.refs.branches.clear();
+        assert!(!crate::workspace::worktree_options(&env, &project, &refs).prefer_worktree);
     }
 
     #[test]
