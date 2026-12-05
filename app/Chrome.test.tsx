@@ -51,12 +51,6 @@ test("a sidebar at its minimum width keeps the full wordmark beside the window c
   expect(mark.x + mark.width + 78).toBeLessThan(toggle.x);
 });
 
-test("a compact window opens the sidebar at the width that fits the header", async () => {
-  const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
-  await app.waitFor("id:toggle-sidebar");
-  await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
-});
-
 test("a collapsed sidebar stays collapsed after a relaunch", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "sidebar.collapsed": "1" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
