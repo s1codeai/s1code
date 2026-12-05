@@ -5,7 +5,7 @@ import { rollbackCheckpoint, type RollbackView } from "../../store/workbench";
 import { showToast } from "../../ui/Toast";
 import { askChoice } from "../shell/confirm";
 import { failureText } from "../shell/failures";
-import { setDraft } from "../shell/state";
+import { draftsChanged } from "../shell/state";
 
 const rewinding = signal<ReadonlySet<string>>(new Set());
 
@@ -69,6 +69,6 @@ export async function rewindTo(thread: ThreadView, turnId: string, preview: stri
     showToast(() => rewindFailure(view));
     return false;
   }
-  setDraft(thread.threadId, view.prompt ?? "");
+  draftsChanged();
   return true;
 }

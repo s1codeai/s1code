@@ -112,11 +112,5 @@ pub async fn roll_back(
         }
     }
     shared.checkpoints.forget_after(cwd, thread_id, keep).await;
-    let (prompt, attachments) = prompt.map_or((None, Vec::new()), |(text, attachments)| {
-        (Some(text), attachments)
-    });
-    Ok(CheckpointRollbackResult {
-        prompt,
-        attachments,
-    })
+    Ok(prompt)
 }

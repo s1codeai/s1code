@@ -1491,6 +1491,15 @@ async fn fake_tools_rich_emits_structured_results_and_truncated_ansi_failure() {
             })
             .unwrap()
     };
+    assert!(
+        items
+            .iter()
+            .any(|item| item.body.viewed_image_path() == Some("parser-flow.svg"))
+    );
+    assert_eq!(
+        payload("web_search")["web_results"][0]["url"],
+        "https://example.com/parser"
+    );
     assert_eq!(payload("web_fetch")["status"], 200);
     assert_eq!(
         payload("mcp__images__preview")["content"][0]["mimeType"],
@@ -2166,6 +2175,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         client_msg_id: ClientMsgId::new(),
         text: "Continue after moving the workspace.".into(),
         fresh_context: false,
+        context: None,
     };
     client.request::<MessageSend>(&params).await.unwrap();
     drop(client);
@@ -2436,6 +2446,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
                     client_msg_id: ClientMsgId::new(),
                     text: "runs during push".into(),
                     fresh_context: false,
+                    context: None,
                 })
                 .await
                 .unwrap();

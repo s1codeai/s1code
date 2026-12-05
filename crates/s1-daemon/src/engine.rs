@@ -15,7 +15,8 @@ use s1_protocol::ops::{
     PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
     ProjectWorktreeRefsGet, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
     ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
-    WorkspaceEntriesList, WorkspaceFileRead, WorkspaceSearchQuery, WorkspaceStrategy,
+    ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
+    WorkspaceSearchQuery, WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
@@ -945,6 +946,20 @@ impl Engine {
                 let root = self.thread_workspace(&params.thread_id)?;
                 to_value(crate::files::read(&root, &params.path))
             }
+            WorkspaceImageRead::NAME => {
+                let params = request.params::<WorkspaceImageRead>()?;
+                let root = self.thread_workspace(&params.thread_id)?;
+                to_value(crate::files::read_image(&root, &params.path))
+            }
+            ToolOutputImageRead::NAME => {
+                let params = request.params::<ToolOutputImageRead>()?;
+                let store = self.shared.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    to_value(crate::tool_images::read(&store, &params))
+                })
+                .await
+                .map_err(RpcError::internal)?
+            }
             TerminalOpen::NAME => {
                 let params = request.params::<TerminalOpen>()?;
                 let (_, _reservation) = self.reserve_thread(&params.thread_id).await?;
@@ -1145,6 +1160,7 @@ impl Engine {
                         &params.client_msg_id,
                         NewMessage {
                             fresh_context: params.fresh_context,
+                            context: params.context,
                             ..NewMessage::text(params.text)
                         },
                     )

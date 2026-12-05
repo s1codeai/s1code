@@ -19,11 +19,67 @@ for (const locale of ["en", "zh-CN"]) {
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
-    if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
+    if (locale === "zh-CN") {
+      await page.setViewportSize({ width: 440, height: 820 });
+      await expect(page.getByRole("button", { name: "打开左栏", exact: true })).toBeVisible();
+    }
     const worked = page.getByTestId("worked");
+    await expect(worked).toHaveAttribute("aria-expanded", "false");
+    const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
+    await expect(thumbnail).toHaveCount(1);
+    expect((await thumbnail.boundingBox())?.height).toBeLessThanOrEqual(160);
+    await thumbnail.screenshot({ path: testInfo.outputPath("thumbnail.png") });
     await expect(worked).not.toContainText(/failed|失败/i);
     await worked.click();
     await expect(page.getByTestId("conversation").getByText(locale === "en" ? /exit 1/ : /退出码 1/)).toBeVisible();
+    const tasks = page.getByRole("button", { name: locale === "en" ? "Tasks 1/2 · Review failure" : "任务 1/2 · Review failure" });
+    const searchRow = page.getByRole("button", { name: locale === "en" ? "Searched parser documentation" : "搜索 parser documentation", exact: true });
+    const imageRow = page.getByRole("button", {
+      name: locale === "en" ? "Read parser-flow.svg" : "读取 parser-flow.svg",
+      exact: true,
+    });
+    for (const [row, detail, image] of [
+      [tasks, page.getByText("Inspect results", { exact: true }), "tasks"],
+      [searchRow, page.getByTestId("tool-web-results"), "web-search"],
+      [imageRow, page.getByTestId("viewed-image"), "workspace-image"],
+      [page.getByRole("button", { name: /https:\/\/example.com\/parser/ }), page.getByText("Parser reference", { exact: true }), "web-fetch"],
+      [page.getByRole("button", { name: /images\/preview/ }), page.getByTestId("tool-image"), "mcp-image"],
+    ] as const) {
+      await expect(detail).toHaveCount(0);
+      await row.click();
+      await expect(detail).toBeVisible();
+      if (row === searchRow) {
+        await expect(detail.getByText("Convert a source line into a key and value.")).toBeVisible();
+        await expect(detail.getByText(locale === "en" ? "Search result" : "搜索结果", { exact: true })).toBeVisible();
+        const url = "https://example.com/parser";
+        await expect.soft(detail.getByText(url, { exact: true })).toBeVisible();
+        await page.context().route(url, route => route.fulfill({ body: "Parser reference" }));
+        const popup = page.context().waitForEvent("page");
+        await detail.getByRole("button", { name: "Parser documentation" }).click();
+        const result = await popup;
+        await result.waitForURL(url);
+        await result.close();
+      }
+      if (image === "mcp-image") {
+        const container = detail.getByTestId("tool-output-image");
+        await expect(container).toBeVisible();
+        await expect.soft(container).toHaveAccessibleName(locale === "en" ? "Tool output image" : "工具输出图片");
+        await expect.poll(() => container.locator("img").evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      }
+      if (row === imageRow) expect((await detail.boundingBox())?.height).toBeLessThanOrEqual(256);
+      await detail.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`${image}.png`) });
+      await row.click();
+      await expect(detail).toHaveCount(0);
+    }
+    const compare = page.getByRole("button", { name: /images\/compare/ });
+    await compare.click();
+    const images = page.getByTestId("tool-output-image");
+    await expect(images).toHaveCount(2);
+    for (const index of [0, 1]) {
+      await expect.soft(images.nth(index)).toHaveAccessibleName(locale === "en" ? `Tool output image ${index + 1}` : `工具输出图片 ${index + 1}`);
+    }
+    await compare.click();
     const lookup = page.getByRole("button", { name: /docs\/lookup/ }).last();
     await expect(lookup).toBeVisible();
     await lookup.click();
@@ -127,7 +183,7 @@ async function startScenario(page: Page, model: string, prompt: string) {
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
   await page.getByTestId("new-agent-fake").click();
-  await page.getByPlaceholder("Search test scenarios…").fill(model);
+  await page.getByTestId("picker-search").locator("input").fill(model);
   await page.getByTestId(`model-${model}`).click();
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
@@ -218,4 +274,119 @@ test("a subagent group keeps its header in place and opens each child thread", a
   await first.click();
   await expect(page.getByTestId("workbench").getByTestId("side-chat-title")).toContainText("Sandbox worktree A");
   await expect(page.getByTestId("thread-title")).toContainText("Review both sandbox edits");
+});
+
+async function openWorkbenchTerminal(page: Page) {
+  await startScenario(page, "tools", "Inspect the workbench selection");
+  await expect(page.getByTestId("worked")).toBeVisible();
+  const modifier = await page.evaluate(() => navigator.platform.startsWith("Mac") ? "Meta" : "Control");
+  await page.keyboard.press(`${modifier}+j`);
+  const terminal = page.getByTestId("terminal-view");
+  await expect(terminal).toBeVisible();
+  await terminal.locator("input, textarea").focus();
+  return { terminal, modifier };
+}
+
+function selectTerminalOutput(output: Locator) {
+  return output.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
+}
+
+test("terminal text opens the app context menu and the floating trigger keeps the selected text", async ({ page }) => {
+  const response = await page.request.get("/");
+  expect((await response.text()).includes("terminal-context-trigger")).toBe(false);
+
+  const { terminal } = await openWorkbenchTerminal(page);
+  const output = terminal.getByText("selected-terminal-output", { exact: true });
+  await page.keyboard.type("printf 'selected-%s-output\\n' terminal");
+  await page.keyboard.press("Enter");
+  await expect(output).toBeVisible();
+
+  await output.click({ button: "right" });
+  await expect(page.getByTestId("terminal-copy")).toBeVisible();
+  await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await selectTerminalOutput(output);
+  const actions = page.getByRole("button", { name: "Selection actions", exact: true });
+  await expect(actions).toBeVisible();
+  await output.click({ button: "right" });
+  await expect(page.getByTestId("terminal-add-to-chat")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await actions.click();
+  await page.getByTestId("terminal-selection-add-to-chat").click();
+  await expect(actions).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("nsh:dev.s1code.app:composer-drafts"))).toContain('"text":"selected-terminal-output"');
+});
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`clearing terminal selection disables adding context in ${locale}`, async ({ page }, testInfo) => {
+    await page.addInitScript((lang) => {
+      localStorage.setItem("nsh:dev.s1code.app:locale", lang);
+      localStorage.setItem("nsh:dev.s1code.app:theme", "light");
+    }, locale);
+    const { terminal } = await openWorkbenchTerminal(page);
+    await page.keyboard.type("printf 'selected-%s-output\\n' terminal");
+    await page.keyboard.press("Enter");
+    const output = terminal.getByText("selected-terminal-output", { exact: true });
+    await expect(output).toBeVisible();
+    const actions = page.getByTestId("terminal-selection-actions");
+    await selectTerminalOutput(output);
+    await expect(actions).toBeVisible();
+    const bounds = await terminal.boundingBox();
+    if (!bounds) throw new Error("Terminal is outside the viewport");
+    await terminal.click({ position: { x: 40, y: bounds.height - 25 } });
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+    try {
+      await expect(actions).toHaveCount(0);
+    } finally {
+      await page.screenshot({ path: testInfo.outputPath("terminal-deselected.png") });
+    }
+    await output.click({ button: "right" });
+    await expect(page.getByTestId("terminal-add-to-chat")).toBeDisabled();
+    await expect(page.getByTestId("terminal-add-to-side-chat")).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    await selectTerminalOutput(output);
+    await expect(actions).toBeVisible();
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await expect(actions).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("nsh:dev.s1code.app:composer-drafts") ?? "")).not.toContain('"kind":"terminal"');
+  });
+}
+
+test("shift-click in the diff gutter saves both added lines as a single context chip", async ({ page }) => {
+  const { terminal, modifier } = await openWorkbenchTerminal(page);
+  await page.keyboard.type("test -f .s1-fake-sandbox && printf 'first added line\\nsecond added line\\n' > fixture/modify.txt && printf 'diff-%s-ready\\n' selection");
+  await page.keyboard.press("Enter");
+  await expect(terminal.getByText("diff-selection-ready", { exact: true })).toBeVisible();
+  await page.keyboard.press(`${modifier}+Shift+d`);
+  await page.getByTestId("diff-scope-trigger").click();
+  await page.getByTestId("diff-scope-uncommitted").click();
+  const diff = page.getByTestId("workbench-diff");
+  const first = diff.getByText("first added line", { exact: true });
+  const second = diff.getByText("second added line", { exact: true });
+  const gutter = async (line: Locator) => {
+    const bounds = await line.boundingBox();
+    const pane = await diff.boundingBox();
+    if (!bounds || !pane) throw new Error("Diff line is outside the viewport");
+    return { x: pane.x + 43, y: bounds.y + bounds.height / 2 };
+  };
+  await expect(first).toBeVisible();
+  const start = await gutter(first);
+  const end = await gutter(second);
+  await page.mouse.click(start.x, start.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(end.x, end.y);
+  await page.keyboard.up("Shift");
+  await page.getByRole("button", { name: "Selection actions", exact: true }).click();
+  await page.getByTestId("diff-add-to-chat").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("nsh:dev.s1code.app:composer-drafts"))).toContain('"rangeLabel":"+1 to +2"');
+  const savedDraft = await page.evaluate(() => localStorage.getItem("nsh:dev.s1code.app:composer-drafts"));
+  expect(savedDraft).toContain("+first added line\\n+second added line");
 });

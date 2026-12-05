@@ -7,11 +7,11 @@ import { Frame } from "../../ui/Frame";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
-import { RichEditor, insertContent } from "../../ui/RichEditor";
+import { RichEditor, focus, insertContent } from "../../ui/RichEditor";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
-import { openSettings } from "../shell/state";
+import { draftFocusRequested, draftReferenceOffsets, openSettings, takeDraftFocus } from "../shell/state";
 import { createComposerEditor } from "./editor";
 import { MentionList } from "./MentionPanel";
 import { modelSuggestions, pathSuggestion, slashSuggestions, threadSuggestions, type BuiltinCommand, type Suggestion } from "./mentions";
@@ -92,6 +92,7 @@ export function ComposerBar(props: {
   const tall = () => props.roomy === true || stacked();
   const editor = createComposerEditor({
     modelLabel: (id, model) => modelName(agents().find((agent) => agent.agentId === id), model),
+    contextOffsets: (text) => draftReferenceOffsets(props.threadId, text),
     onChange: (text) => {
       props.onChange(text);
       highlighted.set(0);
@@ -109,6 +110,14 @@ export function ComposerBar(props: {
     }
   });
   effect(() => editor.setSendKey(prefs().sendKey));
+  effect(() => {
+    const threadId = props.threadId;
+    if (!threadId || !draftFocusRequested(threadId)) return;
+    const frame = requestAnimationFrame(() => {
+      if (takeDraftFocus(threadId)) editor.session.run(focus("end"));
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   effect(() => {
     const insertion = props.insertion;
     if (!insertion) return;

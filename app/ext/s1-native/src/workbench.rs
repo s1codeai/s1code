@@ -126,15 +126,22 @@ pub async fn rollback(thread_id: String, turn_id: String, restore_files: bool) -
         return failed(FailureCode::Disconnected);
     };
     let params = CheckpointRollbackParams {
-        thread_id: ThreadId::from_raw(thread_id),
+        thread_id: ThreadId::from_raw(thread_id.clone()),
         turn_id: TurnId::from_raw(turn_id),
         restore_files,
     };
     match session.request::<CheckpointRollback>(&params).await {
-        Ok(output) => RollbackView {
-            prompt: output.prompt,
-            ..RollbackView::default()
-        },
+        Ok(output) => {
+            let draft = s1_client_core::draft::Draft::from_message(
+                output.prompt.clone().unwrap_or_default(),
+                output.context,
+            );
+            crate::client::replace_draft(thread_id, draft);
+            RollbackView {
+                prompt: output.prompt,
+                ..RollbackView::default()
+            }
+        }
         Err(error) => {
             let text = |key: &str| error.params.get(key).and_then(|v| v.as_str());
             RollbackView {
@@ -506,7 +513,7 @@ pub async fn git_push(
     thread_id: String,
     expected_branch: Option<String>,
     confirm_default: bool,
-        confirm_destination: Option<String>,
+    confirm_destination: Option<String>,
 ) -> crate::views::GitActionView {
     let params = s1_protocol::workbench::GitPushParams {
         thread_id: ThreadId::from_raw(thread_id),

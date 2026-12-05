@@ -446,7 +446,18 @@ fn outcome(options: &Value, decision: Decision) -> Value {
 }
 
 fn action(tool: &Value) -> ActionCode {
-    serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call)
+    let action = serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call);
+    if matches!(
+        action,
+        ActionCode::Search | ActionCode::Fetch | ActionCode::Call
+    ) && tool["title"]
+        .as_str()
+        .is_some_and(s1_protocol::item::is_web_search_tool)
+    {
+        ActionCode::Search
+    } else {
+        action
+    }
 }
 
 const LAUNCH_TOOLS: [&str; 2] = ["invoke_subagent", "start_subagent"];
@@ -474,6 +485,7 @@ fn is_launch(update: &Value) -> bool {
 fn launch_body(update: &Value) -> ItemBody {
     let input = &update["rawInput"];
     ItemBody::Generic {
+        viewed_image_path: None,
         action: ActionCode::Delegate,
         tool: update["name"].as_str().unwrap_or(LAUNCH_TOOLS[0]).into(),
         target: text_field(input, "Role").or_else(|| text_field(input, "TypeName")),
@@ -928,6 +940,12 @@ fn emit_update(
                 delta: text.into(),
             }
         }
+        Some("plan") => {
+            let Ok(entries) = serde_json::from_value(update["entries"].clone()) else {
+                return;
+            };
+            DriverEvent::Plan { entries }
+        }
         Some("tool_call" | "tool_call_update") => {
             let Some(id) = update["toolCallId"].as_str() else {
                 return;
@@ -994,10 +1012,22 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
             hunks: summary.hunks,
         };
     }
+    let tool = update["title"].as_str().unwrap_or(id);
+    let mut target = update["locations"][0]["path"].as_str();
+    if target.is_none() && s1_protocol::item::is_web_search_tool(tool) {
+        target = update["rawInput"]["query"].as_str();
+    }
+    let viewed_image_path = target
+        .filter(|path| {
+            update["kind"] == "read"
+                && s1_protocol::attachment::workspace_image_mime(path).is_some()
+        })
+        .map(str::to_owned);
     ItemBody::Generic {
+        viewed_image_path,
         action: action(update),
-        tool: update["title"].as_str().unwrap_or(id).into(),
-        target: update["locations"][0]["path"].as_str().map(str::to_owned),
+        tool: tool.into(),
+        target: target.map(str::to_owned),
         result: update.get("content").cloned(),
     }
 }
@@ -1005,6 +1035,68 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_search_uses_search_and_keeps_fetch_and_local_search_distinct() {
+        let search = tool_body(
+            &json!({"kind": "fetch", "title": "Web Search", "rawInput": {"query": "rust tokio"}}),
+            "search",
+        );
+        assert!(matches!(
+            search,
+            ItemBody::Generic { action: ActionCode::Search, target: Some(query), .. } if query == "rust tokio"
+        ));
+        for (kind, title, expected) in [
+            ("fetch", "Web Fetch", ActionCode::Fetch),
+            ("search", "Find in files", ActionCode::Search),
+        ] {
+            assert_eq!(
+                tool_body(&json!({"kind":kind, "title":title}), "tool").action(),
+                Some(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn replays_standard_plan_updates() {
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let mut tools = HashMap::new();
+        let mut subagents = Subagents::default();
+        for status in ["pending", "in_progress", "completed"] {
+            let entries =
+                json!([{"content": "Inspect the parser", "status": status, "priority": "medium"}]);
+            emit_update(
+                &json!({"sessionUpdate": "plan", "entries": entries}),
+                &tx,
+                &mut tools,
+                &mut subagents,
+            );
+            assert_eq!(
+                events.try_recv().unwrap(),
+                DriverEvent::Plan {
+                    entries: serde_json::from_value(entries).unwrap()
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn acp_read_uses_only_image_locations() {
+        for (kind, path, expected) in [
+            ("read", "/workspace/mockup.PNG", true),
+            ("read", "note.txt", false),
+            ("edit", "mockup.png", false),
+        ] {
+            let body = tool_body(
+                &json!({"kind": kind, "locations": [{"path": path}]}),
+                "tool",
+            );
+            assert_eq!(
+                serde_json::to_value(body).unwrap()["viewed_image_path"].as_str(),
+                expected.then_some(path)
+            );
+        }
+    }
 
     #[test]
     fn usage_updates_and_turn_usage_build_one_context_report() {

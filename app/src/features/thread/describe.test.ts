@@ -54,9 +54,27 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
   expect(labels.at(-1)?.verb).toBe(t("explore.edits.one", { count: 1 }));
 });
 
+test("web search uses search verbs and counts in both locales", () => {
+  const web = (action: ItemView["action"], status: ItemView["status"]) => ({
+    kind: "generic", action, status, tool: "web_search", target: "Rust Tokio", preview: "", images: [], webResults: [],
+  } as unknown as ItemView);
+  for (const [locale, running, searched, count, fetched] of [
+    ["en", "Searching", "Searched", "Searched 2 times", "Fetched"],
+    ["zh-CN", "正在搜索", "搜索", "搜索 2 次", "获取"],
+  ] as const) {
+    withLocale(locale, () => {
+      const search = web("search", "completed");
+      expect(describeItem(web("search", "running"), undefined)).toMatchObject({ verb: running, object: "Rust Tokio" });
+      expect(describeItem(search, undefined).verb).toBe(searched);
+      expect(exploredSummary([search, search]).verb).toBe(count);
+      expect(describeItem(web("fetch", "completed"), undefined).verb).toBe(fetched);
+    });
+  }
+});
+
 test("a tool call names the tool and its server", () => {
   const call = (tool: string, target: string) => describeItem({
-    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [],
+    kind: "generic", action: "call", status: "completed", tool, target, preview: "", images: [], webResults: [],
   } as unknown as ItemView, undefined);
   const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
   expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);
@@ -150,7 +168,7 @@ test("dispatch completion and task completion have distinct states", () => {
 });
 
 test("s1 orchestration tools read as one sentence with the S1 mark", () => {
-  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [] } as unknown as ItemView;
+  const item = { kind: "generic", tool: "orchestrator_capabilities", target: "s1code", status: "completed", preview: "", images: [], webResults: [] } as unknown as ItemView;
   const text = describeItem(item, undefined);
   expect([text.verb, text.object, text.mark]).toEqual(["Got orchestration capabilities", undefined, "s1"]);
   const claude = { ...item, tool: "s1_thread_list", target: "s1code", status: "running" } as ItemView;

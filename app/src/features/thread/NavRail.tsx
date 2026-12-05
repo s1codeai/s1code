@@ -1,6 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { item } from "../../store/client";
+import { item, plainContextText } from "../../store/client";
 import { HoverCard } from "../../ui/Menu";
 import { NavTick } from "../../ui/NavTick";
 import { Pressable } from "../../ui/Pressable";
@@ -43,7 +43,7 @@ function plain(text: string, limit: number): string {
 }
 
 function Preview(props: { anchor: Anchor }) {
-  const user = () => plain(item(props.anchor.itemId)?.text ?? "", 120);
+  const user = () => plain(plainContextText(item(props.anchor.itemId)?.text ?? ""), 120);
   const reply = () => (props.anchor.replyId ? plain(item(props.anchor.replyId)?.text ?? "", 120) : "");
   return (
     <>
@@ -71,7 +71,7 @@ function Bar(props: { anchor: Anchor; active: boolean; distance: number; onJump:
       trigger={
         <Pressable
           testID={`nav-mark-${props.anchor.itemId}`}
-          label={t("thread.jumpTo", { text: plain(item(props.anchor.itemId)?.text ?? "", 60) })}
+          label={t("thread.jumpTo", { text: plain(plainContextText(item(props.anchor.itemId)?.text ?? ""), 60) })}
           shape="mark"
           onPress={() => {
             open.set(false);

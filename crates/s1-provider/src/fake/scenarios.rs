@@ -514,6 +514,7 @@ impl Turn<'_> {
             let path = "src/sample.rs";
             let body = match action {
                 Read | Search | List => ItemBody::ReadSearch {
+                    viewed_image_path: None,
                     action,
                     target: match action {
                         Search => "parse_line".into(),
@@ -548,6 +549,7 @@ impl Turn<'_> {
                 Delete => self.edit(action, "src/example.rs", None, PARSER_AFTER, ""),
                 Execute => self.exec(Default::default(), None, None),
                 Fetch | Call => ItemBody::Generic {
+                    viewed_image_path: None,
                     action,
                     tool: if action == Fetch {
                         "web_fetch"
@@ -656,6 +658,7 @@ impl Turn<'_> {
         const SUMMARY: &str = "The parser change is correct and all 12 parser tests pass.";
         let key = self.key("subagent");
         let row = |result: Option<&str>| ItemBody::Generic {
+            viewed_image_path: None,
             action: ActionCode::Delegate,
             tool: "subAgent".into(),
             target: Some("Parser reviewer".into()),

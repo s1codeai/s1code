@@ -19,6 +19,7 @@ pub mod settings;
 pub mod store;
 pub mod terminal;
 pub mod titles;
+mod tool_images;
 mod workspace;
 mod worktree_cleanup;
 mod worktree_recovery;

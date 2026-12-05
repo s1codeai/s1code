@@ -9,7 +9,7 @@ use s1_protocol::ErrorCode;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
     ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, WorkspaceEntriesList,
-    WorkspaceFileParams, WorkspaceFileRead,
+    WorkspaceFileParams, WorkspaceFileRead, WorkspaceImageRead,
 };
 use s1_protocol::workbench::WorkspaceEntriesParams;
 use s1_protocol::{ProjectSummary, ThreadSummary};
@@ -159,6 +159,67 @@ async fn thread_worktree_path_takes_precedence_over_project_workspace_root() {
         .await
         .unwrap_err();
     assert_eq!(missing.code, ErrorCode::NotFound);
+}
+
+#[tokio::test]
+async fn workspace_image_read_checks_the_worktree_boundary_type_and_size() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use s1_protocol::attachment::MAX_IMAGE_BYTES;
+
+    let h = setup().await;
+    let thread = create_thread(&h).await;
+    let worktree = tempfile::tempdir().unwrap();
+    let root = worktree.path().canonicalize().unwrap();
+    h.store
+        .set_worktree(&thread.thread_id, root.to_str().unwrap(), None)
+        .unwrap();
+    let outside = h.project_dir.path().join("outside.png");
+    std::fs::write(&outside, b"outside").unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("link.png")).unwrap();
+
+    let read = |path: &str| {
+        let client = &h.client;
+        let params = WorkspaceFileParams {
+            thread_id: thread.thread_id.clone(),
+            path: path.into(),
+        };
+        async move { client.request::<WorkspaceImageRead>(&params).await }
+    };
+    let image = root.join("mockup.PNG");
+    std::fs::write(&image, b"image bytes").unwrap();
+    let result = read(image.to_str().unwrap()).await.unwrap();
+    assert_eq!(result.mime_type, "image/png");
+    assert_eq!(STANDARD.decode(result.data_base64).unwrap(), b"image bytes");
+
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&image)
+        .unwrap();
+    file.set_len(MAX_IMAGE_BYTES).unwrap();
+    let at_limit = read("mockup.PNG").await.unwrap();
+    assert_eq!(
+        STANDARD.decode(at_limit.data_base64).unwrap().len(),
+        MAX_IMAGE_BYTES as usize
+    );
+    file.set_len(MAX_IMAGE_BYTES + 1).unwrap();
+
+    for path in [
+        "mockup.PNG",
+        "link.png",
+        "../outside.png",
+        "notes.txt",
+        outside.to_str().unwrap(),
+    ] {
+        assert_eq!(
+            read(path).await.unwrap_err().code,
+            ErrorCode::InvalidParams,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        read("missing.png").await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
 }
 
 #[tokio::test]

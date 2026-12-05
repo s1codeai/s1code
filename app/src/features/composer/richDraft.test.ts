@@ -44,3 +44,15 @@ test("sent messages split into text and mention segments that rejoin to the orig
   expect(messageSegments("plain text")).toEqual([{ kind: "text", text: "plain text" }]);
   expect(messageSegments("")).toEqual([]);
 });
+
+test("selection chips are atomic and round-trip without changing their links", () => {
+  const chip = "[parser.rs L2 to L4](s1-context://v1/review-comment/review-comment_parser)";
+  const draft = `Explain ${chip} please`;
+  const doc = draftToDoc(draft, label);
+  expect(doc.content?.[0]?.content?.[1]).toEqual({
+    type: "mention",
+    attrs: { id: chip, label: "parser.rs L2 to L4" },
+  });
+  expect(docToDraft(doc)).toBe(draft);
+  expect(messageSegments(`${chip} ${chip}`, new Set([chip.length + 1]))[0]).toEqual({ kind: "text", text: `${chip} ` });
+});

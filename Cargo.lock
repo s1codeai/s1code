@@ -2550,6 +2550,7 @@ dependencies = [
 name = "s1-protocol"
 version = "0.1.0"
 dependencies = [
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -34,7 +34,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
-      return <WorkedStep rowKey={as<"worked">().key} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
+      return <WorkedStep rowKey={as<"worked">().key} itemIds={as<"worked">().itemIds} durationMs={as<"worked">().durationMs} arriving={as<"worked">().arriving} open={as<"worked">().open} />;
     case "delegation":
       return <SubagentRow value={scope.item(as<"delegation">().itemId)} rowKey={as<"delegation">().key} />;
     case "delegates":

@@ -239,6 +239,7 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
                 output_schema,
                 own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
                 attachments: Vec::new(),
+                context: None,
                 placement: if matches!(dispatch, Dispatch::Restart) {
                     Placement::Front
                 } else {

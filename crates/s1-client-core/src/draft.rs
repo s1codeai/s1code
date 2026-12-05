@@ -1,0 +1,162 @@
+use std::collections::HashSet;
+
+use s1_protocol::context::{
+    CONTEXT_RECORD_LIMIT, ContextRecord, MessageContext, references, sanitize_label,
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct Draft {
+    text: String,
+    context: Option<MessageContext>,
+}
+
+impl Draft {
+    pub fn from_message(text: String, context: Option<MessageContext>) -> Self {
+        let mut draft = Self {
+            context,
+            ..Self::default()
+        };
+        draft.set_text(text);
+        draft
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn set_text(&mut self, text: String) {
+        self.context = self.context_for(&text);
+        self.text = text;
+    }
+
+    pub fn context_for(&self, text: &str) -> Option<MessageContext> {
+        let context = self.context.as_ref()?;
+        let ids: HashSet<_> = references(text)
+            .into_iter()
+            .map(|reference| reference.context_id)
+            .collect();
+        let records: Vec<_> = context
+            .records
+            .iter()
+            .filter(|record| ids.contains(record.context_id()))
+            .cloned()
+            .collect();
+        (!records.is_empty()).then(|| MessageContext::new(records))
+    }
+
+    pub fn reference_offsets(&self, text: &str) -> Vec<u32> {
+        self.context.as_ref().map_or_else(Vec::new, |context| {
+            context
+                .reference_offsets(text)
+                .into_iter()
+                .map(|(_, offset)| offset)
+                .collect()
+        })
+    }
+
+    pub fn add_context(&mut self, mut record: ContextRecord) -> Option<String> {
+        let kind = record.kind();
+        let producer = match &record {
+            ContextRecord::Mention { path, .. } => path.clone(),
+            _ => serde_json::to_string(&record).ok()?,
+        };
+        let id = scoped_id(kind, &producer);
+        match &mut record {
+            ContextRecord::Terminal {
+                context_id, label, ..
+            }
+            | ContextRecord::ReviewComment {
+                context_id, label, ..
+            }
+            | ContextRecord::Mention {
+                context_id, label, ..
+            } => {
+                *context_id = id;
+                *label = sanitize_label(label, kind);
+            }
+        }
+        if !record.valid() {
+            return None;
+        }
+        let records = &mut self
+            .context
+            .get_or_insert_with(|| MessageContext::new(Vec::new()))
+            .records;
+        if let Some(existing) = records
+            .iter_mut()
+            .find(|existing| existing.context_id() == record.context_id())
+        {
+            let link = record.reference();
+            *existing = record;
+            return Some(link);
+        }
+        if records.len() == CONTEXT_RECORD_LIMIT {
+            return None;
+        }
+        let link = record.reference();
+        records.push(record);
+        if !self.text.is_empty() && !self.text.ends_with([' ', '\n']) {
+            self.text.push(' ');
+        }
+        self.text.push_str(&link);
+        self.text.push(' ');
+        Some(link)
+    }
+}
+
+fn scoped_id(kind: &str, producer: &str) -> String {
+    let producer = format!("{kind}_{producer}");
+    if producer.len() <= 128
+        && producer
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return producer;
+    }
+    let slug = producer
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '_' | '-'))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let slug = slug.trim_matches('-');
+    let slug = &slug[..slug.len().min(48)];
+    let units: Vec<_> = producer.encode_utf16().collect();
+    let hash = |digest: u32, unit: &u16| (digest ^ u32::from(*unit)).wrapping_mul(0x01000193);
+    let forward = units.iter().fold(0x811c9dc5, hash);
+    let backward = units.iter().rev().fold(0x9dc5811c, hash);
+    format!("{slug}-{forward:08x}{backward:08x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn selection() -> ContextRecord {
+        ContextRecord::Mention {
+            version: 1,
+            context_id: String::new(),
+            label: "parser.rs".into(),
+            path: "src/parser.rs".into(),
+        }
+    }
+
+    #[test]
+    fn saved_draft_restores_selection_for_side_command_and_removes_it_on_edit() {
+        let mut draft = Draft::default();
+        draft.set_text("/side Explain".into());
+        let link = draft.add_context(selection()).unwrap();
+        assert_eq!(
+            draft.add_context(selection()).as_deref(),
+            Some(link.as_str())
+        );
+        let text = draft.text().to_owned();
+        assert_eq!(text.matches(&link).count(), 1);
+        let json = serde_json::to_string(&draft).unwrap();
+        let mut restored: Draft = serde_json::from_str(&json).unwrap();
+        let question = text.strip_prefix("/side ").unwrap();
+        assert_eq!(restored.context_for(question).unwrap().records.len(), 1);
+        restored.set_text("Explain".into());
+        assert!(restored.context_for(question).is_none());
+    }
+}

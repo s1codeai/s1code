@@ -6,6 +6,7 @@ export {
   createRichEditor,
   defineExtension,
   Document,
+  focus,
   HardBreak,
   History,
   insertContent,

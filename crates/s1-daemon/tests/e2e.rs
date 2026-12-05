@@ -163,6 +163,7 @@ async fn approval_flow_runs_end_to_end() {
             client_msg_id: ClientMsgId::from_raw("cm_1"),
             text: "Fix the failing parser test".into(),
             fresh_context: false,
+            context: None,
         })
         .await
         .unwrap();
@@ -331,6 +332,7 @@ async fn approval_flow_runs_end_to_end() {
             client_msg_id: ClientMsgId::from_raw("cm_1"),
             text: "Fix the failing parser test".into(),
             fresh_context: false,
+            context: None,
         })
         .await
         .unwrap();

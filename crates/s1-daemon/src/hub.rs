@@ -53,7 +53,8 @@ impl Hub {
 
     pub fn publish_thread(&self, thread: &ThreadId, seq: u64, event: &ThreadEvent) {
         let sender = self.thread_sender(thread);
-        self.publish(&sender, EventFrame::thread(thread.clone(), seq, event));
+        let event = crate::tool_images::project_event(event);
+        self.publish(&sender, EventFrame::thread(thread.clone(), seq, &event));
     }
 
     pub fn subscribe_thread(&self, thread: &ThreadId) -> broadcast::Receiver<EventFrame> {

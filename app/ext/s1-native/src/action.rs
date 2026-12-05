@@ -81,6 +81,7 @@ pub enum Action {
         text: String,
         fresh_context: bool,
         initial: bool,
+        context: Option<s1_protocol::context::MessageContext>,
     },
     CancelRun {
         thread_id: String,
@@ -172,9 +173,21 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                     .await,
             )
         }
-        Action::CancelSetup(id) => done(session.request::<s1_protocol::ops::WorktreeSetupCancel>(&thread_ref(id)).await),
-        Action::RetrySetup(id) => done(session.request::<s1_protocol::ops::WorktreeSetupRetry>(&thread_ref(id)).await),
-        Action::UseLocal(id) => done(session.request::<s1_protocol::ops::WorktreeSetupLocal>(&thread_ref(id)).await),
+        Action::CancelSetup(id) => done(
+            session
+                .request::<s1_protocol::ops::WorktreeSetupCancel>(&thread_ref(id))
+                .await,
+        ),
+        Action::RetrySetup(id) => done(
+            session
+                .request::<s1_protocol::ops::WorktreeSetupRetry>(&thread_ref(id))
+                .await,
+        ),
+        Action::UseLocal(id) => done(
+            session
+                .request::<s1_protocol::ops::WorktreeSetupLocal>(&thread_ref(id))
+                .await,
+        ),
         Action::RestoreWorktree { thread_id } => done(
             session
                 .request::<s1_protocol::ops::WorktreeRestore>(&thread_ref(thread_id))
@@ -214,7 +227,8 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
             text,
             fresh_context,
             initial,
-        } => send_message(session, thread_id, text, fresh_context, initial).await,
+            context,
+        } => send_message(session, thread_id, text, fresh_context, initial, context).await,
         Action::CancelRun { thread_id } => {
             done(session.request::<RunCancel>(&thread_ref(thread_id)).await)
         }
@@ -270,8 +284,18 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         effort: optional(new.effort),
         interaction_mode: Some(new.interaction_mode),
     };
-    let result = if matches!(params.workspace_strategy, Some(s1_protocol::ops::WorkspaceStrategy::Worktree { .. })) {
-        session.request::<s1_protocol::ops::ThreadProvision>(&s1_protocol::ops::ThreadProvisionParams {create: params, initial_message: new.initial_message}).await
+    let result = if matches!(
+        params.workspace_strategy,
+        Some(s1_protocol::ops::WorkspaceStrategy::Worktree { .. })
+    ) {
+        session
+            .request::<s1_protocol::ops::ThreadProvision>(
+                &s1_protocol::ops::ThreadProvisionParams {
+                    create: params,
+                    initial_message: new.initial_message,
+                },
+            )
+            .await
     } else {
         session.request::<ThreadCreate>(&params).await
     };
@@ -302,6 +326,7 @@ async fn send_message(
     text: String,
     fresh_context: bool,
     initial: bool,
+    context: Option<s1_protocol::context::MessageContext>,
 ) -> ActionResult {
     let thread_id = ThreadId::from_raw(thread_id);
     let client_msg_id = if initial {
@@ -314,6 +339,7 @@ async fn send_message(
         client_msg_id,
         text,
         fresh_context,
+        context,
     };
     match session.request::<MessageSend>(&params).await {
         Ok(accepted) => ActionResult::with_id(accepted.item_id.to_string()),

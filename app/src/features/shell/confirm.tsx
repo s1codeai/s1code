@@ -7,7 +7,7 @@ import { Txt } from "../../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;
-  target: { icon: "chat" | "folder" | "terminal"; name: string };
+  target: { icon: "branch" | "chat" | "folder" | "terminal"; name: string };
   body: string;
   action: string;
   secondary?: string;

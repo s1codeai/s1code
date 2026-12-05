@@ -121,7 +121,7 @@ export function Composer() {
     sending.set(true);
     try {
       if (side !== null) {
-        if (await newSideChat(side)) setDraft(threadId, "");
+        if (await newSideChat(side) && draftOf(threadId) === text) setDraft(threadId, "");
         return;
       }
       if (threadId && isClearCommand(text)) {
@@ -134,7 +134,7 @@ export function Composer() {
       const arm = freshArm(threadId);
       const result = await scope.sendMessage(text, arm !== undefined);
       if (result.ok) {
-        setDraft(threadId, "");
+        if (draftOf(threadId) === text) setDraft(threadId, "");
         if (threadId && arm !== undefined) disarmFresh(threadId, arm);
       } else report(result);
     } catch {
@@ -149,7 +149,7 @@ export function Composer() {
   return (
     <View testID={id("composer")} class="w-full self-center gap-2">
       <Dock />
-      <If when={!setup() && recovery()}>
+      <If when={setup() ? undefined : recovery()}>
         {(status) => <View class="flex-row flex-wrap items-center gap-2">
           <Txt testID={id("worktree-removed")} tone="warning" shrink>{worktreeMessage(status())}</Txt>
           <If when={status() === "failed" || status() === "branchInUse"}>

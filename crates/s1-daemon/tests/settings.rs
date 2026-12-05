@@ -233,6 +233,7 @@ async fn disabled_agent_is_reported_and_refused() {
             client_msg_id: ClientMsgId::new(),
             text: "hi".into(),
             fresh_context: false,
+            context: None,
         })
         .await
         .unwrap();
@@ -358,6 +359,7 @@ async fn second_message_turn(follow_up: FollowUp) -> bool {
         client_msg_id: ClientMsgId::new(),
         text: text.into(),
         fresh_context: false,
+        context: None,
     };
     h.client
         .request::<MessageSend>(&send("first"))

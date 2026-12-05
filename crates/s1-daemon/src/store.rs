@@ -16,7 +16,7 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_protocol::{ErrorCode, RpcError};
 
-use crate::db;
+use crate::{db, tool_images};
 
 mod checkpoints;
 mod queue;
@@ -664,7 +664,11 @@ impl Store {
         let mut out = Vec::new();
         for row in rows {
             let (seq, json) = row?;
-            out.push((seq, serde_json::from_str(&json)?));
+            let mut event = serde_json::from_str(&json)?;
+            if let ThreadEvent::Item { item } = &mut event {
+                tool_images::project_item(item);
+            }
+            out.push((seq, event));
         }
         Ok(out)
     }
@@ -696,7 +700,11 @@ impl Store {
             r.get::<_, String>(0)
         })?;
         let mut items = rows
-            .map(|r| Ok(serde_json::from_str(&r?)?))
+            .map(|r| {
+                let mut item = serde_json::from_str(&r?)?;
+                tool_images::project_item(&mut item);
+                Ok(item)
+            })
             .collect::<StoreResult<Vec<Item>>>()?;
         if let Some(pending) = queue::pending_initial(&conn, thread)? {
             items.insert(0, pending);
@@ -738,7 +746,11 @@ impl Store {
             r.get::<_, String>(0)
         })?;
         let mut items = rows
-            .map(|r| Ok(serde_json::from_str(&r?)?))
+            .map(|r| {
+                let mut item = serde_json::from_str(&r?)?;
+                tool_images::project_item(&mut item);
+                Ok(item)
+            })
             .collect::<StoreResult<Vec<Item>>>()?;
         let has_more = items.len() > limit as usize;
         items.truncate(limit as usize);
@@ -1323,7 +1335,7 @@ pub(super) fn insert_event(
             seq as i64,
             event.event_type(),
             event.item_id().map(|i| i.as_str()),
-            serde_json::to_string(event)?,
+            serde_json::to_string(tool_images::project_event(event).as_ref())?,
             at
         ],
     )?;

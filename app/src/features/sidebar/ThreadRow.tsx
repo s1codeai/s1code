@@ -173,7 +173,7 @@ export function ThreadRow(props: { thread: ThreadView; nested?: boolean; subthre
         <View class="flex-row items-center gap-1.5">
           <If when={props.thread.worktreePath}>
             {(path) => <View testID={`thread-worktree-${props.thread.threadId}`} tooltip={<Tip label={t("sidebar.checkoutLocation", { checkout: checkoutLabel(props.thread), path: shortPath(path()) })} placement="right" />}>
-              <Icon name="branch" size={13} tone={props.thread.worktreeRecovery ? "2" : "4"} />
+              <Icon name="branch" size={14} tone={props.thread.worktreeRecovery ? "2" : "4"} />
             </View>}
           </If>
           <Txt size="small" tone="4" tabular>{formatAge(props.thread.updatedAt, Date.now(), true)}</Txt>

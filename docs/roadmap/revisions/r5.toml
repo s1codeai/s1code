@@ -1,48 +1,18 @@
 revision = 5
-title = "Worktree 管理列表与存储回收"
+title = "Add selection to side chat"
 date = "2026-12-04"
 state = "adopted"
-seal = "fnv1a64:d84d05a47f0aee26"
+seal = "fnv1a64:5db186868df64706"
 parent = 4
-summary = "开发者 2026-12-04 要求在设置里管理多个 worktree，并解决多 worktree 带来的编译产物与磁盘膨胀：M6.6 在照 T3 的清理规则、「Delete now」与清理报告之外增加 Worktrees 管理列表与逐个移除，清理资格对齐 T3 `45e875be` 的脉络分组与默认分支可达性；新增 M6.10–M6.14（存储概览、构建缓存清理、批量移除预览、存储预算、及时触发清理与低磁盘提醒），全部默认关闭，移除走与清理相同的安全检查；其中构建缓存清理、存储预算与事件触发偏离 T3"
+summary = "增加从工作台选区加入侧聊的入口，支持继续已有侧聊或新开侧聊。"
 window_start = "2026-12-01"
 window_weeks = 12
 next = ["M2.H1", "M11.1", "M11.2", "M11.3", "M11.4", "M11.5", "M11.6", "M11.7", "M11.8", "M11.9", "M2.T9", "M2.T10", "M2.H0", "M12.1", "M2.1", "M2.2", "M2.3", "M2.4", "M2.5", "M2.6", "M2.7", "M2.8", "M5.1", "M5.2", "M12.2", "M8.H1", "M8.T23"]
 
 [[changes]]
 kind = "rescoped"
-target = "M6.6"
-why = "开发者 2026-12-04 要求在设置里管理多个 worktree：在 T3 的清理规则与「Delete now」之外增加 Worktrees 管理列表与逐个移除，安全检查与清理共用；偏离 T3"
-
-[[changes]]
-kind = "rescoped"
-target = "M6.6"
-why = "开发者 2026-12-04 要求对齐 T3 清理中的脉络分组、默认分支可达性与分离 HEAD 检查，逐条汇报参考分支"
-
-[[changes]]
-kind = "added"
-target = "M6.10"
-why = "开发者 2026-12-04 要求展示总占用、保护原因分组和可释放空间。参考 T3 #14761，按 s1code 管理列表扩展。"
-
-[[changes]]
-kind = "added"
-target = "M6.11"
-why = "开发者 2026-12-04 要求在保留工作树的同时释放重复构建产物，偏离 T3。"
-
-[[changes]]
-kind = "added"
-target = "M6.12"
-why = "开发者 2026-12-04 要求项目级批量清理。参考 T3 #684，单项非强制检查是 s1code 的约束。"
-
-[[changes]]
-kind = "added"
-target = "M6.13"
-why = "开发者 2026-12-04 要求主动执行存储预算，偏离 T3。"
-
-[[changes]]
-kind = "added"
-target = "M6.14"
-why = "开发者 2026-12-04 要求及时回收并显示低磁盘提醒。事件触发扩展 T3 行为，阈值跟随 T3。"
+target = "M12.12"
+why = "开发者 2026-12-04 决定补充 Cursor 式的选区加入侧聊入口；菜单继续最近聚焦且仍打开的侧聊，快捷键始终新开。"
 
 [[tracks]]
 id = "critical"
@@ -497,9 +467,9 @@ layers = ["P", "D", "N", "A"]
 
 [[milestones.items]]
 id = "M6.6"
-title = "Worktree 清理规则、「Delete now」与管理列表"
+title = "Worktree 清理规则与「Delete now」"
 detail = """
-照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；另加设置 › 工作区里的 Worktrees 管理列表（T3 没有，开发者 2026-12-04 要求）：按项目分组列出新旧根目录下的全部受管 worktree，显示分支、关联对话、改动与未合入状态和保护原因，可在 Finder 中显示，可从 `⌘K` 进入，逐个移除走与清理相同的安全检查。移除前的安全检查照 T3：符号链接、受管目录之外、外部注册、非链接 worktree、嵌套仓库、未提交改动、运行中或会话及终端未关、独立线程共享、进行中的 rebase 或 merge、`locked`。同一脉络的所有线程空闲后才可清理。报告记录验证过的默认 ref，未变更和分离 HEAD 按可达性判定；移除前二次检查注册身份与提交 OID；孤儿只报告；清理不删分支；项目级规则覆盖延后"""
+照 T3 `StorageSettings` 与 `storageCleanup.ts`：设置里的自动清理规则（默认全部关闭）、保留条件、「Delete now」手动清理与上次清理报告；不做 Worktrees 列表与逐个移除。移除前的安全检查照 T3：符号链接、受管目录之外、非链接 worktree、未提交改动、运行中或会话未关、多线程共享、有未合入提交、进行中的 rebase 或 merge、`locked`，移除前二次检查；孤儿只报告；清理不删分支；项目级规则覆盖延后"""
 effort = "M"
 layers = ["P", "D", "C", "N", "A"]
 
@@ -523,41 +493,6 @@ title = "临时分支命名"
 detail = "照 T3：开线程时用临时分支 `s1code/<8hex>`，首条消息到达后由文本模型生成分支名并改名，20 秒超时则保留临时名并告知线程；共享该 worktree 的线程一并更新；只做 `static` 模式，移植 T3 分支名函数与测试"
 effort = "S"
 layers = ["D"]
-
-[[milestones.items]]
-id = "M6.10"
-title = "工作树存储概览"
-detail = "按保护原因汇总工作树磁盘占用，按占用排序。每个工作树显示总占用与可释放的构建缓存。"
-effort = "M"
-layers = ["P", "D", "C", "N", "A"]
-
-[[milestones.items]]
-id = "M6.11"
-title = "清理工作树的构建缓存"
-detail = "逐个工作树、按项目或按空闲天数清理固定名单中的 Git 忽略目录。复用工作区预留，保护主检出、外部工作树、嵌套仓库、索引及活跃会话和终端。"
-effort = "M"
-layers = ["P", "D", "C", "N", "A"]
-
-[[milestones.items]]
-id = "M6.12"
-title = "预览并批量移除项目工作树"
-detail = "确认前列出会移除和会保留的工作树及原因，每项执行普通非强制移除和完整安全检查。"
-effort = "M"
-layers = ["P", "D", "C", "N", "A"]
-
-[[milestones.items]]
-id = "M6.13"
-title = "工作树存储预算"
-detail = "超过预算时先移除空闲工作树的构建缓存，再按最近使用顺序清理可安全移除的工作树。报告预算状态和无法达标的原因。"
-effort = "M"
-layers = ["P", "D", "C", "N", "A"]
-
-[[milestones.items]]
-id = "M6.14"
-title = "及时触发清理与低磁盘提醒"
-detail = "归档、结算、删除、会话结束、启动、设置变化与定期检查唤醒同一清理 worker。轮次结束使测量缓存失效。侧栏按 T3 阈值提醒磁盘不足，可打开工作树管理。"
-effort = "M"
-layers = ["P", "D", "C", "N", "A"]
 
 [[milestones]]
 id = "M7"
@@ -825,9 +760,9 @@ done = "Claude Code、Codex、agy 各在真实安装上跑通一次侧聊并录�
 
 [[milestones.items]]
 id = "M12.12"
-title = "选区加入对话"
+title = "选区加入对话与侧聊"
 detail = """
-选区加入对话：照 T3 `ComposerContextRecord`，差异行号选区、文件查看器选区与终端选区以引用胶囊插入当前对话输入框；发送时照 T3 `<t3_context>` 信封结构包成 `<s1_context>`，连同文件、行号范围与片段交给 Agent，载荷中的同名标签转义"""
+选区加入对话：照 T3 `ComposerContextRecord`，差异行号选区、文件查看器选区与终端选区以引用胶囊插入当前对话输入框；发送时照 T3 `<t3_context>` 信封结构包成 `<s1_context>`，连同文件、行号范围与片段交给 Agent，载荷中的同名标签转义；「加入侧聊」使用当前线程最近聚焦且仍打开的侧聊，没有则新建；有选区时按 `⇧⌘S` 始终新建并带入选区"""
 effort = "M"
 layers = ["C", "N", "A"]
 

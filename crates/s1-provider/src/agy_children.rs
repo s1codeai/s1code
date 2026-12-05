@@ -400,6 +400,7 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
         return exec_body(args, output);
     }
     let read_search = |action, target: Option<&str>| ItemBody::ReadSearch {
+        viewed_image_path: None,
         action,
         target: target.unwrap_or(name).to_owned(),
         locations: Vec::new(),
@@ -421,6 +422,7 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
         );
     }
     let generic = |action, tool: Option<&str>, target: Option<&str>| ItemBody::Generic {
+        viewed_image_path: None,
         action,
         tool: tool.unwrap_or(name).to_owned(),
         target: target.map(str::to_owned),

@@ -38,9 +38,9 @@ pub use views::{
     EnvVarView, EnvironmentView, FileTextView, GitCommitView, GitCommitsView, GitDiffFileView,
     GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, HunkView, ImageView,
     ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, RollbackView,
-    SearchHitView, SettingsView, TerminalChunk, TerminalListView, TerminalView, ThreadOptions,
-    ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView, WorkspaceMode,
-    WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
+    SearchHitView, SelectionContextView, SettingsView, TerminalChunk, TerminalListView,
+    TerminalView, ThreadOptions, ThreadView, TierView, TurnView, WorkspaceEntriesView,
+    WorkspaceEntryView, WorkspaceMode, WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
 };
 pub use views::{GitActionInfoView, GitActionView, GitCommitOptions};
 pub use worktree::{

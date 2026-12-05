@@ -1,7 +1,6 @@
 pub mod args;
 pub mod budget;
 pub mod catalog;
-pub mod context;
 pub mod error;
 pub mod handler;
 pub mod instructions;

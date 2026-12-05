@@ -201,10 +201,7 @@ function CleanupReport(props: { report: WorktreeCleanupReportView }) {
               reason: protectionText(entry().reason) || causeText(entry().cause),
             })}
             detail={<View class="gap-1">
-              <If when={entry().reclaimableBytes != null}>
-            <Txt size="small" tone="3">{t("worktree.storage.reclaimable", { size: storageSize(entry().reclaimableBytes ?? 0) })}</Txt>
-          </If>
-          <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: shortRef(ref()) })}</Txt>}</If>
+              <If when={entry().checkedBaseRef}>{(ref) => <Txt size="small" tone="3">{t("worktree.checkedBase", { ref: shortRef(ref()) })}</Txt>}</If>
               <If when={entry().detail}>{(text) => <Txt size="code" tone="3">{text()}</Txt>}</If>
               <If when={entry().threadTitles.length > 0}>
                 <Txt size="small" tone="3">{entry().threadTitles.join(" · ")}</Txt>

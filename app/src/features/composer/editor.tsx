@@ -36,6 +36,7 @@ export type ComposerEditor = {
 
 export type EditorOptions = {
   modelLabel: (instanceId: string, model: string) => string;
+  contextOffsets: (text: string) => ReadonlySet<number>;
   onChange: (text: string) => void;
   onSend: () => void;
 };
@@ -106,7 +107,7 @@ export function createComposerEditor(options: EditorOptions): ComposerEditor {
     load: (draft) => {
       if (draft === loaded) return;
       loaded = draft;
-      session.setContent(draftToDoc(draft, options.modelLabel));
+      session.setContent(draftToDoc(draft, options.modelLabel, options.contextOffsets(draft)));
     },
     choose: (entry) => {
       const active = mention();
