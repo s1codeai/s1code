@@ -3,9 +3,11 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use s1_protocol::ErrorCode;
+use s1_protocol::attachment::{MAX_IMAGE_BYTES, workspace_image_mime};
 use s1_protocol::error::RpcError;
-use s1_protocol::ops::WorkspaceFileContent;
+use s1_protocol::ops::{WorkspaceFileContent, WorkspaceImageContent};
 use s1_protocol::workbench::{
     EntryKind, WorkspaceEntries, WorkspaceEntry, WorkspaceSearch, WorkspaceSearchHit,
     WorkspaceSearchKind,
@@ -371,6 +373,42 @@ pub fn read(root: &Path, requested: &str) -> Result<WorkspaceFileContent, RpcErr
         size_bytes: size,
         binary,
         truncated,
+    })
+}
+
+pub fn read_image(root: &Path, requested: &str) -> Result<WorkspaceImageContent, RpcError> {
+    let invalid = || RpcError::new(ErrorCode::InvalidParams).with("path", requested);
+    let mime_type = workspace_image_mime(requested).ok_or_else(invalid)?;
+    let requested_path = Path::new(requested);
+    let relative = if requested_path.is_absolute() {
+        let canonical_root = root.canonicalize().map_err(|_| not_found(requested))?;
+        requested_path
+            .strip_prefix(root)
+            .or_else(|_| requested_path.strip_prefix(&canonical_root))
+            .map_err(|_| invalid())?
+    } else {
+        requested_path
+    };
+    let path = resolve(root, relative.to_str().ok_or_else(invalid)?)?;
+    let metadata = path.metadata().map_err(|_| not_found(requested))?;
+    if !metadata.is_file() {
+        return Err(not_found(requested));
+    }
+    let too_large = || invalid().with("max_bytes", MAX_IMAGE_BYTES);
+    if metadata.len() > MAX_IMAGE_BYTES {
+        return Err(too_large());
+    }
+    let file = File::open(path).map_err(|_| not_found(requested))?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| not_found(requested))?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(too_large());
+    }
+    Ok(WorkspaceImageContent {
+        mime_type: mime_type.into(),
+        data_base64: STANDARD.encode(bytes),
     })
 }
 

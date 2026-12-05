@@ -73,11 +73,15 @@ export function setTerminalTitle(terminalId: string, title: string) {
   terminalTitles.update((current) => new Map(current).set(terminalId, title));
 }
 
+function terminalNumber(terminalId: string): number {
+  const index = workbenchPanes().filter((pane) => pane.kind === "terminal").findIndex((pane) => pane.kind === "terminal" && pane.terminalId === terminalId);
+  return Math.max(index, 0) + 1;
+}
+
 function terminalTitle(terminalId: string): string {
   const named = terminalTitles().get(terminalId);
   if (named) return named;
-  const index = workbenchPanes().filter((pane) => pane.kind === "terminal").findIndex((pane) => pane.kind === "terminal" && pane.terminalId === terminalId);
-  return t("terminal.numbered", { n: String(Math.max(index, 0) + 1) });
+  return t("terminal.numbered", { n: terminalNumber(terminalId) });
 }
 
 function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
@@ -320,6 +324,7 @@ export function Workbench() {
                   <TerminalPanel
                     threadId={currentThread()?.threadId ?? ""}
                     terminalId={(terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId}
+                    terminalNumber={terminalNumber((terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId)}
                     active
                     onReopen={(next) => replaceTerminalPane((terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId, next.terminalId)}
                   />

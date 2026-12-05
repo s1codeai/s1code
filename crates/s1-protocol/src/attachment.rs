@@ -36,6 +36,77 @@ pub struct Attachment {
     pub source: Option<AttachmentSource>,
 }
 
+pub fn workspace_image_mime(path: &str) -> Option<&'static str> {
+    if path.len() > 4096 || path.contains(['\r', '\n']) {
+        return None;
+    }
+    match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "avif" => Some("image/avif"),
+        "bmp" => Some("image/bmp"),
+        "gif" => Some("image/gif"),
+        "ico" => Some("image/x-icon"),
+        "heic" => Some("image/heic"),
+        "heif" => Some("image/heif"),
+        "jpeg" | "jpg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "svg" => Some("image/svg+xml"),
+        "tif" | "tiff" => Some("image/tiff"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+pub const MAX_TOOL_OUTPUT_IMAGES: usize = 8;
+
+pub const MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH: usize = (MAX_IMAGE_BYTES as usize).div_ceil(3) * 4;
+
+pub fn tool_output_images(
+    result: &serde_json::Value,
+) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let mut result = result;
+    while let Some(inner) = result
+        .get("result")
+        .filter(|_| result["error"].is_string() && !result["content"].is_array())
+    {
+        result = inner;
+    }
+    result["content"]
+        .as_array()
+        .or_else(|| result.as_array())
+        .map_or_else(|| std::slice::from_ref(result), Vec::as_slice)
+        .iter()
+        .filter_map(tool_output_image)
+        .take(MAX_TOOL_OUTPUT_IMAGES)
+}
+
+pub fn tool_output_image(block: &serde_json::Value) -> Option<(&str, Option<&str>)> {
+    let block = match block["type"].as_str()? {
+        "content" => &block["content"],
+        _ => block,
+    };
+    if block["type"] == "inputImage" {
+        let (scheme, rest) = block["imageUrl"].as_str()?.split_once(':')?;
+        let (format, data) = rest.split_once(',')?;
+        let (mime, encoding) = format.split_once(';')?;
+        return (scheme.eq_ignore_ascii_case("data")
+            && encoding.eq_ignore_ascii_case("base64")
+            && is_native_image_mime(mime))
+        .then_some((mime, Some(data)));
+    }
+    if block["type"] != "image" {
+        return None;
+    }
+    let (mime, data) = if let Some(source) = block["source"].as_object() {
+        if source.get("type")?.as_str()? != "base64" {
+            return None;
+        }
+        (source.get("media_type")?.as_str()?, source.get("data"))
+    } else {
+        (block["mimeType"].as_str()?, block.get("data"))
+    };
+    is_native_image_mime(mime).then_some((mime, data.and_then(serde_json::Value::as_str)))
+}
+
 pub fn is_native_image_mime(mime_type: &str) -> bool {
     NATIVE_IMAGE_MIME_TYPES
         .iter()

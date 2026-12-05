@@ -149,6 +149,8 @@ pub struct MessageSendParams {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh_context: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<crate::context::MessageContext>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +233,19 @@ pub struct WorkspaceFileContent {
     pub binary: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceImageContent {
+    pub mime_type: String,
+    pub data_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutputImageParams {
+    pub thread_id: ThreadId,
+    pub item_id: ItemId,
+    pub index: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +372,20 @@ op!(
     "workspace.file.read",
     WorkspaceFileParams,
     WorkspaceFileContent
+);
+
+op!(
+    WorkspaceImageRead,
+    "workspace.image.read",
+    WorkspaceFileParams,
+    WorkspaceImageContent
+);
+
+op!(
+    ToolOutputImageRead,
+    "tool.output.image.read",
+    ToolOutputImageParams,
+    WorkspaceImageContent
 );
 
 #[cfg(test)]

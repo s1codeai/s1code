@@ -1,5 +1,6 @@
 use rusqlite::{OptionalExtension, Row, params};
 use s1_protocol::attachment::Attachment;
+use s1_protocol::context::MessageContext;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId, TurnId};
 use s1_protocol::item::{ContextResetReason, DelegatedFrom, Item, ItemBody, ItemStatus};
@@ -22,6 +23,7 @@ pub struct QueuedMessage {
     pub output_schema: Option<Value>,
     pub own_turn: bool,
     pub attachments: Vec<Attachment>,
+    pub context: Option<MessageContext>,
     pub created_at: Timestamp,
 }
 
@@ -41,6 +43,8 @@ struct QueuePayload {
     own_turn: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    context: Option<MessageContext>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +68,7 @@ pub struct NewMessage {
     pub output_schema: Option<Value>,
     pub own_turn: bool,
     pub attachments: Vec<Attachment>,
+    pub context: Option<MessageContext>,
     pub placement: Placement,
 }
 
@@ -105,6 +110,7 @@ fn entry_of(row: (String, String, Option<String>, String, i64)) -> StoreResult<Q
         output_schema: payload.output_schema,
         own_turn: payload.own_turn,
         attachments: payload.attachments,
+        context: payload.context,
         created_at,
     })
 }
@@ -119,6 +125,7 @@ fn payload_of(entry: &QueuedMessage) -> QueuePayload {
         output_schema: entry.output_schema.clone(),
         own_turn: entry.own_turn,
         attachments: entry.attachments.clone(),
+        context: entry.context.clone(),
     }
 }
 
@@ -179,6 +186,7 @@ impl Store {
             fresh_context: message.fresh_context,
             output_schema: message.output_schema,
             attachments: message.attachments,
+            context: message.context,
             created_at: at,
         };
         let position: i64 = match message.placement {
@@ -315,6 +323,7 @@ impl Store {
                 client_msg_id: entry.client_msg_id.clone(),
                 delegated_from: entry.delegated_from.clone(),
                 attachments: entry.attachments.clone(),
+                context: entry.context.clone(),
             },
             created_at: at,
             updated_at: at,

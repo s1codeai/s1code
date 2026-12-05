@@ -1488,6 +1488,15 @@ async fn fake_tools_rich_emits_structured_results_and_truncated_ansi_failure() {
             })
             .unwrap()
     };
+    assert!(
+        items
+            .iter()
+            .any(|item| item.body.viewed_image_path() == Some("parser-flow.svg"))
+    );
+    assert_eq!(
+        payload("web_search")["web_results"][0]["url"],
+        "https://example.com/parser"
+    );
     assert_eq!(payload("web_fetch")["status"], 200);
     assert_eq!(
         payload("mcp__images__preview")["content"][0]["mimeType"],

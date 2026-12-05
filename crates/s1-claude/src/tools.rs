@@ -68,7 +68,8 @@ pub fn approval_action(name: &str, input: &Value, creates: bool) -> ActionCode {
         "read" => ActionCode::Read,
         "grep" => ActionCode::Search,
         "glob" | "ls" => ActionCode::List,
-        "webfetch" | "websearch" => ActionCode::Fetch,
+        "webfetch" => ActionCode::Fetch,
+        "websearch" => ActionCode::Search,
         "agent" | "task" => ActionCode::Delegate,
         _ => ActionCode::Call,
     }
@@ -286,6 +287,7 @@ pub fn task_entries(tasks: &TaskList) -> Vec<PlanEntry> {
 
 #[derive(Clone, Debug, Default)]
 pub struct ToolOutcome {
+    pub image_result: bool,
     pub is_error: bool,
     pub text: String,
     pub structured: Option<Value>,
@@ -364,6 +366,7 @@ impl ToolView<'_> {
                 return body;
             }
             return ItemBody::Generic {
+                viewed_image_path: None,
                 action: ActionCode::Call,
                 tool: tool.to_owned(),
                 target: Some(server.to_owned()),
@@ -378,7 +381,7 @@ impl ToolView<'_> {
             "ls" => self.list_dir(),
             "edit" | "multiedit" | "write" | "notebookedit" => self.edit(),
             "webfetch" => self.generic(ActionCode::Fetch, input_str(self.input, &["url"])),
-            "websearch" => self.generic(ActionCode::Fetch, input_str(self.input, &["query"])),
+            "websearch" => self.web_search(),
             "exitplanmode" => ItemBody::ProposedPlan {
                 text: input_str(self.input, &["plan"])
                     .unwrap_or_default()
@@ -435,11 +438,33 @@ impl ToolView<'_> {
 
     fn generic(&self, action: ActionCode, target: Option<&str>) -> ItemBody {
         ItemBody::Generic {
+            viewed_image_path: None,
             action,
             tool: self.name.to_owned(),
             target: target.map(str::to_owned),
             result: self.generic_result(),
         }
+    }
+
+    fn web_search(&self) -> ItemBody {
+        let mut body = self.generic(ActionCode::Search, input_str(self.input, &["query"]));
+        let Some(output) = self.structured() else {
+            return body;
+        };
+        if output["query"].is_string()
+            && output["durationSeconds"].is_number()
+            && let Some(groups) = output["results"].as_array()
+            && let ItemBody::Generic { result, .. } = &mut body
+        {
+            let results: Vec<_> = groups
+                .iter()
+                .flat_map(|group| s1_protocol::item::WebResult::from_array(&group["content"]))
+                .collect();
+            if !results.is_empty() {
+                *result = Some(serde_json::json!({"web_results": results}));
+            }
+        }
+        body
     }
 
     fn command_output(&self) -> CommandOutput {
@@ -490,6 +515,7 @@ impl ToolView<'_> {
             CommandClass::Search { target } => {
                 let text = self.output_text();
                 ItemBody::ReadSearch {
+                    viewed_image_path: None,
                     action: ActionCode::Search,
                     target,
                     locations: Vec::new(),
@@ -521,6 +547,7 @@ impl ToolView<'_> {
     fn read_target(&self, action: ActionCode, target: Option<String>) -> ItemBody {
         let text = self.output_text();
         ItemBody::ReadSearch {
+            viewed_image_path: None,
             action,
             target: target.unwrap_or_else(|| self.name.to_owned()),
             locations: Vec::new(),
@@ -543,7 +570,15 @@ impl ToolView<'_> {
             .and_then(Value::as_u64)
             .map(|n| n as u32)
             .or_else(|| content.as_deref().map(count_lines));
+        let viewed_image_path = file_name(self.input)
+            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
+            .filter(|_| {
+                self.outcome
+                    .is_some_and(|outcome| outcome.image_result && !outcome.is_error)
+            })
+            .map(|path| self.rel(path));
         ItemBody::ReadSearch {
+            viewed_image_path,
             action: ActionCode::Read,
             target: file_name(self.input)
                 .map(|p| self.rel(p))
@@ -581,6 +616,7 @@ impl ToolView<'_> {
             .or_else(|| self.filenames_preview())
             .or_else(|| self.result_text());
         ItemBody::ReadSearch {
+            viewed_image_path: None,
             action: ActionCode::Search,
             target: input_str(self.input, &["pattern"])
                 .unwrap_or(self.name)
@@ -596,6 +632,7 @@ impl ToolView<'_> {
     fn glob(&self) -> ItemBody {
         let preview = self.filenames_preview().or_else(|| self.result_text());
         ItemBody::ReadSearch {
+            viewed_image_path: None,
             action: ActionCode::List,
             target: input_str(self.input, &["pattern"])
                 .unwrap_or(self.name)
@@ -611,6 +648,7 @@ impl ToolView<'_> {
     fn list_dir(&self) -> ItemBody {
         let text = self.result_text();
         ItemBody::ReadSearch {
+            viewed_image_path: None,
             action: ActionCode::List,
             target: input_str(self.input, &["path"])
                 .map(|p| self.rel(p))
@@ -813,7 +851,7 @@ mod tests {
         );
         assert_eq!(
             approval_action("WebSearch", &json!({}), false),
-            ActionCode::Fetch
+            ActionCode::Search
         );
         assert_eq!(
             approval_action("mcp__github__create_issue", &json!({}), false),
@@ -828,6 +866,7 @@ mod tests {
     #[test]
     fn bash_output_joins_stdout_and_stderr_like_t3() {
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "(Bash completed with no output)".into(),
             structured: Some(json!({"stdout": "line", "stderr": "warn", "interrupted": false})),
@@ -847,6 +886,7 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         let empty = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "(Bash completed with no output)".into(),
             structured: Some(json!({"stdout": "", "stderr": ""})),
@@ -857,6 +897,7 @@ mod tests {
     #[test]
     fn failing_bash_parses_exit_code() {
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: true,
             text: "Exit code 2\nno such file".into(),
             structured: None,
@@ -914,6 +955,7 @@ mod tests {
     #[test]
     fn read_tool_uses_structured_file() {
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "     1\t{".into(),
             structured: Some(
@@ -924,6 +966,7 @@ mod tests {
         assert_eq!(
             view("Read", &input, Some(&outcome)).body(),
             ItemBody::ReadSearch {
+                viewed_image_path: None,
                 action: ActionCode::Read,
                 target: "package.json".into(),
                 locations: Vec::new(),
@@ -938,6 +981,7 @@ mod tests {
     #[test]
     fn write_create_without_patch_diffs_against_empty() {
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "File created successfully".into(),
             structured: Some(
@@ -966,6 +1010,7 @@ mod tests {
     #[test]
     fn edit_uses_structured_patch_hunks() {
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "ok".into(),
             structured: Some(json!({
@@ -999,6 +1044,7 @@ mod tests {
     fn mcp_and_generic_tools() {
         let input = json!({"title": "x"});
         let outcome = ToolOutcome {
+            image_result: false,
             is_error: false,
             text: "created".into(),
             structured: None,
@@ -1006,6 +1052,7 @@ mod tests {
         assert_eq!(
             view("mcp__github__create_issue", &input, Some(&outcome)).body(),
             ItemBody::Generic {
+                viewed_image_path: None,
                 action: ActionCode::Call,
                 tool: "create_issue".into(),
                 target: Some("github".into()),

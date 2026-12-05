@@ -21,7 +21,8 @@ import {
   recentFiles,
   setFileTreeOpen,
 } from "../shell/state";
-import { addToChat } from "./actions";
+import { SelectionMenu } from "./SelectionMenu";
+import { mentionRecord } from "./selection";
 import { openInEditor } from "./editors";
 import { FileActions, FileBody, FileCrumbs, loadFile } from "./FileView";
 import { gitRevision } from "./git";
@@ -151,7 +152,7 @@ function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
       <MenuItem label={t("files.copyPath")} onSelect={() => copyText(root() ? `${root()}/${props.path}` : props.path)} />
       <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
       <MenuSeparator />
-      <MenuItem label={t("files.addToChat")} onSelect={() => addToChat(`@${props.path}`)} />
+      <SelectionMenu record={() => mentionRecord(props.path)} testID="file-tree" />
     </>
   );
 }

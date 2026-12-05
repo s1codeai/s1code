@@ -16,7 +16,7 @@ const COMPACT_CHARS: usize = 240;
 const SIDE_CHAT_DIGEST_CHARS: usize = 8_000;
 const SIDE_CHAT_MIN_PARTIAL_CHARS: usize = 80;
 
-const SIDE_CHAT_FRAMING: &str = "You are in a side chat the user opened next to their main chat. Answer the question at the end of this message. Treat the main chat context below as background only: do not continue, resume, or redo the main chat's task unless the user explicitly asks you to.";
+const SIDE_CHAT_FRAMING: &str = "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
 
 pub struct Transferred {
     pub text: String,
@@ -408,10 +408,16 @@ fn side_chat_digest(items: &[Item], budget: usize) -> String {
 
 fn side_chat_block(store: &Store, transfer: &ContextTransfer) -> StoreResult<String> {
     let (items, _) = covered_timeline(store, transfer)?;
-    let digest = side_chat_digest(&items, SIDE_CHAT_DIGEST_CHARS);
-    Ok(format!(
-        "{SIDE_CHAT_FRAMING}\n\nMain chat context (oldest first; older messages may be omitted):\n{digest}\n\nSide chat question:"
-    ))
+    let header = "Main chat context (oldest first; older messages may be omitted):";
+    let footer = format!(
+        "Use s1_thread_read on thread {} to see the main thread's live state.",
+        transfer.source_thread_id
+    );
+    let prefix = format!("{SIDE_CHAT_FRAMING}\n\n{header}\n");
+    let suffix = format!("\n\n{footer}\n\nSide chat question:");
+    let reserved = prefix.chars().count() + suffix.chars().count();
+    let digest = side_chat_digest(&items, SIDE_CHAT_DIGEST_CHARS.saturating_sub(reserved));
+    Ok(format!("{prefix}{digest}{suffix}"))
 }
 
 pub fn transferred_context(store: &Store, thread: &ThreadId) -> StoreResult<Option<Transferred>> {
@@ -497,6 +503,7 @@ mod tests {
                 client_msg_id: None,
                 delegated_from: None,
                 attachments: Vec::new(),
+                context: None,
             })
         };
         let agent = |text: &str| message(ItemBody::AgentMsg { text: text.into() });

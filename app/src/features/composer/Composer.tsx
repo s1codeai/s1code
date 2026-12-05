@@ -93,7 +93,7 @@ export function Composer() {
     sending.set(true);
     try {
       if (side !== null) {
-        if (await newSideChat(side)) setDraft(threadId, "");
+        if (await newSideChat(side) && draftOf(threadId) === text) setDraft(threadId, "");
         return;
       }
       if (threadId && isClearCommand(text)) {
@@ -106,7 +106,7 @@ export function Composer() {
       const arm = freshArm(threadId);
       const result = await scope.sendMessage(text, arm !== undefined);
       if (result.ok) {
-        setDraft(threadId, "");
+        if (draftOf(threadId) === text) setDraft(threadId, "");
         if (threadId && arm !== undefined) disarmFresh(threadId, arm);
       } else report(result);
     } catch {

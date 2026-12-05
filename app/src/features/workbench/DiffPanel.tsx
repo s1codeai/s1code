@@ -7,7 +7,7 @@ import { Kbd } from "../../ui/Kbd";
 import { DiffCounts } from "../thread/FileList";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator, MenuTrigger, SubMenu } from "../../ui/Menu";
-import { PatchView, type DiffFile, type DiffViewRef } from "../../ui/PatchView";
+import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "../../ui/PatchView";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -16,6 +16,10 @@ import { openFileInWorkbench, selectedFile } from "../shell/state";
 import { gitRevision, refreshGit } from "./git";
 import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 import { PanelBar } from "../../ui/PanelBar";
+
+import { SelectionMenu } from "./SelectionMenu";
+import { diffRecord } from "./selection";
+import { trackSelection } from "./selectionState";
 
 export type DiffScope = "base" | "uncommitted" | "turn" | "thread" | "commit";
 
@@ -328,6 +332,12 @@ function FileHeader(props: { file: DiffFile; onToggle: () => void }) {
 }
 
 export function DiffPanel(props: { width: number }) {
+  const range = signal<DiffLineRange | null>(null);
+  const selection = () => {
+    const lines = range();
+    return lines ? diffRecord(fullPatch(), files().map((file) => file.path), lines) : null;
+  };
+  trackSelection(() => "changes", selection);
   restoreOptions();
   let view: DiffViewRef | undefined;
   let lastKey = "";
@@ -388,6 +398,11 @@ export function DiffPanel(props: { width: number }) {
               </View>
             </If>
             <IconButton icon="refresh" size={28} iconSize={14} label={t("diff.refresh")} tooltip={<Tip label={t("diff.refresh")} shortcut="mod+r" placement="bottom" />} onPress={refresh} testID="diff-refresh" />
+            <If when={selection()}>
+              <Menu label={t("context.selectionActions")} trigger={<MenuIconTrigger icon="chat" label={t("context.selectionActions")} testID="diff-selection-actions" />}>
+                <SelectionMenu record={selection} testID="diff" />
+              </Menu>
+            </If>
             <OptionsMenu
               onRefresh={refresh}
               onCollapseAll={() => files().forEach((file) => view?.collapseFile(file.path))}
@@ -464,6 +479,7 @@ export function DiffPanel(props: { width: number }) {
                   <PatchView
                     testID="workbench-diff"
                     patch={fullPatch()}
+                    onSelectionChange={(lines) => range.set(lines)}
                     layout={options().layout === "split" && props.width >= 640 ? "split" : "unified"}
                     softWrap={options().wrap}
                     viewRef={(ref) => {

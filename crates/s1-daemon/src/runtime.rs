@@ -418,7 +418,7 @@ impl Runtime {
                     return;
                 }
                 (
-                    crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id)),
+                    crate::mcp::prompt::provider_text(&entry, |id| self.context_thread(id)),
                     self.saved_attachments(&entry),
                 )
             }
@@ -647,13 +647,14 @@ impl Runtime {
         }
     }
 
-    fn context_thread(&self, id: &str) -> Option<crate::mcp::context::ThreadRecord> {
+    fn context_thread(&self, id: &str) -> Option<s1_provider::context::ThreadRecord> {
         self.store()
             .thread(&ThreadId::from_raw(id))
             .ok()
-            .map(|thread| crate::mcp::context::ThreadRecord {
+            .map(|thread| s1_provider::context::ThreadRecord {
                 thread_id: thread.thread_id.to_string(),
                 title: thread.title,
+                environment_id: crate::mcp::LOCAL_ENVIRONMENT.into(),
             })
     }
 
@@ -685,7 +686,7 @@ impl Runtime {
     }
 
     fn deliver_into_turn(&mut self, entry: QueuedMessage, turn_id: &TurnId) -> bool {
-        let text = crate::mcp::prompt::provider_text(&entry, |_, id| self.context_thread(id));
+        let text = crate::mcp::prompt::provider_text(&entry, |id| self.context_thread(id));
         if !self.deliver_message(&entry, turn_id, now_ms()) {
             return false;
         }
@@ -1010,9 +1011,16 @@ impl Runtime {
         self.permissions.values().any(|p| p.tool_key == tool_key)
     }
 
-    fn on_tool(&mut self, key: String, status: ItemStatus, body: ItemBody, urgent: bool) {
+    fn on_tool(&mut self, key: String, status: ItemStatus, mut body: ItemBody, urgent: bool) {
         if self.turn.is_none() {
             return;
+        }
+        if let ItemBody::Generic {
+            result: Some(result),
+            ..
+        } = &mut body
+        {
+            crate::tool_images::retain_served_bytes(result);
         }
         let known = self.tools.contains_key(&key);
         if !known {
@@ -1772,6 +1780,7 @@ impl Runtime {
                     agent_id,
                 }),
                 attachments: Vec::new(),
+                context: None,
             },
             now_ms(),
         );

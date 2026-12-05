@@ -10,12 +10,14 @@ use s1_daemon::engine::Engine;
 use s1_daemon::server;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
-use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::item::{ItemBody, SystemCode};
+use s1_protocol::event::ThreadEvent;
+use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId};
+use s1_protocol::item::{Item, ItemBody, SystemCode};
 use s1_protocol::model::ThreadStatus;
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
-    ThreadCreateParams,
+    ThreadCreateParams, ThreadHistory, ThreadHistoryParams, ToolOutputImageParams,
+    ToolOutputImageRead,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_transport::LocalListener;
@@ -128,6 +130,7 @@ impl Client {
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
                 fresh_context: false,
+                context: None,
             })
             .await
             .unwrap()
@@ -249,6 +252,221 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     let status = client.store.env().thread(&id).unwrap().status;
     assert_ne!(status, ThreadStatus::Idle);
     drop(restarted);
+}
+
+fn is_tool_image(item: &Item) -> bool {
+    matches!(&item.body, ItemBody::Generic { tool, .. } if tool == "mcp__images__preview")
+}
+
+fn assert_image_markers(item: &Item, expected: &[&str]) {
+    let ItemBody::Generic {
+        result: Some(result),
+        ..
+    } = &item.body
+    else {
+        panic!("missing tool result");
+    };
+    let images: Vec<_> = s1_protocol::attachment::tool_output_images(result).collect();
+    assert_eq!(
+        images,
+        expected
+            .iter()
+            .map(|mime| (*mime, None))
+            .collect::<Vec<_>>()
+    );
+    assert!(serde_json::to_vec(item).unwrap().len() < 1024);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tool_images_are_loaded_separately_from_live_replay_and_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let db = dir.path().join("s1code.db");
+    let socket = dir.path().join("d.sock");
+    let daemon = Daemon::start(&db, &socket);
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
+
+    let project = client
+        .handle
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: workspace.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    let id = client
+        .handle
+        .request::<ThreadCreate>(&ThreadCreateParams {
+            project_id: project.project_id,
+            agent_id: "fake".into(),
+            title: Some("Inspect images".into()),
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: Some("tools-rich".into()),
+            effort: None,
+            interaction_mode: None,
+        })
+        .await
+        .unwrap()
+        .thread_id;
+    client.handle.watch(id.clone(), None);
+    client
+        .until("initial snapshot", |c| c.store.thread(&id).is_some())
+        .await;
+    client.send(&id, "Inspect the parser").await;
+    client
+        .until("tool image and completed turn", |c| {
+            c.store.thread(&id).is_some_and(|t| {
+                t.items().any(is_tool_image)
+                    && t.turns().last().is_some_and(|turn| turn.ended_at.is_some())
+            })
+        })
+        .await;
+    let item = client
+        .store
+        .thread(&id)
+        .unwrap()
+        .items()
+        .find(|item| is_tool_image(item))
+        .unwrap();
+    assert_image_markers(item, &["image/png"]);
+    let params = ToolOutputImageParams {
+        thread_id: id.clone(),
+        item_id: item.item_id.clone(),
+        index: 0,
+    };
+    let image = client
+        .handle
+        .request::<ToolOutputImageRead>(&params)
+        .await
+        .unwrap();
+    assert_eq!(image.mime_type, "image/png");
+    assert!(image.data_base64.starts_with("iVBORw0KGgo"));
+    assert_eq!(
+        client
+            .handle
+            .request::<ToolOutputImageRead>(&ToolOutputImageParams {
+                index: 1,
+                ..params.clone()
+            })
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        client
+            .handle
+            .request::<ToolOutputImageRead>(&ToolOutputImageParams {
+                thread_id: ThreadId::new(),
+                ..params.clone()
+            })
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+
+    drop(daemon);
+    client
+        .until("offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    let store = Store::open(&db).unwrap();
+    let mut missed = store.item(&id, &params.item_id).unwrap().unwrap();
+    missed.item_id = ItemId::new();
+    let missed_id = missed.item_id.clone();
+    let large_images = ["A".repeat(12 * 1024 * 1024), "B".repeat(12 * 1024 * 1024)];
+    let ItemBody::Generic { result, .. } = &mut missed.body else {
+        panic!("missing tool result");
+    };
+    *result = Some(serde_json::json!({"content": [
+        {"type": "image", "mimeType": "image/png", "data": large_images[0]},
+        {"type": "image", "mimeType": "image/webp", "data": large_images[1]},
+    ]}));
+    store
+        .append(
+            &id,
+            &ThreadEvent::for_item(missed),
+            s1_protocol::model::now_ms(),
+        )
+        .unwrap();
+    drop(store);
+
+    let _restarted = Daemon::start(&db, &socket);
+    client
+        .until("replayed image after restart", |c| {
+            c.link == Link::Online
+                && c.store
+                    .thread(&id)
+                    .is_some_and(|t| t.item(&missed_id).is_some())
+        })
+        .await;
+    assert_image_markers(
+        client.store.thread(&id).unwrap().item(&missed_id).unwrap(),
+        &["image/png", "image/webp"],
+    );
+    assert_eq!(
+        client
+            .handle
+            .request::<ToolOutputImageRead>(&params)
+            .await
+            .unwrap(),
+        image
+    );
+    for (index, (mime, data)) in ["image/png", "image/webp"]
+        .into_iter()
+        .zip(&large_images)
+        .enumerate()
+    {
+        let fetched = client
+            .handle
+            .request::<ToolOutputImageRead>(&ToolOutputImageParams {
+                item_id: missed_id.clone(),
+                index: index as u32,
+                ..params.clone()
+            })
+            .await
+            .unwrap();
+        assert_eq!(fetched.mime_type, mime);
+        assert!(&fetched.data_base64 == data);
+    }
+    let history = client
+        .handle
+        .request::<ThreadHistory>(&ThreadHistoryParams {
+            thread_id: id.clone(),
+            before_item: missed_id.clone(),
+            limit: 100,
+        })
+        .await
+        .unwrap();
+    assert_image_markers(
+        history
+            .items
+            .iter()
+            .find(|item| item.item_id == params.item_id)
+            .unwrap(),
+        &["image/png"],
+    );
+
+    let mut fresh = Client::connect(&socket);
+    fresh
+        .until("fresh client online", |c| c.link == Link::Online)
+        .await;
+    fresh.handle.watch(id.clone(), None);
+    fresh
+        .until("snapshot with both tool items", |c| {
+            c.store
+                .thread(&id)
+                .is_some_and(|t| t.item(&missed_id).is_some())
+        })
+        .await;
+    let thread = fresh.store.thread(&id).unwrap();
+    assert_image_markers(thread.item(&params.item_id).unwrap(), &["image/png"]);
+    assert_image_markers(
+        thread.item(&missed_id).unwrap(),
+        &["image/png", "image/webp"],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

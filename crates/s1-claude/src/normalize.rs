@@ -832,10 +832,19 @@ impl Turn {
             if !self.tools.contains_key(id) {
                 continue;
             }
+            let content = result.get("content");
+            let image_result = content
+                .and_then(Value::as_array)
+                .is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "image"));
             let outcome = ToolOutcome {
+                image_result,
                 is_error: result.get("is_error").and_then(Value::as_bool) == Some(true),
                 text: tool_result_text(result.get("content")),
-                structured: structured.clone(),
+                structured: structured.clone().or_else(|| {
+                    (image_result && crate::tools::is_mcp_tool(&self.tools[id].name).is_some())
+                        .then(|| content.cloned())
+                        .flatten()
+                }),
             };
             let executed = non_execution_kind(frame, id).is_none();
             let status = tool_result_status(frame, result, self.interrupted);
@@ -1526,6 +1535,17 @@ mod tests {
         assert!(matches!(
             out.as_slice(),
             [DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }] if matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::Cancelled, .. })
+        ));
+    }
+
+    #[test]
+    fn read_image_result_keeps_the_workspace_path() {
+        let mut f = Fixture::new();
+        f.feed(json!({"type":"assistant","message":{"id":"read","content":[{"type":"tool_use","id":"read_image","name":"Read","input":{"file_path":"mockup.png"}}]}}));
+        f.feed(json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"read_image","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}]}]}}));
+        assert!(f.take().iter().any(
+            |event| matches!(event, DriverEvent::Tool { status: ItemStatus::Completed, body, .. }
+            if serde_json::to_value(body).unwrap()["viewed_image_path"] == "mockup.png")
         ));
     }
 

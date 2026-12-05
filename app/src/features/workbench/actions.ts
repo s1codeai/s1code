@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
 import {
   allThreads,
+  composerDrafts,
   cancelRunFor,
   currentThread,
   deleteThread,
@@ -13,6 +14,8 @@ import { forkThread } from "../../store/workbench";
 import { askChoice, askConfirm } from "../shell/confirm";
 import { report } from "../shell/feedback";
 import {
+  activeWorkbenchPane,
+  appendDraftContext,
   closeWorkbenchPane,
   draftOf,
   setDraft,
@@ -20,11 +23,15 @@ import {
   openSideChat,
   openTerminalPane,
   openWorkbench,
+  requestDraftFocus,
+  recentlyFocusedChats,
   toggleActiveKind,
   type WorkbenchPane,
 } from "../shell/state";
 import { openTerminal } from "./TerminalPanel";
 import { sideScope } from "../thread/scope";
+import type { SelectionRecord } from "./selection";
+import { activeSelection } from "./selectionState";
 
 export type LauncherKind = "changes" | "files" | "terminal" | "pr" | "side";
 
@@ -40,10 +47,6 @@ export const launcherEntries: LauncherEntry[] = [
 
 export const isSideChat = (thread: ThreadView | undefined) => thread?.creationSource === "sideChat";
 
-export function hasUserMessage(thread: ThreadView | undefined): boolean {
-  return thread !== undefined && thread.updatedAt > thread.createdAt;
-}
-
 export function launcherBlocked(kind: LauncherKind): string | null {
   const thread = currentThread();
   if (!thread) return t("workbench.launcher.noThread");
@@ -51,7 +54,7 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   if (kind === "terminal" && !terminalSupported()) return t("workbench.launcher.terminalUnsupported");
   if (kind === "side") {
     if (isSideChat(thread)) return t("workbench.launcher.sideInSide");
-    if (!hasUserMessage(thread)) return t("workbench.launcher.sideNeedsMessage");
+    if (!thread.hasActivity) return t("workbench.launcher.sideNeedsMessage");
   }
   return null;
 }
@@ -67,18 +70,39 @@ export async function newTerminal() {
   openTerminalPane(summary.terminalId);
 }
 
+async function createSideChat(thread: ThreadView): Promise<string | undefined> {
+  const result = await forkThread(thread.threadId, undefined, thread.envId);
+  if (!result.ok || !result.id) {
+    report(result);
+    return undefined;
+  }
+  return result.id;
+}
+
 export async function newSideChat(question?: string): Promise<boolean> {
   const thread = currentThread();
   if (!thread || launcherBlocked("side")) return false;
-  const result = await forkThread(thread.threadId, undefined, thread.envId);
-  const threadId = result.id;
-  if (!result.ok || !threadId) {
-    report(result);
-    return false;
-  }
+  const text = question?.trim();
+  const context = text ? composerDrafts.context(thread.threadId, text) : undefined;
+  const threadId = await createSideChat(thread);
+  if (!threadId) return false;
   openSideChat(threadId, thread.envId, thread.threadId);
-  if (question && question.trim()) report(await sendMessageTo(thread.envId, threadId, question.trim()));
+  if (text) {
+    const sent = await sendMessageTo(thread.envId, threadId, text, false, context);
+    if (!sent.ok) {
+      report(sent);
+      return false;
+    }
+  }
   return true;
+}
+
+export function newSideChatFromSelection() {
+  const pane = activeWorkbenchPane();
+  const thread = currentThread();
+  const selection = pane && thread ? activeSelection(thread.threadId, pane.id) : null;
+  if (selection) void addToSideChat(selection, true);
+  else void newSideChat();
 }
 
 export function launch(kind: LauncherKind) {
@@ -116,9 +140,10 @@ export async function closePane(pane: WorkbenchPane) {
   }
   if (pane.kind === "chat") {
     const thread = threadOf(pane);
-    if (thread && isSideChat(thread) && !hasUserMessage(thread)) {
+    if (thread && isSideChat(thread) && !thread.hasActivity && !thread.busy) {
       closeWorkbenchPane(pane.id);
       forgetPane(pane.id);
+      setDraft(pane.threadId, "");
       void deleteThread(thread);
       return;
     }
@@ -143,12 +168,30 @@ export function sideQuestion(text: string): string | null {
   return (match[2] ?? "").trim();
 }
 
-export function addToChat(reference: string) {
-  const threadId = currentThread()?.threadId ?? null;
+function addSelection(threadId: string, record: SelectionRecord) {
+  if (appendDraftContext(threadId, { ...record, version: 1, contextId: "" })) {
+    requestDraftFocus(threadId);
+  } else {
+    report({ ok: false }, () => t("context.addFailed"));
+  }
+}
+
+export function addToChat(record: SelectionRecord) {
+  const threadId = currentThread()?.threadId;
+  if (threadId) addSelection(threadId, record);
+}
+
+export async function addToSideChat(record: SelectionRecord, alwaysNew = false) {
+  const parent = currentThread();
+  if (!parent || launcherBlocked("side")) return;
+  const existing = alwaysNew ? undefined : recentlyFocusedChats().find((pane) => {
+    const thread = threadOf(pane);
+    return thread?.envId === parent.envId && thread.parentThreadId === parent.threadId && isSideChat(thread);
+  });
+  const threadId = existing?.threadId ?? await createSideChat(parent);
   if (!threadId) return;
-  const draft = draftOf(threadId);
-  const spacer = draft.length === 0 || draft.endsWith(" ") || draft.endsWith("\n") ? "" : " ";
-  setDraft(threadId, `${draft}${spacer}${reference} `);
+  openSideChat(threadId, parent.envId, parent.threadId);
+  addSelection(threadId, record);
 }
 
 export function sideChatAnswer(): string {

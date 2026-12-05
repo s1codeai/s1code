@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use s1_protocol::attachment::Attachment;
+use s1_protocol::context::plain_context_text;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::Timestamp;
@@ -116,7 +117,7 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             {
                 Some(Message {
                     role: Role::User,
-                    text: text.clone(),
+                    text: plain_context_text(text).into_owned(),
                     attachments: attachments.clone(),
                 })
             }
@@ -436,7 +437,7 @@ pub fn prompt(kind: &Kind, project: Option<&str>, context: &Context) -> String {
         Kind::Initial(_) => format!(
             "{}\n\nUser message:\n{}{}",
             initial_prompt(project),
-            limit_message(&context.message, MAX_CONTEXT),
+            limit_message(&plain_context_text(&context.message), MAX_CONTEXT),
             suffix(&context.attachments)
         ),
         Kind::Regenerate { previous } => format!(
@@ -482,7 +483,7 @@ pub fn sanitize(raw: &str) -> String {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         });
-    let title = decoded.as_deref().unwrap_or(raw);
+    let title = plain_context_text(decoded.as_deref().unwrap_or(raw));
     let first = title.trim().lines().next().unwrap_or_default().trim();
     let normalized = unquote(first)
         .split_whitespace()
@@ -652,6 +653,16 @@ mod tests {
             text: text.into(),
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn generated_titles_use_context_labels() {
+        assert_eq!(
+            sanitize(
+                r#"{"title":"Review [parser.rs +13 to +14](s1-context://v1/review-comment/ctx_1)"}"#
+            ),
+            "Review parser.rs +13 to +14"
+        );
     }
 
     #[test]

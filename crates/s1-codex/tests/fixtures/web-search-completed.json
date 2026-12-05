@@ -1,0 +1,32 @@
+{
+  "method": "item/completed",
+  "params": {
+    "item": {
+      "type": "webSearch",
+      "id": "ws",
+      "query": "Rust programming language official homepage",
+      "action": {
+        "type": "search",
+        "query": "Rust programming language official homepage",
+        "queries": null
+      },
+      "results": [
+        {
+          "type": "text_result",
+          "domain": "www.zetcode.com",
+          "ref_id": "turn0search0",
+          "snippet": "This is an introduction to the Rust programming language. ... ## Rust Programming Language ... For current instructions, see the official installation page https://www.rust-lang.org/tools/install.",
+          "title": "Introduction to Rust - the Rust programming language",
+          "url": "https://www.zetcode.com/rust/intro/"
+        }
+      ],
+      "startedAtMs": 1796392952282,
+      "completedAtMs": 1796392954846
+    },
+    "threadId": "t",
+    "turnId": "u",
+    "contentTokenCount": null,
+    "completedAtMs": 1796392954846
+  },
+  "emittedAtMs": 1796392954853
+}

@@ -53,6 +53,7 @@ export type {
   PlanEntryView,
   ProjectKind,
   ProjectView,
+  SelectionContextView,
   SettingsView,
   SystemCode,
   ThreadStatus,
@@ -410,8 +411,20 @@ export async function answerQuestion(requestId: string, answers: AnswerView[]): 
   return answerQuestionFor(selected.envId, selected.threadId, requestId, answers);
 }
 
-export async function sendMessageTo(envId: string, threadId: string, text: string, freshContext = false): Promise<ActionResult> {
-  return Client.sendMessage(envId, threadId, text, freshContext);
+export const composerDrafts = {
+  restore: (json: string) => Client.draftsRestore(json),
+  snapshot: () => Client.draftsSnapshot(),
+  text: (threadId: string) => Client.draftText(threadId),
+  setText: (threadId: string, text: string) => Client.draftSetText(threadId, text),
+  addContext: (threadId: string, record: object) => Client.draftAddContext(threadId, JSON.stringify(record)),
+  referenceOffsets: (threadId: string, text: string) => Client.draftReferenceOffsets(threadId, text),
+  context: (threadId: string, text: string) => Client.draftContext(threadId, text),
+};
+
+export async function sendMessageTo(
+  envId: string, threadId: string, text: string, freshContext = false, context = composerDrafts.context(threadId, text),
+): Promise<ActionResult> {
+  return Client.sendMessage(envId, threadId, text, freshContext, context);
 }
 
 export async function sendMessage(text: string, freshContext = false): Promise<ActionResult> {
@@ -481,9 +494,11 @@ export async function ensureScratchProject(): Promise<ActionResult> {
   return result;
 }
 
+export const plainContextText = (text: string) => Client.plainContextText(text);
+
 function readableTokens(text: string): string {
-  return text
-    .replace(/\[([^[\]\n]{0,512})\]\((?:s1-context:\/\/v1\/thread\/[A-Za-z0-9_-]+|\.\/[^)\s]+)\)/g, "$1")
+  return plainContextText(text)
+    .replace(/\[([^[\]\n]{0,512})\]\(\.\/[^)\s]+\)/g, "$1")
     .replace(/model:([^\s/]+)\/(\S+)/g, (token: string, agentId: string, modelId: string) => {
       const name = agentsSignal().find((agent) => agent.agentId === agentId)?.models.find((model) => model.modelId === modelId)?.name;
       return name ? name.replace(/ \((?:none|minimal|low|medium|high|xhigh|max|ultra)\)$/i, "") : token;
@@ -585,6 +600,14 @@ export const subagentItem = (id: string) => subagentItems.get(id)?.value();
 export function subagentItemForRowLayout(id: string) {
   subagentRev();
   return untracked(() => subagentItems.get(id)?.value());
+}
+
+export function workspaceImageRead(envId: string, threadId: string, path: string) {
+  return Client.workspaceImageRead(envId, threadId, path);
+}
+
+export function toolOutputImageRead(envId: string, threadId: string, itemId: string, index: number) {
+  return Client.toolOutputImageRead(envId, threadId, itemId, index);
 }
 
 export async function workspaceFileRead(threadId: string, path: string, envId: string = LOCAL): Promise<FileTextView> {

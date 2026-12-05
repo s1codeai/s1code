@@ -1,5 +1,7 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
+use s1_protocol::context::plain_context_text;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::item::ItemBody;
 use s1_protocol::model::{ThreadSummary, Timestamp};
@@ -279,7 +281,7 @@ fn rank_title(
     now: Timestamp,
     typos: bool,
 ) -> Option<Ranked> {
-    let title = fold(&thread.title);
+    let title = fold(&plain_context_text(&thread.title));
     let branch = thread
         .branch
         .as_deref()
@@ -478,11 +480,11 @@ fn message_hits(
                     text,
                     delegated_from: None,
                     ..
-                } => (Source::User, text),
-                ItemBody::AgentMsg { text } => (Source::Assistant, text),
+                } => (Source::User, plain_context_text(text)),
+                ItemBody::AgentMsg { text } => (Source::Assistant, Cow::Borrowed(text.as_str())),
                 _ => continue,
             };
-            let Some((quality, offset)) = message_quality(text, query, exact) else {
+            let Some((quality, offset)) = message_quality(&text, query, exact) else {
                 continue;
             };
             let better = best.as_ref().is_none_or(|current| {
@@ -504,7 +506,7 @@ fn message_hits(
                 count += 1;
             }
             if better {
-                let folded = fold(text);
+                let folded = fold(&text);
                 best = Some(MessageHit {
                     thread: (*thread).clone(),
                     source,
@@ -600,8 +602,8 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
         .map(|(thread, _)| Match {
             thread_id: thread.thread_id.clone(),
             project_id: thread.project_id.clone(),
-            title: thread.title.clone(),
-            link: thread_link(&thread.thread_id, Some(&thread.title)),
+            title: plain_context_text(&thread.title).into_owned(),
+            link: thread_link(&thread.thread_id, Some(&plain_context_text(&thread.title))),
             source: Source::Title,
             snippet: None,
             message_created_at: None,
@@ -610,8 +612,11 @@ pub fn search(cx: &Context<'_>, args: SearchArgs) -> ToolResult<SearchResult> {
     matches.extend(messages.into_iter().map(|hit| Match {
         thread_id: hit.thread.thread_id.clone(),
         project_id: hit.thread.project_id.clone(),
-        title: hit.thread.title.clone(),
-        link: thread_link(&hit.thread.thread_id, Some(&hit.thread.title)),
+        title: plain_context_text(&hit.thread.title).into_owned(),
+        link: thread_link(
+            &hit.thread.thread_id,
+            Some(&plain_context_text(&hit.thread.title)),
+        ),
         source: hit.source,
         snippet: Some(snippet(&hit.text, hit.offset)),
         message_created_at: Some(IsoTime(hit.created_at)),

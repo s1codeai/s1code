@@ -158,6 +158,7 @@ pub struct ThreadView {
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
     pub busy: bool,
+    pub has_activity: bool,
     pub worktree_path: Option<String>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
@@ -256,7 +257,13 @@ pub struct AttachmentView {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ImageView {
     pub mime_type: String,
-    pub src: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct WebResultView {
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub snippet: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -293,6 +300,62 @@ pub struct TerminalChunk {
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct SelectionContextView {
+    pub context_id: String,
+    pub title: String,
+    pub range: String,
+    pub excerpt: String,
+    pub offsets: Vec<u32>,
+    pub line_start: Option<u32>,
+    pub line_end: Option<u32>,
+}
+
+impl From<&s1_protocol::context::ContextRecord> for SelectionContextView {
+    fn from(record: &s1_protocol::context::ContextRecord) -> Self {
+        use s1_protocol::context::ContextRecord;
+        let (title, range, excerpt, line_start, line_end) = match record {
+            ContextRecord::Terminal {
+                terminal_label,
+                line_start,
+                line_end,
+                text,
+                ..
+            } => (
+                terminal_label.clone(),
+                String::new(),
+                text.clone(),
+                Some(*line_start),
+                Some(*line_end),
+            ),
+            ContextRecord::ReviewComment {
+                file_path,
+                range_label,
+                diff,
+                ..
+            } => (
+                file_path.clone(),
+                range_label.clone(),
+                diff.clone(),
+                None,
+                None,
+            ),
+            ContextRecord::Mention { path, .. } => {
+                (path.clone(), String::new(), String::new(), None, None)
+            }
+        };
+        Self {
+            context_id: record.context_id().to_owned(),
+            title,
+            range,
+            excerpt,
+            line_start,
+            line_end,
+            offsets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ItemView {
     pub item_id: String,
     pub turn_id: String,
@@ -310,6 +373,9 @@ pub struct ItemView {
     pub preview: String,
     pub tool: String,
     pub images: Vec<ImageView>,
+    pub viewed_image: Option<String>,
+    pub web_results: Vec<WebResultView>,
+    pub web_search: bool,
     pub added: u32,
     pub removed: u32,
     pub hunks: Vec<HunkView>,
@@ -331,6 +397,7 @@ pub struct ItemView {
     pub questions: Vec<QuestionView>,
     pub answers: Vec<AnswerView>,
     pub attachments: Vec<AttachmentView>,
+    pub selection_context: Vec<SelectionContextView>,
     pub system_code: Option<SystemCode>,
     pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
@@ -475,7 +542,7 @@ pub fn thread(
                 preview: result.preview.clone(),
                 completed_at: result.completed_at as f64,
             }),
-        title: t.title.clone(),
+        title: s1_protocol::context::plain_context_text(&t.title).into_owned(),
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
@@ -483,6 +550,7 @@ pub fn thread(
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),
         busy: status.is_busy(),
+        has_activity: t.last_seq > 0,
         worktree_path: t.worktree_path.clone().filter(|path| !path.is_empty()),
         git_status: t.git_status.as_ref().map(|git| GitStatusView {
             branch: git.branch.clone(),
@@ -563,6 +631,13 @@ pub fn item(i: &Item) -> ItemView {
         preview: String::new(),
         tool: String::new(),
         images: Vec::new(),
+        viewed_image: (i.status == s1_protocol::item::ItemStatus::Completed)
+            .then_some(i.body.viewed_image_path())
+            .flatten()
+            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
+            .map(str::to_owned),
+        web_results: Vec::new(),
+        web_search: false,
         added: 0,
         removed: 0,
         hunks: Vec::new(),
@@ -584,6 +659,7 @@ pub fn item(i: &Item) -> ItemView {
         questions: Vec::new(),
         answers: Vec::new(),
         attachments: Vec::new(),
+        selection_context: Vec::new(),
         system_code: None,
         reset_reason: None,
         created_at: i.created_at as f64,
@@ -595,7 +671,24 @@ pub fn item(i: &Item) -> ItemView {
             delegated_from,
             client_msg_id,
             attachments,
+            context,
         } => {
+            if let Some(context) = context {
+                view.selection_context = context
+                    .records
+                    .iter()
+                    .map(SelectionContextView::from)
+                    .collect();
+                for (record, offset) in context.reference_offsets(text) {
+                    if let Some(view) = view
+                        .selection_context
+                        .iter_mut()
+                        .find(|view| view.context_id == record.context_id())
+                    {
+                        view.offsets.push(offset);
+                    }
+                }
+            }
             view.text = text.clone();
             view.attachments = attachments
                 .iter()
@@ -739,8 +832,22 @@ pub fn item(i: &Item) -> ItemView {
             ..
         } => {
             if let Some(result) = result {
-                view.preview = generic_preview(result);
+                view.web_results = s1_protocol::item::WebResult::from_array(&result["web_results"])
+                    .into_iter()
+                    .map(|result| WebResultView {
+                        title: result.title,
+                        url: result.url,
+                        snippet: result.snippet,
+                    })
+                    .collect();
+                if view.web_results.is_empty() {
+                    view.preview = generic_preview(result);
+                }
                 view.images = result_images(result);
+            }
+            view.web_search = s1_protocol::item::is_web_search_tool(tool);
+            if view.web_search && view.action == Some(ActionCode::Fetch) {
+                view.action = Some(ActionCode::Search);
             }
             view.tool = tool.clone();
             view.target = target.clone().unwrap_or_else(|| tool.clone());
@@ -752,30 +859,11 @@ pub fn item(i: &Item) -> ItemView {
 }
 
 fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
-    result
-        .get("content")
-        .unwrap_or(result)
-        .as_array()
-        .map(|blocks| {
-            blocks
-                .iter()
-                .filter_map(|block| {
-                    if block.get("type")?.as_str()? != "image" {
-                        return None;
-                    }
-                    let mime_type = block
-                        .get("mimeType")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("image/png");
-                    let data = block.get("data")?.as_str()?;
-                    Some(ImageView {
-                        mime_type: mime_type.to_owned(),
-                        src: format!("data:{mime_type};base64,{data}"),
-                    })
-                })
-                .collect()
+    s1_protocol::attachment::tool_output_images(result)
+        .map(|(mime_type, _)| ImageView {
+            mime_type: mime_type.to_ascii_lowercase(),
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 fn pretty_json(value: &serde_json::Value) -> String {
@@ -905,6 +993,43 @@ mod trace_tests {
         }))
         .unwrap();
         super::item(&item)
+    }
+
+    #[test]
+    fn image_and_web_tool_details_use_bounded_structured_views() {
+        let mut blocks =
+            vec![serde_json::json!({"type":"image","mimeType":"image/svg+xml","data":"AAAA"})];
+        blocks.extend(std::iter::repeat_n(
+            serde_json::json!({"type":"image","mimeType":"image/png","data":"AAAA"}),
+            10,
+        ));
+        let images = generic(serde_json::json!({"content":blocks}));
+        assert_eq!(images.images.len(), 8);
+        assert!(
+            images
+                .images
+                .iter()
+                .all(|image| image.mime_type == "image/png")
+        );
+
+        let search = generic(serde_json::json!({"web_results":[
+            {"title":"Parser", "url":"https://example.com", "snippet":"Convert a line"},
+            {"title":44}
+        ]}));
+        assert_eq!(search.web_results.len(), 1);
+        assert_eq!(search.web_results[0].title.as_deref(), Some("Parser"));
+        assert!(search.preview.is_empty());
+
+        let mut result: Item = serde_json::from_value(serde_json::json!({
+            "item_id":"image","turn_id":"turn","status":"running","kind":"generic",
+            "action":"read","tool":"view_image","target":"mockup.png","viewed_image_path":"mockup.png",
+            "created_at":0,"updated_at":0
+        })).unwrap();
+        assert_eq!(item(&result).viewed_image, None);
+        result.status = s1_protocol::item::ItemStatus::Completed;
+        assert_eq!(item(&result).viewed_image.as_deref(), Some("mockup.png"));
+        result.status = s1_protocol::item::ItemStatus::Failed;
+        assert_eq!(item(&result).viewed_image, None);
     }
 
     #[test]

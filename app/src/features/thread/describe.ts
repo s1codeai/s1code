@@ -1,6 +1,6 @@
 import { t } from "nsh/i18n";
 import { formatDuration, joinParts, slot, splitAtSlot, tn } from "../../i18n/format";
-import { currentThread, rootOf, allThreads } from "../../store/client";
+import { currentThread, rootOf, allThreads, plainContextText } from "../../store/client";
 import type { ActionCode, ApprovalView, DelegationStatus, ItemView, SystemCode, ThreadView } from "../../store/client";
 import { agentName } from "../shell/names";
 import { failedItem } from "./rows";
@@ -134,7 +134,12 @@ function editObject(item: ItemView, expanded: boolean): string {
 
 export function planSummary(item: ItemView): string {
   const done = item.entries.filter((entry) => entry.status === "completed").length;
-  return tn("step.planItems", item.entries.length, { done });
+  const total = item.entries.length;
+  const current = item.entries.find(entry => entry.status === "inProgress") ??
+    item.entries.find(entry => entry.status === "pending");
+  return current
+    ? t("step.tasksCurrent", { done, total, current: current.content })
+    : t("step.tasks", { done, total });
 }
 
 export function describeItem(item: ItemView, approval: ApprovalView | undefined, expanded = false): StepText {
@@ -160,7 +165,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
       return { verb: brief.before, object: brief.after || undefined, live: false, expandable: item.text.length > 0 };
     }
     case "plan":
-      return { verb: t("step.plan"), object: planSummary(item), live: false, expandable: item.entries.length > 0 };
+      return { verb: planSummary(item), live: false, expandable: item.entries.length > 0 };
     case "system":
       return { verb: systemText(item.systemCode), live: false, expandable: false };
     case "readSearch": {
@@ -171,7 +176,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         trailer: outcome ?? (read ? (item.lines != null ? tn("step.lines", item.lines) : undefined) : searchTrailer(item)),
         trailerTone: outcomeTone,
         live,
-        expandable: item.preview.length > 0 || item.locations.length > 0,
+        expandable: !!item.viewedImage || item.preview.length > 0 || item.locations.length > 0,
       };
     }
     case "editDiff":
@@ -223,7 +228,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
           trailer: outcome,
           trailerTone: outcomeTone,
           live,
-          expandable: item.preview.length > 0 || item.images.length > 0,
+          expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
           mark: "s1",
         };
       }
@@ -236,7 +241,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         trailer: outcome,
         trailerTone: outcomeTone,
         live,
-        expandable: item.preview.length > 0 || item.images.length > 0,
+        expandable: !!item.viewedImage || item.preview.length > 0 || item.images.length > 0 || item.webResults.length > 0,
       };
     }
     case "question": {
@@ -250,8 +255,10 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
         expandable: item.answers.length > 0,
       };
     }
-    case "userMsg":
-      return { verb: t("step.delegationResult"), object: expanded ? item.text : firstLine(item.text), live: false, expandable: item.text.length > 0 };
+    case "userMsg": {
+      const text = plainContextText(item.text);
+      return { verb: t("step.delegationResult"), object: expanded ? text : firstLine(text), live: false, expandable: text.length > 0 };
+    }
     case "delegation": {
       const child = childStatus(item);
       const live = child === "running" || child === "starting";

@@ -14,7 +14,7 @@ use s1_protocol::model::{AgentKind, CreationSource, ThreadSummary};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
     ThreadCreateParams, ThreadDelete, ThreadFork, ThreadRef, ThreadSubscribe,
-    ThreadSubscribeParams, ThreadUpdate, ThreadUpdateParams,
+    ThreadSubscribeParams, ThreadSubscription, ThreadUpdate, ThreadUpdateParams,
 };
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::rpc::EventFrame;
@@ -89,6 +89,7 @@ impl Provider for ManualProvider {
 }
 
 struct Harness {
+    engine: Arc<Engine>,
     store: Arc<Store>,
     client: DaemonClient,
     events: mpsc::UnboundedReceiver<EventFrame>,
@@ -114,7 +115,10 @@ async fn harness() -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(handle_connection(engine, Connection::new(server_io)));
+    tokio::spawn(handle_connection(
+        engine.clone(),
+        Connection::new(server_io),
+    ));
     let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("side-chat").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -139,6 +143,7 @@ async fn harness() -> Harness {
         .await
         .unwrap();
     Harness {
+        engine,
         store,
         client,
         events,
@@ -166,6 +171,7 @@ impl Harness {
                 client_msg_id: ClientMsgId::new(),
                 text: text.into(),
                 fresh_context: false,
+                context: None,
             })
             .await
             .unwrap();
@@ -268,7 +274,7 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
     h.send(&side.thread_id, "Why two helpers?").await;
     let mut driver = h.driver().await;
     let prompt = driver.prompt().await;
-    assert!(prompt.starts_with("You are in a side chat"), "{prompt}");
+    assert!(prompt.starts_with("You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task."), "{prompt}");
     assert!(prompt.contains("do not continue"));
     assert!(prompt.contains("User: Refactor the parser module"));
     assert!(prompt.contains("Assistant: I split parse_line into two helpers."));
@@ -301,6 +307,163 @@ async fn first_side_chat_prompt_carries_the_preamble_but_the_transcript_does_not
 
     h.send(&side.thread_id, "And the tests?").await;
     assert_eq!(driver.prompt().await, "And the tests?");
+}
+
+#[derive(serde::Deserialize)]
+struct SideChatRecording {
+    agent: String,
+    parent_prompt: String,
+    parent_reply: String,
+    side_prompt: String,
+    side_reply: String,
+    forwarded_prompt: String,
+}
+
+#[tokio::test]
+async fn recorded_side_chats_replay_in_separate_threads() {
+    let recordings: Vec<SideChatRecording> =
+        serde_json::from_str(include_str!("fixtures/side-chat-recordings.json")).unwrap();
+    assert_eq!(
+        recordings
+            .iter()
+            .map(|trace| trace.agent.as_str())
+            .collect::<Vec<_>>(),
+        ["claude", "codex", "agy"]
+    );
+    for trace in recordings {
+        let mut h = harness().await;
+        let parent = h.parent.thread_id.clone();
+        h.subscribe(&parent).await;
+        h.send(&parent, &trace.parent_prompt).await;
+        let mut main = h.driver().await;
+        assert_eq!(main.prompt().await, trace.parent_prompt);
+        main.reply(&trace.parent_reply);
+        h.turn_ended(&parent).await;
+
+        let side = h.fork(&parent).await.unwrap();
+        h.subscribe(&side.thread_id).await;
+        h.send(&side.thread_id, &trace.side_prompt).await;
+        let mut child = h.driver().await;
+        assert_eq!(
+            child.prompt().await,
+            trace
+                .forwarded_prompt
+                .replace("<parent_id>", parent.as_str()),
+            "{}",
+            trace.agent
+        );
+        child.reply(&trace.side_reply);
+        h.turn_ended(&side.thread_id).await;
+
+        let runs = h.store.runs(&parent).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].ended_at.is_some());
+        assert!(matches!(
+            main.commands.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        let side_items = h.store.timeline(&side.thread_id).unwrap();
+        assert!(side_items.iter().any(
+            |item| matches!(&item.body, ItemBody::AgentMsg { text } if text == &trace.side_reply)
+        ));
+        assert!(side_items.iter().any(|item| matches!(&item.body, ItemBody::UserMsg { text, .. } if text == &trace.side_prompt)));
+    }
+}
+
+#[tokio::test]
+async fn a_side_chat_answer_does_not_interrupt_an_active_parent_turn() {
+    let mut h = harness().await;
+    let parent = h.parent.thread_id.clone();
+    h.subscribe(&parent).await;
+    h.send(&parent, "Review the parser").await;
+    let mut main = h.driver().await;
+    assert_eq!(main.prompt().await, "Review the parser");
+    main.reply("The parser handles key-value pairs.");
+    h.turn_ended(&parent).await;
+
+    h.send(&parent, "Now inspect the tests").await;
+    assert_eq!(main.prompt().await, "Now inspect the tests");
+    let side = h.fork(&parent).await.unwrap();
+    h.subscribe(&side.thread_id).await;
+    h.send(&side.thread_id, "What does the parser handle?")
+        .await;
+    let mut separate = h.driver().await;
+    let prompt = separate.prompt().await;
+    assert!(prompt.contains("Assistant: The parser handles key-value pairs."));
+    separate.reply("Key-value pairs.");
+    h.turn_ended(&side.thread_id).await;
+
+    assert_eq!(
+        h.store.thread(&parent).unwrap().status,
+        s1_protocol::model::ThreadStatus::Running
+    );
+    assert!(matches!(
+        main.commands.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    main.reply("The tests cover empty values.");
+    h.turn_ended(&parent).await;
+}
+
+#[tokio::test]
+async fn side_chat_delivers_selection_to_fake_provider_and_replays_original_context() {
+    let mut h = harness().await;
+    let parent_id = h.answered_parent().await;
+    let side = h.fork(&parent_id).await.unwrap();
+    h.subscribe(&side.thread_id).await;
+    let text = "Explain [parser.rs](s1-context://v1/mention/mention_parser)";
+    let context = s1_protocol::context::MessageContext::new(vec![
+        s1_protocol::context::ContextRecord::Mention {
+            version: 1,
+            context_id: "mention_parser".into(),
+            label: "parser.rs".into(),
+            path: "src/parser.rs".into(),
+        },
+    ]);
+    h.client
+        .request::<MessageSend>(&MessageSendParams {
+            thread_id: side.thread_id.clone(),
+            client_msg_id: ClientMsgId::new(),
+            text: text.into(),
+            fresh_context: false,
+            context: Some(context.clone()),
+        })
+        .await
+        .unwrap();
+    let mut driver = h.driver().await;
+    let prompt = driver.prompt().await;
+    assert!(
+        prompt.ends_with(concat!(
+            "Explain [Mention: parser.rs; ref=mention_parser]\n\n",
+            "<s1_context version=\"1\">\n",
+            "<context kind=\"mention\" id=\"mention_parser\">\n",
+            "path: src/parser.rs\n</context>\n</s1_context>"
+        )),
+        "{prompt}"
+    );
+    driver.reply("It parses each line.");
+    h.turn_ended(&side.thread_id).await;
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    client.hello("side-chat-reconnect").await.unwrap();
+    let subscription = client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: side.thread_id,
+            after_seq: None,
+        })
+        .await
+        .unwrap();
+    let ThreadSubscription::Snapshot { items, .. } = subscription else {
+        panic!("expected a snapshot after reconnect");
+    };
+    assert!(items.iter().any(|item| matches!(&item.body,
+        ItemBody::UserMsg { text: original, context: Some(saved), .. }
+        if original == text && saved == &context
+    )));
 }
 
 #[tokio::test]

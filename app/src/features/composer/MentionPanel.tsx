@@ -1,3 +1,4 @@
+import { reviewContextLabel, terminalContextLabel } from "./contextLabel";
 import { effect, List, type ListRef, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { agents } from "../../store/client";
@@ -57,6 +58,9 @@ export function MentionList(props: { width: number; suggestions: Suggestion[]; h
 }
 
 export function MentionChip(props: { id: string; label: string }) {
+  const terminal = () => props.id.includes("](s1-context://v1/terminal/");
+  const review = () => props.id.includes("](s1-context://v1/review-comment/");
+  const file = () => /^\[.*\]\(s1-context:\/\/v1\/(?:mention|review-comment)\//.test(props.id);
   const model = () => /^model:([^\s/]+)\/(\S+)$/.exec(props.id);
   const agent = () => {
     const match = model();
@@ -65,9 +69,9 @@ export function MentionChip(props: { id: string; label: string }) {
   return (
     <Mention
       testID={`mention-chip-${props.id}`}
-      kind={model() ? "model" : "thread"}
+      kind={model() ? "model" : terminal() ? "terminal" : file() ? "file" : "thread"}
       agentKind={agent()?.kind}
-      label={props.label}
+      label={terminal() ? terminalContextLabel(props.label) : review() ? reviewContextLabel(props.label) : props.label}
       place="composer"
     />
   );
