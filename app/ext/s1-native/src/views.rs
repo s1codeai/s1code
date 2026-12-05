@@ -862,7 +862,9 @@ pub fn item(i: &Item) -> ItemView {
 
 fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
     s1_protocol::attachment::tool_output_images(result)
-        .map(|(mime_type, _)| ImageView { mime_type: mime_type.to_ascii_lowercase() })
+        .map(|(mime_type, _)| ImageView {
+            mime_type: mime_type.to_ascii_lowercase(),
+        })
         .collect()
 }
 
