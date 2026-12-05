@@ -39,16 +39,22 @@ test("the window controls collapse the sidebar into the top bar and remember it"
   await app.waitUntil(() => app.storage()["sidebar.collapsed"] === "0");
 });
 
-test("a sidebar resized to its minimum releases the wordmark space on a wide window", async () => {
-  const app = await open("./App.tsx", { ...wide, storage: { "sidebar.width": "200" } });
+test("a sidebar at its minimum width keeps the full wordmark beside the window controls", async () => {
+  const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { "sidebar.width": "120" } });
   await app.waitFor("id:toggle-sidebar");
-  await app.waitUntil(() => app.layout("id:sidebar")?.width === 200);
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
+  expect(app.shows("id:window-logo >> text:Code")).toBe(true);
   const mark = app.layout("id:window-logo");
   const toggle = app.layout("id:toggle-sidebar");
-  if (mark && toggle) {
-    expect(mark.width).toBe(13);
-    expect(mark.x + mark.width).toBeLessThan(toggle.x);
-  }
+  if (!mark || !toggle) throw new Error("Missing the sidebar header");
+  expect(mark.clipped).toBe(false);
+  expect(mark.x + mark.width + 78).toBeLessThan(toggle.x);
+});
+
+test("a compact window opens the sidebar at the width that fits the header", async () => {
+  const app = await open("./App.tsx", { width: 760, height: 800, storage: {} });
+  await app.waitFor("id:toggle-sidebar");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 240);
 });
 
 test("a collapsed sidebar stays collapsed after a relaunch", async () => {

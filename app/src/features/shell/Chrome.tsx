@@ -1,11 +1,11 @@
-import { signal, View, type JSX } from "nsh";
+import { View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { LogoMark, WORDMARK_WIDTH } from "../../ui/AppMark";
+import { LogoMark } from "../../ui/AppMark";
 import { IconButton } from "../../ui/IconButton";
 import { TitleBar } from "../../ui/TitleBar";
 import { isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { sidebarCollapsed, sidebarWidth } from "../sidebar/view";
+import { sidebarCollapsed } from "../sidebar/view";
 import { canBack, canForward, goBack, goForward, toggleSidebar } from "./navigation";
 
 function SidebarToggle(props: { testID: string }) {
@@ -46,13 +46,10 @@ export function WindowControls() {
 }
 
 export function SidebarHeader(props: { settings?: boolean }) {
-  const available = signal(0);
   return (
     <TitleBar sidebar>
-      <View class="min-w-0 flex-1 overflow-hidden" onLayout={({ bounds }) => available.set(bounds.size.width)}>
-        <If when={available() >= 16}>
-          <LogoMark testID="window-logo" symbolOnly={available() < WORDMARK_WIDTH || (!isNarrow() && sidebarWidth() < 240)} />
-        </If>
+      <View class="min-w-0 flex-1">
+        <LogoMark testID="window-logo" />
       </View>
       <If when={!props.settings}><WindowControls /></If>
     </TitleBar>
