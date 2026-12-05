@@ -162,6 +162,7 @@ impl Profile {
                 ];
                 caps.attachments.clear();
                 caps.reports_usage = false;
+                caps.rollback = false;
             }
             Self::Pi => {
                 caps.plan = false;
@@ -170,10 +171,12 @@ impl Profile {
                     .retain(|mode| *mode != PermissionMode::Auto);
                 caps.attachments = vec![Image];
                 caps.reports_usage = false;
+                caps.rollback = false;
             }
             Self::Opencode => {
                 caps.permission_modes
                     .retain(|mode| *mode != PermissionMode::Auto);
+                caps.rollback = false;
             }
         }
         caps
