@@ -1,5 +1,3 @@
-pub mod acp;
-mod agy_children;
 pub mod attachment;
 pub mod context;
 pub mod delegation;
@@ -16,7 +14,7 @@ pub use attachment::SavedAttachment;
 pub use driver::{
     ApprovalRequest, BackgroundTask, BoxFuture, DriverCommand, DriverEvent, DriverHandle,
     Instruction, LaunchCommand, McpServerConfig, Provider, ProviderStatus, SessionConfig,
-    StartError, SubagentUpdate, TurnOptions,
+    StartError, SubagentUpdate, TurnOptions, wrap_instructions,
 };
 pub use output::HeadTail;
 pub use registry::{AgentRegistry, AgentSpec};

@@ -22,8 +22,11 @@ tokio-tungstenite = { version = "0.28", optional = true, default-features = fals
 clap.workspace = true
 rusqlite.workspace = true
 s1-client-core = { path = "../s1-client-core", features = ["net"] }
+s1-acp.workspace = true
 s1-claude.workspace = true
 s1-codex.workspace = true
+s1-opencode.workspace = true
+s1-pi.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
 s1-transport.workspace = true

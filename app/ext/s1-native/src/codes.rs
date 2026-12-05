@@ -91,10 +91,14 @@ mirror!(
 
 mirror!(
     AgentKind = model::AgentKind {
+        Acp,
         Agy,
         Claude,
         Codex,
+        Dsh,
         Fake,
+        Opencode,
+        Pi,
     }
 );
 

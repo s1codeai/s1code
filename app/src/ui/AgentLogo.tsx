@@ -1,8 +1,12 @@
 import { Image, reduceMotion, View, type ImageAsset } from "nsh";
 import claude from "../../assets/logos/claude.svg";
+import deepseek from "../../assets/logos/deepseek.svg";
 import geminiMono from "../../assets/logos/gemini-mono.svg";
 import gemini from "../../assets/logos/gemini.png";
 import openai from "../../assets/logos/openai.svg";
+import opencode from "../../assets/logos/opencode.svg";
+import piMono from "../../assets/logos/pi-mono.svg";
+import pi from "../../assets/logos/pi.svg";
 import { Icon } from "./Icon";
 import { breath } from "./Txt";
 
@@ -10,13 +14,16 @@ export type LogoSize = 12 | 14 | 16 | 18;
 
 export type LogoTone = "1" | "2" | "3" | "4" | "destructive";
 
-type Mark = { src: ImageAsset; mono: ImageAsset; tint?: "claude" | "ink" };
+type Mark = { src: ImageAsset; mono: ImageAsset; tint?: "claude" | "deepseek" | "ink" };
 
 const marks: Record<string, Mark> = {
   claude: { src: claude, mono: claude, tint: "claude" },
   codex: { src: openai, mono: openai, tint: "ink" },
   agy: { src: gemini, mono: geminiMono },
   gemini: { src: gemini, mono: geminiMono },
+  dsh: { src: deepseek, mono: deepseek, tint: "deepseek" },
+  pi: { src: pi, mono: piMono },
+  opencode: { src: opencode, mono: opencode, tint: "ink" },
 };
 
 export function hasLogo(kind: string): boolean {
@@ -60,6 +67,7 @@ export function AgentLogo(props: AgentLogoProps) {
             "size-4": size() === 16,
             "size-[18px]": size() === 18,
             "tint-brand-claude": !props.mono && found().tint === "claude",
+            "tint-brand-deepseek": !props.mono && found().tint === "deepseek",
             "tint-fg-1": props.mono === "1" || (!props.mono && found().tint === "ink"),
             "tint-fg-2": props.mono === "2",
             "tint-fg-3": props.mono === "3",

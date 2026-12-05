@@ -2460,6 +2460,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "s1-acp"
+version = "0.1.0"
+dependencies = [
+ "s1-protocol",
+ "s1-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "s1-claude"
 version = "0.1.0"
 dependencies = [
@@ -2526,9 +2539,12 @@ dependencies = [
  "portable-pty",
  "rmcp",
  "rusqlite",
+ "s1-acp",
  "s1-claude",
  "s1-client-core",
  "s1-codex",
+ "s1-opencode",
+ "s1-pi",
  "s1-protocol",
  "s1-provider",
  "s1-transport",
@@ -2544,6 +2560,41 @@ dependencies = [
  "tracing-subscriber",
  "unicode-normalization",
  "uuid",
+]
+
+[[package]]
+name = "s1-opencode"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures",
+ "getrandom 0.3.4",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "s1-protocol",
+ "s1-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "s1-pi"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "s1-protocol",
+ "s1-provider",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
