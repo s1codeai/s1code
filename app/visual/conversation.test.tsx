@@ -71,7 +71,7 @@ for (const locale of locales) {
       [tasks, "text:Inspect results", "tasks"],
       [search, "id:tool-web-results", "web-search"],
       [image, "id:viewed-image", "image-view"],
-    ]) {
+    ] as const) {
       const row = `role:button[${label}]`;
       await app.waitFor(row);
       await app.press(row);

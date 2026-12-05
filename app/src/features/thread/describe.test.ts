@@ -57,7 +57,7 @@ test("the recorded ACP edit keeps one identity as its status changes", () => {
 test("web search uses search verbs and counts in both locales", () => {
   const web = (action: ItemView["action"], status: ItemView["status"]) => ({
     kind: "generic", action, status, tool: "web_search", target: "Rust Tokio", preview: "", images: [], webResults: [],
-  } as ItemView);
+  } as unknown as ItemView);
   for (const [locale, running, searched, count, fetched] of [
     ["en", "Searching", "Searched", "Searched 2 times", "Fetched"],
     ["zh-CN", "正在搜索", "搜索", "搜索 2 次", "获取"],
