@@ -19,7 +19,10 @@ for (const locale of ["en", "zh-CN"]) {
     await page.locator("textarea").fill(prompt);
     await page.getByTestId("new-send").click();
     await expect(page.getByText("Tool inspection complete. One command failed.", { exact: true }).filter({ visible: true })).toBeVisible({ timeout: 15000 });
-    if (locale === "zh-CN") await page.setViewportSize({ width: 440, height: 820 });
+    if (locale === "zh-CN") {
+      await page.setViewportSize({ width: 440, height: 820 });
+      await expect(page.getByRole("button", { name: "打开左栏", exact: true })).toBeVisible();
+    }
     const worked = page.getByTestId("worked");
     await expect(worked).toHaveAttribute("aria-expanded", "false");
     const thumbnail = page.getByTestId("viewed-image-thumbnail").filter({ visible: true });
