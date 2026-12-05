@@ -805,6 +805,7 @@ async fn managed_worktree_removal_rechecks_safety_and_preserves_the_branch() {
     let git = |args: &[&str]| {
         let result = std::process::Command::new("git")
             .current_dir(&h.project.workspace_root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
             .output()
             .unwrap();
@@ -1113,6 +1114,7 @@ async fn missing_managed_worktree_requires_restore_and_keeps_a_branch_in_use() {
     let git = |args: &[&str]| {
         let result = std::process::Command::new("git")
             .current_dir(&h.project.workspace_root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
             .output()
             .unwrap();
@@ -1270,6 +1272,7 @@ async fn worktree_creation_uses_exact_refs_and_surfaces_fetch_failure() {
     let git = |args: &[&str]| {
         let result = std::process::Command::new("git")
             .current_dir(&h.project.workspace_root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
             .output()
             .unwrap();
@@ -1388,6 +1391,7 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
     let git = |args: &[&str]| {
         let result = std::process::Command::new("git")
             .current_dir(&h.project.workspace_root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
             .output()
             .unwrap();

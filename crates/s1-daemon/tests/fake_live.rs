@@ -2053,6 +2053,8 @@ async fn git_commit_guards_a_nonconventional_default() {
     let (temp, repo) = sandbox();
     let origin = repo.with_file_name("origin.git");
     let h = Harness::new(temp, &repo).await;
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.com"]);
     git(&repo, &["branch", "-m", "trunk"]);
     git(&repo, &["branch", "main"]);
     git(&repo, &["remote", "rename", "origin", "upstream"]);
