@@ -4,7 +4,9 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::{check_deps, comments, dev_commands, doc_lang, i18n, icons, lint_app, roadmap};
+use crate::{
+    check_app, check_deps, comments, dev_commands, doc_lang, i18n, icons, lint_app, roadmap,
+};
 
 enum Step {
     Cargo(&'static [&'static str]),
@@ -18,8 +20,7 @@ enum Step {
     LintApp,
 }
 
-const CARGO_STEPS: [Step; 3] = [
-    Step::Cargo(&["fmt", "--all", "--", "--check"]),
+const CARGO_STEPS: [Step; 2] = [
     Step::Cargo(&[
         "clippy",
         "--locked",
@@ -32,7 +33,9 @@ const CARGO_STEPS: [Step; 3] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 8] = [
+const STATIC_STEPS: [Step; 10] = [
+    Step::Cargo(&["fmt", "--all", "--", "--check"]),
+    Step::Cargo(&["fmt", "--check", "--manifest-path", check_app::NATIVE]),
     Step::DevCommands,
     Step::DocLang,
     Step::Roadmap,
