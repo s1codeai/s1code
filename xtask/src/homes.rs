@@ -23,6 +23,8 @@ struct Home {
 }
 
 const RUST: &[&str] = &["rs"];
+const TSX: &[&str] = &["ts", "tsx"];
+const APP: &[&str] = &["app/src"];
 const DRIVERS: &[&str] = &[
     "crates/s1-acp",
     "crates/s1-claude",
@@ -88,6 +90,33 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["crates/s1-provider/src/http.rs"],
         fix: "send the request with `s1_provider::http::send`",
+    },
+    Home {
+        name: "browser-storage",
+        pattern: r"\bStorage\.(getItem|setItem|removeItem)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/persisted.ts"],
+        fix: "keep the value in a `persisted(key, initial, codec)` signal, or call `readStored` / `writeStored`",
+    },
+    Home {
+        name: "raw-timer",
+        pattern: r"\b(setTimeout|setInterval|requestAnimationFrame)\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/lib/timers.ts"],
+        fix: "schedule with `nextFrame`, `wait`, or `pending()`, which cancel with their owner",
+    },
+    Home {
+        name: "clipboard-write",
+        pattern: r"\bClipboard\.writeText\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/shared/feedback.ts"],
+        fix: "copy with `copyText`, which also shows the result toast",
     },
 ];
 
