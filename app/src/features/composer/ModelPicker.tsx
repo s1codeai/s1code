@@ -298,6 +298,7 @@ function PickerBody(props: ModelPickerProps) {
         label={entry().choice.name}
         leading={<AgentLogo kind={entry().agent.kind} />}
         checked={checked()}
+        inlineCheck
         disabled={!selectable(entry().agent)}
         shortcutColumn={!isNarrow()}
         shortcut={shortcut() <= 9 ? `mod+${shortcut()}` : undefined}

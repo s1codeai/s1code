@@ -42,6 +42,7 @@ export type PickerRowProps = {
   leading?: JSX.Element;
   note?: string;
   checked: boolean;
+  inlineCheck?: boolean;
   disabled?: boolean;
   shortcut?: string;
   shortcutColumn?: boolean;
@@ -68,9 +69,20 @@ export function PickerRow(props: PickerRowProps) {
       <If when={props.leading}>
         <View class="size-4 shrink-0 items-center justify-center">{props.leading}</View>
       </If>
-      <Txt grow lines={1}>
-        {props.label}
-      </Txt>
+      <If when={props.inlineCheck} else={
+        <Txt grow lines={1}>
+          {props.label}
+        </Txt>
+      }>
+        <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <Txt lines={1} shrink>
+            {props.label}
+          </Txt>
+          <If when={props.checked}>
+            <Icon name="check" size={12} tone="1" />
+          </If>
+        </View>
+      </If>
       <If when={props.note}>
         {(note) => (
           <Txt size="small" tone="4" lines={1}>
@@ -78,11 +90,13 @@ export function PickerRow(props: PickerRowProps) {
           </Txt>
         )}
       </If>
-      <View class="w-3 shrink-0 items-center">
-        <If when={props.checked}>
-          <Icon name="check" size={12} tone="1" />
-        </If>
-      </View>
+      <If when={!props.inlineCheck}>
+        <View class="w-3 shrink-0 items-center">
+          <If when={props.checked}>
+            <Icon name="check" size={12} tone="1" />
+          </If>
+        </View>
+      </If>
       <If when={props.accessory}>
         <View class="shrink-0" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !props.accessoryShown }}>
           {props.accessory}
