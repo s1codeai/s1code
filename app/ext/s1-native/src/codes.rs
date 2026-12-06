@@ -90,6 +90,32 @@ mirror!(
 );
 
 mirror!(
+    ProviderState = model::ProviderState {
+        Ready,
+        Warning,
+        Error,
+        Disabled
+    }
+);
+mirror!(
+    ProviderAuthStatus = model::ProviderAuthStatus {
+        Authenticated,
+        Unauthenticated,
+        Unknown
+    }
+);
+mirror!(
+    ProviderStatusMessage = model::ProviderStatusMessage {
+        CliMissing,
+        SignInRequired,
+        SignInUnchecked,
+        CheckIncomplete,
+        ShadowHomeInvalid,
+        VersionUnsupported,
+    }
+);
+
+mirror!(
     AgentKind = model::AgentKind {
         Acp,
         Agy,
@@ -161,6 +187,9 @@ mirror!(
         Interrupted,
         AgentExited,
         AgentError,
+        AgentDisabled,
+        AgentNotFound,
+        AgentNotInstalled,
         AgentAuthRequired,
         SideChatContext,
         BranchNotRenamed,

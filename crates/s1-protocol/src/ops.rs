@@ -334,6 +334,18 @@ op!(
     Empty
 );
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderRefreshParams {
+    pub instance_id: String,
+}
+
+op!(
+    ProviderRefresh,
+    "provider.refresh",
+    ProviderRefreshParams,
+    Vec<AgentInfo>
+);
+
 op!(AgentRefresh, "agent.refresh", Empty, Vec<AgentInfo>);
 op!(
     AgentWorkspaceCatalog,

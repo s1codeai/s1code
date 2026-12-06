@@ -96,7 +96,7 @@ flowchart LR
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
 | `crates/s1-transport` | 帧连接与本机 Unix Socket 的监听与连接；§6 设计的 `Transport` 抽象、远程传输、配对与 Noise_IK 将落在这里 |
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff。Daemon 集成测试通过开发依赖启用 `fake-agent`，用 `FakeProvider` 离线验证会话 |
-| `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（v2 回落 v1）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`dsh` 与自定义 `kind = "acp"`） |
+| `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（一次握手协商 v1 或 v2）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`dsh` 与自定义 `kind = "acp"`） |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
 | `crates/s1-pi` | pi 原生驱动：`pi --mode rpc` 严格 JSONL、`--extension` 桥接 `/mcp` 与审批、`--no-session` 被动探测 |
@@ -293,21 +293,21 @@ Thread 流的订阅规则：
 
 所有驱动的接入规则：
 
-- **官方接口与严格遵守 ACP**：通用 ACP Agent 遵守 ACP 规范（`https://agentclientprotocol.com/`）。共用 ACP 适配层不得按厂商名分支，也不得添加专有扩展或绕过逻辑；当某个 Agent 不合规范或缺少能力时，通过能力声明降级，并附最小协议报文与规范章节向上游提 issue。
+- **官方接口与严格遵守 ACP**：通用 ACP Agent 遵守 ACP 规范（`https://agentclientprotocol.com/`）。共用 ACP 会话适配层按能力协商；后台探测为 `dsh` 隔离会话历史。当某个 Agent 不合规范或缺少能力时，通过能力声明降级，并附最小协议报文与规范章节向上游提 issue。
 - **诚实声明能力**：只声明 Agent 真正支持的能力，其余交由编排与界面降级；声明了一项运行时会失败的能力属于 s1code 的 bug。
-- **只暴露原生权限档位**：只暴露 Agent 原生支持的权限档位，不靠自动放行请求来模拟缺失档位（既定的只读自动放行策略保留，但界面绝不承诺 Agent 无法强制执行的保证）。
-- **被动探测**：后台检查安装、登录状态与模型目录时，不得打开会话、启动用户 MCP server、触发 hooks 或拉起登录流程。
+- **只暴露原生权限档位**：原生驱动只暴露 Agent 支持的权限档位，保留既定的只读自动放行策略。通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 在客户端按四档处理权限请求，见 §10.2。
+- **被动探测**：后台检查安装、登录状态与模型目录时，不启动用户 MCP server、触发 prompt hooks 或拉起登录流程。ACP 参考 T3 在临时目录建立探测会话，若 Agent 声明支持 `session/delete` 则删除。会话建立成功只表示可探测，登录状态仍未知。
 - **真实录制回放验证**：通过回放真实 Agent 录制的轨迹来验证驱动行为（见 [evals/tool-trace/README.md](../evals/tool-trace/README.md)）；单元测试用于纯逻辑和真实 Agent 无法按需触发的失败路径。
 
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
 | Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
-| Codex | `s1-codex` | 所有 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
-| Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（v2 回落 v1）；`agy models` 被动探测；3 档权限映射 |
-| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话与存储目录重定向到临时目录；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume` |
-| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程 | 严格 JSONL RPC；随会话注入 TypeScript 扩展通过 `registerMcpServer` 桥接 `/mcp`、经 `tool_call` + `extension_ui_request` 承担审批；3 档权限（无 `auto`）；`--no-session` + `PI_OFFLINE=1` 被动探测 |
-| OpenCode | `s1-opencode` | 所有 Thread 共用一个托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_SERVER_PASSWORD`） | OpenCode 2.x HTTP + SSE（`/api/event`、`/api/session`、`/api/experimental/mcp`、`/api/experimental/session/{id}/instructions`）；3 档权限（无 `auto`） |
-| 通用 ACP | `s1-acp` | 按 `agents.toml` 中 `kind = "acp"` 启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
+| Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
+| Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（一次握手协商 v1 或 v2）；`agy models` 被动探测；3 档权限映射 |
+| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话历史重定向到临时目录并禁用投影缓存；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume`；权限档位映射到原生 `DSH_PERMISSION_MODE`（逐项审批 `read-only`、自动接受编辑与 `auto` `workspace-write`、完全访问 `danger-full-access`），中途换档在空闲时重启进程并 `session/resume` |
+| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起支持延迟加载工具；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
+| OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置；只支持 OpenCode 2.x 及以上，旧版本在提供方设置中显示「此版本已不再支持，请升级到最新版本」 |
+| 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式；MCP 优先使用 HTTP，其次 stdio，再次 ACP |
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
@@ -315,7 +315,7 @@ Thread 流的订阅规则：
 
 **环境与发现。** Daemon 启动时照 T3 服务端的 `fixPath` 读一次登录 shell：依次尝试 `$SHELL`、账户登录 shell、`/bin/zsh`，执行 `-ilc` 打印 `PATH` 等变量（5 秒，首次超时再等 20 秒；macOS 都失败时退到 `launchctl getenv PATH`），shell 的 `PATH` 排在继承的前面。之后所有 Agent 进程都用这份环境，所以从 Dock 打开也能找到 `~/.local/bin` 里的 CLI。
 
-**状态。** Claude 用 `claude --version`，再做一次只握手、不发模型请求的启动探测读取账号，探测始终带 `--strict-mcp-config` 并只显式传入托管的 MCP 配置，所以被动探测不会加载用户的 MCP server；Codex 起一个短命的 app-server，`initialize` 后 `account/read`。启动时检查一次，之后按可配置的刷新间隔重复检查（默认 5 分钟；见 `crates/s1-daemon/src/engine.rs`、`crates/s1-protocol/src/settings.rs` 与 [SETTINGS.md](./SETTINGS.md)），还有 Agent 在检查中时 30 秒后重试。结果随 `AgentInfo.status` 下发，取值见 `crates/s1-daemon/src/launcher.rs`。
+**状态。** Claude 用 `claude --version`，再做一次只握手、不发模型请求的启动探测读取账号，探测始终带 `--strict-mcp-config` 并只显式传入托管的 MCP 配置，所以被动探测不会加载用户的 MCP server；Codex 起一个短命的 app-server，`initialize` 后 `account/read`。启动时检查一次，之后按可配置的刷新间隔重复检查（默认 5 分钟；见 `crates/s1-daemon/src/engine.rs`、`crates/s1-protocol/src/settings.rs` 与 [SETTINGS.md](./SETTINGS.md)），还有 Agent 在检查中时 30 秒后重试。结果随 `AgentInfo.health` 下发，分别表示安装、状态与认证。诊断由类型化代码表示，显示文本由客户端本地化。旧的 `AgentInfo.status` 继续用于已有客户端。
 
 **权限档位映射：**
 
@@ -330,19 +330,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 **本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。强制询问的请求（如网络访问）由驱动处理会话授权，不读写该缓存。
 
-设置页写入 `~/.s1code/settings.json`。Launcher 按「`agents.toml` → 设置文件」合并出每个 Agent 的有效命令、参数与环境，探测与正式启动共用同一份。每个 Thread 持久化自己的模型与推理强度。设置项语义与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
-
-`~/.s1code/agents.toml` 仍可改某个 Agent 的可执行文件路径或环境变量，设置文件里的值优先：
-
-```toml
-[[agents]]
-id = "claude"
-name = "Claude Code"
-kind = "claude"
-command = "/opt/homebrew/bin/claude"
-[agents.env]
-CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
-```
+设置页写入 `~/.s1code/settings.json`。每个实例用稳定 ID 寻址，已有线程的 `agent_id` 继续引用同一个 ID。同一驱动可以有多个实例，运行配置、探测缓存与可复用的驱动进程均按实例隔离。Launcher 为探测、正式会话和认证终端构建同一份命令环境。在 Codex 配了独立主目录时，Launcher 先准备共享条目的链接，再把该目录传给子进程；认证文件保留在独立目录。每个 Thread 持久化自己的模型与推理强度。迁移与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
 
 Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。正式包内置仅编译真实驱动的 Daemon。演示包显式启用 `fake-agent`，使用独立的应用标识和数据目录，默认同时注册真实驱动与 `fake`；设置 `S1_FAKE_AGENT=1` 可只注册 `fake`。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
 
@@ -386,7 +374,8 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 ### 10.2 保证范围
 
 - 四档语义在 **Agent 发起审批请求的范围内**一致：Claude 的 `can_use_tool`、Codex 的服务端审批请求只在 Agent 决定询问时出现，命令都在 Agent 自己的进程里执行，Daemon 拦不住不询问的调用。
-- 真正的保证来自 Agent 自己的模式加沙箱（Codex 的 `readOnly` / `workspaceWrite`）或 Worktree。
+- 通用 ACP 与 `dsh` 照 T3 `clientPolicy.ts` 回答 `session/request_permission`：读、搜、思考类请求一律放行；逐项审批档其余请求都询问用户；自动接受编辑档只在改动路径全部可解析且位于工作目录内时放行编辑、删除、移动，其余询问；`auto` 与完全访问档全部放行。Agent 不发权限请求而在自己进程内直接写入时，客户端无法拦截，这与 T3 一致。
+- 执行隔离由 Agent 自己的模式加沙箱提供，例如 Codex 的 `readOnly` / `workspaceWrite`。
 
 ### 10.3 审批
 
@@ -394,6 +383,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 - **本会话允许的范围**是「工具类别 + 可执行名或命令前缀」，写入该 Thread 的内存白名单，不扩大到同类别的其他命令。删除类操作不提供本会话允许。
 - 回答 Agent 时用 T3 的应答体：Claude 的 `can_use_tool` 回 `allow` / `deny` 控制响应，Codex 回 `accept` / `acceptForSession` / `decline`。Claude 的本会话允许把权限更新的目标设为 `session`，Codex 的 `acceptForSession` 按 T3 的做法同时交给 Codex。
 - 需要人工确认的请求落盘到 `pending_permissions`，同时进入 Thread 流与环境流。客户端掉线不影响挂起；重连后立即呈现。
+- pi 由会话扩展判断自动放行范围。`approval-required` 放行内置只读工具与桥接服务明确标注只读的工具；自动接受编辑档额外放行工作目录内的内置编辑和写入。本会话允许只覆盖相同工具与相同参数，换档重启后清除。
 
 ### 10.4 子 Thread
 

@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r7「按实际进度重排，远程与 Relay 提前，加入项目管家」**（已采纳，2026-12-06）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 57/120，进行中 5。
+**窗口内总进度**：🔄 进行中 · 已完成 65/120，进行中 2。
 
 ### 执行顺序
 
@@ -95,7 +95,7 @@
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 3–5 周（12-15 → 01-04） | M3a | ⬜ 未开始 · 已完成 0/7 |
 | [M4b：打包、常驻与远程更新](#m4b打包常驻与远程更新) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M3a | ⬜ 未开始 · 已完成 0/5 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
-| [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 1/11，进行中 4 |
+| [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 9/11，进行中 1 |
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | ⬜ 未开始 · 已完成 0/5 |
 | [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 1/9，进行中 1 |
 | [M10：定时任务](#m10定时任务) | 自动化轨道 | 第 5–6 周（12-29 → 01-11） | M7 | ⬜ 未开始 · 已完成 0/3 |
@@ -125,12 +125,12 @@
 | ⬜ 未开始 | `M7.H1` | 假 GitHub 与 `/pr` 系列场景 | — |
 | ⬜ 未开始 | `M3a.1` | 受配对保护的远程 WebSocket 监听 | — |
 | ⬜ 未开始 | `M3a.7` | `s1-daemon service` 常驻服务 | — |
-| 🔄 进行中 | `M8.H1` | ACP 回放接缝 | agy 的真实录制在 `s1-provider::acp` 驱动上回放通过握手、纯文本轮次、权限请求、取消与会话加载 |
 | ⬜ 未开始 | `M3a.2` | 身份密钥、配对与 Noise | — |
 | ⬜ 未开始 | `M7.H2` | 工具目录对齐 T3 `b1f4a74` | — |
 | ⬜ 未开始 | `M3a.6` | Tailscale 路由与 `tailscale serve` | — |
-| 🔄 进行中 | `M8.T23` | `dsh` 与 `agy` 的 ACP 录制 spike | 确认命令行形态、模式列表与会话落盘行为；不合并驱动代码 |
 | ⬜ 未开始 | `M3a.3` | `pair` 与设备管理子命令 | — |
+| ⬜ 未开始 | `M7.1` | Forge 模块与内存凭证 | — |
+| ⬜ 未开始 | `M3a.4` | 多环境客户端 | — |
 
 ### 依赖图
 
@@ -554,7 +554,7 @@ flowchart LR
 
 ### M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode
 
-**轨道**：接入轨道 · **周次**：第 1–6 周（12-01 → 01-11） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 1/11，进行中 4
+**轨道**：接入轨道 · **周次**：第 1–6 周（12-01 → 01-11） · **依赖**：M11 · **进度**：🔄 进行中 · 已完成 9/11，进行中 1
 
 **目标。** 首批再接入四个 Agent，使内置 Agent 达到六个并向任意 ACP 命令开放；界面只提供每个 Agent 真正支持的能力。
 
@@ -562,17 +562,17 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| 🔄 进行中 | `M8.H1` | **ACP 回放接缝**：ACP 回放接缝：把录制的轨迹与 Spike B 报文灌进真实驱动回放，覆盖权限、取消与会话加载<br>完成标准：agy 的真实录制在 `s1-provider::acp` 驱动上回放通过握手、纯文本轮次、权限请求、取消与会话加载<br>备注：agy 的真实录制（agy-edit、agy-subagent）已在 s1-provider 单测里回放；取消、审批等待中断与会话加载尚未覆盖。 | M | s1-provider 测试 |
+| ✅ 已完成 | `M8.H1` | **ACP 回放接缝**：ACP 回放接缝：把录制的轨迹与 Spike B 报文灌进真实驱动回放，覆盖权限、取消与会话加载<br>完成标准：agy 的真实录制在 `s1-provider::acp` 驱动上回放通过握手、纯文本轮次、权限请求、取消与会话加载<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：agy 的真实录制（agy-edit、agy-subagent）已在 s1-provider 单测里回放；取消、审批等待中断与会话加载尚未覆盖。 | M | s1-provider 测试 |
 | 🔄 进行中 | `M8.1` | **`Capabilities` 与按能力门控**：`Capabilities`：权限档位、plan、插话、恢复、新上下文、附件类型、提问、MCP 接入方式、后台等待、文本生成、额度上报；客户端全部入口按能力门控（与 M11 第 1 项同序列）<br>备注：M11.1 已交付 `Capabilities`（权限档位、plan、插话、提问、附件类型、额度上报、rollback）并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。 | M | s1-provider、P、D、C、N、A |
-| 🔄 进行中 | `M8.2` | **通用 ACP 驱动**：按 ACP 规范把 `s1-provider::acp` 从 agy 专用入口整理为通用 ACP 驱动：initialize、新建与加载会话、prompt、update、权限请求、set mode、配置项、cancel、HTTP `mcpServers` 已随 agy 落地；补齐不按厂商分支的通用入口与 v2 协商失败回落 v1<br>备注：ACP 驱动已在 `s1-provider::acp` 随 agy 落地（initialize、新建与加载会话、prompt、权限、set_mode、set_model、cancel、HTTP mcpServers），未拆 s1-acp crate；尚缺通用 ACP 入口（见 M8.7）与 v2 协商回落。 | M | s1-provider、D |
+| ✅ 已完成 | `M8.2` | **通用 ACP 驱动**：按 ACP 规范把 `s1-provider::acp` 从 agy 专用入口整理为通用 ACP 驱动：initialize、新建与加载会话、prompt、update、权限请求、set mode、配置项、cancel、HTTP `mcpServers` 已随 agy 落地；补齐不按厂商分支的通用入口与 v2 协商失败回落 v1<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：ACP 驱动已在 `s1-provider::acp` 随 agy 落地（initialize、新建与加载会话、prompt、权限、set_mode、set_model、cancel、HTTP mcpServers），未拆 s1-acp crate；尚缺通用 ACP 入口（见 M8.7）与 v2 协商回落。 | M | s1-provider、D |
 | ✅ 已完成 | `M8.3` | **内置注册 agy**：内置注册 agy（显示为 Gemini）：`agy acp`、被动探测、模式到权限档位的映射；子 Agent 照 T3 读落盘子会话<br>[PR](https://github.com/s1codeai/s1code/pull/20)<br>提交 `fdd4042`<br>备注：agy 以内置 Gemini 注册，经 `agy acp` 建立、恢复会话并处理审批；子 Agent 照 T3 读落盘子会话（PR 25），与原计划「不移植 agy 专用解析」不同，r7 调整范围。 | M | s1-provider、D |
-| ⬜ 未开始 | `M8.4` | **内置注册 DeepSeek Harness**：内置注册 DeepSeek Harness：`dsh --profile acp`、临时会话目录的被动探测；先用真实安装录制（先 spike） | M | s1-provider、D |
-| 🔄 进行中 | `M8.T23` | **`dsh` 与 `agy` 的 ACP 录制 spike**：Spike：用真实安装的 `dsh` 与 `agy` 各录一次 ACP 发现报文（并行）<br>完成标准：确认命令行形态、模式列表与会话落盘行为；不合并驱动代码<br>备注：agy 已用真实安装录制；dsh 尚未录制。 | S | spikes |
-| ⬜ 未开始 | `M8.5` | **`s1-pi` 原生驱动**：`s1-pi` 原生驱动：JSONL RPC、会话恢复、模型与思考强度发现、经 pi 扩展桥接 `/mcp` 与审批、三档权限 | L | 新 crate、D |
-| ⬜ 未开始 | `M8.6` | **`s1-opencode` 原生驱动**：`s1-opencode` 原生驱动：托管本机服务与随机密码、SSE 事件归一化、会话恢复、权限应答、模型目录 | L | 新 crate、D |
-| ⬜ 未开始 | `M8.7` | **自定义 ACP Agent**：自定义 Agent：`agents.toml` 支持 `kind = "acp"`，设置 › Agents 增加添加表单 | M | D、P、N、A |
+| ✅ 已完成 | `M8.4` | **内置注册 DeepSeek Harness**：内置注册 DeepSeek Harness：`dsh --profile acp`、临时会话目录的被动探测；先用真实安装录制（先 spike）<br>[PR](https://github.com/s1codeai/s1code/pull/37) | M | s1-provider、D |
+| ✅ 已完成 | `M8.T23` | **`dsh` 与 `agy` 的 ACP 录制 spike**：Spike：用真实安装的 `dsh` 与 `agy` 各录一次 ACP 发现报文（并行）<br>完成标准：确认命令行形态、模式列表与会话落盘行为；不合并驱动代码<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：agy 已用真实安装录制；dsh 尚未录制。 | S | spikes |
+| ✅ 已完成 | `M8.5` | **`s1-pi` 原生驱动**：`s1-pi` 原生驱动：JSONL RPC、会话恢复、模型与思考强度发现、经 pi 扩展桥接 `/mcp` 与审批、三档权限<br>[PR](https://github.com/s1codeai/s1code/pull/37) | L | 新 crate、D |
+| ✅ 已完成 | `M8.6` | **`s1-opencode` 原生驱动**：`s1-opencode` 原生驱动：托管本机服务与随机密码、SSE 事件归一化、会话恢复、权限应答、模型目录<br>[PR](https://github.com/s1codeai/s1code/pull/37) | L | 新 crate、D |
+| ✅ 已完成 | `M8.7` | **自定义 ACP Agent**：自定义 Agent：`agents.toml` 支持 `kind = "acp"`，设置 › Agents 增加添加表单<br>[PR](https://github.com/s1codeai/s1code/pull/37) | M | D、P、N、A |
 | ⬜ 未开始 | `M8.8` | **编排指令包装**：为缺少系统提示词字段的 Agent 按 ORCHESTRATION §7.4 包装编排指令 | S | D |
-| ⬜ 未开始 | `M8.9` | **驱动表与 Agent 矩阵文档**：文档：`ARCHITECTURE.md` §9.1 的驱动表与 `AGENTS.md` §3 的 Agent 矩阵扩为七列 | S | docs |
+| ✅ 已完成 | `M8.9` | **驱动表与 Agent 矩阵文档**：文档：`ARCHITECTURE.md` §9.1 的驱动表与 `AGENTS.md` §3 的 Agent 矩阵扩为七列<br>[PR](https://github.com/s1codeai/s1code/pull/37) | S | docs |
 
 **逐个 Agent 的协议结论（决策 5）。** 原则：Agent 有稳定的结构化原生协议就走原生，否则走 ACP。
 

@@ -128,7 +128,7 @@ impl Client {
 
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {
         let params = serde_json::from_str(&patch).map_err(|_| FailureCode::InvalidParams);
-        run(&env_id, params.map(Action::UpdateSettings)).await
+        run(&env_id, params.map(Box::new).map(Action::UpdateSettings)).await
     }
 
     pub async fn update_chat_defaults(
@@ -146,11 +146,22 @@ impl Client {
             defaults: Some(defaults),
             ..SettingsUpdateParams::default()
         };
-        run(&env_id, Ok(Action::UpdateSettings(params))).await
+        run(&env_id, Ok(Action::UpdateSettings(Box::new(params)))).await
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
         run(&env_id, Ok(Action::RefreshAgents)).await
+    }
+
+    pub async fn refresh_provider(env_id: String, instance_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::RefreshProvider(instance_id))).await
+    }
+
+    pub async fn provider_login(env_id: String, instance_id: String) -> crate::views::TerminalView {
+        if !local(&env_id) {
+            return crate::terminal::failed_view(FailureCode::Disconnected);
+        }
+        crate::terminal::provider_login(instance_id).await
     }
 
     pub async fn daemon_info(env_id: String) -> Option<DaemonInfoView> {
@@ -753,10 +764,10 @@ impl Client {
     ) -> ActionResult {
         run(
             &env_id,
-            Ok(Action::UpdateSettings(SettingsUpdateParams {
+            Ok(Action::UpdateSettings(Box::new(SettingsUpdateParams {
                 worktree_cleanup: Some(rules.into()),
                 ..SettingsUpdateParams::default()
-            })),
+            }))),
         )
         .await
     }

@@ -3,7 +3,7 @@
 ## 1. 结论
 
 - **界面照 Cursor 的 Agent Window**：设置不是弹窗，打开后左栏换成设置导航，右侧是最宽 680 px 的内容列；Back 或 Esc 回到原来的对话。每页是「页标题 + 说明」，下面是若干组；组标题在卡片外，卡片是浅灰圆角底、没有描边，行内左边标题加灰色说明，右边控件，行与行之间是内缩的 1px 分隔线。
-- **设置项照 T3 Code 筛选**：内核与 T3 相同，所以 Agent（Provider）一页基本照搬 T3 的字段；只保留 s1code 已有对应功能、或这次补上后端就能真正生效的项。
+- **设置项照 T3 Code 筛选**：内核与 T3 相同，智能体提供方页面采用 T3 的配置字段；提供方页面使用 T3 的实例与状态模型，并保留 s1code 提供的模型默认值。
 - **不做**：主题与配色、侧栏杂项、快照、语音、设备、浏览器、预览窗口；自定义快捷键录入（先只读列表）。已有的浅色 / 深色 / 跟随系统保留，不扩展成主题系统。
 - **只有一种墨色**：开关开启是墨色轨道，不用 Cursor 的蓝色；状态只用状态色（就绪绿、未登录琥珀、未安装红）。
 
@@ -36,52 +36,45 @@
 | Confirm before archiving | 开关 | 客户端 | 左栏悬停按钮、右键菜单、顶栏更多菜单归档前弹确认 |
 | Confirm before deleting | 开关 | 客户端 | 已归档页删除前弹确认 |
 
-### 3.2 Agents
+### 3.2 智能体提供方
 
-每个 Agent 一张卡片。卡片第一行是名称、状态点 + 状态 + 版本、启用开关；停用后其余行收起。
+左栏每行是一个提供方实例，显示提供方标志、实例名称、版本、检查状态与启用开关。选中实例后右侧显示配置，窄屏中详情排在列表下方。可以在顶部刷新全部，也可以在详情中检查单个实例。全局搜索可直接打开某个实例。
 
-| 设置 | 控件 | 存储 | 生效 |
-| :--- | :--- | :--- | :--- |
-| 启用 | 开关 | Daemon | 停用后不再探测，不出现在新对话的 Agent 菜单；新建对话返回 `agent_disabled`；已有对话发消息时这一轮以失败结束 |
-| Executable | 路径输入（失焦或回车保存） | Daemon | 覆盖 `agents.toml` 的 `command`，`~` 展开；探测与正式启动用同一个 |
-| Config directory | 路径输入 | Daemon | Claude 设 `CLAUDE_CONFIG_DIR`，Codex 设 `CODEX_HOME` |
-| Launch arguments | 文本输入 | Daemon | 按 shell 规则拆成 argv：Claude 追加在命令行末尾，Codex 追加在 `app-server -c thread_unload_delay_secs=0` 之后；引号不配对时拒绝保存 |
-| Environment variables | 键值列表，可增删 | Daemon | 叠在登录 shell 环境与 `agents.toml` 的 `env` 之上，同名覆盖；键名须是合法的变量名 |
-| Status | 提示 + Check now | — | 就绪时显示上次检查时间；未登录提示 `claude /login` 或 `codex login`；未安装提示安装或填路径 |
-| Check interval | 下拉：1 / 5 / 15 / 30 / 60 分钟 | Daemon | 后台探测周期，改后立即按新间隔重排 |
-| Check all agents | 按钮 | — | `agent.refresh`，等探测完返回 |
+| 设置 | 生效 |
+| :--- | :--- |
+| 显示名称 | 用于模型选择、工作区设置和对话搜索；实例 ID 保持稳定 |
+| 启用 | 停用后从新对话菜单隐藏，暂停后台探测，已有对话不能开始新一轮 |
+| 可执行路径与启动参数 | 探测和正式启动共用配置。路径支持 `~`，参数按 shell 规则解析为 argv，通用 ACP 需要自定义命令 |
+| 配置目录 | 按驱动设置 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`DSH_HOME` 或 `PI_CODING_AGENT_DIR` |
+| 独立主目录 | Codex 共享原 `CODEX_HOME` 中的会话和配置；独立目录保存自己的 `auth.json`、认证锁与模型缓存 |
+| 环境变量 | 实例配置覆盖登录 shell 环境，变量名须合法 |
+| 状态 | 显示安装检查与认证状态；驱动上报的套餐和账号信息在详情中展示 |
+| 检查间隔 | 修改后按新周期重新安排后台检查。选择「关闭」（`0`）停止定期检查，启动检查、配置变更触发的检查和手动检查仍可用 |
 
-启动配置（启用、可执行文件、配置目录、启动参数、环境变量）变化后：Daemon 清掉该 Agent 的探测结果（显示检查中）并立即重新探测；空闲的对话马上断开驱动，下一条消息用新配置启动并以原会话恢复（Claude `--resume`，Codex `thread/resume`）；正在运行的对话在这一轮结束后断开。Codex 的共享 `app-server` 在启动配置变化且没有忙碌会话时换新进程。
+添加流程先选驱动，再填显示名称与 ID、配置运行环境、完成认证。向导从显示名称建议 ID，默认名称沿用驱动 ID，发生冲突时添加数字后缀。支持登录命令的驱动使用内嵌终端。DeepSeek Harness 使用环境变量或 `DSH_HOME` 中的认证配置，通用 ACP 的认证由所选 CLI 管理。
 
-### 3.3 Models
+运行环境改变后，Daemon 立即重新探测。空闲对话断开驱动，下一轮通过原会话恢复；运行中的对话等本轮结束后断开。移除自定义实例保留历史对话；重新添加相同实例 ID 后可尝试用原账号与配置恢复。首次升级时，原 `agents.toml` 的自定义驱动、名称、路径和环境变量迁入设置文件。旧设置中的运行选项覆盖 `agents.toml`，原模型偏好和对话 ID 保留。
 
-每个启用的 Agent 一组，下面是模型列表。
+#### 模型
 
-| 设置 | 控件 | 存储 | 生效 |
-| :--- | :--- | :--- | :--- |
-| Default model | 下拉：Agent 默认 + 可见模型 | Daemon | 新对话未指定模型时用它；Claude 传 `--model`，Codex 传 `thread/start`、`turn/start` 的 `model` |
-| Reasoning effort | 下拉：Agent 默认 + 该模型支持的强度 | Daemon | 新对话未指定时用它；Claude 传 `--effort`（`low` / `medium` / `high` / `xhigh` / `max`），Codex 传 `turn/start.effort` 与 `collaborationMode.settings.reasoning_effort` |
-| Fast mode（Claude） | 开关 | Daemon | `--settings` 里加 `"fastMode": true` |
-| Speed（Codex） | 下拉：标准 + 目录给出的服务层级 | Daemon | `turn/start.serviceTier` |
-| 模型列表 | 搜索框 + 每行开关 | Daemon | 存于 `hidden_models`；隐藏的模型不出现在输入框与新对话页的模型菜单 |
-| 自定义模型 | 在搜索框输入模型 ID，回车或点 Add | Daemon | 存于 `custom_models`，与目录合并，可删除；ID 里不能有空白 |
+在选中的提供方下配置新对话的默认模型、推理强度、Claude 快速模式或 Codex 的服务层级。模型列表支持搜索、批量隐藏、置顶、排序与添加自定义型号。隐藏项从对话模型菜单移除，自定义 ID 不能含空白。
 
 模型目录：Claude 从探测阶段已发送的 `initialize` 响应的 `models` 中列出 CLI 别名（`opus`、`fable`、`sonnet`、`haiku`，随最新版本更新），直接使用 CLI 上报的显示名（`Opus 5.5`，品牌由 provider 徽标表达），并附带各模型支持的强度与快速模式；探测失败时回退为不带版本的裸别名。Codex 在探测时调用 `model/list`，获取显示名、支持的强度、默认强度与服务层级。
 
 速度与快速模式是 Agent 级设置，改动对所有对话的下一轮生效。
 
-### 3.4 Chat
+### 3.3 Chat
 
 | 设置 | 控件 | 存储 | 生效 |
 | :--- | :--- | :--- | :--- |
-| Default agent | 下拉 | Daemon | 新对话页预选；工作区自己的默认 Agent 优先；未设置时取第一个可用的 |
+| Default provider | 下拉 | Daemon | 新对话页预选；工作区自己的默认提供方优先；未设置时取第一个可用的 |
 | Default permissions | 下拉：逐项审批 / 自动编辑 / 自动审查 / 完全放行 | Daemon | 新对话页预选；`thread.create` 未指定时也用它 |
 | Send with | 分段：Enter / ⌘ Enter | 客户端 | 输入框提交键；Enter 模式下 `⇧Enter` 换行，`⌘ Enter` 模式下 `Enter` 换行 |
 | Messages while working | 下拉：排队 / 插话 | Daemon | 排队：等这一轮结束再作为新一轮发送；插话：立即作为同一轮的追加输入交给驱动（Claude 写入 stream-json，Codex `turn/steer`）。输入框占位文字随之变化 |
 
-### 3.5 Workspaces
+### 3.4 Workspaces
 
-列出所有工作区：名称、路径（单行）、默认 Agent 下拉、更多菜单（重命名、在 Finder 中显示、移除）。右上角「Add workspace」打开系统文件夹选择框。移除前总是确认，说明会删除其中的对话、不动磁盘上的文件夹。
+列出所有工作区：名称、路径（单行）、默认提供方 下拉、更多菜单（重命名、在 Finder 中显示、移除）。右上角「Add workspace」打开系统文件夹选择框。移除前总是确认，说明会删除其中的对话、不动磁盘上的文件夹。
 
 「Worktree location」指定新建工作树的存放位置。留空使用 Daemon 数据目录下的 `worktrees/`。自定义位置接受 Daemon 本机绝对路径或以 `~/` 开头的路径，解析符号链接后仍须是文件系统根以外的目录。更改设置会记录旧位置，已创建的工作树继续使用原路径。新 worktree 可默认从远端基准 ref 的最新提交开始，未配置远端时使用本机 ref；创建时对话会显示当前阶段。取消或创建失败后，可以在原对话重试，也可以用本机检出继续；重新连接时会显示 Daemon 保存的进度。新对话默认运行位置在 Chat 页设置。
 
@@ -89,42 +82,42 @@
 
 清理规则默认关闭。「Delete now」立即按当前规则执行一次，「Last run」保留清理结果与原因。自动清理在规则变更、归档或删除线程后检查，并定期检查到了保留期限的工作树。清理保护有未合入提交、活动会话、共享线程或本机改动的检出，并在移除前再次检查。选择「已修改的跟踪文件」时允许删除未跟踪文件。孤立目录只报告。
 
-### 3.6 Archived
+### 3.5 Archived
 
 已归档的对话，按时间倒序：标题、工作区 · 时间、Restore、删除。删除会停掉驱动并删掉对话及其事件、条目、队列与审批，子对话保留并解除父子关系。
 
-### 3.7 Shortcuts
+### 3.6 Shortcuts
 
 只读：`⌘N` 新对话、`⌘K` 搜索、`⌘,` 设置、`⌘B` 显示或隐藏侧栏、`⌘[` 后退、`⌘]` 前进、`Esc` 关闭；发送与换行随「Send with」变化。
 
-### 3.8 Environment
+### 3.7 Environment
 
 这台 Mac 的 Daemon：在线状态、版本、PID、运行时长、Restart daemon（结束进程，连接会话自动拉起并补齐）；数据目录、设置文件、数据库、日志（存在时）、Socket，可复制、可在 Finder 中显示；登录 shell 的 `PATH`；「Agent 运行时保持唤醒」：有对话处于运行或等待审批时，Daemon 持有 `caffeinate -i -w <pid>`，全部停下后释放。
 
-### 3.9 About
+### 3.8 About
 
-s1code、Daemon、协议与各 Agent 的版本；Copy diagnostics 把版本、数据目录与 Agent 状态复制到剪贴板。
+s1code、Daemon、协议与各提供方的版本；Copy diagnostics 把版本、数据目录与提供方状态复制到剪贴板。
 
 ## 4. 输入框里的变化
 
 - 模型菜单：Agent 默认 + 可见模型，选中写入该对话的 `model_id`。
 - 推理强度菜单：只在当前模型有可选强度时出现，选中写入该对话的 `effort`；换模型时不被新模型支持的强度回到默认。
-- 新对话页同样有模型与强度两个菜单，默认值取自 Models 页；Agent 菜单只列启用的 Agent。
+- 新对话页同样有模型与强度两个菜单，默认值取自该提供方的模型设置；提供方菜单只列启用的实例。
 
 ## 5. 协议与后端
 
 操作在 `crates/s1-protocol/src/ops.rs`，`settings_changed` 事件在 `event.rs`，`Settings` 结构与默认值在 `settings.rs`。语义规则：
 
-- `settings.update` 按 Agent 整条替换；回到默认值的条目不写入文件，所以 `settings.json` 只留用户改过的项。
+- `settings.update` 的 `provider_instance_mutation` 支持 `create`、`upsert`、`patch`、`remove`，以稳定的实例 ID 寻址。客户端分别提交提供方字段补丁和模型字段补丁（`agent_model_patch`），Daemon 按写入顺序合入当前设置。内置实例的 ID 等于驱动名，未覆盖的默认配置由 Daemon 提供。
 - 校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found`。
 - 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
-- 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`，工作区的默认 Agent。
+- 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`，工作区的默认提供方。
 - 文件写坏时 Daemon 用默认值启动，并把原文件另存为 `settings.json.invalid`。
-- `agents.toml` 仍然有效，设置文件里的值优先。
+- `provider.refresh` 检查指定实例。`provider.login` 用实例的环境打开认证终端，输出、输入和关闭走终端流。
 
 ```json
 { "defaults": { "agent_id": "codex", "follow_up": "steer" },
-  "agents": [{ "agent_id": "claude", "launch_args": "--fallback-model sonnet" }] }
+  "provider_instances": {"claude": {"driver": "claude", "config": {"launch_args": "--fallback-model sonnet"}}} }
 ```
 
 ## 6. 组件

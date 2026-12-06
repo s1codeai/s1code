@@ -24,8 +24,8 @@ pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextKind, ContextResetReason,
     CreationSource, Decision, DelegationStatus, DiffScope, EditorKind, EntryKind, EnvironmentKind,
     FollowUp, GitFileStatus, InteractionMode, ItemKind, ItemStatus, ItemUpdateKind, OfflineReason,
-    PermissionMode, PlanEntryStatus, RollbackReason, SystemCode, TerminalChunkKind, ThreadStatus,
-    Transport,
+    PermissionMode, PlanEntryStatus, ProviderAuthStatus, ProviderState, ProviderStatusMessage,
+    RollbackReason, SystemCode, TerminalChunkKind, ThreadStatus, Transport,
 };
 pub use codes::{
     GitQuickAction, WorktreeCleanupCause, WorktreeCleanupTrigger, WorktreeKeepWhen,
@@ -34,13 +34,14 @@ pub use codes::{
 pub use failure::{ActionResult, FailureCode};
 pub use views::{
     AgentSettingsView, AgentView, ApprovalView, CapabilityView, ContextFileView, ContextReportView,
-    ContextSliceView, ContextToolView, DaemonInfoView, DiffStatView, EditorView, EditorsView,
-    EnvVarView, EnvironmentView, FileTextView, GitCommitView, GitCommitsView, GitDiffFileView,
-    GitDiffOptions, GitDiffView, GitRefView, GitRefsView, GitSummaryView, HunkView, ImageView,
-    ItemUpdate, ItemView, LocationView, ModelView, PlanEntryView, ProjectView, RollbackView,
-    SearchHitView, SelectionContextView, SettingsView, TerminalChunk, TerminalListView,
-    TerminalView, ThreadOptions, ThreadView, TierView, TurnView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceMode, WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
+    ContextSliceView, ContextToolView, CustomModelNameView, DaemonInfoView, DiffStatView,
+    EditorView, EditorsView, EnvVarView, EnvironmentView, FileTextView, GitCommitView,
+    GitCommitsView, GitDiffFileView, GitDiffOptions, GitDiffView, GitRefView, GitRefsView,
+    GitSummaryView, HunkView, ImageView, ItemUpdate, ItemView, LocationView, ModelView,
+    PlanEntryView, ProjectView, ProviderHealthView, RollbackView, SearchHitView,
+    SelectionContextView, SettingsView, TerminalChunk, TerminalListView, TerminalView,
+    ThreadOptions, ThreadView, TierView, TurnView, WorkspaceEntriesView, WorkspaceEntryView,
+    WorkspaceMode, WorkspaceRequest, WorkspaceSearchView, WorktreeOptionsView,
 };
 pub use views::{GitActionInfoView, GitActionView, GitCommitOptions};
 pub use worktree::{

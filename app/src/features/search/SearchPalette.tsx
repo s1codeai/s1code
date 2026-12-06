@@ -1,7 +1,8 @@
+import { openProviderSettings } from "../settings/SettingsView";
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge } from "../../i18n/format";
-import { LOCAL, currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
+import { LOCAL, agents, currentThread, currentThreadId, openThread, projectOf, source, startNewThread, threads, workspaces as workspaceList, type ThreadView } from "../../store/client";
 import { CommandPalette, type CommandEntry, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -57,6 +58,12 @@ function items(): CommandItem[] {
     disabled: source() === "pending",
   }));
   const active = currentThread();
+  const providers = agents().map((agent) => ({
+    id: `provider:${agent.agentId}`,
+    label: agent.name,
+    keywords: [agent.kind, t("settings.page.providers")],
+    group: t("settings.page.providers"),
+  }));
   const actions = [
     ...(active?.envId === LOCAL && active.worktreePath ? [{
       id: "action:worktree-settings", label: t("worktree.openManagement"), group: t("search.workbench"),
@@ -68,6 +75,7 @@ function items(): CommandItem[] {
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    { id: "action:providers", label: t("settings.page.providers"), group: t("search.actions") },
     { id: "action:worktrees", label: t("settings.worktree.manage"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
@@ -84,7 +92,7 @@ function items(): CommandItem[] {
           })),
         ]),
   ];
-  return [...chats, ...workspaces, ...actions];
+  return [...chats, ...workspaces, ...actions, ...providers];
 }
 
 function iconOf(id: string): IconName {
@@ -117,6 +125,8 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:providers") openProviderSettings();
+  else if (id.startsWith("provider:")) openProviderSettings(id.slice("provider:".length));
   else if (id === "action:worktrees") focusWorktreeSettings();
   else if (id === "action:worktree-settings") {
     const path = currentThread()?.worktreePath;

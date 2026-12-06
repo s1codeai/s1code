@@ -13,17 +13,17 @@ use s1_protocol::ops::{
     EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitStatusRefresh,
     GitSummaryGet, Hello, HelloParams, HelloResult, MessageAccepted, MessageSend,
     PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
-    ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorkspaceStrategy,
+    ProjectWorktreeRefsGet, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
+    ThreadUpdateParams, ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
 use s1_protocol::task::{TransferKind, TransferStatus};
 use s1_protocol::terminal::{
-    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ProviderLogin, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
 };
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
@@ -55,7 +55,8 @@ pub struct Engine {
     name: String,
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
-    refresh_now: tokio::sync::Notify,
+    health_interval_changed: tokio::sync::Notify,
+    settings_updates: Mutex<()>,
     terminals: Arc<crate::terminal::Terminals>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
@@ -98,7 +99,8 @@ impl Engine {
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
-            refresh_now: tokio::sync::Notify::new(),
+            health_interval_changed: tokio::sync::Notify::new(),
+            settings_updates: Mutex::default(),
             terminals: Arc::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
@@ -193,7 +195,7 @@ impl Engine {
         });
     }
 
-    async fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+    fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
         self.hub().publish_env(&EnvEvent::SettingsChanged {
             settings: change.settings.clone(),
         });
@@ -217,7 +219,7 @@ impl Engine {
             self.request_worktree_cleanup();
         }
         if change.maintenance {
-            self.refresh_now.notify_one();
+            self.health_interval_changed.notify_one();
         }
         if !change.relaunch.is_empty() {
             let engine = self.clone();
@@ -406,12 +408,8 @@ impl Engine {
     }
 
     pub async fn refresh_agents(&self) -> bool {
-        let changed = self.shared.launcher.refresh().await;
-        if changed {
-            self.hub().publish_env(&EnvEvent::AgentsChanged {
-                agents: self.agents(),
-            });
-        }
+        self.shared.launcher.refresh().await;
+        self.publish_agents();
         self.agents()
             .iter()
             .all(|a| a.status != AgentStatus::Checking)
@@ -420,17 +418,24 @@ impl Engine {
     pub fn spawn_agent_refresh(self: &Arc<Self>) {
         let engine = self.clone();
         tokio::spawn(async move {
+            let mut settled = engine.refresh_agents().await;
             loop {
-                let settled = engine.refresh_agents().await;
                 let minutes = engine.settings().maintenance.health_check_minutes();
+                if minutes == 0 {
+                    engine.health_interval_changed.notified().await;
+                    continue;
+                }
                 let delay = if settled {
                     std::time::Duration::from_secs(u64::from(minutes) * 60)
                 } else {
                     AGENT_RECHECK_DELAY
                 };
                 tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
-                    _ = engine.refresh_now.notified() => {}
+                    biased;
+                    _ = engine.health_interval_changed.notified() => {}
+                    _ = tokio::time::sleep(delay) => {
+                        settled = engine.refresh_agents().await;
+                    }
                 }
             }
         });
@@ -473,7 +478,7 @@ impl Engine {
     }
 
     fn known_agent(&self, agent_id: &str) -> bool {
-        self.shared.launcher.registry().get(agent_id).is_some()
+        self.shared.launcher.spec(agent_id).is_some()
     }
 
     pub(crate) fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
@@ -659,12 +664,24 @@ impl Engine {
                 request.params::<AgentRefresh>()?;
                 self.launcher().forget_catalogs();
                 self.refresh_agents().await;
+                to_value(Ok(self.agents()))
+            }
+            ProviderRefresh::NAME => {
+                let params = request.params::<ProviderRefresh>()?;
+                if !self.known_agent(&params.instance_id) {
+                    return Err(RpcError::new(ErrorCode::AgentNotFound)
+                        .with("agent_id", params.instance_id));
+                }
+                self.launcher().forget_catalogs();
+                self.launcher()
+                    .refresh_only(Some(vec![params.instance_id]))
+                    .await;
                 self.publish_agents();
                 to_value(Ok(self.agents()))
             }
             AgentWorkspaceCatalog::NAME => {
                 let params = request.params::<AgentWorkspaceCatalog>()?;
-                if self.launcher().registry().get(&params.agent_id).is_none() {
+                if self.launcher().spec(&params.agent_id).is_none() {
                     return Err(RpcError::new(ErrorCode::InvalidParams));
                 }
                 let root = match params.root {
@@ -688,13 +705,17 @@ impl Engine {
             SettingsGet::NAME => to_value(Ok(self.settings())),
             SettingsUpdate::NAME => {
                 let params = request.params::<SettingsUpdate>()?;
+                let _update = self
+                    .settings_updates
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 let change = self
                     .shared
                     .launcher
                     .settings()
-                    .update(params, |id| self.known_agent(id))?;
+                    .update(params, |id| self.launcher().registry().get(id).is_some())?;
                 let settings = change.settings.clone();
-                self.apply_settings_change(change).await;
+                self.apply_settings_change(change);
                 to_value(Ok(settings))
             }
             DaemonInfoGet::NAME => to_value(Ok(self.daemon_info())),
@@ -956,6 +977,23 @@ impl Engine {
                 let store = self.shared.store.clone();
                 tokio::task::spawn_blocking(move || {
                     to_value(crate::tool_images::read(&store, &params))
+                })
+                .await
+                .map_err(RpcError::internal)?
+            }
+            ProviderLogin::NAME => {
+                let params = request.params::<ProviderLogin>()?;
+                let command = self.launcher().login(&params.instance_id)?;
+                let cwd = self
+                    .launcher()
+                    .env()
+                    .get("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_dir())
+                    .unwrap_or_else(|| self.home());
+                let terminals = self.terminals.clone();
+                tokio::task::spawn_blocking(move || {
+                    to_value(terminals.open_login(&cwd, &command, params.cols, params.rows))
                 })
                 .await
                 .map_err(RpcError::internal)?

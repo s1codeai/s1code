@@ -245,6 +245,15 @@ pub struct ProviderStatus {
     pub version: Option<String>,
     pub authenticated: Option<bool>,
     pub models: Vec<ModelInfo>,
+    pub account: ProviderAccount,
+    pub version_unsupported: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProviderAccount {
+    pub kind: Option<String>,
+    pub label: Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

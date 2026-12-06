@@ -27,12 +27,17 @@ const actionIcons: Record<ActionGroup, IconName> = {
   generic: "tool",
 };
 
-export function approvalIcon(action: ActionCode): IconName {
-  return actionIcons[groups[action]];
+function approvalGroup(approval: ApprovalView): ActionGroup {
+  const group = groups[approval.action];
+  return group === "generic" && approval.command ? "execute" : group;
+}
+
+export function approvalIcon(approval: ApprovalView): IconName {
+  return actionIcons[approvalGroup(approval)];
 }
 
 export function approvalRequest(approval: ApprovalView, agent: string): string {
-  switch (groups[approval.action]) {
+  switch (approvalGroup(approval)) {
     case "execute":
       return t("approval.run", { agent });
     case "delete":

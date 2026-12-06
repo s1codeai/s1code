@@ -146,7 +146,12 @@ impl Profile {
                 caps.plan = false;
                 caps.steer = false;
                 caps.questions = false;
-                caps.permission_modes = vec![PermissionMode::ApprovalRequired];
+                caps.permission_modes = vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                    PermissionMode::FullAccess,
+                ];
                 caps.attachments.clear();
                 caps.reports_usage = false;
                 caps.rollback = false;
@@ -174,8 +179,7 @@ impl Profile {
                 caps.rollback = false;
             }
             Self::Opencode => {
-                caps.permission_modes
-                    .retain(|mode| *mode != PermissionMode::Auto);
+                caps.questions = false;
                 caps.rollback = false;
             }
         }
@@ -275,6 +279,8 @@ impl Provider for FakeProvider {
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {
+                version_unsupported: false,
+                account: Default::default(),
                 installed: true,
                 version: None,
                 authenticated: Some(true),

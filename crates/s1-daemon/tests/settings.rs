@@ -35,8 +35,12 @@ struct Harness {
 }
 
 async fn harness(pace: Duration) -> Harness {
+    harness_with_launcher(common::fake_launcher(pace)).await
+}
+
+async fn harness_with_launcher(launcher: Arc<s1_daemon::launcher::Launcher>) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
+    let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(
         engine.clone(),
@@ -118,6 +122,98 @@ async fn thread_event(
     })
     .await
     .expect("timed out waiting for thread event")
+}
+
+#[tokio::test]
+async fn custom_provider_routing_and_login_use_the_instance_configuration() {
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
+    use s1_protocol::terminal::{
+        ProviderLogin, ProviderLoginParams, TerminalAttach, TerminalAttachParams, TerminalClose,
+        TerminalEvent, TerminalRef,
+    };
+
+    let mut h = harness(Duration::ZERO).await;
+    let instance_id = "codex-work".to_owned();
+    let mut instance = ProviderInstance::new(AgentKind::Codex);
+    instance.display_name = Some("Work account".into());
+    instance.config.binary_path = Some("/bin/echo".into());
+    let mutate = |mutation| SettingsUpdateParams {
+        provider_instance_mutation: Some(mutation),
+        ..SettingsUpdateParams::default()
+    };
+    update(
+        &h,
+        mutate(ProviderInstanceMutation::Create {
+            instance_id: instance_id.clone(),
+            instance,
+        }),
+    )
+    .await;
+
+    let listing = h.client.request::<AgentList>(&Empty {}).await.unwrap();
+    let agent = listing
+        .iter()
+        .find(|agent| agent.agent_id == instance_id)
+        .unwrap();
+    assert_eq!(agent.name, "Work account");
+    assert_eq!(agent.kind, AgentKind::Codex);
+    assert!(agent.removable);
+
+    let opened = h
+        .client
+        .request::<ProviderLogin>(&ProviderLoginParams {
+            instance_id: instance_id.clone(),
+            cols: 80,
+            rows: 20,
+        })
+        .await
+        .unwrap();
+    let terminal_id = opened.terminal_id;
+    let attachment = h
+        .client
+        .request::<TerminalAttach>(&TerminalAttachParams {
+            terminal_id: terminal_id.clone(),
+            after: None,
+        })
+        .await
+        .unwrap();
+    let mut output = attachment.data;
+    if attachment.terminal.exited.is_none() {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if let Some((id, event)) = frame.terminal_event()
+                    && id == terminal_id
+                {
+                    match event {
+                        TerminalEvent::Output { data } => output.push_str(&data),
+                        TerminalEvent::Exited { code } => {
+                            assert_eq!(code, 0);
+                            return;
+                        }
+                    }
+                }
+            }
+            panic!("terminal stream closed");
+        })
+        .await
+        .unwrap();
+    }
+    assert!(output.contains("login"));
+    h.client
+        .request::<TerminalClose>(&TerminalRef { terminal_id })
+        .await
+        .unwrap();
+
+    update(
+        &h,
+        mutate(ProviderInstanceMutation::Remove {
+            instance_id: instance_id.clone(),
+        }),
+    )
+    .await;
+    let listing = h.client.request::<AgentList>(&Empty {}).await.unwrap();
+    assert!(!listing.iter().any(|agent| agent.agent_id == instance_id));
 }
 
 #[tokio::test]
@@ -204,9 +300,96 @@ async fn settings_round_trip_and_shape_new_threads() {
     assert_eq!(bad.code, ErrorCode::AgentNotFound);
 }
 
+#[tokio::test(start_paused = true)]
+async fn off_suspends_periodic_health_checks_until_reenabled() {
+    use s1_protocol::settings::Maintenance;
+
+    let mut h = harness(Duration::ZERO).await;
+    let interval = |minutes| SettingsUpdateParams {
+        maintenance: Some(Maintenance {
+            health_check_minutes: Some(minutes),
+            ..Maintenance::default()
+        }),
+        ..SettingsUpdateParams::default()
+    };
+    update(&h, interval(1)).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    h.engine.spawn_agent_refresh();
+    let agents_changed = |e: &EnvEvent| matches!(e, EnvEvent::AgentsChanged { .. });
+    env_event(&mut h.events, agents_changed).await;
+
+    update(&h, interval(0)).await;
+    env_event(&mut h.events, agents_changed).await;
+    let seq = h.engine.hub().env_seq();
+    tokio::time::advance(Duration::from_secs(120)).await;
+    let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert_eq!(settings.maintenance.health_check_minutes(), 0);
+    assert_eq!(h.engine.hub().env_seq(), seq);
+
+    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    env_event(&mut h.events, agents_changed).await;
+
+    update(&h, interval(1)).await;
+    env_event(&mut h.events, agents_changed).await;
+    tokio::time::advance(Duration::from_secs(60)).await;
+    env_event(&mut h.events, agents_changed).await;
+}
+
+#[tokio::test]
+async fn model_edit_does_not_restore_stale_provider_runtime() {
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{
+        AgentModelPatch, ProviderInstance, ProviderInstanceMutation, ProviderInstancePatch,
+    };
+
+    let h = harness(Duration::ZERO).await;
+    let id = "codex-work";
+    let mut instance = ProviderInstance::new(AgentKind::Codex);
+    instance.enabled = false;
+    update(
+        &h,
+        SettingsUpdateParams {
+            provider_instance_mutation: Some(ProviderInstanceMutation::Create {
+                instance_id: id.into(),
+                instance,
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    let model_edit = SettingsUpdateParams {
+        agent_model_patch: Some(AgentModelPatch {
+            agent_id: id.into(),
+            custom_models: Some(vec!["work-model".into()]),
+            ..AgentModelPatch::default()
+        }),
+        ..SettingsUpdateParams::default()
+    };
+
+    update(
+        &h,
+        SettingsUpdateParams {
+            provider_instance_mutation: Some(ProviderInstanceMutation::Patch {
+                instance_id: id.into(),
+                driver: AgentKind::Codex,
+                patch: ProviderInstancePatch {
+                    enabled: Some(true),
+                    ..ProviderInstancePatch::default()
+                },
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    update(&h, model_edit).await;
+    let agent = h.engine.settings().agent_or_default(id);
+    assert!(agent.enabled);
+    assert_eq!(agent.custom_models, ["work-model"]);
+}
+
 #[tokio::test]
 async fn disabled_agent_is_reported_and_refused() {
-    let h = harness(Duration::ZERO).await;
+    let mut h = harness(Duration::ZERO).await;
     let existing = thread(&h).await;
     let mut fake = AgentSettings::new("fake");
     fake.enabled = false;
@@ -227,9 +410,103 @@ async fn disabled_agent_is_reported_and_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::AgentDisabled);
+    assert_eq!(
+        send_and_read_system_code(&mut h, existing.thread_id).await,
+        "agent_disabled"
+    );
+}
+
+#[tokio::test]
+async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
+    use s1_daemon::launcher::Launcher;
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
+    use s1_provider::{AgentRegistry, Env};
+
+    let launcher = Launcher::new(AgentRegistry::empty(), Env::new())
+        .with_provider(
+            AgentKind::Claude,
+            Arc::new(s1_claude::ClaudeProvider::new()),
+        )
+        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
+        .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
+        .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
+        .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
+        .with_provider(
+            AgentKind::Opencode,
+            Arc::new(s1_opencode::OpencodeProvider::new()),
+        )
+        .with_provider(AgentKind::Acp, Arc::new(s1_acp::AcpProvider::generic()));
+    let mut h = harness_with_launcher(Arc::new(launcher)).await;
+    for driver in [
+        AgentKind::Claude,
+        AgentKind::Codex,
+        AgentKind::Agy,
+        AgentKind::Dsh,
+        AgentKind::Pi,
+        AgentKind::Opencode,
+        AgentKind::Acp,
+    ] {
+        let id = "work";
+        let mut instance = ProviderInstance::new(driver);
+        instance.config.binary_path = Some(
+            h._dir
+                .path()
+                .join("missing-executable")
+                .display()
+                .to_string(),
+        );
+        update(
+            &h,
+            SettingsUpdateParams {
+                provider_instance_mutation: Some(ProviderInstanceMutation::Create {
+                    instance_id: id.into(),
+                    instance,
+                }),
+                ..SettingsUpdateParams::default()
+            },
+        )
+        .await;
+        let existing = h
+            .client
+            .request::<ThreadCreate>(&ThreadCreateParams {
+                agent_id: id.into(),
+                ..create(&h)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            send_and_read_system_code(&mut h, existing.thread_id.clone()).await,
+            "agent_not_installed"
+        );
+        update(
+            &h,
+            SettingsUpdateParams {
+                provider_instance_mutation: Some(ProviderInstanceMutation::Remove {
+                    instance_id: id.into(),
+                }),
+                ..SettingsUpdateParams::default()
+            },
+        )
+        .await;
+        assert_eq!(
+            send_and_read_system_code(&mut h, existing.thread_id).await,
+            "agent_not_found"
+        );
+    }
+}
+
+async fn send_and_read_system_code(h: &mut Harness, thread_id: s1_protocol::ThreadId) -> String {
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
-            thread_id: existing.thread_id.clone(),
+            thread_id: thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
             text: "hi".into(),
             fresh_context: false,
@@ -237,18 +514,21 @@ async fn disabled_agent_is_reported_and_refused() {
         })
         .await
         .unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let status = h.store.thread(&existing.thread_id).unwrap().status;
-        if status == s1_protocol::ThreadStatus::Failed {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "thread did not fail"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let ThreadEvent::System { item } = thread_event(&mut h.events, |event| {
+        matches!(event, ThreadEvent::System { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    let ItemBody::System { code, .. } = item.body else {
+        unreachable!()
+    };
+    serde_json::to_value(code)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[tokio::test]

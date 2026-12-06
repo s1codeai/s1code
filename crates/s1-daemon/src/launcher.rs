@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::model::{
-    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderCatalog, Timestamp, now_ms,
+    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderAuth, ProviderAuthStatus,
+    ProviderCatalog, ProviderHealth, ProviderState, ProviderStatusMessage, Timestamp, now_ms,
 };
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
@@ -18,7 +19,17 @@ use crate::settings::SettingsStore;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
-type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
+type ProbeResult = (ProviderStatus, Timestamp, bool);
+
+#[derive(Default)]
+struct StatusCache {
+    results: HashMap<String, ProbeResult>,
+    retained: HashMap<String, Vec<ModelInfo>>,
+    pending: HashMap<String, u64>,
+    generation: u64,
+}
+
+type ProviderFactory = fn() -> Arc<dyn Provider>;
 
 const CATALOG_TTL: Duration = Duration::from_secs(5 * 60);
 const CATALOG_RETRY: Duration = Duration::from_secs(10);
@@ -47,19 +58,59 @@ pub struct Launcher {
     env: Env,
     instances: HashMap<String, Arc<dyn Provider>>,
     providers: HashMap<AgentKind, Arc<dyn Provider>>,
-    statuses: Statuses,
+    factories: HashMap<AgentKind, ProviderFactory>,
+    managed: Mutex<HashMap<(String, AgentKind), Arc<dyn Provider>>>,
+    statuses: Arc<Mutex<StatusCache>>,
+    homes: Mutex<()>,
     catalogs: Catalogs,
     settings: Arc<SettingsStore>,
 }
 
-fn home_var(kind: AgentKind) -> Option<&'static str> {
-    match kind {
-        AgentKind::Claude => Some("CLAUDE_CONFIG_DIR"),
-        AgentKind::Codex => Some("CODEX_HOME"),
-        AgentKind::Dsh => Some("DSH_HOME"),
-        AgentKind::Pi => Some("PI_CODING_AGENT_DIR"),
-        AgentKind::Acp | AgentKind::Agy | AgentKind::Opencode | AgentKind::Fake => None,
-    }
+fn provider_health(
+    kind: AgentKind,
+    enabled: bool,
+    result: Option<&ProbeResult>,
+) -> Option<ProviderHealth> {
+    use ProviderState::*;
+    use ProviderStatusMessage::*;
+    let installed = result.is_some_and(|(s, _, _)| s.installed);
+    let auth = result
+        .map(|(status, _, _)| ProviderAuth {
+            status: match status.authenticated {
+                Some(true) => ProviderAuthStatus::Authenticated,
+                Some(false) => ProviderAuthStatus::Unauthenticated,
+                None => ProviderAuthStatus::Unknown,
+            },
+            kind: status.account.kind.clone(),
+            label: status.account.label.clone(),
+            email: status.account.email.clone(),
+        })
+        .unwrap_or_default();
+    let (state, message) = if !enabled {
+        (Disabled, None)
+    } else if result?.2 {
+        (Error, Some(ShadowHomeInvalid))
+    } else if !installed {
+        (Error, Some(CliMissing))
+    } else if result.is_some_and(|(s, _, _)| s.version_unsupported) {
+        (Error, Some(VersionUnsupported))
+    } else if auth.status == ProviderAuthStatus::Unauthenticated {
+        (Warning, Some(SignInRequired))
+    } else if kind == AgentKind::Agy && auth.status == ProviderAuthStatus::Unknown {
+        (Warning, Some(SignInUnchecked))
+    } else if auth.status == ProviderAuthStatus::Unknown
+        && result.is_some_and(|(s, _, _)| s.models.is_empty())
+    {
+        (Warning, Some(CheckIncomplete))
+    } else {
+        (Ready, None)
+    };
+    Some(ProviderHealth {
+        state,
+        installed,
+        auth,
+        message,
+    })
 }
 
 fn merge_models(
@@ -83,9 +134,24 @@ fn merge_models(
             efforts: efforts.to_vec(),
             custom: true,
             hidden: settings.hidden_models.contains(id),
-            ..ModelInfo::new(id, id)
+            ..ModelInfo::new(id, settings.custom_model_names.get(id).unwrap_or(id))
         });
     }
+    list.sort_by_key(|model| {
+        let group = if settings.favorite_models.contains(&model.model_id) {
+            0
+        } else if model.hidden {
+            2
+        } else {
+            1
+        };
+        let index = settings
+            .model_order
+            .iter()
+            .position(|id| id == &model.model_id)
+            .unwrap_or(usize::MAX);
+        (group, index)
+    });
     list
 }
 
@@ -111,7 +177,10 @@ impl Launcher {
             env,
             instances: HashMap::new(),
             providers: HashMap::new(),
+            factories: HashMap::new(),
+            managed: Mutex::default(),
             statuses: Arc::default(),
+            homes: Mutex::default(),
             catalogs: Arc::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
         }
@@ -128,15 +197,51 @@ impl Launcher {
         self
     }
 
-    fn provider(&self, spec: &AgentSpec) -> Option<&Arc<dyn Provider>> {
-        self.instances
+    pub fn with_factory(mut self, kind: AgentKind, factory: ProviderFactory) -> Self {
+        self.factories.insert(kind, factory);
+        self
+    }
+
+    fn provider(&self, spec: &AgentSpec) -> Option<Arc<dyn Provider>> {
+        if let Some(provider) = self
+            .instances
             .get(&spec.id)
             .or_else(|| self.providers.get(&spec.kind))
+        {
+            return Some(provider.clone());
+        }
+        let factory = self.factories.get(&spec.kind)?;
+        let mut managed = self.managed.lock().unwrap_or_else(|e| e.into_inner());
+        Some(
+            managed
+                .entry((spec.id.clone(), spec.kind))
+                .or_insert_with(factory)
+                .clone(),
+        )
+    }
+
+    fn spec_with_settings(&self, id: &str, settings: &Settings) -> Option<AgentSpec> {
+        if let Some(instance) = settings.provider_instances.get(id) {
+            let name = instance
+                .display_name
+                .as_deref()
+                .unwrap_or_else(|| instance.driver.display_name());
+            return Some(AgentSpec::new(
+                id,
+                name,
+                instance.driver,
+                instance.driver.as_str(),
+            ));
+        }
+        self.registry.get(id).cloned()
+    }
+
+    pub fn spec(&self, id: &str) -> Option<AgentSpec> {
+        self.spec_with_settings(id, &self.settings.get())
     }
 
     pub fn capabilities(&self, id: &str) -> Option<s1_protocol::model::Capabilities> {
-        self.provider(self.registry.get(id)?)
-            .map(|p| p.capabilities())
+        self.provider(&self.spec(id)?).map(|p| p.capabilities())
     }
 
     pub fn with_settings(mut self, settings: Arc<SettingsStore>) -> Self {
@@ -157,10 +262,7 @@ impl Launcher {
     }
 
     pub fn is_enabled(&self, agent_id: &str) -> bool {
-        self.settings
-            .get()
-            .agent(agent_id)
-            .is_none_or(|a| a.enabled)
+        self.settings.get().agent_or_default(agent_id).enabled
     }
 
     pub fn effective(&self, spec: &AgentSpec, settings: &AgentSettings) -> LaunchCommand {
@@ -168,7 +270,7 @@ impl Launcher {
         for (key, value) in &spec.env {
             env.insert(key.clone(), value.clone());
         }
-        if let (Some(var), Some(home)) = (home_var(spec.kind), settings.home()) {
+        if let (Some(var), Some(home)) = (spec.kind.home_variable(), settings.home()) {
             let home = expand_home(home, &env);
             env.insert(var.to_owned(), home);
         }
@@ -183,32 +285,89 @@ impl Launcher {
         LaunchCommand { program, args, env }
     }
 
+    fn command(&self, spec: &AgentSpec, settings: &Settings) -> std::io::Result<LaunchCommand> {
+        let mut command = self.effective(spec, &settings.agent_or_default(&spec.id));
+        if let Some(shadow) = settings
+            .provider_instances
+            .get(&spec.id)
+            .and_then(|instance| instance.config.shadow_home_path.as_deref())
+        {
+            let shadow = std::path::absolute(expand_home(shadow, &command.env))?;
+            let shared = command
+                .env
+                .get("CODEX_HOME")
+                .map(|path| expand_home(path, &command.env))
+                .unwrap_or_else(|| expand_home("~/.codex", &command.env));
+            let _guard = self.homes.lock().unwrap_or_else(|e| e.into_inner());
+            crate::codex_home::prepare(Path::new(&shared), &shadow)?;
+            let marketplace = shadow.join(".tmp/bundled-marketplaces/openai-bundled");
+            let source = serde_json::Value::String(marketplace.to_string_lossy().into_owned());
+            command.args.splice(
+                0..0,
+                [
+                    "-c".into(),
+                    format!("marketplaces.openai-bundled.source={source}"),
+                ],
+            );
+            command
+                .env
+                .insert("CODEX_HOME".into(), shadow.to_string_lossy().into_owned());
+        }
+        Ok(command)
+    }
+
+    pub fn login(&self, id: &str) -> Result<LaunchCommand, s1_protocol::RpcError> {
+        use s1_protocol::{ErrorCode, RpcError};
+        let settings = self.settings.get();
+        let spec = self
+            .spec_with_settings(id, &settings)
+            .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id))?;
+        let args: &[&str] = match spec.kind {
+            AgentKind::Claude => &["auth", "login"],
+            AgentKind::Codex => &["login"],
+            AgentKind::Agy => &[],
+            AgentKind::Pi => &[],
+            AgentKind::Opencode => &["auth", "login"],
+            AgentKind::Acp | AgentKind::Dsh | AgentKind::Fake => {
+                return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "driver"));
+            }
+        };
+        let mut command = self.command(&spec, &settings).map_err(|_| {
+            RpcError::new(ErrorCode::InvalidParams).with("field", "shadow_home_path")
+        })?;
+        command.args = args.iter().map(|arg| (*arg).to_owned()).collect();
+        Ok(command)
+    }
+
     pub fn start(&self, agent_id: &str, mut config: SessionConfig) -> Option<Start> {
-        let spec = self.registry.get(agent_id)?;
-        let provider = self.provider(spec)?;
-        let settings = self.settings.get().agent_or_default(agent_id);
-        let effective = self.effective(spec, &settings);
+        let settings = self.settings.get();
+        let spec = self.spec_with_settings(agent_id, &settings)?;
+        let provider = self.provider(&spec)?;
+        let effective = match self.command(&spec, &settings) {
+            Ok(command) => command,
+            Err(error) => {
+                return Some(Box::pin(async move {
+                    Err(StartError::Failed(error.to_string()))
+                }));
+            }
+        };
         config.env = effective.env;
         config.program = effective.program;
         config.args = effective.args;
         if config.service_tier.is_none() {
-            config.service_tier = settings.service_tier.clone();
+            config.service_tier = settings.agent_or_default(agent_id).service_tier;
         }
         Some(provider.start(config))
     }
 
     pub fn text_generator(&self, agent_id: &str) -> Option<(Arc<dyn Provider>, LaunchCommand)> {
-        let spec = self.registry.get(agent_id)?;
-        let provider = self.provider(spec)?.clone();
-        let settings = self.settings.get().agent_or_default(agent_id);
-        Some((provider, self.effective(spec, &settings)))
+        let settings = self.settings.get();
+        let spec = self.spec_with_settings(agent_id, &settings)?;
+        Some((self.provider(&spec)?, self.command(&spec, &settings).ok()?))
     }
 
     pub async fn workspace_catalog(&self, agent_id: &str, cwd: &Path) -> Option<ProviderCatalog> {
-        let spec = self.registry.get(agent_id)?;
-        let provider = self.provider(spec)?.clone();
-        let settings = self.settings.get().agent_or_default(agent_id);
-        let command = self.effective(spec, &settings);
+        let (provider, command) = self.text_generator(agent_id)?;
         let cell = {
             let mut catalogs = self.catalogs.lock().unwrap_or_else(|e| e.into_inner());
             let key = (agent_id.to_owned(), cwd.to_path_buf());
@@ -241,55 +400,79 @@ impl Launcher {
     }
 
     pub fn forget(&self, agent_id: &str) {
-        self.statuses
+        let mut statuses = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((status, _, _)) = statuses.results.remove(agent_id)
+            && !status.models.is_empty()
+        {
+            statuses.retained.insert(agent_id.to_owned(), status.models);
+        }
+        statuses.pending.remove(agent_id);
+        self.catalogs
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(agent_id);
+            .retain(|(id, _), _| id != agent_id);
     }
 
-    pub fn agents(&self) -> Vec<AgentInfo> {
-        let statuses = self
-            .statuses
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let settings = self.settings.get();
+    fn specs(&self, settings: &Settings) -> Vec<AgentSpec> {
         self.registry
             .specs()
             .iter()
+            .map(|spec| spec.id.as_str())
+            .chain(
+                settings
+                    .provider_instances
+                    .keys()
+                    .filter(|id| self.registry.get(id).is_none())
+                    .map(String::as_str),
+            )
+            .filter_map(|id| self.spec_with_settings(id, settings))
+            .collect()
+    }
+
+    pub fn agents(&self) -> Vec<AgentInfo> {
+        let settings = self.settings.get();
+        let (statuses, retained) = {
+            let cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
+            (cache.results.clone(), cache.retained.clone())
+        };
+        self.specs(&settings)
+            .into_iter()
             .map(|spec| {
                 let agent = settings.agent_or_default(&spec.id);
                 let entry = statuses.get(&spec.id);
-                let (available, version, status) = match entry {
-                    _ if !agent.enabled => (
-                        false,
-                        entry.and_then(|(s, _)| s.version.clone()),
-                        AgentStatus::Disabled,
-                    ),
-                    None => (false, None, AgentStatus::Checking),
-                    Some((s, _)) if !s.installed => (false, None, AgentStatus::NotInstalled),
-                    Some((s, _)) if s.authenticated == Some(false) => {
-                        (false, s.version.clone(), AgentStatus::Unauthenticated)
+                let health = provider_health(spec.kind, agent.enabled, entry);
+                let status = match health.as_ref() {
+                    None => AgentStatus::Checking,
+                    Some(h) if h.state == ProviderState::Disabled => AgentStatus::Disabled,
+                    Some(h) if h.state == ProviderState::Error => AgentStatus::NotInstalled,
+                    Some(h) if h.auth.status == ProviderAuthStatus::Unauthenticated => {
+                        AgentStatus::Unauthenticated
                     }
-                    Some((s, _)) => (true, s.version.clone(), AgentStatus::Ready),
+                    Some(_) => AgentStatus::Ready,
                 };
-                let provider = self.provider(spec);
-                let provider_efforts = provider.map(|p| p.efforts()).unwrap_or_default();
-                let catalog = entry.map(|(s, _)| s.models.as_slice()).unwrap_or_default();
+                let provider = self.provider(&spec);
+                let provider_efforts = provider.as_ref().map(|p| p.efforts()).unwrap_or_default();
+                let catalog = entry
+                    .map(|(s, _, _)| s.models.as_slice())
+                    .filter(|models| !models.is_empty())
+                    .or_else(|| retained.get(&spec.id).map(Vec::as_slice))
+                    .unwrap_or_default();
                 let efforts = union_efforts(provider_efforts, catalog);
                 AgentInfo {
                     capabilities: provider.map(|p| p.capabilities()).unwrap_or_default(),
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
-                    available,
-                    version,
+                    available: status == AgentStatus::Ready,
+                    version: entry.and_then(|(s, _, _)| s.version.clone()),
                     models: merge_models(catalog, &agent, &efforts),
                     status,
                     enabled: agent.enabled,
                     kind: spec.kind,
-                    command: Some(self.effective(spec, &agent).program),
+                    command: Some(self.effective(&spec, &agent).program),
                     efforts,
-                    checked_at: entry.map(|(_, at)| *at),
+                    checked_at: entry.map(|(_, at, _)| *at),
+                    health,
+                    removable: self.registry.get(&spec.id).is_none(),
                 }
             })
             .collect()
@@ -300,59 +483,67 @@ impl Launcher {
     }
 
     pub fn refresh_only(&self, only: Option<Vec<String>>) -> BoxFuture<bool> {
+        let mut cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
         let settings = self.settings.get();
-        let probes: Vec<(String, BoxFuture<ProviderStatus>)> = self
-            .registry
-            .specs()
-            .iter()
+        cache.generation += 1;
+        let generation = cache.generation;
+        let probes: Vec<_> = self
+            .specs(&settings)
+            .into_iter()
             .filter(|spec| only.as_ref().is_none_or(|ids| ids.contains(&spec.id)))
+            .filter(|spec| settings.agent_or_default(&spec.id).enabled)
             .filter_map(|spec| {
-                let agent = settings.agent_or_default(&spec.id);
-                if !agent.enabled {
-                    return None;
-                }
-                let provider = self.provider(spec)?;
-                Some((
-                    spec.id.clone(),
-                    provider.probe(self.effective(spec, &agent)),
-                ))
+                let provider = self.provider(&spec)?;
+                let command = self.command(&spec, &settings);
+                cache.pending.insert(spec.id.clone(), generation);
+                Some((spec.id, async move {
+                    match command {
+                        Ok(command) => (provider.probe(command).await, false),
+                        Err(error) => {
+                            tracing::warn!(%error, "cannot prepare Codex shadow home");
+                            (ProviderStatus::default(), true)
+                        }
+                    }
+                }))
             })
             .collect();
+        drop(cache);
         let statuses = self.statuses.clone();
         Box::pin(async move {
-            let mut handles = Vec::new();
-            for (id, probe) in probes {
-                handles.push((id, tokio::spawn(probe)));
-            }
+            let handles: Vec<_> = probes
+                .into_iter()
+                .map(|(id, probe)| (id, tokio::spawn(probe)))
+                .collect();
             let mut changed = false;
             for (id, handle) in handles {
-                let Ok(status) = handle.await else {
+                let Ok((status, shadow_error)) = handle.await else {
                     continue;
                 };
-                tracing::info!(
-                    agent = %id,
-                    installed = status.installed,
-                    version = status.version.as_deref().unwrap_or(""),
-                    authenticated = ?status.authenticated,
-                    models = status.models.len(),
-                    "agent status"
-                );
-                let mut map = statuses.lock().unwrap_or_else(|e| e.into_inner());
-                let at = now_ms();
-                if map.get(&id).map(|(s, _)| s) != Some(&status) {
+                let mut cache = statuses.lock().unwrap_or_else(|e| e.into_inner());
+                if cache.pending.get(&id) != Some(&generation) {
+                    continue;
+                }
+                cache.pending.remove(&id);
+                if cache
+                    .results
+                    .get(&id)
+                    .is_none_or(|(old, _, error)| old != &status || *error != shadow_error)
+                {
                     changed = true;
                 }
-                map.insert(id, (status, at));
+                cache.results.insert(id, (status, now_ms(), shadow_error));
             }
             changed
         })
     }
 
     pub fn shutdown(&self) -> BoxFuture<()> {
+        let managed = self.managed.lock().unwrap_or_else(|e| e.into_inner());
         let providers: Vec<Arc<dyn Provider>> = self
             .providers
             .values()
             .chain(self.instances.values())
+            .chain(managed.values())
             .cloned()
             .collect();
         Box::pin(async move {
@@ -433,6 +624,8 @@ mod tests {
     fn status(version: &str, authenticated: bool, calls: &Calls) -> Arc<dyn Provider> {
         Arc::new(StaticProvider(
             ProviderStatus {
+                version_unsupported: false,
+                account: Default::default(),
                 installed: true,
                 version: Some(version.into()),
                 authenticated: Some(authenticated),
@@ -452,6 +645,105 @@ mod tests {
         ]
         .into_iter()
         .collect()
+    }
+
+    #[test]
+    fn health_separates_installation_authentication_and_runtime_errors() {
+        let account = s1_provider::ProviderAccount {
+            kind: Some("chatgpt".into()),
+            label: Some("ChatGPT Pro 200 Subscription".into()),
+            email: Some("sample@example.invalid".into()),
+        };
+        let mut result = (
+            ProviderStatus {
+                account,
+                installed: true,
+                authenticated: Some(true),
+                ..ProviderStatus::default()
+            },
+            1,
+            false,
+        );
+        let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
+        assert_eq!(health.state, ProviderState::Ready);
+        assert_eq!(health.auth.status, ProviderAuthStatus::Authenticated);
+        assert_eq!(health.auth.email.as_deref(), Some("sample@example.invalid"));
+        result.0.authenticated = Some(false);
+        let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
+        assert_eq!(health.state, ProviderState::Warning);
+        assert_eq!(health.message, Some(ProviderStatusMessage::SignInRequired));
+        result.0.authenticated = None;
+        let health = provider_health(AgentKind::Agy, true, Some(&result)).unwrap();
+        assert_eq!(health.message, Some(ProviderStatusMessage::SignInUnchecked));
+        result.2 = true;
+        let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
+        assert_eq!(health.state, ProviderState::Error);
+        assert_eq!(
+            health.message,
+            Some(ProviderStatusMessage::ShadowHomeInvalid)
+        );
+        assert_eq!(
+            provider_health(AgentKind::Codex, false, None)
+                .unwrap()
+                .state,
+            ProviderState::Disabled
+        );
+    }
+
+    #[test]
+    fn unsupported_versions_are_errors_that_ask_for_an_upgrade() {
+        let status = ProviderStatus {
+            installed: true,
+            version: Some("1.19.6".into()),
+            version_unsupported: true,
+            ..ProviderStatus::default()
+        };
+        let health = provider_health(AgentKind::Opencode, true, Some(&(status, 1, false))).unwrap();
+        assert_eq!(health.state, ProviderState::Error);
+        assert_eq!(
+            health.message,
+            Some(ProviderStatusMessage::VersionUnsupported)
+        );
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_status_keeps_its_last_models_for_the_picker() {
+        let launcher = Launcher::new(AgentRegistry::builtin(), env())
+            .with_provider(AgentKind::Codex, status("1", true, &Calls::default()));
+        assert!(launcher.refresh_only(Some(vec!["codex".into()])).await);
+        launcher.forget("codex");
+        let codex = launcher
+            .agents()
+            .into_iter()
+            .find(|a| a.agent_id == "codex")
+            .unwrap();
+        assert_eq!(codex.status, AgentStatus::Checking);
+        assert_eq!(
+            codex
+                .models
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Opus", "Haiku"]
+        );
+    }
+
+    #[tokio::test]
+    async fn forgotten_probe_cannot_publish_after_config_changes() {
+        let launcher = Launcher::new(AgentRegistry::builtin(), env())
+            .with_provider(AgentKind::Codex, status("1", true, &Calls::default()));
+        let pending = launcher.refresh_only(Some(vec!["codex".into()]));
+        launcher.forget("codex");
+        assert!(!pending.await);
+        assert_eq!(
+            launcher
+                .agents()
+                .iter()
+                .find(|a| a.agent_id == "codex")
+                .unwrap()
+                .status,
+            AgentStatus::Checking
+        );
     }
 
     #[tokio::test]
@@ -474,6 +766,34 @@ mod tests {
         let codex = after.iter().find(|a| a.agent_id == "codex").unwrap();
         assert_eq!(codex.status, AgentStatus::Unauthenticated);
         assert!(!launcher.refresh().await);
+    }
+
+    #[test]
+    fn codex_instances_keep_distinct_client_process_owners() {
+        use s1_protocol::settings::ProviderInstance;
+
+        let mut settings = Settings::default();
+        let mut work = ProviderInstance::new(AgentKind::Codex);
+        work.config.home_path = Some("~/work-codex".into());
+        work.config.binary_path = Some("/opt/codex-work".into());
+        settings
+            .provider_instances
+            .insert("codex-work".into(), work);
+        let launcher = Launcher::new(AgentRegistry::builtin(), env())
+            .with_settings(Arc::new(SettingsStore::in_memory(settings)))
+            .with_factory(
+                AgentKind::Codex,
+                || Arc::new(s1_codex::CodexProvider::new()),
+            );
+
+        let (default, command) = launcher.text_generator("codex").unwrap();
+        let (work, work_command) = launcher.text_generator("codex-work").unwrap();
+        let (again, _) = launcher.text_generator("codex-work").unwrap();
+        assert!(!Arc::ptr_eq(&default, &work));
+        assert!(Arc::ptr_eq(&work, &again));
+        assert_eq!(command.program, "codex");
+        assert_eq!(work_command.program, "/opt/codex-work");
+        assert_eq!(work_command.env["CODEX_HOME"], "/Users/me/work-codex");
     }
 
     #[tokio::test]
@@ -521,7 +841,7 @@ mod tests {
             .find(|m| m.model_id == "haiku")
             .unwrap();
         assert!(haiku.hidden);
-        let custom = claude.models.last().unwrap();
+        let custom = claude.models.iter().find(|model| model.custom).unwrap();
         assert!(custom.custom);
         assert_eq!(custom.model_id, "claude-opus-5-5");
         assert_eq!(custom.efforts, vec!["low", "max"]);

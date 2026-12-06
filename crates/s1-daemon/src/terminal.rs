@@ -247,6 +247,35 @@ impl Terminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSummary, RpcError> {
+        self.open_pty(
+            thread_id,
+            cwd,
+            env,
+            (cols, rows),
+            CommandBuilder::new_default_prog(),
+        )
+    }
+
+    pub fn open_login(
+        &self,
+        cwd: &Path,
+        launch: &s1_provider::LaunchCommand,
+        cols: u16,
+        rows: u16,
+    ) -> Result<TerminalSummary, RpcError> {
+        let mut command = CommandBuilder::new(&launch.program);
+        command.args(&launch.args);
+        self.open_pty(ThreadId::new(), cwd, &launch.env, (cols, rows), command)
+    }
+
+    fn open_pty(
+        &self,
+        thread_id: ThreadId,
+        cwd: &Path,
+        env: &Env,
+        (cols, rows): (u16, u16),
+        mut command: CommandBuilder,
+    ) -> Result<TerminalSummary, RpcError> {
         let size = PtySize {
             rows: rows.max(1),
             cols: cols.max(1),
@@ -256,7 +285,6 @@ impl Terminals {
         let pair = native_pty_system()
             .openpty(size)
             .map_err(RpcError::internal)?;
-        let mut command = CommandBuilder::new_default_prog();
         command.env_clear();
         for (key, value) in env {
             command.env(key, value);

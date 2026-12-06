@@ -87,3 +87,33 @@ for (const locale of locales) {
     await app.waitUntil(() => app.accessibility(toolImage)?.label === (locale === "en" ? "Tool output image" : "工具输出图片"));
   }, 60000);
 }
+
+for (const locale of locales) {
+  test(`provider failure detail in ${locale}`, async () => {
+    const app = await open("../App.tsx", {
+      width: 1000,
+      height: 700,
+      reducedMotion: true,
+      storage: { locale, theme: "light" },
+    });
+    await app.waitFor("id:worked", { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.waitFor("id:new-agent-fake");
+    await app.press("id:new-agent-fake");
+    await app.type("id:picker-search", "error");
+    await app.press("id:model-error");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:picker-search", { state: "gone" });
+    await app.type("id:new-input", "Run the failing turn");
+    await app.press("id:new-send");
+    const label = locale === "en" ? "The agent reported an error" : "Agent 发生错误";
+    await app.waitFor(`text:${label}`);
+    try {
+      await app.screenshot(`${shots}-failure-${locale}.png`);
+    } catch (error) {
+      if (!String(error).includes("a screenshot needs a real platform")) throw error;
+    }
+    await app.waitFor("text:Connection closed mid-response");
+  }, 30000);
+}

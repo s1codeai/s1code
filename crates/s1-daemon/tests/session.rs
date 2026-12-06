@@ -108,7 +108,7 @@ impl Client {
                     self.link = link;
                 }
                 Update::Snapshot(snapshot) => {
-                    self.store.reset_env(snapshot);
+                    self.store.reset_env(*snapshot);
                 }
                 Update::Event(frame) => {
                     self.store.apply_frame(&frame);
