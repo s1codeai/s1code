@@ -295,93 +295,108 @@ date = "2026-12-04"
 
 [items."M6.1"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.10"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.11"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.12"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.13"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.14"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.2"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.3"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.4"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.5"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.6"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.7"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.8"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.9"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M6.H1"]
 status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/33"
 commit = "596b807"
-note = "分支 t3/m6-worktree-management，尚未开 PR；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
-date = "2026-12-04"
+note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
+date = "2026-12-06"
 
 [items."M8.1"]
 status = "doing"

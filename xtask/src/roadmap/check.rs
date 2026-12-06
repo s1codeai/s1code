@@ -122,6 +122,37 @@ fn integrity(revision: &Revision, problems: &mut Vec<String>) {
             }
         }
     }
+    let mut blocks = HashSet::new();
+    let mut claimed = HashSet::new();
+    for block in &revision.blocks {
+        if !blocks.insert(block.id.as_str()) || milestones.contains(block.id.as_str()) {
+            push(format!("block id `{}` must be unique", block.id));
+        }
+        if block.items.is_empty() {
+            push(format!("block `{}` needs at least one item", block.id));
+        }
+        for id in &block.items {
+            if !items.contains(id.as_str()) {
+                push(format!("block `{}` names unknown item `{id}`", block.id));
+            }
+            if !claimed.insert(id.as_str()) {
+                push(format!("item `{id}` belongs to more than one block"));
+            }
+        }
+    }
+    for block in &revision.blocks {
+        for id in &block.after {
+            if !blocks.contains(id.as_str()) && !items.contains(id.as_str()) {
+                push(format!(
+                    "block `{}` waits on unknown block or item `{id}`",
+                    block.id
+                ));
+            }
+            if block.items.contains(id) || id == &block.id {
+                push(format!("block `{}` cannot wait on itself", block.id));
+            }
+        }
+    }
     let mut seen = HashSet::new();
     for id in &revision.next {
         if !items.contains(id.as_str()) {
