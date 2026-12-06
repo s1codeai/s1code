@@ -1,19 +1,18 @@
 import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, settingText, Target } from "../rows";
+import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
 import { agentSettings, refreshProvider, saveAgentSettings, type ModelTier } from "../../../store/settings";
-import { source } from "../../../store/session";
+import { isLive } from "../../../store/session";
 import type { AgentView, ModelView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Segmented } from "../../../ui/Segmented";
-import { Select, type SelectOption } from "../../../ui/Select";
+import type { SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
-import { Switch } from "../../../ui/Switch";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../../shared/feedback";
-import { forProvider } from "../providers/selection";
+import { forProvider } from "./selection";
 import { saveSetting } from "../save";
 import { configuredModel, effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
 
@@ -59,19 +58,27 @@ export function providerModelListRows(agent: AgentView) {
   return [modelRows(agent).list, ...agent.models.map((model) => modelEntry(agent, model))];
 }
 
+function speedRows(agent: AgentView, entries: ReturnType<typeof modelRows>) {
+  if (agent.kind === "claude") return [entries.fast];
+  return tiers(agent).length > 0 ? [entries.speed] : [];
+}
+
 export function providerModelRows(agent: AgentView) {
   const entries = modelRows(agent);
   return [
     entries.default,
     ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId).defaultModel)).length > 0 ? [entries.effort] : []),
-    ...(agent.kind === "claude" ? [entries.fast] : tiers(agent).length > 0 ? [entries.speed] : []),
+    ...speedRows(agent, entries),
     ...providerModelListRows(agent),
   ];
 }
 
 function ModelRow(props: { agent: AgentView; model: ModelView }) {
   const config = () => agentSettings(props.agent.agentId);
-  const tier = (): ModelTier => props.model.hidden ? "off" : props.model.more ? "more" : "main";
+  const tier = (): ModelTier => {
+    if (props.model.hidden) return "off";
+    return props.model.more ? "more" : "main";
+  };
   const changeTier = (tier: ModelTier) => saveSetting(saveAgentSettings(props.agent.agentId, {
     modelTiers: { [props.model.modelId]: tier },
   }));
@@ -127,21 +134,21 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     >
       <IconButton icon={favorite() ? "unpin" : "pin"} size={26} iconSize={14}
         label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
-        disabled={source() !== "live"} onPress={saveFavorite} />
+        disabled={!isLive()} onPress={saveFavorite} />
       <If when={props.model.custom}>
-        <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={source() !== "live"} onPress={() => editing.update((open) => !open)} />
+        <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={!isLive()} onPress={() => editing.update((open) => !open)} />
         <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} onPress={removeCustom} />
       </If>
       <Segmented
         label={t("settings.model.visible", { model: props.model.name })}
-        disabled={source() !== "live"}
+        disabled={!isLive()}
         value={tier()}
         options={[
           { value: "main", label: t("settings.model.main"), testID: `model-${props.agent.agentId}-${props.model.modelId}-main` },
           { value: "more", label: t("settings.model.more"), testID: `model-${props.agent.agentId}-${props.model.modelId}-more` },
           { value: "off", label: t("settings.model.off"), testID: `model-${props.agent.agentId}-${props.model.modelId}-off` },
         ]}
-        onChange={(value) => changeTier(value === "more" || value === "off" ? value : "main")}
+        onChange={changeTier}
       />
     </Row>
   );
@@ -180,7 +187,7 @@ export function ProviderModelList(props: { agent: AgentView }) {
               onChange={(value) => query.set(value)}
               onSubmit={add}
             />
-            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || source() !== "live"} onPress={newestOnly} />
+            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || !isLive()} onPress={newestOnly} />
             <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} onPress={() => persist(refreshProvider(props.agent.agentId))} />
           </View>
         </Target>
@@ -204,60 +211,53 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id());
   const currentModel = () => configuredModel(props.agent, config().defaultModel);
-  const live = () => source() === "live";
   const isClaude = () => props.agent.kind === "claude";
   const tierList = () => tiers(props.agent);
   const entries = () => modelRows(props.agent);
   return (
     <>
       <SettingGroup label={t("settings.group.newChats")}>
-        <Row entry={entries().default}>
-          <Select
-            testID={`agent-${id()}-default-model`}
-            label={t("settings.model.default")}
-            value={config().defaultModel}
-            disabled={!live()}
-            options={modelOptions(props.agent, config().defaultModel)}
-            onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultModel: value }))}
-          />
-        </Row>
+        <SelectRow
+          entry={entries().default}
+          testID={`agent-${id()}-default-model`}
+          value={config().defaultModel}
+          disabled={!isLive()}
+          options={modelOptions(props.agent, config().defaultModel)}
+          onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultModel: value }))}
+        />
         <If when={effortsFor(props.agent, currentModel()).length > 0}>
-          <Row entry={entries().effort}>
-            <Select
-              testID={`agent-${id()}-default-effort`}
-              label={t("settings.model.effort")}
-              value={config().defaultEffort}
-              disabled={!live()}
-              options={effortOptions(props.agent, currentModel())}
-              onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultEffort: value }))}
-            />
-          </Row>
+          <SelectRow
+            entry={entries().effort}
+            testID={`agent-${id()}-default-effort`}
+            value={config().defaultEffort}
+            disabled={!isLive()}
+            options={effortOptions(props.agent, currentModel())}
+            onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultEffort: value }))}
+          />
         </If>
         <If when={!props.basic && isClaude()}>
-          <Row entry={entries().fast} effect={t("settings.effect.nextTurn")}>
-            <Switch
-              testID={`agent-${id()}-fast`}
-              label={t("settings.model.fast")}
-              checked={config().serviceTier === FAST}
-              disabled={!live()}
-              onChange={(checked) => saveSetting(saveAgentSettings(id(), { serviceTier: checked ? FAST : "" }))}
-            />
-          </Row>
+          <SwitchRow
+            entry={entries().fast}
+            effect={t("settings.effect.nextTurn")}
+            testID={`agent-${id()}-fast`}
+            checked={config().serviceTier === FAST}
+            disabled={!isLive()}
+            onChange={(checked) => saveSetting(saveAgentSettings(id(), { serviceTier: checked ? FAST : "" }))}
+          />
         </If>
         <If when={!props.basic && !isClaude() && tierList().length > 0}>
-          <Row entry={entries().speed} effect={t("settings.effect.nextTurn")}>
-            <Select
-              testID={`agent-${id()}-tier`}
-              label={t("settings.model.speed")}
-              value={config().serviceTier}
-              disabled={!live()}
-              options={[
-                { value: "", label: t("settings.model.standard") },
-                ...tierList().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name) })),
-              ]}
-              onChange={(value) => saveSetting(saveAgentSettings(id(), { serviceTier: value }))}
-            />
-          </Row>
+          <SelectRow
+            entry={entries().speed}
+            effect={t("settings.effect.nextTurn")}
+            testID={`agent-${id()}-tier`}
+            value={config().serviceTier}
+            disabled={!isLive()}
+            options={[
+              { value: "", label: t("settings.model.standard") },
+              ...tierList().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name) })),
+            ]}
+            onChange={(value) => saveSetting(saveAgentSettings(id(), { serviceTier: value }))}
+          />
         </If>
         {props.children}
       </SettingGroup>

@@ -7,7 +7,7 @@ import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { compactNumber, formatSpeed, limitRows, resetsIn, windowLabel, type Speed } from "./usage";
 
-function toneOf(used: number): "warning" | "destructive" | undefined {
+function limitTone(used: number): "warning" | "destructive" | undefined {
   if (used > 90) return "destructive";
   if (used > 80) return "warning";
   return undefined;
@@ -20,7 +20,7 @@ export function LimitMeters(props: { limits: LimitsView | null | undefined; now:
         <View class="w-full gap-1" testID={props.testID ? `${props.testID}-${row().kind}` : undefined}>
           <View class="flex-row items-baseline gap-2">
             <Txt size="small" tone="2" grow lines={1}>{windowLabel(row().kind)}</Txt>
-            <Txt size="small" tone={toneOf(row().used) ?? "1"} tabular>
+            <Txt size="small" tone={limitTone(row().used) ?? "1"} tabular>
               {t("usage.percentUsed", { used: row().used })}
             </Txt>
           </View>
@@ -70,7 +70,7 @@ export function UsageCard(props: {
         buttonRef={props.contextRef}
         label={t("usage.context")}
         value={share() === null ? t("usage.tokenCount", { count: compactNumber(props.used) }) : t("usage.percentUsed", { used: Math.round((share() ?? 0) * 100) })}
-        tone={toneOf((share() ?? 0) * 100)}
+        tone={limitTone((share() ?? 0) * 100)}
         onPress={props.onContext}
       >
         <If when={props.max}>

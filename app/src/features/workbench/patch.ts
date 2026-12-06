@@ -1,17 +1,13 @@
+import { relativePath } from "../thread/paths";
+
 export type PatchHunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; lines: string[] };
 export type PatchEdit = { path: string; turnId: string; hunks: PatchHunk[] };
-
-export function relativeTo(path: string, root: string | undefined): string {
-  if (!root) return path;
-  const base = root.endsWith("/") ? root : `${root}/`;
-  return path.startsWith(base) ? path.slice(base.length) : path;
-}
 
 export function turnPatch(edits: PatchEdit[], turnId: string | null, root?: string): string {
   const chosen = turnId === null ? edits : edits.filter((edit) => edit.turnId === turnId);
   const byPath = new Map<string, PatchHunk[]>();
   for (const edit of chosen) {
-    const path = relativeTo(edit.path, root);
+    const path = relativePath(edit.path, root);
     byPath.set(path, [...(byPath.get(path) ?? []), ...edit.hunks]);
   }
   const out: string[] = [];
@@ -30,4 +26,14 @@ export function turnsWithEdits(edits: PatchEdit[]): string[] {
   const seen: string[] = [];
   for (const edit of edits) if (!seen.includes(edit.turnId)) seen.push(edit.turnId);
   return seen;
+}
+
+export function patchLineTotals(patch: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  }
+  return { added, removed };
 }

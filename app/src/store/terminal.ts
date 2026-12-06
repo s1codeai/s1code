@@ -1,7 +1,11 @@
 import { Client } from "s1-native";
 import { LOCAL, onLocalConnectionChanged } from "./session";
 
+const DEFAULT_COLS = 120;
+const DEFAULT_ROWS = 30;
+
 export const terminalOpen = (threadId: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalOpen(envId, threadId, cols, rows);
+export const openTerminal = (threadId: string) => terminalOpen(threadId, DEFAULT_COLS, DEFAULT_ROWS);
 export const terminalList = (threadId: string, envId: string = LOCAL) => Client.terminalList(envId, threadId);
 export const terminalWrite = (id: string, data: string, envId: string = LOCAL) => Client.terminalWrite(envId, id, data);
 export const terminalResize = (id: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalResize(envId, id, cols, rows);

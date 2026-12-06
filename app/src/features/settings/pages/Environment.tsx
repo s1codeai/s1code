@@ -1,29 +1,19 @@
-import { signal, View } from "nsh";
+import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, settingText, type SettingEntry } from "../rows";
+import { Row, settingText, SwitchRow, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
-import { daemonInfo, restartDaemon, saveMaintenance } from "../../../store/settings";
-import { localEnvironment, onLocalConnectionChanged, settings, source } from "../../../store/session";
+import { saveMaintenance } from "../../../store/settings";
+import { localEnvironment, settings, isLive, isOnline, LOCAL } from "../../../store/session";
 import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
-import { Glyph } from "../../../ui/Glyph";
+import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingBlock, SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
-import { Switch } from "../../../ui/Switch";
 import { Txt } from "../../../ui/Txt";
+import { currentDaemonInfo, restartingDaemon, restartLocalDaemon } from "../daemon";
 import { saveSetting } from "../save";
-import { copyText, persist, reveal } from "../../../shared/feedback";
+import { copyText, reveal } from "../../../shared/feedback";
 import { shortPath } from "../../../shared/names";
-
-const info = signal<DaemonInfoView | null>(null);
-const restarting = signal(false);
-
-export function loadDaemonInfo() {
-  if (source() !== "live") return;
-  void daemonInfo().then((next) => info.set(next));
-}
-
-export const currentDaemonInfo = () => info();
 
 const rows = {
   restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
@@ -37,7 +27,7 @@ const rows = {
 };
 
 export const environmentRows = () => {
-  const daemon = info();
+  const daemon = currentDaemonInfo();
   return [
     rows.restart,
     ...(daemon ? [
@@ -76,26 +66,17 @@ function statusLine(daemon: DaemonInfoView): string {
   });
 }
 
-function restart() {
-  restarting.set(true);
-  let dropped = false;
-  const stop = onLocalConnectionChanged((connection) => {
-    if (connection !== "online") dropped = true;
-    else if (dropped) finish();
-  });
-  function finish() {
-    stop();
-    restarting.set(false);
-  }
-  const pending = restartDaemon();
-  pending.then((result) => {
-    if (!result.ok) finish();
-  }, finish);
-  persist(pending);
-}
-
 export function EnvironmentPage() {
-  const online = () => localEnvironment()?.connection === "online";
+  const online = () => isOnline(LOCAL);
+  const connectionGlyph = (): GlyphKind => {
+    if (online()) return "success";
+    return localEnvironment()?.connection === "connecting" ? "spin" : "destructive";
+  };
+  const connectionLine = () => {
+    const state = online() ? t("settings.env.online") : t("settings.env.offline");
+    const daemon = currentDaemonInfo();
+    return daemon ? t("settings.env.onlineLine", { state, detail: statusLine(daemon) }) : state;
+  };
   return (
     <View testID="settings-page-environment">
       <SettingsHeader title={t("settings.page.environment")} description={t("settings.environmentHint")} />
@@ -106,16 +87,9 @@ export function EnvironmentPage() {
             title={t("settings.env.thisMac")}
             detail={
               <View class="flex-row items-center gap-1.5">
-                <Glyph kind={online() ? "success" : localEnvironment()?.connection === "connecting" ? "spin" : "destructive"} />
+                <Glyph kind={connectionGlyph()} />
                 <Txt size="small" tone="3" lines={1} shrink>
-                  {info()
-                      ? t("settings.env.onlineLine", {
-                          state: online() ? t("settings.env.online") : t("settings.env.offline"),
-                          detail: statusLine(info() as DaemonInfoView),
-                        })
-                      : online()
-                        ? t("settings.env.online")
-                        : t("settings.env.offline")}
+                  {connectionLine()}
                 </Txt>
               </View>
             }
@@ -124,15 +98,15 @@ export function EnvironmentPage() {
               variant="outline"
               icon="refresh"
               label={t("settings.env.restart")}
-              disabled={source() !== "live" || restarting()}
-              busy={restarting()}
-              onPress={restart}
+              disabled={!isLive() || restartingDaemon()}
+              busy={restartingDaemon()}
+              onPress={restartLocalDaemon}
               testID="env-restart"
             />
           </Row>
         </SettingCard>
       </View>
-      <If when={info()}>
+      <If when={currentDaemonInfo()}>
         {(daemon) => (
           <>
             <SettingGroup label={t("settings.group.paths")}>
@@ -162,15 +136,14 @@ export function EnvironmentPage() {
         )}
       </If>
       <SettingGroup label={t("settings.group.power")}>
-        <Row entry={rows.keepAwake} description={t("settings.env.keepAwakeHint")}>
-          <Switch
-            testID="setting-keep-awake"
-            label={t("settings.env.keepAwake")}
-            checked={settings().keepAwake}
-            disabled={source() !== "live"}
-            onChange={(checked) => saveSetting(saveMaintenance({ keepAwake: checked }))}
-          />
-        </Row>
+        <SwitchRow
+          entry={rows.keepAwake}
+          description={t("settings.env.keepAwakeHint")}
+          testID="setting-keep-awake"
+          checked={settings().keepAwake}
+          disabled={!isLive()}
+          onChange={(checked) => saveSetting(saveMaintenance({ keepAwake: checked }))}
+        />
       </SettingGroup>
     </View>
   );

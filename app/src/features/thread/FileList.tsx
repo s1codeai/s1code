@@ -6,7 +6,7 @@ import { ReviewPanel } from "../../ui/ReviewPanel";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { activeWorkbenchPane, openWorkbench, selectedFile } from "../../shared/panes";
-import { requestDiffScope } from "../workbench/DiffPanel";
+import { requestDiffScope } from "../workbench/diff";
 import { relativePath } from "./paths";
 import type { FileChange } from "./rows";
 import { scopedTestId, ThreadScopeContext } from "./scope";

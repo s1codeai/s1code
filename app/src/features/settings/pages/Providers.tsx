@@ -1,4 +1,5 @@
-import { effect, signal, View } from "nsh";
+import { signal, View } from "nsh";
+import { pending } from "../../../lib/timers";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
 import {
@@ -10,14 +11,13 @@ import {
   saveMaintenance,
   saveProvider,
 } from "../../../store/settings";
-import { agents, localEnvironment, settings } from "../../../store/session";
+import { agentOf, agents, settings, isOnline, LOCAL } from "../../../store/session";
 import type { AgentSettingsView, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { ListItem } from "../../../ui/ListItem";
 import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
-import { Select } from "../../../ui/Select";
 import { SettingBlock, SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
@@ -26,7 +26,7 @@ import { askConfirm } from "../../../shared/confirm";
 import { persist, report } from "../../../shared/feedback";
 import { configuredModel, effortLabel, modelName } from "../common";
 import { targetRow } from "../navigation";
-import { Row, settingText, Target, type SettingEntry } from "../rows";
+import { SelectRow, settingText, SwitchRow, Target, type SettingEntry } from "../rows";
 import { saveSetting } from "../save";
 import { AddProvider } from "../providers/AddProvider";
 import { EnvironmentEditor } from "../providers/EnvironmentEditor";
@@ -35,10 +35,11 @@ import { ProviderBreadcrumb } from "../providers/ProviderBreadcrumb";
 import { ProviderDisclosure } from "../providers/ProviderDisclosure";
 import { configHomes, driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
 import { addProvider, forProvider, providerPage, selectProvider, showProviders, type ProviderAction } from "../providers/selection";
-import { providerChecking, ProviderStatus, providerVersion } from "../providers/status";
-import { ProviderDefaults, ProviderModelList, providerModelListRows, providerModelRows } from "./Models";
+import { ProviderStatus } from "../providers/ProviderStatus";
+import { providerChecking, providerVersion } from "../providers/status";
+import { ProviderDefaults, ProviderModelList, providerModelListRows, providerModelRows } from "../providers/Models";
 
-const live = () => localEnvironment()?.connection === "online";
+const online = () => isOnline(LOCAL);
 
 const rows = {
   add: settingText("settings.provider.add"),
@@ -46,8 +47,7 @@ const rows = {
 };
 
 function providerRows(agent: AgentView) {
-  const runtime: RuntimeEntries = {};
-  for (const [field, entry] of Object.entries(runtimeEntries(agent.kind))) runtime[field as keyof RuntimeEntries] = forProvider(agent, entry);
+  const runtime: RuntimeEntries = Object.fromEntries(Object.entries(runtimeEntries(agent.kind)).map(([field, entry]) => [field, forProvider(agent, entry)]));
   return {
     provider: forProvider(agent, settingText("settings.agent.enabled", { label: agent.name, args: { agent: agent.name } })),
     account: forProvider(agent, settingText("settings.provider.account", {
@@ -125,7 +125,7 @@ function ProviderRow(props: { agent: AgentView }) {
       </View>
       <If when={action()}>
         {(fix) => <Button label={fix() === "signIn" ? t("settings.provider.signIn") : t("settings.provider.locate")} variant="outline"
-          disabled={!live()} onPress={() => {
+          disabled={!online()} onPress={() => {
             selectProvider(id(), fix());
             if (fix() === "locate") {
               const runtime = providerRows(props.agent).runtime;
@@ -138,7 +138,7 @@ function ProviderRow(props: { agent: AgentView }) {
         testID={`provider-toggle-${id()}`}
         label={t("settings.agent.enabled", { agent: props.agent.name })}
         checked={props.agent.enabled}
-        disabled={!live()}
+        disabled={!online()}
         onChange={(enabled) => saveSetting(saveProvider("patch", id(), props.agent.kind, { enabled }))}
       />
     </View>
@@ -195,12 +195,12 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
               <If when={rename()} else={
                 <View class="flex-row items-center gap-1">
                   <Txt size="heading" weight="medium" shrink lines={1}>{props.agent.name}</Txt>
-                  <IconButton icon="rename" label={t("settings.provider.displayName")} disabled={!live()} onPress={() => rename.set(true)} testID="provider-rename" />
+                  <IconButton icon="rename" label={t("settings.provider.displayName")} disabled={!online()} onPress={() => rename.set(true)} testID="provider-rename" />
                 </View>
               }>
                 <View class="flex-row items-center gap-1">
                   <TextField width="full" autoFocus label={t("settings.provider.displayName")} placeholder={driverName(props.agent.kind)}
-                    value={props.agent.name} disabled={!live()} onCommit={(displayName) => { save({ displayName }); rename.set(false); }}
+                    value={props.agent.name} disabled={!online()} onCommit={(displayName) => { save({ displayName }); rename.set(false); }}
                     testID="provider-display-name" />
                   <Button label={t("common.close")} onPress={() => rename.set(false)} />
                 </View>
@@ -212,12 +212,12 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
             testID={`provider-enabled-${id()}`}
             label={t("settings.agent.enabled", { agent: props.agent.name })}
             checked={props.agent.enabled}
-            disabled={!live()}
+            disabled={!online()}
             onChange={(enabled) => save({ enabled })}
           />
           <If when={props.agent.removable}>
             <Menu label={t("settings.provider.actions")} align="end" trigger={<MenuIconTrigger icon="more" label={t("settings.provider.actions")} testID="provider-menu" />}>
-              <MenuItem icon="trash" label={t("settings.provider.remove")} disabled={!live()} onSelect={() => void remove()} testID="provider-remove" />
+              <MenuItem icon="trash" label={t("settings.provider.remove")} disabled={!online()} onSelect={() => void remove()} testID="provider-remove" />
             </Menu>
           </If>
         </View>
@@ -226,10 +226,10 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
         <Target entry={entries().account}>
           <SettingRow title={t("settings.provider.account")} editor={<ProviderStatus agent={props.agent} detail />}>
             <Button variant="outline" icon="refresh" label={t("settings.agent.checkNow")}
-              busy={props.agent.probePending} disabled={!live() || !props.agent.enabled || props.agent.probePending}
+              busy={props.agent.probePending} disabled={!online() || !props.agent.enabled || props.agent.probePending}
               onPress={() => persist(refreshProvider(id()))} testID="provider-check-now" />
             <If when={loginReady() && supportsLogin(props.agent.kind) && !signingIn()}>
-              <Button variant="outline" icon="terminal" label={verb()} disabled={!live()}
+              <Button variant="outline" icon="terminal" label={verb()} disabled={!online()}
                 onPress={() => signingIn.set(true)} testID="provider-sign-in" />
             </If>
           </SettingRow>
@@ -242,15 +242,14 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
       </SettingGroup>
       <ProviderDefaults agent={props.agent}>
         <If when={props.agent.capabilities.autoCompact}>
-          <Row entry={entries().autoCompact} description={t("settings.agent.autoCompactHint")}>
-            <Switch
-              testID={`provider-${id()}-auto-compact`}
-              label={t("context.autoCompact")}
-              checked={config().autoCompact}
-              disabled={!live()}
-              onChange={(checked) => saveSetting(saveAgentSettings(id(), { autoCompact: checked }))}
-            />
-          </Row>
+          <SwitchRow
+            entry={entries().autoCompact}
+            description={t("settings.agent.autoCompactHint")}
+            testID={`provider-${id()}-auto-compact`}
+            checked={config().autoCompact}
+            disabled={!online()}
+            onChange={(checked) => saveSetting(saveAgentSettings(id(), { autoCompact: checked }))}
+          />
         </If>
       </ProviderDefaults>
       <View class="pt-6">
@@ -262,7 +261,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
           reveal={props.action === "locate" || reveal(Object.values(entries().runtime))}>
           <SettingBlock>
             <View class="gap-3">
-              <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${id()}`}
+              <RuntimeFields kind={props.agent.kind} config={config()} disabled={!online()} id={`provider-${id()}`}
                 entries={entries().runtime} onChange={(field, value) => save({ [field]: value })} />
               <Txt size="small" tone="4">{t("settings.effect.runtime")}</Txt>
             </View>
@@ -272,7 +271,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
           testID="provider-environment" reveal={reveal([entries().env])}>
           <Target entry={entries().env}>
             <SettingBlock>
-              <EnvironmentEditor values={config().env} disabled={!live()} save={(env) => save({ env })} />
+              <EnvironmentEditor values={config().env} disabled={!online()} save={(env) => save({ env })} />
             </SettingBlock>
           </Target>
         </ProviderDisclosure>
@@ -285,10 +284,7 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
 function Overview() {
   const now = signal(Date.now());
   const checking = signal(false);
-  effect(() => {
-    const clock = setInterval(() => now.set(Date.now()), 30_000);
-    return () => clearInterval(clock);
-  });
+  pending().every(30_000, () => now.set(Date.now()));
   const populated = () => groups.map((group) => ({
     ...group,
     agents: agents().filter((agent) => providerGroup(agent) === group.id),
@@ -317,7 +313,7 @@ function Overview() {
           <Txt size="heading" weight="medium">{t("settings.page.providers")}</Txt>
           <Txt size="small" tone="3">{summary()}</Txt>
         </View>
-        <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!live() || checking()}
+        <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!online() || checking()}
           onPress={checkAll} testID="providers-check-all" />
         <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
       </View>
@@ -339,16 +335,14 @@ function Overview() {
 function HealthInterval() {
   return (
     <SettingGroup label={t("settings.group.health")}>
-      <Row entry={rows.healthInterval}>
-        <Select
-          testID="setting-health-interval"
-          label={t("settings.healthInterval")}
-          value={String(settings().healthCheckMinutes)}
-          disabled={!live()}
-          options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
-          onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
-        />
-      </Row>
+      <SelectRow
+        entry={rows.healthInterval}
+        testID="setting-health-interval"
+        value={String(settings().healthCheckMinutes)}
+        disabled={!online()}
+        options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
+        onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
+      />
     </SettingGroup>
   );
 }
@@ -357,7 +351,7 @@ export function ProvidersPage() {
   const detail = () => {
     const page = providerPage();
     if (page.type !== "detail") return [];
-    const agent = agents().find((entry) => entry.agentId === page.id);
+    const agent = agentOf(page.id);
     return agent ? [{ agent, action: page.action }] : [];
   };
   const inline = () => !agents().length && providerPage().type !== "add" && targetRow() !== rows.healthInterval.id;

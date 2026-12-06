@@ -14,4 +14,6 @@ export const shortcuts = {
   sideChat: "mod+shift+s",
   closePane: "mod+w",
   reopenPane: "mod+shift+t",
+  close: "escape",
+  refreshDiff: "mod+r",
 } as const;

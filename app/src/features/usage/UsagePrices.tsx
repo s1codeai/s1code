@@ -1,4 +1,5 @@
 import { signal, View } from "nsh";
+import { task } from "../../lib/reactive";
 import { t } from "nsh/i18n";
 import { settings } from "../../store/session";
 import { updateSettings } from "../../store/settings";
@@ -12,14 +13,12 @@ const fields = ["input", "output", "cache_read", "cache_write"] as const;
 type Rate = typeof fields[number];
 type Draft = { model: string; locked: boolean } & Record<Rate, string>;
 
-function fieldLabel(field: Rate) {
-  switch (field) {
-    case "input": return t("usage.price.input");
-    case "output": return t("usage.price.output");
-    case "cache_read": return t("usage.price.read");
-    case "cache_write": return t("usage.price.write");
-  }
-}
+const fieldLabels: Record<Rate, () => string> = {
+  input: () => t("usage.price.input"),
+  output: () => t("usage.price.output"),
+  cache_read: () => t("usage.price.read"),
+  cache_write: () => t("usage.price.write"),
+};
 
 function priceDraft(price?: Price): Draft {
   return {
@@ -54,15 +53,12 @@ function parse(draft: Draft) {
 
 export function UsagePrices() {
   const draft = signal<Draft | null>(null);
-  const busy = signal(false);
   const error = signal(false);
   function edit(price?: Price) {
     error.set(false);
     draft.set(priceDraft(price));
   }
-  async function persist(model: string, price: Record<Rate, number | null> | null) {
-    if (busy()) return;
-    busy.set(true);
+  const persist = task(async (model: string, price: Record<Rate, number | null> | null) => {
     error.set(false);
     try {
       const result = await updateSettings({ usage_price_overrides: { [model]: price } });
@@ -70,10 +66,9 @@ export function UsagePrices() {
       else draft.set(null);
     } catch {
       error.set(true);
-    } finally {
-      busy.set(false);
     }
-  }
+  });
+  const busy = persist.busy;
   function save() {
     const current = draft();
     const parsed = current && parse(current);
@@ -119,11 +114,11 @@ export function UsagePrices() {
                     <Each of={row()} key={(field) => field}>
                       {(field) => (
                         <View class="min-w-0 flex-1 gap-1">
-                          <Txt size="small" tone="2">{fieldLabel(field())}</Txt>
+                          <Txt size="small" tone="2">{fieldLabels[field()]()}</Txt>
                           <View class="flex-row">
                             <TextField
                               width="full"
-                              label={fieldLabel(field())}
+                              label={fieldLabels[field()]()}
                               placeholder={field() === "input" || field() === "output" ? "0.00" : t("usage.price.useInput")}
                               value={form()[field()]}
                               disabled={busy()}

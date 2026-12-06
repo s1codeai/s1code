@@ -4,6 +4,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { boxSize, classes, focusRing, raised } from "./styles";
+import { Tip, type TipProps } from "./Tip";
 
 type IconButtonVariant = "plain" | "solid";
 
@@ -16,6 +17,7 @@ export type IconButtonProps = {
   disabled?: boolean;
   selected?: boolean;
   tooltip?: JSX.Element;
+  tip?: true | Omit<TipProps, "label">;
   testID?: string;
   onPress?: () => void;
 };
@@ -29,13 +31,18 @@ export function IconButton(props: IconButtonProps) {
   const solid = () => props.variant === "solid";
   const size = () => props.size ?? 28;
   const restTone = () => (props.selected ? "1" : "3");
+  const tooltip = () => {
+    const tip = props.tip;
+    if (tip === undefined) return props.tooltip;
+    return tip === true ? <Tip label={props.label} /> : <Tip label={props.label} {...tip} />;
+  };
   return (
     <BaseButton
       testID={props.testID}
       disabled={props.disabled}
       selected={props.selected}
       accessibilityLabel={props.label}
-      tooltip={props.tooltip}
+      tooltip={tooltip()}
       hitSlop={isNarrow() ? (44 - size()) / 2 : 0}
       onPress={props.onPress}
       class={classes("group shrink-0 items-center justify-center transition-colors duration-100 disabled:opacity-40", focusRing, boxSize[size()], looks[props.variant ?? "plain"])}

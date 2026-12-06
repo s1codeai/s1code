@@ -1,11 +1,9 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, approvals, rootOf } from "../../store/session";
+import { absolutePath } from "../../store/session";
 import { currentThread, openThread } from "../../store/selection";
-import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { columnWidth, composerOverhang, readingGutter } from "../../ui/layout";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -35,85 +33,44 @@ import {
 } from "../../shared/panes";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
-import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, sideChatAnswer } from "./actions";
+import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, paneThread, sideChatAnswer, type LauncherKind } from "./actions";
+import { describePane, paneBadge, terminalNumber, type ChatPane, type TerminalPane } from "./tabs";
 import { DiffPanel } from "./DiffPanel";
 import { FilesPanel } from "./FilesPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { PanelBar } from "../../ui/PanelBar";
+import { shortcuts } from "../../shared/shortcuts";
 
-function threadOf(pane: WorkbenchPane): ThreadView | undefined {
-  if (pane.kind !== "chat") return undefined;
-  return allThreads().find((thread) => thread.threadId === pane.threadId && thread.envId === pane.envId);
+function filePane(pane: WorkbenchPane) {
+  return pane.kind === "file" ? pane : null;
 }
 
-function baseName(path: string): string {
-  const parts = path.split("/");
-  return parts[parts.length - 1] || path;
+function chatPane(pane: WorkbenchPane) {
+  return pane.kind === "chat" ? pane : null;
 }
 
-function paneIcon(pane: WorkbenchPane): IconName {
-  if (pane.kind === "changes") return "diff";
-  if (pane.kind === "files") return "folder";
-  if (pane.kind === "file") return "file";
-  if (pane.kind === "terminal") return "terminal";
-  return isSideChat(threadOf(pane)) ? "chat" : "agent";
+function isTerminalPane(pane: WorkbenchPane): pane is TerminalPane {
+  return pane.kind === "terminal";
 }
 
-export function paneLabel(pane: WorkbenchPane): string {
-  if (pane.kind === "changes") return t("workbench.diff");
-  if (pane.kind === "files") return t("workbench.files");
-  if (pane.kind === "file") return baseName(pane.path);
-  if (pane.kind === "terminal") return terminalTitle(pane.terminalId);
-  const thread = threadOf(pane);
-  if (thread?.title) return thread.title;
-  return isSideChat(thread) ? t("sideChat.untitled") : t("chip.subagent");
-}
-
-const terminalTitles = signal<Map<string, string>>(new Map());
-
-export function setTerminalTitle(terminalId: string, title: string) {
-  terminalTitles.update((current) => new Map(current).set(terminalId, title));
-}
-
-function terminalNumber(terminalId: string): number {
-  const index = workbenchPanes().filter((pane) => pane.kind === "terminal").findIndex((pane) => pane.kind === "terminal" && pane.terminalId === terminalId);
-  return Math.max(index, 0) + 1;
-}
-
-function terminalTitle(terminalId: string): string {
-  const named = terminalTitles().get(terminalId);
-  if (named) return named;
-  return t("terminal.numbered", { n: terminalNumber(terminalId) });
-}
-
-function paneBadge(pane: WorkbenchPane): "attention" | "busy" | null {
-  if (pane.kind !== "chat") return null;
-  if (threadOf(pane)?.pendingRequest || approvals().some((approval) => approval.threadId === pane.threadId && approval.envId === pane.envId)) return "attention";
-  return threadOf(pane)?.busy ? "busy" : null;
-}
-
-function paneTestId(pane: WorkbenchPane): string {
-  if (pane.kind === "changes") return "tab-changes";
-  if (pane.kind === "files") return "tab-files";
-  if (pane.kind === "file") return `tab-file-${pane.path}`;
-  if (pane.kind === "terminal") return `tab-terminal-${pane.terminalId}`;
-  return `tab-chat-${pane.threadId}`;
+function blockedTip(kind: LauncherKind) {
+  const reason = launcherBlocked(kind);
+  return reason ? <Tip label={reason} placement="bottom" /> : undefined;
 }
 
 function TabMenu(props: { pane: WorkbenchPane }) {
-  const root = () => rootOf(currentThread());
   return (
     <>
-      <If when={props.pane.kind === "chat" ? props.pane : null}>
+      <If when={chatPane(props.pane)}>
         {(pane) => <MenuItem label={t("workbench.openInMain")} onSelect={() => openThread(pane().threadId, pane().envId)} />}
       </If>
-      <If when={props.pane.kind === "file" ? props.pane : null}>
+      <If when={filePane(props.pane)}>
         {(pane) => (
           <>
             <If when={pane().preview}>
               <MenuItem label={t("workbench.keepOpen")} onSelect={() => pinPane(pane().id)} />
             </If>
-            <MenuItem label={t("files.copyPath")} onSelect={() => copyText(root() ? `${root()}/${pane().path}` : pane().path)} />
+            <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(currentThread(), pane().path))} />
             <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(pane().path)} />
           </>
         )}
@@ -150,7 +107,7 @@ function LaunchItems(props: { testPrefix: string }) {
         )}
       </Each>
       <MenuSeparator />
-      <MenuItem label={t("workbench.reopenClosed")} disabled={!canReopenPane()} trailing={<Kbd keys="mod+shift+t" />} onSelect={reopenClosedPane} />
+      <MenuItem label={t("workbench.reopenClosed")} disabled={!canReopenPane()} trailing={<Kbd keys={shortcuts.reopenPane} />} onSelect={reopenClosedPane} />
     </>
   );
 }
@@ -165,14 +122,14 @@ function Strip() {
               <ContextMenu
                 trigger={
                   <PanelTab
-                    testID={paneTestId(pane())}
-                    icon={paneIcon(pane())}
-                    label={paneLabel(pane())}
+                    testID={describePane(pane()).testID}
+                    icon={describePane(pane()).icon}
+                    label={describePane(pane()).label}
                     closeLabel={t("workbench.close")}
-                    preview={pane().kind === "file" && (pane() as { preview: boolean }).preview}
+                    preview={filePane(pane())?.preview ?? false}
                     badge={paneBadge(pane())}
                     selected={workbenchActiveId() === pane().id}
-                    tooltip={<Tip label={pane().kind === "file" ? (pane() as { path: string }).path : paneLabel(pane())} placement="bottom" />}
+                    tooltip={<Tip label={filePane(pane())?.path ?? describePane(pane()).label} placement="bottom" />}
                     onPress={() => selectWorkbenchPane(pane().id)}
                     onClose={() => void closePane(pane())}
                   />
@@ -194,9 +151,7 @@ function Strip() {
         <IconButton
           icon={workbenchIsMaximized() ? "minimize" : "maximize"}
           label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")}
-          tooltip={
-            <Tip label={workbenchIsMaximized() ? t("workbench.restore") : t("workbench.maximize")} shortcut="mod+alt+e" placement="bottom" />
-          }
+          tip={{ shortcut: shortcuts.maximize }}
           onPress={toggleWorkbenchMaximized}
           testID="maximize-workbench"
         />
@@ -204,7 +159,7 @@ function Strip() {
           icon="workbench"
           selected
           label={t("workbench.hide")}
-          tooltip={<Tip label={t("workbench.hide")} shortcut="mod+alt+b" placement="bottom" />}
+          tip={{ shortcut: shortcuts.workbench }}
           onPress={hideWorkbench}
           testID="close-workbench"
         />
@@ -230,7 +185,7 @@ function Launcher() {
               shape="option"
               label={entry().label()}
               disabled={launcherBlocked(entry().kind) !== null}
-              tooltip={launcherBlocked(entry().kind) ? <Tip label={launcherBlocked(entry().kind)!} placement="bottom" /> : undefined}
+              tooltip={blockedTip(entry().kind)}
               testID={`launch-${entry().kind}`}
               onPress={() => launch(entry().kind)}
             >
@@ -247,9 +202,9 @@ function Launcher() {
   );
 }
 
-function SideChat(props: { pane: Extract<WorkbenchPane, { kind: "chat" }> }) {
+function SideChat(props: { pane: ChatPane }) {
   const gutter = signal(21);
-  const thread = () => threadOf(props.pane);
+  const thread = () => paneThread(props.pane);
   return (
     <ThreadScopeContext.Provider value={sideScope}>
       <View
@@ -259,27 +214,25 @@ function SideChat(props: { pane: Extract<WorkbenchPane, { kind: "chat" }> }) {
       >
         <PanelBar>
           <Txt size="small" tone="2" lines={1} grow testID="side-chat-title">
-            {paneLabel(props.pane)}
+            {describePane(props.pane).label}
           </Txt>
           <If when={isSideChat(thread())}>
             <IconButton
               icon="reply"
-              size={28}
               iconSize={14}
               label={t("sideChat.bringBack")}
-              tooltip={<Tip label={t("sideChat.bringBack")} detail={t("sideChat.bringBackDetail")} placement="bottom" />}
+              tip={{ detail: t("sideChat.bringBackDetail") }}
               disabled={sideChatAnswer().length === 0}
-              onPress={() => bringToMainChat(paneLabel(props.pane))}
+              onPress={() => bringToMainChat(describePane(props.pane).label)}
               testID="side-chat-bring-back"
             />
           </If>
           <If when={!isSideChat(thread())}>
             <IconButton
               icon="external"
-              size={28}
               iconSize={14}
               label={t("workbench.openInMain")}
-              tooltip={<Tip label={t("workbench.openInMain")} placement="bottom" />}
+              tip
               onPress={() => openThread(props.pane.threadId, props.pane.envId)}
               testID="side-chat-open-main"
             />
@@ -318,22 +271,21 @@ export function Workbench() {
               <DiffPanel width={width()} />
             </If>
             <If when={pane().kind === "files" || pane().kind === "file"}>
-              <FilesPanel path={pane().kind === "file" ? (pane() as Extract<WorkbenchPane, { kind: "file" }>).path : null} />
+              <FilesPanel path={filePane(pane())?.path ?? null} />
             </If>
-            <Each of={workbenchPanes().filter((candidate) => candidate.kind === "terminal")} key={(candidate) => candidate.id}>
+            <Each of={workbenchPanes().filter(isTerminalPane)} key={(candidate) => candidate.id}>
               {(terminal) => (
                 <If when={terminal().id === pane().id}>
                   <TerminalPanel
                     threadId={currentThread()?.threadId ?? ""}
-                    terminalId={(terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId}
-                    terminalNumber={terminalNumber((terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId)}
-                    active
-                    onReopen={(next) => replaceTerminalPane((terminal() as Extract<WorkbenchPane, { kind: "terminal" }>).terminalId, next.terminalId)}
+                    terminalId={terminal().terminalId}
+                    terminalNumber={terminalNumber(terminal().terminalId)}
+                    onReopen={(next) => replaceTerminalPane(terminal().terminalId, next.terminalId)}
                   />
                 </If>
               )}
             </Each>
-            <If when={pane().kind === "chat" ? (pane() as Extract<WorkbenchPane, { kind: "chat" }>) : null}>
+            <If when={chatPane(pane())}>
               {(chat) => <SideChat pane={chat()} />}
             </If>
           </>

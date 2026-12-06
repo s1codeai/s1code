@@ -1,0 +1,121 @@
+import { effect, signal } from "nsh";
+import { t } from "nsh/i18n";
+import { settings, isLive } from "../../../store/session";
+import { saveWorktreeCleanup } from "../../../store/worktrees";
+import type { WorktreeKeepWhen } from "../../../store/types";
+import { Button } from "../../../ui/Button";
+import { IconButton } from "../../../ui/IconButton";
+import { Select } from "../../../ui/Select";
+import { SettingGroup, SettingRow } from "../../../ui/Setting";
+import { Switch } from "../../../ui/Switch";
+import { TextField } from "../../../ui/TextField";
+import { Txt } from "../../../ui/Txt";
+import { showToast } from "../../../ui/Toast";
+import { persist } from "../../../shared/feedback";
+import { settingText, Target } from "../rows";
+
+export const cleanupEntry = settingText("worktree.cleanup.label", {
+  aliases: ["worktree.cleanup.onDelete", "worktree.cleanup.onMerge", "worktree.cleanup.afterDays", "worktree.cache.idleRule", "worktree.budget.rule", "worktree.cleanup.deleteNow"],
+});
+
+type RetentionUnit = "days" | "budget";
+
+const retentionUnits: Record<RetentionUnit, { max: number; fallback: number; hint: () => string; invalid: () => string }> = {
+  days: { max: 3650, fallback: 8, hint: () => t("worktree.cleanup.daysHint"), invalid: () => t("worktree.cleanup.invalidDays") },
+  budget: { max: 1_000_000, fallback: 20, hint: () => t("worktree.budget.hint"), invalid: () => t("worktree.budget.invalid") },
+};
+
+function RetentionRule(props: {
+  label: string;
+  minimum: number;
+  unit: RetentionUnit;
+  fieldTestID: string;
+  switchTestID?: string;
+  value?: number | null;
+  disabled: boolean;
+  save: (value: number | null) => void;
+}) {
+  const draft = signal(false);
+  const unit = () => retentionUnits[props.unit];
+  const enabled = () => props.value != null || draft();
+  effect(() => { if (props.value != null) draft.set(false); });
+  const save = (value: string) => {
+    const days = Number(value.trim());
+    if (!value.trim() || !Number.isInteger(days) || days < props.minimum || days > unit().max) {
+      showToast(unit().invalid);
+      return;
+    }
+    props.save(days);
+  };
+  return (
+    <SettingRow title={props.label} description={enabled() ? unit().hint() : undefined}>
+      <If when={enabled()} else={<Txt size="small" tone="3">{t("worktree.cleanup.off")}</Txt>}>
+        <TextField testID={props.fieldTestID}
+          width="small" label={props.label} value={String(props.value ?? unit().fallback)} placeholder=""
+          disabled={props.disabled} autoFocus={draft()} submitOnly onCommit={save} />
+      </If>
+      <Switch testID={props.switchTestID} label={props.label} checked={enabled()} disabled={props.disabled} onChange={(on) => {
+        draft.set(on);
+        if (!on && props.value != null) props.save(null);
+      }} />
+    </SettingRow>
+  );
+}
+
+export function CleanupRules(props: { busy: boolean; run: () => void }) {
+  const rules = () => settings().worktreeCleanup;
+  const disabled = () => !isLive() || props.busy;
+  const advanced = signal(false);
+  return (
+    <Target entry={cleanupEntry}>
+    <SettingGroup label={t("worktree.cleanup.label")}>
+      <SettingRow title={t("worktree.cleanup.onDelete")}>
+        <Switch testID="worktree-cleanup-on-delete" label={t("worktree.cleanup.onDelete")} disabled={disabled()}
+          checked={rules().onDelete} onChange={(onDelete) => persist(saveWorktreeCleanup({ onDelete }))} />
+      </SettingRow>
+      <SettingRow title={t("worktree.cleanup.onMerge")}>
+        <Switch label={t("worktree.cleanup.onMerge")} disabled={disabled()}
+          checked={rules().onMerge} onChange={(onMerge) => persist(saveWorktreeCleanup({ onMerge }))} />
+      </SettingRow>
+      <RetentionRule label={t("worktree.cleanup.afterDays")} unit="days" fieldTestID="worktree-cleanup-after-days"
+        switchTestID="worktree-cleanup-enable-inactive" minimum={1} value={rules().afterDays}
+        disabled={disabled()} save={(afterDays) => persist(saveWorktreeCleanup({ afterDays }))} />
+      <RetentionRule label={t("worktree.cache.idleRule")} unit="days" fieldTestID="worktree-cache-idle-days"
+        switchTestID="worktree-cache-idle" minimum={1}
+        value={rules().cacheAfterDays} disabled={disabled()}
+        save={(cacheAfterDays) => persist(saveWorktreeCleanup({ cacheAfterDays }))} />
+      <RetentionRule label={t("worktree.budget.rule")} unit="budget" fieldTestID="worktree-budget-days"
+        switchTestID="worktree-budget" minimum={1}
+        value={rules().storageBudgetGb} disabled={disabled()}
+        save={(storageBudgetGb) => persist(saveWorktreeCleanup({ storageBudgetGb }))} />
+      <SettingRow title={t("worktree.cleanup.advanced")}>
+        <IconButton icon={advanced() ? "chevron-down" : "chevron-right"} testID="worktree-cleanup-advanced"
+          label={t("worktree.cleanup.advanced")} selected={advanced()} onPress={() => advanced.update((open) => !open)} />
+      </SettingRow>
+      <If when={advanced()}>
+        <RetentionRule label={t("worktree.cleanup.afterSettledDays")} unit="days" fieldTestID="worktree-cleanup-settled-days"
+          minimum={0} value={rules().settledAfterDays}
+          disabled={disabled()} save={(settledAfterDays) => persist(saveWorktreeCleanup({ settledAfterDays }))} />
+      <SettingRow title={t("worktree.cleanup.onUnchanged")} description={t("worktree.cleanup.unchangedHint")}>
+        <Switch label={t("worktree.cleanup.onUnchanged")} disabled={disabled()}
+          checked={rules().unchanged} onChange={(unchanged) => persist(saveWorktreeCleanup({ unchanged }))} />
+      </SettingRow>
+      <SettingRow title={t("worktree.cleanup.keepWhen")}
+        description={rules().keepWhen === "trackedChanges" ? t("worktree.cleanup.trackedHint") : undefined}>
+        <Select<WorktreeKeepWhen> value={rules().keepWhen} label={t("worktree.cleanup.keepWhen")} disabled={disabled()}
+          options={[
+            { value: "anyLocalFiles", label: t("worktree.cleanup.anyFiles") },
+            { value: "uncommittedChanges", label: t("worktree.cleanup.uncommitted") },
+            { value: "trackedChanges", label: t("worktree.cleanup.tracked") },
+          ]}
+          onChange={(keepWhen) => persist(saveWorktreeCleanup({ keepWhen }))} />
+      </SettingRow>
+      </If>
+      <SettingRow title={t("worktree.cleanup.deleteNow")}>
+        <Button variant="outline" testID="worktree-cleanup-run" disabled={disabled() || !rules().enabled}
+          label={props.busy ? t("worktree.cleanup.deleting") : t("worktree.cleanup.deleteNow")} onPress={props.run} />
+      </SettingRow>
+    </SettingGroup>
+    </Target>
+  );
+}

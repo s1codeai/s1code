@@ -8,7 +8,7 @@ import { SettingCard, SettingGroup, SettingHeroRow, SettingsHeader } from "../..
 import { Txt } from "../../../ui/Txt";
 import { providerSummary } from "../providers/status";
 import { copyText } from "../../../shared/feedback";
-import { currentDaemonInfo } from "./Environment";
+import { currentDaemonInfo } from "../daemon";
 
 function Value(props: { text: string }) {
   return (

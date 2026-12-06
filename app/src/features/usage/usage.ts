@@ -1,7 +1,8 @@
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import type { LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
+import type { AgentView, LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
+import type { TrendSeries, UsageHue } from "../../ui/UsageCharts";
 
 export type Speed = { last: number; average: number; tokens: number; seconds: number };
 
@@ -29,7 +30,7 @@ export type UsageMetric = "tokens" | "cost";
 
 const MIN_STREAM_MS = 1000;
 const HOUR = 3_600_000;
-export const DAY = 86_400_000;
+const DAY = 86_400_000;
 export const HISTORY_WEEKS = 53;
 
 const EN_UNITS = [
@@ -47,28 +48,35 @@ const ZH_UNITS = [
 
 type CompactUnit = { readonly threshold: number; readonly suffix: string };
 
+function decimalsFor(value: number): number {
+  if (value < 10) return 2;
+  return value < 100 ? 1 : 0;
+}
+
 function compactScaled(value: number, units: readonly CompactUnit[], tag: string): string {
   const sign = value < 0 ? "-" : "";
   const abs = Math.abs(value);
-  const smallest = units.at(-1)!;
-  if (Math.round(abs) < smallest.threshold) {
+  const smallest = units.at(-1);
+  if (!smallest || Math.round(abs) < smallest.threshold) {
     return sign + new Intl.NumberFormat(tag, { maximumFractionDigits: 0 }).format(Math.round(abs));
   }
-  let index = units.findIndex((unit) => abs >= unit.threshold);
-  if (index < 0) index = units.length - 1;
-  let scaled = abs / units[index]!.threshold;
-  let decimals = scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
+  const found = units.findIndex((unit) => abs >= unit.threshold);
+  const index = found < 0 ? units.length - 1 : found;
+  let unit = units[index] ?? smallest;
+  let scaled = abs / unit.threshold;
+  let decimals = decimalsFor(scaled);
   let rounded = Number(scaled.toFixed(decimals));
-  if (index > 0 && rounded * units[index]!.threshold >= units[index - 1]!.threshold) {
-    index -= 1;
-    scaled = abs / units[index]!.threshold;
-    decimals = scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
+  const larger = units[index - 1];
+  if (larger && rounded * unit.threshold >= larger.threshold) {
+    unit = larger;
+    scaled = abs / unit.threshold;
+    decimals = decimalsFor(scaled);
     rounded = Number(scaled.toFixed(decimals));
   } else {
-    decimals = rounded < 10 ? 2 : rounded < 100 ? 1 : 0;
+    decimals = decimalsFor(rounded);
   }
   const formatted = new Intl.NumberFormat(tag, { useGrouping: false, maximumFractionDigits: decimals }).format(rounded);
-  return `${sign}${formatted}${units[index]!.suffix}`;
+  return `${sign}${formatted}${unit.suffix}`;
 }
 
 export function compactNumber(value: number, tag?: string): string {
@@ -144,7 +152,7 @@ export function resetsIn(at: number, now: number): string {
   return tn("usage.resetsDays", Math.round(hours / 24));
 }
 
-export function totalsOf(buckets: UsageBucketView[]): UsageTotals {
+function totalsOf(buckets: UsageBucketView[]): UsageTotals {
   let turns = 0;
   let input = 0;
   let output = 0;
@@ -311,4 +319,46 @@ export function heatQuartiles(values: number[]): number[] {
 
 export function heatLevel(value: number, quartiles: number[]): number {
   return value > 0 ? 1 + quartiles.filter((threshold) => value > threshold).length : 0;
+}
+
+export type UsageSeries = TrendSeries & { buckets: UsageBucketView[] };
+export type UsageBreakdown = "agent" | "model";
+export type UsageRow = { usage: AgentTotals; info: AgentView | undefined; hue: UsageHue; share: number };
+
+export function usageHue(id: string, kind?: string): UsageHue {
+  const key = kind ?? id;
+  return key === "claude" || key === "codex" || key === "agy" ? key : "other";
+}
+
+export function usageRows(totals: { total: UsageTotals; agents: AgentTotals[] }, catalog: AgentView[]): UsageRow[] {
+  return totals.agents.filter((row) => row.turns > 0).map((usage) => {
+    const info = catalog.find((agent) => agent.agentId === usage.agentId);
+    return { usage, info, hue: usageHue(usage.agentId, info?.kind), share: shareOf(totalTokens(usage), totalTokens(totals.total)) };
+  });
+}
+
+export function chartSeries(buckets: UsageBucketView[], rows: UsageRow[], breakdown: UsageBreakdown, agentName: (id: string) => string): UsageSeries[] {
+  const groups = new Map<string, UsageSeries>();
+  for (const bucket of buckets) {
+    const row = rows.find(({ usage }) => usage.agentId === bucket.agentId);
+    if (!row) continue;
+    const models = row.usage.models.filter((model) => model.turns > 0);
+    const modelId = bucket.modelId ?? null;
+    const modelIndex = models.findIndex((model) => model.modelId === modelId);
+    if (breakdown === "model" && modelIndex < 0) continue;
+    const id = breakdown === "agent" ? bucket.agentId : JSON.stringify([bucket.agentId, modelId]);
+    const group = groups.get(id);
+    if (group) {
+      group.buckets.push(bucket);
+    } else {
+      groups.set(id, {
+        id,
+        label: breakdown === "agent" ? agentName(bucket.agentId) : modelId ?? t("usage.unknownModel"),
+        hue: usageHue(bucket.agentId, row.info?.kind),
+        tint: breakdown === "model" ? modelIndex : undefined,
+        buckets: [bucket],
+      });
+    }
+  }
+  return [...groups.values()];
 }

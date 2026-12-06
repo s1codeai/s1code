@@ -1,5 +1,6 @@
-import { effect, signal, untracked, View } from "nsh";
+import { cleanup, effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../../lib/reactive";
 import { refreshProvider, providerLogin } from "../../../store/settings";
 import type { AgentKind } from "../../../store/types";
 import { terminalAttach, terminalClose, terminalResize, terminalWrite } from "../../../store/terminal";
@@ -14,9 +15,9 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
   const active = signal("");
   const launching = signal(false);
   const exit = signal<number | null>(null);
-  let mounted = true;
-
-  effect(() => () => { mounted = false; });
+  const unmounted = new AbortController();
+  const mounted = () => !unmounted.signal.aborted;
+  cleanup(() => unmounted.abort());
 
   const launch = async () => {
     launching.set(true);
@@ -24,23 +25,23 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; label?: stri
     try {
       const terminal = await providerLogin(props.id);
       if (terminal.error) {
-        if (mounted) {
+        if (mounted()) {
           props.onRunning?.(false);
           report({ ok: false, code: terminal.error });
         }
-      } else if (!mounted) {
+      } else if (!mounted()) {
         void terminalClose(terminal.terminalId);
       } else {
         exit.set(null);
         active.set(terminal.terminalId);
       }
     } finally {
-      if (mounted) launching.set(false);
+      if (mounted()) launching.set(false);
     }
   };
 
-  effect(() => {
-    if (props.autoStart && supportsLogin(props.kind)) untracked(() => void launch());
+  watch(() => props.autoStart && supportsLogin(props.kind), (start) => {
+    if (start) void launch();
   });
 
   return (

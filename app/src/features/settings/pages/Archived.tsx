@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, projectOf, source } from "../../../store/session";
+import { archivedThreads, projectOf, isLive } from "../../../store/session";
 import { restoreThread } from "../../../store/threads";
 import type { ThreadView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -25,7 +25,6 @@ const noArchived = settingText("settings.archived.none", { aliases: ["settings.a
 export const archivedRows = () => archivedThreads().length ? archivedThreads().map(archivedEntry) : [noArchived];
 
 function ArchivedRow(props: { thread: ThreadView }) {
-  const live = () => source() === "live";
   const meta = () => {
     const name = workspaceName(projectOf(props.thread));
     const when = formatStamp(props.thread.updatedAt, prefs().timeFormat);
@@ -36,7 +35,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
       <Button
         variant="outline"
         label={t("settings.archived.restore")}
-        disabled={!live()}
+        disabled={!isLive()}
         onPress={() => persist(restoreThread(props.thread))}
         testID={`archived-${props.thread.threadId}-restore`}
       />
@@ -45,7 +44,7 @@ function ArchivedRow(props: { thread: ThreadView }) {
         size={26}
         iconSize={14}
         label={t("settings.archived.delete")}
-        disabled={!live()}
+        disabled={!isLive()}
         onPress={() => void deleteWithConfirm(props.thread)}
         testID={`archived-${props.thread.threadId}-delete`}
       />

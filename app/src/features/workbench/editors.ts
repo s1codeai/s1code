@@ -1,49 +1,42 @@
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
 import { t } from "nsh/i18n";
+import { persisted } from "../../lib/persisted";
+import { task } from "../../lib/reactive";
 import type { ThreadView, EditorKind, EditorView } from "../../store/types";
 import { editorList, editorOpen } from "../../store/workbench";
 import { report } from "../../shared/feedback";
 
-const preferredKey = "preferred-editor";
-const list = signal<EditorView[] | null>(null);
-const preferred = signal<EditorKind | null>(null);
-let loading = false;
+const editorLabels: Record<EditorKind, () => string> = {
+  cursor: () => t("editor.cursor"),
+  vscode: () => t("editor.vscode"),
+  zed: () => t("editor.zed"),
+  windsurf: () => t("editor.windsurf"),
+  xcode: () => t("editor.xcode"),
+  sublime: () => t("editor.sublime"),
+  intellij: () => t("editor.intellij"),
+  finder: () => t("editor.finder"),
+  terminal: () => t("editor.terminal"),
+};
 
-export function loadEditors() {
-  if (loading || list() !== null) return;
-  loading = true;
-  Promise.all([editorList(), Storage.getItem(preferredKey).catch(() => null)])
-    .then(([editors, saved]) => {
-      list.set(editors.editors);
-      preferred.set(saved as EditorKind | null);
-    })
-    .catch(() => list.set([]))
-    .finally(() => {
-      loading = false;
-    });
+function isEditorKind(raw: string): raw is EditorKind {
+  return Object.hasOwn(editorLabels, raw);
 }
 
+const list = signal<EditorView[] | null>(null);
+const preferred = persisted<EditorKind | null>("preferred-editor", null, {
+  parse: (raw) => (isEditorKind(raw) ? raw : undefined),
+  format: (kind) => kind ?? "",
+});
+
+export const loadEditors = task(async () => {
+  if (list() !== null) return;
+  await editorList()
+    .then((editors) => list.set(editors.editors))
+    .catch(() => list.set([]));
+});
+
 export function editorLabel(kind: EditorKind): string {
-  switch (kind) {
-    case "cursor":
-      return t("editor.cursor");
-    case "vscode":
-      return t("editor.vscode");
-    case "zed":
-      return t("editor.zed");
-    case "windsurf":
-      return t("editor.windsurf");
-    case "xcode":
-      return t("editor.xcode");
-    case "sublime":
-      return t("editor.sublime");
-    case "intellij":
-      return t("editor.intellij");
-    case "finder":
-      return t("editor.finder");
-    default:
-      return t("editor.terminal");
-  }
+  return editorLabels[kind]();
 }
 
 export function editorChoices(): EditorView[] {
@@ -56,11 +49,8 @@ export function preferredEditor(): EditorView | undefined {
 }
 
 export function openInEditor(thread: ThreadView, kind?: EditorKind, path?: string, remember = false) {
-  loadEditors();
+  void loadEditors();
   const chosen: EditorKind = kind ?? preferredEditor()?.kind ?? "finder";
-  if (remember) {
-    preferred.set(chosen);
-    Storage.setItem(preferredKey, chosen).catch(() => {});
-  }
+  if (remember) preferred.set(chosen);
   editorOpen(thread.threadId, chosen, path, undefined, thread.envId).then(report).catch(() => {});
 }

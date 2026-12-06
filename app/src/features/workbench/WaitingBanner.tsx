@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { approvals, approvalsFor, descendantsOf } from "../../store/session";
+import { approvalsFor, descendantsOf, hasApproval } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
 import { composerOverhang } from "../../ui/layout";
@@ -26,8 +26,7 @@ export function WaitingBanner() {
     const docked = approvalsFor(thread.threadId)[0]?.threadId;
     for (const child of descendantsOf(thread.threadId, thread.envId)) {
       if (child.threadId === open || child.threadId === docked) continue;
-      const approval = approvals().some((entry) => entry.threadId === child.threadId && entry.envId === child.envId);
-      if (approval) return { thread: child, question: false };
+      if (hasApproval(child)) return { thread: child, question: false };
       if (child.pendingRequest === "question") return { thread: child, question: true };
     }
     return undefined;

@@ -2,8 +2,8 @@ import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, settingText, Target } from "../rows";
-import { agents, settings, source, workspaces } from "../../../store/session";
+import { Row, settingText, SwitchRow, Target } from "../rows";
+import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
 import type { ProjectView } from "../../../store/types";
@@ -12,7 +12,6 @@ import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
-import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
 import { saveSetting } from "../save";
@@ -37,8 +36,7 @@ const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: [
 export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
-  const live = () => source() === "live";
-  const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
+  const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
   return (
     <Row
       entry={workspaceEntry(props.project)}
@@ -62,7 +60,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
         testID={`workspace-${props.project.projectId}-agent`}
         label={t("settings.workspace.agent")}
         value={props.project.defaultAgentId ?? ""}
-        disabled={!live()}
+        disabled={!isLive()}
         options={[
           { value: "", label: fallbackAgent() ? t("settings.workspace.agentDefaultNamed", { agent: fallbackAgent() }) : t("settings.workspace.agentDefault") },
           ...agents()
@@ -78,12 +76,12 @@ function WorkspaceRow(props: { project: ProjectView }) {
         trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} />}
         testID={`workspace-${props.project.projectId}-more`}
       >
-        <MenuItem label={t("settings.workspace.rename")} disabled={!live()} onSelect={() => startRename(props.project.projectId, "settings")} />
+        <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
-          disabled={!live()}
+          disabled={!isLive()}
           onSelect={() => void removeWorkspace(props.project)}
           testID={`workspace-${props.project.projectId}-remove`}
         />
@@ -93,9 +91,8 @@ function WorkspaceRow(props: { project: ProjectView }) {
 }
 
 function WorktreeLocation() {
-  const live = () => source() === "live";
   const save = (value: string) => {
-    if (!live()) return;
+    if (!isLive()) return;
     reportAsync(saveWorktreesDirectory(value), (code) =>
       code === "invalidParams" ? t("settings.worktree.invalidLocation") : failureText(code),
     );
@@ -110,7 +107,7 @@ function WorktreeLocation() {
           value={settings().worktreesDirectory}
           width="small"
           mono
-          disabled={!live()}
+          disabled={!isLive()}
           onCommit={save}
         />
         <If when={settings().worktreesDirectory !== ""}>
@@ -118,20 +115,19 @@ function WorktreeLocation() {
             label={t("settings.worktree.reset")}
             accessibilityLabel={t("settings.worktree.resetLocation")}
             testID="worktrees-location-reset"
-            disabled={!live()}
+            disabled={!isLive()}
             onPress={() => save("")}
           />
         </If>
       </Row>
-      <Row entry={startFromOrigin}>
-        <Switch
-          testID="setting-worktrees-start-from-origin"
-          label={t("settings.worktree.startFromRemoteDefault")}
-          checked={settings().newWorktreesStartFromOrigin}
-          disabled={!live()}
-          onChange={(checked) => saveSetting(saveWorktreeLaunch({ startFromOrigin: checked }))}
-        />
-      </Row>
+      <SwitchRow
+        entry={startFromOrigin}
+        label={t("settings.worktree.startFromRemoteDefault")}
+        testID="setting-worktrees-start-from-origin"
+        checked={settings().newWorktreesStartFromOrigin}
+        disabled={!isLive()}
+        onChange={(checked) => saveSetting(saveWorktreeLaunch({ startFromOrigin: checked }))}
+      />
     </SettingGroup>
   );
 }
@@ -144,7 +140,7 @@ export function WorkspacesPage() {
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>
-            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={pickProject} testID="workspace-add" />
           </Target>
         }
       >

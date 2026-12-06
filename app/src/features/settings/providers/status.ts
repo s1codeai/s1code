@@ -1,9 +1,5 @@
-import { View } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentView } from "../../../store/types";
-import { Glyph, type GlyphKind } from "../../../ui/Glyph";
-import { Txt } from "../../../ui/Txt";
-import { statusGlyph, statusText } from "../common";
+import type { AgentStatus, AgentView } from "../../../store/types";
 
 export function providerChecking(agent: AgentView): boolean {
   return agent.enabled && (agent.status === "checking" || agent.probePending);
@@ -49,21 +45,28 @@ export function providerVersion(version: string): string {
   return /^\d/.test(version) ? `v${version}` : version;
 }
 
-export function ProviderStatus(props: { agent: AgentView; detail?: boolean }) {
-  const glyph = (): GlyphKind => {
-    const health = props.agent.health;
-    if (providerChecking(props.agent)) return "spin";
-    if (health?.message === "signInUnchecked") return "idle";
-    if (health?.state === "warning") return "warning";
-    if (health?.state === "error") return "destructive";
-    return statusGlyph(props.agent);
-  };
-  return (
-    <View class="min-w-0 flex-row items-center gap-1.5">
-      <Glyph kind={glyph()} />
-      <Txt size="small" tone="3" shrink lines={props.detail ? undefined : 1}>
-        {providerSummary(props.agent, !!props.detail)}
-      </Txt>
-    </View>
-  );
+const statusTexts: Record<AgentStatus, () => string> = {
+  ready: () => t("settings.status.ready"),
+  unauthenticated: () => t("settings.status.signedOut"),
+  notInstalled: () => t("settings.status.missing"),
+  disabled: () => t("settings.status.disabled"),
+  checking: () => t("settings.status.checking"),
+};
+
+function statusText(agent: AgentView): string {
+  return statusTexts[agent.status]();
+}
+
+type StatusGlyph = "success" | "warning" | "destructive" | "idle" | "spin";
+
+const statusGlyphs: Record<AgentStatus, StatusGlyph> = {
+  ready: "success",
+  unauthenticated: "warning",
+  notInstalled: "destructive",
+  checking: "spin",
+  disabled: "idle",
+};
+
+export function statusGlyph(agent: AgentView): StatusGlyph {
+  return statusGlyphs[agent.status];
 }

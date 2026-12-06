@@ -6,19 +6,19 @@ import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 import { focusRing } from "./styles";
 
-export type SegmentedOption = { value: string; label: string; icon?: IconName; testID?: string };
+export type SegmentedOption<V extends string = string> = { value: V; label: string; icon?: IconName; testID?: string };
 
-export type SegmentedProps = {
-  value: string;
+export type SegmentedProps<V extends string = string> = {
+  value: V;
   label: string;
-  options: SegmentedOption[];
+  options: SegmentedOption<V>[];
   testID?: string;
   disabled?: boolean;
   tooltip?: JSX.Element;
-  onChange: (value: string) => void;
+  onChange: (value: V) => void;
 };
 
-export function Segmented(props: SegmentedProps) {
+export function Segmented<V extends string>(props: SegmentedProps<V>) {
   return (
     <View testID={props.testID} accessibilityLabel={props.label} tooltip={props.tooltip} class="shrink-0 flex-row gap-0.5 rounded-lg bg-surface-2 p-0.5">
       <Each of={props.options} key={(option) => option.value}>

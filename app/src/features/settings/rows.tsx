@@ -2,8 +2,9 @@ import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { translate } from "../../i18n/locale";
 import { IconButton } from "../../ui/IconButton";
+import { Select, type SelectOption } from "../../ui/Select";
 import { SettingRow, type SettingRowProps } from "../../ui/Setting";
-import { Tip } from "../../ui/Tip";
+import { Switch } from "../../ui/Switch";
 import { Txt } from "../../ui/Txt";
 import { focusOnRequest, targetRow } from "./navigation";
 
@@ -29,11 +30,13 @@ export function settingText(
   };
 }
 
+type RowReset = { visible: boolean; disabled?: boolean; action: () => void };
+
 export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable"> & {
   entry: SettingEntry;
   title?: string;
   effect?: string;
-  reset?: { visible: boolean; disabled?: boolean; action: () => void };
+  reset?: RowReset;
 }) {
   const ref = focusOnRequest(() => props.entry.id, targetRow);
   const id = () => `settings-row-${props.entry.id}`;
@@ -66,7 +69,7 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
                 size={26}
                 iconSize={14}
                 label={resetLabel()}
-                tooltip={<Tip label={resetLabel()} placement="top" />}
+                tip={{ placement: "top" }}
                 testID={`${id()}-reset`}
                 disabled={reset().disabled}
                 onPress={() => {
@@ -79,6 +82,37 @@ export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable
         </>
       ) : undefined}
     </SettingRow>
+  );
+}
+
+type ControlRow = { entry: SettingEntry; label?: string; description?: string; effect?: string; reset?: RowReset; disabled?: boolean };
+
+export function SwitchRow(props: ControlRow & { testID: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
+      <Switch
+        testID={props.testID}
+        label={props.label ?? props.entry.label()}
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onChange}
+      />
+    </Row>
+  );
+}
+
+export function SelectRow<V extends string>(props: ControlRow & { testID: string; value: V; options: SelectOption<V>[]; onChange: (value: V) => void }) {
+  return (
+    <Row entry={props.entry} description={props.description} effect={props.effect} reset={props.reset}>
+      <Select
+        testID={props.testID}
+        disabled={props.disabled}
+        label={props.label ?? props.entry.label()}
+        value={props.value}
+        options={props.options}
+        onChange={props.onChange}
+      />
+    </Row>
   );
 }
 

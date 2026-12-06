@@ -1,4 +1,5 @@
-import { effect, signal, untracked } from "nsh";
+import { signal, untracked } from "nsh";
+import { watch } from "../../lib/reactive";
 import { currentThreadId } from "../../store/selection";
 import { activeWorkbenchPane } from "../../shared/panes";
 
@@ -8,15 +9,18 @@ type Selection = { thread: string; pane: string; read: () => SelectionRecord | n
 const selected = signal<Selection | null>(null);
 
 export function trackSelection(paneId: () => string, read: Selection["read"]) {
-  effect(() => {
+  const shown = () => {
     const thread = currentThreadId();
     const pane = paneId();
-    if (!thread || activeWorkbenchPane()?.id !== pane) return;
-    const entry = { thread, pane, read };
+    return thread && activeWorkbenchPane()?.id === pane ? { thread, pane } : null;
+  };
+  watch(shown, (target) => {
+    if (!target) return;
+    const entry = { ...target, read };
     selected.set(entry);
-    return () => untracked(() => {
-      if (selected() === entry) selected.set(null);
-    });
+    return () => {
+      if (untracked(selected) === entry) selected.set(null);
+    };
   });
 }
 

@@ -80,6 +80,16 @@ export function rootOf(thread: ThreadView | undefined): string | undefined {
   return thread?.worktreePath ?? projectOf(thread)?.workspaceRoot;
 }
 
+export function absolutePath(thread: ThreadView | undefined, path: string): string {
+  const root = rootOf(thread);
+  return root ? `${root}/${path}` : path;
+}
+
+export const threadKey = (thread: ThreadView) => `${thread.envId}/${thread.threadId}`;
+
+export const hasApproval = (thread: { threadId: string; envId: string }) =>
+  approvalsSignal().some((approval) => approval.threadId === thread.threadId && approval.envId === thread.envId);
+
 export function isScratchThread(thread: ThreadView | undefined): boolean {
   return isScratch(projectOf(thread));
 }
