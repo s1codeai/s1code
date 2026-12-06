@@ -100,9 +100,14 @@ impl Harness {
     }
 
     async fn run_events(&self, model: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
+        self.run_with(model, "Please run the selected scenario.")
+            .await
+    }
+
+    async fn run_with(&self, model: &str, text: &str) -> (Vec<Item>, Usage, Vec<ThreadEvent>) {
         let mut events = self.engine.hub().subscribe_thread(&self.thread);
         self.select(model).await;
-        self.send("Please run the selected scenario.");
+        self.send(text);
         let mut observed = Vec::new();
         let (turn, usage) = loop {
             if let Some((_, event)) = next(&mut events).await.thread_event() {
@@ -1417,6 +1422,19 @@ async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
         store.thread(&h.thread).unwrap().interaction_mode,
         InteractionMode::Default
     );
+}
+
+#[tokio::test]
+async fn compact_command_shrinks_context_and_leaves_a_compaction_row() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    let (_, before, _) = h.run_events("context").await;
+    let (items, after, _) = h.run_with("context", "/compact").await;
+    assert!(after.context_tokens.unwrap() < before.context_tokens.unwrap());
+    assert!(items.iter().any(|item| matches!(
+        &item.body,
+        ItemBody::Generic { tool, .. } if tool == "context_compaction"
+    )));
 }
 
 #[tokio::test]

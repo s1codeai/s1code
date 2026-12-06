@@ -37,6 +37,10 @@ const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest 
 
 const FAKE_CONTEXT_WINDOW: u64 = 200_000;
 
+fn is_compact_command(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("/compact")
+}
+
 fn context_tokens(turn: u32) -> u64 {
     (18_400 + u64::from(turn) * 23_600).min(FAKE_CONTEXT_WINDOW - 4_000)
 }
@@ -141,7 +145,8 @@ impl Profile {
         use s1_protocol::attachment::AttachmentKind::Image;
         let mut caps = Capabilities::native();
         match self {
-            Self::Full | Self::Claude | Self::Codex => {}
+            Self::Full | Self::Claude => {}
+            Self::Codex => caps.auto_compact = false,
             Self::Acp | Self::Dsh => {
                 caps.plan = false;
                 caps.steer = false;
@@ -155,6 +160,8 @@ impl Profile {
                 caps.attachments.clear();
                 caps.reports_usage = false;
                 caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
             }
             Self::Agy => {
                 caps.plan = false;
@@ -168,6 +175,7 @@ impl Profile {
                 caps.attachments.clear();
                 caps.reports_usage = false;
                 caps.rollback = false;
+                caps.auto_compact = false;
             }
             Self::Pi => {
                 caps.plan = false;
@@ -177,10 +185,14 @@ impl Profile {
                 caps.attachments = vec![Image];
                 caps.reports_usage = false;
                 caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
             }
             Self::Opencode => {
                 caps.questions = false;
                 caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
             }
         }
         caps
@@ -290,8 +302,30 @@ impl Provider for FakeProvider {
                         ..s1_protocol::model::ModelInfo::new(id, id)
                     })
                     .collect(),
+                limits: Some(fake_limits(34, 62)),
             }
         })
+    }
+}
+
+fn fake_limits(five_hour: u8, weekly: u8) -> s1_protocol::model::UsageLimits {
+    use s1_protocol::model::{LimitWindow, LimitWindowKind, now_ms};
+    let now = now_ms();
+    s1_protocol::model::UsageLimits {
+        plan: Some("max".into()),
+        windows: vec![
+            LimitWindow {
+                kind: LimitWindowKind::FiveHour,
+                used_percent: five_hour,
+                resets_at: Some(now + 2 * 3_600_000 + 10 * 60_000),
+            },
+            LimitWindow {
+                kind: LimitWindowKind::Weekly,
+                used_percent: weekly,
+                resets_at: Some(now + 4 * 86_400_000),
+            },
+        ],
+        updated_at: now,
     }
 }
 
@@ -421,6 +455,25 @@ impl Turn<'_> {
             })
             .collect();
         self.emit(DriverEvent::Plan { entries });
+    }
+
+    async fn compact(&mut self) -> Result<(), Stop> {
+        self.pause().await?;
+        self.context = (self.context / 4).max(context_tokens(0) / 2);
+        let key = self.key("compact");
+        self.tool(
+            &key,
+            ItemStatus::Completed,
+            ItemBody::Generic {
+                viewed_image_path: None,
+                action: ActionCode::Call,
+                tool: "context_compaction".into(),
+                target: None,
+                result: None,
+            },
+            true,
+        );
+        Ok(())
     }
 
     fn tool(&mut self, key: &str, status: ItemStatus, body: ItemBody, urgent: bool) {
@@ -707,7 +760,10 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                     wake,
                 } => {
                     n += 1;
-                    context = (context + 23_600).min(FAKE_CONTEXT_WINDOW - 4_000);
+                    let compacting = is_compact_command(&text);
+                    if !compacting {
+                        context = (context + 23_600).min(FAKE_CONTEXT_WINDOW - 4_000);
+                    }
                     let selected = model.as_deref().and_then(scenarios::select);
                     let mut turn = Turn {
                         next_model: &mut model,
@@ -730,6 +786,7 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                     };
                     let outcome = match selected {
                         _ if wake => turn.wake().await,
+                        _ if compacting => turn.compact().await,
                         Some((scene, _))
                             if scene.name == "plan"
                                 && proposed
@@ -770,6 +827,8 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                     context = turn.context;
                     if capabilities.reports_usage {
                         let _ = tx.send(DriverEvent::Context(context_report(turn.context)));
+                        let weekly = (62 + n).min(99) as u8;
+                        let _ = tx.send(DriverEvent::Limits(fake_limits(34, weekly)));
                     }
                     if capabilities.rollback {
                         let _ = tx.send(DriverEvent::TurnCursor {
@@ -787,6 +846,7 @@ fn spawn_session(config: SessionConfig, pace: Duration, profile: Profile) -> Dri
                                 output_tokens: Some(180),
                                 context_tokens: Some(turn.context),
                                 context_window: Some(FAKE_CONTEXT_WINDOW),
+                                ..Usage::default()
                             }
                         },
                     });
@@ -889,6 +949,7 @@ mod tests {
             mcp: None,
             instructions: Vec::new(),
             interaction_mode: Default::default(),
+            auto_compact: true,
         }
     }
 
@@ -1121,6 +1182,10 @@ mod tests {
         assert!(matches!(
             handle.events.recv().await,
             Some(DriverEvent::Context(_))
+        ));
+        assert!(matches!(
+            handle.events.recv().await,
+            Some(DriverEvent::Limits(_))
         ));
         assert!(matches!(
             handle.events.recv().await,

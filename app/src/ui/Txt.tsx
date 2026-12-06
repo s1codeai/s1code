@@ -2,7 +2,7 @@ import { reduceMotion, Text, token, type JSX } from "nsh";
 import { isCompact } from "./layout";
 import type { Tone } from "./Icon";
 
-export type TxtSize = "ui" | "small" | "kbd" | "step" | "body" | "code" | "title" | "heading";
+export type TxtSize = "ui" | "small" | "kbd" | "step" | "body" | "code" | "title" | "heading" | "display";
 
 export type TxtProps = {
   children?: JSX.Element;
@@ -42,6 +42,7 @@ export function Txt(props: TxtProps) {
         "text-[14px] leading-[22px]": size() === "body" && isCompact(),
         "font-mono text-[12px] leading-[19px]": size() === "code",
         "text-[14px] leading-5": size() === "title",
+        "text-[42px] leading-[46px] tracking-tight": size() === "display",
         "text-[17px] leading-[22px]": size() === "heading",
         "font-medium": props.weight === "medium",
         "font-semibold": props.weight === "semibold",

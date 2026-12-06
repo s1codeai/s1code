@@ -48,3 +48,20 @@ export function MeterBar(props: { share: number; testID?: string }) {
     </View>
   );
 }
+
+export function LevelBar(props: { share: number; status?: boolean; testID?: string }) {
+  const share = () => Math.max(0, Math.min(1, props.share));
+  return (
+    <View testID={props.testID} class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
+      <View
+        class="h-full rounded-full"
+        classList={{
+          "bg-fg-3": !props.status || share() <= 0.8,
+          "bg-warning": props.status === true && share() > 0.8 && share() <= 0.9,
+          "bg-destructive": props.status === true && share() > 0.9,
+        }}
+        style={{ width: `${share() * 100}%` }}
+      />
+    </View>
+  );
+}

@@ -15,7 +15,15 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).toContain("fix parser");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(app.shows("id:env-menu >> text:sandbox")).toBe(true);
+  expect(app.shows("id:env-menu")).toBe(false);
+  expect(app.shows("id:status-line")).toBe(false);
+  expect(app.shows("id:context-ring")).toBe(true);
+  const ring = app.layout("id:context-ring")!;
+  const sendButton = app.layout("id:send")!;
+  const bar = app.layout("id:composer-bar")!;
+  expect(Math.abs(ring.x + ring.width / 2 - (sendButton.x + sendButton.width / 2))).toBeLessThanOrEqual(1);
+  expect(ring.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(app.layout("id:composer-controls")!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   expect(texts).not.toContain("Approvals");
   expect(texts.some((text) => text.includes("Fixed."))).toBe(true);
   expect(texts).not.toContain("Allow once");
@@ -144,7 +152,7 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-const settingsPages = ["general", "providers", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "usage", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {
@@ -153,7 +161,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:nav-settings");
     for (const page of settingsPages) {
       await app.press(`id:settings-nav-${page}`);
-      await app.waitFor(`id:settings-page-${page}`);
+      await app.waitFor(page === "usage" ? "id:usage-page" : `id:settings-page-${page}`);
       expect(missingKeys(app.texts())).toEqual([]);
     }
   });
@@ -480,9 +488,9 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.waitUntil(() => JSON.parse(app.storage()["sidebar.folded"] ?? "[]").length === 0);
   await app.press("id:sidebar >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
-  await app.waitFor("id:side-status-line");
-  expect(app.shows("id:side-env-menu")).toBe(false);
-  expect(app.shows("id:env-menu")).toBe(true);
+  await app.waitFor("id:side-composer");
+  expect(app.shows("id:side-status-line")).toBe(false);
+  expect(app.shows("id:status-line")).toBe(false);
   expect(missingKeys(app.texts())).toEqual([]);
 });
 
@@ -535,8 +543,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press("id:new-send");
     await app.waitFor(`id:chats-section >> text:${prompt}`, { timeout: 10000 });
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
-    await app.waitFor(`id:env-menu >> text:${none}`);
-    expect(app.shows("id:git-status")).toBe(false);
+    await app.waitFor("id:toggle-details", { timeout: 10000 });
+    await app.press("id:toggle-details");
+    await app.waitFor(`id:details-location >> text:${none}`);
+    expect(app.shows("id:details-branch")).toBe(false);
     expect(app.count(`id:sidebar >> text:${none}`)).toBe(0);
     expect(missingKeys(app.texts())).toEqual([]);
   });
@@ -725,6 +735,139 @@ test("the first-message title, search result and jump label show context labels"
   await app.waitFor(`label:Jump to “${label}”`);
 });
 
+for (const locale of ["en", "zh-CN"]) {
+  test(`the context section opens the details card, which compacts the chat and toggles auto-compact in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const app = await open("./App.tsx", { ...wide, platform: "macos", storage: { locale, "details-card": "0" } });
+    const prompt = zh ? "压缩前先修解析器" : "Fix the parser before compacting";
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "context");
+    await app.press("id:model-context");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor(`id:thread-title >> text:${prompt}`, { timeout: 10000 });
+    await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
+    await app.waitFor("id:context-ring", { timeout: 10000 });
+    await app.press("id:context-ring");
+    expect(app.shows("id:details-card")).toBe(false);
+    await app.hover("id:context-ring");
+    await app.waitFor("id:usage-card-context");
+    await app.hover("id:usage-card-context");
+    await app.press("id:usage-card-context");
+    await app.waitFor("id:details-card");
+    expect(app.shows("id:usage-card")).toBe(false);
+    await app.waitFor("id:context-compact-now", { timeout: 10000 });
+    expect(app.storage()["details-context-open"]).toBe("1");
+    expect(app.texts()).toContain(zh ? "压缩对话" : "Compact conversation");
+    await app.waitUntil(() => app.enabled("id:context-compact-now"), { timeout: 10000 });
+    const before = app.accessibility("id:context-ring")?.label;
+    await app.press("id:context-compact-now");
+    await app.waitFor("text:/compact");
+    await app.waitUntil(() => {
+      const after = app.accessibility("id:context-ring")?.label;
+      return after != null && after !== before;
+    }, { timeout: 15000 });
+    expect(app.accessibility("id:context-auto-compact")?.checked).toBe("true");
+    await app.press("id:context-auto-compact");
+    await app.waitUntil(() => app.accessibility("id:context-auto-compact")?.checked === "false", { timeout: 10000 });
+    await app.press("id:context-auto-compact");
+    await app.waitUntil(() => app.accessibility("id:context-auto-compact")?.checked === "true", { timeout: 10000 });
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+test("the details card scrolls inside the window when its sections outgrow it", async () => {
+  const app = await open("./App.tsx", { width: 1200, height: 420, storage: { "details-card": "1", "details-context-open": "1" } });
+  await app.waitFor("id:details-card", { timeout: 10000 });
+  await app.waitFor("id:context-compact", { timeout: 10000 });
+  const card = app.layout("id:details-card");
+  expect(card).not.toBeNull();
+  expect(card!.y + card!.height).toBeLessThanOrEqual(420 - 12 + 1);
+  expect(app.layout("id:details-scroll")!.height).toBeLessThanOrEqual(420 - 44 - 12);
+  expect(app.layout("id:context-compact")!.clipped).toBe(false);
+  expect(app.layout("id:context-breakdown")!.clipped).toBe(true);
+});
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`the usage card survives a turn update and opens settings without Fake usage in ${locale}`, async () => {
+    const zh = locale === "zh-CN";
+    const app = await open("./App.tsx", { ...wide, platform: zh ? "web" : "macos", storage: { locale, "details-card": "0" } });
+    const prompt = zh ? "看看用量" : "Check usage";
+    await app.waitUntil(() => app.enabled("id:nav-new"), { timeout: 10000 });
+    await app.press("id:nav-new");
+    await app.press("id:new-agent-menu");
+    await app.type("id:picker-search", "context");
+    await app.press("id:model-context");
+    await app.type("id:new-input", prompt);
+    await app.press("id:new-send");
+    await app.waitFor("text:Context: 42000 / 200000 tokens", { timeout: 15000 });
+    await app.waitFor("id:context-ring", { timeout: 10000 });
+    await app.hover("id:context-ring");
+    await app.waitFor("id:usage-card-context");
+    await app.type("id:composer-input", zh ? "再看看用量" : "Check usage again");
+    await app.hover("id:thread-title");
+    await app.press("id:send");
+    await app.hover("id:context-ring");
+    await app.waitFor("id:usage-card-context");
+    await app.waitFor("text:Context: 65600 / 200000 tokens", { timeout: 15000 });
+    await app.waitFor(`text:${zh ? "已用 33%" : "33% used"}`, { timeout: 5000 });
+    await app.waitFor("id:usage-card-limit-weekly");
+    for (const text of zh ? ["已用 33%", "本周", "已用 34%"] : ["33% used", "This week", "34% used"]) {
+      expect(app.texts()).toContain(text);
+    }
+    expect(missingKeys(app.texts())).toEqual([]);
+    expect(app.shows("id:usage-card-speed")).toBe(false);
+    await app.hover("id:usage-card-limits");
+    await app.press("id:usage-card-limits");
+    await app.waitFor("id:usage-page");
+    await app.waitFor("id:usage-total-cost", { timeout: 10000 });
+    expect(app.shows("id:usage-agent-fake")).toBe(false);
+    expect(app.shows("id:usage-limits")).toBe(false);
+    expect(app.shows("id:usage-empty")).toBe(true);
+    await app.press("id:usage-period-1");
+    await app.waitFor("id:usage-total-cost");
+    expect(missingKeys(app.texts())).toEqual([]);
+  });
+}
+
+test("Usage follows Providers and saves and removes a price override", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: {} });
+  await app.waitFor("id:sidebar", { timeout: 10000 });
+  await app.press("id:nav-settings");
+  expect(app.layout("id:settings-nav-providers")!.y).toBeLessThan(app.layout("id:settings-nav-usage")!.y);
+  expect(app.layout("id:settings-nav-usage")!.y).toBeLessThan(app.layout("id:settings-nav-chat")!.y);
+  await app.type("id:settings-search", "price overrides");
+  await app.press("id:settings-result-usage.group.prices");
+  await app.press("id:usage-price-add");
+  await app.type("id:usage-price-model", "example-test-model");
+  await app.type("id:usage-price-input", "1.25");
+  await app.type("id:usage-price-output", "5");
+  await app.type("id:usage-price-cache_read", "0");
+  await app.press("id:usage-price-save");
+  await app.waitFor("id:usage-price-edit");
+  await app.waitFor("id:usage-price-editor", { state: "gone" });
+  await app.press("id:usage-price-edit");
+  await app.press("id:usage-price-remove");
+  await app.waitFor("id:usage-price-edit", { state: "gone" });
+  await app.press("id:settings-back");
+  await app.keyboard.press("mod+k");
+  await app.type("id:search-command", "Open usage");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:usage-page");
+});
+
+test("keyboard activation closes the usage card", async () => {
+  const app = await open("./visual/UsageKeyboardFixture.tsx", { width: 540, height: 420, platform: "web" });
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:usage-card-context");
+  await app.waitFor("id:keyboard-usage-focused");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:keyboard-usage-activated");
+  expect(app.shows("id:usage-card")).toBe(false);
+});
 
 test("the provider wizard configures Codex and creates and removes a custom ACP instance", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
@@ -732,6 +875,11 @@ test("the provider wizard configures Codex and creates and removes a custom ACP 
   await app.press("id:settings-nav-providers");
   await app.waitFor("id:provider-detail-fake");
   await app.waitFor("id:models-fake");
+  expect(app.accessibility("id:provider-fake-auto-compact")?.checked).toBe("true");
+  await app.press("id:provider-fake-auto-compact");
+  await app.waitUntil(() => app.accessibility("id:provider-fake-auto-compact")?.checked === "false");
+  await app.press("id:provider-fake-auto-compact");
+  await app.waitUntil(() => app.accessibility("id:provider-fake-auto-compact")?.checked === "true");
   await app.press("id:setting-health-interval");
   await app.press("id:setting-health-interval-0");
   await app.waitFor("id:setting-health-interval >> text:Off");

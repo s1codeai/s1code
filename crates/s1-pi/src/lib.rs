@@ -34,6 +34,8 @@ impl Provider for PiProvider {
             attachments: vec![AttachmentKind::Image],
             reports_usage: false,
             rollback: false,
+            compact: false,
+            auto_compact: false,
         }
     }
 

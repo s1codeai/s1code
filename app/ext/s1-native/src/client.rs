@@ -22,7 +22,8 @@ use crate::views::{
     AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
     EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
     ItemUpdate, ItemView, ProjectView, RollbackView, SettingsView, ThreadOptions, ThreadView,
-    TurnView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
+    TurnView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
+    WorktreeOptionsView,
 };
 use crate::workbench::{self, Fallible};
 
@@ -656,6 +657,21 @@ impl Client {
             title,
         };
         run(&env_id, Ok(action)).await
+    }
+
+    pub async fn usage_summary(
+        env_id: String,
+        since: f64,
+        history_since: Option<f64>,
+        bucket_starts: Vec<f64>,
+        history_starts: Vec<f64>,
+    ) -> UsageSummaryView {
+        match remote(&env_id) {
+            Some(view) => view,
+            None => {
+                workbench::usage_summary(since, history_since, bucket_starts, history_starts).await
+            }
+        }
     }
 
     pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {

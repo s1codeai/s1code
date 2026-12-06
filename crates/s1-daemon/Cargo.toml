@@ -21,6 +21,7 @@ futures = { workspace = true, optional = true }
 tokio-tungstenite = { version = "0.28", optional = true, default-features = false, features = ["handshake"] }
 clap.workspace = true
 rusqlite.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 s1-client-core = { path = "../s1-client-core", features = ["net"] }
 s1-acp.workspace = true
 s1-claude.workspace = true
@@ -52,6 +53,7 @@ jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true
 nix = { workspace = true, features = ["dir"] }
+memchr = "2"
 tempfile.workspace = true
 
 [dev-dependencies]

@@ -20,8 +20,9 @@ use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_to
 use crate::mcp::{AcpBridge, session_server};
 use crate::profile::AcpProfile;
 use crate::protocol::{
-    Meter, SessionMeta, action, auto_outcome, error_message, initialize, is_v2, outcome,
-    parse_session_meta, plan_entries, session_capability, tool_body,
+    Meter, SessionMeta, action, auto_outcome, command_names, compaction_row, error_message,
+    initialize, is_compact_command, is_v2, outcome, parse_session_meta, plan_entries,
+    session_capability, tool_body,
 };
 
 const CHILD_POLL: Duration = Duration::from_secs(1);
@@ -398,6 +399,8 @@ where
         let mut effort = config.effort;
         let mut instructed = false;
         let mut prompt: Option<u64> = None;
+        let mut turn_model: Option<String> = None;
+        let mut compacting = false;
         let mut prompt_ack = false;
         let mut completion = None;
         let mut mode_requests = HashSet::new();
@@ -486,12 +489,16 @@ where
                         }
                         prompt_ack = false;
                         completion = None;
-                        let content = if !instructed && !config.instructions.is_empty() {
-                            instructed = true;
-                            wrap_instructions(&config.instructions, &text)
-                        } else {
-                            text
-                        };
+                        compacting =
+                            is_compact_command(&text) && opened.meta.commands.contains("compact");
+                        turn_model = model.clone().or_else(|| opened.meta.current_model.clone());
+                        let content =
+                            if !compacting && !instructed && !config.instructions.is_empty() {
+                                instructed = true;
+                                wrap_instructions(&config.instructions, &text)
+                            } else {
+                                text
+                            };
                         prompt = Some(
                             self.request(
                                 "session/prompt",
@@ -663,9 +670,15 @@ where
                             }
                         };
                         subagents.finish(stop, &tools, tx);
-                        let usage = meter.turn(&result["usage"]);
+                        let usage = Usage {
+                            model_id: turn_model.take(),
+                            ..meter.turn(&result["usage"])
+                        };
                         if let Some(report) = meter.report() {
                             let _ = tx.send(DriverEvent::Context(report));
+                        }
+                        if std::mem::take(&mut compacting) && stop == StopReason::EndTurn {
+                            let _ = tx.send(compaction_row(&session, prompt.unwrap_or_default()));
                         }
                         let _ = tx.send(DriverEvent::TurnEnded {
                             stop,
@@ -703,6 +716,7 @@ fn project_update(
                 let _ = tx.send(DriverEvent::Context(report));
             }
         }
+        Some("available_commands_update") => meta.commands = command_names(update),
         Some("config_option_update") if update["configOptions"].is_array() => {
             let refreshed = parse_session_meta(update);
             meta.model_config_id = refreshed.model_config_id;

@@ -31,6 +31,7 @@ fn base_config() -> SessionConfig {
         mcp: None,
         instructions: vec![],
         interaction_mode: Default::default(),
+        auto_compact: false,
     }
 }
 
@@ -851,5 +852,82 @@ async fn dsh_relaunches_when_a_mode_change_needs_another_preset() {
         Ok(Some(DriverEvent::Exited { .. }))
     ));
     drop(handle);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn advertised_compact_runs_unwrapped_and_reports_a_compaction_row() {
+    let (client, server) = tokio::io::duplex(8192);
+    let (client_r, client_w) = tokio::io::split(client);
+    let (server_r, mut writer) = tokio::io::split(server);
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_r).lines();
+        let initialize = read_frame(&mut lines).await;
+        write_frame(
+            &mut writer,
+            &json!({"id": initialize["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}}}),
+        )
+        .await;
+        let new = read_frame(&mut lines).await;
+        write_frame(
+            &mut writer,
+            &json!({"method": "session/update", "params": {"sessionId": "s", "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [{"name": "goal"}, {"name": "compact", "description": "Compact the conversation now"}]
+            }}}),
+        )
+        .await;
+        write_frame(
+            &mut writer,
+            &json!({"id": new["id"], "result": {"sessionId": "s", "models": {"currentModelId": "m-1"}}}),
+        )
+        .await;
+        let prompt = read_frame(&mut lines).await;
+        assert_eq!(prompt["method"], "session/prompt");
+        assert_eq!(prompt["params"]["prompt"][0]["text"], "/compact");
+        write_frame(
+            &mut writer,
+            &json!({"id": prompt["id"], "result": {"stopReason": "end_turn"}}),
+        )
+        .await;
+    });
+    let config = SessionConfig {
+        instructions: vec![Instruction {
+            key: "s1code".into(),
+            text: "Follow the plan.".into(),
+        }],
+        ..base_config()
+    };
+    let mut handle = session::start_io(
+        AcpProfile::generic(),
+        config,
+        client_w,
+        BufReader::new(client_r),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { .. })
+    ));
+    handle.send(DriverCommand::prompt("/compact"));
+    let mut compacted = false;
+    loop {
+        match handle.events.recv().await.unwrap() {
+            DriverEvent::Tool {
+                status: ItemStatus::Completed,
+                body: ItemBody::Generic { tool, .. },
+                ..
+            } if tool == "context_compaction" => compacted = true,
+            DriverEvent::TurnEnded { stop, usage, .. } => {
+                assert_eq!(stop, StopReason::EndTurn);
+                assert_eq!(usage.model_id.as_deref(), Some("m-1"));
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(compacted);
     server.await.unwrap();
 }

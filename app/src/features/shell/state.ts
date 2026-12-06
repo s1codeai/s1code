@@ -14,6 +14,7 @@ export type SettingsPage =
   | "chat"
   | "workspaces"
   | "archived"
+  | "usage"
   | "shortcuts"
   | "environment"
   | "about";
@@ -443,6 +444,18 @@ export function toggleDetails() {
   Storage.setItem(detailsKey, next ? "1" : "0").catch(() => {});
 }
 
+export function revealContext() {
+  if (!details()) {
+    details.set(true);
+    Storage.setItem(detailsKey, "1").catch(() => {});
+  }
+  if (!contextOpen()) {
+    contextOpen.set(true);
+    Storage.setItem(contextOpenKey, "1").catch(() => {});
+  }
+  if (hiddenRows().has("context")) setDetailsRowVisible("context", true);
+}
+
 export function setDetailsRowVisible(row: DetailsRow, visible: boolean) {
   const next = new Set(hiddenRows());
   if (visible) next.delete(row);
@@ -508,6 +521,13 @@ export async function restoreWorkbench() {
 export const searchOpen = () => searchDialog();
 export const setSearchOpen = (open: boolean) => searchDialog.set(open);
 export const settingsOpen = () => settingsDialog();
+const usageFocus = signal<"limits" | "tokens" | null>(null);
+export const usageSettingsFocus = () => usageFocus();
+export function openUsageSettings(section: "limits" | "tokens") {
+  openSettings("usage");
+  usageFocus.set(section);
+}
+
 const worktreeFocus = signal<string | true | null>(null);
 export const showWorktreeSettingsFirst = () => worktreeFocus() !== null;
 export const focusedWorktree = () => {
@@ -515,7 +535,10 @@ export const focusedWorktree = () => {
   return typeof focused === "string" ? focused : null;
 };
 export const setSettingsOpen = (open: boolean) => {
-  if (!open) worktreeFocus.set(null);
+  if (!open) {
+    worktreeFocus.set(null);
+    usageFocus.set(null);
+  }
   settingsDialog.set(open);
 };
 export function focusWorktreeSettings(path?: string) {
@@ -524,10 +547,14 @@ export function focusWorktreeSettings(path?: string) {
 }
 export const settingsPage = () => settingsSection();
 export function openSettings(page?: SettingsPage) {
+  usageFocus.set(null);
   if (page) settingsSection.set(page);
   settingsDialog.set(true);
 }
-export const setSettingsPage = (page: SettingsPage) => settingsSection.set(page);
+export function setSettingsPage(page: SettingsPage) {
+  usageFocus.set(null);
+  settingsSection.set(page);
+}
 
 export function isExpanded(threadId: string | null, key: string): boolean {
   if (!threadId) return false;

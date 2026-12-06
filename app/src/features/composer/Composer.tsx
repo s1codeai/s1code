@@ -7,13 +7,11 @@ import {
   agents,
   approvalsFor,
   projectOf,
-  rootOf,
   setThreadPlan,
   settings,
   threads,
   switchAgent,
 } from "../../store/client";
-import { workspaceName } from "../shell/names";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
 import { report, reportAsync } from "../shell/feedback";
@@ -21,7 +19,7 @@ import { draftOf, setDraft } from "../shell/state";
 import { mainScope, scopedTestId, ThreadScopeContext } from "../thread/scope";
 import { launcherBlocked, newSideChat, sideQuestion } from "../workbench/actions";
 import { ApprovalDock } from "./ApprovalDock";
-import { EnvBar } from "./EnvBar";
+import { ContextRing } from "./ContextRing";
 import { supportedMode } from "./permission";
 import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
@@ -164,7 +162,7 @@ export function Composer() {
           </If>
         </View>}
       </If>
-      <View class="w-full gap-1">
+      <View class="w-full">
         <ComposerBar
           project={projectOf(scope.thread())}
           threadId={scope.threadId()}
@@ -196,8 +194,10 @@ export function Composer() {
           onSend={(text) => void send(text)}
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}
+          accessory={<ContextRing />}
+          controlsBelow
+          controlsID={id("composer-controls")}
         />
-        <EnvBar root={rootOf(scope.thread())} project={workspaceName(projectOf(scope.thread()))} />
       </View>
     </View>
   );

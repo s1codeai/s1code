@@ -79,7 +79,8 @@ test("a tool call names the tool and its server", () => {
   const pick = (label: ReturnType<typeof describeItem>) => [label.who, label.object];
   expect(pick(call("create_issue", "github"))).toEqual(["create_issue", "github"]);
   expect(pick(call("mcp__docs__lookup", "parser"))).toEqual(["docs/lookup", "parser"]);
-  expect(pick(call("context_compaction", "context_compaction"))).toEqual(["context_compaction", undefined]);
+  expect(call("context_compaction", "").verb).toBe(t("step.compacted"));
+  expect(pick(call("context_compaction", ""))).toEqual([undefined, undefined]);
 });
 
 test("a move names both files without a zero diff", () => {

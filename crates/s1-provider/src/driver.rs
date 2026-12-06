@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, Question, SystemCode};
-use s1_protocol::model::{GitStatus, ModelInfo};
+use s1_protocol::model::{GitStatus, ModelInfo, UsageLimits};
 use s1_protocol::permission::{Decision, PermissionMode};
 use s1_protocol::task::{BackgroundKind, InteractionMode};
 use serde_json::Value;
@@ -33,6 +33,7 @@ pub struct SessionConfig {
     pub mcp: Option<McpServerConfig>,
     pub instructions: Vec<Instruction>,
     pub interaction_mode: InteractionMode,
+    pub auto_compact: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +128,7 @@ pub enum DriverEvent {
     BackgroundTasks(Vec<BackgroundTask>),
     GitStatus(Option<GitStatus>),
     Context(ContextReport),
+    Limits(UsageLimits),
     Question {
         request_key: String,
         tool_key: Option<String>,
@@ -245,6 +247,7 @@ pub struct ProviderStatus {
     pub version: Option<String>,
     pub authenticated: Option<bool>,
     pub models: Vec<ModelInfo>,
+    pub limits: Option<UsageLimits>,
     pub account: ProviderAccount,
     pub version_unsupported: bool,
 }

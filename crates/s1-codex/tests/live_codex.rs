@@ -42,6 +42,7 @@ async fn live_codex_turn_in_approval_required_mode() {
             mcp: None,
             instructions: Vec::new(),
             interaction_mode: Default::default(),
+            auto_compact: true,
         })
         .await
         .expect("start codex session");
@@ -79,6 +80,103 @@ async fn live_codex_turn_in_approval_required_mode() {
         }
     }
     assert!(text.to_lowercase().contains("pong"), "{text}");
+    handle.send(DriverCommand::Shutdown);
+    provider.shutdown().await;
+}
+
+async fn codex_turn(handle: &mut s1_provider::DriverHandle, text: &str) -> Vec<DriverEvent> {
+    handle.send(DriverCommand::prompt(text));
+    let mut seen = Vec::new();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(300), handle.events.recv())
+            .await
+            .expect("event in time")
+            .expect("driver alive");
+        eprintln!("{event:?}");
+        if let DriverEvent::Approval(request) = &event {
+            handle.send(DriverCommand::Answer {
+                request_key: request.request_key.clone(),
+                decision: Decision::Deny,
+            });
+        }
+        let end = matches!(event, DriverEvent::TurnEnded { .. });
+        seen.push(event);
+        if end {
+            return seen;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_codex_compact_command_runs_native_compaction() {
+    let env = fix_path(inherited());
+    let provider = CodexProvider::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = provider
+        .start(SessionConfig {
+            thread_key: "thr_live_compact".into(),
+            cwd: dir.path().to_path_buf(),
+            env,
+            program: "codex".into(),
+            args: Vec::new(),
+            effort: None,
+            service_tier: None,
+            mode: PermissionMode::ApprovalRequired,
+            resume: None,
+            resume_at: None,
+            model: None,
+            title: None,
+            client_name: "s1code".into(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
+            mcp: None,
+            instructions: Vec::new(),
+            interaction_mode: Default::default(),
+            auto_compact: true,
+        })
+        .await
+        .expect("start codex session");
+    let ready = tokio::time::timeout(Duration::from_secs(60), handle.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(ready, DriverEvent::Ready { .. }));
+    codex_turn(
+        &mut handle,
+        "Reply with exactly the word: pong. Do not run any commands.",
+    )
+    .await;
+    let events = codex_turn(&mut handle, "/compact").await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool {
+                body: s1_protocol::item::ItemBody::Generic { tool, .. },
+                ..
+            } if tool == "context_compaction"
+        )),
+        "no compaction row: {events:?}"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            failure: None,
+            ..
+        })
+    ));
+    let after = codex_turn(
+        &mut handle,
+        "Reply with exactly the word: ping. Do not run any commands.",
+    )
+    .await;
+    assert!(matches!(
+        after.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
     handle.send(DriverCommand::Shutdown);
     provider.shutdown().await;
 }

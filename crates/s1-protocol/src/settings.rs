@@ -79,6 +79,12 @@ pub struct AgentSettings {
     pub default_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
+    #[serde(default = "enabled_by_default", skip_serializing_if = "is_true")]
+    pub auto_compact: bool,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 impl AgentSettings {
@@ -98,6 +104,7 @@ impl AgentSettings {
             default_model: None,
             default_effort: None,
             service_tier: None,
+            auto_compact: true,
         }
     }
 
@@ -119,6 +126,7 @@ impl AgentSettings {
             || self.home() != other.home()
             || self.args() != other.args()
             || self.env != other.env
+            || self.auto_compact != other.auto_compact
     }
 
     pub fn is_default(&self) -> bool {
@@ -248,6 +256,8 @@ pub struct AgentModelPatch {
     pub default_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact: Option<bool>,
 }
 
 impl AgentModelPatch {
@@ -275,6 +285,9 @@ impl AgentModelPatch {
         }
         if let Some(value) = self.service_tier {
             agent.service_tier = Some(value);
+        }
+        if let Some(value) = self.auto_compact {
+            agent.auto_compact = value;
         }
     }
 }
@@ -322,8 +335,20 @@ pub struct WorktreeLaunchSettings {
     pub start_from_origin: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsagePrice {
+    pub input: u64,
+    pub output: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub usage_price_overrides: BTreeMap<String, UsagePrice>,
     #[serde(default)]
     pub defaults: ChatDefaults,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -390,6 +415,8 @@ impl Settings {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsUpdateParams {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub usage_price_overrides: BTreeMap<String, Option<UsagePrice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defaults: Option<ChatDefaults>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -474,5 +501,24 @@ mod tests {
         let mut blank = base.clone();
         blank.launch_args = Some("  ".into());
         assert!(!base.launch_differs(&blank));
+        let mut manual = base.clone();
+        manual.auto_compact = false;
+        assert!(base.launch_differs(&manual));
+    }
+
+    #[test]
+    fn auto_compact_defaults_on_and_round_trips_only_when_off() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "agents": [{ "agent_id": "claude" }]
+        }))
+        .unwrap();
+        assert!(settings.agent("claude").unwrap().auto_compact);
+        let mut off = AgentSettings::new("claude");
+        off.auto_compact = false;
+        assert!(!off.is_default());
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            serde_json::json!({ "agent_id": "claude", "enabled": true, "auto_compact": false })
+        );
     }
 }

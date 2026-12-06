@@ -1,16 +1,16 @@
-import { Canvas, locale, token, View } from "nsh";
+import { Canvas, token, View } from "nsh";
 import { t } from "nsh/i18n";
 import { contextUsage, type ContextUsage } from "../workbench/context";
-import { Tip } from "../../ui/Tip";
+import { agents, openThread } from "../../store/client";
+import { HoverCard } from "../../ui/HoverCard";
+import { UsageCard } from "../usage/UsageCard";
+import { compactNumber, speedOf } from "../usage/usage";
+import { openUsageSettings, revealContext } from "../shell/state";
 import { scopedTestId, ThreadScopeContext } from "../thread/scope";
 
 function percent(usage: ContextUsage): number | null {
   if (usage.max === null) return null;
   return Math.round(Math.max(0, Math.min(100, (usage.used / usage.max) * 100)));
-}
-
-function compact(value: number): string {
-  return new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 function color(name: string): string {
@@ -20,9 +20,9 @@ function color(name: string): string {
 function Ring(props: { usage: ContextUsage }) {
   const share = () => percent(props.usage);
   const stroke = () => {
-    const value = share() ?? 0;
-    if (value >= 90) return color("destructive");
-    if (value >= 80) return color("warning");
+    const value = props.usage.max ? (props.usage.used / props.usage.max) * 100 : 0;
+    if (value > 90) return color("destructive");
+    if (value > 80) return color("warning");
     return color("fg-2");
   };
   return (
@@ -50,26 +50,44 @@ function Ring(props: { usage: ContextUsage }) {
 
 export function ContextRing() {
   const scope = ThreadScopeContext();
+  const usage = () => contextUsage(scope.turns(), scope.threadId());
+  const label = () => {
+    const current = usage();
+    const share = current ? percent(current) : null;
+    return share === null ? t("context.tokensUsed", { used: compactNumber(current?.used ?? 0) }) : t("context.percentUsed", { used: share });
+  };
+  const agent = () => agents().find((entry) => entry.agentId === scope.thread()?.agentId);
+  function showContext() {
+    const thread = scope.thread();
+    if (scope.role === "side" && thread) openThread(thread.threadId, thread.envId);
+    revealContext();
+  }
   return (
-    <If when={contextUsage(scope.turns(), scope.threadId())}>
-      {(usage) => {
-        const share = () => percent(usage());
-        const label = () => (share() === null ? t("context.tokensUsed", { used: compact(usage().used) }) : t("context.percentUsed", { used: share() ?? 0 }));
-        const detail = () => {
-          const max = usage().max;
-          return max === null ? undefined : t("context.ofTokens", { used: compact(usage().used), max: compact(max) });
-        };
-        return (
-          <View
-            testID={scopedTestId(scope, "context-ring")}
-            accessibilityLabel={label()}
-            class="size-6 items-center justify-center rounded-full"
-            tooltip={<Tip label={label()} detail={detail()} placement="top" />}
-          >
-            <Ring usage={usage()} />
+    <If when={usage() !== null}>
+      <HoverCard
+        label={label()}
+        testID={scopedTestId(scope, "context-ring")}
+        cardID={scopedTestId(scope, "usage-tip")}
+        trigger={
+          <View class="size-6 items-center justify-center">
+            <Ring usage={usage() ?? { used: 0, max: null }} />
           </View>
-        );
-      }}
+        }
+      >
+        {(close, first) => (
+          <UsageCard
+            contextRef={first}
+            agent={agent()}
+            used={usage()?.used ?? 0}
+            max={usage()?.max ?? null}
+            speed={speedOf(scope.turns())}
+            now={Date.now()}
+            onContext={() => { close(); showContext(); }}
+            onLimits={() => { close(); openUsageSettings("limits"); }}
+            onSpeed={() => { close(); openUsageSettings("tokens"); }}
+          />
+        )}
+      </HoverCard>
     </If>
   );
 }

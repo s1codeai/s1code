@@ -87,6 +87,8 @@ impl Provider for OpencodeProvider {
             attachments: vec![AttachmentKind::File, AttachmentKind::Image],
             reports_usage: true,
             rollback: false,
+            compact: false,
+            auto_compact: false,
         }
     }
 

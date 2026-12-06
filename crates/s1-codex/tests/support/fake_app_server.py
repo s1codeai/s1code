@@ -77,8 +77,8 @@ def agent_message(thread_id, turn_id, item_id, text):
 
 def token_usage(thread_id, turn_id, total_in, total_out, last_in, last_out):
     def breakdown(i, o):
-        return {"totalTokens": i + o, "inputTokens": i, "cachedInputTokens": 0,
-                "cacheWriteInputTokens": 0, "outputTokens": o, "reasoningOutputTokens": 0}
+        return {"totalTokens": i + o, "inputTokens": i, "cachedInputTokens": i // 2,
+                "cacheWriteInputTokens": i // 10, "outputTokens": o, "reasoningOutputTokens": 0}
     notify("thread/tokenUsage/updated", {
         "threadId": thread_id, "turnId": turn_id,
         "tokenUsage": {"total": breakdown(total_in, total_out), "last": breakdown(last_in, last_out),
@@ -257,6 +257,16 @@ def handle(message):
             return
         reply({"turn": turn_obj(turn_id)})
         scenario(thread_id, turn_id, prompt)
+    elif method == "thread/compact/start":
+        thread_id = params["threadId"]
+        turn_id = next_id("turn")
+        reply({})
+        notify("turn/started", {"threadId": thread_id, "turn": turn_obj(turn_id, started=1)})
+        base = {"threadId": thread_id, "turnId": turn_id}
+        item = {"type": "contextCompaction", "id": "compact-" + turn_id}
+        notify("item/started", dict(base, item=item, startedAtMs=1))
+        notify("item/completed", dict(base, item=item, completedAtMs=2))
+        finish(thread_id, turn_id)
     elif method == "turn/interrupt":
         reply({})
         finish(params["threadId"], params["turnId"], "interrupted")

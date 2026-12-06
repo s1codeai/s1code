@@ -9,7 +9,7 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, type SettingsPage } from "../shell/state";
+import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, usageSettingsFocus, type SettingsPage } from "../shell/state";
 import { AboutPage } from "./pages/About";
 import { ProvidersPage, selectProvider } from "./pages/Providers";
 import { agents } from "../../store/client";
@@ -18,6 +18,7 @@ import { ChatPage } from "./pages/Chat";
 import { EnvironmentPage } from "./pages/Environment";
 import { GeneralPage } from "./pages/General";
 import { ShortcutsPage } from "./pages/Shortcuts";
+import { UsagePage } from "./pages/Usage";
 import { WorkspacesPage } from "./pages/Workspaces";
 
 type Entry = { page: SettingsPage; icon: IconName };
@@ -25,6 +26,7 @@ type Entry = { page: SettingsPage; icon: IconName };
 const primary: Entry[] = [
   { page: "general", icon: "preferences" },
   { page: "providers", icon: "agent" },
+  { page: "usage", icon: "usage" },
   { page: "chat", icon: "chat" },
   { page: "workspaces", icon: "folder" },
   { page: "archived", icon: "archive" },
@@ -50,8 +52,13 @@ const searchIndex: [SettingsPage, string, () => string][] = [
   ["providers", "settings.agent.executable", () => t("settings.agent.executable")],
   ["providers", "settings.agent.configDir", () => t("settings.agent.configDir")],
   ["providers", "settings.agent.launchArgs", () => t("settings.agent.launchArgs")],
+  ["providers", "settings.agent.autoCompact", () => t("context.autoCompact")],
   ["providers", "settings.agent.env", () => t("settings.agent.env")],
   ["providers", "settings.healthInterval", () => t("settings.healthInterval")],
+  ["usage", "usage.group.tokens", () => t("usage.group.tokens")],
+  ["usage", "usage.group.breakdown", () => t("usage.group.breakdown")],
+  ["usage", "usage.group.prices", () => t("usage.group.prices")],
+  ["usage", "usage.group.limits", () => t("usage.group.limits")],
   ["providers", "settings.model.default", () => t("settings.model.default")],
   ["providers", "settings.model.effort", () => t("settings.model.effort")],
   ["providers", "settings.model.fast", () => t("settings.model.fast")],
@@ -96,6 +103,8 @@ function pageTitle(page: SettingsPage): string {
       return t("settings.page.workspaces");
     case "archived":
       return t("settings.page.archived");
+    case "usage":
+      return t("settings.page.usage");
     case "shortcuts":
       return t("settings.page.shortcuts");
     case "environment":
@@ -226,6 +235,9 @@ function Page() {
         <If when={settingsPage() === "archived"}>
           <ArchivedPage />
         </If>
+        <If when={settingsPage() === "usage"}>
+          <UsagePage />
+        </If>
         <If when={settingsPage() === "shortcuts"}>
           <ShortcutsPage />
         </If>
@@ -245,7 +257,13 @@ function Content() {
     <View class="h-full min-w-0 flex-1 flex-col bg-background">
       <TitleBar>
         <If when={isNarrow()}>
-          <IconButton icon="arrow-left" label={t("settings.back")} onPress={() => (query() ? query.set("") : narrowNav.set(true))} testID="settings-narrow-back" />
+          <IconButton icon="arrow-left" label={t("settings.back")} onPress={() => {
+            if (query()) query.set("");
+            else {
+              setSettingsPage(settingsPage());
+              narrowNav.set(true);
+            }
+          }} testID="settings-narrow-back" />
           <Txt tone="2" lines={1}>
             {query() ? t("settings.results") : pageTitle(settingsPage())}
           </Txt>
@@ -255,7 +273,7 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[980px]": settingsPage() === "providers", "max-w-[680px]": settingsPage() !== "providers", "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          classList={{ "max-w-[980px]": settingsPage() === "providers", "max-w-[880px]": !query() && settingsPage() === "usage", "max-w-[680px]": settingsPage() !== "providers" && (!!query() || settingsPage() !== "usage"), "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <Page />
         </View>
@@ -282,7 +300,7 @@ export function SettingsView() {
           </>
         }
       >
-        <If when={narrowNav() && !query() && !showWorktreeSettingsFirst()} else={<Content />}>
+        <If when={narrowNav() && !query() && !showWorktreeSettingsFirst() && !usageSettingsFocus()} else={<Content />}>
           <View class="h-full flex-1">
             <Nav />
           </View>

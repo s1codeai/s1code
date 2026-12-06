@@ -59,6 +59,7 @@ pub enum Input {
 
 pub enum Launch {
     Started(Value),
+    Compacting,
     Failed(String),
     Lost,
 }
@@ -106,6 +107,7 @@ struct Child {
 struct Turn {
     generation: u64,
     policy: Policy,
+    model: Option<String>,
     text: String,
     native_id: Option<String>,
     started: bool,
@@ -122,10 +124,11 @@ struct Turn {
 }
 
 impl Turn {
-    fn new(generation: u64, policy: Policy, text: String) -> Self {
+    fn new(generation: u64, policy: Policy, model: Option<String>, text: String) -> Self {
         Self {
             generation,
             policy,
+            model,
             text,
             native_id: None,
             started: false,
@@ -236,6 +239,11 @@ struct LaunchTask {
     attached: bool,
     generation: u64,
     input: Vec<Value>,
+    compact: bool,
+}
+
+pub fn is_compact_command(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("/compact")
 }
 
 impl LaunchTask {
@@ -274,6 +282,25 @@ impl LaunchTask {
                 Err(error) => return Launch::Failed(start_error_detail(error)),
             }
         };
+        if self.compact {
+            return match server
+                .request_deadline(
+                    "thread/compact/start",
+                    wire::thread_id_params(&thread_id),
+                    None,
+                )
+                .await
+            {
+                Ok(_) => Launch::Compacting,
+                Err(RpcError::Remote { code, message })
+                    if wire::is_active_writer_error(code, &message) =>
+                {
+                    Launch::Failed(wire::THREAD_IN_USE_MESSAGE.to_owned())
+                }
+                Err(RpcError::Remote { message, .. }) => Launch::Failed(message),
+                Err(_) => Launch::Lost,
+            };
+        }
         let summary = match server
             .request_deadline("config/read", wire::config_read_params(&self.cwd), None)
             .await
@@ -436,7 +463,7 @@ impl Session {
     fn on_prompt(&mut self, text: String, attachments: &[SavedAttachment]) {
         let input = wire::user_input(&text, attachments);
         if let Some(turn) = self.turn.as_mut() {
-            if turn.interrupting {
+            if turn.interrupting || is_compact_command(&text) {
                 self.emit(DriverEvent::SteerRejected {
                     text,
                     attachments: attachments.to_vec(),
@@ -467,7 +494,12 @@ impl Session {
         self.generation += 1;
         let attached = self.inner.begin_turn(self.id);
         self.activity.0 = true;
-        self.turn = Some(Turn::new(self.generation, self.policy, text));
+        self.turn = Some(Turn::new(
+            self.generation,
+            self.policy,
+            self.model.clone(),
+            text,
+        ));
         self.launch(input, attached);
     }
 
@@ -490,13 +522,14 @@ impl Session {
             cwd: self.cwd.clone(),
             server: self.server.clone(),
             native_id: self.native_id.clone(),
-            model: self.model.clone(),
+            model: turn.model.clone(),
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
             policy: turn.policy,
             route: self.input_tx.clone(),
             attached,
             generation: turn.generation,
+            compact: is_compact_command(&turn.text),
             input,
         };
         tokio::spawn(task.run());
@@ -554,6 +587,12 @@ impl Session {
         }
         match outcome {
             Launch::Lost => {}
+            Launch::Compacting => {
+                if let Some(turn) = self.turn.as_mut() {
+                    turn.launched = true;
+                }
+                self.maybe_send_interrupt();
+            }
             Launch::Failed(detail) => {
                 self.end_turn(StopReason::Failed, Some((SystemCode::AgentError, detail)))
             }
@@ -745,6 +784,14 @@ impl Session {
                     if let Some(report) = crate::usage::context_report(token_usage) {
                         self.emit(DriverEvent::Context(report));
                     }
+                }
+            }
+            wire::RATE_LIMITS_UPDATED => {
+                if let Some(limits) = params
+                    .get("rateLimits")
+                    .and_then(|snapshot| wire::usage_limits(snapshot, s1_protocol::model::now_ms()))
+                {
+                    self.emit(DriverEvent::Limits(limits));
                 }
             }
             "serverRequest/resolved" => {
@@ -1113,7 +1160,10 @@ impl Session {
         out.push(DriverEvent::TurnEnded {
             stop,
             failure,
-            usage: self.usage.complete(),
+            usage: Usage {
+                model_id: turn.model,
+                ..self.usage.complete()
+            },
         });
         self.items.prune();
         self.emit_all(out);
@@ -1234,7 +1284,10 @@ impl Session {
             out.push(DriverEvent::TurnEnded {
                 stop: StopReason::Failed,
                 failure: Some((SystemCode::AgentExited, detail.clone())),
-                usage: self.usage.complete(),
+                usage: Usage {
+                    model_id: turn.model,
+                    ..self.usage.complete()
+                },
             });
         }
         out.push(DriverEvent::Exited { detail });

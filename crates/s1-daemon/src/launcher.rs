@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use s1_protocol::model::{
     AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderAuth, ProviderAuthStatus,
-    ProviderCatalog, ProviderHealth, ProviderState, ProviderStatusMessage, Timestamp, now_ms,
+    ProviderCatalog, ProviderHealth, ProviderState, ProviderStatusMessage, Timestamp, UsageLimits,
+    now_ms,
 };
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
@@ -19,6 +20,7 @@ use crate::settings::SettingsStore;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
+type Limits = Arc<Mutex<HashMap<String, UsageLimits>>>;
 type ProbeResult = (ProviderStatus, Timestamp, bool);
 
 #[derive(Default)]
@@ -62,6 +64,7 @@ pub struct Launcher {
     managed: Mutex<HashMap<(String, AgentKind), Arc<dyn Provider>>>,
     statuses: Arc<Mutex<StatusCache>>,
     homes: Mutex<()>,
+    limits: Limits,
     catalogs: Catalogs,
     settings: Arc<SettingsStore>,
 }
@@ -111,6 +114,15 @@ fn provider_health(
         auth,
         message,
     })
+}
+
+fn merge_limits(limits: &Limits, agent_id: &str, fresh: UsageLimits) -> bool {
+    let mut map = limits.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(agent_id.to_owned()).or_default();
+    let before = entry.clone();
+    entry.merge(fresh);
+    let windows_changed = entry.windows != before.windows || entry.plan != before.plan;
+    windows_changed || before.updated_at == 0
 }
 
 fn merge_models(
@@ -181,6 +193,7 @@ impl Launcher {
             managed: Mutex::default(),
             statuses: Arc::default(),
             homes: Mutex::default(),
+            limits: Arc::default(),
             catalogs: Arc::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
         }
@@ -357,6 +370,7 @@ impl Launcher {
         if config.service_tier.is_none() {
             config.service_tier = settings.agent_or_default(agent_id).service_tier;
         }
+        config.auto_compact = settings.agent_or_default(agent_id).auto_compact;
         Some(provider.start(config))
     }
 
@@ -413,6 +427,10 @@ impl Launcher {
             .retain(|(id, _), _| id != agent_id);
     }
 
+    pub fn record_limits(&self, agent_id: &str, fresh: UsageLimits) -> bool {
+        merge_limits(&self.limits, agent_id, fresh)
+    }
+
     fn specs(&self, settings: &Settings) -> Vec<AgentSpec> {
         self.registry
             .specs()
@@ -435,6 +453,11 @@ impl Launcher {
             let cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
             (cache.results.clone(), cache.retained.clone())
         };
+        let limits = self
+            .limits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         self.specs(&settings)
             .into_iter()
             .map(|spec| {
@@ -473,6 +496,7 @@ impl Launcher {
                     checked_at: entry.map(|(_, at, _)| *at),
                     health,
                     removable: self.registry.get(&spec.id).is_none(),
+                    limits: limits.get(&spec.id).cloned(),
                 }
             })
             .collect()
@@ -509,6 +533,7 @@ impl Launcher {
             .collect();
         drop(cache);
         let statuses = self.statuses.clone();
+        let limits = self.limits.clone();
         Box::pin(async move {
             let handles: Vec<_> = probes
                 .into_iter()
@@ -516,7 +541,7 @@ impl Launcher {
                 .collect();
             let mut changed = false;
             for (id, handle) in handles {
-                let Ok((status, shadow_error)) = handle.await else {
+                let Ok((mut status, shadow_error)) = handle.await else {
                     continue;
                 };
                 let mut cache = statuses.lock().unwrap_or_else(|e| e.into_inner());
@@ -524,6 +549,9 @@ impl Launcher {
                     continue;
                 }
                 cache.pending.remove(&id);
+                if let Some(fresh) = status.limits.take() {
+                    changed |= merge_limits(&limits, &id, fresh);
+                }
                 if cache
                     .results
                     .get(&id)
@@ -633,6 +661,7 @@ mod tests {
                     ModelInfo::new("opus", "Opus"),
                     ModelInfo::new("haiku", "Haiku"),
                 ],
+                limits: None,
             },
             calls.clone(),
         ))

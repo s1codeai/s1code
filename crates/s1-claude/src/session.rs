@@ -432,7 +432,7 @@ impl Session {
         };
         let args = session_args(&spec);
         let active_mode = spec.permission_mode_flag().to_owned();
-        let env = session_environment(&self.config.env, resume);
+        let env = session_environment(&self.config.env, resume, self.config.auto_compact);
         let spawned = spawn_group(&self.config.cwd, &self.program, &args, &env)?;
         self.next_generation += 1;
         let generation = self.next_generation;
@@ -1370,6 +1370,12 @@ impl Session {
         if kind == "assistant" {
             self.background.on_assistant(frame);
         }
+        if kind == "rate_limit_event"
+            && let Some(limits) =
+                crate::normalize::usage_limits(frame, s1_protocol::model::now_ms())
+        {
+            self.emit(DriverEvent::Limits(limits));
+        }
         if kind == "system" && self.background.on_system(frame) {
             self.emit(DriverEvent::BackgroundTasks(
                 self.background.tasks().to_vec(),
@@ -1415,6 +1421,7 @@ impl Session {
         };
         match kind {
             "system" if subtype == "task_started" => tail = turn.tail_target(frame),
+            "system" if subtype == "compact_boundary" => turn.on_compact_boundary(frame, &mut out),
             "rate_limit_event" => turn.on_rate_limit(frame),
             "stream_event" => turn.on_stream_event(frame, &mut out),
             "assistant" => turn.on_assistant(frame, &mut ctx, &mut out),

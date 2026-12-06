@@ -1,6 +1,6 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, agents, refreshAgents, refreshProvider, removeProvider, saveMaintenance, saveProvider, settings, source, type AgentSettingsView, type AgentView } from "../../../store/client";
+import { agentSettings, agents, refreshAgents, refreshProvider, removeProvider, saveAgentSettings, saveMaintenance, saveProvider, settings, source, type AgentSettingsView, type AgentView } from "../../../store/client";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -107,6 +107,17 @@ function Detail(props: { agent: AgentView }) {
           <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${props.agent.agentId}`}
             onChange={(field, value) => save({ [field]: value })} />
         </SettingBlock>
+        <If when={props.agent.capabilities.autoCompact}>
+          <SettingRow title={t("context.autoCompact")} description={t("settings.agent.autoCompactHint")}>
+            <Switch
+              testID={`provider-${props.agent.agentId}-auto-compact`}
+              label={t("context.autoCompact")}
+              checked={config().autoCompact}
+              disabled={!live()}
+              onChange={(checked) => persist(saveAgentSettings(props.agent.agentId, { autoCompact: checked }))}
+            />
+          </SettingRow>
+        </If>
       </SettingGroup>
       <SettingGroup label={t("settings.agent.env")}>
         <SettingBlock>

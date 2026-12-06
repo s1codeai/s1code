@@ -16,6 +16,8 @@ pub struct TurnState {
     pub stop_reason: Option<StopReason>,
     pub context_tokens: Option<u64>,
     pub context_window: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub stream_ms: Option<u64>,
     pub checkpoint_files: Option<Vec<CheckpointFile>>,
 }
 
@@ -29,6 +31,8 @@ impl From<TurnSummary> for TurnState {
             stop_reason: None,
             context_tokens: t.context_tokens,
             context_window: t.context_window,
+            output_tokens: t.output_tokens,
+            stream_ms: t.stream_ms,
             checkpoint_files: t.checkpoint_files,
         }
     }
@@ -213,6 +217,8 @@ impl ThreadState {
                         stop_reason: None,
                         context_tokens: None,
                         context_window: None,
+                        output_tokens: None,
+                        stream_ms: None,
                         checkpoint_files: None,
                     });
                 }
@@ -232,6 +238,8 @@ impl ThreadState {
                     turn.stop_reason = Some(stop_reason);
                     turn.context_tokens = usage.context_tokens;
                     turn.context_window = usage.context_window;
+                    turn.output_tokens = usage.output_tokens;
+                    turn.stream_ms = usage.stream_ms;
                 }
                 ThreadChange {
                     turns_changed: true,
@@ -503,6 +511,8 @@ mod tests {
             context_tokens: None,
             context_window: None,
             checkpoint_files: None,
+            output_tokens: None,
+            stream_ms: None,
         };
         state.apply_subscription(ThreadSubscription::Snapshot {
             snapshot_seq: 10,
@@ -540,6 +550,8 @@ mod tests {
                 context_tokens: Some(12_000),
                 context_window: Some(200_000),
                 checkpoint_files: None,
+                output_tokens: None,
+                stream_ms: None,
             }],
             has_more: false,
         });
@@ -650,6 +662,8 @@ mod tests {
                     context_tokens: None,
                     context_window: None,
                     checkpoint_files: None,
+                    output_tokens: None,
+                    stream_ms: None,
                 })
                 .collect(),
             has_more: false,

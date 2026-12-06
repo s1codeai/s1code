@@ -1,6 +1,9 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use s1_protocol::model::{ModelInfo, ProviderSkill, ServiceTier, SkillScope};
+use s1_protocol::model::{
+    LimitWindow, LimitWindowKind, ModelInfo, ProviderSkill, ServiceTier, SkillScope, Timestamp,
+    UsageLimits,
+};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::InteractionMode;
 use s1_provider::attachment::{image_mime_from_bytes, prompt_text};
@@ -556,8 +559,95 @@ pub fn thread_revert_params(thread_id: &str, before_turn_id: &str) -> Value {
     json!({ "threadId": thread_id, "beforeTurnId": before_turn_id })
 }
 
+pub const RATE_LIMITS_UPDATED: &str = "account/rateLimits/updated";
+
+pub fn rate_limits_read_params() -> Value {
+    json!({ "excludeResetCreditDetails": true })
+}
+
+fn limit_window(window: &Value, fallback: LimitWindowKind) -> Option<LimitWindow> {
+    let used = window.get("usedPercent")?.as_f64()?;
+    let kind = match window.get("windowDurationMins").and_then(Value::as_u64) {
+        Some(minutes) if minutes <= 24 * 60 => LimitWindowKind::FiveHour,
+        Some(_) => LimitWindowKind::Weekly,
+        None => fallback,
+    };
+    let resets_at = window
+        .get("resetsAt")
+        .and_then(Value::as_i64)
+        .map(|at| if at < 100_000_000_000 { at * 1000 } else { at });
+    Some(LimitWindow {
+        kind,
+        used_percent: used.round().clamp(0.0, 100.0) as u8,
+        resets_at,
+    })
+}
+
+pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
+    let windows: Vec<LimitWindow> = [
+        ("primary", LimitWindowKind::FiveHour),
+        ("secondary", LimitWindowKind::Weekly),
+    ]
+    .into_iter()
+    .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
+    .collect();
+    let plan = snapshot
+        .get("planType")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if windows.is_empty() && plan.is_none() {
+        return None;
+    }
+    let mut limits = UsageLimits {
+        plan,
+        windows: Vec::new(),
+        updated_at: now,
+    };
+    limits.merge(UsageLimits {
+        plan: None,
+        windows,
+        updated_at: now,
+    });
+    Some(limits)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rate_limit_snapshot_maps_windows_by_duration() {
+        let snapshot = json!({
+            "limitId": "codex", "planType": "plus",
+            "primary": { "usedPercent": 12.4, "windowDurationMins": 300, "resetsAt": 1_796_490_000 },
+            "secondary": { "usedPercent": 41.0, "windowDurationMins": 10080, "resetsAt": null },
+            "credits": null
+        });
+        let limits = usage_limits(&snapshot, 5).unwrap();
+        assert_eq!(limits.plan.as_deref(), Some("plus"));
+        assert_eq!(limits.updated_at, 5);
+        assert_eq!(
+            limits.windows,
+            vec![
+                LimitWindow {
+                    kind: LimitWindowKind::FiveHour,
+                    used_percent: 12,
+                    resets_at: Some(1_796_490_000_000)
+                },
+                LimitWindow {
+                    kind: LimitWindowKind::Weekly,
+                    used_percent: 41,
+                    resets_at: None
+                },
+            ]
+        );
+        assert!(
+            usage_limits(
+                &json!({ "primary": null, "secondary": null, "planType": null }),
+                5
+            )
+            .is_none()
+        );
+    }
+
     use super::*;
 
     #[test]

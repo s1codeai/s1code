@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
-use s1_protocol::item::{ActionCode, ItemBody, PlanEntry, PlanEntryStatus};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::Decision;
+use s1_provider::DriverEvent;
 use serde_json::{Value, json};
 
 pub(crate) fn initialize(name: &str, version: &str) -> Value {
@@ -45,6 +46,36 @@ pub struct SessionMeta {
     pub has_legacy_models: bool,
     pub models: Vec<ModelInfo>,
     pub efforts: Vec<String>,
+    pub commands: HashSet<String>,
+}
+
+pub fn is_compact_command(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("/compact")
+}
+
+pub fn command_names(update: &Value) -> HashSet<String> {
+    update["availableCommands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|command| command["name"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
+    DriverEvent::Tool {
+        key: format!("compact:{session}:{request}"),
+        status: ItemStatus::Completed,
+        body: ItemBody::Generic {
+            viewed_image_path: None,
+            action: ActionCode::Call,
+            tool: "context_compaction".into(),
+            target: None,
+            result: None,
+        },
+        urgent: false,
+    }
 }
 
 pub fn parse_session_meta(result: &Value) -> SessionMeta {
@@ -205,6 +236,7 @@ impl Meter {
             output_tokens: output,
             context_tokens: self.gauge.map(|(used, _)| used).filter(|used| *used > 0),
             context_window: self.gauge.map(|(_, size)| size).filter(|size| *size > 0),
+            ..Usage::default()
         }
     }
 

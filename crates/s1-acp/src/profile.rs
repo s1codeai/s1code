@@ -56,6 +56,7 @@ impl AcpProfile {
                     PermissionMode::AutoAcceptEdits,
                     PermissionMode::Auto,
                 ],
+                compact: true,
                 ..Capabilities::default()
             },
             mode_map: vec![

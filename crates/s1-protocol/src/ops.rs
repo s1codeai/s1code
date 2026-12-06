@@ -84,6 +84,10 @@ pub struct TurnSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_files: Option<Vec<crate::checkpoint::CheckpointFile>>,
 }
 
@@ -99,6 +103,67 @@ pub enum ThreadSubscription {
         turns: Vec<TurnSummary>,
         has_more: bool,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageSummaryParams {
+    pub since: Timestamp,
+    #[serde(default)]
+    pub history_since: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bucket_starts: Vec<Timestamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history_starts: Vec<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageBucket {
+    pub agent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    pub hour: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Timestamp>,
+    pub turns: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    #[serde(default)]
+    pub cache_read_tokens: u64,
+    #[serde(default)]
+    pub cache_write_tokens: u64,
+    #[serde(default)]
+    pub timed_turns: u64,
+    #[serde(default)]
+    pub cache_savings_nanos: Option<i64>,
+    #[serde(default)]
+    pub unrated_cache_reads: u64,
+    pub stream_ms: u64,
+    pub stream_tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_nanos: Option<u64>,
+    #[serde(default)]
+    pub priced_turns: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageDay {
+    pub day: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Timestamp>,
+    pub tokens: u64,
+    pub turns: u64,
+    pub cost_nanos: Option<u64>,
+    pub priced_turns: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageSummary {
+    #[serde(default)]
+    pub buckets: Vec<UsageBucket>,
+    #[serde(default)]
+    pub history: Vec<UsageDay>,
+    #[serde(default)]
+    pub sessions: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -393,6 +458,12 @@ op!(
     WorkspaceSearch
 );
 op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
+op!(
+    UsageSummaryGet,
+    "usage.summary",
+    UsageSummaryParams,
+    UsageSummary
+);
 op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
 op!(
     ProjectWorktreeRefsGet,

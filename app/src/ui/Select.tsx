@@ -1,9 +1,9 @@
-import { View } from "nsh";
+import { View, type JSX } from "nsh";
 import { Icon } from "./Icon";
 import { Menu, MenuItem, MenuNote, MenuSeparator } from "./Menu";
 import { Txt } from "./Txt";
 
-export type SelectOption<V extends string = string> = { value: V; label: string; description?: string; disabled?: boolean };
+export type SelectOption<V extends string = string> = { value: V; label: string; description?: string; leading?: () => JSX.Element; disabled?: boolean };
 
 export type SelectProps<V extends string = string> = {
   value: V;
@@ -15,13 +15,17 @@ export type SelectProps<V extends string = string> = {
   onChange: (value: V) => void;
 };
 
-function SelectTrigger(props: { text: string; testID?: string; disabled?: boolean }) {
+function SelectTrigger(props: { text: string; leading?: () => JSX.Element; testID?: string; disabled?: boolean }) {
   return (
     <View
       testID={props.testID}
-      class="group h-[26px] max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pr-[7px] pl-[9px] hover:bg-surface-1 aria-expanded:bg-surface-1"
-      classList={{ "opacity-40": props.disabled === true }}
+      class="group h-[26px] max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-(--radius-row) border border-line-2 bg-raised pr-[7px] pl-[9px] transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus"
+      classList={{
+        "cursor-pointer hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2": props.disabled !== true,
+        "opacity-40": props.disabled === true,
+      }}
     >
+      {props.leading?.()}
       <Txt lines={1} shrink>
         {props.text}
       </Txt>
@@ -33,13 +37,13 @@ function SelectTrigger(props: { text: string; testID?: string; disabled?: boolea
 export function Select<V extends string>(props: SelectProps<V>) {
   const current = () => props.options.find((option) => option.value === props.value) ?? props.options[0];
   return (
-    <If when={!props.disabled} else={<SelectTrigger text={current()?.label ?? ""} testID={props.testID} disabled />}>
+    <If when={!props.disabled} else={<SelectTrigger text={current()?.label ?? ""} leading={current()?.leading} testID={props.testID} disabled />}>
       <Menu
         testID={props.testID}
         label={props.label}
         align="end"
         width="narrow"
-        trigger={<SelectTrigger text={current()?.label ?? ""} testID={props.testID} />}
+        trigger={<SelectTrigger text={current()?.label ?? ""} leading={current()?.leading} testID={props.testID} />}
       >
         <Each of={props.options} key={(option) => option.value}>
           {(option) => (
@@ -49,6 +53,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
               checked={option().value === props.value}
               disabled={option().disabled}
               label={option().label}
+              leading={option().leading?.()}
               description={option().description}
               onSelect={() => {
                 if (option().value !== props.value) props.onChange(option().value);

@@ -58,6 +58,7 @@ async fn idle_release_unsubscribes_kills_and_reattaches_on_next_prompt() {
         mcp: None,
         instructions: Vec::new(),
         interaction_mode: Default::default(),
+        auto_compact: true,
     };
     let mut handle = provider.start(config).await.unwrap();
     let thread = match handle.events.recv().await {

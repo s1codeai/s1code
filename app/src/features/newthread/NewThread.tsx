@@ -32,7 +32,7 @@ import { Button } from "../../ui/Button";
 import { failureText } from "../shell/failures";
 import { Txt } from "../../ui/Txt";
 import { ComposerBar } from "../composer/ComposerBar";
-import { connectionDetail } from "../composer/EnvBar";
+import { connectionDetail } from "../shell/connection";
 import { supportedMode } from "../composer/permission";
 import { ModelPicker } from "../composer/ModelPicker";
 import { report, reportAsync } from "../shell/feedback";

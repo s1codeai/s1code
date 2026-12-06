@@ -79,6 +79,7 @@ impl Fake {
             mcp: None,
             instructions: Vec::new(),
             interaction_mode: Default::default(),
+            auto_compact: true,
         }
     }
 
@@ -279,6 +280,8 @@ async fn handshake_prompt_approval_and_completion() {
             assert_eq!(*stop, StopReason::EndTurn);
             assert_eq!(*failure, None);
             assert_eq!(usage.input_tokens, Some(150));
+            assert_eq!(usage.cache_read_tokens, Some(75));
+            assert_eq!(usage.cache_write_tokens, Some(15));
             assert_eq!(usage.output_tokens, Some(15));
             assert_eq!(usage.context_tokens, Some(50));
             assert_eq!(usage.context_window, Some(258400));
@@ -337,6 +340,36 @@ async fn two_sessions_share_one_process_and_route_by_thread() {
         .collect();
     assert!(policies.contains(&json!({ "type": "dangerFullAccess" })));
     assert!(policies.contains(&json!({ "type": "workspaceWrite" })));
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+async fn compact_command_starts_native_compaction_instead_of_a_turn() {
+    let fake = fake();
+    let provider = CodexProvider::new();
+    let mut handle = provider
+        .start(fake.config(PermissionMode::ApprovalRequired, None))
+        .await
+        .unwrap();
+    let thread = ready(&mut handle).await;
+    handle.send(DriverCommand::prompt(" /Compact "));
+    let events = until(&mut handle, is_turn_end).await;
+    assert!(events.iter().any(|e| matches!(
+        e,
+        DriverEvent::Tool { body: ItemBody::Generic { tool, .. }, .. } if tool == "context_compaction"
+    )));
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    assert!(fake.received("turn/start").is_empty());
+    assert_eq!(
+        fake.received("thread/compact/start")[0]["params"],
+        json!({ "threadId": thread })
+    );
     provider.shutdown().await;
 }
 

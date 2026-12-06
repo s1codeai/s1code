@@ -6,6 +6,7 @@ use serde_json::Value;
 struct Breakdown {
     input: u64,
     cached: u64,
+    cache_write: u64,
     output: u64,
     reasoning: u64,
 }
@@ -17,6 +18,7 @@ impl Breakdown {
         Some(Self {
             input: field("inputTokens"),
             cached: field("cachedInputTokens"),
+            cache_write: field("cacheWriteInputTokens"),
             output: field("outputTokens"),
             reasoning: field("reasoningOutputTokens"),
         })
@@ -25,6 +27,7 @@ impl Breakdown {
     fn regressed(&self, previous: &Self) -> bool {
         self.input < previous.input
             || self.cached < previous.cached
+            || self.cache_write < previous.cache_write
             || self.output < previous.output
             || self.reasoning < previous.reasoning
     }
@@ -33,6 +36,7 @@ impl Breakdown {
         Self {
             input: self.input - previous.input,
             cached: self.cached - previous.cached,
+            cache_write: self.cache_write - previous.cache_write,
             output: self.output - previous.output,
             reasoning: self.reasoning - previous.reasoning,
         }
@@ -116,6 +120,7 @@ impl TurnUsage {
         }
         self.total.input += delta.input;
         self.total.cached += delta.cached;
+        self.total.cache_write += delta.cache_write;
         self.total.output += delta.output;
         self.total.reasoning += delta.reasoning;
     }
@@ -126,6 +131,8 @@ impl TurnUsage {
             Usage {
                 input_tokens: Some(self.total.input),
                 output_tokens: Some(self.total.output),
+                cache_read_tokens: Some(self.total.cached),
+                cache_write_tokens: Some(self.total.cache_write),
                 ..Usage::default()
             }
         } else {
@@ -189,6 +196,9 @@ mod tests {
                 output_tokens: Some(315),
                 context_tokens: Some(22783),
                 context_window: Some(258400),
+                cache_read_tokens: Some(0),
+                cache_write_tokens: Some(0),
+                ..Usage::default()
             }
         );
     }
@@ -207,6 +217,9 @@ mod tests {
                 output_tokens: Some(8),
                 context_tokens: Some(50),
                 context_window: Some(258400),
+                cache_read_tokens: Some(0),
+                cache_write_tokens: Some(0),
+                ..Usage::default()
             }
         );
         state.begin("t3", true);

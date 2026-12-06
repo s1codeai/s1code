@@ -250,6 +250,7 @@ impl Harness {
             mcp: None,
             instructions: Vec::new(),
             interaction_mode: Default::default(),
+            auto_compact: true,
         }
     }
 

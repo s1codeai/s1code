@@ -66,6 +66,7 @@ fn base_config() -> SessionConfig {
             text: "Follow rules.".into(),
         }],
         interaction_mode: InteractionMode::Default,
+        auto_compact: false,
     }
 }
 

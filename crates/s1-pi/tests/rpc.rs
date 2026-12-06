@@ -29,6 +29,7 @@ fn base_config() -> SessionConfig {
         mcp: None,
         instructions: vec![],
         interaction_mode: Default::default(),
+        auto_compact: false,
     }
 }
 

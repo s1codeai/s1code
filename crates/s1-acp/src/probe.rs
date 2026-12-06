@@ -47,6 +47,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
     match tokio::time::timeout(Duration::from_secs(10), output).await {
         Ok(Ok(output)) => ProviderStatus {
             version_unsupported: false,
+            limits: None,
             account: ProviderAccount {
                 kind: Some(kind.into()),
                 label: Some(label.into()),
@@ -198,6 +199,7 @@ async fn probe_acp_handshake(
         };
         Some(ProviderStatus {
             version_unsupported: false,
+            limits: None,
             account,
             installed: true,
             version: agent_version.or(version.clone()),
@@ -212,6 +214,7 @@ async fn probe_acp_handshake(
         Ok(Some(status)) => status,
         _ => ProviderStatus {
             version_unsupported: false,
+            limits: None,
             account: Default::default(),
             installed: version.is_some(),
             version,

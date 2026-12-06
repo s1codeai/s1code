@@ -85,6 +85,7 @@ pub fn status_from_account(version: Option<String>, account: &Value) -> Provider
         version,
         authenticated,
         models: Vec::new(),
+        limits: None,
     }
 }
 
@@ -131,15 +132,30 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         }
     };
     let outcome = tokio::time::timeout(PROBE_TIMEOUT, handshake(&server)).await;
-    let models = match &outcome {
-        Ok(Ok((_, account))) if status_from_account(None, account).authenticated != Some(false) => {
-            server
-                .list_models()
-                .await
-                .map(|list| wire::model_infos(&list))
-                .unwrap_or_default()
-        }
-        _ => Vec::new(),
+    let signed_in = matches!(&outcome, Ok(Ok((_, account))) if status_from_account(None, account).authenticated != Some(false));
+    let models = if signed_in {
+        server
+            .list_models()
+            .await
+            .map(|list| wire::model_infos(&list))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let limits = if signed_in {
+        tokio::time::timeout(
+            PROBE_TIMEOUT,
+            server.request("account/rateLimits/read", wire::rate_limits_read_params()),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|read| {
+            read.get("rateLimits")
+                .and_then(|snapshot| wire::usage_limits(snapshot, s1_protocol::model::now_ms()))
+        })
+    } else {
+        None
     };
     tokio::spawn(stop_after_startup_work(server));
     let status = match outcome {
@@ -156,7 +172,11 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         },
         Ok(Ok((version, account))) => status_from_account(version, &account),
     };
-    ProviderStatus { models, ..status }
+    ProviderStatus {
+        models,
+        limits,
+        ..status
+    }
 }
 
 async fn cli_version(env: &Env, program: &str) -> Option<String> {
@@ -232,6 +252,7 @@ mod tests {
                 version: Some("0.172.0".into()),
                 authenticated: Some(true),
                 models: Vec::new(),
+                limits: None,
             }
         );
         let missing = status_from_account(

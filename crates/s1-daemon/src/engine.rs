@@ -57,6 +57,8 @@ pub struct Engine {
     paths: Mutex<DaemonPaths>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
+    usage_scanner: Arc<Mutex<crate::usage_logs::Scanner>>,
+    usage_pricing: Arc<tokio::sync::Mutex<crate::usage_pricing::Pricing>>,
     terminals: Arc<crate::terminal::Terminals>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
@@ -101,6 +103,8 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
+            usage_scanner: Arc::default(),
+            usage_pricing: Arc::default(),
             terminals: Arc::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
@@ -794,6 +798,72 @@ impl Engine {
                     crate::files::search(&root, &params.query, params.limit, &git, params.kind)
                         .await,
                 )
+            }
+            s1_protocol::ops::UsageSummaryGet::NAME => {
+                let params = request.params::<s1_protocol::ops::UsageSummaryGet>()?;
+                let home = self
+                    .paths
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .home
+                    .clone();
+                let roots = crate::usage_logs::roots(self.launcher());
+                let rates = if home.as_os_str().is_empty()
+                    || self
+                        .launcher()
+                        .registry()
+                        .specs()
+                        .iter()
+                        .all(|spec| spec.kind == s1_protocol::model::AgentKind::Fake)
+                {
+                    Arc::new(crate::usage_pricing::Table::default())
+                } else {
+                    crate::usage_pricing::Pricing::rates(self.usage_pricing.clone(), &home).await
+                };
+                let scanner = self.usage_scanner.clone();
+                let launcher = self.shared.launcher.clone();
+                let store = self.shared.store.clone();
+                let overrides = self.settings().usage_price_overrides;
+                let summary = tokio::task::spawn_blocking(move || {
+                    let oldest = s1_protocol::model::now_ms() - 372 * 86_400_000;
+                    let history_since = params.history_since.map(|at| at.max(oldest));
+                    let mut summary = crate::usage_logs::Summary::new(params.since, history_since);
+                    if params.bucket_starts.len() <= 100 && params.history_starts.len() <= 371 {
+                        summary =
+                            summary.with_boundaries(params.bucket_starts, params.history_starts);
+                    }
+                    store.add_usage(summary.scan_since(), |at, agent, model, session, usage| {
+                        use s1_protocol::model::AgentKind;
+                        let kind = launcher.registry().get(&agent).map(|spec| &spec.kind);
+                        if kind == Some(&AgentKind::Fake) || agent == "fake" {
+                            return;
+                        }
+                        let local = kind.and_then(crate::usage_logs::Source::for_kind).is_some()
+                            || matches!(agent.as_str(), "claude" | "codex" | "agy");
+                        let estimate = if local {
+                            Default::default()
+                        } else {
+                            summary.add_session(at, &agent, &session);
+                            rates.estimate(
+                                &overrides,
+                                model.as_deref(),
+                                None,
+                                Default::default(),
+                                &usage,
+                            )
+                        };
+                        summary.add(at, &agent, model.as_deref(), &usage, estimate, local);
+                    })?;
+                    if !roots.is_empty() {
+                        let mut scanner = scanner.lock().unwrap_or_else(|e| e.into_inner());
+                        scanner.set_home(&home);
+                        scanner.add(&roots, &rates, &overrides, &mut summary);
+                    }
+                    Ok::<_, crate::store::StoreError>(summary.finish())
+                })
+                .await
+                .map_err(|_| RpcError::new(ErrorCode::Internal))??;
+                to_value(Ok(summary))
             }
             ThreadContextGet::NAME => {
                 let params = request.params::<ThreadContextGet>()?;

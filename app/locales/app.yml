@@ -1915,15 +1915,163 @@ sidebar.markAllRead:
 
 context.percentUsed:
   en: "%{used}% context used"
-  zh-CN: "已用 %{used}% 上下文"
+  zh-CN: "上下文已用 %{used}%"
 
 context.tokensUsed:
   en: "%{used} tokens of context used"
-  zh-CN: "上下文已用 %{used} tokens"
+  zh-CN: "上下文已用 %{used} Token"
 
 context.ofTokens:
   en: "%{used} / %{max} tokens"
-  zh-CN: "%{used} / %{max} tokens"
+  zh-CN: "%{used} / %{max} Token"
+
+context.compact:
+  en: "Compact conversation"
+  zh-CN: "压缩对话"
+
+context.compactHint:
+  en: "Summarize history to free up context"
+  zh-CN: "总结历史以释放上下文"
+
+context.compactBusy:
+  en: "Available when this turn finishes"
+  zh-CN: "这一轮结束后可用"
+
+context.compactNow:
+  en: "Compact"
+  zh-CN: "压缩"
+
+context.autoCompact:
+  en: "Auto-compact"
+  zh-CN: "自动压缩"
+
+context.autoCompactHint:
+  en: "Near the limit · all %{agent} chats"
+  zh-CN: "接近上限时 · 所有 %{agent} 对话"
+
+context.autoCompactManaged:
+  en: "Managed by %{agent}"
+  zh-CN: "由 %{agent} 自行管理"
+
+settings.agent.autoCompactHint:
+  en: "Compact automatically near the context limit; idle chats restart with the new setting"
+  zh-CN: "接近上下文上限时自动压缩；空闲对话会以新设置重启"
+
+composer.cmd.compact:
+  en: "Summarize the conversation to free up context"
+  zh-CN: "总结对话以释放上下文"
+
+step.compacting:
+  en: "Compacting conversation"
+  zh-CN: "正在压缩对话"
+
+step.compacted:
+  en: "Compacted conversation"
+  zh-CN: "已压缩对话"
+
+settings.page.usage:
+  en: "Usage"
+  zh-CN: "用量"
+
+usage.open:
+  en: "Open usage"
+  zh-CN: "打开用量"
+
+usage.context:
+  en: "Context"
+  zh-CN: "上下文"
+
+usage.speed:
+  en: "Speed"
+  zh-CN: "速度"
+
+usage.percentUsed:
+  en: "%{used}% used"
+  zh-CN: "已用 %{used}%"
+
+usage.tokensPerSecond:
+  en: "%{rate} tok/s"
+  zh-CN: "%{rate} tok/s"
+
+usage.window.fiveHour:
+  en: "5-hour window"
+  zh-CN: "5 小时窗口"
+
+usage.window.weekly:
+  en: "This week"
+  zh-CN: "本周"
+
+usage.resetsMinutes:
+  en: "Resets in %{m} min"
+  zh-CN: "%{m} 分钟后重置"
+
+usage.resetsHours:
+  en: "Resets in %{h}h %{m}m"
+  zh-CN: "%{h} 小时 %{m} 分钟后重置"
+
+usage.resetsHoursOnly:
+  en: "Resets in %{h}h"
+  zh-CN: "%{h} 小时后重置"
+
+usage.resetsDays.one:
+  en: "Resets in %{count} day"
+  zh-CN: "%{count} 天后重置"
+
+usage.resetsDays.other:
+  en: "Resets in %{count} days"
+  zh-CN: "%{count} 天后重置"
+
+usage.planName:
+  en: "%{plan} plan"
+  zh-CN: "%{plan} 套餐"
+
+usage.pageHint:
+  en: "Combines local Claude Code, Codex, and Antigravity logs with usage recorded in s1code."
+  zh-CN: "汇总本机 Claude Code、Codex、Antigravity 日志与 s1code 内记录的用量。"
+
+usage.group.limits:
+  en: "Plan limits"
+  zh-CN: "套餐额度"
+
+usage.group.tokens:
+  en: "Overview"
+  zh-CN: "用量概览"
+
+usage.period.label:
+  en: "Period"
+  zh-CN: "时间范围"
+
+usage.period.day:
+  en: "24h"
+  zh-CN: "24 小时"
+
+usage.period.week:
+  en: "7 days"
+  zh-CN: "7 天"
+
+usage.period.month:
+  en: "30 days"
+  zh-CN: "30 天"
+
+usage.period.quarter:
+  en: "90 days"
+  zh-CN: "90 天"
+
+usage.loading:
+  en: "Loading usage…"
+  zh-CN: "正在读取用量…"
+
+usage.unavailable:
+  en: "Couldn’t load usage"
+  zh-CN: "暂时无法读取用量"
+
+usage.unavailableHint:
+  en: "Make sure the local daemon is connected, then try again."
+  zh-CN: "请确认本机 Daemon 已连接后重试。"
+
+usage.empty:
+  en: "No usage recorded in this period."
+  zh-CN: "当前时间范围内暂无用量记录。"
 
 context.usedShort:
   en: "%{used}% used"
@@ -3843,6 +3991,254 @@ context.reviewRange:
 context.reviewLineCount:
   en: "%{count} lines"
   zh-CN: "%{count} 行"
+
+usage.costBelow:
+  en: "<%{amount}"
+  zh-CN: "<%{amount}"
+
+usage.costPartial:
+  en: "%{amount}+"
+  zh-CN: "%{amount}+"
+
+usage.tokensLabel:
+  en: "Tokens"
+  zh-CN: "Token"
+
+usage.costLabel:
+  en: "API-equivalent cost"
+  zh-CN: "等效 API 费用"
+
+usage.costHint:
+  en: "Subscription billing may differ from API-equivalent estimates."
+  zh-CN: "实际订阅账单可能与等效 API 费用估算不同。"
+
+usage.costPartialHint:
+  en: "Subscription billing may differ. Values with + exclude unpriced records."
+  zh-CN: "实际订阅账单可能不同；带 + 的数值不含未计价记录。"
+
+usage.averageSpeed:
+  en: "Output speed"
+  zh-CN: "输出速度"
+
+usage.agentsLabel:
+  en: "Agent"
+  zh-CN: "Agent"
+
+usage.unknownModel:
+  en: "Unknown model"
+  zh-CN: "未知模型"
+
+usage.group.breakdown:
+  en: "By agent and model"
+  zh-CN: "按 Agent 和模型"
+
+usage.group.prices:
+  en: "Price overrides"
+  zh-CN: "自定义价格"
+
+usage.price.add:
+  en: "Add price"
+  zh-CN: "添加价格"
+
+usage.price.hint:
+  en: "USD per 1M tokens. Overrides apply to local usage for that model, including past sessions."
+  zh-CN: "单位：美元 / 百万 Token。自定义价格对该模型的本机用量生效，包含历史会话。"
+
+usage.price.model:
+  en: "Model ID"
+  zh-CN: "模型 ID"
+
+usage.price.modelPlaceholder:
+  en: "e.g. claude-sonnet-4-6"
+  zh-CN: "例如 claude-sonnet-4-6"
+
+usage.price.input:
+  en: "Input"
+  zh-CN: "输入"
+
+usage.price.output:
+  en: "Output"
+  zh-CN: "输出"
+
+usage.price.read:
+  en: "Cache read"
+  zh-CN: "缓存读取"
+
+usage.price.write:
+  en: "Cache write"
+  zh-CN: "缓存写入"
+
+usage.price.useInput:
+  en: "Same as input"
+  zh-CN: "同输入价格"
+
+usage.price.edit:
+  en: "Edit"
+  zh-CN: "编辑"
+
+usage.price.remove:
+  en: "Remove"
+  zh-CN: "移除"
+
+usage.price.cancel:
+  en: "Cancel"
+  zh-CN: "取消"
+
+usage.price.save:
+  en: "Save"
+  zh-CN: "保存"
+
+usage.price.failed:
+  en: "Couldn’t update the model price."
+  zh-CN: "无法更新模型价格。"
+
+usage.price.rates:
+  en: "$%{input} input · $%{output} output"
+  zh-CN: "输入 $%{input} · 输出 $%{output}"
+
+usage.processedTokens:
+  en: "Processed tokens"
+  zh-CN: "已处理 Token"
+
+usage.uncachedInput:
+  en: "Uncached input"
+  zh-CN: "未缓存输入"
+
+usage.tokenTypes:
+  en: "Tokens by type"
+  zh-CN: "按类型分布的 Token"
+
+usage.tokenCount:
+  en: "%{count} tokens"
+  zh-CN: "%{count} Token"
+
+usage.session.one:
+  en: "1 session"
+  zh-CN: "1 个会话"
+
+usage.session.other:
+  en: "%{count} sessions"
+  zh-CN: "%{count} 个会话"
+
+usage.agentDetails:
+  en: "%{sessions} · %{share} of tokens"
+  zh-CN: "%{sessions} · 占总 Token 的 %{share}"
+
+usage.cacheHit:
+  en: "Cache hit rate"
+  zh-CN: "缓存命中率"
+
+usage.cacheHitBasis:
+  en: "Cache read ÷ total input tokens"
+  zh-CN: "缓存读取 ÷ 全部输入 Token"
+
+usage.cacheSavings:
+  en: "Cache read savings"
+  zh-CN: "缓存读取节省"
+
+usage.cacheSavingsBasis:
+  en: "Priced cache reads vs. uncached input"
+  zh-CN: "缓存读取与未缓存输入价差"
+
+usage.costBasis:
+  en: "Estimated in USD at API rates"
+  zh-CN: "按 API 单价估算（美元）"
+
+usage.costShort:
+  en: "Cost"
+  zh-CN: "费用"
+
+usage.unpriced.one:
+  en: "1 record unpriced"
+  zh-CN: "1 条记录未计价"
+
+usage.unpriced.other:
+  en: "%{count} records unpriced"
+  zh-CN: "%{count} 条记录未计价"
+
+usage.noPricedRecords:
+  en: "Unpriced"
+  zh-CN: "未计价"
+
+usage.pricedOnly:
+  en: "Includes priced records only."
+  zh-CN: "仅统计已计价记录。"
+
+usage.timedReply.one:
+  en: "1 timed reply in s1code"
+  zh-CN: "s1code 内 1 次计时回复"
+
+usage.timedReply.other:
+  en: "%{count} timed replies in s1code"
+  zh-CN: "s1code 内 %{count} 次计时回复"
+
+usage.timedReplyEmpty:
+  en: "Measured on replies ≥ 1s in s1code"
+  zh-CN: "统计 s1code 内耗时 ≥ 1 秒的回复"
+
+usage.timedColumn:
+  en: "Timed replies"
+  zh-CN: "计时回复"
+
+usage.modelSpeed:
+  en: "Model output speed"
+  zh-CN: "模型输出速度"
+
+usage.trend:
+  en: "Usage trend"
+  zh-CN: "用量趋势"
+
+usage.metric:
+  en: "Chart metric"
+  zh-CN: "图表指标"
+
+usage.breakdownLabel:
+  en: "Group by"
+  zh-CN: "分组维度"
+
+usage.modelLabel:
+  en: "Model"
+  zh-CN: "模型"
+
+usage.allAgents:
+  en: "All agents"
+  zh-CN: "全部 Agent"
+
+usage.allModels:
+  en: "All models"
+  zh-CN: "全部模型"
+
+usage.series:
+  en: "Chart series"
+  zh-CN: "图表序列"
+
+usage.calendar:
+  en: "Activity heatmap"
+  zh-CN: "用量热力图"
+
+usage.calendarScope:
+  en: "Daily totals in local time"
+  zh-CN: "每日用量（本地时间）"
+
+usage.less:
+  en: "Less"
+  zh-CN: "少"
+
+usage.more:
+  en: "More"
+  zh-CN: "多"
+
+usage.trendSeries:
+  en: "Usage trend · %{series}"
+  zh-CN: "用量趋势 · %{series}"
+
+usage.trendTotal:
+  en: "Total"
+  zh-CN: "合计"
+
+usage.calendarReading:
+  en: "%{tokens} · %{cost}"
+  zh-CN: "%{tokens} · %{cost}"
 
 settings.page.providers:
   en: "Providers"

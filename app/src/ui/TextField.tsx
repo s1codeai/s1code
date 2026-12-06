@@ -46,6 +46,7 @@ export function TextField(props: TextFieldProps) {
         "w-[260px]": props.width === undefined || props.width === "medium",
         "w-[150px]": props.width === "small",
         "flex-1": props.width === "full",
+        "opacity-50": props.disabled === true,
       }}
     />
   );

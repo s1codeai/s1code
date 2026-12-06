@@ -5,7 +5,8 @@ use s1_protocol::model::WorkspaceCatalogParams;
 use s1_protocol::ops::{
     AgentWorkspaceCatalog, CheckpointRollback, EditorList, EditorOpen, Empty, GitCommitsList,
     GitDiffGet, GitRefsList, GitStatusRefresh, GitSummaryGet, ProjectRef, ProjectWorktreeRefsGet,
-    ThreadContextGet, ThreadRef, WorkspaceEntriesList, WorkspaceSearchQuery,
+    ThreadContextGet, ThreadRef, UsageSummaryGet, UsageSummaryParams, WorkspaceEntriesList,
+    WorkspaceSearchQuery,
 };
 use s1_protocol::workbench::{
     DiffStat, EditorOpenParams, GitCommitsParams, GitDiffParams, WorkspaceEntriesParams,
@@ -19,8 +20,9 @@ use crate::views::{
     ContextFileView, ContextReportView, ContextSliceView, ContextToolView, DiffStatView,
     EditorView, EditorsView, GitCommitView, GitCommitsView, GitDiffFileView, GitDiffOptions,
     GitDiffView, GitRefView, GitRefsView, GitSummaryView, ProviderSkillView, RollbackView,
-    SearchHitView, SlashCommandView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceEntryView, WorkspaceSearchView, WorktreeOptionsView,
+    SearchHitView, SlashCommandView, UsageBucketView, UsageDayView, UsageSessionsView,
+    UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceEntryView,
+    WorkspaceSearchView, WorktreeOptionsView,
 };
 
 pub trait Fallible: Default {
@@ -38,6 +40,7 @@ macro_rules! fallible {
 }
 
 fallible!(
+    UsageSummaryView,
     ContextReportView,
     RollbackView,
     GitSummaryView,
@@ -78,6 +81,68 @@ fn stat(stat: DiffStat) -> DiffStatView {
         additions: stat.additions,
         deletions: stat.deletions,
     }
+}
+
+pub async fn usage_summary(
+    since: f64,
+    history_since: Option<f64>,
+    bucket_starts: Vec<f64>,
+    history_starts: Vec<f64>,
+) -> UsageSummaryView {
+    request::<UsageSummaryGet, _>(
+        UsageSummaryParams {
+            since: since as i64,
+            history_since: history_since.map(|at| at as i64),
+            bucket_starts: bucket_starts.into_iter().map(|at| at as i64).collect(),
+            history_starts: history_starts.into_iter().map(|at| at as i64).collect(),
+        },
+        |summary| UsageSummaryView {
+            buckets: summary
+                .buckets
+                .into_iter()
+                .map(|b| UsageBucketView {
+                    agent_id: b.agent_id,
+                    model_id: b.model_id,
+                    hour: b.hour as f64,
+                    start: b.start.map(|at| at as f64),
+                    turns: b.turns as f64,
+                    input_tokens: b.input_tokens as f64,
+                    output_tokens: b.output_tokens as f64,
+                    stream_ms: b.stream_ms as f64,
+                    stream_tokens: b.stream_tokens as f64,
+                    cost_usd: b.cost_nanos.map(|value| value as f64 / 1e9),
+                    priced_turns: b.priced_turns as f64,
+                    cache_read_tokens: b.cache_read_tokens as f64,
+                    cache_write_tokens: b.cache_write_tokens as f64,
+                    timed_turns: b.timed_turns as f64,
+                    cache_savings_usd: b.cache_savings_nanos.map(|value| value as f64 / 1e9),
+                    unrated_cache_reads: b.unrated_cache_reads as f64,
+                })
+                .collect(),
+            history: summary
+                .history
+                .into_iter()
+                .map(|day| UsageDayView {
+                    day: day.day as f64,
+                    start: day.start.map(|at| at as f64),
+                    tokens: day.tokens as f64,
+                    turns: day.turns as f64,
+                    cost_usd: day.cost_nanos.map(|value| value as f64 / 1e9),
+                    priced_turns: day.priced_turns as f64,
+                })
+                .collect(),
+            sessions: summary
+                .sessions
+                .into_iter()
+                .map(|(agent_id, count)| UsageSessionsView {
+                    agent_id,
+                    count: count as f64,
+                })
+                .collect(),
+            error: None,
+        },
+    )
+    .await
 }
 
 pub async fn context(thread_id: String) -> ContextReportView {

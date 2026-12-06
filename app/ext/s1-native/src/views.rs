@@ -8,8 +8,8 @@ use s1_protocol::settings::{AgentSettings, Settings};
 use crate::codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextResetReason, CreationSource,
     DelegationStatus, EnvironmentKind, FollowUp, ItemKind, ItemStatus, ItemUpdateKind,
-    OfflineReason, PermissionMode, PlanEntryStatus, ProjectKind, SystemCode, TerminalChunkKind,
-    ThreadStatus, Transport,
+    LimitWindowKind, OfflineReason, PermissionMode, PlanEntryStatus, ProjectKind, SystemCode,
+    TerminalChunkKind, ThreadStatus, Transport,
 };
 use crate::failure::FailureCode;
 
@@ -55,6 +55,8 @@ pub struct CapabilityView {
     pub steer: bool,
     pub attachments: bool,
     pub rollback: bool,
+    pub compact: bool,
+    pub auto_compact: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -150,6 +152,7 @@ pub struct AgentView {
     pub checked_at: Option<f64>,
     pub health: Option<ProviderHealthView>,
     pub removable: bool,
+    pub limits: Option<LimitsView>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -161,6 +164,36 @@ pub struct ProviderHealthView {
     pub auth_label: String,
     pub email: String,
     pub message: Option<crate::codes::ProviderStatusMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LimitWindowView {
+    pub kind: LimitWindowKind,
+    pub used_percent: f64,
+    pub resets_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct LimitsView {
+    pub plan: Option<String>,
+    pub windows: Vec<LimitWindowView>,
+    pub updated_at: f64,
+}
+
+fn limits(l: &s1_protocol::model::UsageLimits) -> LimitsView {
+    LimitsView {
+        plan: l.plan.clone(),
+        windows: l
+            .windows
+            .iter()
+            .map(|w| LimitWindowView {
+                kind: w.kind.into(),
+                used_percent: f64::from(w.used_percent),
+                resets_at: w.resets_at.map(|at| at as f64),
+            })
+            .collect(),
+        updated_at: l.updated_at as f64,
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -187,6 +220,16 @@ pub struct AgentSettingsView {
     pub default_model: String,
     pub default_effort: String,
     pub service_tier: String,
+    pub auto_compact: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsagePriceView {
+    pub model: String,
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: Option<f64>,
+    pub cache_write: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -197,6 +240,7 @@ pub struct CustomModelNameView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SettingsView {
+    pub usage_price_overrides: Vec<UsagePriceView>,
     pub default_agent_id: String,
     pub default_permission: PermissionMode,
     pub follow_up: FollowUp,
@@ -305,6 +349,8 @@ pub struct TurnView {
     pub ended_at: Option<f64>,
     pub context_tokens: Option<f64>,
     pub context_window: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub stream_ms: Option<f64>,
     pub checkpoint_files: Option<Vec<CheckpointFileView>>,
 }
 
@@ -576,6 +622,8 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             steer: a.capabilities.steer,
             attachments: !a.capabilities.attachments.is_empty(),
             rollback: a.capabilities.rollback,
+            compact: a.capabilities.compact,
+            auto_compact: a.capabilities.auto_compact,
         },
         agent_id: a.agent_id.clone(),
         name: a.name.clone(),
@@ -598,6 +646,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
             email: text(&health.auth.email),
             message: health.message.map(Into::into),
         }),
+        limits: a.limits.as_ref().map(limits),
     }
 }
 
@@ -640,11 +689,23 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
         default_model: text(&a.default_model),
         default_effort: text(&a.default_effort),
         service_tier: text(&a.service_tier),
+        auto_compact: a.auto_compact,
     }
 }
 
 pub fn settings(s: &Settings) -> SettingsView {
     SettingsView {
+        usage_price_overrides: s
+            .usage_price_overrides
+            .iter()
+            .map(|(model, price)| UsagePriceView {
+                model: model.clone(),
+                input: price.input as f64 / 1e9,
+                output: price.output as f64 / 1e9,
+                cache_read: price.cache_read.map(|v| v as f64 / 1e9),
+                cache_write: price.cache_write.map(|v| v as f64 / 1e9),
+            })
+            .collect(),
         default_agent_id: text(&s.defaults.agent_id),
         default_permission: s.permission_mode().into(),
         follow_up: s.follow_up().into(),
@@ -764,6 +825,8 @@ pub fn turn(t: &TurnState) -> TurnView {
         ended_at: t.ended_at.map(|at| at as f64),
         context_tokens: t.context_tokens.map(|v| v as f64),
         context_window: t.context_window.map(|v| v as f64),
+        output_tokens: t.output_tokens.map(|v| v as f64),
+        stream_ms: t.stream_ms.map(|v| v as f64),
         checkpoint_files: t.checkpoint_files.as_ref().map(|files| {
             files
                 .iter()
@@ -1381,6 +1444,50 @@ pub struct ContextToolView {
 pub struct ContextFileView {
     pub path: String,
     pub tokens: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct UsageBucketView {
+    pub agent_id: String,
+    pub model_id: Option<String>,
+    pub hour: f64,
+    pub start: Option<f64>,
+    pub turns: f64,
+    pub input_tokens: f64,
+    pub output_tokens: f64,
+    pub stream_ms: f64,
+    pub stream_tokens: f64,
+    pub cost_usd: Option<f64>,
+    pub priced_turns: f64,
+    pub cache_read_tokens: f64,
+    pub cache_write_tokens: f64,
+    pub timed_turns: f64,
+    pub cache_savings_usd: Option<f64>,
+    pub unrated_cache_reads: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageDayView {
+    pub day: f64,
+    pub start: Option<f64>,
+    pub tokens: f64,
+    pub turns: f64,
+    pub cost_usd: Option<f64>,
+    pub priced_turns: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct UsageSessionsView {
+    pub agent_id: String,
+    pub count: f64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct UsageSummaryView {
+    pub buckets: Vec<UsageBucketView>,
+    pub history: Vec<UsageDayView>,
+    pub sessions: Vec<UsageSessionsView>,
+    pub error: Option<FailureCode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]

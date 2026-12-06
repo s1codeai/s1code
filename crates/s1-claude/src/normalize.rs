@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
 use s1_provider::DriverEvent;
 use s1_provider::HeadTail;
 use serde_json::Value;
@@ -195,9 +195,28 @@ pub fn usage_from_result(frame: &Value) -> Usage {
     .iter()
     .filter_map(|k| field(k))
     .reduce(|a, b| a + b);
+    let models = frame.get("modelUsage").and_then(Value::as_object);
+    let single_model = models.is_none_or(|models| models.len() <= 1);
     Usage {
         input_tokens: input,
         output_tokens: field("output_tokens"),
+        model_id: models
+            .filter(|models| models.len() == 1)
+            .and_then(|models| models.keys().next().cloned()),
+        cache_read_tokens: input
+            .filter(|_| single_model)
+            .map(|_| field("cache_read_input_tokens").unwrap_or(0)),
+        cache_write_tokens: input
+            .filter(|_| single_model)
+            .map(|_| field("cache_creation_input_tokens").unwrap_or(0)),
+        cache_write_1h_tokens: usage
+            .and_then(|u| u.pointer("/cache_creation/ephemeral_1h_input_tokens"))
+            .and_then(Value::as_u64),
+        reported_cost_nanos: frame
+            .get("total_cost_usd")
+            .and_then(Value::as_f64)
+            .filter(|usd| usd.is_finite() && (0.0..=(i64::MAX as f64 / 1e9)).contains(usd))
+            .map(|usd| (usd * 1e9).round() as u64),
         ..Usage::default()
     }
 }
@@ -894,6 +913,29 @@ impl Turn {
         }
     }
 
+    pub fn on_compact_boundary(&self, frame: &Value, out: &mut Vec<DriverEvent>) {
+        if frame
+            .get("parent_tool_use_id")
+            .is_some_and(|parent| !parent.is_null())
+        {
+            return;
+        }
+        let key = str_field(frame, "uuid")
+            .map_or_else(|| "compact".to_owned(), |uuid| format!("compact:{uuid}"));
+        out.push(DriverEvent::Tool {
+            key,
+            status: ItemStatus::Completed,
+            body: ItemBody::Generic {
+                viewed_image_path: None,
+                action: ActionCode::Call,
+                tool: "context_compaction".into(),
+                target: None,
+                result: None,
+            },
+            urgent: false,
+        });
+    }
+
     pub fn on_rate_limit(&mut self, frame: &Value) {
         if frame
             .get("rate_limit_info")
@@ -1000,6 +1042,9 @@ impl Turn {
         };
         let mut usage = usage_from_result(frame);
         usage.context_window = context_window(frame, self.model.as_deref());
+        if self.model.is_some() {
+            usage.model_id.clone_from(&self.model);
+        }
         self.finish(stop, failure, usage, cwd, out);
         true
     }
@@ -1047,11 +1092,93 @@ impl Turn {
     }
 }
 
+fn claude_window(
+    kind: s1_protocol::model::LimitWindowKind,
+    window: &Value,
+) -> Option<s1_protocol::model::LimitWindow> {
+    let utilization = window.get("utilization")?.as_f64()?;
+    let resets_at = window
+        .get("resetsAt")
+        .and_then(Value::as_i64)
+        .map(|at| if at < 100_000_000_000 { at * 1000 } else { at });
+    Some(s1_protocol::model::LimitWindow {
+        kind,
+        used_percent: (utilization * 100.0).round().clamp(0.0, 100.0) as u8,
+        resets_at,
+    })
+}
+
+fn claude_window_kind(name: &str) -> Option<s1_protocol::model::LimitWindowKind> {
+    match name {
+        "five_hour" => Some(s1_protocol::model::LimitWindowKind::FiveHour),
+        "seven_day" => Some(s1_protocol::model::LimitWindowKind::Weekly),
+        _ => None,
+    }
+}
+
+pub fn usage_limits(
+    frame: &Value,
+    now: s1_protocol::model::Timestamp,
+) -> Option<s1_protocol::model::UsageLimits> {
+    let info = frame.get("rate_limit_info")?;
+    let mut windows: Vec<_> = info
+        .get("unifiedWindows")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, window)| claude_window(claude_window_kind(name)?, window))
+        .collect();
+    if windows.is_empty()
+        && let Some(kind) = str_field(info, "rateLimitType").and_then(claude_window_kind)
+        && let Some(window) = claude_window(kind, info)
+    {
+        windows.push(window);
+    }
+    if windows.is_empty() {
+        return None;
+    }
+    let mut limits = s1_protocol::model::UsageLimits {
+        plan: None,
+        windows: Vec::new(),
+        updated_at: now,
+    };
+    limits.merge(s1_protocol::model::UsageLimits {
+        plan: None,
+        windows,
+        updated_at: now,
+    });
+    Some(limits)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rate_limit_event_reports_unified_windows() {
+        use s1_protocol::model::{LimitWindow, LimitWindowKind};
+        let frame = json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796490000,"rateLimitType":"seven_day","utilization":0.93,"unifiedWindows":{"seven_day":{"utilization":0.93,"resetsAt":1796490000,"status":"allowed_warning"},"five_hour":{"utilization":0.341,"resetsAt":1796400000},"seven_day_opus":{"utilization":0.5}}}});
+        let limits = usage_limits(&frame, 7).unwrap();
+        assert_eq!(
+            limits.windows,
+            vec![
+                LimitWindow {
+                    kind: LimitWindowKind::FiveHour,
+                    used_percent: 34,
+                    resets_at: Some(1_796_400_000_000)
+                },
+                LimitWindow {
+                    kind: LimitWindowKind::Weekly,
+                    used_percent: 93,
+                    resets_at: Some(1_796_490_000_000)
+                },
+            ]
+        );
+        let flat = json!({"rate_limit_info":{"rateLimitType":"five_hour","utilization":0.2,"resetsAt":10}});
+        assert_eq!(usage_limits(&flat, 7).unwrap().windows[0].used_percent, 20);
+        assert!(usage_limits(&json!({"rate_limit_info":{"status":"rejected"}}), 7).is_none());
+    }
+
     use super::*;
     use crate::subagent::Subagents;
-    use s1_protocol::item::ActionCode;
     use s1_provider::SubagentUpdate;
     use serde_json::json;
 
@@ -1090,6 +1217,9 @@ mod tests {
                     self.turn.on_user(&frame, &mut ctx, &mut out);
                 }
                 Some("rate_limit_event") => self.turn.on_rate_limit(&frame),
+                Some("system") if frame["subtype"] == "compact_boundary" => {
+                    self.turn.on_compact_boundary(&frame, &mut out)
+                }
                 Some("result") => ended = self.turn.on_result(&frame, cwd, &mut out),
                 _ => {}
             }
@@ -1155,7 +1285,7 @@ mod tests {
                 },
             ]
         );
-        let ended = f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "auto mode", "uuid": "r1", "usage": {"input_tokens": 4, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 6, "output_tokens": 185}, "modelUsage": {"claude-haiku-4-5": {"contextWindow": 100000}, "claude-sonnet-4-6": {"inputTokens": 4, "contextWindow": 1000000}}}));
+        let ended = f.feed(json!({"type": "result", "subtype": "success", "is_error": false, "result": "auto mode", "uuid": "r1", "total_cost_usd": 0.012345, "usage": {"input_tokens": 4, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 6, "output_tokens": 185}, "modelUsage": {"claude-haiku-4-5": {"contextWindow": 100000}, "claude-sonnet-4-6": {"inputTokens": 4, "contextWindow": 1000000}}}));
         assert!(ended);
         assert_eq!(
             f.take(),
@@ -1171,6 +1301,9 @@ mod tests {
                         output_tokens: Some(185),
                         context_tokens: Some(19203),
                         context_window: Some(1_000_000),
+                        model_id: Some("claude-sonnet-4-6".into()),
+                        reported_cost_nanos: Some(12_345_000),
+                        ..Usage::default()
                     }
                 }
             ]
@@ -1450,6 +1583,28 @@ mod tests {
     }
 
     #[test]
+    fn compact_boundary_becomes_a_completed_compaction_row() {
+        let mut f = Fixture::new();
+        f.feed(json!({"type": "system", "subtype": "compact_boundary", "uuid": "cb1", "session_id": "s", "compact_metadata": {"trigger": "manual", "pre_tokens": 120000}}));
+        f.feed(json!({"type": "system", "subtype": "compact_boundary", "uuid": "cb2", "parent_tool_use_id": "toolu_agent", "compact_metadata": {"trigger": "auto", "pre_tokens": 9000}}));
+        assert_eq!(
+            f.out,
+            vec![DriverEvent::Tool {
+                key: "compact:cb1".into(),
+                status: ItemStatus::Completed,
+                body: ItemBody::Generic {
+                    viewed_image_path: None,
+                    action: ActionCode::Call,
+                    tool: "context_compaction".into(),
+                    target: None,
+                    result: None,
+                },
+                urgent: false,
+            }]
+        );
+    }
+
+    #[test]
     fn async_agent_stays_open_until_its_task_notification() {
         let mut f = Fixture::new();
         f.feed(agent_call(
@@ -1627,6 +1782,8 @@ mod tests {
                 usage: Usage {
                     input_tokens: Some(0),
                     output_tokens: Some(0),
+                    cache_read_tokens: Some(0),
+                    cache_write_tokens: Some(0),
                     ..Usage::default()
                 }
             })

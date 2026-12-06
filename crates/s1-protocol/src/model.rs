@@ -324,6 +324,10 @@ pub struct Capabilities {
     pub attachments: Vec<crate::attachment::AttachmentKind>,
     pub reports_usage: bool,
     pub rollback: bool,
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default)]
+    pub auto_compact: bool,
 }
 
 impl Capabilities {
@@ -338,6 +342,8 @@ impl Capabilities {
             attachments: vec![File, Image],
             reports_usage: true,
             rollback: true,
+            compact: true,
+            auto_compact: true,
         }
     }
 
@@ -425,6 +431,49 @@ pub struct AgentInfo {
     pub health: Option<ProviderHealth>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<UsageLimits>,
+}
+
+string_enum! {
+    #[derive(PartialOrd, Ord)]
+    pub enum LimitWindowKind {
+        FiveHour => "five_hour",
+        Weekly => "weekly",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitWindow {
+    pub kind: LimitWindowKind,
+    pub used_percent: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageLimits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<LimitWindow>,
+    pub updated_at: Timestamp,
+}
+
+impl UsageLimits {
+    pub fn merge(&mut self, incoming: UsageLimits) {
+        for window in incoming.windows {
+            match self.windows.iter_mut().find(|w| w.kind == window.kind) {
+                Some(existing) => *existing = window,
+                None => self.windows.push(window),
+            }
+        }
+        self.windows.sort_by_key(|w| w.kind);
+        if incoming.plan.is_some() {
+            self.plan = incoming.plan;
+        }
+        self.updated_at = self.updated_at.max(incoming.updated_at);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -502,4 +551,51 @@ pub struct PendingPermission {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<SessionScope>,
     pub created_at: Timestamp,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LimitWindow, LimitWindowKind, UsageLimits};
+
+    #[test]
+    fn usage_limits_merge_keeps_windows_the_update_omits() {
+        let mut limits = UsageLimits {
+            plan: Some("pro".into()),
+            windows: vec![
+                LimitWindow {
+                    kind: LimitWindowKind::Weekly,
+                    used_percent: 40,
+                    resets_at: Some(9),
+                },
+                LimitWindow {
+                    kind: LimitWindowKind::FiveHour,
+                    used_percent: 10,
+                    resets_at: None,
+                },
+            ],
+            updated_at: 1,
+        };
+        limits.merge(UsageLimits {
+            plan: None,
+            windows: vec![LimitWindow {
+                kind: LimitWindowKind::Weekly,
+                used_percent: 93,
+                resets_at: Some(10),
+            }],
+            updated_at: 2,
+        });
+        assert_eq!(limits.plan.as_deref(), Some("pro"));
+        assert_eq!(limits.updated_at, 2);
+        assert_eq!(
+            limits
+                .windows
+                .iter()
+                .map(|w| (w.kind, w.used_percent))
+                .collect::<Vec<_>>(),
+            vec![
+                (LimitWindowKind::FiveHour, 10),
+                (LimitWindowKind::Weekly, 93)
+            ]
+        );
+    }
 }

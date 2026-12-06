@@ -50,6 +50,9 @@ export type {
   ImageView,
   ItemKind,
   ItemView,
+  LimitWindowKind,
+  LimitWindowView,
+  LimitsView,
   ModelView,
   OfflineReason,
   PermissionMode,
@@ -63,6 +66,9 @@ export type {
   ThreadView,
   Transport,
   TurnView,
+  UsageBucketView,
+  UsageDayView,
+  UsageSummaryView,
   WorkspaceRequest,
   WorktreeOptionsView,
 } from "s1-native";
@@ -290,17 +296,18 @@ export function agentSettings(agentId: string): AgentSettingsView {
       defaultModel: "",
       defaultEffort: "",
       serviceTier: "",
+      autoCompact: true,
     }
   );
 }
 
-function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
+export function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
   return Client.updateSettings(LOCAL, JSON.stringify(patch));
 }
 
 type AgentModelChange = Partial<Pick<AgentSettingsView,
   "customModels" | "hiddenModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
-  "defaultModel" | "defaultEffort" | "serviceTier"
+  "defaultModel" | "defaultEffort" | "serviceTier" | "autoCompact"
 >>;
 
 export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
@@ -315,6 +322,7 @@ export function saveAgentSettings(agentId: string, change: AgentModelChange): Pr
       default_model: change.defaultModel,
       default_effort: change.defaultEffort,
       service_tier: change.serviceTier,
+      auto_compact: change.autoCompact,
     },
   });
 }
