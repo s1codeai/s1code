@@ -414,23 +414,27 @@ note = "Capabilities 已声明权限档位、plan、插话、提问、附件类�
 date = "2026-12-06"
 
 [items."M8.10"]
-status = "doing"
-note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：总览按状态分组，每行带启用开关与修复按钮，实例详情为独立页。"
 date = "2026-12-06"
 
 [items."M8.11"]
-status = "doing"
-note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：整页添加，首个实例直接创建，检查清单按实时健康识别已有登录；Fake 与隔离夹具验证，真实 dsh 经隔离 Daemon 跑通。"
 date = "2026-12-06"
 
 [items."M8.12"]
-status = "doing"
-note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：注册表搜索、确认安装与自定义命令；安装用录制目录与假安装器验证，真实安装未验证。"
 date = "2026-12-06"
 
 [items."M8.13"]
-status = "doing"
-note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：Main、More、Off 三档与选择器「更多模型」，「仅显示最新」沿用 T3 的 legacy 标记。"
 date = "2026-12-06"
 
 [items."M8.2"]
