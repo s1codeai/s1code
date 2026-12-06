@@ -135,6 +135,16 @@ meaning = "取消置顶"
 family = "action"
 
 [[icon]]
+name = "favorite"
+meaning = "收藏"
+family = "action"
+
+[[icon]]
+name = "favorited"
+meaning = "已收藏"
+family = "status"
+
+[[icon]]
 name = "refresh"
 meaning = "刷新"
 family = "action"

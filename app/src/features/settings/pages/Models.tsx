@@ -123,7 +123,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         </If>
       }
     >
-      <IconButton icon={favorite() ? "unpin" : "pin"} size={26} iconSize={14}
+      <IconButton icon={favorite() ? "favorited" : "favorite"} size={26} iconSize={14}
         label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
         disabled={source() !== "live"} onPress={saveFavorite} />
       <If when={props.model.custom}>

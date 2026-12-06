@@ -22,6 +22,8 @@ import copy from "../../assets/icons/copy.svg";
 import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
 import external from "../../assets/icons/external.svg";
+import favorite from "../../assets/icons/favorite.svg";
+import favorited from "../../assets/icons/favorited.svg";
 import file from "../../assets/icons/file.svg";
 import fileTree from "../../assets/icons/file-tree.svg";
 import filter from "../../assets/icons/filter.svg";
@@ -95,6 +97,8 @@ export const icons = {
   details,
   diff,
   external,
+  favorite,
+  favorited,
   file,
   "file-tree": fileTree,
   filter,
