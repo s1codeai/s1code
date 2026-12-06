@@ -13,14 +13,19 @@ pub struct ItemDelta {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameChange {
-    pub t_ms: u64,
-    pub frames: usize,
     pub env: EnvChange,
     pub threads: Vec<(ThreadId, ThreadChange)>,
     pub deltas: Vec<ItemDelta>,
 }
 
 impl FrameChange {
+    pub fn of_thread(id: ThreadId, change: ThreadChange) -> Self {
+        Self {
+            threads: vec![(id, change)],
+            ..Self::default()
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.env == EnvChange::default() && self.threads.iter().all(|(_, c)| c.is_empty())
     }
@@ -37,8 +42,6 @@ impl FrameChange {
     }
 
     pub fn merge(&mut self, other: FrameChange) {
-        self.t_ms = self.t_ms.max(other.t_ms);
-        self.frames += other.frames;
         let touched: HashSet<ItemId> = self
             .threads
             .iter()
@@ -60,7 +63,7 @@ impl FrameChange {
                 }
             }
         }
-        merge_env(&mut self.env, other.env);
+        self.env.merge(other.env);
         for (id, change) in other.threads {
             match self.threads.iter_mut().find(|(t, _)| *t == id) {
                 Some((_, existing)) => existing.merge(change),
@@ -70,18 +73,20 @@ impl FrameChange {
     }
 }
 
-fn merge_env(into: &mut EnvChange, other: EnvChange) {
-    into.projects |= other.projects;
-    into.thread_list |= other.thread_list;
-    into.permissions |= other.permissions;
-    into.agents |= other.agents;
-    into.settings |= other.settings;
-    into.worktrees |= other.worktrees;
-    into.disk_pressure |= other.disk_pressure;
-    for id in other.threads {
-        if !into.threads.contains(&id) {
-            into.threads.push(id);
-        }
+pub(crate) fn advance(cursor: &mut u64, seq: u64) -> bool {
+    if seq == 0 {
+        return true;
+    }
+    if seq <= *cursor {
+        return false;
+    }
+    *cursor = seq;
+    true
+}
+
+pub(crate) fn push_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
+    if !list.contains(&value) {
+        list.push(value);
     }
 }
 
@@ -91,7 +96,6 @@ mod tests {
 
     fn touch(thread: &str, item: &str, added: bool, delta: Option<&str>) -> FrameChange {
         FrameChange {
-            frames: 1,
             threads: vec![(
                 ThreadId::from_raw(thread),
                 ThreadChange {
@@ -117,7 +121,6 @@ mod tests {
         merged.merge(touch("thr_1", "itm_a", false, Some("Hel")));
         merged.merge(touch("thr_1", "itm_a", false, Some("lo")));
         assert_eq!(merged.delta(&ItemId::from_raw("itm_a")), Some("Hello"));
-        assert_eq!(merged.frames, 2);
     }
 
     #[test]

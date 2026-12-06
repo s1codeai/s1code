@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use s1_protocol::checkpoint::{CheckpointFile, CheckpointStatus};
 use s1_protocol::event::{DeltaChannel, StopReason, ThreadEvent, TurnTrigger};
-use s1_protocol::ids::{ItemId, RequestId, ThreadId, TurnId};
+use s1_protocol::ids::{ItemId, ThreadId, TurnId};
 use s1_protocol::item::{Item, ItemBody, ItemStatus};
 use s1_protocol::model::{PendingPermission, ThreadStatus, Timestamp};
 use s1_protocol::ops::{ThreadSubscription, TurnSummary};
+
+use crate::change::{advance, push_unique};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnState {
@@ -59,9 +61,16 @@ impl ThreadChange {
         self.turns_changed |= other.turns_changed;
         self.permissions_changed |= other.permissions_changed;
         for id in other.items {
-            if !self.items.contains(&id) {
-                self.items.push(id);
-            }
+            push_unique(&mut self.items, id);
+        }
+    }
+
+    pub fn all(items: Vec<ItemId>) -> Self {
+        Self {
+            list_changed: true,
+            items,
+            turns_changed: true,
+            permissions_changed: false,
         }
     }
 
@@ -152,12 +161,7 @@ impl ThreadState {
                 self.turns = turns.into_iter().map(TurnState::from).collect();
                 self.last_seq = snapshot_seq;
                 self.has_more_before = has_more;
-                ThreadChange {
-                    list_changed: true,
-                    items: self.order.clone(),
-                    turns_changed: true,
-                    permissions_changed: false,
-                }
+                ThreadChange::all(self.order.clone())
             }
         }
     }
@@ -196,11 +200,8 @@ impl ThreadState {
     }
 
     pub fn apply(&mut self, seq: u64, event: ThreadEvent) -> ThreadChange {
-        if seq != 0 && seq <= self.last_seq {
+        if !advance(&mut self.last_seq, seq) {
             return ThreadChange::default();
-        }
-        if seq != 0 {
-            self.last_seq = seq;
         }
         match event {
             ThreadEvent::TurnStarted {
@@ -314,10 +315,6 @@ impl ThreadState {
         }
     }
 
-    pub fn permission(&self, id: &RequestId) -> Option<&PendingPermission> {
-        self.permissions.iter().find(|p| &p.request_id == id)
-    }
-
     fn upsert(&mut self, item: Item) -> ThreadChange {
         let id = item.item_id.clone();
         let added = self.items.insert(id.clone(), item).is_none();
@@ -364,6 +361,7 @@ impl ThreadState {
 mod tests {
     use super::*;
     use s1_protocol::event::PermissionOutcome;
+    use s1_protocol::ids::RequestId;
     use s1_protocol::item::ActionCode;
 
     fn msg(id: &str, turn: &TurnId, text: &str) -> Item {

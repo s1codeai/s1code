@@ -4,19 +4,18 @@ use std::rc::Rc;
 
 use futures_channel::oneshot;
 use nsh_core::prelude::*;
-use s1_client_core::ClientStore;
+use s1_client_core::{ClientStore, Link, OfflineReason};
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, Hello, HelloParams, ThreadHistory, ThreadHistoryParams, ThreadRef,
-    ThreadSubscribe, ThreadSubscribeParams, ThreadUnsubscribe,
+    Empty, EnvSubscribe, Hello, HelloParams, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUnsubscribe,
 };
 use s1_protocol::rpc::{Op, Request, Response, ServerMessage};
 use s1_protocol::{ErrorCode, RpcError};
 
-use crate::codes::{Connection, OfflineReason};
-use crate::failure::ActionResult;
-use crate::publish::{post_environments, previous_threads, publish, publish_reset};
-use crate::state::{Link, STATE, SUBSCRIBERS, Source, replace};
+use super::{Live, install, session, watch, with_live};
+use crate::bridge::ActionResult;
+use crate::topics::{post_environments, publish, watched_threads};
 
 enum Pending {
     Hello,
@@ -43,10 +42,6 @@ impl Session {
         next
     }
 
-    pub fn message_id(&self) -> ClientMsgId {
-        ClientMsgId::from_raw(format!("cm_{}_{}", self.0.namespace, self.next()))
-    }
-
     fn send<O: Op>(&self, params: &O::Params, pending: Pending) -> Result<(), RpcError> {
         let id = self.next().to_string();
         let request = Request::new::<O>(id.clone(), params).map_err(RpcError::internal)?;
@@ -63,23 +58,27 @@ impl Session {
             .map_err(|_| RpcError::new(ErrorCode::Disconnected))?
             .decode::<O>()
     }
+
+    pub fn watch(&self, thread: ThreadId, after_seq: Option<u64>) {
+        let params = ThreadSubscribeParams {
+            thread_id: thread.clone(),
+            after_seq,
+        };
+        let _ = self.send::<ThreadSubscribe>(&params, Pending::Thread(thread));
+    }
+
+    pub fn unwatch(&self, thread: ThreadId) {
+        let params = ThreadRef { thread_id: thread };
+        let _ = self.send::<ThreadUnsubscribe>(&params, Pending::Ignore);
+    }
 }
 
-pub struct Live {
-    pub store: ClientStore,
-    pub link: Link,
-    session: Option<Session>,
+pub fn client_msg_id(session: &Session) -> ClientMsgId {
+    ClientMsgId::from_raw(format!("cm_{}_{}", session.0.namespace, session.next()))
 }
 
-fn with_live<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
-    STATE.with(|s| match &mut s.borrow_mut().source {
-        Source::Live(live) => Some(f(live)),
-        _ => None,
-    })
-}
-
-pub fn session() -> Option<Session> {
-    with_live(|live| live.session.clone()).flatten()
+pub fn history_failed(error: RpcError) -> ActionResult {
+    ActionResult::failed(error.code)
 }
 
 pub fn opened(namespace: String, send: Callback<String>) {
@@ -89,19 +88,16 @@ pub fn opened(namespace: String, send: Callback<String>) {
         serial: Cell::new(0),
         pending: RefCell::new(HashMap::new()),
     }));
-    if with_live(|live| {
+    let attached = with_live(|live| {
         live.session = Some(socket.clone());
-        live.link = Link::plain(Connection::Connecting);
-    })
-    .is_none()
-    {
-        let previous = previous_threads();
-        replace(Source::Live(Box::new(Live {
+        live.link = Link::Connecting;
+    });
+    if attached.is_none() {
+        install(Live {
             store: ClientStore::default(),
-            link: Link::plain(Connection::Connecting),
+            link: Link::Connecting,
             session: Some(socket.clone()),
-        })));
-        publish_reset(previous);
+        });
     }
     post_environments();
     let hello = HelloParams {
@@ -121,10 +117,9 @@ fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
         }
         Some(Pending::Snapshot) => {
             let snapshot = response.decode::<EnvSubscribe>()?;
-            let watched: Vec<_> =
-                SUBSCRIBERS.with(|s| s.borrow().items.keys().map(|(_, id)| id.clone()).collect());
+            let watched = watched_threads();
             let change = with_live(|live| {
-                live.link = Link::plain(Connection::Online);
+                live.link = Link::Online;
                 live.store.reset_env(snapshot)
             });
             for id in watched {
@@ -151,18 +146,13 @@ fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
 }
 
 pub fn closed() {
-    if with_live(|live| {
+    let detached = with_live(|live| {
         if let Some(session) = live.session.take() {
             session.0.pending.borrow_mut().clear();
         }
-        live.link = Link {
-            connection: Connection::Offline,
-            error: Some(OfflineReason::Disconnected),
-            rejection: None,
-        };
-    })
-    .is_some()
-    {
+        live.link = Link::Offline(OfflineReason::Disconnected);
+    });
+    if detached.is_some() {
         post_environments();
     }
 }
@@ -174,10 +164,7 @@ pub fn receive(text: &str) {
                 && let Err(error) = on_response(&session, response)
             {
                 closed();
-                with_live(|live| {
-                    live.link.error = Some(OfflineReason::Rejected);
-                    live.link.rejection = Some(error.code.into());
-                });
+                with_live(|live| live.link = Link::Offline(OfflineReason::Rejected(error.code)));
                 post_environments();
             }
         }
@@ -188,73 +175,5 @@ pub fn receive(text: &str) {
             }
         }
         Err(_) => {}
-    }
-}
-
-pub fn watch(thread: &str) {
-    let id = ThreadId::from_raw(thread);
-    let Some((Some(session), after_seq)) = with_live(|live| {
-        (
-            live.session.clone(),
-            live.store
-                .thread(&id)
-                .map(|t| t.last_seq)
-                .filter(|s| *s > 0),
-        )
-    }) else {
-        return;
-    };
-    let params = ThreadSubscribeParams {
-        thread_id: id.clone(),
-        after_seq,
-    };
-    let _ = session.send::<ThreadSubscribe>(&params, Pending::Thread(id));
-}
-
-pub fn unwatch(thread: &str) {
-    if let Some(session) = session() {
-        let params = ThreadRef {
-            thread_id: ThreadId::from_raw(thread),
-        };
-        let _ = session.send::<ThreadUnsubscribe>(&params, Pending::Ignore);
-    }
-}
-
-pub fn has_more(thread: &str) -> bool {
-    with_live(|live| {
-        live.store
-            .thread(&ThreadId::from_raw(thread))
-            .is_some_and(|t| t.has_more_before)
-    })
-    .unwrap_or(false)
-}
-
-pub async fn load_older(session: Session, thread: String) -> ActionResult {
-    let id = ThreadId::from_raw(thread);
-    let Some(before_item) = with_live(|live| {
-        live.store
-            .thread(&id)
-            .filter(|t| t.has_more_before)
-            .and_then(|t| t.item_ids().first().cloned())
-    })
-    .flatten() else {
-        return ActionResult::ok();
-    };
-    let params = ThreadHistoryParams {
-        thread_id: id.clone(),
-        before_item,
-        limit: 50,
-    };
-    match session.request::<ThreadHistory>(&params).await {
-        Ok(page) => {
-            if let Some(change) = with_live(|live| {
-                live.store
-                    .prepend_history(&id, page.items, page.turns, page.has_more)
-            }) {
-                publish(&change);
-            }
-            ActionResult::ok()
-        }
-        Err(err) => ActionResult::failed(err.code),
     }
 }

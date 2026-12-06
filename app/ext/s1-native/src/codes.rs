@@ -1,12 +1,29 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
-use s1_protocol::{checkpoint, context, item, model, permission, settings, task, workbench};
+use s1_protocol::{
+    acp_registry, checkpoint, context, item, model, permission, settings, task, workbench, worktree,
+};
+
+use crate::bridge::Bridge;
 
 macro_rules! mirror {
-    ($name:ident = $module:ident::$source:ident { $($variant:ident),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? }) => {
+        mirror!($(#[$meta])* $name = $module::$source { $($(#[$attr])* $variant),+ } + {});
+
+        impl From<$name> for $module::$source {
+            fn from(value: $name) -> Self {
+                match value {
+                    $($name::$variant => Self::$variant),+
+                }
+            }
+        }
+    };
+    ($(#[$meta:meta])* $name:ident = $module:ident::$source:ident { $($(#[$attr:meta])* $variant:ident),+ $(,)? } + { $($local:ident),* $(,)? }) => {
+        $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
         pub enum $name {
-            $($variant),+
+            $($(#[$attr])* $variant,)+
+            $($local,)*
         }
 
         impl From<$module::$source> for $name {
@@ -17,14 +34,90 @@ macro_rules! mirror {
             }
         }
 
-        impl From<$name> for $module::$source {
-            fn from(value: $name) -> Self {
-                match value {
-                    $($name::$variant => Self::$variant),+
-                }
+        impl Bridge<$name> for $module::$source {
+            fn bridge(self) -> $name {
+                self.into()
             }
         }
     };
+}
+
+mirror!(
+    FailureCode = s1_protocol::ErrorCode {
+        ProtocolMismatch,
+        HandshakeRequired,
+        UnknownOp,
+        InvalidParams,
+        NotFound,
+        AlreadyExists,
+        ThreadBusy,
+        CheckoutBusy,
+        WorktreeUnavailable,
+        WorktreeFetchFailed,
+        WorktreeCreateFailed,
+        WorktreeNoCommits,
+        AlreadyResolved,
+        PermissionExpired,
+        AgentNotFound,
+        AgentDisabled,
+        AgentStartFailed,
+        AgentAuthRequired,
+        NotARepository,
+        Disconnected,
+        RollbackFailed,
+        ContextTransferPending,
+        HasRunningChildren,
+        ChildStopFailed,
+        Internal,
+    } + {
+        EmptyMessage,
+        HomeUnknown,
+        LiveUnavailable,
+        PermissionNotPending,
+        RestartFailed,
+        SessionStartFailed,
+        UnknownEnvironment,
+        UnknownThread,
+    }
+);
+
+mirror!(RegistryDistribution = acp_registry::AcpRegistryDistribution { Binary, Npx, Uvx });
+
+mirror!(
+    RegistryAvailability = acp_registry::AcpRegistryAvailability {
+        Installed,
+        NeedsInstall,
+        RunnerUnavailable,
+    }
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PropEnum)]
+pub enum RegistryFailure {
+    Disconnected,
+    RegistryUnavailable,
+    CatalogChanged,
+    ConfirmationRequired,
+    RunnerUnavailable,
+    DownloadFailed,
+    ChecksumMismatch,
+    ArchiveInvalid,
+    InstallFailed,
+}
+
+impl From<acp_registry::AcpRegistryFailure> for RegistryFailure {
+    fn from(failure: acp_registry::AcpRegistryFailure) -> Self {
+        use acp_registry::AcpRegistryFailure as Source;
+        match failure {
+            Source::RegistryUnavailable => Self::RegistryUnavailable,
+            Source::CatalogChanged => Self::CatalogChanged,
+            Source::ConfirmationRequired => Self::ConfirmationRequired,
+            Source::RunnerUnavailable => Self::RunnerUnavailable,
+            Source::DownloadFailed => Self::DownloadFailed,
+            Source::ChecksumMismatch => Self::ChecksumMismatch,
+            Source::ArchiveInvalid => Self::ArchiveInvalid,
+            Source::InstallFailed => Self::InstallFailed,
+        }
+    }
 }
 
 mirror!(
@@ -147,7 +240,9 @@ mirror!(
 );
 
 mirror!(
+    #[derive(Default)]
     ItemStatus = item::ItemStatus {
+        #[default]
         Pending,
         Running,
         Completed,
@@ -272,7 +367,7 @@ mirror!(
     }
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum ItemKind {
     UserMsg,
     Question,
@@ -284,6 +379,7 @@ pub enum ItemKind {
     EditDiff,
     ExecCommand,
     Delegation,
+    #[default]
     Generic,
     ContextReset,
     System,
@@ -365,8 +461,6 @@ mirror!(
         UpToDate,
     }
 );
-
-use s1_protocol::worktree;
 
 mirror!(
     WorktreeKeepWhen = worktree::WorktreeKeepWhen {

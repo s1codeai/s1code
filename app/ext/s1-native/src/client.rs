@@ -1,63 +1,42 @@
-use s1_client_core::draft::Draft;
-use std::{cell::RefCell, collections::BTreeMap};
-
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
-use s1_protocol::context::MessageContext;
-use s1_protocol::ids::{ProjectId, ThreadId};
+use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
+use s1_protocol::ops::{
+    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectEnsureScratch,
+    ProjectRemove, ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams,
+    QuestionAnswer, QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadMoveToWorktree,
+    ThreadUpdate, ThreadUpdateParams, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal,
+    WorktreeSetupRetry,
+};
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_protocol::workbench::{WorkspaceSearchKind, WorkspaceSearchRoot};
+use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 
-use crate::action::{self, Action, NewThread, ThreadPatch};
-use crate::codes::{Decision, EditorKind, FollowUp, InteractionMode, PermissionMode};
-use crate::failure::{ActionResult, FailureCode};
-use crate::live;
-use crate::publish::{
-    agent_list, approval_list, environment_list, item_ids, item_view, project_list, settings_view,
-    thread_list, turn_list,
+use crate::acp_registry::{self, RegistryCatalogView};
+use crate::actions::{self, thread_patch};
+use crate::bridge::ActionResult;
+use crate::codes::{
+    Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
+    RegistryDistribution, RegistryFailure,
 };
-use crate::session;
-use crate::state::{SUBSCRIBERS, local};
-use crate::views::{
-    AgentView, AnswerView, ApprovalView, ContextReportView, DaemonInfoView, EditorsView,
-    EnvironmentView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
-    ItemUpdate, ItemView, ProjectView, RollbackView, SettingsView, ThreadOptions, ThreadView,
-    TurnView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
+use crate::rpc::{self, project_ref, thread_ref};
+use crate::state::local;
+use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
+use crate::view::env::{AgentView, DaemonInfoView, EnvironmentView, ProjectView, SettingsView};
+use crate::view::item::{AnswerView, ItemUpdate, ItemView};
+use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
+use crate::workbench::{
+    self, ContextReportView, EditorsView, GitActionInfoView, GitActionView, GitCommitOptions,
+    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView, RollbackView,
+    UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView, WorkspaceSearchView,
     WorktreeOptionsView,
 };
-use crate::workbench::{self, Fallible};
-
-fn remote<V: Fallible>(env_id: &str) -> Option<V> {
-    (!local(env_id)).then(|| workbench::failed(FailureCode::UnknownEnvironment))
-}
-
-pub fn replace_draft(thread_id: String, draft: Draft) {
-    DRAFTS.with_borrow_mut(|drafts| {
-        if draft.text().is_empty() {
-            drafts.remove(&thread_id);
-        } else {
-            drafts.insert(thread_id, draft);
-        }
-    });
-}
-
-async fn run(env_id: &str, action: Result<Action, FailureCode>) -> ActionResult {
-    if !local(env_id) {
-        return ActionResult::failed(FailureCode::UnknownEnvironment);
-    }
-    let action = match action {
-        Ok(action) => action,
-        Err(code) => return ActionResult::failed(code),
-    };
-    match session::current() {
-        Some(session) => action::perform(session, action).await,
-        None => ActionResult::failed(FailureCode::Disconnected),
-    }
-}
-
-thread_local! {
-    static DRAFTS: RefCell<BTreeMap<String, Draft>> = const { RefCell::new(BTreeMap::new()) };
-}
+use crate::workspace::{self, FileTextView};
+use crate::worktree::{
+    self, WorktreeBulkEntryView, WorktreeCacheReportView, WorktreeCleanupReportView,
+    WorktreeCleanupRulesView, WorktreeDiskPressureView, WorktreeListView, WorktreeRemovalView,
+};
+use crate::{drafts, live, topics};
 
 #[module]
 pub struct Client;
@@ -73,54 +52,49 @@ impl Client {
     }
 
     pub fn environments() -> Vec<EnvironmentView> {
-        environment_list()
+        topics::environment_list()
     }
 
     pub fn on_environments(#[args(environments)] listener: Callback<Vec<EnvironmentView>>) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().environments.add(listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().environments.remove(id)))
+        topics::listen(|s| &mut s.environments, (), listener)
     }
 
     pub fn projects(env_id: String) -> Vec<ProjectView> {
-        project_list(&env_id)
+        topics::project_list(&env_id)
     }
 
     pub fn on_projects(
         env_id: String,
         #[args(projects)] listener: Callback<Vec<ProjectView>>,
     ) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().projects.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().projects.remove(&env_id, id)))
+        topics::listen(|s| &mut s.projects, env_id, listener)
     }
 
     pub fn threads(env_id: String) -> Vec<ThreadView> {
-        thread_list(&env_id)
+        topics::thread_list(&env_id)
     }
 
     pub fn on_threads(
         env_id: String,
         #[args(threads)] listener: Callback<Vec<ThreadView>>,
     ) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().threads.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().threads.remove(&env_id, id)))
+        topics::listen(|s| &mut s.threads, env_id, listener)
     }
 
     pub fn agents(env_id: String) -> Vec<AgentView> {
-        agent_list(&env_id)
+        topics::agent_list(&env_id)
     }
 
     pub fn on_agents(env_id: String, #[args(agents)] listener: Callback<Vec<AgentView>>) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().agents.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().agents.remove(&env_id, id)))
+        topics::listen(|s| &mut s.agents, env_id, listener)
     }
 
     pub fn settings(env_id: String) -> SettingsView {
-        settings_view(&env_id)
+        topics::settings_view(&env_id)
     }
 
     pub fn on_settings(env_id: String, #[args(settings)] listener: Callback<SettingsView>) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().settings.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().settings.remove(&env_id, id)))
+        topics::listen(|s| &mut s.settings, env_id, listener)
     }
 
     pub fn app_version() -> String {
@@ -128,8 +102,7 @@ impl Client {
     }
 
     pub async fn update_settings(env_id: String, patch: String) -> ActionResult {
-        let params = serde_json::from_str(&patch).map_err(|_| FailureCode::InvalidParams);
-        run(&env_id, params.map(Box::new).map(Action::UpdateSettings)).await
+        actions::done(actions::update_settings(&env_id, &patch).await)
     }
 
     pub async fn update_chat_defaults(
@@ -148,46 +121,41 @@ impl Client {
             defaults: Some(defaults),
             ..SettingsUpdateParams::default()
         };
-        run(&env_id, Ok(Action::UpdateSettings(Box::new(params)))).await
+        actions::perform::<SettingsUpdate>(&env_id, &params).await
     }
 
-    pub async fn acp_registry_search(query: String) -> crate::acp_registry::RegistryCatalogView {
-        crate::acp_registry::search(&query).await
+    pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
+        acp_registry::search(&query).await
     }
 
     pub async fn acp_registry_prepare(
         agent_id: String,
         version: String,
-        distribution: crate::acp_registry::RegistryDistribution,
+        distribution: RegistryDistribution,
         install: bool,
-    ) -> Option<crate::acp_registry::RegistryFailure> {
-        crate::acp_registry::prepare(agent_id, version, distribution, install).await
+    ) -> Option<RegistryFailure> {
+        acp_registry::prepare(agent_id, version, distribution, install).await
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RefreshAgents)).await
+        actions::perform::<AgentRefresh>(&env_id, &Empty {}).await
     }
 
     pub async fn refresh_provider(env_id: String, instance_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RefreshProvider(instance_id))).await
+        let params = ProviderRefreshParams { instance_id };
+        actions::perform::<ProviderRefresh>(&env_id, &params).await
     }
 
-    pub async fn provider_login(env_id: String, instance_id: String) -> crate::views::TerminalView {
-        if !local(&env_id) {
-            return crate::terminal::failed_view(FailureCode::Disconnected);
-        }
-        crate::terminal::provider_login(instance_id).await
+    pub async fn provider_login(env_id: String, instance_id: String) -> TerminalView {
+        terminal::provider_login(&env_id, instance_id).await
     }
 
     pub async fn daemon_info(env_id: String) -> Option<DaemonInfoView> {
-        match session::current() {
-            Some(session) if local(&env_id) => action::daemon_info(session).await,
-            _ => None,
-        }
+        actions::daemon_info(&env_id).await
     }
 
     pub async fn restart_daemon(env_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RestartDaemon)).await
+        actions::restart_daemon(&env_id).await
     }
 
     pub fn reveal_path(path: String) -> bool {
@@ -205,16 +173,15 @@ impl Client {
     }
 
     pub fn approvals() -> Vec<ApprovalView> {
-        approval_list()
+        topics::approval_list()
     }
 
     pub fn on_approvals(#[args(approvals)] listener: Callback<Vec<ApprovalView>>) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().approvals.add(listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().approvals.remove(id)))
+        topics::listen(|s| &mut s.approvals, (), listener)
     }
 
     pub fn thread_items(env_id: String, thread_id: String) -> Vec<String> {
-        item_ids(&env_id, &thread_id)
+        topics::item_ids(&env_id, &thread_id)
     }
 
     pub fn on_thread_items(
@@ -222,37 +189,15 @@ impl Client {
         thread_id: String,
         #[args(ids)] listener: Callback<Vec<String>>,
     ) -> Stop {
-        let key = (env_id, thread_id);
-        let (first, id) = SUBSCRIBERS.with(|s| {
-            let mut s = s.borrow_mut();
-            let first = !s.items.has(&key);
-            (first, s.items.add(key.clone(), listener))
-        });
-        if first {
-            live::watch(&key.1);
-        }
-        Stop::new(move || {
-            let last = SUBSCRIBERS.with(|s| {
-                let mut s = s.borrow_mut();
-                s.items.remove(&key, id);
-                !s.items.has(&key)
-            });
-            if last {
-                live::unwatch(&key.1);
-            }
-        })
+        topics::listen_items((env_id, thread_id), listener)
     }
 
     pub fn has_older(env_id: String, thread_id: String) -> bool {
-        if local(&env_id) {
-            return live::has_more(&thread_id);
-        }
-        let _ = (env_id, thread_id);
-        false
+        local(&env_id) && live::has_more(&thread_id)
     }
 
     pub fn item(env_id: String, item_id: String) -> Option<ItemView> {
-        item_view(&env_id, &item_id)
+        topics::item_view(&env_id, &item_id)
     }
 
     pub fn on_item(
@@ -260,13 +205,11 @@ impl Client {
         item_id: String,
         #[args(update)] listener: Callback<ItemUpdate>,
     ) -> Stop {
-        let key = (env_id, item_id);
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().item.add(key.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().item.remove(&key, id)))
+        topics::listen(|s| &mut s.item, (env_id, item_id), listener)
     }
 
     pub fn turns(env_id: String, thread_id: String) -> Vec<TurnView> {
-        turn_list(&env_id, &thread_id)
+        topics::turn_list(&env_id, &thread_id)
     }
 
     pub fn on_turns(
@@ -274,9 +217,7 @@ impl Client {
         thread_id: String,
         #[args(turns)] listener: Callback<Vec<TurnView>>,
     ) -> Stop {
-        let key = (env_id, thread_id);
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().turns.add(key.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().turns.remove(&key, id)))
+        topics::listen(|s| &mut s.turns, (env_id, thread_id), listener)
     }
 
     pub fn web_opened(namespace: String, #[args(frame)] send: Callback<String>) {
@@ -313,41 +254,12 @@ impl Client {
     }
 
     pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
-        let action = Some(workspace_root)
-            .filter(|root| !root.trim().is_empty())
-            .map(|workspace_root| Action::CreateProject { workspace_root })
-            .ok_or(FailureCode::InvalidParams);
-        run(&env_id, action).await
+        actions::created(actions::create_project(&env_id, workspace_root).await)
     }
 
     pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::EnsureScratchProject)).await
-    }
-
-    pub async fn create_thread(
-        env_id: String,
-        project_id: String,
-        agent_id: String,
-        permission_mode: PermissionMode,
-        model: String,
-        effort: String,
-        title: String,
-    ) -> ActionResult {
-        Self::create_thread_with_options(
-            env_id,
-            project_id,
-            agent_id,
-            ThreadOptions {
-                initial_message: None,
-                workspace: None,
-                permission_mode,
-                interaction_mode: InteractionMode::Default,
-                model,
-                effort,
-                title,
-            },
-        )
-        .await
+        let project = rpc::call::<ProjectEnsureScratch>(&env_id, &Empty {}).await;
+        actions::created(project.map(|project| project.project_id.to_string()))
     }
 
     pub async fn create_thread_with_options(
@@ -356,27 +268,7 @@ impl Client {
         agent_id: String,
         options: ThreadOptions,
     ) -> ActionResult {
-        let ThreadOptions {
-            initial_message,
-            workspace,
-            permission_mode,
-            interaction_mode,
-            model,
-            effort,
-            title,
-        } = options;
-        let action = Action::CreateThread(NewThread {
-            initial_message,
-            workspace_strategy: workspace.map(Into::into),
-            interaction_mode: interaction_mode.into(),
-            project_id,
-            agent_id,
-            permission_mode: permission_mode.into(),
-            model,
-            effort,
-            title,
-        });
-        run(&env_id, Ok(action)).await
+        actions::created(actions::create_thread(&env_id, project_id, agent_id, options).await)
     }
 
     pub async fn resolve_permission(
@@ -384,12 +276,11 @@ impl Client {
         request_id: String,
         decision: Decision,
     ) -> ActionResult {
-        let decision = decision.into();
-        let action = Action::Resolve {
-            request_id,
-            decision,
+        let params = PermissionResolveParams {
+            request_id: RequestId::from_raw(request_id),
+            decision: decision.into(),
         };
-        run(&env_id, Ok(action)).await
+        actions::perform::<PermissionResolve>(&env_id, &params).await
     }
 
     pub async fn answer_question(
@@ -398,61 +289,43 @@ impl Client {
         request_id: String,
         answers: Vec<AnswerView>,
     ) -> ActionResult {
-        run(
-            &env_id,
-            Ok(Action::Answer {
-                thread_id,
-                request_id,
-                answers,
-            }),
-        )
-        .await
+        let params = QuestionAnswerParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            request_id: RequestId::from_raw(request_id),
+            answers: answers
+                .into_iter()
+                .map(|a| (a.question_id, a.values))
+                .collect(),
+        };
+        actions::perform::<QuestionAnswer>(&env_id, &params).await
     }
 
     pub fn drafts_restore(saved: String) {
-        DRAFTS.with_borrow_mut(|drafts| *drafts = serde_json::from_str(&saved).unwrap_or_default());
+        drafts::restore(&saved);
     }
 
     pub fn drafts_snapshot() -> String {
-        DRAFTS.with_borrow(|drafts| serde_json::to_string(drafts).unwrap_or_default())
+        drafts::snapshot()
     }
 
     pub fn draft_text(thread_id: String) -> String {
-        DRAFTS.with_borrow(|drafts| {
-            drafts
-                .get(&thread_id)
-                .map(Draft::text)
-                .unwrap_or_default()
-                .to_owned()
-        })
+        drafts::text(&thread_id)
     }
 
     pub fn draft_set_text(thread_id: String, text: String) {
-        DRAFTS.with_borrow_mut(|drafts| {
-            if text.is_empty() {
-                drafts.remove(&thread_id);
-            } else {
-                drafts.entry(thread_id).or_default().set_text(text);
-            }
-        });
+        drafts::set_text(thread_id, text);
     }
 
     pub fn draft_add_context(thread_id: String, json: String) -> Option<String> {
-        let record = serde_json::from_str(&json).ok()?;
-        DRAFTS.with_borrow_mut(|drafts| drafts.entry(thread_id).or_default().add_context(record))
+        drafts::add_context(thread_id, &json)
     }
 
     pub fn draft_reference_offsets(thread_id: String, text: String) -> Vec<u32> {
-        DRAFTS.with_borrow(|drafts| {
-            drafts
-                .get(&thread_id)
-                .map_or_else(Vec::new, |draft| draft.reference_offsets(&text))
-        })
+        drafts::reference_offsets(&thread_id, &text)
     }
 
     pub fn draft_context(thread_id: String, text: String) -> Option<String> {
-        let context = DRAFTS.with_borrow(|drafts| drafts.get(&thread_id)?.context_for(&text))?;
-        serde_json::to_string(&context).ok()
+        drafts::context(&thread_id, &text)
     }
 
     pub async fn send_message(
@@ -462,25 +335,9 @@ impl Client {
         fresh_context: bool,
         draft_context: Option<String>,
     ) -> ActionResult {
-        let action = if text.trim().is_empty() {
-            Err(FailureCode::EmptyMessage)
-        } else {
-            let context = match draft_context {
-                Some(json) => match serde_json::from_str::<MessageContext>(&json) {
-                    Ok(context) => Some(context),
-                    Err(_) => return ActionResult::failed(FailureCode::InvalidParams),
-                },
-                None => None,
-            };
-            Ok(Action::SendMessage {
-                thread_id,
-                text,
-                fresh_context,
-                initial: false,
-                context,
-            })
-        };
-        run(&env_id, action).await
+        let sent =
+            actions::send_message(&env_id, thread_id, text, fresh_context, draft_context).await;
+        actions::created(sent)
     }
 
     pub async fn send_initial_message(
@@ -488,24 +345,11 @@ impl Client {
         thread_id: String,
         text: String,
     ) -> ActionResult {
-        if text.trim().is_empty() {
-            return ActionResult::failed(FailureCode::EmptyMessage);
-        }
-        run(
-            &env_id,
-            Ok(Action::SendMessage {
-                thread_id,
-                text,
-                fresh_context: false,
-                initial: true,
-                context: None,
-            }),
-        )
-        .await
+        actions::created(actions::send_initial_message(&env_id, thread_id, text).await)
     }
 
     pub async fn cancel_run(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::CancelRun { thread_id })).await
+        actions::perform::<RunCancel>(&env_id, &thread_ref(thread_id)).await
     }
 
     pub async fn update_thread(
@@ -513,11 +357,11 @@ impl Client {
         thread_id: String,
         permission_mode: PermissionMode,
     ) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             permission_mode: Some(permission_mode.into()),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn set_interaction_mode(
@@ -525,11 +369,11 @@ impl Client {
         thread_id: String,
         mode: InteractionMode,
     ) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             interaction_mode: Some(mode.into()),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn switch_agent(
@@ -541,15 +385,15 @@ impl Client {
         model: String,
         effort: String,
     ) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             agent_id: Some(agent_id),
             permission_mode: Some(permission_mode.into()),
             interaction_mode: Some(mode.into()),
             model_id: Some(model),
             effort: Some(effort),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn update_thread_model(
@@ -558,59 +402,40 @@ impl Client {
         model: String,
         effort: String,
     ) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             model_id: Some(model),
             effort: Some(effort),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn set_archived(env_id: String, thread_id: String, archived: bool) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             archived: Some(archived),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn set_pinned(env_id: String, thread_id: String, pinned: bool) -> ActionResult {
-        let patch = ThreadPatch {
+        let params = ThreadUpdateParams {
             pinned: Some(pinned),
-            ..ThreadPatch::default()
+            ..thread_patch(thread_id)
         };
-        run(&env_id, Ok(Action::UpdateThread { thread_id, patch })).await
+        actions::perform::<ThreadUpdate>(&env_id, &params).await
     }
 
     pub async fn rename_thread(env_id: String, thread_id: String, title: String) -> ActionResult {
-        let title = title.trim().to_owned();
-        let action = if title.is_empty() {
-            Err(FailureCode::InvalidParams)
-        } else {
-            let patch = ThreadPatch {
-                title: Some(title),
-                ..ThreadPatch::default()
-            };
-            Ok(Action::UpdateThread { thread_id, patch })
-        };
-        run(&env_id, action).await
+        actions::done(actions::rename_thread(&env_id, thread_id, title).await)
     }
 
     pub async fn delete_thread(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::DeleteThread { thread_id })).await
+        actions::delete_thread(&env_id, thread_id).await
     }
 
     pub async fn rename_project(env_id: String, project_id: String, name: String) -> ActionResult {
-        let action = if name.trim().is_empty() {
-            Err(FailureCode::InvalidParams)
-        } else {
-            Ok(Action::UpdateProject {
-                project_id,
-                name: Some(name),
-                default_agent_id: None,
-            })
-        };
-        run(&env_id, action).await
+        actions::done(actions::rename_project(&env_id, project_id, name).await)
     }
 
     pub async fn set_project_agent(
@@ -618,47 +443,52 @@ impl Client {
         project_id: String,
         agent_id: String,
     ) -> ActionResult {
-        let action = Action::UpdateProject {
-            project_id,
+        let params = ProjectUpdateParams {
+            project_id: ProjectId::from_raw(project_id),
             name: None,
             default_agent_id: Some(agent_id),
         };
-        run(&env_id, Ok(action)).await
+        actions::perform::<ProjectUpdate>(&env_id, &params).await
     }
 
     pub async fn remove_project(env_id: String, project_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RemoveProject { project_id })).await
+        actions::perform::<ProjectRemove>(&env_id, &project_ref(project_id)).await
     }
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
         if !local(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        if let Some(session) = live::session() {
-            return live::load_older(session, thread_id).await;
+        match live::session() {
+            Some(session) => live::load_older(session, thread_id).await,
+            None => ActionResult::ok(),
         }
-        let _ = thread_id;
-        ActionResult::ok()
     }
 
     pub async fn move_to_worktree(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::MoveToWorktree { thread_id })).await
+        let params = ThreadMoveToWorktreeParams {
+            thread_id: ThreadId::from_raw(thread_id),
+            branch: None,
+            base_ref: None,
+            start_from_origin: None,
+        };
+        actions::perform::<ThreadMoveToWorktree>(&env_id, &params).await
     }
 
     pub async fn cancel_setup(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::CancelSetup(thread_id))).await
+        actions::perform::<WorktreeSetupCancel>(&env_id, &thread_ref(thread_id)).await
     }
 
     pub async fn retry_setup(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RetrySetup(thread_id))).await
+        actions::perform::<WorktreeSetupRetry>(&env_id, &thread_ref(thread_id)).await
     }
 
     pub async fn use_local_checkout(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::UseLocal(thread_id))).await
+        actions::perform::<WorktreeSetupLocal>(&env_id, &thread_ref(thread_id)).await
     }
 
     pub async fn restore_worktree(env_id: String, thread_id: String) -> ActionResult {
-        run(&env_id, Ok(Action::RestoreWorktree { thread_id })).await
+        actions::perform::<WorktreeRestore>(&env_id, &thread_ref(thread_id)).await
     }
 
     pub async fn fork_thread(
@@ -666,11 +496,7 @@ impl Client {
         parent_thread_id: String,
         title: Option<String>,
     ) -> ActionResult {
-        let action = Action::ForkThread {
-            parent_thread_id,
-            title,
-        };
-        run(&env_id, Ok(action)).await
+        actions::created(actions::fork_thread(&env_id, parent_thread_id, title).await)
     }
 
     pub async fn usage_summary(
@@ -680,174 +506,109 @@ impl Client {
         bucket_starts: Vec<f64>,
         history_starts: Vec<f64>,
     ) -> UsageSummaryView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => {
-                workbench::usage_summary(since, history_since, bucket_starts, history_starts).await
-            }
-        }
+        workbench::usage_summary(&env_id, since, history_since, bucket_starts, history_starts).await
     }
 
     pub async fn thread_context(env_id: String, thread_id: String) -> ContextReportView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::context(thread_id).await,
-        }
+        workbench::context(&env_id, thread_id).await
     }
 
     pub async fn refresh_git_status(env_id: String, thread_id: String) {
-        if local(&env_id) {
-            workbench::refresh_git_status(thread_id).await;
-        }
+        workbench::refresh_git_status(&env_id, thread_id).await;
     }
 
     pub async fn project_worktree_options(
         env_id: String,
         project_id: String,
     ) -> Option<WorktreeOptionsView> {
-        if !local(&env_id) {
-            return None;
-        }
-        workbench::project_worktree_options(project_id).await
+        workbench::project_worktree_options(&env_id, project_id).await
     }
 
     pub fn on_worktree_disk_pressure(
         env_id: String,
-        #[args(pressure)] listener: Callback<Option<crate::worktree::WorktreeDiskPressureView>>,
+        #[args(pressure)] listener: Callback<Option<WorktreeDiskPressureView>>,
     ) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().disk_pressure.remove(&env_id, id)))
+        topics::listen(|s| &mut s.disk_pressure, env_id, listener)
     }
 
     pub fn on_worktree_cleanup(
         env_id: String,
-        #[args(report)] listener: Callback<Option<crate::worktree::WorktreeCleanupReportView>>,
+        #[args(report)] listener: Callback<Option<WorktreeCleanupReportView>>,
     ) -> Stop {
-        let id = SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.add(env_id.clone(), listener));
-        Stop::new(move || SUBSCRIBERS.with(|s| s.borrow_mut().worktrees.remove(&env_id, id)))
+        topics::listen(|s| &mut s.worktrees, env_id, listener)
     }
 
     pub async fn managed_worktrees(
         env_id: String,
         refresh_sizes: bool,
-    ) -> Option<crate::worktree::WorktreeListView> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::list(refresh_sizes).await
+    ) -> Option<WorktreeListView> {
+        worktree::list(&env_id, refresh_sizes).await
     }
 
-    pub async fn remove_worktree(
-        env_id: String,
-        path: String,
-    ) -> Option<crate::worktree::WorktreeRemovalView> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::remove(path).await
+    pub async fn remove_worktree(env_id: String, path: String) -> Option<WorktreeRemovalView> {
+        worktree::remove(&env_id, path).await
     }
 
     pub async fn preview_bulk_worktrees(
         env_id: String,
         project_id: String,
-    ) -> Option<Vec<crate::worktree::WorktreeBulkEntryView>> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::bulk_preview(project_id).await
+    ) -> Option<Vec<WorktreeBulkEntryView>> {
+        worktree::bulk_preview(&env_id, project_id).await
     }
 
     pub async fn remove_bulk_worktrees(
         env_id: String,
         project_id: String,
-        entries: Vec<crate::worktree::WorktreeBulkEntryView>,
-    ) -> Option<Vec<crate::worktree::WorktreeRemovalView>> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::bulk_remove(project_id, entries).await
+        entries: Vec<WorktreeBulkEntryView>,
+    ) -> Option<Vec<WorktreeRemovalView>> {
+        worktree::bulk_remove(&env_id, project_id, entries).await
     }
 
     pub async fn clear_worktree_caches(
         env_id: String,
         path: Option<String>,
         project_id: Option<String>,
-    ) -> Option<crate::worktree::WorktreeCacheReportView> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::clear_caches(path, project_id).await
+    ) -> Option<WorktreeCacheReportView> {
+        worktree::clear_caches(&env_id, path, project_id).await
     }
 
-    pub async fn run_worktree_cleanup(
-        env_id: String,
-    ) -> Option<crate::worktree::WorktreeCleanupReportView> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::worktree::cleanup().await
+    pub async fn run_worktree_cleanup(env_id: String) -> Option<WorktreeCleanupReportView> {
+        worktree::cleanup(&env_id).await
     }
 
     pub async fn update_worktree_cleanup(
         env_id: String,
-        rules: crate::worktree::WorktreeCleanupRulesView,
+        rules: WorktreeCleanupRulesView,
     ) -> ActionResult {
-        run(
-            &env_id,
-            Ok(Action::UpdateSettings(Box::new(SettingsUpdateParams {
-                worktree_cleanup: Some(rules.into()),
-                ..SettingsUpdateParams::default()
-            }))),
-        )
-        .await
+        let params = SettingsUpdateParams {
+            worktree_cleanup: Some(rules.into()),
+            ..SettingsUpdateParams::default()
+        };
+        actions::perform::<SettingsUpdate>(&env_id, &params).await
     }
 
-    pub async fn git_action_info(
-        env_id: String,
-        thread_id: String,
-    ) -> Option<crate::views::GitActionInfoView> {
-        if !local(&env_id) {
-            return None;
-        }
-        workbench::git_action_info(thread_id).await
+    pub async fn git_action_info(env_id: String, thread_id: String) -> Option<GitActionInfoView> {
+        workbench::git_action_info(&env_id, thread_id).await
     }
 
     pub async fn git_commit(
         env_id: String,
         thread_id: String,
-        options: crate::views::GitCommitOptions,
-    ) -> crate::views::GitActionView {
-        if !local(&env_id) {
-            return crate::views::GitActionView {
-                code: Some(FailureCode::UnknownEnvironment),
-                ..Default::default()
-            };
-        }
-        workbench::git_commit(thread_id, options).await
+        options: GitCommitOptions,
+    ) -> GitActionView {
+        workbench::git_commit(&env_id, thread_id, options).await
     }
 
     pub async fn git_commit_message(
         env_id: String,
         thread_id: String,
         file_paths: Vec<String>,
-    ) -> crate::views::GitActionView {
-        if !local(&env_id) {
-            return crate::views::GitActionView {
-                code: Some(FailureCode::UnknownEnvironment),
-                ..Default::default()
-            };
-        }
-        workbench::git_commit_message(thread_id, file_paths).await
+    ) -> GitActionView {
+        workbench::git_commit_message(&env_id, thread_id, file_paths).await
     }
 
-    pub async fn git_pull(env_id: String, thread_id: String) -> crate::views::GitActionView {
-        if !local(&env_id) {
-            return crate::views::GitActionView {
-                code: Some(FailureCode::UnknownEnvironment),
-                ..Default::default()
-            };
-        }
-        workbench::git_pull(thread_id).await
+    pub async fn git_pull(env_id: String, thread_id: String) -> GitActionView {
+        workbench::git_pull(&env_id, thread_id).await
     }
 
     pub async fn git_push(
@@ -856,14 +617,9 @@ impl Client {
         expected_branch: Option<String>,
         confirm_default: bool,
         confirm_destination: Option<String>,
-    ) -> crate::views::GitActionView {
-        if !local(&env_id) {
-            return crate::views::GitActionView {
-                code: Some(FailureCode::UnknownEnvironment),
-                ..Default::default()
-            };
-        }
+    ) -> GitActionView {
         workbench::git_push(
+            &env_id,
             thread_id,
             expected_branch,
             confirm_default,
@@ -873,10 +629,7 @@ impl Client {
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::summary(thread_id).await,
-        }
+        workbench::summary(&env_id, thread_id).await
     }
 
     pub async fn git_diff(
@@ -884,10 +637,7 @@ impl Client {
         thread_id: String,
         options: GitDiffOptions,
     ) -> GitDiffView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::diff(thread_id, options).await,
-        }
+        workbench::diff(&env_id, thread_id, options).await
     }
 
     pub async fn rollback_checkpoint(
@@ -896,17 +646,11 @@ impl Client {
         turn_id: String,
         restore_files: bool,
     ) -> RollbackView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::rollback(thread_id, turn_id, restore_files).await,
-        }
+        workbench::rollback(&env_id, thread_id, turn_id, restore_files).await
     }
 
     pub async fn git_refs(env_id: String, thread_id: String) -> GitRefsView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::refs(thread_id).await,
-        }
+        workbench::refs(&env_id, thread_id).await
     }
 
     pub async fn git_commits(
@@ -914,10 +658,7 @@ impl Client {
         thread_id: String,
         base: Option<String>,
     ) -> GitCommitsView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::commits(thread_id, base).await,
-        }
+        workbench::commits(&env_id, thread_id, base).await
     }
 
     pub async fn workspace_entries(
@@ -925,10 +666,7 @@ impl Client {
         thread_id: String,
         dir: String,
     ) -> WorkspaceEntriesView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::entries(thread_id, dir).await,
-        }
+        workbench::entries(&env_id, thread_id, dir).await
     }
 
     pub async fn workspace_search(
@@ -937,18 +675,8 @@ impl Client {
         query: String,
         limit: u32,
     ) -> WorkspaceSearchView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => {
-                workbench::search(
-                    WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(thread_id)),
-                    query,
-                    limit,
-                    WorkspaceSearchKind::Paths,
-                )
-                .await
-            }
-        }
+        let root = WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(thread_id));
+        workbench::search(&env_id, root, query, limit, WorkspaceSearchKind::Paths).await
     }
 
     pub async fn composer_search(
@@ -957,14 +685,8 @@ impl Client {
         thread_id: Option<String>,
         query: String,
     ) -> WorkspaceSearchView {
-        let root = match thread_id {
-            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
-            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
-        };
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::search(root, query, 8, WorkspaceSearchKind::Files).await,
-        }
+        let root = workbench::search_root(project_id, thread_id);
+        workbench::search(&env_id, root, query, 8, WorkspaceSearchKind::Files).await
     }
 
     pub async fn workspace_catalog(
@@ -973,21 +695,12 @@ impl Client {
         project_id: String,
         thread_id: Option<String>,
     ) -> WorkspaceCatalogView {
-        let root = match thread_id {
-            Some(id) => WorkspaceSearchRoot::ThreadId(ThreadId::from_raw(id)),
-            None => WorkspaceSearchRoot::ProjectId(ProjectId::from_raw(project_id)),
-        };
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::workspace_catalog(agent_id, root).await,
-        }
+        let root = workbench::search_root(project_id, thread_id);
+        workbench::workspace_catalog(&env_id, agent_id, root).await
     }
 
     pub async fn editor_list(env_id: String) -> EditorsView {
-        match remote(&env_id) {
-            Some(view) => view,
-            None => workbench::editors().await,
-        }
+        workbench::editors(&env_id).await
     }
 
     pub async fn editor_open(
@@ -997,25 +710,15 @@ impl Client {
         path: Option<String>,
         line: Option<u32>,
     ) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        workbench::open_editor(thread_id, editor, path, line).await
+        workbench::open_editor(&env_id, thread_id, editor, path, line).await
     }
 
     pub async fn workspace_file_read(
         env_id: String,
         thread_id: String,
         path: String,
-    ) -> crate::views::FileTextView {
-        if !local(&env_id) {
-            return crate::views::FileTextView {
-                path,
-                error: Some(FailureCode::UnknownEnvironment),
-                ..crate::views::FileTextView::default()
-            };
-        }
-        crate::workspace::read(thread_id, path).await
+    ) -> FileTextView {
+        workspace::read(&env_id, thread_id, path).await
     }
 
     pub async fn workspace_image_read(
@@ -1023,10 +726,7 @@ impl Client {
         thread_id: String,
         path: String,
     ) -> Option<String> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::workspace::read_image(thread_id, path).await
+        workspace::read_image(&env_id, thread_id, path).await
     }
 
     pub async fn tool_output_image_read(
@@ -1035,10 +735,7 @@ impl Client {
         item_id: String,
         index: u32,
     ) -> Option<String> {
-        if !local(&env_id) {
-            return None;
-        }
-        crate::workspace::read_tool_image(thread_id, item_id, index).await
+        workspace::read_tool_image(&env_id, thread_id, item_id, index).await
     }
 
     pub async fn terminal_open(
@@ -1046,34 +743,16 @@ impl Client {
         thread_id: String,
         cols: f64,
         rows: f64,
-    ) -> crate::views::TerminalView {
-        if !local(&env_id) {
-            return crate::views::TerminalView {
-                error: Some(FailureCode::UnknownEnvironment),
-                ..crate::views::TerminalView::default()
-            };
-        }
-        crate::terminal::open(thread_id, cols, rows).await
+    ) -> TerminalView {
+        terminal::open(&env_id, thread_id, cols, rows).await
     }
 
-    pub async fn terminal_list(
-        env_id: String,
-        thread_id: String,
-    ) -> crate::views::TerminalListView {
-        if !local(&env_id) {
-            return crate::views::TerminalListView {
-                error: Some(FailureCode::UnknownEnvironment),
-                ..crate::views::TerminalListView::default()
-            };
-        }
-        crate::terminal::list(thread_id).await
+    pub async fn terminal_list(env_id: String, thread_id: String) -> TerminalListView {
+        terminal::list(&env_id, thread_id).await
     }
 
     pub async fn terminal_write(env_id: String, terminal_id: String, data: String) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        crate::terminal::write(terminal_id, data).await
+        terminal::write(&env_id, terminal_id, data).await
     }
 
     pub async fn terminal_resize(
@@ -1082,42 +761,153 @@ impl Client {
         cols: f64,
         rows: f64,
     ) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        crate::terminal::resize(terminal_id, cols, rows).await
+        terminal::resize(&env_id, terminal_id, cols, rows).await
     }
 
     pub async fn terminal_close(env_id: String, terminal_id: String) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        crate::terminal::close(terminal_id).await
+        terminal::close(&env_id, terminal_id).await
     }
 
     pub fn on_terminal(
         env_id: String,
         terminal_id: String,
-        #[args(chunk)] listener: Callback<crate::views::TerminalChunk>,
+        #[args(chunk)] listener: Callback<TerminalChunk>,
     ) -> Stop {
         if !local(&env_id) {
             return Stop::new(|| {});
         }
-        let id = crate::terminal::subscribe(terminal_id.clone(), listener);
-        Stop::new(move || crate::terminal::unsubscribe(&terminal_id, id))
+        let id = terminal::subscribe(terminal_id.clone(), listener);
+        Stop::new(move || terminal::unsubscribe(&terminal_id, id))
     }
 
     pub async fn terminal_attach(env_id: String, terminal_id: String) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        crate::terminal::attach(terminal_id).await
+        terminal::attach(&env_id, terminal_id).await
     }
 
     pub async fn terminal_detach(env_id: String, terminal_id: String) -> ActionResult {
-        if !local(&env_id) {
-            return ActionResult::failed(FailureCode::UnknownEnvironment);
-        }
-        crate::terminal::detach(terminal_id).await
+        terminal::detach(&env_id, terminal_id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+
+    use super::*;
+    use crate::state::LOCAL;
+
+    const FOREIGN: &str = "elsewhere";
+
+    fn wait<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    fn id() -> String {
+        "id".to_owned()
+    }
+
+    #[test]
+    fn actions_report_a_foreign_environment_then_a_missing_session() {
+        let foreign = wait(Client::cancel_run(FOREIGN.into(), id()));
+        assert_eq!(foreign.code, Some(FailureCode::UnknownEnvironment));
+        let offline = wait(Client::cancel_run(LOCAL.into(), id()));
+        assert_eq!(offline.code, Some(FailureCode::Disconnected));
+        let restart = wait(Client::restart_daemon(FOREIGN.into()));
+        assert_eq!(restart.code, Some(FailureCode::UnknownEnvironment));
+        let restart = wait(Client::restart_daemon(LOCAL.into()));
+        assert_eq!(restart.code, Some(FailureCode::Disconnected));
+    }
+
+    #[test]
+    fn validation_runs_between_the_environment_and_the_session() {
+        let rename = |env: &str| wait(Client::rename_thread(env.into(), id(), "  ".into()));
+        assert_eq!(rename(FOREIGN).code, Some(FailureCode::UnknownEnvironment));
+        assert_eq!(rename(LOCAL).code, Some(FailureCode::InvalidParams));
+        let project = wait(Client::create_project(LOCAL.into(), " ".into()));
+        assert_eq!(project.code, Some(FailureCode::InvalidParams));
+        let settings = wait(Client::update_settings(LOCAL.into(), "not json".into()));
+        assert_eq!(settings.code, Some(FailureCode::InvalidParams));
+        let settings = wait(Client::update_settings(FOREIGN.into(), "not json".into()));
+        assert_eq!(settings.code, Some(FailureCode::UnknownEnvironment));
+    }
+
+    #[test]
+    fn message_checks_keep_their_own_order() {
+        let send = |env: &str, text: &str, context: Option<&str>| {
+            let context = context.map(str::to_owned);
+            wait(Client::send_message(
+                env.into(),
+                id(),
+                text.into(),
+                false,
+                context,
+            ))
+            .code
+        };
+        assert_eq!(
+            send(FOREIGN, "", None),
+            Some(FailureCode::UnknownEnvironment)
+        );
+        assert_eq!(send(LOCAL, "", None), Some(FailureCode::EmptyMessage));
+        assert_eq!(
+            send(FOREIGN, "hi", Some("{")),
+            Some(FailureCode::InvalidParams)
+        );
+        assert_eq!(
+            send(FOREIGN, "hi", None),
+            Some(FailureCode::UnknownEnvironment)
+        );
+        assert_eq!(send(LOCAL, "hi", None), Some(FailureCode::Disconnected));
+        let initial = wait(Client::send_initial_message(
+            FOREIGN.into(),
+            id(),
+            "".into(),
+        ));
+        assert_eq!(initial.code, Some(FailureCode::EmptyMessage));
+    }
+
+    #[test]
+    fn reads_fail_in_the_shape_of_their_view() {
+        let summary = wait(Client::git_summary(FOREIGN.into(), id()));
+        assert_eq!(summary.error, Some(FailureCode::UnknownEnvironment));
+        let summary = wait(Client::git_summary(LOCAL.into(), id()));
+        assert_eq!(summary.error, Some(FailureCode::Disconnected));
+        let pull = wait(Client::git_pull(FOREIGN.into(), id()));
+        assert_eq!(pull.code, Some(FailureCode::UnknownEnvironment));
+        assert!(!pull.ok && pull.stdout.is_empty());
+        let rollback = wait(Client::rollback_checkpoint(LOCAL.into(), id(), id(), false));
+        assert_eq!(rollback.error, Some(FailureCode::Disconnected));
+        assert_eq!(rollback.reason, None);
+        let file = wait(Client::workspace_file_read(
+            FOREIGN.into(),
+            id(),
+            "a.rs".into(),
+        ));
+        assert_eq!(file.path, "a.rs");
+        assert_eq!(file.error, Some(FailureCode::UnknownEnvironment));
+        assert!(wait(Client::managed_worktrees(FOREIGN.into(), false)).is_none());
+        assert!(wait(Client::daemon_info(LOCAL.into())).is_none());
+        assert!(!Client::has_older(LOCAL.into(), id()));
+    }
+
+    #[test]
+    fn the_irregular_fallbacks_stay_irregular() {
+        let login = wait(Client::provider_login(FOREIGN.into(), id()));
+        assert_eq!(login.error, Some(FailureCode::Disconnected));
+        let open = wait(Client::terminal_open(FOREIGN.into(), id(), 80.0, 24.0));
+        assert_eq!(open.error, Some(FailureCode::UnknownEnvironment));
+        let detach = wait(Client::terminal_detach(FOREIGN.into(), id()));
+        assert_eq!(detach.code, Some(FailureCode::UnknownEnvironment));
+        assert!(wait(Client::terminal_detach(LOCAL.into(), id())).ok);
+        let attach = wait(Client::terminal_attach(LOCAL.into(), id()));
+        assert_eq!(attach.code, Some(FailureCode::Disconnected));
+        let older = wait(Client::load_older(FOREIGN.into(), id()));
+        assert_eq!(older.code, Some(FailureCode::UnknownEnvironment));
+        assert!(wait(Client::load_older(LOCAL.into(), id())).ok);
+        let registry = wait(Client::acp_registry_search(String::new()));
+        assert_eq!(registry.error, Some(RegistryFailure::Disconnected));
     }
 }

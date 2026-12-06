@@ -4,21 +4,55 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::{TerminalId, ThreadId};
-use s1_protocol::ops::ThreadRef;
 use s1_protocol::ops::{
-    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
-    TerminalWrite,
+    ProviderLogin, TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen,
+    TerminalResize, TerminalWrite,
 };
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
-    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
+    ProviderLoginParams, TerminalAttachParams, TerminalAttachment, TerminalEvent,
+    TerminalOpenParams, TerminalRef, TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 
-use crate::codes::TerminalChunkKind;
-use crate::failure::{ActionResult, FailureCode};
-use crate::session;
-use crate::views::{TerminalChunk, TerminalListView, TerminalView};
+use crate::actions::done_without_detail;
+use crate::bridge::{ActionResult, Bridge, view_from};
+use crate::codes::{FailureCode, TerminalChunkKind};
+use crate::live;
+use crate::rpc::{self, Fallible, fallible, thread_ref};
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TerminalView {
+    pub terminal_id: String,
+    pub thread_id: String,
+    pub cwd: String,
+    pub process: Option<String>,
+    pub exited: Option<f64>,
+    pub error: Option<FailureCode>,
+}
+
+view_from!(TerminalSummary => TerminalView {
+    terminal_id,
+    thread_id,
+    cwd,
+    process,
+    exited,
+    ..Default::default()
+});
+
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct TerminalListView {
+    pub terminals: Vec<TerminalView>,
+    pub error: Option<FailureCode>,
+}
+
+fallible!(TerminalView, TerminalListView);
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct TerminalChunk {
+    pub kind: TerminalChunkKind,
+    pub data: String,
+    pub code: Option<f64>,
+}
 
 struct Listener {
     id: u64,
@@ -58,24 +92,6 @@ fn cells(value: f64) -> u16 {
         value.clamp(1.0, f64::from(u16::MAX)) as u16
     } else {
         1
-    }
-}
-
-fn view(summary: TerminalSummary) -> TerminalView {
-    TerminalView {
-        terminal_id: summary.terminal_id.into_string(),
-        thread_id: summary.thread_id.into_string(),
-        cwd: summary.cwd,
-        process: summary.process,
-        exited: summary.exited.map(f64::from),
-        error: None,
-    }
-}
-
-pub fn failed_view(code: FailureCode) -> TerminalView {
-    TerminalView {
-        error: Some(code),
-        ..TerminalView::default()
     }
 }
 
@@ -132,8 +148,7 @@ fn tail(cursor: Option<u64>, attachment: &TerminalAttachment) -> Option<usize> {
 }
 
 pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 {
-    TERMINALS.with(|t| {
-        let mut t = t.borrow_mut();
+    TERMINALS.with_borrow_mut(|t| {
         t.next += 1;
         let id = t.next;
         t.entries
@@ -151,8 +166,7 @@ pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 
 }
 
 pub fn unsubscribe(terminal_id: &str, id: u64) {
-    TERMINALS.with(|t| {
-        let mut t = t.borrow_mut();
+    TERMINALS.with_borrow_mut(|t| {
         if let Some(entry) = t.entries.get_mut(terminal_id) {
             entry.listeners.retain(|l| l.id != id);
             if entry.listeners.is_empty() {
@@ -162,25 +176,28 @@ pub fn unsubscribe(terminal_id: &str, id: u64) {
     });
 }
 
-pub async fn detach(terminal_id: String) -> ActionResult {
-    if TERMINALS.with(|t| t.borrow().entries.contains_key(&terminal_id)) {
+pub async fn detach(env_id: &str, terminal_id: String) -> ActionResult {
+    if let Err(failure) = rpc::environment(env_id) {
+        return ActionResult::failed(failure.code);
+    }
+    if TERMINALS.with_borrow(|t| t.entries.contains_key(&terminal_id)) {
         return ActionResult::ok();
     }
-    let Some(session) = session::current() else {
+    let Some(session) = live::session() else {
         return ActionResult::ok();
     };
     let params = TerminalRef {
         terminal_id: TerminalId::from_raw(terminal_id),
     };
-    done(session.request::<TerminalDetach>(&params).await)
+    done_without_detail(session.request::<TerminalDetach>(&params).await)
 }
 
-pub async fn attach(terminal_id: String) -> ActionResult {
-    let Some(session) = session::current() else {
-        return ActionResult::failed(FailureCode::Disconnected);
+pub async fn attach(env_id: &str, terminal_id: String) -> ActionResult {
+    let session = match rpc::session(env_id) {
+        Ok(session) => session,
+        Err(failure) => return ActionResult::failed(failure.code),
     };
-    let Some(serial) = TERMINALS.with(|t| {
-        let mut t = t.borrow_mut();
+    let Some(serial) = TERMINALS.with_borrow_mut(|t| {
         let entry = t.entries.get_mut(&terminal_id)?;
         entry.serial += 1;
         entry.attaching = true;
@@ -195,8 +212,7 @@ pub async fn attach(terminal_id: String) -> ActionResult {
     };
     let result = session.request::<TerminalAttach>(&params).await;
     let code = result.as_ref().err().map(|error| error.code);
-    TERMINALS.with(|t| {
-        let mut t = t.borrow_mut();
+    TERMINALS.with_borrow_mut(|t| {
         let Some(entry) = t.entries.get_mut(&terminal_id) else {
             return;
         };
@@ -238,8 +254,7 @@ pub fn on_frame(frame: &EventFrame) {
     let Some((terminal_id, event)) = frame.terminal_event() else {
         return;
     };
-    TERMINALS.with(|t| {
-        let mut t = t.borrow_mut();
+    TERMINALS.with_borrow_mut(|t| {
         let Some(entry) = t.entries.get_mut(terminal_id.as_str()) else {
             return;
         };
@@ -253,98 +268,57 @@ pub fn on_frame(frame: &EventFrame) {
     });
 }
 
-pub async fn provider_login(instance_id: String) -> TerminalView {
-    use s1_protocol::ops::ProviderLogin;
-    use s1_protocol::terminal::ProviderLoginParams;
-    let Some(session) = session::current() else {
-        return failed_view(FailureCode::Disconnected);
-    };
+pub async fn provider_login(env_id: &str, instance_id: String) -> TerminalView {
+    if rpc::environment(env_id).is_err() {
+        return TerminalView::failed(FailureCode::Disconnected.into());
+    }
     let params = ProviderLoginParams {
         instance_id,
         cols: 80,
         rows: 20,
     };
-    match session.request::<ProviderLogin>(&params).await {
-        Ok(summary) => view(summary),
-        Err(error) => failed_view(error.code.into()),
-    }
+    rpc::read::<ProviderLogin, _>(env_id, &params, TerminalView::from).await
 }
 
-pub async fn open(thread_id: String, cols: f64, rows: f64) -> TerminalView {
-    let Some(session) = session::current() else {
-        return failed_view(FailureCode::Disconnected);
-    };
+pub async fn open(env_id: &str, thread_id: String, cols: f64, rows: f64) -> TerminalView {
     let params = TerminalOpenParams {
         thread_id: ThreadId::from_raw(thread_id),
         cols: cells(cols),
         rows: cells(rows),
     };
-    match session.request::<TerminalOpen>(&params).await {
-        Ok(summary) => view(summary),
-        Err(error) => failed_view(error.code.into()),
-    }
+    rpc::read::<TerminalOpen, _>(env_id, &params, TerminalView::from).await
 }
 
-pub async fn list(thread_id: String) -> TerminalListView {
-    let Some(session) = session::current() else {
-        return TerminalListView {
-            terminals: Vec::new(),
-            error: Some(FailureCode::Disconnected),
-        };
-    };
-    let params = ThreadRef {
-        thread_id: ThreadId::from_raw(thread_id),
-    };
-    match session.request::<TerminalList>(&params).await {
-        Ok(list) => TerminalListView {
-            terminals: list.into_iter().map(view).collect(),
-            error: None,
-        },
-        Err(error) => TerminalListView {
-            terminals: Vec::new(),
-            error: Some(error.code.into()),
-        },
-    }
+pub async fn list(env_id: &str, thread_id: String) -> TerminalListView {
+    rpc::read::<TerminalList, _>(env_id, &thread_ref(thread_id), |list| TerminalListView {
+        terminals: list.bridge(),
+        error: None,
+    })
+    .await
 }
 
-fn done<T>(result: Result<T, s1_protocol::RpcError>) -> ActionResult {
-    match result {
-        Ok(_) => ActionResult::ok(),
-        Err(error) => ActionResult::failed(error.code),
-    }
-}
-
-pub async fn write(terminal_id: String, data: String) -> ActionResult {
-    let Some(session) = session::current() else {
-        return ActionResult::failed(FailureCode::Disconnected);
-    };
+pub async fn write(env_id: &str, terminal_id: String, data: String) -> ActionResult {
     let params = TerminalWriteParams {
         terminal_id: TerminalId::from_raw(terminal_id),
         data,
     };
-    done(session.request::<TerminalWrite>(&params).await)
+    done_without_detail(rpc::call::<TerminalWrite>(env_id, &params).await)
 }
 
-pub async fn resize(terminal_id: String, cols: f64, rows: f64) -> ActionResult {
-    let Some(session) = session::current() else {
-        return ActionResult::failed(FailureCode::Disconnected);
-    };
+pub async fn resize(env_id: &str, terminal_id: String, cols: f64, rows: f64) -> ActionResult {
     let params = TerminalResizeParams {
         terminal_id: TerminalId::from_raw(terminal_id),
         cols: cells(cols),
         rows: cells(rows),
     };
-    done(session.request::<TerminalResize>(&params).await)
+    done_without_detail(rpc::call::<TerminalResize>(env_id, &params).await)
 }
 
-pub async fn close(terminal_id: String) -> ActionResult {
-    let Some(session) = session::current() else {
-        return ActionResult::failed(FailureCode::Disconnected);
-    };
+pub async fn close(env_id: &str, terminal_id: String) -> ActionResult {
     let params = TerminalRef {
         terminal_id: TerminalId::from_raw(terminal_id),
     };
-    done(session.request::<TerminalClose>(&params).await)
+    done_without_detail(rpc::call::<TerminalClose>(env_id, &params).await)
 }
 
 #[cfg(test)]

@@ -1,23 +1,27 @@
 use std::path::PathBuf;
 
 use nsh_core::prelude::*;
-use s1_client_core::net::{self, DaemonLaunch, Link, SessionConfig, SessionHandle, Update};
-use s1_client_core::{ClientStore, FrameChange};
-use s1_protocol::ids::ThreadId;
-use s1_protocol::ops::{ThreadHistory, ThreadHistoryParams};
+use s1_client_core::net::{self, DaemonLaunch, SessionConfig, Update};
+use s1_client_core::{ClientStore, FrameChange, Link};
+use s1_protocol::RpcError;
+use s1_protocol::ids::ClientMsgId;
 use tokio::sync::mpsc;
 
-use crate::action::failed;
-use crate::failure::{ActionResult, FailureCode};
-use crate::publish::{post_environments, previous_threads, publish, publish_reset};
-use crate::state::{STATE, SUBSCRIBERS, Source, replace};
+use super::{Live, install, watch};
+use crate::actions;
+use crate::bridge::ActionResult;
+use crate::codes::FailureCode;
+use crate::state::STATE;
+use crate::topics::{post_environments, publish, watched_threads};
 
-const HISTORY_PAGE: u32 = 50;
+pub use s1_client_core::net::SessionHandle as Session;
 
-pub struct Live {
-    pub store: ClientStore,
-    pub session: SessionHandle,
-    pub link: Link,
+pub fn client_msg_id(_session: &Session) -> ClientMsgId {
+    ClientMsgId::new()
+}
+
+pub fn history_failed(error: RpcError) -> ActionResult {
+    actions::failed(error.into())
 }
 
 #[cfg(debug_assertions)]
@@ -42,8 +46,8 @@ fn candidates() -> Vec<PathBuf> {
     list
 }
 
-pub fn is_live() -> bool {
-    STATE.with(|s| matches!(s.borrow().source, Source::Live(_)))
+fn is_live() -> bool {
+    STATE.with_borrow(|state| state.live.is_some())
 }
 
 pub fn start() -> ActionResult {
@@ -82,21 +86,12 @@ pub fn start() -> ActionResult {
     if thread.is_err() {
         return ActionResult::failed(FailureCode::SessionStartFailed);
     }
-    let previous = previous_threads();
-    let generation = replace(Source::Live(Box::new(Live {
+    let generation = install(Live {
         store: ClientStore::default(),
-        session,
         link: Link::Connecting,
-    })));
-    publish_reset(previous);
-    let watched: Vec<String> = SUBSCRIBERS.with(|s| {
-        s.borrow()
-            .items
-            .keys()
-            .map(|(_, thread)| thread.clone())
-            .collect()
+        session: Some(session),
     });
-    for thread in watched {
+    for thread in watched_threads() {
         watch(&thread);
     }
     spawn(pump(generation, rx));
@@ -120,14 +115,11 @@ async fn pump(generation: u64, mut rx: mpsc::UnboundedReceiver<Update>) {
 }
 
 fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
-    STATE.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.generation != generation {
+    STATE.with_borrow_mut(|state| {
+        if state.generation != generation {
             return None;
         }
-        let Source::Live(live) = &mut s.source else {
-            return None;
-        };
+        let live = state.live.as_deref_mut()?;
         let mut change = FrameChange::default();
         let mut link_changed = false;
         for update in batch {
@@ -151,72 +143,4 @@ fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
         }
         Some((change, link_changed))
     })
-}
-
-fn with_live<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
-    STATE.with(|s| match &mut s.borrow_mut().source {
-        Source::Live(live) => Some(f(live)),
-        _ => None,
-    })
-}
-
-pub fn session() -> Option<SessionHandle> {
-    with_live(|live| live.session.clone())
-}
-
-pub fn watch(thread_id: &str) {
-    with_live(|live| {
-        let id = ThreadId::from_raw(thread_id);
-        let after = live
-            .store
-            .thread(&id)
-            .map(|t| t.last_seq)
-            .filter(|seq| *seq > 0);
-        live.session.watch(id, after);
-    });
-}
-
-pub fn unwatch(thread_id: &str) {
-    with_live(|live| live.session.unwatch(ThreadId::from_raw(thread_id)));
-}
-
-pub async fn load_older(session: SessionHandle, thread_id: String) -> ActionResult {
-    let id = ThreadId::from_raw(thread_id);
-    let before = with_live(|live| {
-        live.store
-            .thread(&id)
-            .filter(|t| t.has_more_before)
-            .and_then(|t| t.item_ids().first().cloned())
-    })
-    .flatten();
-    let Some(before_item) = before else {
-        return ActionResult::ok();
-    };
-    let params = ThreadHistoryParams {
-        thread_id: id.clone(),
-        before_item,
-        limit: HISTORY_PAGE,
-    };
-    match session.request::<ThreadHistory>(&params).await {
-        Ok(page) => {
-            let change = with_live(|live| {
-                live.store
-                    .prepend_history(&id, page.items, page.turns, page.has_more)
-            });
-            if let Some(change) = change {
-                publish(&change);
-            }
-            ActionResult::ok()
-        }
-        Err(error) => failed(error),
-    }
-}
-
-pub fn has_more(thread_id: &str) -> bool {
-    with_live(|live| {
-        live.store
-            .thread(&ThreadId::from_raw(thread_id))
-            .is_some_and(|t| t.has_more_before)
-    })
-    .unwrap_or(false)
 }

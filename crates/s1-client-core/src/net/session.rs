@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::launch::{DaemonLaunch, spawn_daemon};
+use crate::link::{Link, OfflineReason};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(100);
@@ -27,23 +28,6 @@ pub struct SessionConfig {
     pub launch: Option<DaemonLaunch>,
     pub client_name: String,
     pub client_version: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OfflineReason {
-    DaemonUnreachable,
-    DaemonMissing,
-    DaemonStartFailed,
-    DaemonStartTimeout,
-    Disconnected,
-    Rejected(ErrorCode),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Link {
-    Connecting,
-    Online,
-    Offline(OfflineReason),
 }
 
 #[derive(Debug)]

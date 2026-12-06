@@ -7,6 +7,8 @@ use s1_protocol::ops::EnvSnapshot;
 use s1_protocol::settings::Settings;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
+use crate::change::{advance, push_unique};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvChange {
     pub projects: bool,
@@ -17,6 +19,34 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+}
+
+impl EnvChange {
+    pub fn all(threads: Vec<ThreadId>) -> Self {
+        Self {
+            projects: true,
+            threads,
+            thread_list: true,
+            permissions: true,
+            agents: true,
+            settings: true,
+            worktrees: true,
+            disk_pressure: true,
+        }
+    }
+
+    pub fn merge(&mut self, other: EnvChange) {
+        self.projects |= other.projects;
+        self.thread_list |= other.thread_list;
+        self.permissions |= other.permissions;
+        self.agents |= other.agents;
+        self.settings |= other.settings;
+        self.worktrees |= other.worktrees;
+        self.disk_pressure |= other.disk_pressure;
+        for id in other.threads {
+            push_unique(&mut self.threads, id);
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -93,27 +123,8 @@ impl EnvState {
         list
     }
 
-    pub fn children(&self, parent: &ThreadId) -> Vec<&ThreadSummary> {
-        self.threads
-            .values()
-            .filter(|t| t.parent_thread_id.as_ref() == Some(parent))
-            .collect()
-    }
-
     pub fn permissions(&self) -> impl Iterator<Item = &PendingPermission> {
         self.permissions.values()
-    }
-
-    pub fn permissions_for(&self, thread: &ThreadId) -> Vec<&PendingPermission> {
-        let children: Vec<ThreadId> = self
-            .children(thread)
-            .into_iter()
-            .map(|t| t.thread_id.clone())
-            .collect();
-        self.permissions
-            .values()
-            .filter(|p| &p.thread_id == thread || children.contains(&p.thread_id))
-            .collect()
     }
 
     pub fn agents(&self) -> &[AgentInfo] {
@@ -134,11 +145,8 @@ impl EnvState {
 
     pub fn apply(&mut self, seq: u64, event: EnvEvent) -> EnvChange {
         let mut change = EnvChange::default();
-        if seq != 0 && seq <= self.env_seq {
+        if !advance(&mut self.env_seq, seq) {
             return change;
-        }
-        if seq != 0 {
-            self.env_seq = seq;
         }
         match event {
             EnvEvent::ProjectUpserted { project } => {
@@ -286,7 +294,7 @@ mod tests {
                 permission: permission("prq_1", "thr_c"),
             },
         );
-        assert_eq!(env.permissions_for(&ThreadId::from_raw("thr_p")).len(), 1);
+        assert_eq!(env.permissions().count(), 1);
         env.apply(
             5,
             EnvEvent::PermissionResolved {
