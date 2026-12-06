@@ -32,8 +32,11 @@ pub async fn start(profile: AcpProfile, config: SessionConfig) -> Result<DriverH
     cmd.args(&profile.subcommand)
         .args(&config.args)
         .env_clear()
-        .envs(&config.env)
-        .current_dir(&config.cwd)
+        .envs(&config.env);
+    if let Some((variable, value)) = profile.mode_env(config.mode) {
+        cmd.env(variable, value);
+    }
+    cmd.current_dir(&config.cwd)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -388,6 +391,8 @@ where
         config: SessionConfig,
     ) -> io::Result<()> {
         let session = opened.session_id.clone();
+        let launch_env = profile.mode_env(config.mode);
+        let mut relaunch = false;
         let mut mode = config.mode;
         let mut model = config.model;
         let mut effort = config.effort;
@@ -500,6 +505,13 @@ where
                     }
                     Some(DriverCommand::SetMode(next)) => {
                         mode = next;
+                        relaunch = profile.mode_env(next) != launch_env;
+                        if relaunch && prompt.is_none() {
+                            let _ = tx.send(DriverEvent::Exited {
+                                detail: "ACP agent restarts to apply the permission mode".into(),
+                            });
+                            return Ok(());
+                        }
                         if prompt.is_some()
                             && let Some((method, params)) =
                                 profile.mode_id(next).and_then(|id| opened.mode_request(id))
@@ -662,6 +674,12 @@ where
                         });
                         prompt = None;
                         mode_requests.clear();
+                        if relaunch {
+                            let _ = tx.send(DriverEvent::Exited {
+                                detail: "ACP agent restarts to apply the permission mode".into(),
+                            });
+                            return Ok(());
+                        }
                         approvals.clear();
                         tools.clear();
                     }

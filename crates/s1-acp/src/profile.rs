@@ -15,6 +15,13 @@ pub struct AcpProfile {
     pub probe: ProbeStrategy,
     pub subagent_mirror: bool,
     pub enforce_client_policy: bool,
+    pub mode_env: Option<ModeEnv>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeEnv {
+    pub variable: &'static str,
+    pub values: Vec<(PermissionMode, &'static str)>,
 }
 
 impl AcpProfile {
@@ -36,6 +43,7 @@ impl AcpProfile {
             },
             subagent_mirror: false,
             enforce_client_policy: true,
+            mode_env: None,
         }
     }
 
@@ -60,6 +68,7 @@ impl AcpProfile {
             },
             subagent_mirror: true,
             enforce_client_policy: false,
+            mode_env: None,
         }
     }
 
@@ -81,7 +90,24 @@ impl AcpProfile {
             },
             subagent_mirror: false,
             enforce_client_policy: true,
+            mode_env: Some(ModeEnv {
+                variable: "DSH_PERMISSION_MODE",
+                values: vec![
+                    (PermissionMode::ApprovalRequired, "read-only"),
+                    (PermissionMode::AutoAcceptEdits, "workspace-write"),
+                    (PermissionMode::Auto, "workspace-write"),
+                    (PermissionMode::FullAccess, "danger-full-access"),
+                ],
+            }),
         }
+    }
+
+    pub fn mode_env(&self, mode: PermissionMode) -> Option<(&'static str, &'static str)> {
+        let env = self.mode_env.as_ref()?;
+        env.values
+            .iter()
+            .find(|(candidate, _)| *candidate == mode)
+            .map(|(_, value)| (env.variable, *value))
     }
 
     pub fn mode_id(&self, mode: PermissionMode) -> Option<&str> {

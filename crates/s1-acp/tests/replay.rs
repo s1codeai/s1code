@@ -780,3 +780,76 @@ printf '%s\n' '{"id":3,"result":{}}'
     assert_eq!(status.authenticated, None);
     assert!(marker.is_file());
 }
+
+#[test]
+fn dsh_maps_runtime_modes_to_its_native_permission_presets() {
+    let dsh = AcpProfile::dsh();
+    assert_eq!(
+        dsh.mode_env(PermissionMode::ApprovalRequired),
+        Some(("DSH_PERMISSION_MODE", "read-only"))
+    );
+    assert_eq!(
+        dsh.mode_env(PermissionMode::AutoAcceptEdits),
+        Some(("DSH_PERMISSION_MODE", "workspace-write"))
+    );
+    assert_eq!(
+        dsh.mode_env(PermissionMode::Auto),
+        Some(("DSH_PERMISSION_MODE", "workspace-write"))
+    );
+    assert_eq!(
+        dsh.mode_env(PermissionMode::FullAccess),
+        Some(("DSH_PERMISSION_MODE", "danger-full-access"))
+    );
+    assert_eq!(
+        AcpProfile::generic().mode_env(PermissionMode::FullAccess),
+        None
+    );
+}
+
+#[tokio::test]
+async fn dsh_relaunches_when_a_mode_change_needs_another_preset() {
+    let (client, server) = tokio::io::duplex(8192);
+    let (client_r, client_w) = tokio::io::split(client);
+    let (server_r, mut writer) = tokio::io::split(server);
+    let server = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_r).lines();
+        let init = read_frame(&mut lines).await;
+        write_frame(
+            &mut writer,
+            &json!({"id": init["id"], "result": {"protocolVersion": 1}}),
+        )
+        .await;
+        let new = read_frame(&mut lines).await;
+        write_frame(
+            &mut writer,
+            &json!({"id": new["id"], "result": {"sessionId": "session"}}),
+        )
+        .await;
+        while lines.next_line().await.ok().flatten().is_some() {}
+    });
+    let config = SessionConfig {
+        mode: PermissionMode::AutoAcceptEdits,
+        ..base_config()
+    };
+    let mut handle = session::start_io(
+        AcpProfile::dsh(),
+        config,
+        client_w,
+        BufReader::new(client_r),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { .. })
+    ));
+    handle.send(DriverCommand::SetMode(PermissionMode::Auto));
+    handle.send(DriverCommand::SetMode(PermissionMode::ApprovalRequired));
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), handle.events.recv()).await,
+        Ok(Some(DriverEvent::Exited { .. }))
+    ));
+    drop(handle);
+    server.await.unwrap();
+}
