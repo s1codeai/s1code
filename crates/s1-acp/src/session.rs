@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
-use s1_protocol::permission::Decision;
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
     SubagentUpdate, wrap_instructions,
@@ -17,7 +16,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::agy_children::{self, Entry, Profile as ChildProfile};
-use crate::client_policy::{ClientPolicy, permission_tool};
+use crate::client_policy::{ChangedPaths, Disposition, disposition, permission_tool};
 use crate::mcp::{AcpBridge, session_server};
 use crate::profile::AcpProfile;
 use crate::protocol::{
@@ -122,7 +121,6 @@ impl Opened {
 struct PendingApproval {
     id: Value,
     options: Value,
-    tool_id: Option<String>,
 }
 
 struct Peer<W, R> {
@@ -400,7 +398,6 @@ where
         let mut mode_requests = HashSet::new();
         let mut mode_failure = None;
         let mut approvals: HashMap<String, PendingApproval> = HashMap::new();
-        let mut policy = ClientPolicy::default();
         let mut tools: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
         let mut subagents = if profile.subagent_mirror {
             Subagents::new(&session, ChildProfile::new(&config.env))
@@ -525,12 +522,6 @@ where
                         subagents.requests.remove(&request_key);
                         if let Some(approval) = approvals.remove(&request_key) {
                             let selected = outcome(&approval.options, decision);
-                            if decision != Decision::Deny
-                                && selected["outcome"] == "selected"
-                                && let Some(tool) = approval.tool_id
-                            {
-                                policy.allow_tool(tool);
-                            }
                             self.send(json!({
                                 "id": approval.id,
                                 "result": {"outcome": selected}
@@ -546,8 +537,6 @@ where
                     }
                     let params = &frame["params"];
                     let mut turn_result = None;
-                    let approval_required =
-                        ClientPolicy::requires_approval(profile.enforce_client_policy, mode);
                     match frame["method"].as_str() {
                         Some("session/update") if params["sessionId"] == session => {
                             let update = &params["update"];
@@ -570,13 +559,6 @@ where
                                     &mut subagents,
                                     tx,
                                 );
-                                if approval_required
-                                    && prompt.is_some()
-                                    && let Some(id) = update["toolCallId"].as_str()
-                                    && let Some(tool) = tools.get(id)
-                                {
-                                    policy.observe(id, tool);
-                                }
                             }
                         }
                         Some("session/request_permission")
@@ -585,10 +567,19 @@ where
                             let tool = permission_tool(params, &frame["id"]);
                             let key = frame["id"].to_string();
                             let tool_id = tool["toolCallId"].as_str();
+                            let tracked = tool_id.and_then(|id| tools.get(id));
                             let kind = tool["kind"]
                                 .as_str()
-                                .or_else(|| tools.get(tool_id?)?.get("kind")?.as_str());
-                            if profile.enforce_client_policy && ClientPolicy::read_only(kind) {
+                                .or_else(|| tracked?.get("kind")?.as_str());
+                            let changed = tracked
+                                .map_or(ChangedPaths::Known(Default::default()), |known| {
+                                    ChangedPaths::of_tool_call(&Value::Object(known.clone()))
+                                });
+                            let changed = changed.merge(ChangedPaths::of_tool_call(&tool));
+                            if profile.enforce_client_policy
+                                && disposition(mode, &config.cwd, kind, &changed)
+                                    == Disposition::Allow
+                            {
                                 self.send(json!({"id": frame["id"], "result": {
                                     "outcome": auto_outcome(&params["options"])
                                 }}))
@@ -599,20 +590,11 @@ where
                                     PendingApproval {
                                         id: frame["id"].clone(),
                                         options: params["options"].clone(),
-                                        tool_id: tool_id.map(str::to_owned),
                                     },
                                 );
                                 let _ =
                                     tx.send(permission_event(key, &tool, &tools, &mut subagents));
                             }
-                        }
-                        Some("fs/write_text_file" | "terminal/create")
-                            if approval_required && frame.get("id").is_some() =>
-                        {
-                            self.send(json!({"id": frame["id"], "error": {
-                                "code": -32603,
-                                "message": "The active runtime policy requires approval for this operation."
-                            }})).await?;
                         }
                         Some(_) => self.unsupported(&frame).await?,
                         None if frame["id"]
@@ -655,14 +637,6 @@ where
                             .take()
                             .map(|detail| (SystemCode::AgentError, detail))
                             .or(failure);
-                        let failure = failure.or_else(|| {
-                            policy.unapproved_operation.map(|operation| {
-                                (
-                                    SystemCode::AgentError,
-                                    format!("The ACP agent reported {operation} without approval."),
-                                )
-                            })
-                        });
                         let stop = if failure.is_some() {
                             StopReason::Failed
                         } else {
@@ -688,7 +662,6 @@ where
                         });
                         prompt = None;
                         mode_requests.clear();
-                        policy = ClientPolicy::default();
                         approvals.clear();
                         tools.clear();
                     }

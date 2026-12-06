@@ -22,7 +22,12 @@ impl AcpProfile {
         Self {
             subcommand: Vec::new(),
             capabilities: Capabilities {
-                permission_modes: vec![PermissionMode::ApprovalRequired],
+                permission_modes: vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                    PermissionMode::FullAccess,
+                ],
                 ..Capabilities::default()
             },
             mode_map: Vec::new(),
@@ -62,7 +67,12 @@ impl AcpProfile {
         Self {
             subcommand: vec!["--profile".into(), "acp".into()],
             capabilities: Capabilities {
-                permission_modes: vec![PermissionMode::ApprovalRequired],
+                permission_modes: vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                    PermissionMode::FullAccess,
+                ],
                 ..Capabilities::default()
             },
             mode_map: Vec::new(),
@@ -70,7 +80,7 @@ impl AcpProfile {
                 dsh_temp_patch: true,
             },
             subagent_mirror: false,
-            enforce_client_policy: false,
+            enforce_client_policy: true,
         }
     }
 

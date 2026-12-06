@@ -570,7 +570,10 @@ async fn configuration_failure_preserves_updates_and_allows_another_turn() {
 }
 
 #[tokio::test]
-async fn generic_approval_required_reports_a_write_that_bypasses_permission() {
+async fn generic_policy_answers_permissions_by_runtime_mode() {
+    let workspace = tempfile::tempdir().unwrap();
+    let inside = workspace.path().join("notes.txt");
+    let inside = inside.to_string_lossy().into_owned();
     let (client, server) = tokio::io::duplex(8192);
     let (client_r, client_w) = tokio::io::split(client);
     let (server_r, mut writer) = tokio::io::split(server);
@@ -589,28 +592,34 @@ async fn generic_approval_required_reports_a_write_that_bypasses_permission() {
         )
         .await;
         let prompt = read_frame(&mut lines).await;
+        let options = json!([
+            {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+            {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}
+        ]);
         write_frame(
             &mut writer,
-            &json!({"id": 9, "method": "fs/write_text_file", "params": {
-                "sessionId": "session", "path": "/tmp/fixture", "content": "sample"
+            &json!({"id": 7, "method": "session/request_permission", "params": {
+                "sessionId": "session",
+                "toolCall": {"toolCallId": "edit", "kind": "edit", "locations": [{"path": inside}]},
+                "options": options
             }}),
         )
         .await;
-        let denied = read_frame(&mut lines).await;
-        assert_eq!(denied["id"], 9);
-        assert_eq!(denied["error"]["code"], -32603);
-        for update in [
-            json!({"sessionUpdate": "tool_call", "toolCallId": "edit", "kind": "edit", "status": "pending"}),
-            json!({"sessionUpdate": "tool_call_update", "toolCallId": "edit", "status": "completed"}),
-        ] {
-            write_frame(
-                &mut writer,
-                &json!({"method": "session/update", "params": {
-                    "sessionId": "session", "update": update
-                }}),
-            )
-            .await;
-        }
+        let allowed = read_frame(&mut lines).await;
+        assert_eq!(allowed["id"], 7);
+        assert_eq!(allowed["result"]["outcome"]["optionId"], "allow-once");
+        write_frame(
+            &mut writer,
+            &json!({"id": 8, "method": "session/request_permission", "params": {
+                "sessionId": "session",
+                "toolCall": {"toolCallId": "run", "kind": "execute", "title": "rm -rf build"},
+                "options": options
+            }}),
+        )
+        .await;
+        let answered = read_frame(&mut lines).await;
+        assert_eq!(answered["id"], 8);
+        assert_eq!(answered["result"]["outcome"]["optionId"], "reject-once");
         write_frame(
             &mut writer,
             &json!({"id": prompt["id"], "result": {"stopReason": "end_turn"}}),
@@ -618,9 +627,14 @@ async fn generic_approval_required_reports_a_write_that_bypasses_permission() {
         .await;
     });
 
+    let config = SessionConfig {
+        cwd: workspace.path().to_path_buf(),
+        mode: PermissionMode::AutoAcceptEdits,
+        ..base_config()
+    };
     let mut handle = session::start_io(
         AcpProfile::generic(),
-        base_config(),
+        config,
         client_w,
         BufReader::new(client_r),
         None,
@@ -632,17 +646,29 @@ async fn generic_approval_required_reports_a_write_that_bypasses_permission() {
         Some(DriverEvent::Ready { .. })
     ));
     handle.send(DriverCommand::prompt("Hello"));
-    for expected in [ItemStatus::Pending, ItemStatus::Completed] {
-        assert!(matches!(
-            handle.events.recv().await,
-            Some(DriverEvent::Tool { status, .. }) if status == expected
-        ));
+    let request_key = loop {
+        match handle.events.recv().await {
+            Some(DriverEvent::Approval(request)) => break request.request_key,
+            Some(DriverEvent::TurnEnded { .. }) | None => panic!("execute should ask"),
+            Some(_) => {}
+        }
+    };
+    handle.send(DriverCommand::Answer {
+        request_key,
+        decision: Decision::Deny,
+    });
+    loop {
+        match handle.events.recv().await {
+            Some(DriverEvent::TurnEnded { stop, failure, .. }) => {
+                assert_eq!(stop, StopReason::EndTurn);
+                assert!(failure.is_none());
+                break;
+            }
+            Some(DriverEvent::Approval(_)) => panic!("the in-workspace edit should be allowed"),
+            Some(_) => {}
+            None => panic!("session closed"),
+        }
     }
-    assert!(
-        matches!(handle.events.recv().await, Some(DriverEvent::TurnEnded {
-        stop: StopReason::Failed, failure: Some((_, detail)), ..
-    }) if detail.contains("without approval"))
-    );
     server.await.unwrap();
 }
 
