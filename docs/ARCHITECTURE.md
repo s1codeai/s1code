@@ -306,7 +306,7 @@ Thread 流的订阅规则：
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（v2 回落 v1）；`agy models` 被动探测；3 档权限映射 |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话与存储目录重定向到临时目录；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume` |
 | pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程 | 严格 JSONL RPC；随会话注入 TypeScript 扩展通过 `registerMcpServer` 桥接 `/mcp`、经 `tool_call` + `extension_ui_request` 承担审批；3 档权限（无 `auto`）；`--no-session` + `PI_OFFLINE=1` 被动探测 |
-| OpenCode | `s1-opencode` | 所有 Thread 共用一个托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_SERVER_PASSWORD`） | OpenCode 2.x HTTP + SSE（`/api/event`、`/api/session`、`/api/experimental/mcp`、`/api/experimental/session/{id}/instructions`）；3 档权限（无 `auto`） |
+| OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置 |
 | 通用 ACP | `s1-acp` | 按 `agents.toml` 中 `kind = "acp"` 启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。

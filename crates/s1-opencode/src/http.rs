@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, path::Path, time::Duration};
 
 use bytes::Bytes;
 use http::{Method, Request, StatusCode};
@@ -25,6 +25,19 @@ impl Client {
     }
 
     pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> io::Result<(StatusCode, Value)> {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            self.request_inner(method, path, body),
+        )
+        .await?
+    }
+
+    async fn request_inner(
         &self,
         method: Method,
         path: &str,
@@ -117,17 +130,18 @@ impl Client {
 
 #[derive(Default)]
 pub struct SseParser {
-    buffer: String,
+    buffer: Vec<u8>,
     data_lines: Vec<String>,
 }
 
 impl SseParser {
     pub fn push(&mut self, chunk: &[u8]) -> Vec<Value> {
-        self.buffer.push_str(&String::from_utf8_lossy(chunk));
+        self.buffer.extend_from_slice(chunk);
         let mut events = Vec::new();
-        while let Some(pos) = self.buffer.find('\n') {
-            let line = self.buffer[..pos].trim_end_matches('\r').to_owned();
-            self.buffer.drain(..=pos);
+        while let Some(pos) = self.buffer.iter().position(|byte| *byte == b'\n') {
+            let bytes: Vec<_> = self.buffer.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&bytes);
+            let line = line.trim_end_matches(['\r', '\n']);
             if line.is_empty() {
                 if !self.data_lines.is_empty() {
                     let raw = self.data_lines.join("\n");
@@ -142,4 +156,11 @@ impl SseParser {
         }
         events
     }
+}
+
+pub(crate) fn location_query(path: &str, cwd: &Path) -> String {
+    let query: String = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("location[directory]", &cwd.to_string_lossy())
+        .finish();
+    format!("{path}?{query}")
 }
