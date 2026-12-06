@@ -1,5 +1,10 @@
 import type { ItemKind, ItemView, TurnView } from "../../store/client";
 
+export function isProviderFailure(item: ItemView): boolean {
+  return item.kind === "system" &&
+    (item.systemCode === "agentError" || item.systemCode === "agentExited" || item.systemCode === "agentAuthRequired");
+}
+
 export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;
 
 export type FileChange = { path: string; added: number; removed: number; itemIds: string[] };
@@ -200,7 +205,7 @@ export function buildRows(input: RowInput): Row[] {
     for (const user of users) builder.add({ kind: "bubble", key: `bubble:${user.itemId}`, itemId: user.itemId });
     const ended = turn?.endedAt != null;
     const last = rest.findLast((item) => item.kind !== "proposedPlan");
-    const outcome = ended && last?.kind === "system" ? last : undefined;
+    const outcome = ended ? rest.findLast(isProviderFailure) ?? (last?.kind === "system" ? last : undefined) : undefined;
     const final = ended && last?.kind === "agentMsg" ? last : undefined;
     const plans = ended ? rest.filter((i) => i.kind === "proposedPlan") : [];
     const process = rest.filter((i) => i.itemId !== final?.itemId && i.itemId !== outcome?.itemId && !plans.includes(i));

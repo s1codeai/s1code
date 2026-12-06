@@ -168,7 +168,7 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
     case "plan":
       return { verb: planSummary(item), live: false, expandable: item.entries.length > 0 };
     case "system":
-      return { verb: systemText(item.systemCode), live: false, expandable: false };
+      return { verb: systemText(item.systemCode), live: false, expandable: !!item.systemDetail };
     case "readSearch": {
       const read = item.action === "read";
       return {

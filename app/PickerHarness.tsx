@@ -23,9 +23,17 @@ function catalog(): AgentView[] {
   const models = ["low", "high"].map((level) => ({
     modelId: `gemini-4-neon-${level}`,
     name: `Gemini 4 Neon (${level === "low" ? "Low" : "High"})`,
-    efforts: [], serviceTiers: [], isDefault: false, custom: false, hidden: false,
+    efforts: [], effortNames: [], serviceTiers: [], isDefault: false, custom: false, hidden: false,
   }));
-  return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }];
+  const acp = {
+    ...fake, agentId: "acp-preview", name: "ACP", kind: "acp", efforts: [],
+    models: [{
+      modelId: "acp-model", name: "ACP Model", isDefault: true, custom: false, hidden: false,
+      defaultEffort: "default", serviceTiers: [], efforts: ["default", "off"],
+      effortNames: [{ id: "default", name: "Default" }, { id: "off", name: "Disabled" }],
+    }],
+  } satisfies AgentView;
+  return [...live, { ...fake, agentId: "agy-preview", name: "Gemini", kind: "agy", models, efforts: [] }, acp];
 }
 
 restoreLocale();

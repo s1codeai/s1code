@@ -163,3 +163,24 @@ test("choosing a skill inserts its invocation and provider commands only appear 
   await app.waitFor("id:mention-list", { state: "gone" });
   expect(app.shows("id:mention-provider-compact")).toBe(false);
 });
+
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`ACP reasoning names appear in ${locale}`, async () => {
+    const app = await open("./PickerHarness.tsx", { ...wide, storage: { locale, theme: "light" } });
+    await app.waitFor("id:harness-menu-logo", { timeout: 10000 });
+    await app.press("id:harness-menu");
+    await app.press("id:harness-acp-preview");
+    await app.waitFor("id:effort-off");
+    try {
+      await app.screenshot(`app/shots/acp-effort-${locale}.png`);
+    } catch (error) {
+      if (!String(error).includes("a screenshot needs a real platform")) throw error;
+    }
+    const texts = app.texts();
+    expect(texts.filter((text) => text === "Default")).toEqual(["Default"]);
+    expect(texts).toContain("Disabled");
+    await app.press("id:effort-off");
+    await app.waitFor("id:harness-menu >> text:Disabled");
+  });
+}

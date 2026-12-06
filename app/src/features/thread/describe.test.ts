@@ -182,3 +182,15 @@ test("only running subagents count as active", () => {
   expect(subagentActive({ kind: "delegation", taskStatus: "completed" } as ItemView)).toBe(false);
   expect(subagentActive({ kind: "generic", tool: "subAgent", action: "delegate", status: "completed" } as ItemView)).toBe(false);
 });
+
+test("system failures disclose persisted detail in both locales", () => {
+  const item = {
+    kind: "system", systemCode: "agentError", systemDetail: "Connection closed mid-response",
+  } as ItemView;
+  for (const [locale, title] of [["en", "The agent reported an error"], ["zh-CN", "Agent 发生错误"]] as const) {
+    withLocale(locale, () => {
+      expect(describeItem(item, undefined)).toMatchObject({ verb: title, expandable: true });
+      expect(describeItem({ ...item, systemDetail: undefined }, undefined).expandable).toBe(false);
+    });
+  }
+});

@@ -170,3 +170,17 @@ test("turn files come from the checkpoint and fall back to reported edits", () =
   expect(files({ ...ended, checkpointFiles: [{ path: "src/real.rs", additions: 3, deletions: 2 }] })).toEqual([["src/real.rs", 3, 2]]);
   expect(files({ ...ended, checkpointFiles: [] })).toEqual([]);
 });
+
+test("a provider failure stays visible when a plan settles after it", () => {
+  const items = [
+    { itemId: "failure", turnId: "turn", kind: "system", systemCode: "agentError" },
+    { itemId: "plan", turnId: "turn", kind: "plan" },
+  ] as ItemView[];
+  const rows = buildRows({
+    ids: items.map((item) => item.itemId),
+    item: (id) => items.find((item) => item.itemId === id),
+    turns: [{ turnId: "turn", endedAt: 1, startedAt: 0 } as TurnView],
+    isToggled: () => false,
+  });
+  expect(rows.map((row) => row.key)).toEqual(["turn:turn", "step:failure"]);
+});

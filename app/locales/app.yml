@@ -1752,6 +1752,10 @@ effort.minimal:
   en: "Minimal"
   zh-CN: "最低"
 
+effort.off:
+  en: "Off"
+  zh-CN: "关闭"
+
 effort.none:
   en: "None"
   zh-CN: "关闭"
