@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agents, saveProvider, type AgentKind, type AgentSettingsView } from "../../../store/client";
 import { AgentLogo } from "../../../ui/AgentLogo";
@@ -10,24 +10,27 @@ import { Txt } from "../../../ui/Txt";
 import { report } from "../../shell/feedback";
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { ProviderLogin } from "./Login";
-import { driverName, drivers, emptyRuntime, RuntimeFields } from "./runtime";
+import { driverName, drivers, emptyRuntime, RuntimeFields, type RuntimeValues } from "./runtime";
 import { ProviderStatus } from "./status";
 
 type Stage = "driver" | "identity" | "runtime" | "authentication";
+type Draft = { id: string; name: string; runtime: RuntimeValues; env: AgentSettingsView["env"] };
+const emptyDraft: Draft = { id: "", name: "", runtime: emptyRuntime, env: [] };
 
 export function AddProvider(props: { close: () => void; created: (id: string) => void }) {
   const stage = signal<Stage>("driver");
   const kind = signal<AgentKind>("claude");
-  const name = signal("");
-  const id = signal("");
-  const runtime = signal(emptyRuntime);
-  const env = signal<AgentSettingsView["env"]>([]);
+  const drafts = signal<Partial<Record<AgentKind, Draft>>>({});
+  const draft = () => drafts()[kind()] ?? emptyDraft;
+  const updateDraft = (change: Partial<Draft>) => drafts.set({ ...drafts(), [kind()]: { ...draft(), ...change } });
   const saving = signal(false);
   const authenticating = signal(false);
-  const current = () => agents().find((agent) => agent.agentId === id());
+  const close = () => { if (!saving()) props.close(); };
+  keymap.bind("escape", close);
+  const current = () => agents().find((agent) => agent.agentId === draft().id);
   const authenticated = () => current()?.health?.authStatus === "authenticated";
   const taken = (value: string) => drivers.some((driver) => driver === value && driver !== "acp") || agents().some(({ agentId }) => agentId === value);
-  const validId = () => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id().trim()) && !taken(id().trim());
+  const validId = () => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(draft().id.trim()) && !taken(draft().id.trim());
   const suggestedId = (driver: AgentKind) => {
     if (!taken(driver)) return driver;
     let index = 2;
@@ -35,24 +38,22 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
     return `${driver}-${index}`;
   };
   const select = (driver: AgentKind) => {
-    if (kind() !== driver || !id()) {
-      kind.set(driver);
-      id.set(suggestedId(driver));
-      runtime.set(emptyRuntime);
-    }
+    kind.set(driver);
+    if (!drafts()[driver]) updateDraft({ id: suggestedId(driver) });
     stage.set("identity");
   };
   const save = async () => {
     if (saving() || !validId()) return;
     saving.set(true);
     try {
-      const instanceId = id().trim();
-      const result = await saveProvider("create", instanceId, kind(), { ...runtime(), displayName: name(), env: env() });
+      const { id, name, runtime, env } = draft();
+      const instanceId = id.trim();
+      const result = await saveProvider("create", instanceId, kind(), { ...runtime, displayName: name, env });
       if (!result.ok) {
         report(result);
         return;
       }
-      id.set(instanceId);
+      updateDraft({ id: instanceId });
       props.created(instanceId);
       stage.set("authentication");
     } finally {
@@ -69,7 +70,7 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
   };
   return (
     <Dialog open title={t("settings.provider.add")} closeLabel={t("common.close")} testID="provider-wizard" onOpen={() => {}}
-      onOpenChange={(open) => { if (!open && !saving()) props.close(); }}
+      onOpenChange={(open) => { if (!open) close(); }}
       actions={
         <>
           <If when={stage() === "identity" || stage() === "runtime"}>
@@ -79,7 +80,7 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
             <Button label={t("settings.provider.continue")} variant="solid" disabled={!validId()} onPress={() => stage.set("runtime")} testID="provider-wizard-next" />
           </If>
           <If when={stage() === "runtime"}>
-            <Button label={t("settings.provider.continue")} variant="solid" busy={saving()} disabled={(kind() === "acp" && !runtime().binaryPath.trim()) || saving()}
+            <Button label={t("settings.provider.continue")} variant="solid" busy={saving()} disabled={(kind() === "acp" && !draft().runtime.binaryPath.trim()) || saving()}
               onPress={() => void save()} testID="provider-wizard-create" />
           </If>
           <If when={stage() === "authentication"}>
@@ -102,23 +103,23 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
       <If when={stage() === "identity"}>
         <Txt>{t("settings.provider.displayName")}</Txt>
         <View class="flex-row">
-          <TextField width="full" label={t("settings.provider.displayName")} placeholder={driverName(kind())} value={name()} onEdit={name.set} testID="provider-wizard-name" />
+          <TextField width="full" label={t("settings.provider.displayName")} placeholder={driverName(kind())} value={draft().name} onEdit={(name) => updateDraft({ name })} testID="provider-wizard-name" />
         </View>
         <Txt>{t("settings.provider.instanceId")}</Txt>
         <View class="flex-row">
-          <TextField mono width="full" label={t("settings.provider.instanceId")} placeholder={kind()} value={id()} onEdit={id.set} testID="provider-wizard-id" />
+          <TextField mono width="full" label={t("settings.provider.instanceId")} placeholder={kind()} value={draft().id} onEdit={(id) => updateDraft({ id })} testID="provider-wizard-id" />
         </View>
-        <Txt size="small" tone="3">{taken(id().trim()) ? t("settings.provider.idTaken") : t("settings.provider.idHint")}</Txt>
+        <Txt size="small" tone="3">{taken(draft().id.trim()) ? t("settings.provider.idTaken") : t("settings.provider.idHint")}</Txt>
       </If>
       <If when={stage() === "runtime"}>
-        <RuntimeFields draft kind={kind()} config={runtime()} id="provider-wizard"
-          onChange={(field, value) => runtime.update((current) => ({ ...current, [field]: value }))} />
+        <RuntimeFields draft kind={kind()} config={draft().runtime} id="provider-wizard"
+          onChange={(field, value) => updateDraft({ runtime: { ...draft().runtime, [field]: value } })} />
         <Txt>{t("settings.agent.env")}</Txt>
-        <EnvironmentEditor values={env()} save={env.set} />
+        <EnvironmentEditor values={draft().env} save={(env) => updateDraft({ env })} />
       </If>
       <If when={stage() === "authentication"}>
         <If when={current()}>{(agent) => <ProviderStatus agent={agent()} detail />}</If>
-        <ProviderLogin id={id()} kind={kind()} onRunning={authenticating.set} />
+        <ProviderLogin id={draft().id} kind={kind()} onRunning={authenticating.set} />
       </If>
     </Dialog>
   );
