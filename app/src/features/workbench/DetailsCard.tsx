@@ -6,13 +6,13 @@ import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor 
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Button } from "../../ui/Button";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
+import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Switch } from "../../ui/Switch";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { DiffCounts } from "../thread/FileList";
-import { connectionDetail, gitStatusDetail } from "../shell/connection";
+import { connectionDetail } from "../shell/connection";
 import { EnvIndicator } from "../shell/EnvIndicator";
 import { copyText, persist, report, reveal } from "../shell/feedback";
 import { shortPath, workspaceName } from "../shell/names";
@@ -34,6 +34,8 @@ import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
 import { Crew } from "./AgentCrew";
 import { GitActions } from "./GitActions";
+import { SplitRow } from "./SplitRow";
+import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
 import { agentOf, compactReady, compactSupported, compactThread } from "./compact";
 
 function Row(props: {
@@ -70,27 +72,19 @@ function Row(props: {
   );
 }
 
-function LocationRow(props: { thread: ThreadView }) {
-  const root = () => rootOf(props.thread);
+function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
   const label = () => (env()?.kind === "local" ? t("details.thisMac") : props.thread.envId);
   const online = () => env()?.connection === "online";
   const trigger = (
-    <View testID="details-location" class="h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+    <View testID="details-location" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
       <EnvIndicator envId={props.thread.envId} />
       <Txt tone="2" hoverTone="1" lines={1} grow>
         {label()}
       </Txt>
-      <If
-        when={online()}
-        else={
-          <Txt testID="connection-detail" size="small" tone="warning" lines={1}>
-            {connectionDetail(env())}
-          </Txt>
-        }
-      >
-        <Txt testID="details-workspace" size="small" tone="3" lines={1}>
-          {workspaceName(projectOf(props.thread))}
+      <If when={!online()}>
+        <Txt testID="connection-detail" size="small" tone="warning" lines={1}>
+          {connectionDetail(env())}
         </Txt>
       </If>
       <Icon name="chevron-down" size={12} tone="4" />
@@ -104,21 +98,8 @@ function LocationRow(props: { thread: ThreadView }) {
         checked
         leading={<EnvIndicator envId={props.thread.envId} />}
         label={label()}
-        description={connectionDetail(env())}
+        description={online() ? undefined : connectionDetail(env())}
       />
-      <If when={props.thread.gitStatus}>
-        {(git) => <MenuNote text={t("envbar.gitStatus", { branch: git().branch || t("envbar.detached"), status: gitStatusDetail(git()) })} />}
-      </If>
-      <If when={root()}>
-        {(path) => (
-          <>
-            <MenuSeparator />
-            <MenuNote text={shortPath(path())} />
-            <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
-            <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
-          </>
-        )}
-      </If>
     </Menu>
   );
 }
@@ -129,45 +110,92 @@ function EditorRow(props: { thread: ThreadView }) {
   return (
     <If when={current()}>
       {(editor) => (
-        <View class="w-full flex-row items-center">
-          <View class="min-w-0 flex-1">
-            <Row
-              icon="code"
-              label={t("details.openIn", { editor: editorLabel(editor().kind) })}
-              testID="details-editor"
-              onPress={() => openInEditor(props.thread, editor().kind)}
-            />
-          </View>
-          <Menu label={t("details.chooseEditor")} align="end" width="narrow" testID="details-editor-menu" trigger={<MenuIconTrigger icon="chevron-down" size={28} iconSize={14} />}>
-            <Each of={editorChoices()} key={(candidate) => candidate.kind}>
-              {(candidate) => (
-                <MenuItem
-                  label={editorLabel(candidate().kind)}
-                  checkable
-                  checked={candidate().kind === editor().kind}
-                  onSelect={() => openInEditor(props.thread, candidate().kind, undefined, true)}
-                />
-              )}
-            </Each>
-          </Menu>
-        </View>
+        <SplitRow
+          icon="code"
+          label={t("details.openIn", { editor: editorLabel(editor().kind) })}
+          testID="details-editor"
+          menuLabel={t("details.chooseEditor")}
+          menuTestID="details-editor-menu"
+          onPress={() => openInEditor(props.thread, editor().kind)}
+        >
+          <Each of={editorChoices()} key={(candidate) => candidate.kind}>
+            {(candidate) => (
+              <MenuItem
+                label={editorLabel(candidate().kind)}
+                checkable
+                checked={candidate().kind === editor().kind}
+                onSelect={() => openInEditor(props.thread, candidate().kind, undefined, true)}
+              />
+            )}
+          </Each>
+        </SplitRow>
       )}
     </If>
   );
 }
 
-function BranchRow(props: { thread: ThreadView }) {
+function CheckoutRow(props: { thread: ThreadView }) {
+  const root = () => rootOf(props.thread);
   const status = () => props.thread.gitStatus;
   const checkedOut = () => status() ? status()?.branch : props.thread.branch ?? summaryOf(props.thread)?.branch;
-  const label = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
+  const branch = () => checkedOut() ?? (status() ? t("envbar.detached") : undefined);
+  const inWorktree = () => props.thread.worktreePath != null;
+  const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
+  const isRepo = () => branch() !== undefined;
+  const trigger = (
+    <View testID="details-checkout" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+      <Icon name={isRepo() ? "branch" : "folder"} size={14} tone="3" hoverTone="1" />
+      <If
+        when={branch()}
+        else={
+          <Txt tone="2" hoverTone="1" lines={1} grow>
+            {workspaceName(projectOf(props.thread))}
+          </Txt>
+        }
+      >
+        {(name) => (
+          <Txt testID="details-branch" tone="2" hoverTone="1" lines={1} grow>
+            {name()}
+          </Txt>
+        )}
+      </If>
+      <If when={isRepo()}>
+        <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>
+          {place()}
+        </Txt>
+      </If>
+      <Icon name="chevron-down" size={12} tone="4" />
+    </View>
+  );
   return (
-    <If when={label()}>
-      {(branch) => (
-        <ContextMenu trigger={<Row icon="branch" label={branch()} testID="details-branch" tooltip={branch()} detail={
-          <If when={status()}>{(git) => <Txt size="small" tone="3" lines={1}>{gitStatusDetail(git())}</Txt>}</If>
-        } />}>
-          <MenuItem label={t("details.copyBranch")} disabled={!checkedOut()} onSelect={() => copyText(checkedOut() ?? "")} />
-        </ContextMenu>
+    <If when={root()}>
+      {(path) => (
+        <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+          <MenuNote text={shortPath(path())} />
+          <If when={isRepo()}>
+            <MenuItem
+              testID="details-checkout-local"
+              checkable
+              checked={!inWorktree()}
+              disabled={inWorktree()}
+              label={t("details.checkout.local")}
+            />
+            <MenuItem
+              testID="details-checkout-worktree"
+              checkable
+              checked={inWorktree()}
+              disabled={!inWorktree() && !canMoveToWorktree(props.thread)}
+              label={inWorktree() ? t("details.checkout.worktree") : t("worktree.move")}
+              onSelect={() => { if (!inWorktree()) void moveThreadToWorktree(props.thread); }}
+            />
+            <MenuSeparator />
+          </If>
+          <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
+          <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
+          <If when={checkedOut()}>
+            {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
+          </If>
+        </Menu>
       )}
     </If>
   );
@@ -568,7 +596,7 @@ export function DetailsCard(props: { maxHeight: number }) {
             <View testID="details-card" class="w-[296px] overflow-hidden rounded-(--radius-dock) border border-line-1 bg-raised shadow-lg" style={{ maxHeight: Math.max(120, props.maxHeight) }}>
               <Scroll testID="details-scroll" class="min-h-0 shrink" contentClass="p-1.5">
                 <If when={detailsRowVisible("location")}>
-                  <LocationRow thread={thread()} />
+                  <EnvironmentRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("editor")}>
                   <EditorRow thread={thread()} />
@@ -577,7 +605,7 @@ export function DetailsCard(props: { maxHeight: number }) {
                   <View class="mx-1 my-1 h-px bg-line-1" />
                 </If>
                 <If when={detailsRowVisible("branch")}>
-                  <BranchRow thread={thread()} />
+                  <CheckoutRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("changes")}>
                   <ChangesRow thread={thread()} />

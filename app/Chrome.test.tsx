@@ -123,10 +123,13 @@ test("the title shows a static environment icon and the details card opens the e
   expect(app.accessibility("id:thread-env")?.role).toBe("image");
   await app.press("id:toggle-details");
   await app.waitFor("id:details-location >> text:This Mac");
-  expect(app.shows("id:details-location >> text:sandbox")).toBe(true);
+  expect(app.shows("id:details-location >> text:sandbox")).toBe(false);
   await app.press("id:details-location");
   await app.waitFor("text:Run on");
-  expect(app.shows("id:details-location-reveal")).toBe(true);
+  expect(app.shows("id:details-location-reveal")).toBe(false);
+  await app.press("id:details-location");
+  await app.press("id:details-checkout");
+  await app.waitFor("id:details-location-reveal");
   expect(app.shows("id:details-location-copy")).toBe(true);
 });
 

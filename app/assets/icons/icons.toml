@@ -210,6 +210,21 @@ meaning = "Git 分支"
 family = "object"
 
 [[icon]]
+name = "commit"
+meaning = "Git 提交"
+family = "action"
+
+[[icon]]
+name = "push"
+meaning = "推送到远端"
+family = "action"
+
+[[icon]]
+name = "pull"
+meaning = "从远端拉取"
+family = "action"
+
+[[icon]]
 name = "pull-request"
 meaning = "拉取请求"
 family = "object"
