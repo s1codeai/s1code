@@ -17,6 +17,7 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
         Ok(server) => server,
         Err(_) => {
             return ProviderStatus {
+                account: Default::default(),
                 installed: true,
                 version: Some(version),
                 authenticated: None,
@@ -28,6 +29,7 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
     let server_version = server.version.clone();
     server.shutdown().await;
     ProviderStatus {
+        account: Default::default(),
         installed: true,
         version: Some(server_version),
         authenticated: Some(!models.is_empty()),

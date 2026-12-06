@@ -433,6 +433,7 @@ mod tests {
     fn status(version: &str, authenticated: bool, calls: &Calls) -> Arc<dyn Provider> {
         Arc::new(StaticProvider(
             ProviderStatus {
+                account: Default::default(),
                 installed: true,
                 version: Some(version.into()),
                 authenticated: Some(authenticated),

@@ -42,6 +42,7 @@ pub fn status_from_account(version: Option<String>, account: &Value) -> Provider
         None
     };
     ProviderStatus {
+        account: Default::default(),
         installed: true,
         version,
         authenticated,
@@ -85,6 +86,7 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         Ok(server) => server,
         Err(_) => {
             return ProviderStatus {
+                account: Default::default(),
                 installed: false,
                 ..ProviderStatus::default()
             };
@@ -104,10 +106,12 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
     tokio::spawn(stop_after_startup_work(server));
     let status = match outcome {
         Err(_) => ProviderStatus {
+            account: Default::default(),
             installed: true,
             ..ProviderStatus::default()
         },
         Ok(Err(_)) => ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: cli_version(&env, program).await,
             ..ProviderStatus::default()
@@ -180,6 +184,7 @@ mod tests {
         assert_eq!(
             ready,
             ProviderStatus {
+                account: Default::default(),
                 installed: true,
                 version: Some("0.172.0".into()),
                 authenticated: Some(true),

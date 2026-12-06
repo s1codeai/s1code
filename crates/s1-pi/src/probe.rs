@@ -28,6 +28,7 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
         .stderr(Stdio::null());
     let Ok(mut child) = cmd.spawn() else {
         return ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: Some(version),
             authenticated: None,
@@ -36,6 +37,7 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
     };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: Some(version),
             authenticated: None,
@@ -81,12 +83,14 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
 
     match fetched {
         Ok(Some(models)) => ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: Some(version),
             authenticated: Some(!models.is_empty()),
             models,
         },
         _ => ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: Some(version),
             authenticated: None,

@@ -32,6 +32,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
         .output();
     match tokio::time::timeout(Duration::from_secs(10), output).await {
         Ok(Ok(output)) => ProviderStatus {
+            account: Default::default(),
             installed: true,
             version,
             authenticated: Some(output.status.success()),
@@ -129,6 +130,7 @@ async fn probe_acp_handshake(
             Err(_) => (Some(false), Vec::new()),
         };
         Some(ProviderStatus {
+            account: Default::default(),
             installed: true,
             version: version.clone().or(agent_version),
             authenticated,
@@ -141,6 +143,7 @@ async fn probe_acp_handshake(
     match result {
         Ok(Some(status)) => status,
         _ => ProviderStatus {
+            account: Default::default(),
             installed: version.is_some(),
             version,
             authenticated: None,

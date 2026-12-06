@@ -456,6 +456,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
     let env = probe_environment(&launch.env);
     let program = expand_home(&launch.program, &env);
     let installed = ProviderStatus {
+        account: Default::default(),
         installed: true,
         ..ProviderStatus::default()
     };
@@ -478,6 +479,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         AccountOutcome::Account(initialized) => initialized,
         AccountOutcome::TimedOut | AccountOutcome::Failed => {
             return ProviderStatus {
+                account: Default::default(),
                 version,
                 ..installed
             };
@@ -487,6 +489,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         custom_endpoint_host(env.get("ANTHROPIC_BASE_URL").map(String::as_str)).is_some();
     let authenticated = custom_endpoint || account_authenticated(account.as_ref());
     ProviderStatus {
+        account: Default::default(),
         version,
         authenticated: Some(authenticated),
         models,
