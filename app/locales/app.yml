@@ -688,7 +688,6 @@ approval.afterReconnect:
   en: "Available after reconnect"
   zh-CN: "重连后可用"
 
-
 composer.mentionFiles:
   en: "Files"
   zh-CN: "文件"
@@ -771,7 +770,6 @@ composer.permission:
   en: "Permission"
   zh-CN: "权限"
 
-
 permission.askEveryTime:
   en: "Ask every time"
   zh-CN: "逐项审批"
@@ -808,7 +806,6 @@ permission.inheritNote:
   en: "Subagents inherit this and cannot go higher"
   zh-CN: "子任务继承这里的权限，且不能更高"
 
-
 permission.childLimit:
   en: "Can't go broader than the parent chat"
   zh-CN: "不能超过父对话的权限"
@@ -841,14 +838,9 @@ plan.implement:
   en: "Implement plan"
   zh-CN: "实施计划"
 
-
 transport.local:
   en: "Local"
   zh-CN: "本机"
-
-
-
-
 
 settings.language:
   en: "Language"
@@ -857,7 +849,6 @@ settings.language:
 settings.theme:
   en: "Theme"
   zh-CN: "主题"
-
 
 language.en:
   en: "English"
@@ -882,8 +873,6 @@ theme.dark:
 theme.system:
   en: "Follow system"
   zh-CN: "跟随系统"
-
-
 
 common.close:
   en: "Close"
@@ -1077,8 +1066,6 @@ failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
 
-
-
 archive.confirmTitle:
   en: "Archive this chat?"
   zh-CN: "归档这个对话？"
@@ -1162,10 +1149,6 @@ settings.agent.launchArgsHint:
 settings.agent.removeVar:
   en: "Remove variable"
   zh-CN: "删除变量"
-
-settings.agent.status:
-  en: "Status"
-  zh-CN: "状态"
 
 settings.archived.delete:
   en: "Delete"
@@ -1375,10 +1358,6 @@ settings.healthIntervalOff:
   en: "Off"
   zh-CN: "关闭"
 
-settings.healthIntervalHint:
-  en: "How often s1code re-checks installs and sign-in"
-  zh-CN: "多久重新检查一次安装与登录状态"
-
 settings.key.back:
   en: "Go back"
   zh-CN: "后退"
@@ -1414,7 +1393,6 @@ settings.key.settings:
 settings.key.toggleSidebar:
   en: "Show or hide the sidebar"
   zh-CN: "显示或隐藏左栏"
-
 
 settings.key.toggleChanges:
   en: "Diff"
@@ -1456,17 +1434,9 @@ settings.model.default:
   en: "Default model"
   zh-CN: "默认模型"
 
-settings.model.defaultHint:
-  en: "Used by new chats with this provider"
-  zh-CN: "用此提供方新建对话时使用"
-
 settings.model.effort:
   en: "Reasoning effort"
   zh-CN: "推理强度"
-
-settings.model.effortHint:
-  en: "How much the model thinks before answering"
-  zh-CN: "模型回答前思考的程度"
 
 settings.model.empty:
   en: "No models yet"
@@ -1480,10 +1450,6 @@ settings.model.fast:
   en: "Fast mode"
   zh-CN: "快速模式"
 
-settings.model.fastHint:
-  en: "Faster output on models that support it"
-  zh-CN: "支持的模型输出更快"
-
 settings.model.refresh:
   en: "Refresh models"
   zh-CN: "刷新模型"
@@ -1493,16 +1459,12 @@ settings.model.remove:
   zh-CN: "删除自定义模型"
 
 settings.model.search:
-  en: "Add or search models"
-  zh-CN: "添加或搜索模型"
+  en: "Filter or add a model ID"
+  zh-CN: "筛选或添加模型 ID"
 
 settings.model.speed:
   en: "Speed"
   zh-CN: "速度"
-
-settings.model.speedHint:
-  en: "Service tier used for the provider's responses"
-  zh-CN: "提供方回答时使用的服务层级"
 
 settings.model.standard:
   en: "Standard"
@@ -1763,7 +1725,6 @@ settings.env.path:
 settings.about.product:
   en: "s1code"
   zh-CN: "s1code"
-
 
 state.attention:
   en: "Needs Attention"
@@ -2169,7 +2130,6 @@ picker.reasoning:
   en: "Reasoning"
   zh-CN: "推理强度"
 
-
 picker.useAgent:
   en: "Use %{agent}"
   zh-CN: "使用 %{agent}"
@@ -2238,16 +2198,9 @@ workbench.restore:
   en: "Restore split view"
   zh-CN: "还原分栏视图"
 
-
-
 chip.subagent:
   en: "Subagent"
   zh-CN: "子任务"
-
-
-
-
-
 
 files.refresh:
   en: "Refresh files"
@@ -2273,16 +2226,13 @@ files.truncated:
   en: "Showing the first part of this content"
   zh-CN: "仅显示前一部分内容"
 
-
 files.binaryBody:
   en: "Binary file preview is not shown"
   zh-CN: "不预览二进制文件"
 
-
 files.readFailed:
   en: "Couldn't read this file"
   zh-CN: "无法读取这个文件"
-
 
 detail.image:
   en: "Image"
@@ -4244,20 +4194,8 @@ settings.provider.add:
   en: "Add provider"
   zh-CN: "添加提供方"
 
-settings.provider.chooseDriver:
-  en: "Choose a driver"
-  zh-CN: "选择驱动"
-
-settings.provider.identity:
-  en: "Provider identity"
-  zh-CN: "提供方标识"
-
-settings.provider.continue:
-  en: "Continue"
-  zh-CN: "继续"
-
 settings.provider.finish:
-  en: "Finish"
+  en: "Done"
   zh-CN: "完成"
 
 settings.provider.displayName:
@@ -4325,24 +4263,24 @@ settings.provider.removeHint:
   zh-CN: "现有对话会保留历史记录。重新添加相同实例 ID 后可继续使用。"
 
 settings.provider.authenticated:
-  en: "Authenticated"
-  zh-CN: "已认证"
+  en: "Signed in"
+  zh-CN: "已登录"
 
 settings.provider.authenticatedAs:
-  en: "Authenticated as %{email}"
-  zh-CN: "已认证为 %{email}"
+  en: "Signed in as %{email}"
+  zh-CN: "已用 %{email} 登录"
 
 settings.provider.statusWithLabel:
   en: "%{account} · %{label}"
   zh-CN: "%{account} · %{label}"
 
 settings.provider.unauthenticated:
-  en: "Not authenticated"
-  zh-CN: "未认证"
+  en: "Not signed in"
+  zh-CN: "未登录"
 
 settings.provider.unauthenticatedWith:
-  en: "Not authenticated · %{label}"
-  zh-CN: "未认证 · %{label}"
+  en: "Not signed in · %{label}"
+  zh-CN: "未登录 · %{label}"
 
 settings.provider.notFound:
   en: "Not found"
@@ -4350,7 +4288,7 @@ settings.provider.notFound:
 
 settings.provider.warning:
   en: "Needs attention"
-  zh-CN: "需要注意"
+  zh-CN: "需要处理"
 
 settings.provider.unavailable:
   en: "Unavailable"
@@ -4370,7 +4308,7 @@ settings.provider.versionUnsupported:
 
 settings.provider.googleAccount:
   en: "Google account"
-  zh-CN: "Google 帐号"
+  zh-CN: "Google 账号"
 
 settings.provider.customEndpoint:
   en: "Custom API endpoint"
@@ -4392,29 +4330,9 @@ settings.provider.unfavorite:
   en: "Unpin model"
   zh-CN: "取消置顶模型"
 
-settings.provider.modelUp:
-  en: "Move model up"
-  zh-CN: "上移模型"
-
-settings.provider.modelDown:
-  en: "Move model down"
-  zh-CN: "下移模型"
-
 settings.provider.modelName:
   en: "Model display name"
   zh-CN: "模型显示名称"
-
-settings.provider.discoveredModels:
-  en: "Discovered models"
-  zh-CN: "已发现的模型"
-
-settings.provider.enableAllModels:
-  en: "Show all"
-  zh-CN: "显示全部"
-
-settings.provider.disableAllModels:
-  en: "Hide all"
-  zh-CN: "隐藏全部"
 
 settings.provider.checkedNow:
   en: "Checked just now"
@@ -4431,10 +4349,6 @@ settings.provider.skipAuth:
 settings.provider.disabled:
   en: "Disabled"
   zh-CN: "已停用"
-settings.effect.health:
-  en: "Reschedules background checks immediately"
-  zh-CN: "立即按新间隔安排后台检查"
-
 settings.effect.runtime:
   en: "Changes apply from the next turn; running chats reconnect after the current turn"
   zh-CN: "更改从下一轮起生效，运行中的对话在本轮结束后重连"
@@ -4454,3 +4368,296 @@ settings.resetNamed:
 settings.saved:
   en: "Setting saved"
   zh-CN: "设置已保存"
+
+settings.provider.account:
+  en: "Account"
+  zh-CN: "账号"
+
+settings.provider.actions:
+  en: "Provider actions"
+  zh-CN: "提供方操作"
+
+settings.provider.attention:
+  en: "Needs attention"
+  zh-CN: "需要处理"
+
+settings.provider.checking:
+  en: "Checking"
+  zh-CN: "检查中"
+
+settings.provider.ready:
+  en: "Ready"
+  zh-CN: "就绪"
+
+settings.provider.off:
+  en: "Off"
+  zh-CN: "已停用"
+
+settings.provider.attentionCount.one:
+  en: "%{count} needs attention"
+  zh-CN: "%{count} 个需要处理"
+
+settings.provider.attentionCount.other:
+  en: "%{count} need attention"
+  zh-CN: "%{count} 个需要处理"
+
+settings.provider.checkingCount:
+  en: "%{n} checking"
+  zh-CN: "%{n} 个检查中"
+
+settings.provider.readyCount:
+  en: "%{n} ready"
+  zh-CN: "%{n} 个就绪"
+
+settings.provider.offCount:
+  en: "%{n} off"
+  zh-CN: "%{n} 个已停用"
+
+settings.provider.checkingInstall:
+  en: "Checking install and sign-in…"
+  zh-CN: "正在检查安装和登录状态…"
+
+settings.provider.locate:
+  en: "Locate…"
+  zh-CN: "指定路径…"
+
+settings.provider.switchAccount:
+  en: "Switch account"
+  zh-CN: "切换账号"
+
+settings.provider.variableCount:
+  en: "%{n} configured"
+  zh-CN: "已配置 %{n} 个"
+
+settings.provider.detected:
+  en: "Detected on this Mac"
+  zh-CN: "本机已检测到"
+
+settings.provider.notInstalledGroup:
+  en: "Not installed"
+  zh-CN: "未安装"
+
+settings.provider.localDrivers:
+  en: "Other agents"
+  zh-CN: "其他智能体"
+
+settings.provider.installed:
+  en: "Installed"
+  zh-CN: "已安装"
+
+settings.provider.installedVersion:
+  en: "Installed · %{version}"
+  zh-CN: "已安装 · %{version}"
+
+settings.provider.needsBinary:
+  en: "Needs %{binary}"
+  zh-CN: "需要 %{binary}"
+
+settings.provider.addedCount:
+  en: "%{n} added"
+  zh-CN: "已添加 %{n} 个"
+
+settings.provider.installGuide:
+  en: "Install guide"
+  zh-CN: "安装指南"
+
+settings.provider.sameAccount:
+  en: "Same account as %{name}"
+  zh-CN: "沿用 %{name} 的账号"
+
+settings.provider.anotherClaude:
+  en: "Another Claude account"
+  zh-CN: "另一个 Claude 账号"
+
+settings.provider.anotherCodex:
+  en: "Another ChatGPT account"
+  zh-CN: "另一个 ChatGPT 账号"
+
+settings.provider.anotherDeepSeek:
+  en: "Separate DeepSeek config"
+  zh-CN: "独立 DeepSeek 配置"
+
+settings.provider.anotherPi:
+  en: "Another pi account"
+  zh-CN: "另一个 pi 账号"
+
+settings.provider.anotherOpenCode:
+  en: "Another OpenCode account"
+  zh-CN: "另一个 OpenCode 账号"
+
+settings.provider.claudeAccountHint:
+  en: "Separate config dir; multiple accounts not recommended"
+  zh-CN: "独立配置目录，不建议多账号"
+
+settings.provider.anotherCodexHint:
+  en: "Separate sign-in, shared sessions"
+  zh-CN: "独立登录，共享会话"
+
+settings.provider.editId:
+  en: "Edit instance ID"
+  zh-CN: "编辑实例 ID"
+
+settings.provider.advanced:
+  en: "Advanced"
+  zh-CN: "高级"
+
+settings.provider.addAndSignIn:
+  en: "Add and sign in"
+  zh-CN: "添加并登录"
+
+settings.provider.install:
+  en: "Install"
+  zh-CN: "安装"
+
+settings.provider.foundBinary:
+  en: "Found %{binary}"
+  zh-CN: "已找到 %{binary}"
+
+settings.provider.credentialSource:
+  en: "From %{path}"
+  zh-CN: "来自 %{path}"
+
+settings.provider.instanceAdded:
+  en: "%{name} was added."
+  zh-CN: "已添加 %{name}。"
+
+settings.provider.startChat:
+  en: "Start a chat"
+  zh-CN: "开始对话"
+
+settings.model.main:
+  en: "Main"
+  zh-CN: "主列表"
+
+settings.model.more:
+  en: "More"
+  zh-CN: "更多"
+
+settings.model.off:
+  en: "Off"
+  zh-CN: "隐藏"
+
+settings.model.newestOnly:
+  en: "Newest only"
+  zh-CN: "仅显示最新"
+
+settings.model.tierSummary:
+  en: "%{main} main · %{more} in More · %{off} off"
+  zh-CN: "主列表 %{main} · 更多 %{more} · 隐藏 %{off}"
+
+picker.moreModels:
+  en: "More models"
+  zh-CN: "更多模型"
+
+settings.provider.signInStep:
+  en: "Sign-in"
+  zh-CN: "登录"
+
+settings.provider.name:
+  en: "Name"
+  zh-CN: "名称"
+
+
+settings.provider.nameRequired:
+  en: "Enter a name."
+  zh-CN: "请输入名称。"
+
+settings.provider.commandRequired:
+  en: "Enter a command."
+  zh-CN: "请输入命令。"
+
+settings.registry.heading:
+  en: "More agents · ACP Registry"
+  zh-CN: "更多智能体 · ACP 注册表"
+
+settings.registry.search:
+  en: "Search agents"
+  zh-CN: "搜索智能体"
+
+settings.registry.searchCount:
+  en: "Search %{count} agents"
+  zh-CN: "搜索 %{count} 个智能体"
+
+settings.registry.custom:
+  en: "Custom command"
+  zh-CN: "自定义命令"
+
+settings.registry.added:
+  en: "Added"
+  zh-CN: "已添加"
+
+settings.registry.installPrompt:
+  en: "Install…"
+  zh-CN: "安装…"
+
+settings.registry.installing:
+  en: "Installing…"
+  zh-CN: "正在安装…"
+
+settings.registry.confirmTitle:
+  en: "Install %{name}?"
+  zh-CN: "安装 %{name}？"
+
+settings.registry.confirmDescription:
+  en: "Version %{version}"
+  zh-CN: "版本 %{version}"
+
+settings.registry.showAll:
+  en: "Show all"
+  zh-CN: "显示全部"
+
+settings.registry.about:
+  en: "About %{name}"
+  zh-CN: "关于 %{name}"
+
+settings.registry.loading:
+  en: "Loading…"
+  zh-CN: "加载中…"
+
+settings.registry.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
+settings.registry.empty:
+  en: "No matching agents"
+  zh-CN: "没有匹配的智能体"
+
+settings.registry.disconnected:
+  en: "Not connected to the daemon."
+  zh-CN: "未连接到 Daemon。"
+
+settings.registry.unavailable:
+  en: "The ACP Registry is unavailable."
+  zh-CN: "ACP 注册表暂不可用。"
+
+settings.registry.changed:
+  en: "This agent was updated in the registry. Choose it again."
+  zh-CN: "此智能体在注册表中已更新，请重新选择。"
+
+settings.registry.confirmationRequired:
+  en: "Install this agent first."
+  zh-CN: "请先安装此智能体。"
+
+settings.registry.requiresRunner:
+  en: "Needs %{runner}"
+  zh-CN: "需要 %{runner}"
+
+settings.registry.runnerUnavailable:
+  en: "Could not find the package manager in the daemon's PATH."
+  zh-CN: "Daemon 的 PATH 中找不到所需的包管理器。"
+
+settings.registry.downloadFailed:
+  en: "Could not download this version."
+  zh-CN: "无法下载此版本。"
+
+settings.registry.checksumMismatch:
+  en: "The download did not match the registry checksum."
+  zh-CN: "下载文件与注册表的校验和不一致。"
+
+settings.registry.archiveInvalid:
+  en: "The archive did not contain a valid agent executable."
+  zh-CN: "压缩包中没有有效的智能体可执行文件。"
+
+settings.registry.installFailed:
+  en: "Installation failed."
+  zh-CN: "安装失败。"

@@ -1,3 +1,4 @@
+pub mod acp_registry;
 pub mod attachment;
 pub mod checkpoint;
 pub mod context;

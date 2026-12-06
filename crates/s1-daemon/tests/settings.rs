@@ -388,6 +388,63 @@ async fn model_edit_does_not_restore_stale_provider_runtime() {
 }
 
 #[tokio::test]
+async fn provider_model_tiers_and_health_survive_resubscribe() {
+    use s1_protocol::settings::{AgentModelPatch, ModelTier};
+
+    let h = harness(Duration::ZERO).await;
+    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    for (model, tier) in [("older", ModelTier::More), ("hidden", ModelTier::Off)] {
+        update(
+            &h,
+            SettingsUpdateParams {
+                agent_model_patch: Some(AgentModelPatch {
+                    agent_id: "fake".into(),
+                    custom_models: Some(vec!["older".into(), "hidden".into(), "new".into()]),
+                    model_tiers: [(model.to_owned(), tier)].into(),
+                    ..AgentModelPatch::default()
+                }),
+                ..SettingsUpdateParams::default()
+            },
+        )
+        .await;
+    }
+    let (client_io, server_io) = tokio::io::duplex(1 << 20);
+    tokio::spawn(handle_connection(
+        h.engine.clone(),
+        Connection::new(server_io),
+    ));
+    let (client, _) = DaemonClient::over(Connection::new(client_io));
+    client.hello("settings-reconnect").await.unwrap();
+    let snapshot = client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let fake = snapshot
+        .agents
+        .iter()
+        .find(|agent| agent.agent_id == "fake")
+        .unwrap();
+    assert_eq!(fake.status, AgentStatus::Ready);
+    assert!(!fake.probe_pending);
+    assert!(fake.health.as_ref().unwrap().installed);
+    assert!(
+        fake.models
+            .iter()
+            .any(|model| model.model_id == "older" && model.more && !model.hidden)
+    );
+    assert!(
+        fake.models
+            .iter()
+            .any(|model| model.model_id == "hidden" && model.hidden && !model.more)
+    );
+    assert!(
+        fake.models
+            .iter()
+            .any(|model| model.model_id == "new" && !model.hidden && !model.more)
+    );
+    let preferences = snapshot.settings.agent_or_default("fake");
+    assert_eq!(preferences.more_models, ["older"]);
+    assert_eq!(preferences.hidden_models, ["hidden"]);
+}
+
+#[tokio::test]
 async fn disabled_agent_is_reported_and_refused() {
     let mut h = harness(Duration::ZERO).await;
     let existing = thread(&h).await;

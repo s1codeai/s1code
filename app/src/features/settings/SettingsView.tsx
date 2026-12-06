@@ -20,7 +20,7 @@ import { ProvidersPage, providersRows } from "./pages/Providers";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
 import { UsagePage, usageRows } from "./pages/Usage";
 import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
-import { selectProvider } from "./providers/selection";
+import { providerPage, selectProvider, showProviders } from "./providers/selection";
 import {
   backToSettingsNav,
   closeSettings,
@@ -62,6 +62,7 @@ const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
 
 export function openProviderSettings(id?: string) {
   if (id) selectProvider(id);
+  else showProviders();
   openSetting("providers");
   setSettingsOpen(true);
 }
@@ -137,7 +138,10 @@ function Nav(props: { compact?: boolean }) {
                         label={entry().label()}
                         tone="2"
                         selected={settingsPage() === entry().page && !props.compact && !searching()}
-                        onPress={() => openSetting(entry().page, undefined, id())}
+                        onPress={() => {
+                          if (entry().page === "providers") showProviders();
+                          openSetting(entry().page, undefined, id());
+                        }}
                       />
                     </View>
                   </>
@@ -211,7 +215,7 @@ function Content() {
     return !(searching() && !isNarrow()) && (page === "providers" || page === "usage") ? page : undefined;
   };
   effect(() => {
-    section();
+    if (section()?.page === "providers") providerPage();
     searching();
     if (!targetRow()) scroll?.scrollTo({ y: 0, animated: false });
   });
@@ -227,7 +231,7 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[980px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          classList={{ "max-w-[800px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <If when={!isNarrow() && searching()} else={<Page />}>
             <Results />

@@ -1,9 +1,10 @@
-import { signal, View } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, Target } from "../rows";
-import { agentSettings, refreshProvider, saveAgentSettings, source, type AgentView, type ModelView } from "../../../store/client";
+import { agentSettings, refreshProvider, saveAgentSettings, source, type AgentView, type ModelTier, type ModelView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
+import { Segmented } from "../../../ui/Segmented";
 import { Select, type SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
@@ -12,7 +13,7 @@ import { Txt } from "../../../ui/Txt";
 import { persist } from "../../shell/feedback";
 import { forProvider } from "../providers/selection";
 import { saveSetting } from "../save";
-import { effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
+import { configuredModel, effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
 
 const FAST = "fast";
 
@@ -52,23 +53,26 @@ const modelEntry = (agent: AgentView, model: ModelView) => forProvider(agent, se
   keywords: [model.modelId],
 }));
 
+export function providerModelListRows(agent: AgentView) {
+  return [modelRows(agent).list, ...agent.models.map((model) => modelEntry(agent, model))];
+}
+
 export function providerModelRows(agent: AgentView) {
   const entries = modelRows(agent);
   return [
     entries.default,
-    ...(effortsFor(agent, agentSettings(agent.agentId).defaultModel).length > 0 ? [entries.effort] : []),
+    ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId).defaultModel)).length > 0 ? [entries.effort] : []),
     ...(agent.kind === "claude" ? [entries.fast] : tiers(agent).length > 0 ? [entries.speed] : []),
-    entries.list,
-    ...agent.models.map((model) => modelEntry(agent, model)),
+    ...providerModelListRows(agent),
   ];
 }
 
 function ModelRow(props: { agent: AgentView; model: ModelView }) {
   const config = () => agentSettings(props.agent.agentId);
-  const setHidden = (hidden: boolean) => {
-    const others = config().hiddenModels.filter((id) => id !== props.model.modelId);
-    saveSetting(saveAgentSettings(props.agent.agentId, { hiddenModels: hidden ? [...others, props.model.modelId] : others }));
-  };
+  const tier = (): ModelTier => props.model.hidden ? "off" : props.model.more ? "more" : "main";
+  const changeTier = (tier: ModelTier) => saveSetting(saveAgentSettings(props.agent.agentId, {
+    modelTiers: { [props.model.modelId]: tier },
+  }));
   const favorite = () => config().favoriteModels.includes(props.model.modelId);
   const saveFavorite = () => {
     const id = props.model.modelId;
@@ -82,27 +86,11 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     const other = config().customModelNames.filter((entry) => entry.modelId !== modelId);
     persist(saveAgentSettings(props.agent.agentId, { customModelNames: [...other, { modelId, name }] }));
   };
-  const move = (direction: number) => {
-    const ids = props.agent.models.map((model) => model.modelId);
-    const from = ids.indexOf(props.model.modelId);
-    const to = from + direction;
-    if (!canMove(direction)) return;
-    const next = ids[to]!;
-    ids[to] = props.model.modelId;
-    ids[from] = next;
-    persist(saveAgentSettings(props.agent.agentId, { modelOrder: ids }));
-  };
-  const canMove = (direction: number) => {
-    const models = props.agent.models;
-    const other = models[models.findIndex((model) => model.modelId === props.model.modelId) + direction];
-    return other && (favorite() ? config().favoriteModels.includes(other.modelId) :
-      !config().favoriteModels.includes(other.modelId) && other.hidden === props.model.hidden);
-  };
   const removeCustom = () =>
     saveSetting(
       saveAgentSettings(props.agent.agentId, {
         customModels: config().customModels.filter((id) => id !== props.model.modelId),
-        hiddenModels: config().hiddenModels.filter((id) => id !== props.model.modelId),
+        modelTiers: { [props.model.modelId]: "main" },
         favoriteModels: config().favoriteModels.filter((id) => id !== props.model.modelId),
         modelOrder: config().modelOrder.filter((id) => id !== props.model.modelId),
       }),
@@ -138,41 +126,39 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
       <IconButton icon={favorite() ? "unpin" : "pin"} size={26} iconSize={14}
         label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
         disabled={source() !== "live"} onPress={saveFavorite} />
-      <If when={canMove(-1)}>
-        <IconButton icon="arrow-up" size={26} iconSize={14} label={t("settings.provider.modelUp")} disabled={source() !== "live"} onPress={() => move(-1)} />
-      </If>
-      <If when={canMove(1)}>
-        <IconButton icon="arrow-down" size={26} iconSize={14} label={t("settings.provider.modelDown")} disabled={source() !== "live"} onPress={() => move(1)} />
-      </If>
       <If when={props.model.custom}>
         <IconButton icon="rename" size={26} iconSize={14} label={t("settings.provider.modelName")} disabled={source() !== "live"} onPress={() => editing.update((open) => !open)} />
         <IconButton icon="trash" size={26} iconSize={14} label={t("settings.model.remove")} onPress={removeCustom} />
       </If>
-      <Switch
+      <Segmented
         label={t("settings.model.visible", { model: props.model.name })}
-        checked={!props.model.hidden}
         disabled={source() !== "live"}
-        onChange={(checked) => setHidden(!checked)}
-        testID={`model-${props.agent.agentId}-${props.model.modelId}-visible`}
+        value={tier()}
+        options={[
+          { value: "main", label: t("settings.model.main"), testID: `model-${props.agent.agentId}-${props.model.modelId}-main` },
+          { value: "more", label: t("settings.model.more"), testID: `model-${props.agent.agentId}-${props.model.modelId}-more` },
+          { value: "off", label: t("settings.model.off"), testID: `model-${props.agent.agentId}-${props.model.modelId}-off` },
+        ]}
+        onChange={(value) => changeTier(value === "more" || value === "off" ? value : "main")}
       />
     </Row>
   );
 }
 
-function ModelList(props: { agent: AgentView }) {
+export function ProviderModelList(props: { agent: AgentView }) {
   const query = signal("");
   const needle = () => query().trim().toLowerCase();
   const shown = () =>
     props.agent.models.filter((model) => !needle() || model.modelId.toLowerCase().includes(needle()) || model.name.toLowerCase().includes(needle()));
   const exact = () => props.agent.models.some((model) => model.modelId.toLowerCase() === needle());
   const canAdd = () => needle().length > 0 && !exact() && !/\s/.test(query().trim());
-  const builtIn = () => props.agent.models.filter((model) => !model.custom);
-  const allHidden = () => builtIn().every((model) => model.hidden);
-  const toggleBuiltIn = () => {
-    const ids = builtIn().map((model) => model.modelId);
-    const keep = agentSettings(props.agent.agentId).hiddenModels.filter((id) => !ids.includes(id));
-    persist(saveAgentSettings(props.agent.agentId, { hiddenModels: allHidden() ? keep : [...keep, ...ids] }));
+  const older = () => {
+    const pinned = agentSettings(props.agent.agentId).favoriteModels;
+    return props.agent.models.filter((model) => model.legacy && !model.hidden && !model.more && !pinned.includes(model.modelId));
   };
+  const newestOnly = () => persist(saveAgentSettings(props.agent.agentId, {
+    modelTiers: Object.fromEntries(older().map((model) => [model.modelId, "more"])),
+  }));
   const add = () => {
     if (!canAdd()) return;
     const id = query().trim();
@@ -181,10 +167,10 @@ function ModelList(props: { agent: AgentView }) {
     saveSetting(saveAgentSettings(props.agent.agentId, { customModels: [...config.customModels, id] }));
   };
   return (
-    <View class="pt-2.5">
+    <View>
       <SettingCard testID={`models-${props.agent.agentId}`}>
         <Target entry={modelRows(props.agent).list}>
-          <View class="mx-3 flex-row items-center gap-1.5 border-t border-line-1 py-2.5">
+          <View class="mx-3 flex-row flex-wrap items-center gap-1.5 border-t border-line-1 py-2.5">
             <SearchField
               testID={`models-${props.agent.agentId}-search`}
               placeholder={t("settings.model.search")}
@@ -192,16 +178,10 @@ function ModelList(props: { agent: AgentView }) {
               onChange={(value) => query.set(value)}
               onSubmit={add}
             />
+            <Button label={t("settings.model.newestOnly")} variant="outline" testID="models-newest-only" disabled={!older().length || source() !== "live"} onPress={newestOnly} />
             <IconButton icon="refresh" size={26} iconSize={14} label={t("settings.model.refresh")} onPress={() => persist(refreshProvider(props.agent.agentId))} />
           </View>
         </Target>
-        <If when={builtIn().length > 0}>
-          <SettingRow dense title={t("settings.provider.discoveredModels")}>
-            <Button variant="outline" disabled={source() !== "live"}
-              label={allHidden() ? t("settings.provider.enableAllModels") : t("settings.provider.disableAllModels")}
-              onPress={toggleBuiltIn} />
-          </SettingRow>
-        </If>
         <Each of={shown()} key={(model) => model.modelId}>
           {(model) => <ModelRow agent={props.agent} model={model()} />}
         </Each>
@@ -218,17 +198,18 @@ function ModelList(props: { agent: AgentView }) {
   );
 }
 
-export function ProviderModels(props: { agent: AgentView }) {
+export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; children?: JSX.Element }) {
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id());
+  const currentModel = () => configuredModel(props.agent, config().defaultModel);
   const live = () => source() === "live";
   const isClaude = () => props.agent.kind === "claude";
   const tierList = () => tiers(props.agent);
   const entries = () => modelRows(props.agent);
   return (
-    <View testID={`agent-models-${id()}`}>
-      <SettingGroup label={t("settings.page.models")}>
-        <Row entry={entries().default} description={t("settings.model.defaultHint")}>
+    <>
+      <SettingGroup label={t("settings.group.newChats")}>
+        <Row entry={entries().default}>
           <Select
             testID={`agent-${id()}-default-model`}
             label={t("settings.model.default")}
@@ -238,20 +219,20 @@ export function ProviderModels(props: { agent: AgentView }) {
             onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultModel: value }))}
           />
         </Row>
-        <If when={effortsFor(props.agent, config().defaultModel).length > 0}>
-          <Row entry={entries().effort} description={t("settings.model.effortHint")}>
+        <If when={effortsFor(props.agent, currentModel()).length > 0}>
+          <Row entry={entries().effort}>
             <Select
               testID={`agent-${id()}-default-effort`}
               label={t("settings.model.effort")}
               value={config().defaultEffort}
               disabled={!live()}
-              options={effortOptions(props.agent, config().defaultModel)}
+              options={effortOptions(props.agent, currentModel())}
               onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultEffort: value }))}
             />
           </Row>
         </If>
-        <If when={isClaude()}>
-          <Row entry={entries().fast} effect={t("settings.effect.nextTurn")} description={t("settings.model.fastHint")}>
+        <If when={!props.basic && isClaude()}>
+          <Row entry={entries().fast} effect={t("settings.effect.nextTurn")}>
             <Switch
               testID={`agent-${id()}-fast`}
               label={t("settings.model.fast")}
@@ -261,8 +242,8 @@ export function ProviderModels(props: { agent: AgentView }) {
             />
           </Row>
         </If>
-        <If when={!isClaude() && tierList().length > 0}>
-          <Row entry={entries().speed} effect={t("settings.effect.nextTurn")} description={t("settings.model.speedHint")}>
+        <If when={!props.basic && !isClaude() && tierList().length > 0}>
+          <Row entry={entries().speed} effect={t("settings.effect.nextTurn")}>
             <Select
               testID={`agent-${id()}-tier`}
               label={t("settings.model.speed")}
@@ -276,8 +257,8 @@ export function ProviderModels(props: { agent: AgentView }) {
             />
           </Row>
         </If>
+        {props.children}
       </SettingGroup>
-      <ModelList agent={props.agent} />
-    </View>
+    </>
   );
 }

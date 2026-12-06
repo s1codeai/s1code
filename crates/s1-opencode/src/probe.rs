@@ -119,9 +119,9 @@ fn fingerprint(catalog: &Value) -> Vec<String> {
                 model["providerName"],
                 variants,
                 model["family"],
-                model["released"],
-                model["deprecated"],
-                model["price"]
+                model["time"]["released"],
+                model["status"],
+                model["cost"]
             ])
             .to_string()
         })

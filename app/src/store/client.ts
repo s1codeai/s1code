@@ -19,12 +19,15 @@ import {
   type ItemView,
   type PermissionMode,
   type ProjectView,
+  type RegistryAgentView,
   type SettingsView,
   type WorkspaceRequest,
   type WorktreeOptionsView,
   type ThreadView,
   type TurnView,
 } from "s1-native";
+
+export type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "s1-native";
 
 export type {
   ActionCode,
@@ -224,7 +227,12 @@ export function startNewThreadOnBranch(thread: ThreadView) {
   });
 }
 
-export function startNewThread(projectId?: string) {
+const draftAgent = signal<string | null>(null);
+export const draftAgentId = () => draftAgent();
+export const clearDraftAgent = () => draftAgent.set(null);
+
+export function startNewThread(projectId?: string, providerId?: string) {
+  draftAgent.set(providerId ?? null);
   workspaceSeed.set(null);
   if (projectId) preferredProjectSignal.set(projectId);
   releaseThread();
@@ -283,6 +291,7 @@ export function agentSettings(agentId: string): AgentSettingsView {
       agentId,
       displayName: "",
       shadowHomePath: "",
+      registryAgentId: "",
       enabled: true,
       binaryPath: "",
       homeDir: "",
@@ -290,6 +299,7 @@ export function agentSettings(agentId: string): AgentSettingsView {
       env: [],
       customModels: [],
       hiddenModels: [],
+      moreModels: [],
       favoriteModels: [],
       modelOrder: [],
       customModelNames: [],
@@ -305,10 +315,12 @@ export function updateSettings(patch: Record<string, unknown>): Promise<ActionRe
   return Client.updateSettings(LOCAL, JSON.stringify(patch));
 }
 
+export type ModelTier = "main" | "more" | "off";
+
 type AgentModelChange = Partial<Pick<AgentSettingsView,
-  "customModels" | "hiddenModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
+  "customModels" | "hiddenModels" | "moreModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
   "defaultModel" | "defaultEffort" | "serviceTier" | "autoCompact"
->>;
+>> & { modelTiers?: Record<string, ModelTier> };
 
 export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
   return updateSettings({
@@ -316,6 +328,8 @@ export function saveAgentSettings(agentId: string, change: AgentModelChange): Pr
       agent_id: agentId,
       custom_models: change.customModels,
       hidden_models: change.hiddenModels,
+      more_models: change.moreModels,
+      model_tiers: change.modelTiers,
       favorite_models: change.favoriteModels,
       model_order: change.modelOrder,
       custom_model_names: change.customModelNames && Object.fromEntries(change.customModelNames.map(({ modelId, name }) => [modelId, name])),
@@ -336,6 +350,7 @@ export function saveProvider(
   instanceId: string,
   driver: AgentKind,
   fields: ProviderChange,
+  registry?: RegistryAgentView,
 ): Promise<ActionResult> {
   const patch = {
     display_name: fields.displayName,
@@ -350,10 +365,24 @@ export function saveProvider(
   };
   return updateSettings({
     provider_instance_mutation: operation === "create"
-      ? { operation, instance_id: instanceId, instance: { driver, ...patch } }
+      ? { operation, instance_id: instanceId, instance: {
+          driver,
+          ...patch,
+          acp_registry: registry && {
+            agent_id: registry.agentId,
+            version: registry.version,
+            distribution: registry.distribution,
+          },
+        } }
       : { operation, instance_id: instanceId, driver, patch },
   });
 }
+
+export const acpRegistrySearch = (query: string) => Client.acpRegistrySearch(query);
+export const acpRegistryPrepare = (agent: RegistryAgentView, install: boolean) =>
+  Client.acpRegistryPrepare(agent.agentId, agent.version, agent.distribution, install);
+export const providerUsesRegistryAgent = (agentId: string) =>
+  settingsSignal().agents.some((instance) => instance.registryAgentId === agentId);
 
 export function removeProvider(instanceId: string): Promise<ActionResult> {
   return updateSettings({ provider_instance_mutation: { operation: "remove", instance_id: instanceId } });

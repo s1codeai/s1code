@@ -1,3 +1,4 @@
+mod acp_registry;
 pub mod attachments;
 pub mod awake;
 mod branch_generation;
@@ -12,6 +13,7 @@ pub mod git;
 pub mod hub;
 pub mod launcher;
 pub mod mcp;
+mod model_age;
 pub mod rollback;
 pub mod runtime;
 pub mod scratch;

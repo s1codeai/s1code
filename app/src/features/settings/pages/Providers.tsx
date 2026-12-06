@@ -1,29 +1,34 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, agents, refreshAgents, refreshProvider, removeProvider, saveAgentSettings, saveMaintenance, saveProvider, settings, source, type AgentSettingsView, type AgentView } from "../../../store/client";
+import { tn } from "../../../i18n/format";
+import { agentSettings, agents, localEnvironment, refreshAgents, refreshProvider, removeProvider, saveAgentSettings, saveMaintenance, saveProvider, settings, type AgentSettingsView, type AgentView } from "../../../store/client";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
-import { isWide } from "../../../ui/layout";
 import { ListItem } from "../../../ui/ListItem";
+import { Menu, MenuIconTrigger, MenuItem } from "../../../ui/Menu";
 import { Select } from "../../../ui/Select";
-import { SettingBlock, SettingGroup, SettingRow } from "../../../ui/Setting";
+import { SettingBlock, SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { askConfirm } from "../../shell/confirm";
-import { persist } from "../../shell/feedback";
-import { Row, settingText, Target } from "../rows";
+import { persist, report } from "../../shell/feedback";
+import { configuredModel, effortLabel, modelName } from "../common";
+import { targetRow } from "../navigation";
+import { Row, settingText, Target, type SettingEntry } from "../rows";
 import { saveSetting } from "../save";
 import { AddProvider } from "../providers/AddProvider";
 import { EnvironmentEditor } from "../providers/EnvironmentEditor";
 import { ProviderLogin, supportsLogin } from "../providers/Login";
-import { driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
-import { forProvider, selectedProvider, selectProvider } from "../providers/selection";
-import { ProviderStatus, providerVersion } from "../providers/status";
-import { ProviderModels, providerModelRows } from "./Models";
+import { ProviderBreadcrumb } from "../providers/ProviderBreadcrumb";
+import { ProviderDisclosure } from "../providers/ProviderDisclosure";
+import { configHomes, driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
+import { addProvider, forProvider, providerPage, selectProvider, showProviders, type ProviderAction } from "../providers/selection";
+import { providerChecking, ProviderStatus, providerVersion } from "../providers/status";
+import { ProviderDefaults, ProviderModelList, providerModelListRows, providerModelRows } from "./Models";
 
-const live = () => source() === "live";
+const live = () => localEnvironment()?.connection === "online";
 
 const rows = {
   add: settingText("settings.provider.add"),
@@ -34,10 +39,9 @@ function providerRows(agent: AgentView) {
   const runtime: RuntimeEntries = {};
   for (const [field, entry] of Object.entries(runtimeEntries(agent.kind))) runtime[field as keyof RuntimeEntries] = forProvider(agent, entry);
   return {
-    provider: forProvider(agent, settingText("settings.agent.enabled", {
-      label: agent.name,
-      args: { agent: agent.name },
-      aliases: ["settings.agent.status", "settings.agent.checkNow"],
+    provider: forProvider(agent, settingText("settings.agent.enabled", { label: agent.name, args: { agent: agent.name } })),
+    account: forProvider(agent, settingText("settings.provider.account", {
+      aliases: ["settings.agent.checkNow", "settings.provider.switchAccount", "settings.provider.signIn"],
     })),
     displayName: forProvider(agent, settingText("settings.provider.displayName")),
     runtime,
@@ -51,6 +55,7 @@ export const providersRows = () => [
     const entries = providerRows(agent);
     return [
       entries.provider,
+      entries.account,
       entries.displayName,
       ...Object.values(entries.runtime),
       ...(agent.capabilities.autoCompact ? [entries.autoCompact] : []),
@@ -58,146 +63,237 @@ export const providersRows = () => [
       ...providerModelRows(agent),
     ];
   }),
-  rows.add,
-  rows.healthInterval,
+  { ...rows.add, open: addProvider },
+  { ...rows.healthInterval, open: showProviders },
 ];
 
-function Version(props: { value?: string | null }) {
-  return (
-    <If when={props.value}>
-      {(value) => <Txt size="code" tone="4" lines={1}>{providerVersion(value())}</Txt>}
-    </If>
-  );
+const groups = [
+  { id: "attention", label: () => t("settings.provider.attention"), count: (n: number) => tn("settings.provider.attentionCount", n) },
+  { id: "checking", label: () => t("settings.provider.checking"), count: (n: number) => t("settings.provider.checkingCount", { n }) },
+  { id: "ready", label: () => t("settings.provider.ready"), count: (n: number) => t("settings.provider.readyCount", { n }) },
+  { id: "off", label: () => t("settings.provider.off"), count: (n: number) => t("settings.provider.offCount", { n }) },
+] as const;
+
+function providerGroup(agent: AgentView): typeof groups[number]["id"] {
+  if (!agent.enabled) return "off";
+  if (providerChecking(agent)) return "checking";
+  if (agent.health) {
+    return agent.health.state === "ready" || (agent.health.message === "signInUnchecked" && agent.models.length > 0)
+      ? "ready" : "attention";
+  }
+  return agent.status === "ready" ? "ready" : "attention";
 }
 
-function ProviderRow(props: { agent: AgentView; selected: boolean }) {
+function defaultLabel(agent: AgentView): string {
+  const config = agentSettings(agent.agentId);
+  const model = configuredModel(agent, config.defaultModel);
+  const effort = config.defaultEffort || agent.models.find((entry) => entry.modelId === model)?.defaultEffort;
+  return [model ? modelName(agent, model) : t("settings.model.agentDefault"), effort && effortLabel(effort)].filter(Boolean).join(" · ");
+}
+
+function ProviderRow(props: { agent: AgentView }) {
+  const id = () => props.agent.agentId;
+  const action = (): ProviderAction | undefined => {
+    if (providerGroup(props.agent) !== "attention") return;
+    if (props.agent.health?.authStatus === "unauthenticated" && supportsLogin(props.agent.kind)) return "signIn";
+    if (props.agent.status === "notInstalled" && !props.agent.health?.installed) return "locate";
+  };
   return (
-    <Target entry={providerRows(props.agent).provider}>
-    <View class="flex-row items-center gap-2 pr-2">
+    <View class="mx-2 flex-row items-center gap-2 border-t border-line-1 py-1 pr-1">
       <View class="min-w-0 flex-1">
         <ListItem
-          testID={`provider-row-${props.agent.agentId}`}
+          testID={`provider-row-${id()}`}
           label={props.agent.name}
           leading={<AgentLogo kind={props.agent.kind} size={18} />}
-          caption={<Version value={props.agent.version} />}
-          description={<ProviderStatus agent={props.agent} />}
-          selected={props.selected}
-          onPress={() => selectProvider(props.agent.agentId)}
+          description={props.agent.enabled ? <ProviderStatus agent={props.agent} /> : undefined}
+          trailing={providerGroup(props.agent) === "ready" ? (
+            <View class="max-w-[192px]"><Txt size="small" tone="3" lines={1}>{defaultLabel(props.agent)}</Txt></View>
+          ) :
+            undefined}
+          onPress={() => selectProvider(id())}
         />
       </View>
+      <If when={action()}>
+        {(fix) => <Button label={fix() === "signIn" ? t("settings.provider.signIn") : t("settings.provider.locate")} variant="outline"
+          disabled={!live()} onPress={() => {
+            selectProvider(id(), fix());
+            if (fix() === "locate") {
+              const runtime = providerRows(props.agent).runtime;
+              const field = props.agent.health?.message === "shadowHomeInvalid" ? runtime.shadowHomePath : runtime.binaryPath;
+              if (field) targetRow.set(field.id);
+            }
+          }} testID={`provider-fix-${id()}`} />}
+      </If>
       <Switch
-        testID={`provider-enabled-${props.agent.agentId}`}
+        testID={`provider-toggle-${id()}`}
         label={t("settings.agent.enabled", { agent: props.agent.name })}
         checked={props.agent.enabled}
         disabled={!live()}
-        onChange={(enabled) => saveSetting(saveProvider("patch", props.agent.agentId, props.agent.kind, { enabled }))}
+        onChange={(enabled) => saveSetting(saveProvider("patch", id(), props.agent.kind, { enabled }))}
       />
     </View>
-    </Target>
   );
 }
 
-function Detail(props: { agent: AgentView }) {
-  const config = () => agentSettings(props.agent.agentId);
-  const checking = signal(false);
-  const save = (change: Partial<AgentSettingsView>) => saveSetting(saveProvider("patch", props.agent.agentId, props.agent.kind, change));
-  const entries = providerRows(props.agent);
-  const check = () => {
-    checking.set(true);
-    persist(refreshProvider(props.agent.agentId).finally(() => checking.set(false)));
-  };
+function Detail(props: { agent: AgentView; action?: ProviderAction }) {
+  const id = () => props.agent.agentId;
+  const config = () => agentSettings(id());
+  const rename = signal(false);
+  const signingIn = signal(props.action === "signIn");
+  const save = (change: Partial<AgentSettingsView>) => saveSetting(saveProvider("patch", id(), props.agent.kind, change));
+  const entries = () => providerRows(props.agent);
+  const reveal = (entries: SettingEntry[]) => entries.some((entry) => targetRow() === entry.id);
+  const loginReady = () => props.agent.enabled && !!props.agent.health?.installed;
+  const verb = () => props.agent.health?.authStatus === "authenticated" ? t("settings.provider.switchAccount") : t("settings.provider.signIn");
   const remove = async () => {
-    const { agentId, name } = props.agent;
-    if (await askConfirm({
+    const name = props.agent.name;
+    if (!await askConfirm({
       title: t("settings.provider.remove"),
       target: { icon: "terminal", name },
       body: t("settings.provider.removeHint"),
       action: t("settings.provider.remove"),
       destructive: true,
-    })) persist(removeProvider(agentId));
+    })) return;
+    const result = await removeProvider(id());
+    if (result.ok) showProviders();
+    else report(result);
   };
+  const modelSummary = () => {
+    const models = props.agent.models;
+    return t("settings.model.tierSummary", {
+      main: models.filter((model) => !model.hidden && !model.more).length,
+      more: models.filter((model) => model.more).length,
+      off: models.filter((model) => model.hidden).length,
+    });
+  };
+  const runtimeSummary = () => [
+    config().binaryPath || props.agent.command,
+    config().homeDir || configHomes[props.agent.kind]?.[1],
+    config().shadowHomePath,
+    config().launchArgs,
+  ].filter(Boolean).join(" · ");
   return (
-    <View class="min-w-0 flex-1" testID={`provider-detail-${props.agent.agentId}`}>
-      <View class="flex-row items-center gap-2 px-2">
-        <AgentLogo kind={props.agent.kind} size={18} />
-        <Txt size="title" weight="medium" shrink lines={1}>{props.agent.name}</Txt>
-        <Version value={props.agent.version} />
-      </View>
-      <SettingGroup label={t("settings.agent.status")}>
-        <SettingRow title={t("settings.agent.status")} editor={<ProviderStatus agent={props.agent} detail />}>
-          <Button variant="outline" icon="refresh" label={t("settings.agent.checkNow")} busy={checking()} disabled={!live() || !props.agent.enabled}
-            onPress={check} testID="provider-check-now" />
-        </SettingRow>
-        <If when={live() && props.agent.enabled && supportsLogin(props.agent.kind) && props.agent.health?.installed && props.agent.health.authStatus !== "authenticated"}>
-          <SettingBlock><ProviderLogin id={props.agent.agentId} kind={props.agent.kind} /></SettingBlock>
+    <View testID={`provider-detail-${id()}`}>
+      <ProviderBreadcrumb title={props.agent.name} back={showProviders} />
+      <Target entry={entries().provider}>
+        <View class="min-h-14 flex-row items-center gap-3 px-2 pt-1">
+          <View class="size-10 shrink-0 items-center justify-center rounded-(--radius-card) bg-surface-1">
+            <AgentLogo kind={props.agent.kind} size={18} />
+          </View>
+          <Target entry={entries().displayName}>
+            <View class="min-w-0 flex-1">
+              <If when={rename()} else={
+                <View class="flex-row items-center gap-1">
+                  <Txt size="heading" weight="medium" shrink lines={1}>{props.agent.name}</Txt>
+                  <IconButton icon="rename" label={t("settings.provider.displayName")} disabled={!live()} onPress={() => rename.set(true)} testID="provider-rename" />
+                </View>
+              }>
+                <View class="flex-row items-center gap-1">
+                  <TextField width="full" autoFocus label={t("settings.provider.displayName")} placeholder={driverName(props.agent.kind)}
+                    value={props.agent.name} disabled={!live()} onCommit={(displayName) => { save({ displayName }); rename.set(false); }}
+                    testID="provider-display-name" />
+                  <Button label={t("common.close")} onPress={() => rename.set(false)} />
+                </View>
+              </If>
+              <Txt size="code" tone="4" lines={1}>{[id(), props.agent.version && providerVersion(props.agent.version)].filter(Boolean).join(" · ")}</Txt>
+            </View>
+          </Target>
+          <Switch
+            testID={`provider-enabled-${id()}`}
+            label={t("settings.agent.enabled", { agent: props.agent.name })}
+            checked={props.agent.enabled}
+            disabled={!live()}
+            onChange={(enabled) => save({ enabled })}
+          />
+          <If when={props.agent.removable}>
+            <Menu label={t("settings.provider.actions")} align="end" trigger={<MenuIconTrigger icon="more" label={t("settings.provider.actions")} testID="provider-menu" />}>
+              <MenuItem icon="trash" label={t("settings.provider.remove")} disabled={!live()} onSelect={() => void remove()} testID="provider-remove" />
+            </Menu>
+          </If>
+        </View>
+      </Target>
+      <SettingGroup label={t("settings.provider.account")}>
+        <Target entry={entries().account}>
+          <SettingRow title={t("settings.provider.account")} editor={<ProviderStatus agent={props.agent} detail />}>
+            <Button variant="outline" icon="refresh" label={t("settings.agent.checkNow")}
+              busy={props.agent.probePending} disabled={!live() || !props.agent.enabled || props.agent.probePending}
+              onPress={() => persist(refreshProvider(id()))} testID="provider-check-now" />
+            <If when={loginReady() && supportsLogin(props.agent.kind) && !signingIn()}>
+              <Button variant="outline" icon="terminal" label={verb()} disabled={!live()}
+                onPress={() => signingIn.set(true)} testID="provider-sign-in" />
+            </If>
+          </SettingRow>
+        </Target>
+        <If when={loginReady() && (signingIn() || !supportsLogin(props.agent.kind))}>
+          <SettingBlock>
+            <ProviderLogin id={id()} kind={props.agent.kind} label={verb()} autoStart={signingIn()} onClose={() => signingIn.set(false)} />
+          </SettingBlock>
         </If>
       </SettingGroup>
-      <SettingGroup>
-        <Target entry={entries.displayName}>
-        <SettingBlock>
-          <View class="gap-1.5">
-            <Txt>{t("settings.provider.displayName")}</Txt>
-            <View class="flex-row">
-              <TextField width="full" label={t("settings.provider.displayName")} placeholder={driverName(props.agent.kind)}
-                value={config().displayName} disabled={!live()} onCommit={(displayName) => save({ displayName })} testID="provider-display-name" />
-            </View>
-          </View>
-        </SettingBlock>
-        </Target>
-      </SettingGroup>
-      <SettingGroup label={t("settings.provider.runtime")}>
-        <SettingBlock>
-          <View class="gap-3">
-            <Txt size="small" tone="3">{t("settings.effect.runtime")}</Txt>
-            <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${props.agent.agentId}`}
-              entries={entries.runtime} onChange={(field, value) => save({ [field]: value })} />
-          </View>
-        </SettingBlock>
+      <ProviderDefaults agent={props.agent}>
         <If when={props.agent.capabilities.autoCompact}>
-          <Row entry={entries.autoCompact} description={t("settings.agent.autoCompactHint")}>
+          <Row entry={entries().autoCompact} description={t("settings.agent.autoCompactHint")}>
             <Switch
-              testID={`provider-${props.agent.agentId}-auto-compact`}
+              testID={`provider-${id()}-auto-compact`}
               label={t("context.autoCompact")}
               checked={config().autoCompact}
               disabled={!live()}
-              onChange={(checked) => saveSetting(saveAgentSettings(props.agent.agentId, { autoCompact: checked }))}
+              onChange={(checked) => saveSetting(saveAgentSettings(id(), { autoCompact: checked }))}
             />
           </Row>
         </If>
-      </SettingGroup>
-      <SettingGroup label={t("settings.agent.env")}>
-        <Target entry={entries.env}>
-        <SettingBlock>
-          <EnvironmentEditor values={config().env} disabled={!live()} save={(env) => save({ env })} />
-        </SettingBlock>
-        </Target>
-      </SettingGroup>
-      <ProviderModels agent={props.agent} />
-      <If when={props.agent.removable}>
-        <View class="mt-5 flex-row justify-end">
-          <Button variant="outline" icon="trash" label={t("settings.provider.remove")} disabled={!live()} onPress={() => void remove()} testID="provider-remove" />
-        </View>
-      </If>
+      </ProviderDefaults>
+      <View class="pt-6">
+        <SettingCard>
+        <ProviderDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" reveal={reveal(providerModelListRows(props.agent))}>
+          <ProviderModelList agent={props.agent} />
+        </ProviderDisclosure>
+        <ProviderDisclosure title={t("settings.provider.runtime")} detail={runtimeSummary()} testID="provider-runtime"
+          reveal={props.action === "locate" || reveal(Object.values(entries().runtime))}>
+          <SettingBlock>
+            <View class="gap-3">
+              <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${id()}`}
+                entries={entries().runtime} onChange={(field, value) => save({ [field]: value })} />
+              <Txt size="small" tone="4">{t("settings.effect.runtime")}</Txt>
+            </View>
+          </SettingBlock>
+        </ProviderDisclosure>
+        <ProviderDisclosure title={t("settings.agent.env")} detail={t("settings.provider.variableCount", { n: config().env.length })}
+          testID="provider-environment" reveal={reveal([entries().env])}>
+          <Target entry={entries().env}>
+            <SettingBlock>
+              <EnvironmentEditor values={config().env} disabled={!live()} save={(env) => save({ env })} />
+            </SettingBlock>
+          </Target>
+        </ProviderDisclosure>
+        </SettingCard>
+      </View>
     </View>
   );
 }
 
-export function ProvidersPage() {
-  const selected = () => {
-    const agent = agents().find((entry) => entry.agentId === selectedProvider()) ?? agents()[0];
-    return agent ? [agent] : [];
-  };
-  const checking = signal(false);
-  const adding = signal(false);
+function Overview() {
   const now = signal(Date.now());
+  const checking = signal(false);
   effect(() => {
     const clock = setInterval(() => now.set(Date.now()), 30_000);
     return () => clearInterval(clock);
   });
-  const lastCheck = () => Math.max(0, ...agents().map((agent) => agent.checkedAt ?? 0));
+  const populated = () => groups.map((group) => ({
+    ...group,
+    agents: agents().filter((agent) => providerGroup(agent) === group.id),
+  })).filter((group) => group.agents.length);
+  const summary = () => {
+    const groups = populated();
+    return ["ready", "attention", "checking", "off"].flatMap((id) => {
+      const group = groups.find((entry) => entry.id === id);
+      return group ? [group.count(group.agents.length)] : [];
+    }).join(" · ");
+  };
   const checkLabel = () => {
-    if (!lastCheck()) return t("settings.agent.checkNow");
-    const minutes = Math.floor((now() - lastCheck()) / 60_000);
+    const checked = Math.max(0, ...agents().map((agent) => agent.checkedAt ?? 0));
+    if (!checked) return t("settings.agent.checkNow");
+    const minutes = Math.floor((now() - checked) / 60_000);
     return minutes < 1 ? t("settings.provider.checkedNow") : t("settings.provider.checkedMinutes", { n: minutes });
   };
   const checkAll = () => {
@@ -205,41 +301,70 @@ export function ProvidersPage() {
     persist(refreshAgents().finally(() => checking.set(false)));
   };
   return (
-    <View testID="settings-page-providers">
-      <View class="mb-5 flex-row flex-wrap items-center gap-2 px-2">
-        <Txt size="heading" weight="medium" grow>{t("settings.page.providers")}</Txt>
-        <IconButton icon="plus" label={t("settings.provider.add")} disabled={!live()} onPress={() => adding.set(true)} testID="provider-add" />
-        <Button variant="outline" icon="refresh"
-          label={checkLabel()}
-          busy={checking()} disabled={!live()} onPress={checkAll} testID="providers-check-all" />
-      </View>
-      <View class="gap-4" classList={{ "flex-row items-start": isWide() }}>
-        <View class="shrink-0 gap-1 rounded-(--radius-card) border border-line-1 bg-surface-1 p-1"
-          classList={{ "w-[300px]": isWide(), "w-full": !isWide() }}>
-          <Each of={agents()} key={(agent) => agent.agentId}>
-            {(agent) => <ProviderRow agent={agent()} selected={selected()[0]?.agentId === agent().agentId} />}
-          </Each>
-          <Target entry={rows.add}>
-            <ListItem icon="plus" label={t("settings.provider.add")} disabled={!live()} onPress={() => adding.set(true)} testID="provider-add-row" />
-          </Target>
+    <>
+      <View class="flex-row flex-wrap items-start gap-2 px-2">
+        <View class="min-w-0 flex-1 gap-1">
+          <Txt size="heading" weight="medium">{t("settings.page.providers")}</Txt>
+          <Txt size="small" tone="3">{summary()}</Txt>
         </View>
-        <Each of={selected()} key={(agent) => agent.agentId}>
-          {(agent) => <Detail agent={agent()} />}
-        </Each>
+        <Button variant="outline" icon="refresh" label={checkLabel()} busy={checking()} disabled={!live() || checking()}
+          onPress={checkAll} testID="providers-check-all" />
+        <Button variant="solid" icon="plus" label={t("settings.model.add")} onPress={addProvider} testID="provider-add" />
       </View>
-      <SettingGroup label={t("settings.group.health")}>
-        <Row entry={rows.healthInterval} effect={t("settings.effect.health")} description={t("settings.healthIntervalHint")}>
-          <Select
-            testID="setting-health-interval"
-            label={t("settings.healthInterval")}
-            value={String(settings().healthCheckMinutes)}
-            disabled={!live()}
-            options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
-            onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
-          />
-        </Row>
-      </SettingGroup>
-      <If when={adding()}><AddProvider close={() => adding.set(false)} created={selectProvider} /></If>
+      <Each of={populated()} key={(group) => group.id}>
+        {(group) => (
+          <View testID={`providers-group-${group().id}`}>
+            <SettingGroup label={group().label()}>
+              <Each of={group().agents} key={(agent) => agent.agentId}>
+                {(agent) => <ProviderRow agent={agent()} />}
+              </Each>
+            </SettingGroup>
+          </View>
+        )}
+      </Each>
+    </>
+  );
+}
+
+function HealthInterval() {
+  return (
+    <SettingGroup label={t("settings.group.health")}>
+      <Row entry={rows.healthInterval}>
+        <Select
+          testID="setting-health-interval"
+          label={t("settings.healthInterval")}
+          value={String(settings().healthCheckMinutes)}
+          disabled={!live()}
+          options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
+          onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
+        />
+      </Row>
+    </SettingGroup>
+  );
+}
+
+export function ProvidersPage() {
+  const detail = () => {
+    const page = providerPage();
+    if (page.type !== "detail") return [];
+    const agent = agents().find((entry) => entry.agentId === page.id);
+    return agent ? [{ agent, action: page.action }] : [];
+  };
+  const inline = () => !agents().length && providerPage().type !== "add" && targetRow() !== rows.healthInterval.id;
+  return (
+    <View testID="settings-page-providers">
+      <If when={providerPage().type === "add" || inline()} else={
+        <If when={detail().length > 0} else={<><Overview /><HealthInterval /></>}>
+          <Each of={detail()} key={(page) => page.agent.agentId}>
+            {(page) => <Detail agent={page().agent} action={page().action} />}
+          </Each>
+        </If>
+      }>
+        <Target entry={rows.add}>
+          <AddProvider inline={inline()} begin={addProvider} close={showProviders} created={selectProvider} />
+        </Target>
+        <If when={inline()}><HealthInterval /></If>
+      </If>
     </View>
   );
 }

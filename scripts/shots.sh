@@ -17,13 +17,27 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+case "$file" in
+  app/App.test.tsx|app/visual/settings.test.tsx)
+    export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py" ;;
+esac
 if [ "$file" = "app/visual/settings.test.tsx" ]; then
   mkdir -p "$work/home"
   cp "$root/crates/s1-codex/tests/support/fake_app_server.py" "$work/codex-fixture"
+  python3 - "$work/codex-fixture" <<'PYTHON'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+source = path.read_text()
+source = source.replace('"email": None, "planType": "plus"', '"email": "coder@example.invalid", "planType": "plus"')
+source = source.replace('"model": "o9-mini", "isDefault": False', '"model": "gpt-5.5", "isDefault": False')
+source = source.replace('"model": "gpt-6-luna", "isDefault": True', '"model": "gpt-6-luna", "isDefault": True, "supportedReasoningEfforts": [{"reasoningEffort": "medium"}, {"reasoningEffort": "high"}], "defaultReasoningEffort": "medium"')
+path.write_text(source)
+PYTHON
   chmod +x "$work/codex-fixture"
   cat > "$work/home/settings.json" <<EOF
 {"providers_migrated":true,"provider_instances":{
-  "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture"}},
+  "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture","home_path":"$work/codex-home"}},
   "claude":{"driver":"claude","config":{"binary_path":"$work/missing-claude"}},
   "codex-work":{"driver":"codex","display_name":"Codex Work","enabled":false}
 }}

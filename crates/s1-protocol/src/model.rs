@@ -251,6 +251,10 @@ pub struct ModelInfo {
     pub custom: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legacy: bool,
 }
 
 impl ModelInfo {
@@ -287,6 +291,7 @@ impl AgentKind {
             Self::Codex => Some("CODEX_HOME"),
             Self::Dsh => Some("DSH_HOME"),
             Self::Pi => Some("PI_CODING_AGENT_DIR"),
+            Self::Opencode => Some("XDG_DATA_HOME"),
             _ => None,
         }
     }
@@ -407,6 +412,10 @@ pub enum ProviderStatusMessage {
 pub struct ProviderHealth {
     pub state: ProviderState,
     pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
     pub auth: ProviderAuth,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<ProviderStatusMessage>,
@@ -424,6 +433,8 @@ pub struct AgentInfo {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<ModelInfo>,
     pub status: AgentStatus,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub probe_pending: bool,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub kind: AgentKind,

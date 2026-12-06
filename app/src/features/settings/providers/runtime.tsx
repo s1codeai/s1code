@@ -5,7 +5,7 @@ import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { settingText, Target, type SettingEntry } from "../rows";
 
-export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode", "acp"] as const;
+export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode"] as const;
 
 export function driverName(kind: AgentKind): string {
   switch (kind) {
@@ -20,17 +20,18 @@ export function driverName(kind: AgentKind): string {
   }
 }
 
-const homes: Partial<Record<AgentKind, [string, string]>> = {
+export const configHomes: Partial<Record<AgentKind, [string, string]>> = {
   claude: ["CLAUDE_CONFIG_DIR", "~/.claude"],
   codex: ["CODEX_HOME", "~/.codex"],
   dsh: ["DSH_HOME", "~/.dsh"],
   pi: ["PI_CODING_AGENT_DIR", "~/.pi/agent"],
+  opencode: ["XDG_DATA_HOME", "~/.local/share"],
 };
 
 export type RuntimeEntries = Partial<Record<keyof RuntimeValues, SettingEntry>>;
 
 export function runtimeEntries(kind: AgentKind): RuntimeEntries {
-  const home = homes[kind];
+  const home = configHomes[kind];
   return {
     binaryPath: kind === "acp" ? settingText("settings.provider.command") : settingText("settings.agent.executable"),
     ...(home ? { homeDir: settingText("settings.agent.configDir", { label: t("settings.provider.home", { variable: home[0] }), keywords: [home[0]] }) } : {}),
@@ -74,7 +75,7 @@ export function RuntimeFields(props: {
   return (
     <View class="gap-3">
       {field("binaryPath", props.kind === "acp" ? t("settings.provider.command") : t("settings.agent.executable"), props.kind === "acp" ? "" : props.kind)}
-      <If when={homes[props.kind]}>
+      <If when={configHomes[props.kind]}>
         {(home) => field("homeDir", t("settings.provider.home", { variable: home()[0] }), home()[1])}
       </If>
       <If when={props.kind === "codex"}>

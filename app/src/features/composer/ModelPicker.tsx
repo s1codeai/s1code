@@ -2,14 +2,17 @@ import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { agentSettings, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
 import { AgentLogo } from "../../ui/AgentLogo";
+import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
 import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
+import { Pressable } from "../../ui/Pressable";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
-import { effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
+import { Txt } from "../../ui/Txt";
+import { configuredModel, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
 import { persist } from "../shell/feedback";
 import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
@@ -38,10 +41,7 @@ export function pickerName(agent: AgentView | undefined, agentId: string | undef
 
 export function effectiveModel(agent: AgentView | undefined, explicit: string): string {
   if (explicit || !agent) return explicit;
-  const visible = visibleModels(agent);
-  const saved = agentSettings(agent.agentId).defaultModel;
-  if (saved && agent.models.some((entry) => entry.modelId === saved)) return saved;
-  return visible.find((entry) => entry.isDefault)?.modelId ?? visible[0]?.modelId ?? "";
+  return configuredModel(agent, agentSettings(agent.agentId).defaultModel);
 }
 
 export function effectiveEffort(agent: AgentView | undefined, model: string, explicit: string): string {
@@ -193,27 +193,35 @@ function PermissionMenu(props: { modes: PermissionMode[]; mode: PermissionMode; 
 function PickerBody(props: ModelPickerProps) {
   const focus = signal<string | undefined>(props.agentId);
   const query = signal("");
+  const moreOpen = signal(false);
   const agent = () => props.catalog.find((entry) => entry.agentId === focus());
   const sameAgent = () => focus() === props.agentId;
   const model = () => effectiveModel(agent(), sameAgent() ? props.model : agentSettings(focus() ?? "").defaultModel);
-  const choices = computed(() => modelChoices(visibleModels(agent())));
+  const all = computed(() => modelChoices(visibleModels(agent())));
+  const main = computed(() => modelChoices(visibleModels(agent(), false)));
+  const more = computed(() => modelChoices(visibleModels(agent()).filter((model) => model.more)));
+  const needle = () => query().trim().toLowerCase();
+  const choices = () => needle() ? all() : [...main(), ...more()];
   const chosen = () => choices().find((choice) => choice.modelId === model() || choice.variants.some((variant) => variant.modelId === model()));
   const chosenModel = () => agent()?.models.find((entry) => entry.modelId === model());
   const effort = () => effectiveEffort(agent(), model(), sameAgent() ? props.effort : agentSettings(focus() ?? "").defaultEffort);
-  const list = () => {
-    const needle = query().trim().toLowerCase();
-    const all = choices();
-    if (!needle && agent()?.kind === "fake") return all.filter((entry) => featuredScenarios.has(entry.modelId));
-    if (!needle) return all;
-    return all.filter((entry) =>
-      entry.name.toLowerCase().includes(needle) ||
-      entry.modelId.toLowerCase().includes(needle) ||
-      entry.variants.some((variant) => variant.modelId.toLowerCase().includes(needle))
+  const fold = () => !needle() && more().length > 0;
+  const direct = () => {
+    if (!needle() && agent()?.kind === "fake" && !more().length) {
+      return main().filter((entry) => featuredScenarios.has(entry.modelId));
+    }
+    if (!needle()) return main();
+    return all().filter((entry) =>
+      entry.name.toLowerCase().includes(needle()) ||
+      entry.modelId.toLowerCase().includes(needle()) ||
+      entry.variants.some((variant) => variant.modelId.toLowerCase().includes(needle()))
     );
   };
+  const list = () => fold() && moreOpen() ? [...direct(), ...more()] : direct();
   const kind = () => agent()?.kind ?? "";
   const showKeys = () => !isNarrow();
   const focusAgent = (id: string) => {
+    if (id !== focus()) moreOpen.set(false);
     focus.set(id);
     query.set("");
   };
@@ -254,6 +262,20 @@ function PickerBody(props: ModelPickerProps) {
       onChoose={chooseEffort}
     />
   );
+  const row = (entry: () => ModelChoice) => {
+    const shortcut = () => list().findIndex((choice) => choice.modelId === entry().modelId) + 1;
+    return (
+      <PickerRow
+        testID={`model-${entry().modelId}`}
+        label={entry().name}
+        leading={<AgentLogo kind={kind()} />}
+        checked={chosen()?.modelId === entry().modelId}
+        shortcutColumn={showKeys()}
+        shortcut={shortcut() <= 9 ? `mod+${shortcut()}` : undefined}
+        onPress={() => pick(entry())}
+      />
+    );
+  };
   for (let index = 1; index <= 9; index += 1) {
     keymap.bind(`mod+${index}`, () => {
       const entry = list()[index - 1];
@@ -283,19 +305,20 @@ function PickerBody(props: ModelPickerProps) {
             <If when={agent()?.available && choices().length === 0 && !query()}>
               <PickerRow label={t("picker.useAgent", { agent: agent()?.name ?? "" })} checked={sameAgent()} onPress={() => commit("", "")} />
             </If>
-            <Each of={list()} key={(entry) => entry.modelId}>
-              {(entry) => (
-                <PickerRow
-                  testID={`model-${entry().modelId}`}
-                  label={entry().name}
-                  leading={<AgentLogo kind={kind()} />}
-                  checked={chosen()?.modelId === entry().modelId}
-                  shortcutColumn={showKeys()}
-                  shortcut={list().indexOf(entry()) < 9 ? `mod+${list().indexOf(entry()) + 1}` : undefined}
-                  onPress={() => pick(entry())}
-                />
-              )}
-            </Each>
+            <Each of={direct()} key={(entry) => entry.modelId}>{row}</Each>
+            <If when={fold()}>
+              <View class="mt-1 border-t border-line-1 pt-1">
+                <Pressable testID="picker-more-models" label={t("picker.moreModels")} shape="option"
+                  selected={moreOpen()} onPress={() => moreOpen.update((open) => !open)}>
+                  <Icon name={moreOpen() ? "chevron-down" : "chevron-right"} size={12} tone="3" />
+                  <Txt grow tone="3">{t("picker.moreModels")}</Txt>
+                  <Txt size="small" tone="4">{String(more().length)}</Txt>
+                </Pressable>
+              </View>
+              <If when={moreOpen()}>
+                <Each of={more()} key={(entry) => entry.modelId}>{row}</Each>
+              </If>
+            </If>
             <If when={list().length === 0 && query().length > 0}>
               <PickerNote text={t("picker.noMatch")} />
             </If>

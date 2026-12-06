@@ -3,7 +3,9 @@ import { t } from "nsh/i18n";
 import {
   agentSettings,
   agents,
+  clearDraftAgent,
   clearDraftWorkspaceSeed,
+  draftAgentId,
   draftWorkspaceSeed,
   ensureScratchProject,
   environmentOf,
@@ -60,7 +62,7 @@ function chosenMode(): PermissionMode {
 
 function chosenModel(agent: AgentView | undefined): { model: string; effort: string } {
   if (!agent) return { model: "", effort: "" };
-  const picked = modelChoice();
+  const picked = draftAgentId() ? null : modelChoice();
   if (picked && picked.agentId === agent.agentId) return { model: picked.model, effort: picked.effort };
   const config = agentSettings(agent.agentId);
   return { model: config.defaultModel, effort: config.defaultEffort };
@@ -85,7 +87,7 @@ function chooseNoWorkspace() {
 
 function chosenAgent(): AgentView | undefined {
   const ready = agents().filter((agent) => agent.available);
-  const preferred = [modelChoice()?.agentId, chosenProject()?.defaultAgentId, settings().defaultAgentId];
+  const preferred = [draftAgentId(), modelChoice()?.agentId, chosenProject()?.defaultAgentId, settings().defaultAgentId];
   for (const id of preferred) {
     const match = id ? ready.find((agent) => agent.agentId === id) : undefined;
     if (match) return match;
@@ -309,6 +311,7 @@ function Compose() {
   };
   const choose = (agentId: string, model: string, effort: string) => {
     modelChoice.set({ agentId, model, effort });
+    clearDraftAgent();
   };
   return (
     <View class="relative w-full gap-2">

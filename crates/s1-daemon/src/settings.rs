@@ -274,6 +274,7 @@ impl SettingsStore {
             let instance_changed = match (old_config, new_config) {
                 (Some(old), Some(new)) => {
                     old.driver != new.driver
+                        || old.acp_registry != new.acp_registry
                         || old.config.shadow_home_path != new.config.shadow_home_path
                 }
                 (None, None) => false,
@@ -289,6 +290,7 @@ impl SettingsStore {
             }
             if old.custom_models != new.custom_models
                 || old.hidden_models != new.hidden_models
+                || old.more_models != new.more_models
                 || old.favorite_models != new.favorite_models
                 || old.model_order != new.model_order
                 || old.custom_model_names != new.custom_model_names
@@ -413,7 +415,17 @@ fn mutate_provider(
     };
     validate_agent(&agent)?;
     agent = normalize(agent);
-    if instance.driver == AgentKind::Acp && agent.binary().is_none() {
+    if let Some(registry) = &instance.acp_registry
+        && (instance.driver != AgentKind::Acp
+            || registry.launch.is_none()
+            || registry.auth_method_id.as_deref().is_some_and(has_control))
+    {
+        return Err(invalid("acp_registry"));
+    }
+    if instance.driver == AgentKind::Acp
+        && agent.binary().is_none()
+        && instance.acp_registry.is_none()
+    {
         return Err(invalid("binary_path"));
     }
     instance.take_legacy_runtime(&mut agent);
@@ -467,6 +479,7 @@ fn validate_agent(agent: &AgentSettings) -> Result<(), RpcError> {
     for (field, list) in [
         ("custom_models", &agent.custom_models),
         ("hidden_models", &agent.hidden_models),
+        ("more_models", &agent.more_models),
         ("favorite_models", &agent.favorite_models),
         ("model_order", &agent.model_order),
     ] {
@@ -514,6 +527,11 @@ fn normalize(mut agent: AgentSettings) -> AgentSettings {
     agent.custom_models = custom;
     agent.hidden_models.sort();
     agent.hidden_models.dedup();
+    agent.more_models.sort();
+    agent.more_models.dedup();
+    agent
+        .more_models
+        .retain(|id| agent.hidden_models.binary_search(id).is_err());
     agent.favorite_models.sort();
     agent.favorite_models.dedup();
     let mut seen = std::collections::BTreeSet::new();

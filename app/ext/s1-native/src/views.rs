@@ -46,6 +46,8 @@ pub struct ModelView {
     pub is_default: bool,
     pub custom: bool,
     pub hidden: bool,
+    pub more: bool,
+    pub legacy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -143,6 +145,7 @@ pub struct AgentView {
     pub name: String,
     pub available: bool,
     pub status: AgentStatus,
+    pub probe_pending: bool,
     pub version: Option<String>,
     pub enabled: bool,
     pub kind: AgentKind,
@@ -159,6 +162,8 @@ pub struct AgentView {
 pub struct ProviderHealthView {
     pub state: crate::codes::ProviderState,
     pub installed: bool,
+    pub executable: Option<String>,
+    pub config_dir: Option<String>,
     pub auth_status: crate::codes::ProviderAuthStatus,
     pub auth_type: String,
     pub auth_label: String,
@@ -207,6 +212,7 @@ pub struct AgentSettingsView {
     pub agent_id: String,
     pub display_name: String,
     pub shadow_home_path: String,
+    pub registry_agent_id: String,
     pub enabled: bool,
     pub binary_path: String,
     pub home_dir: String,
@@ -214,6 +220,7 @@ pub struct AgentSettingsView {
     pub env: Vec<EnvVarView>,
     pub custom_models: Vec<String>,
     pub hidden_models: Vec<String>,
+    pub more_models: Vec<String>,
     pub favorite_models: Vec<String>,
     pub model_order: Vec<String>,
     pub custom_model_names: Vec<CustomModelNameView>,
@@ -606,6 +613,8 @@ fn model(m: &ModelInfo) -> ModelView {
         is_default: m.is_default,
         custom: m.custom,
         hidden: m.hidden,
+        more: m.more,
+        legacy: m.legacy,
     }
 }
 
@@ -630,6 +639,7 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         name: a.name.clone(),
         available: a.available,
         status: a.status.into(),
+        probe_pending: a.probe_pending,
         version: a.version.clone(),
         enabled: a.enabled,
         kind: a.kind.into(),
@@ -641,6 +651,8 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         health: a.health.as_ref().map(|health| ProviderHealthView {
             state: health.state.into(),
             installed: health.installed,
+            executable: health.executable.clone(),
+            config_dir: health.config_dir.clone(),
             auth_status: health.auth.status.into(),
             auth_type: text(&health.auth.kind),
             auth_label: text(&health.auth.label),
@@ -663,6 +675,10 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
         shadow_home_path: provider
             .map(|p| text(&p.config.shadow_home_path))
             .unwrap_or_default(),
+        registry_agent_id: provider
+            .and_then(|p| p.acp_registry.as_ref())
+            .map(|registry| registry.target.agent_id.clone())
+            .unwrap_or_default(),
         enabled: a.enabled,
         binary_path: text(&a.binary_path),
         home_dir: text(&a.home_dir),
@@ -677,6 +693,7 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
             .collect(),
         custom_models: a.custom_models.clone(),
         hidden_models: a.hidden_models.clone(),
+        more_models: a.more_models.clone(),
         favorite_models: a.favorite_models.clone(),
         model_order: a.model_order.clone(),
         custom_model_names: a

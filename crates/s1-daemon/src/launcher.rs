@@ -21,7 +21,71 @@ use crate::settings::SettingsStore;
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
 type Limits = Arc<Mutex<HashMap<String, UsageLimits>>>;
-type ProbeResult = (ProviderStatus, Timestamp, bool);
+type ProbeResult = (ProviderStatus, Timestamp, bool, ProbeLocation);
+
+#[derive(Clone, Default)]
+struct ProbeLocation {
+    executable: Option<String>,
+    config_dir: Option<String>,
+}
+
+impl ProbeLocation {
+    async fn read(kind: AgentKind, command: &LaunchCommand) -> Self {
+        let program = Path::new(&command.program);
+        let candidates = if command.program.contains(std::path::MAIN_SEPARATOR) {
+            vec![program.to_owned()]
+        } else {
+            command
+                .env
+                .get("PATH")
+                .into_iter()
+                .flat_map(std::env::split_paths)
+                .map(|path| path.join(program))
+                .collect()
+        };
+        let mut executable = None;
+        for candidate in candidates {
+            if tokio::fs::metadata(&candidate)
+                .await
+                .is_ok_and(|file| is_executable(&file))
+            {
+                executable = std::path::absolute(candidate)
+                    .ok()
+                    .map(|path| path.to_string_lossy().into_owned());
+                break;
+            }
+        }
+        let config_dir = match kind {
+            AgentKind::Claude => Some(("CLAUDE_CONFIG_DIR", "~/.claude")),
+            AgentKind::Codex => Some(("CODEX_HOME", "~/.codex")),
+            AgentKind::Dsh => Some(("DSH_HOME", "~/.dsh")),
+            AgentKind::Pi => Some(("PI_CODING_AGENT_DIR", "~/.pi/agent")),
+            AgentKind::Opencode => Some(("XDG_DATA_HOME", "~/.local/share")),
+            _ => None,
+        }
+        .map(|(variable, fallback)| {
+            expand_home(
+                command.env.get(variable).map_or(fallback, String::as_str),
+                &command.env,
+            )
+        });
+        Self {
+            executable,
+            config_dir,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn is_executable(file: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    file.is_file() && file.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(file: &std::fs::Metadata) -> bool {
+    file.is_file()
+}
 
 #[derive(Default)]
 struct StatusCache {
@@ -76,9 +140,9 @@ fn provider_health(
 ) -> Option<ProviderHealth> {
     use ProviderState::*;
     use ProviderStatusMessage::*;
-    let installed = result.is_some_and(|(s, _, _)| s.installed);
+    let installed = result.is_some_and(|(s, _, _, _)| s.installed);
     let auth = result
-        .map(|(status, _, _)| ProviderAuth {
+        .map(|(status, _, _, _)| ProviderAuth {
             status: match status.authenticated {
                 Some(true) => ProviderAuthStatus::Authenticated,
                 Some(false) => ProviderAuthStatus::Unauthenticated,
@@ -95,14 +159,14 @@ fn provider_health(
         (Error, Some(ShadowHomeInvalid))
     } else if !installed {
         (Error, Some(CliMissing))
-    } else if result.is_some_and(|(s, _, _)| s.version_unsupported) {
+    } else if result.is_some_and(|(s, _, _, _)| s.version_unsupported) {
         (Error, Some(VersionUnsupported))
     } else if auth.status == ProviderAuthStatus::Unauthenticated {
         (Warning, Some(SignInRequired))
     } else if kind == AgentKind::Agy && auth.status == ProviderAuthStatus::Unknown {
         (Warning, Some(SignInUnchecked))
     } else if auth.status == ProviderAuthStatus::Unknown
-        && result.is_some_and(|(s, _, _)| s.models.is_empty())
+        && result.is_some_and(|(s, _, _, _)| s.models.is_empty())
     {
         (Warning, Some(CheckIncomplete))
     } else {
@@ -111,6 +175,8 @@ fn provider_health(
     Some(ProviderHealth {
         state,
         installed,
+        executable: result.and_then(|(_, _, _, location)| location.executable.clone()),
+        config_dir: result.and_then(|(_, _, _, location)| location.config_dir.clone()),
         auth,
         message,
     })
@@ -129,11 +195,15 @@ fn merge_models(
     catalog: &[ModelInfo],
     settings: &AgentSettings,
     efforts: &[String],
+    kind: AgentKind,
 ) -> Vec<ModelInfo> {
     let mut list: Vec<ModelInfo> = catalog
         .iter()
         .map(|m| ModelInfo {
             hidden: settings.hidden_models.contains(&m.model_id),
+            more: settings.more_models.contains(&m.model_id)
+                && !settings.hidden_models.contains(&m.model_id),
+            legacy: m.legacy || crate::model_age::legacy(kind, &m.model_id),
             custom: false,
             ..m.clone()
         })
@@ -146,14 +216,17 @@ fn merge_models(
             efforts: efforts.to_vec(),
             custom: true,
             hidden: settings.hidden_models.contains(id),
+            more: settings.more_models.contains(id) && !settings.hidden_models.contains(id),
             ..ModelInfo::new(id, settings.custom_model_names.get(id).unwrap_or(id))
         });
     }
     list.sort_by_key(|model| {
-        let group = if settings.favorite_models.contains(&model.model_id) {
-            0
-        } else if model.hidden {
+        let group = if model.hidden {
+            3
+        } else if model.more {
             2
+        } else if settings.favorite_models.contains(&model.model_id) {
+            0
         } else {
             1
         };
@@ -299,7 +372,36 @@ impl Launcher {
     }
 
     fn command(&self, spec: &AgentSpec, settings: &Settings) -> std::io::Result<LaunchCommand> {
-        let mut command = self.effective(spec, &settings.agent_or_default(&spec.id));
+        let agent = settings.agent_or_default(&spec.id);
+        let mut command = self.effective(spec, &agent);
+        if let Some(registry) = settings
+            .provider_instances
+            .get(&spec.id)
+            .and_then(|instance| instance.acp_registry.as_ref())
+        {
+            let launch = registry
+                .launch
+                .as_ref()
+                .ok_or(std::io::ErrorKind::NotFound)?;
+            if agent.binary().is_none() {
+                command.program.clone_from(&launch.executable);
+            }
+            if agent.args().is_none() {
+                command.args.clone_from(&launch.args);
+            }
+            command.env.extend(launch.env.clone());
+            command.env.extend(agent.env);
+            if let Some(bin) = Path::new(&launch.executable).parent()
+                && let Some(path) = command.env.get("PATH")
+                && let Ok(path) = std::env::join_paths(
+                    std::iter::once(bin.to_owned()).chain(std::env::split_paths(path)),
+                )
+            {
+                command
+                    .env
+                    .insert("PATH".into(), path.to_string_lossy().into_owned());
+            }
+        }
         if let Some(shadow) = settings
             .provider_instances
             .get(&spec.id)
@@ -415,7 +517,7 @@ impl Launcher {
 
     pub fn forget(&self, agent_id: &str) {
         let mut statuses = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((status, _, _)) = statuses.results.remove(agent_id)
+        if let Some((status, _, _, _)) = statuses.results.remove(agent_id)
             && !status.models.is_empty()
         {
             statuses.retained.insert(agent_id.to_owned(), status.models);
@@ -449,9 +551,13 @@ impl Launcher {
 
     pub fn agents(&self) -> Vec<AgentInfo> {
         let settings = self.settings.get();
-        let (statuses, retained) = {
+        let (statuses, retained, pending) = {
             let cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
-            (cache.results.clone(), cache.retained.clone())
+            (
+                cache.results.clone(),
+                cache.retained.clone(),
+                cache.pending.clone(),
+            )
         };
         let limits = self
             .limits
@@ -476,7 +582,7 @@ impl Launcher {
                 let provider = self.provider(&spec);
                 let provider_efforts = provider.as_ref().map(|p| p.efforts()).unwrap_or_default();
                 let catalog = entry
-                    .map(|(s, _, _)| s.models.as_slice())
+                    .map(|(s, _, _, _)| s.models.as_slice())
                     .filter(|models| !models.is_empty())
                     .or_else(|| retained.get(&spec.id).map(Vec::as_slice))
                     .unwrap_or_default();
@@ -486,14 +592,23 @@ impl Launcher {
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
                     available: status == AgentStatus::Ready,
-                    version: entry.and_then(|(s, _, _)| s.version.clone()),
-                    models: merge_models(catalog, &agent, &efforts),
+                    version: entry.and_then(|(s, _, _, _)| s.version.clone()),
+                    models: merge_models(catalog, &agent, &efforts, spec.kind),
+                    probe_pending: agent.enabled && pending.contains_key(&spec.id),
                     status,
                     enabled: agent.enabled,
                     kind: spec.kind,
-                    command: Some(self.effective(&spec, &agent).program),
+                    command: Some(
+                        settings
+                            .provider_instances
+                            .get(&spec.id)
+                            .and_then(|instance| instance.acp_registry.as_ref()?.launch.as_ref())
+                            .filter(|_| agent.binary().is_none())
+                            .map(|launch| launch.executable.clone())
+                            .unwrap_or_else(|| self.effective(&spec, &agent).program),
+                    ),
                     efforts,
-                    checked_at: entry.map(|(_, at, _)| *at),
+                    checked_at: entry.map(|(_, at, _, _)| *at),
                     health,
                     removable: self.registry.get(&spec.id).is_none(),
                     limits: limits.get(&spec.id).cloned(),
@@ -519,13 +634,25 @@ impl Launcher {
             .filter_map(|spec| {
                 let provider = self.provider(&spec)?;
                 let command = self.command(&spec, &settings);
+                let shadow_home = settings
+                    .provider_instances
+                    .get(&spec.id)
+                    .is_some_and(|instance| instance.config.shadow_home_path.is_some());
                 cache.pending.insert(spec.id.clone(), generation);
+                let kind = spec.kind;
                 Some((spec.id, async move {
                     match command {
-                        Ok(command) => (provider.probe(command).await, false),
+                        Ok(command) => {
+                            let location = ProbeLocation::read(kind, &command).await;
+                            (provider.probe(command).await, false, location)
+                        }
                         Err(error) => {
-                            tracing::warn!(%error, "cannot prepare Codex shadow home");
-                            (ProviderStatus::default(), true)
+                            tracing::warn!(%error, "cannot prepare provider command");
+                            (
+                                ProviderStatus::default(),
+                                shadow_home,
+                                ProbeLocation::default(),
+                            )
                         }
                     }
                 }))
@@ -541,25 +668,28 @@ impl Launcher {
                 .collect();
             let mut changed = false;
             for (id, handle) in handles {
-                let Ok((mut status, shadow_error)) = handle.await else {
-                    continue;
-                };
+                let result = handle.await;
                 let mut cache = statuses.lock().unwrap_or_else(|e| e.into_inner());
                 if cache.pending.get(&id) != Some(&generation) {
                     continue;
                 }
                 cache.pending.remove(&id);
+                let Ok((mut status, shadow_error, location)) = result else {
+                    continue;
+                };
                 if let Some(fresh) = status.limits.take() {
                     changed |= merge_limits(&limits, &id, fresh);
                 }
                 if cache
                     .results
                     .get(&id)
-                    .is_none_or(|(old, _, error)| old != &status || *error != shadow_error)
+                    .is_none_or(|(old, _, error, _)| old != &status || *error != shadow_error)
                 {
                     changed = true;
                 }
-                cache.results.insert(id, (status, now_ms(), shadow_error));
+                cache
+                    .results
+                    .insert(id, (status, now_ms(), shadow_error, location));
             }
             changed
         })
@@ -692,6 +822,7 @@ mod tests {
             },
             1,
             false,
+            ProbeLocation::default(),
         );
         let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
         assert_eq!(health.state, ProviderState::Ready);
@@ -727,7 +858,12 @@ mod tests {
             version_unsupported: true,
             ..ProviderStatus::default()
         };
-        let health = provider_health(AgentKind::Opencode, true, Some(&(status, 1, false))).unwrap();
+        let health = provider_health(
+            AgentKind::Opencode,
+            true,
+            Some(&(status, 1, false, ProbeLocation::default())),
+        )
+        .unwrap();
         assert_eq!(health.state, ProviderState::Error);
         assert_eq!(
             health.message,
@@ -794,7 +930,21 @@ mod tests {
         assert!(claude.checked_at.is_some());
         let codex = after.iter().find(|a| a.agent_id == "codex").unwrap();
         assert_eq!(codex.status, AgentStatus::Unauthenticated);
-        assert!(!launcher.refresh().await);
+        let pending = launcher.refresh();
+        let rechecking = launcher
+            .agents()
+            .into_iter()
+            .find(|a| a.agent_id == "claude")
+            .unwrap();
+        assert!(rechecking.probe_pending);
+        assert!(rechecking.available);
+        assert!(!pending.await);
+        let settled = launcher
+            .agents()
+            .into_iter()
+            .find(|a| a.agent_id == "claude")
+            .unwrap();
+        assert!(!settled.probe_pending);
     }
 
     #[test]

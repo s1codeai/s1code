@@ -151,6 +151,19 @@ impl Client {
         run(&env_id, Ok(Action::UpdateSettings(Box::new(params)))).await
     }
 
+    pub async fn acp_registry_search(query: String) -> crate::acp_registry::RegistryCatalogView {
+        crate::acp_registry::search(&query).await
+    }
+
+    pub async fn acp_registry_prepare(
+        agent_id: String,
+        version: String,
+        distribution: crate::acp_registry::RegistryDistribution,
+        install: bool,
+    ) -> Option<crate::acp_registry::RegistryFailure> {
+        crate::acp_registry::prepare(agent_id, version, distribution, install).await
+    }
+
     pub async fn refresh_agents(env_id: String) -> ActionResult {
         run(&env_id, Ok(Action::RefreshAgents)).await
     }

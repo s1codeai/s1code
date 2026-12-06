@@ -413,6 +413,26 @@ status = "doing"
 note = "Capabilities 已声明权限档位、plan、插话、提问、附件类型、额度上报、rollback，PR 36 增加 compact 与 auto_compact 并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。"
 date = "2026-12-06"
 
+[items."M8.10"]
+status = "doing"
+note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+date = "2026-12-06"
+
+[items."M8.11"]
+status = "doing"
+note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+date = "2026-12-06"
+
+[items."M8.12"]
+status = "doing"
+note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+date = "2026-12-06"
+
+[items."M8.13"]
+status = "doing"
+note = "分支 feat/provider-settings-redesign 已完成实现与验证，待 PR 合入"
+date = "2026-12-06"
+
 [items."M8.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
@@ -462,7 +482,7 @@ date = "2026-12-06"
 [items."M8.T23"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
-note = "agy 已用真实安装录制；dsh 尚未录制。"
+note = "agy 已用真实安装录制；dsh 尚未录制回放，2026-12-06 用真实 dsh 0.2.2-rc.5 经隔离 Daemon 跑通对话、写文件工具调用与审批。"
 date = "2026-12-06"
 
 [items."M9.10"]
