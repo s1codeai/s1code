@@ -889,7 +889,7 @@ test("the provider wizard configures Codex and creates and removes a custom ACP 
   await app.waitFor("id:setting-health-interval-5", { state: "gone" });
   await app.press("id:provider-add");
   await app.waitFor("id:provider-driver-codex");
-  await app.keyboard.press("escape");
+  await app.press("id:provider-wizard >> id:dialog-close");
   await app.waitFor("id:provider-wizard", { state: "gone" });
   expect(app.shows("id:settings-page-providers")).toBe(true);
   await app.press("id:provider-add");
@@ -937,7 +937,8 @@ test("the provider wizard configures Codex and creates and removes a custom ACP 
   await app.keyboard.press("backspace");
   expect(app.value("id:provider-wizard-id")).toBe("acp_acp_fixture");
   expect(app.enabled("id:provider-wizard-next")).toBe(false);
-  await app.keyboard.press("escape");
+  await app.press("id:provider-wizard >> id:dialog-close");
+  await app.waitFor("id:provider-wizard", { state: "gone" });
   await app.press("id:provider-remove");
   await app.press("id:confirm-accept");
   await app.waitFor("id:provider-row-acp_acp_fixture", { state: "gone" });
