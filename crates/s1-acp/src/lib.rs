@@ -1,4 +1,6 @@
 mod agy_children;
+mod client_policy;
+pub mod mcp;
 pub mod probe;
 pub mod profile;
 pub mod protocol;
@@ -146,6 +148,16 @@ mod tests {
         assert_eq!(meta.models[0].name, "deepseek-v4-flash");
         assert!(meta.models[0].is_default);
         assert_eq!(meta.models[0].default_effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn serializes_the_agents_effort_label_separately_from_its_id() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/dsh-discovery.json")).unwrap();
+        let meta = parse_session_meta(&fixture["session_new"]);
+        let model = serde_json::to_value(&meta.models[0]).unwrap();
+        assert_eq!(model["efforts"][0], "off");
+        assert_eq!(model["effort_names"]["off"], "Off");
     }
 
     #[test]

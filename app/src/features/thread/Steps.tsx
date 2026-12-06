@@ -12,7 +12,7 @@ import { describeItem, exploredSummary } from "./describe";
 import { CodeText, CommandOutput, prettyStructured, ToolDetail } from "./ToolDetail";
 import { DiffBlock } from "./DiffBlock";
 import { relativePath } from "./paths";
-import { itemKey } from "./rows";
+import { itemKey, isProviderFailure } from "./rows";
 import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { StepLine } from "./StepLine";
@@ -230,6 +230,9 @@ function Detail(props: { value: ItemView }) {
   return (
     <If when={kind() !== "userMsg" && !awaitingOutput()}>
       <ToolDetail media={!!props.value.viewedImage || props.value.images.length > 0} follow={kind() === "execCommand" && props.value.status === "running" ? props.value.outputHead + props.value.outputTail : undefined}>
+        <If when={kind() === "system"}>
+          <Txt size="step" tone="2">{props.value.systemDetail}</Txt>
+        </If>
         <If when={kind() === "thought"}>
           <Txt size="step" tone="3">{props.value.text}</Txt>
         </If>
@@ -258,10 +261,11 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
     <If when={value()}>
       {(current) => {
         const approval = () => approvalFor(current());
-        const automatic = () => current().kind === "execCommand"
+        const liveDetail = () => current().kind === "execCommand"
           ? current().status === "running"
           : current().kind === "plan" && scope.turns().some((turn) => turn.turnId === current().turnId && turn.endedAt == null);
-        const key = () => automatic() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
+        const automatic = () => isProviderFailure(current()) || liveDetail();
+        const key = () => liveDetail() ? `live:${itemKey(props.itemId)}` : itemKey(props.itemId);
         const open = () => automatic() !== isExpanded(scope.threadId(), key());
         const text = () => describeItem(current(), approval(), open());
         return (

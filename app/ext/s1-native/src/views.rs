@@ -29,11 +29,18 @@ pub struct TierView {
     pub name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct EffortView {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ModelView {
     pub model_id: String,
     pub name: String,
     pub efforts: Vec<String>,
+    pub effort_names: Vec<EffortView>,
     pub default_effort: Option<String>,
     pub service_tiers: Vec<TierView>,
     pub is_default: bool,
@@ -479,6 +486,7 @@ pub struct ItemView {
     pub attachments: Vec<AttachmentView>,
     pub selection_context: Vec<SelectionContextView>,
     pub system_code: Option<SystemCode>,
+    pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
     pub updated_at: f64,
@@ -507,6 +515,14 @@ fn model(m: &ModelInfo) -> ModelView {
         model_id: m.model_id.clone(),
         name: m.name.clone(),
         efforts: m.efforts.clone(),
+        effort_names: m
+            .effort_names
+            .iter()
+            .map(|(id, name)| EffortView {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect(),
         default_effort: m.default_effort.clone(),
         service_tiers: m
             .service_tiers
@@ -755,6 +771,7 @@ pub fn item(i: &Item) -> ItemView {
         attachments: Vec::new(),
         selection_context: Vec::new(),
         system_code: None,
+        system_detail: None,
         reset_reason: None,
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
@@ -947,7 +964,15 @@ pub fn item(i: &Item) -> ItemView {
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
-        ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
+        ItemBody::System { code, params } => {
+            view.system_code = Some((*code).into());
+            view.system_detail = params
+                .get("detail")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|detail| !detail.is_empty())
+                .map(str::to_owned);
+        }
     }
     view
 }
