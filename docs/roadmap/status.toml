@@ -162,6 +162,16 @@ pr = "https://github.com/s1codeai/s1code/pull/36"
 note = "Fake 上下文画像已上报额度窗口并在轮次中更新；带 exhausted 等分支的 /usage 场景与虚拟时钟尚未实现。"
 date = "2026-12-06"
 
+[items."M16.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/42"
+date = "2026-12-06"
+
+[items."M16.H1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/42"
+date = "2026-12-06"
+
 [items."M2.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/16"
