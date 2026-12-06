@@ -1,7 +1,8 @@
 revision = 7
 title = "按实际进度重排，远程与 Relay 提前，加入项目管家"
 date = "2026-12-06"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:1ebea88266e77439"
 parent = 6
 summary = "按 2026-12-05 的实际进度校准：M11、M2、M5、M6、M12 已在第 1 周全部交付，G1、G2 提前达成；M8 的 ACP 驱动与 agy 已在 `s1-provider` 内落地，不再新建 `s1-acp` crate。2026-12-06 开发者把远程放到最前：M3a 提到第 2–3 周并纳入照 T3 的 Tailscale 与常驻服务，M4a S1 Connect 从窗口之后提到第 3–5 周、允许先部署个人 stage，身份与数据库维持 Clerk 加 Neon（经 Hyperdrive）；M4b 提到第 5–7 周并吸收照 T3 的 Daemon 远程更新与 NSH 自带的应用更新通道；多端以 Mac 为主，移动端与其他桌面留在 `LATER.7`。新增自动化轨道承载 M7、M10，以及新里程碑 M14 项目管家（规则巡检加提议卡，轻入口）与 M15 管家渠道（GitHub 提及、中继 webhook、Telegram）。T3 对照基线从 `89ba0007` 更新到 `b1f4a74`（2026-12-05），M7.H2、M10 吸收其增量，M9 增加 T3 新近的三个小项。新增关卡 G5 外网远程自举（第 5 周）与 G6 管家值守（第 10 周），G4 前移到第 3 周"
 window_start = "2026-12-01"
