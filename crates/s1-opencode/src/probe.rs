@@ -1,17 +1,15 @@
-use std::process::Stdio;
 use std::time::Duration;
 
 use http_body_util::BodyExt;
 use s1_protocol::model::ModelInfo;
-use s1_provider::{LaunchCommand, ProviderStatus};
-use tokio::process::Command;
+use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
 
 use crate::http::{Client, SseParser};
 use crate::normalize::parse_models;
 use crate::server::ManagedServer;
 
 pub async fn probe(command: LaunchCommand) -> ProviderStatus {
-    let Some(version) = cli_version(&command).await else {
+    let Some(version) = opencode_version(&command).await else {
         return ProviderStatus::default();
     };
     let dir = tempfile::tempdir().ok();
@@ -80,28 +78,11 @@ async fn fetch_models_inner(client: &Client) -> Vec<ModelInfo> {
     }
 }
 
-async fn cli_version(command: &LaunchCommand) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(5),
-        Command::new(&command.program)
-            .arg("--version")
-            .env_clear()
-            .envs(&command.env)
-            .stdin(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.lines().next()?.trim();
+async fn opencode_version(command: &LaunchCommand) -> Option<String> {
+    let line = cli_version(command).await?;
     let version = line
         .strip_prefix("opencode ")
-        .unwrap_or(line)
+        .unwrap_or(&line)
         .trim_start_matches('v');
     (!version.is_empty()).then(|| version.to_owned())
 }

@@ -1192,8 +1192,8 @@ settings.agent.statusVersion:
   zh-CN: "%{status} · %{version}"
 
 settings.agentsHint:
-  en: "s1code runs the Claude Code and Codex CLIs installed on this machine."
-  zh-CN: "s1code 直接运行这台机器上安装的 Claude Code 与 Codex 命令行。"
+  en: "s1code runs the coding agent CLIs installed on this machine."
+  zh-CN: "s1code 直接运行这台机器上安装的编程 Agent 命令行。"
 
 settings.archived.delete:
   en: "Delete"

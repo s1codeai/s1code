@@ -1,7 +1,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use s1_provider::{LaunchCommand, ProviderStatus};
+use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -95,28 +95,6 @@ pub async fn probe(command: LaunchCommand) -> ProviderStatus {
     }
 }
 
-async fn cli_version(command: &LaunchCommand) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(5),
-        Command::new(&command.program)
-            .arg("--version")
-            .env_clear()
-            .envs(&command.env)
-            .stdin(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.lines().next()?.trim();
-    (!line.is_empty()).then(|| line.to_owned())
-}
-
 async fn rpc(
     stdin: &mut tokio::process::ChildStdin,
     lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
@@ -136,7 +114,7 @@ async fn rpc(
         let Ok(frame) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if frame["type"] == "response" && frame["id"].as_str() == Some(id) {
+        if answers(&frame, id, &payload) {
             if frame["success"] == true {
                 return Ok(frame["data"].clone());
             }
@@ -145,5 +123,52 @@ async fn rpc(
                 .unwrap_or("pi RPC command failed")
                 .to_owned());
         }
+    }
+}
+
+fn answers(frame: &Value, id: &str, payload: &Value) -> bool {
+    if frame["type"] != "response" {
+        return false;
+    }
+    match frame["id"].as_str() {
+        Some(frame_id) => frame_id == id,
+        None => frame["command"] == payload["type"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_responses_by_id() {
+        let payload = json!({"id": "p-2", "type": "get_available_models"});
+        assert!(answers(
+            &json!({"id": "p-2", "type": "response", "command": "get_available_models"}),
+            "p-2",
+            &payload
+        ));
+        assert!(!answers(
+            &json!({"id": "p-1", "type": "response", "command": "get_available_models"}),
+            "p-2",
+            &payload
+        ));
+    }
+
+    #[test]
+    fn matches_unknown_command_errors_without_id_by_command() {
+        let payload = json!({"id": "p-1", "type": "get_available_thinking_levels"});
+        let frame = json!({
+            "type": "response",
+            "command": "get_available_thinking_levels",
+            "success": false,
+            "error": "Unknown command: get_available_thinking_levels"
+        });
+        assert!(answers(&frame, "p-1", &payload));
+        assert!(!answers(
+            &json!({"type": "response", "command": "get_state"}),
+            "p-1",
+            &payload
+        ));
     }
 }

@@ -2,7 +2,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
-use s1_provider::{LaunchCommand, ProviderStatus};
+use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -19,31 +19,6 @@ pub async fn probe(profile: &AcpProfile, command: LaunchCommand) -> ProviderStat
             probe_acp_handshake(profile, command, *dsh_temp_patch).await
         }
     }
-}
-
-async fn cli_version(command: &LaunchCommand) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(5),
-        Command::new(&command.program)
-            .arg("--version")
-            .env_clear()
-            .envs(&command.env)
-            .stdin(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.lines().next()?.trim();
-    if line.is_empty() {
-        return None;
-    }
-    Some(line.to_owned())
 }
 
 async fn probe_models_command(command: LaunchCommand, args: &[String]) -> ProviderStatus {
