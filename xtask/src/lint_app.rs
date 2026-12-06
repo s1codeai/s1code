@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::{colors, item_pages, live_tests};
+use crate::{colors, item_pages, live_tests, test_ids};
 
 pub const OXLINT_VERSION: &str = "1.94.0";
 const CONFIG: &str = "app/.oxlintrc.json";
@@ -65,7 +65,15 @@ pub fn run(root: &Path) -> Result<bool> {
     for problem in &pages {
         eprintln!("{problem}");
     }
-    let passed = status.success() && live.is_empty() && colors.is_empty() && pages.is_empty();
+    let ids = test_ids::check(root)?;
+    for problem in &ids {
+        eprintln!("{problem}");
+    }
+    let passed = status.success()
+        && live.is_empty()
+        && colors.is_empty()
+        && pages.is_empty()
+        && ids.is_empty();
     if passed {
         println!("lint-app: ok");
     }

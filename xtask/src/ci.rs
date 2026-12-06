@@ -5,18 +5,19 @@ use std::process::Command;
 use anyhow::{Context, Result};
 
 use crate::{
-    check_app, check_deps, comments, dev_commands, doc_lang, i18n, icons, lint_app, roadmap,
+    check_app, check_deps, comments, dev_commands, doc_lang, homes, i18n, icons, lint_app, roadmap,
 };
 
 enum Step {
     Cargo(&'static [&'static str]),
     DevCommands,
-    DocLang,
+    Docs,
     Roadmap,
     Icons,
     Comments,
     I18n,
     Deps,
+    Homes,
     LintApp,
 }
 
@@ -33,16 +34,17 @@ const CARGO_STEPS: [Step; 2] = [
     Step::Cargo(&["test", "--locked", "--workspace"]),
 ];
 
-const STATIC_STEPS: [Step; 10] = [
+const STATIC_STEPS: [Step; 11] = [
     Step::Cargo(&["fmt", "--all", "--", "--check"]),
     Step::Cargo(&["fmt", "--check", "--manifest-path", check_app::NATIVE]),
     Step::DevCommands,
-    Step::DocLang,
+    Step::Docs,
     Step::Roadmap,
     Step::Icons,
     Step::Comments,
     Step::I18n,
     Step::Deps,
+    Step::Homes,
     Step::LintApp,
 ];
 
@@ -51,12 +53,13 @@ impl Step {
         match self {
             Step::Cargo(args) => format!("cargo {}", args.join(" ")),
             Step::DevCommands => "cargo xtask dev-commands".to_owned(),
-            Step::DocLang => "cargo xtask check-doc-lang".to_owned(),
+            Step::Docs => "cargo xtask check-docs".to_owned(),
             Step::Roadmap => "cargo xtask roadmap check".to_owned(),
             Step::Icons => "cargo xtask check-icons".to_owned(),
             Step::Comments => "cargo xtask check-comments".to_owned(),
             Step::I18n => "cargo xtask check-i18n".to_owned(),
             Step::Deps => "cargo xtask check-deps".to_owned(),
+            Step::Homes => "cargo xtask check-homes".to_owned(),
             Step::LintApp => "cargo xtask lint-app".to_owned(),
         }
     }
@@ -73,12 +76,13 @@ impl Step {
                 Ok(status.success())
             }
             Step::DevCommands => dev_commands::run(root),
-            Step::DocLang => doc_lang::run(root),
+            Step::Docs => doc_lang::run(root),
             Step::Roadmap => roadmap::check_step(root),
             Step::Icons => icons::check_step(root),
             Step::Comments => comments::run(root),
             Step::I18n => i18n::run(root),
             Step::Deps => check_deps::run(root),
+            Step::Homes => homes::run(root),
             Step::LintApp => lint_app::run(root),
         }
     }

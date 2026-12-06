@@ -19,17 +19,13 @@ description: Fix a logic, state, protocol, permission, reconnect, or UI bug in s
 
 ## 2. Implement the minimal fix
 
-- Respect layer boundaries: business state stays in Rust (`s1-client-core`), TSX holds UI state only, Rust/Daemon emits typed codes and parameters (never prose), user-visible copy uses `t(key)` in both `en` and `zh-CN`, and features import UI primitives from `app/src/ui/`.
-- Do not fix bugs by disabling user `~/.claude` / `~/.codex` config or hooks, and do not suppress warnings with `#[allow(...)]` (ask the developer before adding `#[expect(lint, reason = "...")]`).
-- Zero comments anywhere in code, tests, scripts, or Markdown code blocks.
+- Follow `AGENTS.md` §4: reuse the one existing implementation, keep business state in Rust, emit typed codes instead of prose, and never fall back to a default for an unknown value.
+- Do not fix bugs by disabling user `~/.claude` / `~/.codex` config or hooks, and do not suppress a lint without asking the developer first.
+- If the same class of bug has happened before, add a lint rule for it (`xtask/src/homes.rs` for "this construct belongs in one file", clippy or oxlint otherwise) in the same change.
 
 ## 3. Walk the surfaces checklist
 
-Check every item from `AGENTS.md` §3 and note which apply:
-- **Agents**: Claude Code, Codex, agy (Gemini), generic ACP (explicitly state "unsupported" where applicable).
-- **Locales & entry points**: `en` and `zh-CN` in sync (check English layout first); sidebar, `⌘K` search, Settings, context menus.
-- **Layers & clients**: protocol → daemon → client-core → native bridge → app; macOS native vs Web target.
-- **Reversibility, reconnect & docs**: every state transition has a visible inverse; reconnect catch-up, approvals, and thread state survive disconnect; update docs only if cross-boundary decisions changed.
+Check every item in `AGENTS.md` §3 and note which apply and how each was checked. The list there is authoritative: every agent driver, both locales, each protocol layer, every entry point, both clients, the reverse state and reconnect path, and the docs.
 
 ## 4. Verify and commit
 

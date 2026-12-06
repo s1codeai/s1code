@@ -1,0 +1,175 @@
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use fancy_regex::Regex;
+
+use crate::source::{LineIndex, files, relative};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Code {
+    All,
+    Tests,
+}
+
+struct Home {
+    name: &'static str,
+    pattern: &'static str,
+    scan: &'static [&'static str],
+    extensions: &'static [&'static str],
+    code: Code,
+    homes: &'static [&'static str],
+    fix: &'static str,
+}
+
+const RUST: &[&str] = &["rs"];
+
+const HOMES: &[Home] = &[
+    Home {
+        name: "git-process",
+        pattern: r#"\bCommand\s*::\s*new\s*\(\s*"git"\s*\)"#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/git/process.rs"],
+        fix: "start git through `crate::git::process::GitCommand`",
+    },
+    Home {
+        name: "test-sleep",
+        pattern: r"\b(time|thread)::sleep\(",
+        scan: &[
+            "crates/s1-acp",
+            "crates/s1-client-core",
+            "crates/s1-opencode",
+            "crates/s1-pi",
+            "crates/s1-protocol",
+            "crates/s1-provider",
+            "app/ext/s1-native/src",
+        ],
+        extensions: RUST,
+        code: Code::Tests,
+        homes: &[],
+        fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
+    },
+];
+
+fn test_start(path: &str, text: &str) -> Option<usize> {
+    if path.contains("/tests/") {
+        return Some(0);
+    }
+    text.find("#[cfg(test)]")
+}
+
+fn violations(home: &Home, pattern: &Regex, path: &str, text: &str) -> Vec<String> {
+    let from = match home.code {
+        Code::All => 0,
+        Code::Tests => match test_start(path, text) {
+            Some(start) => start,
+            None => return Vec::new(),
+        },
+    };
+    let lines = LineIndex::new(text);
+    pattern
+        .find_iter(text)
+        .filter_map(Result::ok)
+        .filter(|found| found.start() >= from)
+        .map(|found| {
+            let (line, col) = lines.position(found.start());
+            format!("{path}:{line}:{col}: {} [home:{}]", home.fix, home.name)
+        })
+        .collect()
+}
+
+fn check_home(root: &Path, home: &Home) -> Result<Vec<String>> {
+    let pattern = Regex::new(home.pattern)
+        .with_context(|| format!("compiling the `{}` pattern", home.name))?;
+    let mut problems = Vec::new();
+    for start in home.scan {
+        for path in files(&root.join(start), &[]) {
+            let shown = relative(root, &path);
+            let wanted = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| home.extensions.contains(&extension));
+            if !wanted || home.homes.iter().any(|prefix| shown.starts_with(prefix)) {
+                continue;
+            }
+            let text = fs::read_to_string(&path).with_context(|| format!("reading {shown}"))?;
+            problems.extend(violations(home, &pattern, &shown, &text));
+        }
+    }
+    Ok(problems)
+}
+
+pub fn check(root: &Path) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    for home in HOMES {
+        problems.extend(check_home(root, home)?);
+    }
+    Ok(problems)
+}
+
+pub fn run(root: &Path) -> Result<bool> {
+    let problems = check(root)?;
+    for problem in &problems {
+        eprintln!("{problem}");
+    }
+    if problems.is_empty() {
+        println!(
+            "check-homes: {} construct(s) stay in their home",
+            HOMES.len()
+        );
+    } else {
+        eprintln!(
+            "check-homes: {} problem(s); each construct has one home listed in xtask/src/homes.rs",
+            problems.len()
+        );
+    }
+    Ok(problems.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home(code: Code) -> Home {
+        Home {
+            name: "sample",
+            pattern: r"\bsleep\(",
+            scan: &[],
+            extensions: RUST,
+            code,
+            homes: &[],
+            fix: "wait for a signal",
+        }
+    }
+
+    fn found(code: Code, path: &str, text: &str) -> Vec<String> {
+        let home = home(code);
+        let pattern = Regex::new(home.pattern).unwrap();
+        violations(&home, &pattern, path, text)
+    }
+
+    #[test]
+    fn reports_the_position_and_the_fix() {
+        assert_eq!(
+            found(Code::All, "a.rs", "fn a() {\n    sleep(1);\n}\n"),
+            vec!["a.rs:2:5: wait for a signal [home:sample]"]
+        );
+    }
+
+    #[test]
+    fn test_rules_skip_production_code() {
+        let text = "fn a() { sleep(1); }\n#[cfg(test)]\nmod tests { fn b() { sleep(2); } }\n";
+        assert_eq!(found(Code::Tests, "src/a.rs", text).len(), 1);
+        assert_eq!(found(Code::Tests, "crates/x/tests/a.rs", text).len(), 2);
+        assert!(found(Code::Tests, "src/a.rs", "fn a() { sleep(1); }\n").is_empty());
+    }
+
+    #[test]
+    fn every_pattern_compiles() {
+        for home in HOMES {
+            Regex::new(home.pattern).unwrap();
+        }
+    }
+}

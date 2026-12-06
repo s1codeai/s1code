@@ -105,7 +105,15 @@ Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_a
 
 「Worktrees」按工作区显示默认、当前和历史存放位置里的工作树，列出路径、分支、关联线程、改动数和移除状态。可从 `⌘K` 跳转，列表可在 Finder 中显示路径。手动移除前会确认，Git 会保留分支。原线程保留工作区绑定。下次发送消息或打开终端时，Daemon 会自动恢复可重建的检出；若分支被其他检出占用，线程会显示原因并保留手动恢复入口。
 
-清理规则默认关闭。「Delete now」立即按当前规则执行一次，「Last run」保留清理结果与原因。自动清理在规则变更、归档或删除线程后检查，并定期检查到了保留期限的工作树。清理保护有未合入提交、活动会话、共享线程或本机改动的检出，并在移除前再次检查。选择「已修改的跟踪文件」时允许删除未跟踪文件。孤立目录只报告。
+清理规则默认关闭。「Delete now」立即按当前规则执行一次，「Last run」保留清理结果与原因。自动清理在规则变更、归档或删除线程后检查，并定期检查到了保留期限的工作树。安全边界：
+
+- 只移除能验证由 s1code 创建的工作树；附加已有工作树不会取得清理权限，孤立目录只报告。
+- 保护有未合入提交、活动会话、共享线程或本机改动的检出，并在移除前再次检查。选择「已修改的跟踪文件」时允许删除未跟踪文件。
+- 即使 Git 忽略了目录，里面的嵌套仓库也会阻止移除。所有扫描都不跟随符号链接。
+- 移除和缓存清理只占用正在操作的检出目录，其他工作树和项目根目录照常接收消息。移除期间发给同一工作树的消息留在队列里，恢复后继续。
+- 移除中断时管理列表保留该工作树并提供重试，重试会重新检查本机文件和分支，分支留在仓库中。工作树登记和分支增删改名按 Git 共享目录串行。
+
+构建缓存可按工作树或工作区清理，也可启用按空闲天数清理的规则（默认关闭）。只处理 s1code 创建且空闲的工作树，并要求 Git 忽略整个目录、索引内没有该目录的文件；包含嵌套仓库的目录保留。目录名单以代码为准（`target`、`node_modules`、`dist` 等常见构建产物）。
 
 ### 3.6 Archived
 
@@ -145,19 +153,6 @@ s1code、Daemon、协议与各提供方的版本；Copy diagnostics 把版本、
   "provider_instances": {"claude": {"driver": "claude", "config": {"launch_args": "--fallback-model sonnet"}}} }
 ```
 
-## 6. 组件
+## 6. 测试
 
-设置页面在 `app/src/features/settings/`，设置行与卡片在 `app/src/ui/Setting.tsx`，确认弹窗在 `app/src/features/shell/confirm.tsx`。
-
-## 7. 测试
-
-Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`（见 [DEVELOPMENT.md](./DEVELOPMENT.md) §6.4）。
-
-清理只移除能验证由 s1code 创建的工作树。附加已有工作树不会取得清理权限。即使 Git 忽略了目录，里面的嵌套仓库也会阻止移除。
-
-移除和缓存清理只保留正在操作的检出目录。同一客户端连接里的其他工作树和项目根目录仍能接收消息并开始新轮次。在移除期间发给同一工作树的消息会留在队列里，恢复工作树后继续。 移除中断时，管理列表保留该工作树并提供重试。重试会重新检查本机文件和分支，分支留在仓库中。工作树登记和分支增删改名按 Git 共享目录串行。
-
-
-构建缓存可按工作树或工作区清理，也可启用按空闲天数清理的规则。规则默认关闭。只处理 s1code 创建且空闲的工作树，并要求 Git 忽略整个目录、索引内没有该目录的文件。所有扫描都不跟随符号链接，包含嵌套仓库的目录保留。
-
-固定名单为 `target`、`node_modules`、`.next`、`.nuxt`、`.svelte-kit`、`dist`、`build`、`out`、`.turbo`、`.parcel-cache`、`.gradle`、`.build`、`DerivedData`、`__pycache__`、`.pytest_cache`。
+Daemon 侧走真实 server 的集成测试在 `crates/s1-daemon/tests/settings.rs`，前端无头用例在 `app/App.test.tsx`；截图用 `scripts/shots.sh settings`。
