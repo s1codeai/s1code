@@ -325,8 +325,8 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `/git switch <ref>`、`/git remote-advance`（往裸远端推一个提交）、`/git init-plain`（非仓库目录）与可克隆的 `file://` 裸远端；故障注入覆盖 fetch 鉴权失败与克隆中途停顿；各场景在 `/help` 可见 | S | s1-provider、D 测试 |
-| ⬜ 未开始 | `M16.1` | **状态契约补全**：`GitStatus` 扩为 T3 `VcsStatusLocalShape` 与 `VcsStatusRemoteShape` 的 GitHub 子集：`is_repo`、`has_primary_remote`、`is_default_ref`、`ahead_of_default`、工作区增删行数、`branch_changes`、`refs_revision`；`GitActionInfo` 改由同一份状态派生，去掉两套来源；`pr` 字段留给 `M7.2` | M | P、D、C、N、A |
+| ⬜ 未开始 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `git-switch`（在 main 与 alternate 间切换）、`git-remote-advance`（从另一个克隆往裸远端推一个提交）与 `git-init-plain`（沙盒旁的非仓库目录）三个场景，各场景在 `/help` 可见；fetch 鉴权失败与克隆停顿的故障注入随 `M16.3`、`M16.12` 加入 | S | s1-provider、D 测试 |
+| ⬜ 未开始 | `M16.1` | **状态契约补全**：照 T3 `readStatusPoll`：`GitStatus` 增加 `has_primary_remote`、`is_default_ref`、`ahead_of_default`，无 upstream 时 `ahead` 按默认分支基准计数；`git.action.info` 改由同一份状态派生，去掉两套来源。工作区增删行数与 `branch_changes` 随 `M16.8`，`refs_revision` 随 `M16.3`，`pr` 字段随 `M7.2` | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify` | M | D |
 | ⬜ 未开始 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受后台 fetch 关闭或退避影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.4` | **自动 pull**：照 T3 `maybeAutoPull` 与 `defaultAutoPull`：有 upstream、领先为 0、落后大于 0、在默认分支、无工作区改动时 `--ff-only` 快进；全局默认加项目级覆盖，入口在设置 › 工作区与项目右键菜单 | S | P、D、A |
@@ -359,7 +359,7 @@ flowchart LR
 
 **Agent 覆盖。** 与 provider 无关，Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 行为一致。例外：`M16.11` 写作风格与 `M16.16` 语义命名依赖文本生成，未声明该能力的 Agent 隐藏对应入口；`M16.15` 的 MCP 工具只对声明 HTTP MCP 的 Agent 可见，pi 经扩展桥接。
 
-**Fake Agent 验收。** `M16.H1` 沙盒（发布仓库与用 PR 开线程另需 `M7.H1` 的假 GitHub）覆盖核心链路：`/git switch` 后不经 RPC 分支即更新；`/git remote-advance` 后一个 fetch 间隔内落后数变 1，鉴权失败时退避且不弹凭证提示；切换分支在另一线程运行时被拒并点名该线程；慢 pre-commit hook 输出逐行出现；克隆 `file://` 裸远端成功，停顿显示 `stalled`，取消后目录为空；用假 GitHub 发布沙盒仓库，空仓库得到 `remote_added`，流程后扫描数据目录与日志不出现 token；PR 引用在本机与 worktree 两种模式下开线程。
+**Fake Agent 验收。** `M16.H1` 沙盒（发布仓库与用 PR 开线程另需 `M7.H1` 的假 GitHub）覆盖核心链路：`git-switch` 后不经 RPC 分支即更新；`git-remote-advance` 后一个 fetch 间隔内落后数变 1，鉴权失败时退避且不弹凭证提示；切换分支在另一线程运行时被拒并点名该线程；慢 pre-commit hook 输出逐行出现；克隆 `file://` 裸远端成功，停顿显示 `stalled`，取消后目录为空；用假 GitHub 发布沙盒仓库，空仓库得到 `remote_added`，流程后扫描数据目录与日志不出现 token；PR 引用在本机与 worktree 两种模式下开线程。
 
 **风险。** 新增依赖 `notify` 用于监听 HEAD；后台 fetch 跑网络，只在有可见订阅时运行并按 T3 退避；克隆与发布涉及删除与远端写入，残留清理只删含 `.git` 的目录。
 
