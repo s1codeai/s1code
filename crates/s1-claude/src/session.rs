@@ -638,6 +638,7 @@ impl Session {
     async fn run(mut self) {
         loop {
             let flow = tokio::select! {
+                biased;
                 command = self.commands.recv() => match command {
                     Some(DriverCommand::Shutdown) | None => {
                         self.shutdown().await;
