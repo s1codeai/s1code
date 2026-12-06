@@ -293,21 +293,17 @@ function PickerBody(props: ModelPickerProps) {
     const shortcut = () => list().findIndex((row) => rowKey(row) === rowKey(entry())) + 1;
     const favoriteLabel = () => entry().favorite ? t("settings.provider.unfavorite") : t("settings.provider.favorite");
     return (
-      <View class="group flex-row items-center">
-        <View class="min-w-0 flex-1">
-          <PickerRow
-            testID={`model-${entry().choice.modelId}`}
-            label={entry().choice.name}
-            leading={<AgentLogo kind={entry().agent.kind} />}
-            checked={checked()}
-            disabled={!selectable(entry().agent)}
-            shortcutColumn={!isNarrow()}
-            shortcut={shortcut() <= 9 ? `mod+${shortcut()}` : undefined}
-            tooltip={!selectable(entry().agent) && props.agentLockReason ? <Tip label={props.agentLockReason} placement="top" /> : undefined}
-            onPress={() => pick(entry())}
-          />
-        </View>
-        <View classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !entry().favorite && !checked() && !isNarrow() }}>
+      <PickerRow
+        testID={`model-${entry().choice.modelId}`}
+        label={entry().choice.name}
+        leading={<AgentLogo kind={entry().agent.kind} />}
+        checked={checked()}
+        disabled={!selectable(entry().agent)}
+        shortcutColumn={!isNarrow()}
+        shortcut={shortcut() <= 9 ? `mod+${shortcut()}` : undefined}
+        tooltip={!selectable(entry().agent) && props.agentLockReason ? <Tip label={props.agentLockReason} placement="top" /> : undefined}
+        accessoryShown={entry().favorite || isNarrow()}
+        accessory={
           <IconButton
             testID={`favorite-${entry().favoriteId}`}
             icon={favoriteIcon(entry().favorite)}
@@ -318,8 +314,9 @@ function PickerBody(props: ModelPickerProps) {
               modelFavorite: { modelId: entry().favoriteId, favorite: !entry().favorite },
             }))}
           />
-        </View>
-      </View>
+        }
+        onPress={() => pick(entry())}
+      />
     );
   };
   for (let index = 1; index <= 9; index += 1) {

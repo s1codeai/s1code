@@ -46,6 +46,8 @@ export type PickerRowProps = {
   shortcut?: string;
   shortcutColumn?: boolean;
   highlight?: boolean;
+  accessory?: JSX.Element;
+  accessoryShown?: boolean;
   tooltip?: JSX.Element;
   testID?: string;
   onPress: () => void;
@@ -81,6 +83,11 @@ export function PickerRow(props: PickerRowProps) {
           <Icon name="check" size={12} tone="1" />
         </If>
       </View>
+      <If when={props.accessory}>
+        <View class="shrink-0" classList={{ "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100": !props.accessoryShown }}>
+          {props.accessory}
+        </View>
+      </If>
       <If when={props.shortcutColumn}>
         <View class="w-9 shrink-0 flex-row justify-end">
           <If when={props.shortcut}>{(keys) => <Kbd keys={keys()} />}</If>
