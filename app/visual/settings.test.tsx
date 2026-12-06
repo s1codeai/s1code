@@ -64,3 +64,13 @@ test("live settings pages", async () => {
   await app.wait(300);
   await capture(app, "07-new-chat-model-menu");
 }, 180000);
+
+test("a disabled provider explains why an existing chat cannot continue", async () => {
+  const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale: "en" } });
+  await app.waitFor("id:sidebar >> text:Fix the flaky parser test", { timeout: 20000 });
+  await app.press("id:sidebar >> text:Fix the flaky parser test");
+  await app.type("id:composer-input", "Check the parser again");
+  await app.press("id:send");
+  await app.waitFor("text:This provider is disabled. Enable it in Settings › Providers.");
+  await app.screenshot(`${shots}-provider-disabled-turn.png`);
+}, 60000);

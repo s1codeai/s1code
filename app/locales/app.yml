@@ -572,6 +572,18 @@ system.agentError:
   en: "The agent reported an error"
   zh-CN: "Agent 发生错误"
 
+system.agentDisabled:
+  en: "This provider is disabled. Enable it in Settings › Providers."
+  zh-CN: "此提供方已停用。请在设置 › 智能体提供方中启用。"
+
+system.agentNotFound:
+  en: "This provider is no longer configured. Add it again in Settings › Providers."
+  zh-CN: "此提供方已移除。请在设置 › 智能体提供方中重新添加。"
+
+system.agentNotInstalled:
+  en: "This provider is not installed. Check its executable in Settings › Providers."
+  zh-CN: "此提供方尚未安装。请在设置 › 智能体提供方中检查可执行路径。"
+
 system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要先登录"

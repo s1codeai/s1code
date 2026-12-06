@@ -35,8 +35,12 @@ struct Harness {
 }
 
 async fn harness(pace: Duration) -> Harness {
+    harness_with_launcher(common::fake_launcher(pace)).await
+}
+
+async fn harness_with_launcher(launcher: Arc<s1_daemon::launcher::Launcher>) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
-    let engine = Engine::new(store.clone(), common::fake_launcher(pace), "test");
+    let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(
         engine.clone(),
@@ -298,7 +302,7 @@ async fn settings_round_trip_and_shape_new_threads() {
 
 #[tokio::test]
 async fn disabled_agent_is_reported_and_refused() {
-    let h = harness(Duration::ZERO).await;
+    let mut h = harness(Duration::ZERO).await;
     let existing = thread(&h).await;
     let mut fake = AgentSettings::new("fake");
     fake.enabled = false;
@@ -319,9 +323,103 @@ async fn disabled_agent_is_reported_and_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::AgentDisabled);
+    assert_eq!(
+        send_and_read_system_code(&mut h, existing.thread_id).await,
+        "agent_disabled"
+    );
+}
+
+#[tokio::test]
+async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
+    use s1_daemon::launcher::Launcher;
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
+    use s1_provider::{AgentRegistry, Env};
+
+    let launcher = Launcher::new(AgentRegistry::empty(), Env::new())
+        .with_provider(
+            AgentKind::Claude,
+            Arc::new(s1_claude::ClaudeProvider::new()),
+        )
+        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
+        .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
+        .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
+        .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
+        .with_provider(
+            AgentKind::Opencode,
+            Arc::new(s1_opencode::OpencodeProvider::new()),
+        )
+        .with_provider(AgentKind::Acp, Arc::new(s1_acp::AcpProvider::generic()));
+    let mut h = harness_with_launcher(Arc::new(launcher)).await;
+    for driver in [
+        AgentKind::Claude,
+        AgentKind::Codex,
+        AgentKind::Agy,
+        AgentKind::Dsh,
+        AgentKind::Pi,
+        AgentKind::Opencode,
+        AgentKind::Acp,
+    ] {
+        let id = "work";
+        let mut instance = ProviderInstance::new(driver);
+        instance.config.binary_path = Some(
+            h._dir
+                .path()
+                .join("missing-executable")
+                .display()
+                .to_string(),
+        );
+        update(
+            &h,
+            SettingsUpdateParams {
+                provider_instance_mutation: Some(ProviderInstanceMutation::Create {
+                    instance_id: id.into(),
+                    instance,
+                }),
+                ..SettingsUpdateParams::default()
+            },
+        )
+        .await;
+        let existing = h
+            .client
+            .request::<ThreadCreate>(&ThreadCreateParams {
+                agent_id: id.into(),
+                ..create(&h)
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            send_and_read_system_code(&mut h, existing.thread_id.clone()).await,
+            "agent_not_installed"
+        );
+        update(
+            &h,
+            SettingsUpdateParams {
+                provider_instance_mutation: Some(ProviderInstanceMutation::Remove {
+                    instance_id: id.into(),
+                }),
+                ..SettingsUpdateParams::default()
+            },
+        )
+        .await;
+        assert_eq!(
+            send_and_read_system_code(&mut h, existing.thread_id).await,
+            "agent_not_found"
+        );
+    }
+}
+
+async fn send_and_read_system_code(h: &mut Harness, thread_id: s1_protocol::ThreadId) -> String {
+    h.client
+        .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+            thread_id: thread_id.clone(),
+            after_seq: None,
+        })
+        .await
+        .unwrap();
     h.client
         .request::<MessageSend>(&MessageSendParams {
-            thread_id: existing.thread_id.clone(),
+            thread_id: thread_id.clone(),
             client_msg_id: ClientMsgId::new(),
             text: "hi".into(),
             fresh_context: false,
@@ -329,18 +427,21 @@ async fn disabled_agent_is_reported_and_refused() {
         })
         .await
         .unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let status = h.store.thread(&existing.thread_id).unwrap().status;
-        if status == s1_protocol::ThreadStatus::Failed {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "thread did not fail"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let ThreadEvent::System { item } = thread_event(&mut h.events, |event| {
+        matches!(event, ThreadEvent::System { .. })
+    })
+    .await
+    else {
+        unreachable!()
+    };
+    let ItemBody::System { code, .. } = item.body else {
+        unreachable!()
+    };
+    serde_json::to_value(code)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[tokio::test]
