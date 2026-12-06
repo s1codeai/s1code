@@ -50,7 +50,7 @@ export function ApprovalDock(props: ApprovalDockProps) {
       >
         <Scroll testID="approval-details" class="max-h-[120px]" contentClass="px-[7px] py-1">
           <View class="min-w-0 flex-row items-start gap-2">
-            <View class="h-[19px] shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval.action)} size={14} tone="3" /></View>
+            <View class="h-[19px] shrink-0 items-center justify-center"><Icon name={approvalIcon(props.approval)} size={14} tone="3" /></View>
             <View class="min-w-0 flex-1 gap-1">
               <Txt size={props.approval.command || props.approval.path ? "code" : "ui"} testID="approval-command">
                 {approvalSubject(props.approval)}
