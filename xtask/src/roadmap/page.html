@@ -159,6 +159,16 @@ details.notes th, details.notes td { border-top: 1px solid var(--line); padding:
 details.notes th { color: var(--muted); font-weight: 600; }
 details.notes ul { padding-left: 20px; margin: 4px 0 10px; }
 .empty { color: var(--faint); padding: 8px 0; }
+.blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.block { background: var(--raised); border-radius: 10px; padding: 14px 16px; }
+.block .goal { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+.block .wait { font-size: 12.5px; color: var(--faint); margin-top: 8px; }
+.block .wait.ready { color: var(--done); }
+.block ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.block li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 13px; }
+.block li button { all: unset; cursor: pointer; }
+.block li button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.block li.done button, .block li.dropped button { color: var(--faint); text-decoration: line-through; }
 @media (max-width: 760px) {
   main { padding: 24px 16px 64px; }
   .kpis { grid-template-columns: 1fr; }
@@ -248,13 +258,40 @@ function nextUp(rev) {
   const doing = [...lookup.values()].filter(({ it }) => ["doing", "blocked"].includes(statusOf(it.id)));
   const queued = rev.next.map((id) => lookup.get(id)).filter((x) => x && statusOf(x.it.id) === "todo");
   const rows = [...doing, ...queued.slice(0, Math.max(0, 8 - doing.length))];
+  const blockOf = (id) => (rev.blocks || []).find((b) => b.items.includes(id));
   if (!rows.length) return `<h2>现在做什么</h2><div class="empty">队列已清空。</div>`;
   return `<h2>现在做什么</h2><ol class="next">${rows.map(({ m, it }) => {
     const e = DATA.status[it.id] || {};
-    return `<li><span>${badge(statusOf(it.id))}</span><code>${esc(it.id)}</code><div><div class="what">${esc(it.title)} <span class="ms">· ${esc(m.id)} ${esc(m.name)}</span></div>${it.done ? `<div class="crit">完成标准：${it.done}</div>` : ""}${e.note ? `<div class="crit">备注：${esc(e.note)}</div>` : ""}</div></li>`;
+    return `<li><span>${badge(statusOf(it.id))}</span><code>${esc(it.id)}</code><div><div class="what">${esc(it.title)} <span class="ms">· ${esc(m.id)} ${esc(m.name)}${blockOf(it.id) ? ` · 块 ${esc(blockOf(it.id).id)}` : ""}</span></div>${it.done ? `<div class="crit">完成标准：${it.done}</div>` : ""}${e.note ? `<div class="crit">备注：${esc(e.note)}</div>` : ""}</div></li>`;
   }).join("")}</ol>`;
 }
 
+function blocks(rev) {
+  const lookup = new Map();
+  for (const m of rev.milestones) for (const it of m.items) lookup.set(it.id, { m, it });
+  const list = rev.blocks || [];
+  const finished = (id) => {
+    const block = list.find((b) => b.id === id);
+    const ids = block ? block.items : [id];
+    return ids.every((x) => ["done", "dropped"].includes(statusOf(x)));
+  };
+  const open = list.filter((b) => !finished(b.id));
+  if (!open.length) return "";
+  const cards = open.map((b) => {
+    const entries = b.items.map((id) => lookup.get(id)).filter(Boolean);
+    const p = progress(entries.map((x) => x.it));
+    const ready = b.after.every(finished);
+    const wait = b.after.length
+      ? `<div class="wait${ready ? " ready" : ""}">${ready ? "前置已合入，可开工" : "等待前置"}：${b.after.map((a) => `<code>${esc(a)}</code>`).join(" ")}</div>`
+      : `<div class="wait ready">无前置，可立即开工</div>`;
+    const items = entries.map(({ m, it }) => {
+      const st = statusOf(it.id);
+      return `<li class="${st}">${badge(st)}<button data-goto="${esc(m.id)}"><code>${esc(it.id)}</code> ${esc(it.title)}</button></li>`;
+    }).join("");
+    return `<div class="block"><div class="row"><h3>${esc(b.id)} · ${esc(b.name)}</h3><span class="muted">${p.done} / ${p.total}</span></div><div class="goal">${b.goal}</div>${meter(p)}${wait}<ul>${items}</ul></div>`;
+  }).join("");
+  return `<h2>并行开发块</h2><p class="muted">每块交给一个 worktree 和一个负责的 Agent，块内按条目顺序推进；前置合入后再开工，块之间的少量冲突在合并时解决。已完成的块不再显示。</p><div class="blocks">${cards}</div>`;
+}
 function timeline(rev) {
   const W = rev.windowWeeks;
   const start = parseDay(rev.windowStart);
@@ -300,11 +337,14 @@ function timeline(rev) {
 }
 
 function forks(rev) {
+  const recent = new Set(DATA.revisions.slice(-2).map((r) => r.revision).concat([rev.revision]));
   const list = [...DATA.revisions].reverse().map((r) => {
     const cls = [r.revision === rev.revision ? "current" : "", r.state === "draft" ? "draft" : ""].join(" ");
     const state = r.state === "adopted" ? "已采纳 · 封印" : "草案";
     const origin = r.parent ? `自 r${r.parent} 分叉` : "基线";
-    const changes = r.changes.length
+    const changes = r.changes.length && !recent.has(r.revision)
+      ? `<details class="notes"><summary>${r.changes.length} 处调整</summary><ul class="changes">${r.changes.map((c) => `<li><span class="kind">${KIND_ICON[c.kind]} ${esc(c.label)}</span><code>${esc(c.target)}</code><span>${c.why}</span></li>`).join("")}</ul></details>`
+      : r.changes.length
       ? `<ul class="changes">${r.changes.map((c) => `<li><span class="kind">${KIND_ICON[c.kind]} ${esc(c.label)}</span><code>${esc(c.target)}</code><span>${c.why}</span></li>`).join("")}</ul>`
       : "";
     return `<li class="fork ${cls}"><span class="node">${r.state === "adopted" ? "" : "…"}</span><div class="row"><h3><button data-rev="${r.revision}">r${r.revision}「${esc(r.title)}」</button></h3><span class="badge">${state}</span><span class="faint">${esc(r.date)} · ${origin} · ${r.changes.length} 处调整</span></div><div class="muted" style="margin-top:4px">${r.summary}</div>${changes}</li>`;
@@ -334,6 +374,10 @@ function cards(rev) {
       return `<tr class="${st}" data-st="${st}" data-hay="${esc(hay)}"><td class="c-st">${badge(st)}</td><td class="c-id"><code>${esc(it.id)}</code></td><td><div class="t">${esc(it.title)}</div><div class="d">${it.detail}</div>${extra ? `<div class="x muted">${extra}</div>` : ""}</td><td class="c-ef" title="工作量">${esc(it.effort)}</td><td class="muted" style="width:150px">${esc(it.layers.join(" · "))}</td></tr>`;
     }).join("");
     const notes = m.notes ? `<details class="notes"><summary>验收、风险与砍掉</summary><div class="body">${m.notes}</div></details>` : "";
+    const head = `<div class="head"><div><h3>${esc(m.id)} · ${esc(m.name)}</h3><div class="meta">${esc(track)} · ${when} · 依赖 ${esc(deps)}</div></div><div style="min-width:220px">${badge(p.status)} <span class="muted">${p.done} / ${p.total}</span>${meter(p)}</div></div>`;
+    if (p.status === "done") {
+      return `<section class="card" id="m-${esc(m.id)}">${head}<div class="goal"><p><b>目标</b> ${m.goal}</p></div><details class="notes delivered"><summary>已交付的 ${m.items.length} 项与 PR</summary><table class="items"><tbody>${rows}</tbody></table></details></section>`;
+    }
     return `<section class="card" id="m-${esc(m.id)}"><div class="head"><div><h3>${esc(m.id)} · ${esc(m.name)}</h3><div class="meta">${esc(track)} · ${when} · 依赖 ${esc(deps)}</div></div><div style="min-width:220px">${badge(p.status)} <span class="muted">${p.done} / ${p.total}</span>${meter(p)}</div></div><div class="goal"><p><b>目标</b> ${m.goal}</p><p><b>用户可见结果</b> ${m.result}</p></div>${m.items.length ? `<table class="items"><tbody>${rows}</tbody></table>` : ""}${notes}</section>`;
   }).join("");
   return `<h2>里程碑与条目</h2>${tools}<div id="cards">${body}</div>`;
@@ -347,6 +391,7 @@ function applyFilter() {
     const okQ = !q || tr.dataset.hay.includes(q);
     tr.classList.toggle("hidden", !(okSt && okQ));
   }
+  for (const d of document.querySelectorAll("details.delivered")) d.open = view.filter !== "all" || Boolean(q);
   for (const card of document.querySelectorAll(".card")) {
     const rows = card.querySelectorAll(".items tr");
     const any = [...rows].some((tr) => !tr.classList.contains("hidden"));
@@ -356,7 +401,7 @@ function applyFilter() {
 
 function render() {
   const rev = DATA.revisions.find((r) => r.revision === view.rev) || latest;
-  document.getElementById("app").innerHTML = header(rev) + kpis(rev) + nextUp(rev) + timeline(rev) + forks(rev) + cards(rev);
+  document.getElementById("app").innerHTML = header(rev) + kpis(rev) + nextUp(rev) + blocks(rev) + timeline(rev) + forks(rev) + cards(rev);
   applyFilter();
 }
 

@@ -54,6 +54,8 @@ pub struct Revision {
     pub next: Vec<String>,
     #[serde(default)]
     pub changes: Vec<Change>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub gates: Vec<Gate>,
@@ -66,6 +68,17 @@ pub struct Change {
     pub kind: ChangeKind,
     pub target: String,
     pub why: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Block {
+    pub id: String,
+    pub name: String,
+    pub goal: String,
+    pub items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
