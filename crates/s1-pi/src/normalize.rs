@@ -104,8 +104,7 @@ pub fn extract_text(result: &Value) -> Option<String> {
     }
 }
 
-pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
-    let value: Value = serde_json::from_str(payload).ok()?;
+pub(crate) fn approval_request(id: String, value: &Value) -> ApprovalRequest {
     let tool_name = value["toolName"].as_str().unwrap_or("tool");
     let input = &value["input"];
     let action = classify_tool(tool_name, input);
@@ -114,8 +113,9 @@ pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
         .as_str()
         .or_else(|| input["file_path"].as_str())
         .map(str::to_owned);
-    let offers_session = action != ActionCode::Delete;
-    Some(ApprovalRequest {
+    let offers_session =
+        s1_protocol::permission::SessionScope::for_request(action, command.as_deref()).is_some();
+    ApprovalRequest {
         request_key: id,
         tool_key: value["toolCallId"].as_str().map(str::to_owned),
         action,
@@ -125,8 +125,8 @@ pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
         cwd: None,
         offers_session,
         session_covers_kind: false,
-        always_ask: false,
-    })
+        always_ask: true,
+    }
 }
 
 pub fn encode_images(attachments: &[SavedAttachment]) -> Vec<Value> {
