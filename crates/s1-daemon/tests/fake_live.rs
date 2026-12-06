@@ -1774,6 +1774,89 @@ async fn git_status_after_a_turn_tracks_the_checkout_divergence() {
 }
 
 #[tokio::test]
+async fn sandbox_git_scenarios_drive_the_live_status_contract() {
+    use s1_protocol::ops::{GitStatusRefresh, ThreadRef};
+    use s1_protocol::rpc::Request;
+
+    let (temp, repo) = sandbox();
+    let origin = repo.with_file_name("origin.git");
+    let h = Harness::new(temp, &repo).await;
+    let refresh = || async {
+        let request = Request::new::<GitStatusRefresh>(
+            "refresh",
+            &ThreadRef {
+                thread_id: h.thread.clone(),
+            },
+        )
+        .unwrap();
+        h.engine.handle(&request).await.unwrap()
+    };
+
+    let status = refresh().await;
+    assert_eq!(status["branch"], "main");
+    assert_eq!(status["has_primary_remote"], true);
+    assert_eq!(status["is_default_ref"], true);
+    assert_eq!(status["ahead_of_default"], 0);
+
+    assert_eq!(exit_code(&h.run("git-switch").await), Some(0));
+    assert_eq!(
+        git(&repo, &["branch", "--show-current"]).trim(),
+        "alternate"
+    );
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Work on alternate",
+        ],
+    );
+    let status = refresh().await;
+    assert_eq!(status["branch"], "alternate");
+    assert_eq!(status["is_default_ref"], false);
+    assert_eq!(status["has_upstream"], false);
+    assert_eq!(status["ahead"], 1);
+    assert_eq!(status["ahead_of_default"], 1);
+
+    assert_eq!(exit_code(&h.run("git-switch").await), Some(0));
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
+    let local = git(&repo, &["rev-parse", "main"]);
+    assert_eq!(exit_code(&h.run("git-remote-advance").await), Some(0));
+    assert_ne!(git(&origin, &["rev-parse", "main"]), local);
+    assert_eq!(git(&repo, &["rev-parse", "main"]), local);
+    assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+    let leftovers = std::fs::read_dir(repo.parent().unwrap())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".remote-advance")
+        })
+        .count();
+    assert_eq!(leftovers, 0);
+    git(&repo, &["fetch", "--quiet", "origin"]);
+    git(
+        &repo,
+        &["branch", "--quiet", "--set-upstream-to", "origin/main"],
+    );
+    let status = refresh().await;
+    assert_eq!(status["has_upstream"], true);
+    assert_eq!(status["behind"], 1);
+
+    assert_eq!(exit_code(&h.run("git-init-plain").await), Some(0));
+    let plain = repo.with_file_name("plain");
+    assert!(plain.join("notes.txt").is_file());
+    assert!(!plain.join(".git").exists());
+}
+
+#[tokio::test]
 async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     use s1_protocol::rpc::Request;
 

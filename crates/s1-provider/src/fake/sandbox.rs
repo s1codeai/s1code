@@ -84,9 +84,7 @@ fn parse_status(porcelain: &str) -> Option<GitStatus> {
     Some(GitStatus {
         branch: branch?,
         dirty_files,
-        ahead: 0,
-        behind: 0,
-        has_upstream: false,
+        ..GitStatus::default()
     })
 }
 
@@ -283,6 +281,74 @@ async fn edit(cwd: &Path, turn: u32, variant: Option<&str>) -> io::Result<String
     Ok("Added, modified, removed, and renamed the sandbox fixtures.".into())
 }
 
+async fn switch(cwd: &Path) -> io::Result<String> {
+    let current = git(cwd, &["branch", "--show-current"]).await?;
+    let target = if current == "main" {
+        "alternate"
+    } else {
+        "main"
+    };
+    git(cwd, &["switch", "--quiet", target]).await?;
+    Ok(format!("Switched the sandbox to {target}."))
+}
+
+async fn remote_advance(repo: &Path, turn: u32) -> io::Result<String> {
+    let origin = sandbox_origin(repo)
+        .await
+        .ok_or_else(|| io::Error::other("Sandbox origin is missing"))?;
+    let root = repo
+        .parent()
+        .ok_or_else(|| io::Error::other("Sandbox root is missing"))?;
+    let clone = root.join(format!(".remote-advance-{turn}"));
+    let (Some(origin), Some(target)) = (origin.to_str(), clone.to_str()) else {
+        return Err(io::Error::other("Invalid sandbox path"));
+    };
+    let _ = fs::remove_dir_all(&clone).await;
+    let name = format!("remote-{turn}.txt");
+    let result = async {
+        git(
+            root,
+            &["clone", "--quiet", "--branch", "main", "--", origin, target],
+        )
+        .await?;
+        fs::write(
+            clone.join(&name),
+            format!("Pushed elsewhere in turn {turn}\n"),
+        )
+        .await?;
+        git(&clone, &["add", "--", &name]).await?;
+        git(
+            &clone,
+            &["commit", "--quiet", "-m", "Advance the sandbox origin"],
+        )
+        .await?;
+        git(
+            &clone,
+            &["push", "--quiet", "origin", "HEAD:refs/heads/main"],
+        )
+        .await?;
+        Ok(format!(
+            "Pushed {name} to main on the sandbox origin without touching this checkout."
+        ))
+    }
+    .await;
+    let _ = fs::remove_dir_all(&clone).await;
+    result
+}
+
+async fn init_plain(repo: &Path) -> io::Result<String> {
+    let plain = repo
+        .parent()
+        .ok_or_else(|| io::Error::other("Sandbox root is missing"))?
+        .join("plain");
+    fs::create_dir_all(&plain).await?;
+    if fs::symlink_metadata(plain.join(".git")).await.is_ok() {
+        return Err(io::Error::other("The plain folder is already a repository"));
+    }
+    fs::write(plain.join("notes.txt"), b"Not a Git repository yet\n").await?;
+    Ok(format!("Created {} without Git.", plain.display()))
+}
+
 async fn checkpoint(cwd: &Path, turn: u32) -> io::Result<String> {
     let fixture = cwd.join("fixture");
     if !fs::symlink_metadata(&fixture).await?.is_dir() {
@@ -366,6 +432,9 @@ impl Turn<'_> {
                 }
                 .await,
             ),
+            "git-switch" => ("git switch", switch(self.cwd).await),
+            "git-remote-advance" => ("git push", remote_advance(&repo, self.n).await),
+            "git-init-plain" => ("mkdir", init_plain(&repo).await),
             "push" if self.variant == Some("rejected") => (
                 "git push",
                 Err(io::Error::other(

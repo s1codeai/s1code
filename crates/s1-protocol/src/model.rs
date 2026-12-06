@@ -136,7 +136,7 @@ impl Organization {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -147,6 +147,12 @@ pub struct GitStatus {
     pub behind: u32,
     #[serde(default)]
     pub has_upstream: bool,
+    #[serde(default)]
+    pub has_primary_remote: bool,
+    #[serde(default)]
+    pub is_default_ref: bool,
+    #[serde(default)]
+    pub ahead_of_default: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
