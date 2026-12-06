@@ -383,26 +383,9 @@ impl Engine {
         let Some(status) = git.live_status().await? else {
             return Ok(GitActionInfo::default());
         };
-        let default = git.default_branch(true).await.ok();
-        let is_default_branch = status
-            .branch
-            .as_ref()
-            .is_some_and(|branch| default.as_ref().is_some_and(|base| base.name == *branch));
         let has_remote = match status.branch.as_deref() {
             Some(branch) => git.push_remote(branch).await.is_some(),
             None => false,
-        };
-        let ahead_of_default = match default {
-            Some(base) => git
-                .line(&[
-                    "rev-list",
-                    "--count",
-                    &format!("{}..HEAD", base.reference()),
-                ])
-                .await
-                .and_then(|count| count.parse().ok())
-                .unwrap_or(0),
-            None => 0,
         };
         let can_generate = self
             .launcher()
@@ -416,8 +399,8 @@ impl Engine {
             behind: status.behind,
             has_upstream: status.has_upstream,
             has_remote,
-            is_default_branch,
-            ahead_of_default,
+            is_default_branch: status.is_default_ref,
+            ahead_of_default: status.ahead_of_default,
             can_generate,
             merging: git.merge_in_progress().await,
             unresolved_conflicts: git.unresolved_conflicts().await?,

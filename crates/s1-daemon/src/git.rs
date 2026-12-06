@@ -407,12 +407,41 @@ impl Git {
             )
             .await?;
         let branch = parse_branch(&status);
+        let has_primary_remote = !worktree::remotes(&self.root).await.is_empty();
+        let default = self.default_branch(false).await.ok();
+        let is_default_ref = branch.head.as_deref().is_some_and(|head| match &default {
+            Some(default) => default.name == head,
+            None => matches!(head, "main" | "master"),
+        });
+        let has_upstream = branch.upstream.is_some();
+        let base_count = match (&branch.head, &default) {
+            (Some(_), Some(default)) if !has_upstream || !is_default_ref => self
+                .line(&[
+                    "rev-list",
+                    "--count",
+                    "--end-of-options",
+                    &format!("{}..HEAD", default.reference()),
+                ])
+                .await
+                .and_then(|count| count.parse().ok())
+                .unwrap_or(0),
+            _ => 0,
+        };
+        let ahead = if has_upstream {
+            branch.ahead
+        } else {
+            base_count
+        };
+        let ahead_of_default = if is_default_ref { 0 } else { base_count };
         Ok(Some(s1_protocol::model::GitStatus {
             branch: branch.head,
             dirty_files: u32::try_from(parse_status(&status, "").files.len()).unwrap_or(u32::MAX),
-            ahead: branch.ahead,
+            ahead,
             behind: branch.behind,
-            has_upstream: branch.upstream.is_some(),
+            has_upstream,
+            has_primary_remote,
+            is_default_ref,
+            ahead_of_default,
         }))
     }
 

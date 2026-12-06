@@ -559,9 +559,7 @@ mod tests {
                     s1_protocol::model::GitStatus {
                         branch: Some("main".into()),
                         dirty_files: 1,
-                        ahead: 0,
-                        behind: 0,
-                        has_upstream: false,
+                        ..Default::default()
                     }
                 })
             );

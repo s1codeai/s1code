@@ -153,6 +153,21 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ),
     scenario("commit", "Commit the sandbox edits", &[Sandbox]),
     scenario("push", "Push to the sandbox origin", &[Sandbox]),
+    scenario(
+        "git-switch",
+        "Switch the sandbox between main and alternate",
+        &[Sandbox],
+    ),
+    scenario(
+        "git-remote-advance",
+        "Push a commit to the sandbox origin from another clone",
+        &[Sandbox],
+    ),
+    scenario(
+        "git-init-plain",
+        "Create a folder without Git beside the sandbox",
+        &[Sandbox],
+    ),
     scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
     scenario(
         "worktree",
