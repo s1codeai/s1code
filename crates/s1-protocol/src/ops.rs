@@ -1,38 +1,37 @@
 use serde::{Deserialize, Serialize};
 
 use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegistryResult};
+use crate::checkpoint::{CheckpointRollbackParams, CheckpointRollbackResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
 use crate::item::Item;
+use crate::macros::op_table;
 use crate::model::{
-    AgentInfo, PendingPermission, ProjectSummary, ThreadSummary, Timestamp, WorkspaceCatalog,
-    WorkspaceCatalogParams,
+    AgentInfo, GitStatus, PendingPermission, ProjectSummary, ThreadSummary, Timestamp,
+    WorkspaceCatalog, WorkspaceCatalogParams,
 };
 use crate::permission::{Decision, PermissionMode};
 use crate::rpc::Op;
 use crate::settings::{Settings, SettingsUpdateParams};
 use crate::task::InteractionMode;
+use crate::terminal::{
+    ProviderLoginParams, TerminalAttachParams, TerminalAttachment, TerminalOpenParams, TerminalRef,
+    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
+};
 use crate::version::ProtocolVersion;
 use crate::workbench::{
-    EditorInfo, EditorOpenParams, GitCommit, GitCommitsParams, GitDiff, GitDiffParams, GitRefs,
-    GitSummary, ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
+    EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
+    GitCommitMessageParams, GitCommitParams, GitCommitResult, GitCommitsParams, GitDiff,
+    GitDiffParams, GitPushParams, GitPushResult, GitRefs, GitSummary, ProjectWorktreeRefs,
+    ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
     WorkspaceSearchParams,
 };
-
-macro_rules! op {
-    ($ty:ident, $name:literal, $params:ty, $output:ty) => {
-        pub enum $ty {}
-
-        impl Op for $ty {
-            const NAME: &'static str = $name;
-            type Params = $params;
-            type Output = $output;
-        }
-    };
-}
-
-pub(crate) use op;
+use crate::worktree::{
+    ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
+    WorktreeBulkParams, WorktreeCacheReport, WorktreeCacheTarget, WorktreeCleanupReport,
+    WorktreePathParams, WorktreeRemoval,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {}
@@ -273,6 +272,22 @@ pub struct ThreadUpdateParams {
     pub pinned: Option<bool>,
 }
 
+impl ThreadUpdateParams {
+    pub fn new(thread_id: ThreadId) -> Self {
+        Self {
+            thread_id,
+            title: None,
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            agent_id: None,
+            archived: None,
+            interaction_mode: None,
+            pinned: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectRef {
     pub project_id: ProjectId,
@@ -347,186 +362,98 @@ pub struct PermissionResolveParams {
     pub decision: Decision,
 }
 
-op!(Hello, "hello", HelloParams, HelloResult);
-op!(EnvSubscribe, "env.subscribe", Empty, EnvSnapshot);
-op!(
-    ThreadSubscribe,
-    "thread.subscribe",
-    ThreadSubscribeParams,
-    ThreadSubscription
-);
-op!(ThreadUnsubscribe, "thread.unsubscribe", ThreadRef, Empty);
-op!(
-    ThreadHistory,
-    "thread.history",
-    ThreadHistoryParams,
-    HistoryPage
-);
-op!(
-    ProjectCreate,
-    "project.create",
-    ProjectCreateParams,
-    ProjectSummary
-);
-op!(
-    ThreadCreate,
-    "thread.create",
-    ThreadCreateParams,
-    ThreadSummary
-);
-op!(
-    ThreadUpdate,
-    "thread.update",
-    ThreadUpdateParams,
-    ThreadSummary
-);
-op!(
-    MessageSend,
-    "message.send",
-    MessageSendParams,
-    MessageAccepted
-);
-op!(RunCancel, "run.cancel", ThreadRef, Empty);
-op!(
-    PermissionResolve,
-    "permission.resolve",
-    PermissionResolveParams,
-    Empty
-);
-op!(
-    QuestionAnswer,
-    "question.answer",
-    QuestionAnswerParams,
-    Empty
-);
-op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
-op!(
-    AcpRegistryList,
-    "acpRegistry.list",
-    Empty,
-    AcpRegistryResult<AcpRegistryCatalog>
-);
-op!(
-    AcpRegistryPrepare,
-    "acpRegistry.prepare",
-    AcpRegistryPrepareParams,
-    AcpRegistryResult<Empty>
-);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderRefreshParams {
     pub instance_id: String,
 }
 
-op!(
-    ProviderRefresh,
-    "provider.refresh",
-    ProviderRefreshParams,
-    Vec<AgentInfo>
-);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadProvisionParams {
+    #[serde(flatten)]
+    pub create: ThreadCreateParams,
+    #[serde(default)]
+    pub initial_message: Option<String>,
+}
 
-op!(AgentRefresh, "agent.refresh", Empty, Vec<AgentInfo>);
-op!(
-    AgentWorkspaceCatalog,
-    "agent.workspaceCatalog",
-    WorkspaceCatalogParams,
-    WorkspaceCatalog
-);
-op!(SettingsGet, "settings.get", Empty, Settings);
-op!(
-    SettingsUpdate,
-    "settings.update",
-    SettingsUpdateParams,
-    Settings
-);
-op!(DaemonInfoGet, "daemon.info", Empty, DaemonInfo);
-op!(
-    ThreadDelete,
-    "thread.delete",
-    ThreadRef,
-    crate::worktree::ThreadDeleted
-);
-op!(
-    ProjectUpdate,
-    "project.update",
-    ProjectUpdateParams,
-    ProjectSummary
-);
-op!(ProjectRemove, "project.remove", ProjectRef, Empty);
-op!(
-    ProjectEnsureScratch,
-    "project.ensure_scratch",
-    Empty,
-    ProjectSummary
-);
-op!(
-    WorkspaceEntriesList,
-    "workspace.entries",
-    WorkspaceEntriesParams,
-    WorkspaceEntries
-);
-op!(
-    WorkspaceSearchQuery,
-    "workspace.search",
-    WorkspaceSearchParams,
-    WorkspaceSearch
-);
-op!(ThreadContextGet, "thread.context", ThreadRef, ThreadContext);
-op!(
-    UsageSummaryGet,
-    "usage.summary",
-    UsageSummaryParams,
-    UsageSummary
-);
-op!(GitSummaryGet, "git.summary", ThreadRef, GitSummary);
-op!(
-    ProjectWorktreeRefsGet,
-    "project.worktree.refs",
-    ProjectRef,
-    crate::workbench::ProjectWorktreeRefs
-);
-op!(
-    GitStatusRefresh,
-    "git.status.refresh",
-    ThreadRef,
-    Option<crate::model::GitStatus>
-);
-op!(GitDiffGet, "git.diff", GitDiffParams, GitDiff);
-op!(
-    CheckpointRollback,
-    "checkpoint.rollback",
-    crate::checkpoint::CheckpointRollbackParams,
-    crate::checkpoint::CheckpointRollbackResult
-);
-op!(GitRefsList, "git.refs", ThreadRef, GitRefs);
-op!(
-    GitCommitsList,
-    "git.commits",
-    GitCommitsParams,
-    Vec<GitCommit>
-);
-op!(EditorList, "editor.list", Empty, Vec<EditorInfo>);
-op!(EditorOpen, "editor.open", EditorOpenParams, Empty);
-op!(ThreadFork, "thread.fork", ThreadForkParams, ThreadSummary);
-op!(
-    WorkspaceFileRead,
-    "workspace.file.read",
-    WorkspaceFileParams,
-    WorkspaceFileContent
-);
+op_table! {
+    Hello = "hello": HelloParams => HelloResult;
+    DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
+    EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 
-op!(
-    WorkspaceImageRead,
-    "workspace.image.read",
-    WorkspaceFileParams,
-    WorkspaceImageContent
-);
+    SettingsGet = "settings.get": Empty => Settings;
+    SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    UsageSummaryGet = "usage.summary": UsageSummaryParams => UsageSummary;
 
-op!(
-    ToolOutputImageRead,
-    "tool.output.image.read",
-    ToolOutputImageParams,
-    WorkspaceImageContent
-);
+    AgentList = "agent.list": Empty => Vec<AgentInfo>;
+    AgentRefresh = "agent.refresh": Empty => Vec<AgentInfo>;
+    AgentWorkspaceCatalog = "agent.workspaceCatalog": WorkspaceCatalogParams => WorkspaceCatalog;
+    ProviderRefresh = "provider.refresh": ProviderRefreshParams => Vec<AgentInfo>;
+    ProviderLogin = "provider.login": ProviderLoginParams => TerminalSummary;
+    AcpRegistryList = "acpRegistry.list": Empty => AcpRegistryResult<AcpRegistryCatalog>;
+    AcpRegistryPrepare = "acpRegistry.prepare": AcpRegistryPrepareParams => AcpRegistryResult<Empty>;
+
+    ProjectCreate = "project.create": ProjectCreateParams => ProjectSummary;
+    ProjectUpdate = "project.update": ProjectUpdateParams => ProjectSummary;
+    ProjectRemove = "project.remove": ProjectRef => Empty;
+    ProjectEnsureScratch = "project.ensure_scratch": Empty => ProjectSummary;
+    ProjectWorktreeRefsGet = "project.worktree.refs": ProjectRef => ProjectWorktreeRefs;
+
+    ThreadCreate = "thread.create": ThreadCreateParams => ThreadSummary;
+    ThreadProvision = "thread.provision": ThreadProvisionParams => ThreadSummary;
+    ThreadFork = "thread.fork": ThreadForkParams => ThreadSummary;
+    ThreadUpdate = "thread.update": ThreadUpdateParams => ThreadSummary;
+    ThreadDelete = "thread.delete": ThreadRef => ThreadDeleted;
+    ThreadMoveToWorktree = "thread.move_to_worktree": ThreadMoveToWorktreeParams => ThreadMovedToWorktree;
+    ThreadSubscribe = "thread.subscribe": ThreadSubscribeParams => ThreadSubscription;
+    ThreadUnsubscribe = "thread.unsubscribe": ThreadRef => Empty;
+    ThreadHistory = "thread.history": ThreadHistoryParams => HistoryPage;
+    ThreadContextGet = "thread.context": ThreadRef => ThreadContext;
+
+    MessageSend = "message.send": MessageSendParams => MessageAccepted;
+    RunCancel = "run.cancel": ThreadRef => Empty;
+    PermissionResolve = "permission.resolve": PermissionResolveParams => Empty;
+    QuestionAnswer = "question.answer": QuestionAnswerParams => Empty;
+    CheckpointRollback = "checkpoint.rollback": CheckpointRollbackParams => CheckpointRollbackResult;
+
+    WorkspaceEntriesList = "workspace.entries": WorkspaceEntriesParams => WorkspaceEntries;
+    WorkspaceSearchQuery = "workspace.search": WorkspaceSearchParams => WorkspaceSearch;
+    WorkspaceFileRead = "workspace.file.read": WorkspaceFileParams => WorkspaceFileContent;
+    WorkspaceImageRead = "workspace.image.read": WorkspaceFileParams => WorkspaceImageContent;
+    ToolOutputImageRead = "tool.output.image.read": ToolOutputImageParams => WorkspaceImageContent;
+    EditorList = "editor.list": Empty => Vec<EditorInfo>;
+    EditorOpen = "editor.open": EditorOpenParams => Empty;
+
+    GitSummaryGet = "git.summary": ThreadRef => GitSummary;
+    GitStatusRefresh = "git.status.refresh": ThreadRef => Option<GitStatus>;
+    GitDiffGet = "git.diff": GitDiffParams => GitDiff;
+    GitRefsList = "git.refs": ThreadRef => GitRefs;
+    GitCommitsList = "git.commits": GitCommitsParams => Vec<GitCommit>;
+    GitActionInfoGet = "git.action.info": ThreadRef => GitActionInfo;
+    GitCommitCreate = "git.commit": GitCommitParams => GitCommitResult;
+    GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
+    GitPull = "git.pull": ThreadRef => Empty;
+    GitPush = "git.push": GitPushParams => GitPushResult;
+
+    WorktreeList = "worktree.list": Empty => crate::worktree::WorktreeList;
+    WorktreeRefresh = "worktree.refresh": Empty => crate::worktree::WorktreeList;
+    WorktreeRemove = "worktree.remove": WorktreePathParams => WorktreeRemoval;
+    WorktreeRestore = "worktree.restore": ThreadRef => Empty;
+    WorktreeSetupCancel = "worktree.setup.cancel": ThreadRef => Empty;
+    WorktreeSetupRetry = "worktree.setup.retry": ThreadRef => Empty;
+    WorktreeSetupLocal = "worktree.setup.local": ThreadRef => Empty;
+    WorktreeBulkPreview = "worktree.bulk_preview": ProjectRef => Vec<WorktreeBulkEntry>;
+    WorktreeBulkRemove = "worktree.bulk_remove": WorktreeBulkParams => Vec<WorktreeRemoval>;
+    WorktreeClearCaches = "worktree.clear_caches": WorktreeCacheTarget => WorktreeCacheReport;
+    WorktreeCleanup = "worktree.cleanup": Empty => WorktreeCleanupReport;
+
+    TerminalOpen = "terminal.open": TerminalOpenParams => TerminalSummary;
+    TerminalList = "terminal.list": ThreadRef => Vec<TerminalSummary>;
+    TerminalWrite = "terminal.write": TerminalWriteParams => Empty;
+    TerminalResize = "terminal.resize": TerminalResizeParams => Empty;
+    TerminalClose = "terminal.close": TerminalRef => Empty;
+    TerminalAttach = "terminal.attach": TerminalAttachParams => TerminalAttachment;
+    TerminalDetach = "terminal.detach": TerminalRef => Empty;
+}
 
 #[cfg(test)]
 mod tests {
@@ -579,6 +506,14 @@ mod tests {
     }
 
     #[test]
+    fn op_names_are_unique() {
+        let mut names = NAMES.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), NAMES.len());
+    }
+
+    #[test]
     fn snapshot_without_settings_still_parses() {
         let snapshot: EnvSnapshot = serde_json::from_value(serde_json::json!({
             "env_seq": 3, "projects": [], "threads": [], "permissions": [], "agents": []
@@ -587,101 +522,3 @@ mod tests {
         assert_eq!(snapshot.settings, Settings::default());
     }
 }
-
-op!(
-    GitActionInfoGet,
-    "git.action.info",
-    ThreadRef,
-    crate::workbench::GitActionInfo
-);
-op!(
-    GitCommitCreate,
-    "git.commit",
-    crate::workbench::GitCommitParams,
-    crate::workbench::GitCommitResult
-);
-op!(
-    GitCommitMessageGenerate,
-    "git.commit.message",
-    crate::workbench::GitCommitMessageParams,
-    crate::workbench::GitCommitMessage
-);
-op!(GitPull, "git.pull", ThreadRef, Empty);
-op!(
-    GitPush,
-    "git.push",
-    crate::workbench::GitPushParams,
-    crate::workbench::GitPushResult
-);
-
-op!(
-    WorktreeList,
-    "worktree.list",
-    Empty,
-    crate::worktree::WorktreeList
-);
-op!(
-    WorktreeRefresh,
-    "worktree.refresh",
-    Empty,
-    crate::worktree::WorktreeList
-);
-op!(
-    WorktreeRemove,
-    "worktree.remove",
-    crate::worktree::WorktreePathParams,
-    crate::worktree::WorktreeRemoval
-);
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ThreadProvisionParams {
-    #[serde(flatten)]
-    pub create: ThreadCreateParams,
-    #[serde(default)]
-    pub initial_message: Option<String>,
-}
-
-op!(
-    ThreadProvision,
-    "thread.provision",
-    ThreadProvisionParams,
-    ThreadSummary
-);
-op!(
-    WorktreeSetupCancel,
-    "worktree.setup.cancel",
-    ThreadRef,
-    Empty
-);
-op!(WorktreeSetupRetry, "worktree.setup.retry", ThreadRef, Empty);
-op!(WorktreeSetupLocal, "worktree.setup.local", ThreadRef, Empty);
-op!(WorktreeRestore, "worktree.restore", ThreadRef, Empty);
-op!(
-    WorktreeBulkPreview,
-    "worktree.bulk_preview",
-    ProjectRef,
-    Vec<crate::worktree::WorktreeBulkEntry>
-);
-op!(
-    WorktreeBulkRemove,
-    "worktree.bulk_remove",
-    crate::worktree::WorktreeBulkParams,
-    Vec<crate::worktree::WorktreeRemoval>
-);
-op!(
-    WorktreeClearCaches,
-    "worktree.clear_caches",
-    crate::worktree::WorktreeCacheTarget,
-    crate::worktree::WorktreeCacheReport
-);
-op!(
-    WorktreeCleanup,
-    "worktree.cleanup",
-    Empty,
-    crate::worktree::WorktreeCleanupReport
-);
-op!(
-    ThreadMoveToWorktree,
-    "thread.move_to_worktree",
-    crate::worktree::ThreadMoveToWorktreeParams,
-    crate::worktree::ThreadMovedToWorktree
-);

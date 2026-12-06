@@ -5,36 +5,31 @@ use std::collections::BTreeMap;
 
 use crate::attachment::Attachment;
 use crate::ids::{ClientMsgId, ItemId, RequestId, TaskId, ThreadId, TurnId};
-use crate::macros::string_enum;
 use crate::model::Timestamp;
-use crate::names::{tag_name, unit_name};
+use crate::string_enum;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActionCode {
-    Read,
-    Search,
-    List,
-    Edit,
-    Create,
-    Delete,
-    Move,
-    Execute,
-    Delegate,
-    Fetch,
-    Call,
+string_enum! {
+    pub enum ActionCode {
+        Read => "read",
+        Search => "search",
+        List => "list",
+        Edit => "edit",
+        Create => "create",
+        Delete => "delete",
+        Move => "move",
+        Execute => "execute",
+        Delegate => "delegate",
+        Fetch => "fetch",
+        Call => "call",
+    }
 }
+
+pub const COMPACTION_TOOL: &str = "context_compaction";
 
 pub fn is_web_search_tool(tool: &str) -> bool {
     ["websearch", "web_search", "web search"]
         .iter()
         .any(|name| tool.eq_ignore_ascii_case(name))
-}
-
-impl ActionCode {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -77,7 +72,7 @@ impl Item {
         }
     }
 
-    pub fn kind(&self) -> String {
+    pub fn kind(&self) -> &'static str {
         self.body.kind()
     }
 }
@@ -233,8 +228,22 @@ impl ItemBody {
         }
     }
 
-    pub fn kind(&self) -> String {
-        tag_name(self)
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::UserMsg { .. } => "user_msg",
+            Self::AgentMsg { .. } => "agent_msg",
+            Self::Thought { .. } => "thought",
+            Self::Plan { .. } => "plan",
+            Self::ProposedPlan { .. } => "proposed_plan",
+            Self::Question { .. } => "question",
+            Self::ReadSearch { .. } => "read_search",
+            Self::EditDiff { .. } => "edit_diff",
+            Self::ExecCommand { .. } => "exec_command",
+            Self::Delegation { .. } => "delegation",
+            Self::Generic { .. } => "generic",
+            Self::ContextReset { .. } => "context_reset",
+            Self::System { .. } => "system",
+        }
     }
 
     pub fn action(&self) -> Option<ActionCode> {
@@ -253,6 +262,29 @@ impl ItemBody {
             code,
             params: Map::new(),
         }
+    }
+
+    pub fn generic(
+        action: ActionCode,
+        tool: impl Into<String>,
+        target: Option<String>,
+        result: Option<Value>,
+    ) -> Self {
+        Self::Generic {
+            action,
+            tool: tool.into(),
+            target,
+            result,
+            viewed_image_path: None,
+        }
+    }
+
+    pub fn compaction() -> Self {
+        Self::generic(ActionCode::Call, COMPACTION_TOOL, None, None)
+    }
+
+    pub fn is_compaction(&self) -> bool {
+        matches!(self, Self::Generic { tool, .. } if tool == COMPACTION_TOOL)
     }
 }
 
@@ -433,16 +465,37 @@ mod tests {
     #[test]
     fn kind_matches_serde_tag() {
         let bodies = [
-            ItemBody::AgentMsg { text: "x".into() },
-            ItemBody::Plan { entries: vec![] },
-            ItemBody::system(SystemCode::Interrupted),
-            ItemBody::ContextReset {
-                reason: ContextResetReason::UserRequested,
-            },
+            json!({ "kind": "user_msg", "text": "x" }),
+            json!({ "kind": "agent_msg", "text": "x" }),
+            json!({ "kind": "thought", "text": "x" }),
+            json!({ "kind": "plan", "entries": [] }),
+            json!({ "kind": "proposed_plan", "text": "x" }),
+            json!({ "kind": "question", "request_id": "req_1", "questions": [] }),
+            json!({ "kind": "read_search", "action": "read", "target": "a" }),
+            json!({ "kind": "edit_diff", "action": "edit", "path": "a", "added": 1, "removed": 0 }),
+            json!({ "kind": "exec_command", "command": "ls" }),
+            json!({
+                "kind": "delegation", "task_id": "tsk_1", "agent_id": "codex", "task": "x",
+                "task_status": "running"
+            }),
+            json!({ "kind": "generic", "action": "call", "tool": "x" }),
+            json!({ "kind": "context_reset", "reason": "user_requested" }),
+            json!({ "kind": "system", "code": "interrupted" }),
         ];
-        for body in bodies {
-            let value = serde_json::to_value(&body).unwrap();
+        for value in bodies {
+            let body: ItemBody = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(value["kind"], body.kind());
+            assert_eq!(serde_json::to_value(&body).unwrap()["kind"], body.kind());
         }
+    }
+
+    #[test]
+    fn compaction_rows_are_generic_calls() {
+        let body = ItemBody::compaction();
+        assert!(body.is_compaction());
+        assert_eq!(
+            serde_json::to_value(&body).unwrap(),
+            json!({ "kind": "generic", "action": "call", "tool": "context_compaction" })
+        );
     }
 }

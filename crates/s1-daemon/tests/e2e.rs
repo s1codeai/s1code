@@ -269,8 +269,8 @@ async fn approval_flow_runs_end_to_end() {
     );
 
     let (_, items, _) = h.store.snapshot(&thread.thread_id, 100).unwrap();
-    let kinds: Vec<String> = items.iter().map(|i| i.kind()).collect();
-    assert_eq!(kinds.first().map(String::as_str), Some("user_msg"));
+    let kinds: Vec<&str> = items.iter().map(|i| i.kind()).collect();
+    assert_eq!(kinds.first().copied(), Some("user_msg"));
     for kind in [
         "thought",
         "plan",
@@ -279,10 +279,7 @@ async fn approval_flow_runs_end_to_end() {
         "exec_command",
         "agent_msg",
     ] {
-        assert!(
-            kinds.iter().any(|k| k == kind),
-            "missing {kind} in {kinds:?}"
-        );
+        assert!(kinds.contains(&kind), "missing {kind} in {kinds:?}");
     }
     let exec = items
         .iter()

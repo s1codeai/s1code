@@ -127,10 +127,10 @@ async fn thread_event(
 #[tokio::test]
 async fn custom_provider_routing_and_login_use_the_instance_configuration() {
     use s1_protocol::model::AgentKind;
+    use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalClose};
     use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
     use s1_protocol::terminal::{
-        ProviderLogin, ProviderLoginParams, TerminalAttach, TerminalAttachParams, TerminalClose,
-        TerminalEvent, TerminalRef,
+        ProviderLoginParams, TerminalAttachParams, TerminalEvent, TerminalRef,
     };
 
     let mut h = harness(Duration::ZERO).await;
@@ -1859,8 +1859,8 @@ async fn a_worktree_rename_refreshes_all_members_and_delete_offers_last_owner() 
 
 #[tokio::test]
 async fn worktree_storage_only_counts_untracked_ignored_artifact_directories() {
-    use s1_protocol::ops::{WorkspaceStrategy, WorktreeList};
-    use s1_protocol::terminal::{TerminalClose, TerminalOpen, TerminalOpenParams, TerminalRef};
+    use s1_protocol::ops::{TerminalClose, TerminalOpen, WorkspaceStrategy, WorktreeList};
+    use s1_protocol::terminal::{TerminalOpenParams, TerminalRef};
     use s1_protocol::worktree::WorktreeProtection;
 
     let h = harness(Duration::ZERO).await;

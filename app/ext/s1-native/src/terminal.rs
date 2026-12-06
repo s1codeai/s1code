@@ -5,11 +5,14 @@ use nsh_core::prelude::*;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::{TerminalId, ThreadId};
 use s1_protocol::ops::ThreadRef;
+use s1_protocol::ops::{
+    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite,
+};
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    TerminalAttach, TerminalAttachParams, TerminalAttachment, TerminalClose, TerminalDetach,
-    TerminalEvent, TerminalList, TerminalOpen, TerminalOpenParams, TerminalRef, TerminalResize,
-    TerminalResizeParams, TerminalSummary, TerminalWrite, TerminalWriteParams,
+    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
+    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 
 use crate::codes::TerminalChunkKind;
@@ -251,7 +254,8 @@ pub fn on_frame(frame: &EventFrame) {
 }
 
 pub async fn provider_login(instance_id: String) -> TerminalView {
-    use s1_protocol::terminal::{ProviderLogin, ProviderLoginParams};
+    use s1_protocol::ops::ProviderLogin;
+    use s1_protocol::terminal::ProviderLoginParams;
     let Some(session) = session::current() else {
         return failed_view(FailureCode::Disconnected);
     };

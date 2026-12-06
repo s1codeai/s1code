@@ -13,11 +13,14 @@ use s1_protocol::ops::{
     ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadDelete, ThreadRef,
     ThreadUpdate, ThreadUpdateParams,
 };
+use s1_protocol::ops::{
+    TerminalAttach, TerminalClose, TerminalDetach, TerminalList, TerminalOpen, TerminalResize,
+    TerminalWrite,
+};
 use s1_protocol::rpc::EventFrame;
 use s1_protocol::terminal::{
-    TerminalAttach, TerminalAttachParams, TerminalAttachment, TerminalClose, TerminalDetach,
-    TerminalEvent, TerminalList, TerminalOpen, TerminalOpenParams, TerminalRef, TerminalResize,
-    TerminalResizeParams, TerminalSummary, TerminalWrite, TerminalWriteParams,
+    TerminalAttachParams, TerminalAttachment, TerminalEvent, TerminalOpenParams, TerminalRef,
+    TerminalResizeParams, TerminalSummary, TerminalWriteParams,
 };
 use s1_protocol::{ProjectSummary, ThreadSummary};
 use s1_provider::fake::FakeProvider;

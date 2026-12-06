@@ -1159,8 +1159,8 @@ mod tests {
                 break;
             }
         }
-        assert!(kinds.contains(&("exec_command".to_owned(), ItemStatus::Completed)));
-        assert!(kinds.contains(&("edit_diff".to_owned(), ItemStatus::Completed)));
+        assert!(kinds.contains(&("exec_command", ItemStatus::Completed)));
+        assert!(kinds.contains(&("edit_diff", ItemStatus::Completed)));
     }
 
     #[tokio::test]

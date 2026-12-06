@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{TerminalId, ThreadId};
-use crate::ops::{Empty, ThreadRef, op};
-use crate::rpc::Op;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSummary {
@@ -75,41 +73,6 @@ pub struct ProviderLoginParams {
     pub cols: u16,
     pub rows: u16,
 }
-
-op!(
-    ProviderLogin,
-    "provider.login",
-    ProviderLoginParams,
-    TerminalSummary
-);
-
-op!(
-    TerminalOpen,
-    "terminal.open",
-    TerminalOpenParams,
-    TerminalSummary
-);
-op!(
-    TerminalList,
-    "terminal.list",
-    ThreadRef,
-    Vec<TerminalSummary>
-);
-op!(TerminalWrite, "terminal.write", TerminalWriteParams, Empty);
-op!(
-    TerminalResize,
-    "terminal.resize",
-    TerminalResizeParams,
-    Empty
-);
-op!(TerminalClose, "terminal.close", TerminalRef, Empty);
-op!(
-    TerminalAttach,
-    "terminal.attach",
-    TerminalAttachParams,
-    TerminalAttachment
-);
-op!(TerminalDetach, "terminal.detach", TerminalRef, Empty);
 
 #[cfg(test)]
 mod tests {

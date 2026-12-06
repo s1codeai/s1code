@@ -18,13 +18,13 @@ use s1_protocol::ops::{
     ThreadUpdateParams, ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead,
     WorkspaceImageRead, WorkspaceSearchQuery, WorkspaceStrategy,
 };
+use s1_protocol::ops::{
+    ProviderLogin, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+};
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
 use s1_protocol::task::{TransferKind, TransferStatus};
-use s1_protocol::terminal::{
-    ProviderLogin, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
-};
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
 use s1_protocol::workbench::WorkspaceSearchRoot;

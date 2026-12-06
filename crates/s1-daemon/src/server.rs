@@ -9,8 +9,8 @@ use s1_protocol::ops::{
     WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
     WorktreeRefresh, WorktreeRemove, WorktreeRestore,
 };
+use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalDetach, TerminalOpen};
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
-use s1_protocol::terminal::{ProviderLogin, TerminalAttach, TerminalDetach, TerminalOpen};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
 use tokio::sync::{Notify, broadcast, mpsc};

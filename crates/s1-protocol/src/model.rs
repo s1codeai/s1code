@@ -2,9 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{ItemId, ProjectId, RequestId, ThreadId};
 use crate::item::{ActionCode, DelegationStatus};
-use crate::macros::string_enum;
-use crate::names::{from_unit_name, unit_name};
 use crate::permission::{PermissionMode, SessionScope};
+use crate::string_enum;
 use crate::task::InteractionMode;
 
 pub type Timestamp = i64;
@@ -16,27 +15,19 @@ pub fn now_ms() -> Timestamp {
         .unwrap_or_default()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThreadStatus {
-    Idle,
-    Running,
-    WaitingApproval,
-    Completed,
-    Failed,
-    Cancelled,
-    Interrupted,
+string_enum! {
+    pub enum ThreadStatus {
+        Idle => "idle",
+        Running => "running",
+        WaitingApproval => "waiting_approval",
+        Completed => "completed",
+        Failed => "failed",
+        Cancelled => "cancelled",
+        Interrupted => "interrupted",
+    }
 }
 
 impl ThreadStatus {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        from_unit_name(value)
-    }
-
     pub fn is_busy(self) -> bool {
         matches!(self, Self::Running | Self::WaitingApproval)
     }
@@ -267,24 +258,20 @@ impl ModelInfo {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentKind {
-    Acp,
-    Agy,
-    Claude,
-    Codex,
-    Dsh,
-    Fake,
-    Opencode,
-    Pi,
+string_enum! {
+    pub enum AgentKind {
+        Acp => "acp",
+        Agy => "agy",
+        Claude => "claude",
+        Codex => "codex",
+        Dsh => "dsh",
+        Fake => "fake",
+        Opencode => "opencode",
+        Pi => "pi",
+    }
 }
 
 impl AgentKind {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
-    }
-
     pub fn home_variable(self) -> Option<&'static str> {
         match self {
             Self::Claude => Some("CLAUDE_CONFIG_DIR"),
@@ -310,19 +297,13 @@ impl AgentKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentStatus {
-    Checking,
-    Disabled,
-    NotInstalled,
-    Unauthenticated,
-    Ready,
-}
-
-impl AgentStatus {
-    pub fn as_str(self) -> &'static str {
-        unit_name(&self)
+string_enum! {
+    pub enum AgentStatus {
+        Checking => "checking",
+        Disabled => "disabled",
+        NotInstalled => "not_installed",
+        Unauthenticated => "unauthenticated",
+        Ready => "ready",
     }
 }
 
