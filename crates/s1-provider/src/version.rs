@@ -37,16 +37,14 @@ fn first_line(bytes: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
-    fn script(dir: &std::path::Path, name: &str, body: &str) -> LaunchCommand {
-        let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fn script(name: &str) -> LaunchCommand {
         LaunchCommand {
-            program: path.to_string_lossy().into_owned(),
+            program: format!(
+                "{}/tests/fixtures/version/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ),
             args: Vec::new(),
             env: Default::default(),
         }
@@ -54,24 +52,23 @@ mod tests {
 
     #[tokio::test]
     async fn reads_version_from_stdout() {
-        let dir = tempfile::tempdir().unwrap();
-        let command = script(dir.path(), "stdout", "echo '1.2.3'; echo 'noise' >&2");
-        assert_eq!(cli_version(&command).await.as_deref(), Some("1.2.3"));
+        assert_eq!(
+            cli_version(&script("stdout")).await.as_deref(),
+            Some("1.2.3")
+        );
     }
 
     #[tokio::test]
     async fn falls_back_to_stderr_when_stdout_is_empty() {
-        let dir = tempfile::tempdir().unwrap();
-        let command = script(dir.path(), "stderr", "echo '0.73.1' >&2");
-        assert_eq!(cli_version(&command).await.as_deref(), Some("0.73.1"));
+        assert_eq!(
+            cli_version(&script("stderr")).await.as_deref(),
+            Some("0.73.1")
+        );
     }
 
     #[tokio::test]
     async fn rejects_failed_or_silent_commands() {
-        let dir = tempfile::tempdir().unwrap();
-        let failed = script(dir.path(), "failed", "echo '1.0.0'; exit 1");
-        assert_eq!(cli_version(&failed).await, None);
-        let silent = script(dir.path(), "silent", "exit 0");
-        assert_eq!(cli_version(&silent).await, None);
+        assert_eq!(cli_version(&script("failed")).await, None);
+        assert_eq!(cli_version(&script("silent")).await, None);
     }
 }
