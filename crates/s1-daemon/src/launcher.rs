@@ -24,6 +24,7 @@ type ProbeResult = (ProviderStatus, Timestamp, bool);
 #[derive(Default)]
 struct StatusCache {
     results: HashMap<String, ProbeResult>,
+    retained: HashMap<String, Vec<ModelInfo>>,
     pending: HashMap<String, u64>,
     generation: u64,
 }
@@ -400,7 +401,11 @@ impl Launcher {
 
     pub fn forget(&self, agent_id: &str) {
         let mut statuses = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
-        statuses.results.remove(agent_id);
+        if let Some((status, _, _)) = statuses.results.remove(agent_id)
+            && !status.models.is_empty()
+        {
+            statuses.retained.insert(agent_id.to_owned(), status.models);
+        }
         statuses.pending.remove(agent_id);
         self.catalogs
             .lock()
@@ -426,12 +431,10 @@ impl Launcher {
 
     pub fn agents(&self) -> Vec<AgentInfo> {
         let settings = self.settings.get();
-        let statuses = self
-            .statuses
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .results
-            .clone();
+        let (statuses, retained) = {
+            let cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
+            (cache.results.clone(), cache.retained.clone())
+        };
         self.specs(&settings)
             .into_iter()
             .map(|spec| {
@@ -451,6 +454,8 @@ impl Launcher {
                 let provider_efforts = provider.as_ref().map(|p| p.efforts()).unwrap_or_default();
                 let catalog = entry
                     .map(|(s, _, _)| s.models.as_slice())
+                    .filter(|models| !models.is_empty())
+                    .or_else(|| retained.get(&spec.id).map(Vec::as_slice))
                     .unwrap_or_default();
                 let efforts = union_efforts(provider_efforts, catalog);
                 AgentInfo {
@@ -698,6 +703,28 @@ mod tests {
         assert_eq!(
             health.message,
             Some(ProviderStatusMessage::VersionUnsupported)
+        );
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_status_keeps_its_last_models_for_the_picker() {
+        let launcher = Launcher::new(AgentRegistry::builtin(), env())
+            .with_provider(AgentKind::Codex, status("1", true, &Calls::default()));
+        assert!(launcher.refresh_only(Some(vec!["codex".into()])).await);
+        launcher.forget("codex");
+        let codex = launcher
+            .agents()
+            .into_iter()
+            .find(|a| a.agent_id == "codex")
+            .unwrap();
+        assert_eq!(codex.status, AgentStatus::Checking);
+        assert_eq!(
+            codex
+                .models
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Opus", "Haiku"]
         );
     }
 
