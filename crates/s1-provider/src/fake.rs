@@ -146,7 +146,12 @@ impl Profile {
                 caps.plan = false;
                 caps.steer = false;
                 caps.questions = false;
-                caps.permission_modes = vec![PermissionMode::ApprovalRequired];
+                caps.permission_modes = vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                    PermissionMode::FullAccess,
+                ];
                 caps.attachments.clear();
                 caps.reports_usage = false;
                 caps.rollback = false;
@@ -174,8 +179,7 @@ impl Profile {
                 caps.rollback = false;
             }
             Self::Opencode => {
-                caps.permission_modes
-                    .retain(|mode| *mode != PermissionMode::Auto);
+                caps.questions = false;
                 caps.rollback = false;
             }
         }
