@@ -153,6 +153,17 @@ impl Client {
         run(&env_id, Ok(Action::RefreshAgents)).await
     }
 
+    pub async fn refresh_provider(env_id: String, instance_id: String) -> ActionResult {
+        run(&env_id, Ok(Action::RefreshProvider(instance_id))).await
+    }
+
+    pub async fn provider_login(env_id: String, instance_id: String) -> crate::views::TerminalView {
+        if !local(&env_id) {
+            return crate::terminal::failed_view(FailureCode::Disconnected);
+        }
+        crate::terminal::provider_login(instance_id).await
+    }
+
     pub async fn daemon_info(env_id: String) -> Option<DaemonInfoView> {
         match session::current() {
             Some(session) if local(&env_id) => action::daemon_info(session).await,

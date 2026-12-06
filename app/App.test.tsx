@@ -144,7 +144,7 @@ test("settings switch the language at run time", async () => {
   expect(app.shows("id:settings")).toBe(false);
 });
 
-const settingsPages = ["general", "agents", "models", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
+const settingsPages = ["general", "providers", "chat", "workspaces", "archived", "shortcuts", "environment", "about"];
 
 for (const locale of ["en", "zh-CN"]) {
   test(`every settings page renders in ${locale}`, async () => {
@@ -185,8 +185,8 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
   await app.waitFor("id:sidebar");
   await app.press("id:nav-settings");
   await app.waitFor("id:settings-nav");
-  await app.press("id:settings-nav-models");
-  await app.waitFor("id:settings-page-models");
+  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:settings-page-providers");
   await app.press("id:settings-narrow-back");
   await app.waitFor("id:settings-nav");
 });
@@ -723,4 +723,38 @@ test("the first-message title, search result and jump label show context labels"
   await app.waitFor("id:send");
   await app.press("id:send");
   await app.waitFor(`label:Jump to “${label}”`);
+});
+
+
+test("the provider wizard configures Codex and creates and removes a custom ACP instance", async () => {
+  const app = await open("./App.tsx", { ...wide, storage: { locale: "en" } });
+  await app.press("id:nav-settings");
+  await app.press("id:settings-nav-providers");
+  await app.waitFor("id:provider-detail-fake");
+  await app.waitFor("id:models-fake");
+  await app.press("id:provider-add");
+  await app.press("id:provider-driver-codex");
+  await app.waitFor("id:provider-wizard-id");
+  await app.press("id:provider-wizard-next");
+  expect(app.shows("id:provider-wizard-shadowHomePath")).toBe(true);
+  await app.press("id:provider-wizard-back");
+  await app.press("id:provider-wizard-back");
+  await app.press("id:provider-driver-acp");
+  await app.type("id:provider-wizard-name", "ACP Fixture");
+  await app.press("id:provider-wizard-next");
+  expect(app.shows("id:provider-wizard-shadowHomePath")).toBe(false);
+  expect(app.enabled("id:provider-wizard-create")).toBe(false);
+  await app.type("id:provider-wizard-binaryPath", "/usr/bin/false");
+  await app.press("id:provider-wizard-create");
+  await app.waitFor("id:provider-wizard-finish");
+  await app.press("id:provider-wizard-finish");
+  await app.waitFor("id:provider-detail-acp");
+  await app.waitFor("id:models-acp");
+  expect(app.texts()).toContain("ACP Fixture");
+  await app.press("id:provider-enabled-acp");
+  await app.waitFor("id:provider-detail-acp >> text:Disabled");
+  await app.press("id:provider-remove");
+  await app.press("id:confirm-accept");
+  await app.waitFor("id:provider-row-acp", { state: "gone" });
+  await app.waitFor("id:provider-detail-fake");
 });

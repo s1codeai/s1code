@@ -17,6 +17,18 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [ "$file" = "app/visual/settings.test.tsx" ]; then
+  mkdir -p "$work/home"
+  cp "$root/crates/s1-codex/tests/support/fake_app_server.py" "$work/codex-fixture"
+  chmod +x "$work/codex-fixture"
+  cat > "$work/home/settings.json" <<EOF
+{"providers_migrated":true,"provider_instances":{
+  "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture"}},
+  "claude":{"driver":"claude","config":{"binary_path":"$work/missing-claude"}},
+  "codex-work":{"driver":"codex","display_name":"Codex Work","enabled":false}
+}}
+EOF
+fi
 start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)

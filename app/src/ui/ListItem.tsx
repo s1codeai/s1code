@@ -17,6 +17,8 @@ export type ListItemProps = {
   icon?: IconName;
   hoverIcon?: IconName;
   leading?: JSX.Element;
+  description?: JSX.Element;
+  caption?: JSX.Element;
   trailing?: JSX.Element;
   actions?: JSX.Element;
   tooltip?: JSX.Element;
@@ -72,8 +74,9 @@ function ListButton(props: ListItemProps) {
       onMouseLeave={() => hovered.set(false)}
       class="group w-full flex-row items-center gap-2 rounded-(--radius-row) pl-2 transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 selected:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
-        "h-7": !isNarrow(),
-        "h-11": isNarrow(),
+        "h-7": !isNarrow() && !props.description,
+        "h-11": isNarrow() && !props.description,
+        "min-h-11 py-1.5": !!props.description,
         "pl-8": props.indent === true,
         "pr-2": !showActions(),
         "pr-1": showActions(),
@@ -94,9 +97,17 @@ function ListButton(props: ListItemProps) {
           </BaseButton>
         )}
       </If>
-      <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">
-        {props.label}
-      </Txt>
+      <If when={props.description || props.caption} else={
+        <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+      }>
+        <View class="min-w-0 flex-1">
+          <View class="min-w-0 flex-row items-baseline gap-1.5">
+            <Txt grow lines={1} fade tone={props.tone ?? "2"} hoverTone="1">{props.label}</Txt>
+            {props.caption}
+          </View>
+          {props.description}
+        </View>
+      </If>
       <If when={showActions()}>
         <View class="shrink-0 flex-row items-center">{props.actions}</View>
       </If>

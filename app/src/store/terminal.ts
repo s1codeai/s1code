@@ -11,6 +11,8 @@ export async function terminalOpen(threadId: string, cols: number, rows: number,
   return Client.terminalOpen(envId, threadId, cols, rows);
 }
 
+export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL, instanceId);
+
 export async function terminalList(threadId: string, envId: string = LOCAL): Promise<TerminalListView> {
   return Client.terminalList(envId, threadId);
 }

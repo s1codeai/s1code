@@ -12,7 +12,8 @@ export type TextFieldProps = {
   testID?: string;
   submitOnly?: boolean;
   autoFocus?: boolean;
-  onCommit: (value: string) => void;
+  onCommit?: (value: string) => void;
+  onEdit?: (value: string) => void;
 };
 
 export function TextField(props: TextFieldProps) {
@@ -20,7 +21,7 @@ export function TextField(props: TextFieldProps) {
   const commit = (submit = false) => {
     const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
     draft.set(null);
-    if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) props.onCommit(next);
+    if (next !== null && (next !== props.value || (submit && props.submitOnly)) && (submit || !props.submitOnly)) props.onCommit?.(next);
   };
   return (
     <BaseInput
@@ -32,7 +33,10 @@ export function TextField(props: TextFieldProps) {
       autoFocus={props.autoFocus}
       autoCorrect={false}
       submitBehavior={props.submitOnly ? "submit" : "blurAndSubmit"}
-      onChange={({ value }) => draft.set(value)}
+      onChange={({ value }) => {
+        if (props.onEdit) props.onEdit(value);
+        else draft.set(value);
+      }}
       onSubmit={() => commit(true)}
       onBlur={() => commit()}
       class="h-7 min-w-0 rounded-(--radius-row) border border-line-2 bg-raised px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"

@@ -302,12 +302,12 @@ Thread 流的订阅规则：
 | Agent | crate | 进程 | 协议 |
 | :--- | :--- | :--- | :--- |
 | Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
-| Codex | `s1-codex` | 所有 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
+| Codex | `s1-codex` | 同一提供方实例的 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（v2 回落 v1）；`agy models` 被动探测；3 档权限映射 |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话与存储目录重定向到临时目录；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume` |
 | pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程 | 严格 JSONL RPC；随会话注入 TypeScript 扩展通过 `registerMcpServer` 桥接 `/mcp`、经 `tool_call` + `extension_ui_request` 承担审批；3 档权限（无 `auto`）；`--no-session` + `PI_OFFLINE=1` 被动探测 |
-| OpenCode | `s1-opencode` | 所有 Thread 共用一个托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_SERVER_PASSWORD`） | OpenCode 2.x HTTP + SSE（`/api/event`、`/api/session`、`/api/experimental/mcp`、`/api/experimental/session/{id}/instructions`）；3 档权限（无 `auto`） |
-| 通用 ACP | `s1-acp` | 按 `agents.toml` 中 `kind = "acp"` 启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
+| OpenCode | `s1-opencode` | 同一提供方实例的 Thread 共用一个托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_SERVER_PASSWORD`） | OpenCode 2.x HTTP + SSE（`/api/event`、`/api/session`、`/api/experimental/mcp`、`/api/experimental/session/{id}/instructions`）；3 档权限（无 `auto`） |
+| 通用 ACP | `s1-acp` | 按 `settings.json` 中 ACP 实例的配置启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 
@@ -315,7 +315,7 @@ Thread 流的订阅规则：
 
 **环境与发现。** Daemon 启动时照 T3 服务端的 `fixPath` 读一次登录 shell：依次尝试 `$SHELL`、账户登录 shell、`/bin/zsh`，执行 `-ilc` 打印 `PATH` 等变量（5 秒，首次超时再等 20 秒；macOS 都失败时退到 `launchctl getenv PATH`），shell 的 `PATH` 排在继承的前面。之后所有 Agent 进程都用这份环境，所以从 Dock 打开也能找到 `~/.local/bin` 里的 CLI。
 
-**状态。** Claude 用 `claude --version`，再做一次只握手、不发模型请求的启动探测读取账号，探测始终带 `--strict-mcp-config` 并只显式传入托管的 MCP 配置，所以被动探测不会加载用户的 MCP server；Codex 起一个短命的 app-server，`initialize` 后 `account/read`。启动时检查一次，之后按可配置的刷新间隔重复检查（默认 5 分钟；见 `crates/s1-daemon/src/engine.rs`、`crates/s1-protocol/src/settings.rs` 与 [SETTINGS.md](./SETTINGS.md)），还有 Agent 在检查中时 30 秒后重试。结果随 `AgentInfo.status` 下发，取值见 `crates/s1-daemon/src/launcher.rs`。
+**状态。** Claude 用 `claude --version`，再做一次只握手、不发模型请求的启动探测读取账号，探测始终带 `--strict-mcp-config` 并只显式传入托管的 MCP 配置，所以被动探测不会加载用户的 MCP server；Codex 起一个短命的 app-server，`initialize` 后 `account/read`。启动时检查一次，之后按可配置的刷新间隔重复检查（默认 5 分钟；见 `crates/s1-daemon/src/engine.rs`、`crates/s1-protocol/src/settings.rs` 与 [SETTINGS.md](./SETTINGS.md)），还有 Agent 在检查中时 30 秒后重试。结果随 `AgentInfo.health` 下发，分别表示安装、状态与认证。诊断由类型化代码表示，显示文本由客户端本地化。旧的 `AgentInfo.status` 继续用于已有客户端。
 
 **权限档位映射：**
 
@@ -330,19 +330,7 @@ Claude 换档时带 `--resume` 重启进程（T3 的做法），Codex 在下一�
 
 **本会话允许。** Claude 按命令前缀放行（§10.3）。Codex 照 T3 按类别记忆：对命令或改文件选了本会话允许，同一 Thread 之后同类请求都自动回答 `acceptForSession`；Daemon 把它记为 `kind:<动作>`，换档或会话结束时清掉。强制询问的请求（如网络访问）由驱动处理会话授权，不读写该缓存。
 
-设置页写入 `~/.s1code/settings.json`。Launcher 按「`agents.toml` → 设置文件」合并出每个 Agent 的有效命令、参数与环境，探测与正式启动共用同一份。每个 Thread 持久化自己的模型与推理强度。设置项语义与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
-
-`~/.s1code/agents.toml` 仍可改某个 Agent 的可执行文件路径或环境变量，设置文件里的值优先：
-
-```toml
-[[agents]]
-id = "claude"
-name = "Claude Code"
-kind = "claude"
-command = "/opt/homebrew/bin/claude"
-[agents.env]
-CLAUDE_CONFIG_DIR = "/Users/me/.claude-work"
-```
+设置页写入 `~/.s1code/settings.json`。每个实例用稳定 ID 寻址，已有线程的 `agent_id` 继续引用同一个 ID。同一驱动可以有多个实例，运行配置、探测缓存与可复用的驱动进程均按实例隔离。Launcher 为探测、正式会话和认证终端构建同一份命令环境。在 Codex 配了独立主目录时，Launcher 先准备共享条目的链接，再把该目录传给子进程；认证文件保留在独立目录。每个 Thread 持久化自己的模型与推理强度。迁移与配置变化后的生效时机见 [SETTINGS.md](./SETTINGS.md)。
 
 Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）；hook 改写命令（如 `rtk`）不改变 s1code 的分类与裁决，见 §9.2。正式包内置仅编译真实驱动的 Daemon。演示包显式启用 `fake-agent`，使用独立的应用标识和数据目录，默认同时注册真实驱动与 `fake`；设置 `S1_FAKE_AGENT=1` 可只注册 `fake`。Web 开发沙盒预置侧栏开发回放，可在模型菜单选择子任务、工作树或审批场景。
 

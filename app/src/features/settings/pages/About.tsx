@@ -5,7 +5,7 @@ import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingCard, SettingGroup, SettingHeroRow, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
-import { statusText } from "../common";
+import { providerSummary } from "../providers/status";
 import { copyText } from "../../shell/feedback";
 import { currentDaemonInfo, loadDaemonInfo } from "./Environment";
 
@@ -61,7 +61,7 @@ export function AboutPage() {
         <Each of={agents()} key={(agent) => agent.agentId}>
           {(agent) => (
             <SettingRow dense title={agent().name}>
-              <Value text={agent().version ?? statusText(agent())} />
+              <Value text={agent().version ?? providerSummary(agent(), false)} />
             </SettingRow>
           )}
         </Each>
