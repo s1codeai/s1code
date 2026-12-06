@@ -43,6 +43,8 @@
     ],
     "eslint/no-unsafe-optional-chaining": "error",
     "eslint/no-unneeded-ternary": "error",
+    "eslint/no-nested-ternary": "error",
+    "typescript/no-non-null-assertion": "error",
     "unicorn/no-useless-fallback-in-spread": "error",
     "unicorn/require-module-specifiers": "error",
     "eslint/no-shadow": "off",
@@ -130,6 +132,15 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "rules": {
+        "typescript/no-non-null-assertion": "off"
       }
     }
   ]
