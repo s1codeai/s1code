@@ -1,0 +1,98 @@
+import { View, type JSX, type ViewRef } from "nsh";
+import { t } from "nsh/i18n";
+import { translate } from "../../i18n/locale";
+import { IconButton } from "../../ui/IconButton";
+import { SettingRow, type SettingRowProps } from "../../ui/Setting";
+import { Tip } from "../../ui/Tip";
+import { Txt } from "../../ui/Txt";
+import { focusOnRequest, targetRow } from "./navigation";
+
+export type SettingsLocale = "en" | "zh-CN";
+
+export type SettingEntry = {
+  id: string;
+  label: (locale?: SettingsLocale) => string;
+  context?: string;
+  terms: (locale: SettingsLocale) => string[];
+  open?: () => void;
+};
+
+export function settingText(
+  key: string,
+  options: { scope?: string; context?: string; label?: string; args?: Record<string, string>; aliases?: string[]; keywords?: string[] } = {},
+): SettingEntry {
+  return {
+    id: options.scope ? `${key}-${options.scope}` : key,
+    label: (locale) => options.label ?? translate(key, locale ? { ...options.args, locale } : options.args),
+    context: options.context,
+    terms: (locale) => [translate(key, { ...options.args, locale }), ...(options.aliases ?? []).map((alias) => translate(alias, { locale })), ...(options.keywords ?? [])],
+  };
+}
+
+export function Row(props: Omit<SettingRowProps, "title" | "rowRef" | "focusable"> & {
+  entry: SettingEntry;
+  title?: string;
+  effect?: string;
+  reset?: { visible: boolean; disabled?: boolean; action: () => void };
+}) {
+  const ref = focusOnRequest(() => props.entry.id, targetRow);
+  const id = () => `settings-row-${props.entry.id}`;
+  const resetLabel = () => t("settings.resetNamed", { setting: props.entry.label() });
+  let view: ViewRef | undefined;
+  return (
+    <SettingRow
+      {...props}
+      testID={props.testID ?? id()}
+      title={props.title ?? props.entry.label()}
+      rowRef={(next) => {
+        view = next;
+        ref(next);
+      }}
+      focusable={targetRow() === props.entry.id || props.reset !== undefined}
+      detail={
+        <>
+          {props.detail}
+          <If when={props.effect}>{(effect) => <Txt size="small" tone="3">{effect()}</Txt>}</If>
+        </>
+      }
+    >
+      {props.children || props.reset?.visible ? (
+        <>
+          {props.children}
+          <If when={props.reset?.visible ? props.reset : undefined}>
+            {(reset) => (
+              <IconButton
+                icon="refresh"
+                size={26}
+                iconSize={14}
+                label={resetLabel()}
+                tooltip={<Tip label={resetLabel()} placement="top" />}
+                testID={`${id()}-reset`}
+                disabled={reset().disabled}
+                onPress={() => {
+                  view?.focus();
+                  reset().action();
+                }}
+              />
+            )}
+          </If>
+        </>
+      ) : undefined}
+    </SettingRow>
+  );
+}
+
+export function Target(props: { entry: SettingEntry; children: JSX.Element }) {
+  const ref = focusOnRequest(() => props.entry.id, targetRow);
+  return (
+    <View
+      testID={`settings-row-${props.entry.id}`}
+      ref={ref}
+      focusable={targetRow() === props.entry.id}
+      accessibilityLabel={props.entry.label()}
+      class="focus:ring-2 focus:ring-focus"
+    >
+      {props.children}
+    </View>
+  );
+}

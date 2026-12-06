@@ -131,7 +131,7 @@ impl<'a> Visit<'a> for Collector<'_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         if let Expression::Identifier(callee) = &call.callee {
             let name = callee.name.as_str();
-            if name == "t" || name == "tn" {
+            if matches!(name, "t" | "tn" | "settingText") {
                 self.translation_call(name, call);
             }
         }
@@ -186,6 +186,17 @@ mod tests {
             .iter()
             .map(|item| format!("{}:{} {}", item.line, item.col, item.text))
             .collect()
+    }
+
+    #[test]
+    fn settings_row_declarations_register_their_translation_keys() {
+        let found = scan(
+            r#"const entry = settingText("settings.key.toggleTerminal");"#,
+            SourceType::ts(),
+            false,
+        );
+        assert_eq!(found.keys.len(), 1);
+        assert_eq!(found.keys[0].text, "settings.key.toggleTerminal");
     }
 
     #[test]

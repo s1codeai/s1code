@@ -11,10 +11,23 @@ import { Select } from "../../../ui/Select";
 import { StackedBar, UsageDot, UsageShare, type UsageHue } from "../../../ui/UsageCharts";
 import { Txt } from "../../../ui/Txt";
 import { usageSettingsFocus } from "../../shell/state";
+import { settingText, Target } from "../rows";
 import { LimitMeters } from "../../usage/UsageCard";
 import { UsagePrices } from "../../usage/UsagePrices";
 import { UsageCalendar, UsageTrend, UsageMetricSwitch, type UsageSeries } from "../../usage/UsagePlots";
 import { cacheHitRate, compactNumber, formatCost, formatSpeed, historyStarts, percent, shareOf, summarize, totalTokens, trendSince, trendStarts, wholeNumber, type UsageMetric, type UsageTotals } from "../../usage/usage";
+
+const usageGroups = {
+  tokens: settingText("usage.group.tokens", { aliases: ["usage.period.label"] }),
+  trend: settingText("usage.trend"),
+  breakdown: settingText("usage.group.breakdown"),
+  speed: settingText("usage.modelSpeed"),
+  calendar: settingText("usage.calendar"),
+  prices: settingText("usage.group.prices", { aliases: ["usage.price.add"] }),
+  limits: settingText("usage.group.limits"),
+};
+
+export const usageRows = () => Object.values(usageGroups);
 
 const PERIODS = ["1", "7", "30", "90"] as const;
 type Period = (typeof PERIODS)[number];
@@ -213,7 +226,8 @@ export function UsageDashboard(props: {
     <View class="w-full" testID="usage-page">
       <SettingsHeader title={isNarrow() ? undefined : t("settings.page.usage")} description={t("usage.pageHint")} />
       <View ref={(ref) => { tokenAnchor = ref; }}>
-        <SettingGroup
+        <Target entry={usageGroups.tokens}>
+<SettingGroup
           label={t("usage.group.tokens")}
           testID="usage-tokens"
           trailing={<Segmented
@@ -231,9 +245,11 @@ export function UsageDashboard(props: {
             <Overview total={total()} sessions={sessionCount()} />
           </If>
         </SettingGroup>
+</Target>
       </View>
       <If when={rows().length > 0}>
-        <SettingGroup
+        <Target entry={usageGroups.trend}>
+<SettingGroup
           label={t("usage.trend")}
           trailing={<UsageMetricSwitch id="usage-trend-metric" value={trendMetric()} onChange={(value) => trendMetric.set(value)} />}
           testID="usage-trend"
@@ -260,9 +276,11 @@ export function UsageDashboard(props: {
             </View>
           </SettingBlock>
         </SettingGroup>
+</Target>
       </If>
       <If when={rows().length > 0}>
-        <SettingGroup label={t("usage.group.breakdown")} testID="usage-breakdown">
+        <Target entry={usageGroups.breakdown}>
+<SettingGroup label={t("usage.group.breakdown")} testID="usage-breakdown">
           <SettingBlock>
             <View class="flex-row items-center gap-3">
               <Txt size="small" tone="3" grow lines={1}>{t("usage.agentsLabel")}</Txt>
@@ -304,9 +322,11 @@ export function UsageDashboard(props: {
             )}
           </Each>
         </SettingGroup>
+</Target>
       </If>
       <If when={modelSpeeds().length > 0}>
-        <SettingGroup label={t("usage.modelSpeed")} testID="usage-model-speed">
+        <Target entry={usageGroups.speed}>
+<SettingGroup label={t("usage.modelSpeed")} testID="usage-model-speed">
           <SettingBlock>
             <View class="flex-row items-baseline gap-3">
               <Txt size="small" tone="3" grow lines={1}>{t("usage.modelLabel")}</Txt>
@@ -329,9 +349,11 @@ export function UsageDashboard(props: {
             )}
           </Each>
         </SettingGroup>
+</Target>
       </If>
       <If when={props.summary && !props.summary.error && props.summary.history != null}>
-        <SettingGroup
+        <Target entry={usageGroups.calendar}>
+<SettingGroup
           label={t("usage.calendar")}
           trailing={<UsageMetricSwitch id="usage-calendar-metric" value={calendarMetric()} onChange={(value) => calendarMetric.set(value)} />}
           testID="usage-calendar"
@@ -343,15 +365,18 @@ export function UsageDashboard(props: {
             </View>
           </SettingBlock>
         </SettingGroup>
+</Target>
       </If>
-      <UsagePrices />
+      <Target entry={usageGroups.prices}><UsagePrices /></Target>
       <If when={limited().length > 0}>
         <View ref={(ref) => { limitAnchor = ref; }}>
-          <SettingGroup label={t("usage.group.limits")} testID="usage-limits">
+          <Target entry={usageGroups.limits}>
+<SettingGroup label={t("usage.group.limits")} testID="usage-limits">
             <Each of={limited()} key={(agent) => agent.agentId}>
               {(agent) => <LimitsCard agent={agent()} now={props.now} />}
             </Each>
           </SettingGroup>
+</Target>
         </View>
       </If>
     </View>

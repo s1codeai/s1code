@@ -18,8 +18,11 @@ function settingFailure(code: FailureCode | null | undefined): string {
   return code === "invalidParams" ? t("failure.invalidSetting") : failureText(code);
 }
 
-export function persist(pending: Promise<ActionResult>) {
-  reportAsync(pending, settingFailure);
+export function persist(pending: Promise<ActionResult | void>, onSaved?: () => void) {
+  pending.then((result) => {
+    if (result && !result.ok) report(result, settingFailure);
+    else onSaved?.();
+  }).catch(() => showToast(() => failureText(null)));
 }
 
 export function copyText(text: string) {

@@ -1,5 +1,9 @@
 import { signal, Storage } from "nsh";
-import { setLocale } from "nsh/i18n";
+import { setLocale, t } from "nsh/i18n";
+
+export function translate(key: string, options: Parameters<typeof t>[1]) {
+  return t(key, options);
+}
 
 export type LocaleChoice = "en" | "zh-CN" | "system";
 

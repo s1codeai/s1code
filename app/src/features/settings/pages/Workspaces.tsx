@@ -1,6 +1,7 @@
 import { showWorktreeSettingsFirst } from "../../shell/state";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText, Target } from "../rows";
 import { agents, saveWorktreeLaunch, saveWorktreesDirectory, setProjectAgent, settings, source, workspaces, type ProjectView } from "../../../store/client";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -10,19 +11,34 @@ import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { pickProject } from "../../newthread/actions";
-import { persist, reportAsync, reveal } from "../../shell/feedback";
+import { saveSetting } from "../save";
+import { reportAsync, reveal } from "../../shell/feedback";
 import { failureText } from "../../shell/failures";
 import { shortPath } from "../../shell/names";
 import { InlineInput } from "../../../ui/InlineInput";
 import { isRenaming, startRename } from "../../shell/state";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
-import { WorktreeManagement } from "./WorktreeManagement";
+import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
+
+const addWorkspace = settingText("settings.workspace.add");
+const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
+  scope: project.projectId,
+  context: project.name,
+  aliases: ["settings.workspace.rename", "settings.workspace.reveal", "settings.workspace.remove"],
+  keywords: [project.name],
+});
+
+const location = settingText("settings.worktree.location", { aliases: ["settings.worktree.resetLocation"] });
+const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
+
+export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const live = () => source() === "live";
   const fallbackAgent = () => agents().find((agent) => agent.agentId === settings().defaultAgentId)?.name ?? "";
   return (
-    <SettingRow
+    <Row
+      entry={workspaceEntry(props.project)}
       title={props.project.name}
       description={shortPath(props.project.workspaceRoot)}
       clamp
@@ -50,7 +66,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
             .filter((agent) => agent.enabled)
             .map((agent) => ({ value: agent.agentId, label: agent.name })),
         ]}
-        onChange={(value) => persist(setProjectAgent(props.project, value))}
+        onChange={(value) => saveSetting(setProjectAgent(props.project, value))}
       />
       <Menu
         label={t("settings.workspace.more")}
@@ -69,7 +85,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
           testID={`workspace-${props.project.projectId}-remove`}
         />
       </Menu>
-    </SettingRow>
+    </Row>
   );
 }
 
@@ -83,7 +99,7 @@ function WorktreeLocation() {
   };
   return (
     <SettingGroup>
-      <SettingRow title={t("settings.worktree.location")} description={t("settings.worktree.locationHint")}>
+      <Row entry={location} description={t("settings.worktree.locationHint")}>
         <TextField
           testID="worktrees-location"
           label={t("settings.worktree.location")}
@@ -103,16 +119,16 @@ function WorktreeLocation() {
             onPress={() => save("")}
           />
         </If>
-      </SettingRow>
-      <SettingRow title={t("new.worktree.startFromOrigin")}>
+      </Row>
+      <Row entry={startFromOrigin}>
         <Switch
           testID="setting-worktrees-start-from-origin"
           label={t("settings.worktree.startFromRemoteDefault")}
           checked={settings().newWorktreesStartFromOrigin}
           disabled={!live()}
-          onChange={(startFromOrigin) => persist(saveWorktreeLaunch({ startFromOrigin }))}
+          onChange={(checked) => saveSetting(saveWorktreeLaunch({ startFromOrigin: checked }))}
         />
-      </SettingRow>
+      </Row>
     </SettingGroup>
   );
 }
@@ -124,7 +140,9 @@ export function WorkspacesPage() {
       <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
       <SettingGroup
         trailing={
-          <Button variant="outline" icon="plus" label={t("settings.workspace.add")} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+          <Target entry={addWorkspace}>
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={source() !== "live"} onPress={pickProject} testID="workspace-add" />
+          </Target>
         }
       >
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>

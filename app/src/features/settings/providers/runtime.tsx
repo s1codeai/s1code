@@ -3,6 +3,7 @@ import { t } from "nsh/i18n";
 import type { AgentKind, AgentSettingsView } from "../../../store/client";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
+import { settingText, Target, type SettingEntry } from "../rows";
 
 export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode", "acp"] as const;
 
@@ -26,6 +27,18 @@ const homes: Partial<Record<AgentKind, [string, string]>> = {
   pi: ["PI_CODING_AGENT_DIR", "~/.pi/agent"],
 };
 
+export type RuntimeEntries = Partial<Record<keyof RuntimeValues, SettingEntry>>;
+
+export function runtimeEntries(kind: AgentKind): RuntimeEntries {
+  const home = homes[kind];
+  return {
+    binaryPath: kind === "acp" ? settingText("settings.provider.command") : settingText("settings.agent.executable"),
+    ...(home ? { homeDir: settingText("settings.agent.configDir", { label: t("settings.provider.home", { variable: home[0] }), keywords: [home[0]] }) } : {}),
+    ...(kind === "codex" ? { shadowHomePath: settingText("settings.provider.shadowHome") } : {}),
+    launchArgs: settingText("settings.agent.launchArgs"),
+  };
+}
+
 export function RuntimeFields(props: {
   kind: AgentKind;
   config: RuntimeValues;
@@ -33,8 +46,13 @@ export function RuntimeFields(props: {
   draft?: boolean;
   disabled?: boolean;
   id: string;
+  entries?: RuntimeEntries;
 }) {
-  const field = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => (
+  const field = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => {
+    const entry = props.entries?.[key];
+    return entry ? <Target entry={entry}>{input(key, label, placeholder, hint)}</Target> : input(key, label, placeholder, hint);
+  };
+  const input = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => (
     <View class="gap-1.5">
       <Txt>{label}</Txt>
       <If when={hint}>{(detail) => <Txt size="small" tone="3">{detail()}</Txt>}</If>

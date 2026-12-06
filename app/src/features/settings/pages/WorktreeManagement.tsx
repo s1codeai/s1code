@@ -12,6 +12,7 @@ import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow } from "../../../ui/Setting";
+import { settingText, Target } from "../rows";
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
@@ -92,11 +93,19 @@ function RetentionRule(props: {
   );
 }
 
+const manage = settingText("settings.worktree.manage", { aliases: ["worktree.refresh"] });
+const cleanup = settingText("worktree.cleanup.label", {
+  aliases: ["worktree.cleanup.onDelete", "worktree.cleanup.onMerge", "worktree.cleanup.afterDays", "worktree.cache.idleRule", "worktree.budget.rule", "worktree.cleanup.deleteNow"],
+});
+
+export const worktreeRows = () => [manage, cleanup];
+
 function CleanupRules(props: { busy: boolean; run: () => void }) {
   const rules = () => settings().worktreeCleanup;
   const disabled = () => source() !== "live" || props.busy;
   const advanced = signal(false);
   return (
+    <Target entry={cleanup}>
     <SettingGroup label={t("worktree.cleanup.label")}>
       <SettingRow title={t("worktree.cleanup.onDelete")}>
         <Switch testID="worktree-cleanup-on-delete" label={t("worktree.cleanup.onDelete")} disabled={disabled()}
@@ -141,6 +150,7 @@ function CleanupRules(props: { busy: boolean; run: () => void }) {
           label={props.busy ? t("worktree.cleanup.deleting") : t("worktree.cleanup.deleteNow")} onPress={props.run} />
       </SettingRow>
     </SettingGroup>
+    </Target>
   );
 }
 
@@ -388,6 +398,7 @@ export function WorktreeManagement() {
   return (
     <>
       <View testID="settings-managed-worktrees">
+        <Target entry={manage}>
         <SettingGroup label={t("settings.worktree.manage")} trailing={<Button label={t("worktree.refresh")} onPress={() => void refresh(true)} />}>
           <If when={listStatus() === "loading"}><SettingRow title={t("worktree.loading")} /></If>
           <If when={listStatus() === "error"}>
@@ -395,6 +406,7 @@ export function WorktreeManagement() {
           </If>
           <If when={listStatus() === "ready" && !listed()?.groups.length}><SettingRow title={t("worktree.empty")} /></If>
         </SettingGroup>
+        </Target>
         <If when={listStatus() === "ready" && focusedWorktree() && !groups().some((group) =>
           group.worktrees.some((entry) => entry.path === focusedWorktree()))}>
           <SettingGroup><SettingRow title={t("worktree.focusMissing")} description={focusedWorktree() ?? undefined} /></SettingGroup>
