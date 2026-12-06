@@ -17,6 +17,7 @@ import close from "../../assets/icons/close.svg";
 import cloud from "../../assets/icons/cloud.svg";
 import code from "../../assets/icons/code.svg";
 import collapseAll from "../../assets/icons/collapse-all.svg";
+import commit from "../../assets/icons/commit.svg";
 import copy from "../../assets/icons/copy.svg";
 import details from "../../assets/icons/details.svg";
 import diff from "../../assets/icons/diff.svg";
@@ -40,7 +41,9 @@ import pin from "../../assets/icons/pin.svg";
 import plan from "../../assets/icons/plan.svg";
 import plus from "../../assets/icons/plus.svg";
 import preferences from "../../assets/icons/preferences.svg";
+import pull from "../../assets/icons/pull.svg";
 import pullRequest from "../../assets/icons/pull-request.svg";
+import push from "../../assets/icons/push.svg";
 import refresh from "../../assets/icons/refresh.svg";
 import rename from "../../assets/icons/rename.svg";
 import reply from "../../assets/icons/reply.svg";
@@ -87,6 +90,7 @@ export const icons = {
   cloud,
   code,
   "collapse-all": collapseAll,
+  commit,
   copy,
   details,
   diff,
@@ -110,7 +114,9 @@ export const icons = {
   plan,
   plus,
   preferences,
+  pull,
   "pull-request": pullRequest,
+  push,
   refresh,
   rename,
   reply,

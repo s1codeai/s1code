@@ -563,8 +563,9 @@ for (const locale of ["en", "zh-CN"]) {
     expect(app.shows(`id:chats-section >> text:${zh ? "对话" : "Chats"}`)).toBe(true);
     await app.waitFor("id:toggle-details", { timeout: 10000 });
     await app.press("id:toggle-details");
-    await app.waitFor(`id:details-location >> text:${none}`);
+    await app.waitFor(`id:details-checkout >> text:${none}`);
     expect(app.shows("id:details-branch")).toBe(false);
+    expect(app.shows("id:details-checkout-place")).toBe(false);
     expect(app.count(`id:sidebar >> text:${none}`)).toBe(0);
     expect(missingKeys(app.texts())).toEqual([]);
   });

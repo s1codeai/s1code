@@ -7,11 +7,11 @@ import {
 } from "../../store/workbench";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Input";
-import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
+import type { IconName } from "../../ui/icons";
+import { SplitRow } from "./SplitRow";
 import { Checkbox } from "../../ui/Checkbox";
-import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { askConfirm } from "../shell/confirm";
 import { failureText } from "../shell/failures";
@@ -91,6 +91,37 @@ function disabledHint(action: GitQuickAction): string | undefined {
       return t("git.action.upToDate");
     default:
       return undefined;
+  }
+}
+
+function quickIcon(action: GitQuickAction): IconName {
+  switch (action) {
+    case "pull":
+      return "pull";
+    case "push":
+    case "noCommitsToPush":
+    case "noRemote":
+      return "push";
+    default:
+      return "commit";
+  }
+}
+
+function pushHint(action: GitQuickAction): string {
+  switch (action) {
+    case "detached":
+      return t("git.menu.detached");
+    case "noRemote":
+      return t("git.action.noRemote");
+    case "pull":
+    case "diverged":
+      return t("git.menu.behind");
+    case "busy":
+      return t("git.action.busy");
+    case "unavailable":
+      return t("git.action.unavailable");
+    default:
+      return t("git.action.noCommitsToPush");
   }
 }
 
@@ -291,23 +322,32 @@ export function GitActions(props: { thread: ThreadView }) {
 
   return (
     <If when={info()?.repo}>
-      <View class="h-8 w-full flex-row items-center gap-2.5 pl-2.5" testID="details-git-actions">
-        <Icon name="branch" size={14} tone="3" />
-        <Txt tone="2" grow>{t("git.action.label")}</Txt>
-        <Pressable shape="chip" testID="git-action-primary" label={disabledHint(choice()) ?? primaryLabel()}
-          disabled={busy() || (!canCommit() && choice() !== "pull" && choice() !== "push")} onPress={() => void primary()}>
-          <Txt size="small" tone="2" hoverTone="1" lines={1}>{primaryLabel()}</Txt>
-        </Pressable>
-        <Menu label={t("git.action.label")} align="end"
-          trigger={<MenuIconTrigger icon="more" size={28} iconSize={14} testID="git-action-menu" />}>
-          <MenuItem label={t("git.action.commit")} disabled={busy() || !info()?.canCommit}
+      <View class="w-full" testID="details-git-actions">
+        <SplitRow
+          icon={quickIcon(choice())}
+          label={primaryLabel()}
+          accessibilityLabel={disabledHint(choice()) ?? primaryLabel()}
+          tooltip={disabledHint(choice())}
+          disabled={busy() || (!canCommit() && choice() !== "pull" && choice() !== "push")}
+          testID="git-action-primary"
+          menuLabel={t("git.action.label")}
+          triggerTestID="git-action-menu"
+          busy={busy()}
+          onPress={() => void primary()}
+        >
+          <MenuItem icon="commit" label={t("git.action.commit")} disabled={busy() || !info()?.canCommit}
+            hint={info()?.canCommit ? undefined : t("git.menu.cleanTree")}
             onSelect={() => void withBusy(() => loadFiles(false))} />
-          <MenuItem testID="git-action-push-only" label={t("git.action.push")} disabled={busy() || !info()?.canPush}
+          <MenuItem testID="git-action-push-only" icon="push" label={t("git.action.push")} disabled={busy() || !info()?.canPush}
+            hint={info()?.canPush ? undefined : pushHint(choice())}
             onSelect={() => void withBusy(pushOnly)} />
+          <MenuItem testID="git-action-create-pr" icon="pull-request" label={t("git.action.createPr")} disabled
+            hint={t("git.menu.prUnavailable")} />
           <If when={output()}>
+            <MenuSeparator />
             <MenuItem testID="git-push-output" label={t("git.action.output")} onSelect={() => pushOutputOpen.set(true)} />
           </If>
-        </Menu>
+        </SplitRow>
       </View>
       <Dialog open={target() !== null} title={retryBranch() ? t("git.action.push") : confirmation()
         ? (target()?.push ? t("git.action.confirmCommitPush") : t("git.action.confirmDefault")) : dialogLabel()}

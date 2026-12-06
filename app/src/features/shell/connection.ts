@@ -1,6 +1,5 @@
 import { t } from "nsh/i18n";
-import { tn } from "../../i18n/format";
-import type { Connection, EnvironmentView, OfflineReason, ThreadView, Transport } from "../../store/client";
+import type { Connection, EnvironmentView, OfflineReason, Transport } from "../../store/client";
 
 const transportNames: Record<Transport, () => string> = {
   local: () => t("transport.local"),
@@ -23,12 +22,4 @@ const connectionDetails: Record<Connection, (env: EnvironmentView) => string> = 
 
 export function connectionDetail(env: EnvironmentView | undefined): string {
   return env ? connectionDetails[env.connection](env) : t("transport.local");
-}
-
-export function gitStatusDetail(git: NonNullable<ThreadView["gitStatus"]>): string {
-  const parts = [];
-  if (git.ahead > 0) parts.push(t("envbar.gitAhead", { count: git.ahead }));
-  if (git.behind > 0) parts.push(t("envbar.gitBehind", { count: git.behind }));
-  parts.push(git.dirtyFiles === 0 ? t("envbar.gitClean") : tn("envbar.gitDirty", git.dirtyFiles));
-  return parts.join(" · ");
 }
