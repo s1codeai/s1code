@@ -1156,8 +1156,8 @@ settings.agent.launchArgs:
   zh-CN: "启动参数"
 
 settings.agent.launchArgsHint:
-  en: "Extra arguments passed to the CLI, split like a shell"
-  zh-CN: "额外传给命令行的参数，按 shell 规则拆分"
+  en: "Extra CLI args, split like a shell. Clear to reset"
+  zh-CN: "额外命令行参数，按 shell 规则拆分，留空恢复默认"
 
 settings.agent.removeVar:
   en: "Remove variable"
@@ -1223,10 +1223,6 @@ settings.defaultAgent:
   en: "Default provider"
   zh-CN: "默认提供方"
 
-settings.defaultAgentHint:
-  en: "Selected when you start a new chat"
-  zh-CN: "新建对话时预先选中"
-
 settings.defaultPermission:
   en: "Default permissions"
   zh-CN: "默认权限"
@@ -1252,8 +1248,8 @@ settings.env.keepAwake:
   zh-CN: "Agent 运行时保持唤醒"
 
 settings.env.keepAwakeHint:
-  en: "Prevents idle sleep while any chat is running"
-  zh-CN: "有对话在运行时阻止系统空闲睡眠"
+  en: "Prevents idle sleep while any chat is running or awaiting approval"
+  zh-CN: "有对话在运行或等待审批时阻止系统空闲睡眠"
 
 settings.env.logs:
   en: "Logs"
@@ -1505,8 +1501,8 @@ settings.model.speed:
   zh-CN: "速度"
 
 settings.model.speedHint:
-  en: "Service tier used for each turn"
-  zh-CN: "每一轮使用的服务层级"
+  en: "Service tier used for the provider's responses"
+  zh-CN: "提供方回答时使用的服务层级"
 
 settings.model.standard:
   en: "Standard"
@@ -4435,3 +4431,26 @@ settings.provider.skipAuth:
 settings.provider.disabled:
   en: "Disabled"
   zh-CN: "已停用"
+settings.effect.health:
+  en: "Reschedules background checks immediately"
+  zh-CN: "立即按新间隔安排后台检查"
+
+settings.effect.runtime:
+  en: "Changes apply from the next turn; running chats reconnect after the current turn"
+  zh-CN: "更改从下一轮起生效，运行中的对话在本轮结束后重连"
+
+settings.effect.nextTurn:
+  en: "Applies next turn"
+  zh-CN: "下一轮生效"
+
+settings.effect.nextMessage:
+  en: "Applies to the next message sent during a turn"
+  zh-CN: "运行中发送下一条消息时生效"
+
+settings.resetNamed:
+  en: "Reset %{setting} to default"
+  zh-CN: "将「%{setting}」恢复默认"
+
+settings.saved:
+  en: "Setting saved"
+  zh-CN: "设置已保存"

@@ -141,7 +141,8 @@ impl Client {
         let defaults = ChatDefaults {
             agent_id: Some(agent_id).filter(|id| !id.trim().is_empty()),
             permission_mode: Some(permission_mode.into()),
-            follow_up: Some(follow_up.into()),
+            follow_up: Some(follow_up.into())
+                .filter(|mode| *mode != s1_protocol::settings::FollowUp::default()),
         };
         let params = SettingsUpdateParams {
             defaults: Some(defaults),

@@ -1,4 +1,4 @@
-import { signal, View, type JSX } from "nsh";
+import { signal, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
@@ -31,6 +31,7 @@ export type ListItemProps = {
   testID?: string;
   editor?: JSX.Element;
   onPress?: () => void;
+  buttonRef?: (button: ViewRef) => void;
 };
 
 function EditingRow(props: ListItemProps & { editor: JSX.Element }) {
@@ -64,6 +65,7 @@ function ListButton(props: ListItemProps) {
   const showActions = () => props.actions !== undefined && (hovered() || isNarrow());
   return (
     <BaseButton
+      ref={props.buttonRef}
       testID={props.testID}
       disabled={props.disabled}
       selected={props.selected}

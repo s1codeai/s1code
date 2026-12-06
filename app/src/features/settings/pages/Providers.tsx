@@ -13,16 +13,54 @@ import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { askConfirm } from "../../shell/confirm";
 import { persist } from "../../shell/feedback";
+import { Row, settingText, Target } from "../rows";
+import { saveSetting } from "../save";
 import { AddProvider } from "../providers/AddProvider";
 import { EnvironmentEditor } from "../providers/EnvironmentEditor";
 import { ProviderLogin, supportsLogin } from "../providers/Login";
-import { driverName, RuntimeFields } from "../providers/runtime";
+import { driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
+import { forProvider, selectedProvider, selectProvider } from "../providers/selection";
 import { ProviderStatus, providerVersion } from "../providers/status";
-import { ProviderModels } from "./Models";
+import { ProviderModels, providerModelRows } from "./Models";
 
-const selectedId = signal("");
-export const selectProvider = (id: string) => selectedId.set(id);
 const live = () => source() === "live";
+
+const rows = {
+  add: settingText("settings.provider.add"),
+  healthInterval: settingText("settings.healthInterval", { aliases: ["settings.group.health"] }),
+};
+
+function providerRows(agent: AgentView) {
+  const runtime: RuntimeEntries = {};
+  for (const [field, entry] of Object.entries(runtimeEntries(agent.kind))) runtime[field as keyof RuntimeEntries] = forProvider(agent, entry);
+  return {
+    provider: forProvider(agent, settingText("settings.agent.enabled", {
+      label: agent.name,
+      args: { agent: agent.name },
+      aliases: ["settings.agent.status", "settings.agent.checkNow"],
+    })),
+    displayName: forProvider(agent, settingText("settings.provider.displayName")),
+    runtime,
+    autoCompact: forProvider(agent, settingText("context.autoCompact")),
+    env: forProvider(agent, settingText("settings.agent.env", { aliases: ["settings.agent.addVar"] })),
+  };
+}
+
+export const providersRows = () => [
+  ...agents().flatMap((agent) => {
+    const entries = providerRows(agent);
+    return [
+      entries.provider,
+      entries.displayName,
+      ...Object.values(entries.runtime),
+      ...(agent.capabilities.autoCompact ? [entries.autoCompact] : []),
+      entries.env,
+      ...providerModelRows(agent),
+    ];
+  }),
+  rows.add,
+  rows.healthInterval,
+];
 
 function Version(props: { value?: string | null }) {
   return (
@@ -34,6 +72,7 @@ function Version(props: { value?: string | null }) {
 
 function ProviderRow(props: { agent: AgentView; selected: boolean }) {
   return (
+    <Target entry={providerRows(props.agent).provider}>
     <View class="flex-row items-center gap-2 pr-2">
       <View class="min-w-0 flex-1">
         <ListItem
@@ -51,16 +90,18 @@ function ProviderRow(props: { agent: AgentView; selected: boolean }) {
         label={t("settings.agent.enabled", { agent: props.agent.name })}
         checked={props.agent.enabled}
         disabled={!live()}
-        onChange={(enabled) => persist(saveProvider("patch", props.agent.agentId, props.agent.kind, { enabled }))}
+        onChange={(enabled) => saveSetting(saveProvider("patch", props.agent.agentId, props.agent.kind, { enabled }))}
       />
     </View>
+    </Target>
   );
 }
 
 function Detail(props: { agent: AgentView }) {
   const config = () => agentSettings(props.agent.agentId);
   const checking = signal(false);
-  const save = (change: Partial<AgentSettingsView>) => persist(saveProvider("patch", props.agent.agentId, props.agent.kind, change));
+  const save = (change: Partial<AgentSettingsView>) => saveSetting(saveProvider("patch", props.agent.agentId, props.agent.kind, change));
+  const entries = providerRows(props.agent);
   const check = () => {
     checking.set(true);
     persist(refreshProvider(props.agent.agentId).finally(() => checking.set(false)));
@@ -92,6 +133,7 @@ function Detail(props: { agent: AgentView }) {
         </If>
       </SettingGroup>
       <SettingGroup>
+        <Target entry={entries.displayName}>
         <SettingBlock>
           <View class="gap-1.5">
             <Txt>{t("settings.provider.displayName")}</Txt>
@@ -101,28 +143,34 @@ function Detail(props: { agent: AgentView }) {
             </View>
           </View>
         </SettingBlock>
+        </Target>
       </SettingGroup>
       <SettingGroup label={t("settings.provider.runtime")}>
         <SettingBlock>
-          <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${props.agent.agentId}`}
-            onChange={(field, value) => save({ [field]: value })} />
+          <View class="gap-3">
+            <Txt size="small" tone="3">{t("settings.effect.runtime")}</Txt>
+            <RuntimeFields kind={props.agent.kind} config={config()} disabled={!live()} id={`provider-${props.agent.agentId}`}
+              entries={entries.runtime} onChange={(field, value) => save({ [field]: value })} />
+          </View>
         </SettingBlock>
         <If when={props.agent.capabilities.autoCompact}>
-          <SettingRow title={t("context.autoCompact")} description={t("settings.agent.autoCompactHint")}>
+          <Row entry={entries.autoCompact} description={t("settings.agent.autoCompactHint")}>
             <Switch
               testID={`provider-${props.agent.agentId}-auto-compact`}
               label={t("context.autoCompact")}
               checked={config().autoCompact}
               disabled={!live()}
-              onChange={(checked) => persist(saveAgentSettings(props.agent.agentId, { autoCompact: checked }))}
+              onChange={(checked) => saveSetting(saveAgentSettings(props.agent.agentId, { autoCompact: checked }))}
             />
-          </SettingRow>
+          </Row>
         </If>
       </SettingGroup>
       <SettingGroup label={t("settings.agent.env")}>
+        <Target entry={entries.env}>
         <SettingBlock>
           <EnvironmentEditor values={config().env} disabled={!live()} save={(env) => save({ env })} />
         </SettingBlock>
+        </Target>
       </SettingGroup>
       <ProviderModels agent={props.agent} />
       <If when={props.agent.removable}>
@@ -136,7 +184,7 @@ function Detail(props: { agent: AgentView }) {
 
 export function ProvidersPage() {
   const selected = () => {
-    const agent = agents().find((entry) => entry.agentId === selectedId()) ?? agents()[0];
+    const agent = agents().find((entry) => entry.agentId === selectedProvider()) ?? agents()[0];
     return agent ? [agent] : [];
   };
   const checking = signal(false);
@@ -171,23 +219,25 @@ export function ProvidersPage() {
           <Each of={agents()} key={(agent) => agent.agentId}>
             {(agent) => <ProviderRow agent={agent()} selected={selected()[0]?.agentId === agent().agentId} />}
           </Each>
-          <ListItem icon="plus" label={t("settings.provider.add")} disabled={!live()} onPress={() => adding.set(true)} testID="provider-add-row" />
+          <Target entry={rows.add}>
+            <ListItem icon="plus" label={t("settings.provider.add")} disabled={!live()} onPress={() => adding.set(true)} testID="provider-add-row" />
+          </Target>
         </View>
         <Each of={selected()} key={(agent) => agent.agentId}>
           {(agent) => <Detail agent={agent()} />}
         </Each>
       </View>
       <SettingGroup label={t("settings.group.health")}>
-        <SettingRow title={t("settings.healthInterval")} description={t("settings.healthIntervalHint")}>
+        <Row entry={rows.healthInterval} effect={t("settings.effect.health")} description={t("settings.healthIntervalHint")}>
           <Select
             testID="setting-health-interval"
             label={t("settings.healthInterval")}
             value={String(settings().healthCheckMinutes)}
             disabled={!live()}
             options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
-            onChange={(value) => persist(saveMaintenance({ healthCheckMinutes: Number(value) }))}
+            onChange={(value) => saveSetting(saveMaintenance({ healthCheckMinutes: Number(value) }))}
           />
-        </SettingRow>
+        </Row>
       </SettingGroup>
       <If when={adding()}><AddProvider close={() => adding.set(false)} created={selectProvider} /></If>
     </View>

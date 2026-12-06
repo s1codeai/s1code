@@ -1,5 +1,6 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Row, settingText, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
 import {
   daemonInfo,
@@ -14,9 +15,10 @@ import {
 import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
-import { SettingBlock, SettingCard, SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
+import { SettingBlock, SettingCard, SettingGroup, SettingsHeader } from "../../../ui/Setting";
 import { Switch } from "../../../ui/Switch";
 import { Txt } from "../../../ui/Txt";
+import { saveSetting } from "../save";
 import { copyText, persist, reveal } from "../../shell/feedback";
 import { shortPath } from "../../shell/names";
 
@@ -30,9 +32,36 @@ export function loadDaemonInfo() {
 
 export const currentDaemonInfo = () => info();
 
-function PathRow(props: { title: string; path: string; testID?: string; reveal?: boolean }) {
+const rows = {
+  restart: settingText("settings.env.restart", { aliases: ["settings.env.thisMac"] }),
+  dataDir: settingText("settings.env.dataDir", { aliases: ["settings.group.paths"] }),
+  file: settingText("settings.env.settingsFile"),
+  database: settingText("settings.env.database"),
+  logs: settingText("settings.env.logs"),
+  socket: settingText("settings.env.socket"),
+  shell: settingText("settings.env.path", { aliases: ["settings.group.shell"] }),
+  keepAwake: settingText("settings.env.keepAwake"),
+};
+
+export const environmentRows = () => {
+  const daemon = info();
+  return [
+    rows.restart,
+    ...(daemon ? [
+      rows.dataDir,
+      rows.database,
+      rows.socket,
+      ...(daemon.settingsPath ? [rows.file] : []),
+      ...(daemon.logPath ? [rows.logs] : []),
+      ...(daemon.shellPath ? [rows.shell] : []),
+    ] : []),
+    rows.keepAwake,
+  ];
+};
+
+function PathRow(props: { entry: SettingEntry; path: string; testID?: string; reveal?: boolean }) {
   return (
-    <SettingRow title={props.title} testID={props.testID}>
+    <Row entry={props.entry} testID={props.testID}>
       <View class="max-w-[300px] shrink">
         <Txt size="code" tone="2" lines={1} shrink>
           {shortPath(props.path)}
@@ -42,7 +71,7 @@ function PathRow(props: { title: string; path: string; testID?: string; reveal?:
       <If when={props.reveal !== false}>
         <IconButton icon="external" size={26} iconSize={14} label={t("settings.env.reveal")} onPress={() => reveal(props.path)} />
       </If>
-    </SettingRow>
+    </Row>
   );
 }
 
@@ -59,10 +88,7 @@ function restart() {
   let dropped = false;
   const stop = onLocalConnectionChanged((connection) => {
     if (connection !== "online") dropped = true;
-    else if (dropped) {
-      finish();
-      loadDaemonInfo();
-    }
+    else if (dropped) finish();
   });
   function finish() {
     stop();
@@ -76,14 +102,14 @@ function restart() {
 }
 
 export function EnvironmentPage() {
-  loadDaemonInfo();
   const online = () => localEnvironment()?.connection === "online";
   return (
     <View testID="settings-page-environment">
       <SettingsHeader title={t("settings.page.environment")} description={t("settings.environmentHint")} />
       <View class="pt-6">
         <SettingCard>
-          <SettingRow
+          <Row
+            entry={rows.restart}
             title={t("settings.env.thisMac")}
             detail={
               <View class="flex-row items-center gap-1.5">
@@ -110,28 +136,28 @@ export function EnvironmentPage() {
               onPress={restart}
               testID="env-restart"
             />
-          </SettingRow>
+          </Row>
         </SettingCard>
       </View>
       <If when={info()}>
         {(daemon) => (
           <>
             <SettingGroup label={t("settings.group.paths")}>
-              <PathRow title={t("settings.env.dataDir")} path={daemon().home} testID="env-path-home" />
+              <PathRow entry={rows.dataDir} path={daemon().home} testID="env-path-home" />
               <If when={daemon().settingsPath}>
-                <PathRow title={t("settings.env.settingsFile")} path={daemon().settingsPath} />
+                <PathRow entry={rows.file} path={daemon().settingsPath} />
               </If>
-              <PathRow title={t("settings.env.database")} path={daemon().databasePath} />
+              <PathRow entry={rows.database} path={daemon().databasePath} />
               <If when={daemon().logPath}>
-                <PathRow title={t("settings.env.logs")} path={daemon().logPath} />
+                <PathRow entry={rows.logs} path={daemon().logPath} />
               </If>
-              <PathRow title={t("settings.env.socket")} path={daemon().socket} reveal={false} />
+              <PathRow entry={rows.socket} path={daemon().socket} reveal={false} />
             </SettingGroup>
             <If when={daemon().shellPath}>
               <SettingGroup label={t("settings.group.shell")}>
-                <SettingRow title={t("settings.env.path")} description={t("settings.env.shellPathHint")}>
+                <Row entry={rows.shell} description={t("settings.env.shellPathHint")}>
                   <IconButton icon="copy" size={26} iconSize={14} label={t("settings.env.copy")} onPress={() => copyText(daemon().shellPath)} />
-                </SettingRow>
+                </Row>
                 <SettingBlock>
                   <Txt size="code" tone="2">
                     {daemon().shellPath.split(":").join(":​")}
@@ -143,15 +169,15 @@ export function EnvironmentPage() {
         )}
       </If>
       <SettingGroup label={t("settings.group.power")}>
-        <SettingRow title={t("settings.env.keepAwake")} description={t("settings.env.keepAwakeHint")}>
+        <Row entry={rows.keepAwake} description={t("settings.env.keepAwakeHint")}>
           <Switch
             testID="setting-keep-awake"
             label={t("settings.env.keepAwake")}
             checked={settings().keepAwake}
             disabled={source() !== "live"}
-            onChange={(checked) => persist(saveMaintenance({ keepAwake: checked }))}
+            onChange={(checked) => saveSetting(saveMaintenance({ keepAwake: checked }))}
           />
-        </SettingRow>
+        </Row>
       </SettingGroup>
     </View>
   );

@@ -1,4 +1,4 @@
-import { keymap, Scroll, signal, View } from "nsh";
+import { computed, effect, keymap, Scroll, View, type KeyEvent, type ScrollRef, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { SidebarHeader } from "../shell/Chrome";
 import type { IconName } from "../../ui/icons";
@@ -9,159 +9,107 @@ import { SearchField } from "../../ui/TextField";
 import { SettingCard, SettingRow, SettingsHeader } from "../../ui/Setting";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
-import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, usageSettingsFocus, type SettingsPage } from "../shell/state";
-import { AboutPage } from "./pages/About";
-import { ProvidersPage, selectProvider } from "./pages/Providers";
-import { agents } from "../../store/client";
-import { ArchivedPage } from "./pages/Archived";
-import { ChatPage } from "./pages/Chat";
-import { EnvironmentPage } from "./pages/Environment";
-import { GeneralPage } from "./pages/General";
-import { ShortcutsPage } from "./pages/Shortcuts";
-import { UsagePage } from "./pages/Usage";
-import { WorkspacesPage } from "./pages/Workspaces";
+import { localEnvironment } from "../../store/client";
+import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettingsFocus, type SettingsPage } from "../shell/state";
+import { AboutPage, aboutRows } from "./pages/About";
+import { ArchivedPage, archivedRows } from "./pages/Archived";
+import { ChatPage, chatRows } from "./pages/Chat";
+import { EnvironmentPage, environmentRows, loadDaemonInfo } from "./pages/Environment";
+import { GeneralPage, generalRows } from "./pages/General";
+import { ProvidersPage, providersRows } from "./pages/Providers";
+import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
+import { UsagePage, usageRows } from "./pages/Usage";
+import { WorkspacesPage, workspacesRows } from "./pages/Workspaces";
+import { selectProvider } from "./providers/selection";
+import {
+  backToSettingsNav,
+  closeSettings,
+  focusOnRequest,
+  narrowNav,
+  openSetting,
+  query,
+  returnFocus,
+  revealAndFocus,
+  targetRow,
+  updateSearch,
+} from "./navigation";
+import type { SettingEntry, SettingsLocale } from "./rows";
 
-type Entry = { page: SettingsPage; icon: IconName };
 
-const primary: Entry[] = [
-  { page: "general", icon: "preferences" },
-  { page: "providers", icon: "agent" },
-  { page: "usage", icon: "usage" },
-  { page: "chat", icon: "chat" },
-  { page: "workspaces", icon: "folder" },
-  { page: "archived", icon: "archive" },
+type Section = {
+  page: SettingsPage;
+  icon: IconName;
+  label: (locale?: SettingsLocale) => string;
+  rows: () => SettingEntry[];
+};
+
+const sections: Section[] = [
+  { page: "general", icon: "preferences", label: (locale) => t("settings.page.general", locale ? { locale } : undefined), rows: generalRows },
+  { page: "providers", icon: "agent", label: (locale) => t("settings.page.providers", locale ? { locale } : undefined), rows: providersRows },
+  { page: "usage", icon: "usage", label: (locale) => t("settings.page.usage", locale ? { locale } : undefined), rows: usageRows },
+  { page: "chat", icon: "chat", label: (locale) => t("settings.page.chat", locale ? { locale } : undefined), rows: chatRows },
+  { page: "workspaces", icon: "folder", label: (locale) => t("settings.page.workspaces", locale ? { locale } : undefined), rows: workspacesRows },
+  { page: "archived", icon: "archive", label: (locale) => t("settings.page.archived", locale ? { locale } : undefined), rows: archivedRows },
+  { page: "shortcuts", icon: "keyboard", label: (locale) => t("settings.page.shortcuts", locale ? { locale } : undefined), rows: shortcutsRows },
+  { page: "environment", icon: "laptop", label: (locale) => t("settings.page.environment", locale ? { locale } : undefined), rows: environmentRows },
+  { page: "about", icon: "info", label: (locale) => t("settings.page.about", locale ? { locale } : undefined), rows: aboutRows },
 ];
 
-const secondary: Entry[] = [
-  { page: "shortcuts", icon: "keyboard" },
-  { page: "environment", icon: "laptop" },
-  { page: "about", icon: "info" },
-];
-
-const searchIndex: [SettingsPage, string, () => string][] = [
-  ["general", "settings.language", () => t("settings.language")],
-  ["general", "settings.theme", () => t("settings.theme")],
-  ["general", "settings.timeFormat", () => t("settings.timeFormat")],
-  ["general", "settings.notifyApproval", () => t("settings.notifyApproval")],
-  ["general", "settings.notifyDone", () => t("settings.notifyDone")],
-  ["general", "settings.confirmArchive", () => t("settings.confirmArchive")],
-  ["general", "settings.confirmDelete", () => t("settings.confirmDelete")],
-  ["providers", "settings.provider.displayName", () => t("settings.provider.displayName")],
-  ["providers", "settings.provider.shadowHome", () => t("settings.provider.shadowHome")],
-  ["providers", "settings.provider.add", () => t("settings.provider.add")],
-  ["providers", "settings.agent.executable", () => t("settings.agent.executable")],
-  ["providers", "settings.agent.configDir", () => t("settings.agent.configDir")],
-  ["providers", "settings.agent.launchArgs", () => t("settings.agent.launchArgs")],
-  ["providers", "settings.agent.autoCompact", () => t("context.autoCompact")],
-  ["providers", "settings.agent.env", () => t("settings.agent.env")],
-  ["providers", "settings.healthInterval", () => t("settings.healthInterval")],
-  ["usage", "usage.group.tokens", () => t("usage.group.tokens")],
-  ["usage", "usage.group.breakdown", () => t("usage.group.breakdown")],
-  ["usage", "usage.group.prices", () => t("usage.group.prices")],
-  ["usage", "usage.group.limits", () => t("usage.group.limits")],
-  ["providers", "settings.model.default", () => t("settings.model.default")],
-  ["providers", "settings.model.effort", () => t("settings.model.effort")],
-  ["providers", "settings.model.fast", () => t("settings.model.fast")],
-  ["providers", "settings.model.speed", () => t("settings.model.speed")],
-  ["providers", "settings.model.search", () => t("settings.model.search")],
-  ["chat", "settings.defaultAgent", () => t("settings.defaultAgent")],
-  ["chat", "settings.defaultPermission", () => t("settings.defaultPermission")],
-  ["chat", "settings.sendKey", () => t("settings.sendKey")],
-  ["chat", "settings.followUp", () => t("settings.followUp")],
-  ["workspaces", "settings.workspace.add", () => t("settings.workspace.add")],
-  ["workspaces", "settings.workspace.agent", () => t("settings.workspace.agent")],
-  ["chat", "settings.worktree.defaultWorkspace", () => t("settings.worktree.defaultWorkspace")],
-  ["workspaces", "new.worktree.startFromOrigin", () => t("new.worktree.startFromOrigin")],
-  ["workspaces", "settings.worktree.manage", () => t("settings.worktree.manage")],
-  ["workspaces", "worktree.cleanup.label", () => t("worktree.cleanup.label")],
-  ["workspaces", "settings.worktree.location", () => t("settings.worktree.location")],
-  ["archived", "settings.archived.restore", () => t("settings.archived.restore")],
-  ["shortcuts", "settings.key.newChat", () => t("settings.key.newChat")],
-  ["shortcuts", "settings.key.workbenchPanel", () => t("settings.key.workbenchPanel")],
-  ["shortcuts", "settings.key.detailsCard", () => t("settings.key.detailsCard")],
-  ["shortcuts", "settings.key.toggleChanges", () => t("settings.key.toggleChanges")],
-  ["shortcuts", "settings.key.toggleFiles", () => t("settings.key.toggleFiles")],
-  ["shortcuts", "settings.key.closePane", () => t("settings.key.closePane")],
-  ["environment", "settings.env.restart", () => t("settings.env.restart")],
-  ["environment", "settings.env.keepAwake", () => t("settings.env.keepAwake")],
-  ["environment", "settings.env.logs", () => t("settings.env.logs")],
-  ["about", "settings.group.versions", () => t("settings.group.versions")],
-];
-
-const query = signal("");
-const narrowNav = signal(true);
-
-function pageTitle(page: SettingsPage): string {
-  switch (page) {
-    case "general":
-      return t("settings.page.general");
-    case "providers":
-      return t("settings.page.providers");
-    case "chat":
-      return t("settings.page.chat");
-    case "workspaces":
-      return t("settings.page.workspaces");
-    case "archived":
-      return t("settings.page.archived");
-    case "usage":
-      return t("settings.page.usage");
-    case "shortcuts":
-      return t("settings.page.shortcuts");
-    case "environment":
-      return t("settings.page.environment");
-    case "about":
-      return t("settings.page.about");
-  }
-}
-
-function choose(page: SettingsPage) {
-  query.set("");
-  narrowNav.set(false);
-  setSettingsPage(page);
-}
+const sectionKeys = ["ArrowDown", "ArrowUp", "Home", "End"];
+const searching = () => query().trim().length > 0;
+const resultID = (row: SettingEntry) => `settings-result-${row.id}`;
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim();
 
 export function openProviderSettings(id?: string) {
   if (id) selectProvider(id);
-  choose("providers");
+  openSetting("providers");
   setSettingsOpen(true);
 }
 
-export function closeSettings() {
-  query.set("");
-  narrowNav.set(true);
-  setSettingsOpen(false);
+function matches() {
+  const needle = normalize(query());
+  const words = needle.split(/\s+/);
+  return sections.flatMap((section) =>
+    section.rows().flatMap((row) => {
+      const titles = (["en", "zh-CN"] as const).map((locale) => normalize(row.label(locale)));
+      const terms = (["en", "zh-CN"] as const).flatMap((locale) => [section.label(locale), ...row.terms(locale)]);
+      const fields = [...titles, ...terms.map(normalize), normalize(row.context ?? ""), normalize(row.id)];
+      if (!words.every((word) => fields.some((field) => field.includes(word)))) return [];
+      const rank = titles.includes(needle) ? 0 : titles.some((title) => title.startsWith(needle)) ? 1
+        : titles.some((title) => title.includes(needle)) ? 2 : 3;
+      return [{ section, row, rank }];
+    }),
+  ).sort((a, b) => a.rank - b.rank);
 }
 
 function Search() {
   return (
-    <View class="mb-2.5 flex-row">
-      <SearchField
-        testID="settings-search"
-        value={query()}
-        placeholder={t("settings.search")}
-        onChange={(value) => {
-          query.set(value);
-          if (value) narrowNav.set(false);
-        }}
-      />
+    <View
+      class="mb-2.5 flex-row"
+      captureKeys={query() ? ["Escape"] : undefined}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && query()) updateSearch("");
+      }}
+    >
+      <SearchField testID="settings-search" value={query()} placeholder={t("settings.search")} onChange={updateSearch} />
     </View>
   );
 }
 
-function NavRow(props: { entry: Entry }) {
-  return (
-    <ListItem
-      testID={`settings-nav-${props.entry.page}`}
-      icon={props.entry.icon}
-      label={pageTitle(props.entry.page)}
-      tone="2"
-      selected={settingsPage() === props.entry.page && !query() && !(isNarrow() && narrowNav())}
-      onPress={() => choose(props.entry.page)}
-    />
-  );
-}
-
-function Nav() {
+function Nav(props: { compact?: boolean }) {
+  const refs = new Map<SettingsPage, ViewRef>();
+  const move = (page: SettingsPage, event: KeyEvent) => {
+    if (event.modifiers.alt || event.modifiers.control || event.modifiers.platform) return;
+    const index = sections.findIndex((section) => section.page === page);
+    const last = sections.length - 1;
+    const next = event.key === "ArrowDown" ? Math.min(index + 1, last)
+      : event.key === "ArrowUp" ? Math.max(index - 1, 0)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? last
+      : undefined;
+    const target = next === undefined ? undefined : sections[next];
+    if (target) revealAndFocus(refs.get(target.page));
+  };
   return (
     <View testID="settings-nav" class="h-full w-full flex-col bg-sidebar px-2 pb-2">
       <SidebarHeader settings />
@@ -169,45 +117,68 @@ function Nav() {
       <View class="h-1.5" />
       <Search />
       <Scroll class="flex-1">
-        <View class="gap-0.5">
-          <Each of={primary}>{(entry) => <NavRow entry={entry()} />}</Each>
-          <View class="mx-2 my-1.5 h-px bg-line-1" />
-          <Each of={secondary}>{(entry) => <NavRow entry={entry()} />}</Each>
-        </View>
+        <If when={props.compact && searching()} else={
+          <View class="gap-0.5">
+            <Each of={sections} key={(section) => section.page}>
+              {(entry) => {
+                const id = () => `settings-nav-${entry().page}`;
+                const ref = focusOnRequest(id, returnFocus);
+                return (
+                  <>
+                    <If when={entry().page === "shortcuts"}><View class="mx-2 my-1.5 h-px bg-line-1" /></If>
+                    <View captureKeys={sectionKeys} onKeyDown={(event) => move(entry().page, event)}>
+                      <ListItem
+                        testID={id()}
+                        buttonRef={(button) => {
+                          refs.set(entry().page, button);
+                          ref(button);
+                        }}
+                        icon={entry().icon}
+                        label={entry().label()}
+                        tone="2"
+                        selected={settingsPage() === entry().page && !props.compact && !searching()}
+                        onPress={() => openSetting(entry().page, undefined, id())}
+                      />
+                    </View>
+                  </>
+                );
+              }}
+            </Each>
+          </View>
+        }>
+          <Results compact />
+        </If>
       </Scroll>
     </View>
   );
 }
 
-function Results() {
-  const needle = () => query().trim().toLowerCase();
-  const matches = () =>
-    searchIndex.filter(([page, , label]) => label().toLowerCase().includes(needle()) || pageTitle(page).toLowerCase().includes(needle()));
-  const providers = () => agents().filter((agent) => agent.name.toLowerCase().includes(needle()));
+function Results(props: { compact?: boolean }) {
+  const results = computed(matches);
   return (
     <View testID="settings-results">
       <SettingsHeader title={t("settings.results")} />
-      <View class="pt-6">
+      <View classList={{ "pt-2": props.compact === true, "pt-6": props.compact !== true }}>
         <SettingCard>
-          <If when={matches().length > 0 || providers().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
-            <Each of={providers()} key={(agent) => agent.agentId}>
-              {(agent) => <ListItem label={agent().name}
-                trailing={<Txt size="small" tone="4">{t("settings.page.providers")}</Txt>}
-                testID={`settings-result-provider-${agent().agentId}`} onPress={() => openProviderSettings(agent().agentId)} />}
-            </Each>
-            <Each of={matches()} key={([page, key]) => `${page}:${key}`}>
-              {(match) => (
-                <ListItem
-                  label={match()[2]()}
+          <If when={results().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
+            <Each of={results()} key={({ section, row }) => `${section.page}:${row.id}`}>
+              {(match) => {
+                const ref = focusOnRequest(() => resultID(match().row), returnFocus);
+                return <ListItem
+                  testID={resultID(match().row)}
+                  buttonRef={ref}
+                  label={match().row.label()}
                   trailing={
-                    <Txt size="small" tone="4">
-                      {pageTitle(match()[0])}
+                    <Txt size="small" tone="4" lines={1}>
+                      {match().row.context ?? match().section.label()}
                     </Txt>
                   }
-                  onPress={() => choose(match()[0])}
-                  testID={`settings-result-${match()[1]}`}
-                />
-              )}
+                  onPress={() => {
+                    match().row.open?.();
+                    openSetting(match().section.page, match().row.id, resultID(match().row));
+                  }}
+                />;
+              }}
             </Each>
           </If>
         </SettingCard>
@@ -218,64 +189,49 @@ function Results() {
 
 function Page() {
   return (
-    <If when={!query().trim()} else={<Results />}>
-      <>
-        <If when={settingsPage() === "general"}>
-          <GeneralPage />
-        </If>
-        <If when={settingsPage() === "providers"}>
-          <ProvidersPage />
-        </If>
-        <If when={settingsPage() === "chat"}>
-          <ChatPage />
-        </If>
-        <If when={settingsPage() === "workspaces"}>
-          <WorkspacesPage />
-        </If>
-        <If when={settingsPage() === "archived"}>
-          <ArchivedPage />
-        </If>
-        <If when={settingsPage() === "usage"}>
-          <UsagePage />
-        </If>
-        <If when={settingsPage() === "shortcuts"}>
-          <ShortcutsPage />
-        </If>
-        <If when={settingsPage() === "environment"}>
-          <EnvironmentPage />
-        </If>
-        <If when={settingsPage() === "about"}>
-          <AboutPage />
-        </If>
-      </>
-    </If>
+    <>
+      <If when={settingsPage() === "general"}><GeneralPage /></If>
+      <If when={settingsPage() === "providers"}><ProvidersPage /></If>
+      <If when={settingsPage() === "usage"}><UsagePage /></If>
+      <If when={settingsPage() === "chat"}><ChatPage /></If>
+      <If when={settingsPage() === "workspaces"}><WorkspacesPage /></If>
+      <If when={settingsPage() === "archived"}><ArchivedPage /></If>
+      <If when={settingsPage() === "shortcuts"}><ShortcutsPage /></If>
+      <If when={settingsPage() === "environment"}><EnvironmentPage /></If>
+      <If when={settingsPage() === "about"}><AboutPage /></If>
+    </>
   );
 }
 
 function Content() {
+  let scroll: ScrollRef | undefined;
+  const section = () => sections.find((entry) => entry.page === settingsPage());
+  const wide = () => {
+    const page = settingsPage();
+    return !(searching() && !isNarrow()) && (page === "providers" || page === "usage") ? page : undefined;
+  };
+  effect(() => {
+    section();
+    searching();
+    if (!targetRow()) scroll?.scrollTo({ y: 0, animated: false });
+  });
   return (
     <View class="h-full min-w-0 flex-1 flex-col bg-background">
       <TitleBar>
         <If when={isNarrow()}>
-          <IconButton icon="arrow-left" label={t("settings.back")} onPress={() => {
-            if (query()) query.set("");
-            else {
-              setSettingsPage(settingsPage());
-              narrowNav.set(true);
-            }
-          }} testID="settings-narrow-back" />
-          <Txt tone="2" lines={1}>
-            {query() ? t("settings.results") : pageTitle(settingsPage())}
-          </Txt>
+          <IconButton icon="arrow-left" label={t("settings.back")} onPress={backToSettingsNav} testID="settings-narrow-back" />
+          <Txt tone="2" lines={1}>{section()?.label()}</Txt>
         </If>
       </TitleBar>
-      <Scroll testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
+      <Scroll ref={(view) => (scroll = view)} testID="settings-page-scroll" class="flex-1" contentClass="items-center pb-12">
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[980px]": settingsPage() === "providers", "max-w-[880px]": !query() && settingsPage() === "usage", "max-w-[680px]": settingsPage() !== "providers" && (!!query() || settingsPage() !== "usage"), "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          classList={{ "max-w-[980px]": wide() === "providers", "max-w-[880px]": wide() === "usage", "max-w-[680px]": wide() === undefined, "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
-          <Page />
+          <If when={!isNarrow() && searching()} else={<Page />}>
+            <Results />
+          </If>
         </View>
       </Scroll>
     </View>
@@ -283,27 +239,29 @@ function Content() {
 }
 
 export function SettingsView() {
+  const online = computed(() => localEnvironment()?.connection === "online");
+  effect(() => {
+    if (online()) loadDaemonInfo();
+  });
+  effect(() => {
+    if (showWorktreeSettingsFirst() || usageSettingsFocus()) narrowNav.set(false);
+  });
   keymap.bind("escape", () => {
-    if (query()) query.set("");
+    if (query()) updateSearch("");
     else closeSettings();
   }, { when: "notEditing" });
   return (
     <View testID="settings" class="h-full flex-1 flex-row bg-background">
-      <If
-        when={isNarrow()}
-        else={
-          <>
-            <View class="h-full shrink-0" classList={{ "w-[240px]": !isCompact(), "w-[204px]": isCompact() }}>
-              <Nav />
-            </View>
-            <Content />
-          </>
-        }
-      >
-        <If when={narrowNav() && !query() && !showWorktreeSettingsFirst() && !usageSettingsFocus()} else={<Content />}>
-          <View class="h-full flex-1">
+      <If when={isNarrow()} else={
+        <>
+          <View class="h-full shrink-0" classList={{ "w-[240px]": !isCompact(), "w-[204px]": isCompact() }}>
             <Nav />
           </View>
+          <Content />
+        </>
+      }>
+        <If when={narrowNav()} else={<Content />}>
+          <View class="h-full flex-1"><Nav compact /></View>
         </If>
       </If>
     </View>

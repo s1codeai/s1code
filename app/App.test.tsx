@@ -163,11 +163,14 @@ for (const locale of ["en", "zh-CN"]) {
       await app.press(`id:settings-nav-${page}`);
       await app.waitFor(page === "usage" ? "id:usage-page" : `id:settings-page-${page}`);
       expect(missingKeys(app.texts())).toEqual([]);
+      if (page === "shortcuts") {
+        expect(app.texts()).toContain(locale === "en" ? "Terminal" : "终端");
+      }
     }
   });
 }
 
-test("client preferences persist and the settings search jumps to a page", async () => {
+test("client preferences persist, reset, and search jumps to a specific row", async () => {
   const app = await open("./App.tsx", { ...wide, storage: {} });
   await app.waitFor("id:sidebar", { timeout: 10000 });
   await app.press("id:nav-settings");
@@ -176,6 +179,8 @@ test("client preferences persist and the settings search jumps to a page", async
   await app.press("id:settings-nav-chat");
   await app.press("id:send-mod-enter");
   await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "mod-enter");
+  await app.press("id:settings-row-settings.sendKey-reset");
+  await app.waitUntil(() => JSON.parse(app.storage().prefs ?? "{}").sendKey === "enter");
   await app.press("id:settings-nav-shortcuts");
   await app.waitFor("id:settings-page-shortcuts");
   await app.type("id:settings-search", "keep awake");
@@ -183,6 +188,15 @@ test("client preferences persist and the settings search jumps to a page", async
   await app.press("id:settings-result-settings.env.keepAwake");
   await app.waitFor("id:settings-page-environment");
   expect(app.shows("id:setting-keep-awake")).toBe(true);
+  await app.type("id:settings-search", "侧聊");
+  await app.press("id:settings-result-settings.key.newSideChat");
+  await app.waitFor("id:settings-row-settings.key.newSideChat");
+  await app.type("id:settings-search", "launch arguments");
+  await app.press("id:settings-result-settings.agent.launchArgs-fake");
+  await app.waitFor("id:provider-detail-fake >> id:settings-row-settings.agent.launchArgs-fake");
+  await app.type("id:settings-search", "默认模型");
+  await app.press("id:settings-result-settings.model.default-fake");
+  await app.waitFor("id:settings-row-settings.model.default-fake");
 });
 
 test("the narrow layout moves the sidebar into a drawer", async () => {
@@ -197,6 +211,10 @@ test("the narrow layout moves the sidebar into a drawer", async () => {
   await app.waitFor("id:settings-page-providers");
   await app.press("id:settings-narrow-back");
   await app.waitFor("id:settings-nav");
+  await app.type("id:settings-search", "terminal");
+  await app.waitFor("id:settings-search");
+  await app.press("id:settings-result-settings.key.toggleTerminal");
+  await app.waitFor("id:settings-row-settings.key.toggleTerminal");
 });
 
 test("the compact layout keeps a narrower sidebar and the workbench overlays", async () => {
