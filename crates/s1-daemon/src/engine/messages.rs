@@ -6,6 +6,7 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use super::Engine;
 use crate::store::{Enqueued, NewMessage, PermissionStatus};
+use crate::worktree::recovery::RestoreRequest;
 
 impl Engine {
     pub(crate) fn mutate_queue(
@@ -55,7 +56,8 @@ impl Engine {
                     None,
                 ));
             }
-            self.restore_reserved_worktree(thread_id, false).await?;
+            self.restore_reserved_worktree(thread_id, RestoreRequest::Automatic)
+                .await?;
         }
         self.enqueue_reserved(thread_id, client_msg_id, message, guard)
     }
@@ -114,7 +116,7 @@ impl Engine {
 
     pub fn stop_run(&self, thread_id: &ThreadId) -> Result<(), RpcError> {
         self.interrupt(thread_id);
-        crate::mcp::tools::tasks::stop_children(
+        crate::mcp::delegation::stop_children(
             self,
             thread_id,
             s1_protocol::item::DelegationStatus::Interrupted,

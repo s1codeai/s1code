@@ -54,7 +54,7 @@ pub struct Shared {
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
     pub(crate) checkout_reservations: Arc<CheckoutReservations>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
-    pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
+    pub(crate) worktree_sizes: Arc<crate::worktree::cleanup::WorktreeSizes>,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -84,7 +84,7 @@ impl CheckoutReservations {
 impl Shared {
     pub(crate) fn checkout_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
         let path =
-            crate::worktrees_directory::real_location(path).unwrap_or_else(|| path.to_owned());
+            crate::worktree::directory::real_location(path).unwrap_or_else(|| path.to_owned());
         self.checkout_reservations
             .lock_for(ReservationKey::Checkout(path))
     }

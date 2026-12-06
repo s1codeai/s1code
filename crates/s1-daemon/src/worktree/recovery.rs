@@ -10,7 +10,12 @@ use s1_protocol::{ErrorCode, RpcError};
 use crate::engine::Engine;
 use crate::git::worktree::{self, Worktree};
 use crate::store::worktree::WorktreeProvision;
-use crate::worktrees_directory::managed_location;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RestoreRequest {
+    Automatic,
+    Explicit,
+}
 
 struct RestorePlan {
     branch: String,
@@ -66,7 +71,7 @@ async fn plan(
             on_branch |= field.strip_prefix("branch ") == Some(&reference);
             prunable |= field.starts_with("prunable ");
         }
-        if crate::worktrees_directory::real_location(Path::new(other)).as_deref() == Some(path) {
+        if crate::worktree::directory::real_location(Path::new(other)).as_deref() == Some(path) {
             if !prunable {
                 return Err(Failed);
             }
@@ -188,10 +193,7 @@ impl Engine {
         let Some(provision) = provision else {
             return Ok(Some(Err(WorktreeRecovery::Missing)));
         };
-        let managed = self
-            .managed_worktree_roots()
-            .iter()
-            .any(|root| managed_location(path, root).as_deref() == Some(path));
+        let managed = self.is_managed_checkout(path);
         if !managed {
             return Ok(Some(Err(WorktreeRecovery::Missing)));
         }
@@ -233,19 +235,20 @@ impl Engine {
 
     pub(crate) async fn restore_worktree(&self, id: &ThreadId) -> Result<(), RpcError> {
         let (_, _reservation) = self.reserve_thread(id).await?;
-        self.restore_reserved_worktree(id, true).await
+        self.restore_reserved_worktree(id, RestoreRequest::Explicit)
+            .await
     }
 
     pub(crate) async fn restore_reserved_worktree(
         &self,
         id: &ThreadId,
-        explicit: bool,
+        request: RestoreRequest,
     ) -> Result<(), RpcError> {
         let thread = self.store().thread(id)?;
         if thread.worktree_setup.is_some() {
             return Err(ErrorCode::ThreadBusy.into());
         }
-        if !explicit
+        if request == RestoreRequest::Automatic
             && let Some(status @ (WorktreeRecovery::Failed | WorktreeRecovery::BranchInUse)) =
                 thread.worktree_recovery
         {
@@ -331,7 +334,7 @@ impl Engine {
         }
         self.publish_worktree_recovery(path, None)?;
         drop(_repo);
-        let _ = crate::git::status::refresh_thread(self.runtime_shared(), id).await;
+        let _ = crate::git::thread_status::refresh_thread(self.runtime_shared(), id).await;
         Ok(())
     }
 }

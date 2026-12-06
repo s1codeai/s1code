@@ -14,6 +14,7 @@ use s1_protocol::workbench::{
 use s1_protocol::{ErrorCode, RpcError};
 
 use super::{Engine, blocking};
+use crate::worktree::recovery::RestoreRequest;
 
 impl Engine {
     pub(crate) fn path_env(&self) -> Option<&str> {
@@ -94,7 +95,7 @@ impl Engine {
             }
             return Err(error);
         }
-        crate::git::status::refresh_thread(&self.shared, &thread_id).await
+        crate::git::thread_status::refresh_thread(&self.shared, &thread_id).await
     }
 
     pub(crate) async fn workspace_entries(
@@ -172,7 +173,7 @@ impl Engine {
             .worktree_path
             .is_some()
         {
-            self.restore_reserved_worktree(&params.thread_id, false)
+            self.restore_reserved_worktree(&params.thread_id, RestoreRequest::Automatic)
                 .await?;
         }
         let cwd = self.thread_workspace(&params.thread_id)?;

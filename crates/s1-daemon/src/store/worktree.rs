@@ -19,6 +19,12 @@ pub(crate) struct DeletedWorktree {
     pub title: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SetupCheckout {
+    Kept,
+    Detached,
+}
+
 pub(crate) struct WorktreeProvision {
     pub identity: String,
     pub base_oid: Option<String>,
@@ -219,14 +225,14 @@ impl Store {
         &self,
         id: &ThreadId,
         stage: Option<WorktreeSetup>,
-        detach: bool,
+        checkout: SetupCheckout,
     ) -> StoreResult<()> {
         self.conn.locked().execute(
             "UPDATE threads SET worktree_setup=?2, worktree_strategy=CASE WHEN ?2 IS NULL THEN NULL ELSE worktree_strategy END,
                 worktree_path=CASE WHEN ?3 THEN NULL ELSE worktree_path END, branch=CASE WHEN ?3 THEN NULL ELSE branch END,
                 worktree_removed=CASE WHEN ?3 THEN 0 ELSE worktree_removed END, worktree_recovery=CASE WHEN ?3 THEN NULL ELSE worktree_recovery END,
                 git_status=CASE WHEN ?3 THEN NULL ELSE git_status END WHERE thread_id=?1",
-            rusqlite::params![id.as_str(), stage.map(|stage| stage.as_str()), detach])?;
+            rusqlite::params![id.as_str(), stage.map(|stage| stage.as_str()), checkout == SetupCheckout::Detached])?;
         Ok(())
     }
 

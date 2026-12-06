@@ -31,7 +31,7 @@ impl ContextTransfer {
         at: Timestamp,
     ) -> Self {
         Self {
-            transfer_id: crate::mcp::tools::transfer::transfer_id(kind, source, target),
+            transfer_id: crate::mcp::context_transfer::transfer_id(kind, source, target),
             kind,
             source_thread_id: source.clone(),
             target_thread_id: target.clone(),

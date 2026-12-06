@@ -23,7 +23,10 @@ impl Runtime {
             && (thread.worktree_removed || !path.join(".git").exists())
             && let Some(engine) = self.shared.engine.upgrade()
             && engine
-                .restore_reserved_worktree(&self.thread_id, false)
+                .restore_reserved_worktree(
+                    &self.thread_id,
+                    crate::worktree::recovery::RestoreRequest::Automatic,
+                )
                 .await
                 .is_err()
         {
@@ -105,7 +108,7 @@ impl Runtime {
         self.output_window = None;
         drop(checkout);
         if !wake
-            && let Some(branch) = crate::branch_generation::rename_first_branch(
+            && let Some(branch) = crate::worktree::branch_naming::rename_first_branch(
                 &self.shared,
                 &self.thread_id,
                 &turn_id,
@@ -130,7 +133,7 @@ impl Runtime {
             self.finish_turn(&turn_id, StopReason::Failed, Usage::default());
             return;
         }
-        match crate::mcp::tools::transfer::transferred_context(self.store(), &self.thread_id) {
+        match crate::mcp::context_transfer::transferred_context(self.store(), &self.thread_id) {
             Ok(Some(context)) => {
                 text = format!("{}\n\n{text}", context.text);
                 if context.side_chat {
@@ -380,7 +383,7 @@ impl Runtime {
         let shared = self.shared.clone();
         let thread = self.thread_id.clone();
         tokio::spawn(async move {
-            if let Err(error) = crate::git::status::refresh_thread(&shared, &thread).await {
+            if let Err(error) = crate::git::thread_status::refresh_thread(&shared, &thread).await {
                 tracing::debug!(%thread, "unable to refresh Git status: {error}");
             }
         });
@@ -458,7 +461,10 @@ impl Runtime {
             Some(path) => PathBuf::from(path),
             None => PathBuf::from(shared.store.project(&current.project_id)?.workspace_root),
         };
-        crate::rollback::roll_back(&shared, &thread, &cwd, params, || self.reset_driver()).await
+        crate::checkpoint::rollback::roll_back(&shared, &thread, &cwd, params, || {
+            self.reset_driver()
+        })
+        .await
     }
 }
 

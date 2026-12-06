@@ -278,7 +278,7 @@ fn apply_model_patch(
 fn apply_worktrees_directory(next: &mut Settings, directory: String) -> Result<(), RpcError> {
     let directory = directory.trim().to_owned();
     if !directory.is_empty() {
-        crate::worktrees_directory::resolve(&directory, Path::new(""))?;
+        crate::worktree::directory::resolve(&directory, Path::new(""))?;
     }
     if directory != next.worktrees_directory {
         let previous = &mut next.previous_worktrees_directories;

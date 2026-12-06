@@ -38,6 +38,8 @@ pub(crate) mod worktree;
 pub(crate) use queue::QueueMutation;
 pub use queue::{Enqueued, NewMessage, Placement, QueuedMessage};
 pub use tasks::{DelegatedTask, TaskUpdate};
+pub(crate) use threads::BranchName;
+pub use threads::UpdatedAt;
 pub use transfers::ContextTransfer;
 
 #[derive(Debug, thiserror::Error)]

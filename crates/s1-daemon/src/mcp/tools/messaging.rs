@@ -1,54 +1,24 @@
-use std::time::Duration;
-
 use s1_protocol::ids::{ClientMsgId, ItemId, TaskId, ThreadId, TurnId};
-use s1_protocol::item::{DelegatedFrom, DelegationStatus};
+use s1_protocol::item::DelegationStatus;
 use s1_protocol::model::{ThreadStatus, ThreadSummary, now_ms};
 use s1_protocol::task::{CompletionDelivery, CompletionWake, DelegationMode, Isolation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::Context;
-use super::tasks::{RUNNING_TASK_NEXT, subagent_title};
-use super::threads::Status;
+use super::status::Status;
+use super::tasks::RUNNING_TASK_NEXT;
+use super::text::{output_request_problem, subagent_title};
+use super::{Context, active_run, delegated_from};
 use crate::engine::Engine;
-use crate::mcp::args::{Prompt, RequestKey};
+use crate::mcp::args::{Prompt, RequestKey, wait_budget};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::store::{DelegatedTask, NewMessage, Placement, QueuedMessage, RunRow};
 
-const OUTPUT_SCHEMA_MAX_CHARS: usize = 32_000;
 const REJECTION_MAX_CHARS: usize = 2_000;
-const DEFAULT_WAIT: Duration = Duration::from_millis(30_000);
-const MAX_WAIT: Duration = Duration::from_millis(45_000);
-
-fn is_provider_command(text: &str) -> bool {
-    let command = text.trim().to_lowercase();
-    command == "/compact"
-        || command == "/logout"
-        || command == "/goal"
-        || command
-            .strip_prefix("/goal")
-            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
-}
-
-pub fn output_request_problem(schema: &Value, text: &str) -> Option<&'static str> {
-    if is_provider_command(text) {
-        return Some("A command cannot be asked for a result. Ask for it in a message.");
-    }
-    if schema.to_string().chars().count() > OUTPUT_SCHEMA_MAX_CHARS {
-        return Some("The output schema is larger than 32000 characters.");
-    }
-    if jsonschema::draft202012::new(schema).is_err() {
-        return Some("The output schema is not a usable JSON Schema.");
-    }
-    None
-}
 
 fn command_id(cx: &Context<'_>, operation: &str, key: Option<&RequestKey>) -> String {
-    let key = key.map_or_else(
-        || uuid::Uuid::new_v4().to_string(),
-        |key| key.as_str().to_owned(),
-    );
+    let key = RequestKey::or_random(key);
     format!(
         "command:mcp:{}:{operation}:{}",
         urlencoding(&cx.scope.provider_session_id),
@@ -74,14 +44,6 @@ fn urlencoding(text: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
-}
-
-pub(super) fn active_run(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<RunRow>> {
-    Ok(engine
-        .store()
-        .runs(&thread.thread_id)?
-        .pop()
-        .filter(|run| run.ended_at.is_none()))
 }
 
 fn turn_status(thread: &ThreadSummary, run: &RunRow) -> Status {
@@ -144,23 +106,89 @@ enum Dispatch {
     Restart,
 }
 
+struct SendPlan {
+    mode: SendMode,
+    supports_steer: bool,
+    carries_request: bool,
+}
+
 pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
     ensure_local(args.environment_id.as_deref())?;
-    let caller = cx.live_caller()?;
-    let target = cx.thread(
+    let (caller, target) = cx.authorize(
         &args.thread_id,
         &format!("Thread {} was not found.", args.thread_id),
     )?;
-    cx.within_limits(&caller, &target)?;
     let command = command_id(cx, "thread-send", args.client_request_id.as_ref());
     let _request = cx.engine.reserve_request(&command).await;
-    if let Some(stored) = cx.store().receipt(&command)? {
-        return Ok(serde_json::from_value(stored)?);
+    if let Some(stored) = cx.replay(&command)? {
+        return Ok(stored);
     }
     let output_schema = args.output_schema.map(Value::Object);
-    if let Some(problem) = output_schema
-        .as_ref()
-        .and_then(|schema| output_request_problem(schema, &args.message))
+    check_sendable(&target, &args.message, output_schema.as_ref())?;
+    let carries_request = args.fresh_context || output_schema.is_some();
+    let plan = SendPlan {
+        mode: effective_mode(args.mode, carries_request),
+        supports_steer: cx
+            .engine
+            .launcher()
+            .capabilities(&target.agent_id)
+            .is_some_and(|caps| caps.steer),
+        carries_request,
+    };
+    let dispatch = plan_dispatch(cx, &caller, &target, &plan)?;
+    let message = NewMessage {
+        text: args.message.as_str().to_owned(),
+        delegated_from: Some(delegated_from(&caller)),
+        fresh_context: args.fresh_context,
+        output_schema,
+        own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
+        attachments: Vec::new(),
+        context: None,
+        placement: if matches!(dispatch, Dispatch::Restart) {
+            Placement::Front
+        } else {
+            Placement::Back
+        },
+    };
+    let (accepted, entry) = cx
+        .engine
+        .enqueue_for_delivery(
+            &target.thread_id,
+            &ClientMsgId::from_raw(format!("s1-send:{command}")),
+            message,
+        )
+        .await?;
+    let dispatch = if accepted.queued && matches!(dispatch, Dispatch::Start) {
+        Dispatch::Queue
+    } else {
+        dispatch
+    };
+    let queued_run = entry.as_ref().map(|entry| entry.turn_id.clone());
+    let (run_id, status, delivery) = deliver(cx, &target, &dispatch, queued_run);
+    cx.engine.wake(&target.thread_id);
+    let task_id = match (&dispatch, entry.as_ref()) {
+        (Dispatch::Steer(_), _) | (_, None) => None,
+        (_, Some(entry)) => follow_up_task(cx, &caller, &target, entry)?,
+    };
+    let result = SendResult {
+        thread_id: target.thread_id.clone(),
+        link: thread_link(&target.thread_id, Some(&target.title)),
+        message_id: accepted.item_id,
+        run_id,
+        task_id,
+        status,
+        delivery,
+    };
+    cx.remember(&command, &result)?;
+    Ok(result)
+}
+
+fn check_sendable(
+    target: &ThreadSummary,
+    message: &str,
+    output_schema: Option<&Value>,
+) -> ToolResult<()> {
+    if let Some(problem) = output_schema.and_then(|schema| output_request_problem(schema, message))
     {
         return Err(ToolError::invalid(problem));
     }
@@ -173,23 +201,30 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             ),
         ));
     }
-    let carries_request = args.fresh_context || output_schema.is_some();
-    let mode = match args.mode {
+    Ok(())
+}
+
+fn effective_mode(mode: SendMode, carries_request: bool) -> SendMode {
+    match mode {
         SendMode::Steer | SendMode::Restart if carries_request => SendMode::Queue,
-        mode => mode,
-    };
-    let supports_steer = cx
-        .engine
-        .launcher()
-        .capabilities(&target.agent_id)
-        .is_some_and(|caps| caps.steer);
-    if mode == SendMode::Steer && !supports_steer {
+        mode @ (SendMode::Auto | SendMode::Queue | SendMode::Steer | SendMode::Restart) => mode,
+    }
+}
+
+fn plan_dispatch(
+    cx: &Context<'_>,
+    caller: &ThreadSummary,
+    target: &ThreadSummary,
+    plan: &SendPlan,
+) -> ToolResult<Dispatch> {
+    let mode = plan.mode;
+    if mode == SendMode::Steer && !plan.supports_steer {
         return Err(ToolError::new(
             FailureCode::ThreadNotSendable,
             "The selected provider cannot steer a running turn.",
         ));
     }
-    let active = active_run(cx.engine, &target)?;
+    let active = active_run(cx.store(), &target.thread_id)?;
     let steerable = active
         .as_ref()
         .filter(|_| target.status == ThreadStatus::Running)
@@ -215,46 +250,23 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
             .as_ref()
             .is_some_and(|from| from.parent_thread_id == caller.thread_id)
     });
-    let dispatch = match (mode, steerable) {
+    let auto_steers = plan.supports_steer && !plan.carries_request && !sender_queued;
+    Ok(match (mode, steerable) {
         (SendMode::Steer, Some(run)) => Dispatch::Steer(run),
         (SendMode::Restart, Some(_)) => Dispatch::Restart,
-        (SendMode::Auto, Some(run)) if supports_steer && !carries_request && !sender_queued => {
-            Dispatch::Steer(run)
-        }
+        (SendMode::Auto, Some(run)) if auto_steers => Dispatch::Steer(run),
         _ if active.is_some() || !queued.is_empty() => Dispatch::Queue,
         _ => Dispatch::Start,
-    };
-    let (accepted, entry) = cx
-        .engine
-        .enqueue_for_delivery(
-            &target.thread_id,
-            &ClientMsgId::from_raw(format!("s1-send:{command}")),
-            NewMessage {
-                text: args.message.as_str().to_owned(),
-                delegated_from: Some(DelegatedFrom {
-                    parent_thread_id: caller.thread_id.clone(),
-                    agent_id: caller.agent_id.clone(),
-                }),
-                fresh_context: args.fresh_context,
-                output_schema,
-                own_turn: matches!(dispatch, Dispatch::Queue | Dispatch::Restart),
-                attachments: Vec::new(),
-                context: None,
-                placement: if matches!(dispatch, Dispatch::Restart) {
-                    Placement::Front
-                } else {
-                    Placement::Back
-                },
-            },
-        )
-        .await?;
-    let dispatch = if accepted.queued && matches!(dispatch, Dispatch::Start) {
-        Dispatch::Queue
-    } else {
-        dispatch
-    };
-    let queued_run = entry.as_ref().map(|entry| entry.turn_id.clone());
-    let (run_id, status, delivery) = match &dispatch {
+    })
+}
+
+fn deliver(
+    cx: &Context<'_>,
+    target: &ThreadSummary,
+    dispatch: &Dispatch,
+    queued_run: Option<TurnId>,
+) -> (TurnId, Status, Delivery) {
+    match dispatch {
         Dispatch::Steer(run) => {
             if let Some(queued) = &queued_run {
                 cx.engine.steer_queued(&target.thread_id, queued);
@@ -264,39 +276,22 @@ pub async fn send(cx: &Context<'_>, args: SendArgs) -> ToolResult<SendResult> {
         Dispatch::Restart => {
             cx.engine.interrupt(&target.thread_id);
             (
-                queued_run.clone().unwrap_or_default(),
+                queued_run.unwrap_or_default(),
                 Status::Queued,
                 Delivery::Restarted,
             )
         }
         Dispatch::Queue => (
-            queued_run.clone().unwrap_or_default(),
+            queued_run.unwrap_or_default(),
             Status::Queued,
             Delivery::Queued,
         ),
         Dispatch::Start => (
-            queued_run.clone().unwrap_or_default(),
+            queued_run.unwrap_or_default(),
             Status::Starting,
             Delivery::Started,
         ),
-    };
-    cx.engine.wake(&target.thread_id);
-    let task_id = match (&dispatch, entry.as_ref()) {
-        (Dispatch::Steer(_), _) | (_, None) => None,
-        (_, Some(entry)) => follow_up_task(cx, &caller, &target, entry)?,
-    };
-    let result = SendResult {
-        thread_id: target.thread_id.clone(),
-        link: thread_link(&target.thread_id, Some(&target.title)),
-        message_id: accepted.item_id,
-        run_id,
-        task_id,
-        status,
-        delivery,
-    };
-    cx.store()
-        .save_receipt(&command, &serde_json::to_value(&result)?, now_ms())?;
-    Ok(result)
+    }
 }
 
 fn follow_up_task(
@@ -491,11 +486,7 @@ pub async fn wait(cx: &Context<'_>, args: WaitArgs) -> ToolResult<WaitResult> {
         &args.thread_id,
         &format!("Thread {} was not found.", args.thread_id),
     )?;
-    let timeout = args
-        .timeout_ms
-        .filter(|ms| ms.is_finite())
-        .map_or(DEFAULT_WAIT, |ms| Duration::from_millis(ms.max(1.0) as u64))
-        .min(MAX_WAIT);
+    let timeout = wait_budget(args.timeout_ms);
     let mut changes = cx.engine.notices().subscribe();
     let deadline = tokio::time::Instant::now() + timeout;
     changes.borrow_and_update();
@@ -569,7 +560,7 @@ pub fn interrupt(cx: &Context<'_>, args: InterruptArgs) -> ToolResult<InterruptR
         &format!("Thread {} was not found.", args.thread_id),
     )?;
     cx.within_limits(&caller, &target)?;
-    let active = active_run(cx.engine, &target)?;
+    let active = active_run(cx.store(), &target.thread_id)?;
     let requested = |run_id: Option<TurnId>| InterruptResult {
         thread_id: target.thread_id.clone(),
         status: InterruptStatus::Outcome(match run_id {
@@ -698,32 +689,7 @@ pub fn submit_output(cx: &Context<'_>, args: SubmitArgs) -> ToolResult<SubmitRes
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-
-    #[test]
-    fn output_requests_are_checked_like_t3() {
-        let schema = json!({ "type": "object" });
-        assert_eq!(
-            output_request_problem(&schema, " /Compact "),
-            Some("A command cannot be asked for a result. Ask for it in a message.")
-        );
-        assert_eq!(
-            output_request_problem(&schema, "/goal ship it"),
-            Some("A command cannot be asked for a result. Ask for it in a message.")
-        );
-        assert_eq!(output_request_problem(&schema, "Summarize"), None);
-        assert_eq!(
-            output_request_problem(&json!({ "type": 5 }), "Summarize"),
-            Some("The output schema is not a usable JSON Schema.")
-        );
-        let huge = json!({ "description": "x".repeat(OUTPUT_SCHEMA_MAX_CHARS) });
-        assert_eq!(
-            output_request_problem(&huge, "Summarize"),
-            Some("The output schema is larger than 32000 characters.")
-        );
-    }
 
     #[test]
     fn command_ids_follow_t3() {

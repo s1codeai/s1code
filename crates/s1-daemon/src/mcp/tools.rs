@@ -7,7 +7,10 @@ pub mod messaging;
 pub mod projects;
 pub mod queue;
 pub mod search;
+pub mod status;
+pub mod target;
 pub mod tasks;
+pub mod text;
 pub mod threads;
 pub mod transfer;
 pub mod worktrees;
@@ -16,7 +19,8 @@ use std::sync::Arc;
 
 use rmcp::model::JsonObject;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::{AgentInfo, ThreadSummary};
+use s1_protocol::item::DelegatedFrom;
+use s1_protocol::model::{AgentInfo, ThreadSummary, now_ms};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -24,113 +28,39 @@ use serde_json::Value;
 use super::error::{FailureCode, ToolError, ToolResult};
 use super::registry::Scope;
 use crate::engine::Engine;
-use crate::store::Store;
+use crate::store::{RunRow, Store, StoreResult};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolName {
-    OrchestratorCapabilities,
-    DelegateTask,
-    TaskStatus,
-    TaskCancel,
-    ThreadList,
-    ThreadRead,
-    ProjectList,
-    ProjectRead,
-    ThreadSend,
-    ThreadWait,
-    ThreadInterrupt,
-    SubmitOutput,
-    Queue,
-    PendingRequest,
-    ThreadLaunch,
-    CreateThreads,
-    ThreadUpdate,
-    ThreadOrganize,
-    ThreadConfigure,
-    ThreadSearch,
-    ThreadTransfer,
-    WorktreeStatus,
-    WorktreeList,
-    WorktreeHandoff,
-    AttachmentPrepareUpload,
-    AttachmentDiscard,
-    ThreadSendAttachments,
-    BackgroundWait,
-    WorkflowStop,
-}
-
-impl ToolName {
-    pub const IMPLEMENTED: &'static [Self] = &[
-        Self::OrchestratorCapabilities,
-        Self::DelegateTask,
-        Self::TaskStatus,
-        Self::TaskCancel,
-        Self::ThreadList,
-        Self::ThreadRead,
-        Self::ProjectList,
-        Self::ProjectRead,
-        Self::ThreadSend,
-        Self::ThreadWait,
-        Self::ThreadInterrupt,
-        Self::SubmitOutput,
-        Self::Queue,
-        Self::PendingRequest,
-        Self::ThreadLaunch,
-        Self::CreateThreads,
-        Self::ThreadUpdate,
-        Self::ThreadOrganize,
-        Self::ThreadConfigure,
-        Self::ThreadSearch,
-        Self::ThreadTransfer,
-        Self::WorktreeStatus,
-        Self::WorktreeList,
-        Self::WorktreeHandoff,
-        Self::AttachmentPrepareUpload,
-        Self::AttachmentDiscard,
-        Self::ThreadSendAttachments,
-        Self::BackgroundWait,
-        Self::WorkflowStop,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OrchestratorCapabilities => "orchestrator_capabilities",
-            Self::DelegateTask => "delegate_task",
-            Self::TaskStatus => "task_status",
-            Self::TaskCancel => "task_cancel",
-            Self::ThreadList => "s1_thread_list",
-            Self::ThreadRead => "s1_thread_read",
-            Self::ProjectList => "s1_project_list",
-            Self::ProjectRead => "s1_project_read",
-            Self::ThreadSend => "s1_thread_send",
-            Self::ThreadWait => "s1_thread_wait",
-            Self::ThreadInterrupt => "s1_thread_interrupt",
-            Self::SubmitOutput => "s1_submit_output",
-            Self::Queue => "s1_queue",
-            Self::PendingRequest => "s1_pending_request",
-            Self::ThreadLaunch => "s1_thread_launch",
-            Self::CreateThreads => "create_threads",
-            Self::ThreadUpdate => "s1_thread_update",
-            Self::ThreadOrganize => "s1_thread_organize",
-            Self::ThreadConfigure => "s1_thread_configure",
-            Self::ThreadSearch => "s1_thread_search",
-            Self::ThreadTransfer => "s1_thread_transfer",
-            Self::WorktreeStatus => "s1_worktree_status",
-            Self::WorktreeList => "s1_worktree_list",
-            Self::WorktreeHandoff => "s1_worktree_handoff",
-            Self::AttachmentPrepareUpload => "s1_attachment_prepare_upload",
-            Self::AttachmentDiscard => "s1_attachment_discard",
-            Self::ThreadSendAttachments => "s1_thread_send_attachments",
-            Self::BackgroundWait => "s1_background_wait",
-            Self::WorkflowStop => "s1_workflow_stop",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::IMPLEMENTED
-            .iter()
-            .copied()
-            .find(|tool| tool.as_str() == name)
+s1_protocol::string_enum! {
+    pub enum ToolName {
+        OrchestratorCapabilities => "orchestrator_capabilities",
+        DelegateTask => "delegate_task",
+        TaskStatus => "task_status",
+        TaskCancel => "task_cancel",
+        ThreadList => "s1_thread_list",
+        ThreadRead => "s1_thread_read",
+        ProjectList => "s1_project_list",
+        ProjectRead => "s1_project_read",
+        ThreadSend => "s1_thread_send",
+        ThreadWait => "s1_thread_wait",
+        ThreadInterrupt => "s1_thread_interrupt",
+        SubmitOutput => "s1_submit_output",
+        Queue => "s1_queue",
+        PendingRequest => "s1_pending_request",
+        ThreadLaunch => "s1_thread_launch",
+        CreateThreads => "create_threads",
+        ThreadUpdate => "s1_thread_update",
+        ThreadOrganize => "s1_thread_organize",
+        ThreadConfigure => "s1_thread_configure",
+        ThreadSearch => "s1_thread_search",
+        ThreadTransfer => "s1_thread_transfer",
+        WorktreeStatus => "s1_worktree_status",
+        WorktreeList => "s1_worktree_list",
+        WorktreeHandoff => "s1_worktree_handoff",
+        AttachmentPrepareUpload => "s1_attachment_prepare_upload",
+        AttachmentDiscard => "s1_attachment_discard",
+        ThreadSendAttachments => "s1_thread_send_attachments",
+        BackgroundWait => "s1_background_wait",
+        WorkflowStop => "s1_workflow_stop",
     }
 }
 
@@ -155,11 +85,7 @@ impl Context<'_> {
 
     pub fn live_caller(&self) -> ToolResult<ThreadSummary> {
         let caller = self.caller()?;
-        let active = self
-            .store()
-            .runs(&caller.thread_id)?
-            .last()
-            .is_some_and(|run| run.ended_at.is_none());
+        let active = active_run(self.store(), &caller.thread_id)?.is_some();
         if caller.archived || caller.agent_id != self.scope.agent_id || !active {
             return Err(ToolError::new(
                 FailureCode::ParentNotActive,
@@ -182,6 +108,36 @@ impl Context<'_> {
             None => base.to_owned(),
         };
         Err(ToolError::new(FailureCode::ThreadNotFound, message))
+    }
+
+    pub fn own_or(&self, thread_id: Option<&ThreadId>) -> ThreadId {
+        thread_id
+            .cloned()
+            .unwrap_or_else(|| self.scope.thread_id.clone())
+    }
+
+    pub fn authorize(
+        &self,
+        thread_id: &ThreadId,
+        missing: &str,
+    ) -> ToolResult<(ThreadSummary, ThreadSummary)> {
+        let caller = self.live_caller()?;
+        let target = self.thread(thread_id, missing)?;
+        self.within_limits(&caller, &target)?;
+        Ok((caller, target))
+    }
+
+    pub fn replay<T: DeserializeOwned>(&self, command: &str) -> ToolResult<Option<T>> {
+        match self.store().receipt(command)? {
+            Some(stored) => Ok(Some(serde_json::from_value(stored)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn remember<T: Serialize>(&self, command: &str, result: &T) -> ToolResult<()> {
+        self.store()
+            .save_receipt(command, &serde_json::to_value(result)?, now_ms())?;
+        Ok(())
     }
 
     pub fn within_limits(&self, caller: &ThreadSummary, target: &ThreadSummary) -> ToolResult<()> {
@@ -207,6 +163,20 @@ impl Context<'_> {
             ),
         ))
     }
+}
+
+pub fn delegated_from(sender: &ThreadSummary) -> DelegatedFrom {
+    DelegatedFrom {
+        parent_thread_id: sender.thread_id.clone(),
+        agent_id: sender.agent_id.clone(),
+    }
+}
+
+pub fn active_run(store: &Store, thread: &ThreadId) -> StoreResult<Option<RunRow>> {
+    Ok(store
+        .runs(thread)?
+        .pop()
+        .filter(|run| run.ended_at.is_none()))
 }
 
 pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
@@ -281,40 +251,20 @@ fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {
         .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()).into())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum DriverKind {
-    #[serde(rename = "acp")]
-    Acp,
-    #[serde(rename = "agy")]
-    Agy,
-    #[serde(rename = "claudeAgent")]
-    ClaudeAgent,
-    #[serde(rename = "codex")]
-    Codex,
-    #[serde(rename = "dsh")]
-    Dsh,
-    #[serde(rename = "fake")]
-    Fake,
-    #[serde(rename = "opencode")]
-    Opencode,
-    #[serde(rename = "pi")]
-    Pi,
+s1_protocol::string_enum! {
+    pub enum DriverKind {
+        Acp => "acp",
+        Agy => "agy",
+        ClaudeAgent => "claudeAgent",
+        Codex => "codex",
+        Dsh => "dsh",
+        Fake => "fake",
+        Opencode => "opencode",
+        Pi => "pi",
+    }
 }
 
 impl DriverKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Acp => "acp",
-            Self::ClaudeAgent => "claudeAgent",
-            Self::Codex => "codex",
-            Self::Dsh => "dsh",
-            Self::Fake => "fake",
-            Self::Agy => "agy",
-            Self::Opencode => "opencode",
-            Self::Pi => "pi",
-        }
-    }
-
     pub fn effort_option(self) -> &'static str {
         match self {
             Self::Codex => "reasoningEffort",
@@ -365,7 +315,7 @@ mod tests {
 
     #[test]
     fn tool_names_round_trip() {
-        for tool in ToolName::IMPLEMENTED {
+        for tool in ToolName::ALL {
             assert_eq!(ToolName::parse(tool.as_str()), Some(*tool));
         }
         assert_eq!(ToolName::parse("s1_environment_links"), None);

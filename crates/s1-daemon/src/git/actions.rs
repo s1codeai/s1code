@@ -4,18 +4,19 @@ use std::path::{Path, PathBuf};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::workbench::{
     DiffScope, GitActionInfo, GitCommitMessage, GitCommitMessageParams, GitCommitParams,
-    GitCommitResult, GitDiffParams,
+    GitCommitResult, GitDiffParams, GitPushParams, GitPushResult, GitPushStatus,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use s1_provider::TextRequest;
 use serde_json::{Value, json};
+use tokio::sync::OwnedMutexGuard;
 
+use crate::checkpoint::snapshot::TempIndex;
 use crate::engine::Engine;
 use crate::git::{
     Git, branch_name,
-    checkpoint::TempIndex,
     process::{GitCommand, GitOutput},
-    status, worktree,
+    thread_status, worktree,
 };
 
 fn failure(reason: &'static str) -> RpcError {
@@ -363,7 +364,7 @@ impl Engine {
                 .and_then(|root| root.canonicalize().ok());
             if checkout.as_ref() == Some(&root)
                 || checkout.is_none()
-                    && crate::worktrees_directory::real_location(&cwd)
+                    && crate::worktree::directory::real_location(&cwd)
                         .is_some_and(|path| path.starts_with(&root))
             {
                 return Err(RpcError::new(ErrorCode::ThreadBusy)
@@ -523,54 +524,21 @@ impl Engine {
             return Err(failure("branch_changed"));
         }
         self.assert_checkout_idle(&root, None).await?;
-        let mut branch = worktree::current_branch(&root)
-            .await
-            .ok_or_else(|| failure("detached_head"))?;
-        if params
-            .expected_branch
-            .as_ref()
-            .is_some_and(|expected| expected != &branch)
-        {
-            return Err(failure("branch_changed"));
-        }
-        if default.is_some_and(|base| base.name == branch) {
+        let original = expected_branch(&root, params.expected_branch.as_ref()).await?;
+        if default.is_some_and(|base| base.name == original) {
             return Err(failure("default_branch_confirmation"));
         }
-        let merging = git.merge_in_progress().await;
-        if git.unresolved_conflicts().await? {
-            return Err(failure("unresolved_conflicts"));
-        }
-        if merging && (!params.file_paths.is_empty() || params.feature_branch) {
-            return Err(failure("merge_requires_full_index"));
-        }
-        let paths = if merging {
-            Vec::new()
-        } else {
-            git.changed_paths(&params.thread_id, &params.file_paths)
-                .await?
-        };
-        if paths.is_empty() && !merging {
-            return Err(failure("nothing_to_commit"));
-        }
-        let original = branch.clone();
+        let paths = git.commit_paths(&params).await?;
         let old_head = git.head().await;
         let index = if paths.is_empty() {
             None
         } else {
             Some(git.prepare_commit_index(&paths).await?)
         };
+        let mut branch = original.clone();
         let result = async {
             if params.feature_branch {
-                let subject = message.lines().next().unwrap_or_default();
-                let desired = format!("feature/{}", branch_name::sanitize_fragment(subject));
-                let common = worktree::common_dir(&root)
-                    .await
-                    .map_err(|_| ErrorCode::NotARepository)?;
-                let _repo = self.checkout_lock(&common).lock_owned().await;
-                let names = worktree::local_branches(&root).await;
-                let target = branch_name::resolve_available(&desired, &names)
-                    .ok_or_else(|| failure("branch_exists"))?;
-                git.require_branch(&original).await?;
+                let (target, _repo) = self.feature_branch(&git, &root, &original, message).await?;
                 branch = target;
                 git.mutation(&["switch", "-c", &branch]).await?;
             }
@@ -579,13 +547,7 @@ impl Engine {
         }
         .await;
         let result = match result {
-            Err(error)
-                if branch != original
-                    && !matches!(
-                        error.params.get("reason").and_then(Value::as_str),
-                        Some("index_sync_failed" | "commit_result_unknown")
-                    ) =>
-            {
+            Err(error) if branch != original && !keeps_feature_branch(&error) => {
                 let common = worktree::common_dir(&root)
                     .await
                     .map_err(|_| ErrorCode::NotARepository)?;
@@ -597,7 +559,7 @@ impl Engine {
             other => other,
         };
         drop(guard);
-        let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
+        let _ = thread_status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
         let (output, commit_sha) = result?;
         Ok(GitCommitResult {
             branch,
@@ -605,6 +567,65 @@ impl Engine {
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    async fn feature_branch(
+        &self,
+        git: &Git,
+        root: &Path,
+        original: &str,
+        message: &str,
+    ) -> Result<(String, OwnedMutexGuard<()>), RpcError> {
+        let subject = message.lines().next().unwrap_or_default();
+        let desired = format!("feature/{}", branch_name::sanitize_fragment(subject));
+        let common = worktree::common_dir(root)
+            .await
+            .map_err(|_| ErrorCode::NotARepository)?;
+        let repo = self.checkout_lock(&common).lock_owned().await;
+        let names = worktree::local_branches(root).await;
+        let target = branch_name::resolve_available(&desired, &names)
+            .ok_or_else(|| failure("branch_exists"))?;
+        git.require_branch(original).await?;
+        Ok((target, repo))
+    }
+}
+
+fn keeps_feature_branch(error: &RpcError) -> bool {
+    matches!(
+        error.params.get("reason").and_then(Value::as_str),
+        Some("index_sync_failed" | "commit_result_unknown")
+    )
+}
+
+async fn expected_branch(root: &Path, expected: Option<&String>) -> Result<String, RpcError> {
+    let branch = worktree::current_branch(root)
+        .await
+        .ok_or_else(|| failure("detached_head"))?;
+    if expected.is_some_and(|expected| expected != &branch) {
+        return Err(failure("branch_changed"));
+    }
+    Ok(branch)
+}
+
+impl Git {
+    async fn commit_paths(&self, params: &GitCommitParams) -> Result<Vec<String>, RpcError> {
+        let merging = self.merge_in_progress().await;
+        if self.unresolved_conflicts().await? {
+            return Err(failure("unresolved_conflicts"));
+        }
+        if merging && (!params.file_paths.is_empty() || params.feature_branch) {
+            return Err(failure("merge_requires_full_index"));
+        }
+        if merging {
+            return Ok(Vec::new());
+        }
+        let paths = self
+            .changed_paths(&params.thread_id, &params.file_paths)
+            .await?;
+        if paths.is_empty() {
+            return Err(failure("nothing_to_commit"));
+        }
+        Ok(paths)
     }
 }
 
@@ -672,7 +693,7 @@ impl Engine {
         if let Err(error) = git.mutation(&["update-ref", "-d", &fetched_ref]).await {
             tracing::warn!(?error, "could not clear temporary pull ref");
         }
-        let _ = status::refresh_thread(self.runtime_shared(), thread_id).await;
+        let _ = thread_status::refresh_thread(self.runtime_shared(), thread_id).await;
         result
     }
 }
@@ -723,53 +744,26 @@ fn classify_push_failure(output: GitOutput) -> RpcError {
         .with("stderr", stderr.into_owned())
 }
 
+struct PushPlan {
+    target: PushTarget,
+    destination: String,
+    remote_ref: String,
+    publish_key: String,
+    upstream_branch: String,
+}
+
 impl Engine {
     pub(crate) async fn push_checkout(
         &self,
-        params: s1_protocol::workbench::GitPushParams,
-    ) -> Result<s1_protocol::workbench::GitPushResult, RpcError> {
-        use s1_protocol::workbench::{GitPushResult, GitPushStatus};
-
+        params: GitPushParams,
+    ) -> Result<GitPushResult, RpcError> {
         let (root, guard) = self.reserve_thread(&params.thread_id).await?;
         self.thread_workspace(&params.thread_id)?;
         let git = self.git_at(&root);
         self.assert_checkout_idle(&root, None).await?;
-        let branch = worktree::current_branch(&root)
-            .await
-            .ok_or_else(|| failure("detached_head"))?;
-        if params
-            .expected_branch
-            .as_ref()
-            .is_some_and(|expected| expected != &branch)
-        {
-            return Err(failure("branch_changed"));
-        }
+        let branch = expected_branch(&root, params.expected_branch.as_ref()).await?;
         drop(guard);
-        let target = git.push_target(&branch).await?;
-        let destination = format!("refs/heads/{}", target.branch);
-        let remote_ref = format!("{}:{destination}", target.remote);
-        let publish_key = format!("branch.{branch}.s1codePublishTarget");
-        let confirmed_destination = params.confirm_destination.as_deref() == Some(&remote_ref);
-        if target.branch != branch
-            && !confirmed_destination
-            && git.config(&publish_key).await.as_deref() != Some(&remote_ref)
-            && self
-                .store()
-                .worktree_provision(&root)?
-                .and_then(|provision| provision.published_ref)
-                .as_deref()
-                != Some(&format!("refs/remotes/{}/{}", target.remote, target.branch))
-        {
-            return Err(failure("push_destination_differs").with("remote_ref", remote_ref));
-        }
-        if !params.confirm_default && !confirmed_destination && target.needs_confirmation(&branch) {
-            let reason = if target.default.is_none() {
-                "default_branch_unknown"
-            } else {
-                "default_branch_confirmation"
-            };
-            return Err(failure(reason).with("branch", target.branch));
-        }
+        let plan = self.plan_push(&git, &root, &branch, &params).await?;
         let (current, guard) = self.reserve_thread(&params.thread_id).await?;
         if current != root || worktree::current_branch(&root).await.as_deref() != Some(&branch) {
             return Err(failure("branch_changed"));
@@ -779,17 +773,10 @@ impl Engine {
         let oid = worktree::resolve_commit(&root, &reference)
             .await
             .map_err(|_| failure("branch_changed"))?;
-        let refspec = format!("{reference}:{destination}");
+        let refspec = format!("{reference}:{}", plan.destination);
         drop(guard);
-        let args = ["push", "--porcelain", "--", &target.remote, &refspec];
         let output = git
-            .command(&args)
-            .env("GIT_ASKPASS", "")
-            .env("GCM_INTERACTIVE", "never")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("SSH_ASKPASS", "")
-            .env("SSH_ASKPASS_REQUIRE", "never")
-            .unbounded()
+            .hook_command(&["push", "--porcelain", "--", &plan.target.remote, &refspec])
             .allow_non_zero_exit()
             .run()
             .await
@@ -798,49 +785,13 @@ impl Engine {
                 failure("command_failed")
             })?;
         if !output.success() {
-            let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
+            let _ = thread_status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
             return Err(classify_push_failure(output));
         }
-        let upstream_branch = format!("{}/{}", target.remote, target.branch);
-        let guard = self.checkout_lock(&root).lock_owned().await;
-        if let Err(error) = self
-            .store()
-            .record_worktree_publish(&root, &format!("refs/remotes/{upstream_branch}"))
-        {
-            tracing::warn!(%error, "could not record the published worktree branch");
-        }
-        let common = worktree::common_dir(&root).await.ok();
-        let _repo = match &common {
-            Some(common) => Some(self.checkout_lock(common).lock_owned().await),
-            None => None,
-        };
-        let same_branch = worktree::current_branch(&root).await.as_deref() == Some(&branch)
-            && worktree::resolve_commit(&root, &reference)
-                .await
-                .as_deref()
-                .ok()
-                == Some(&oid);
-        if same_branch
-            && target.branch != branch
-            && let Err(error) = git.mutation(&["config", &publish_key, &remote_ref]).await
-        {
-            tracing::warn!(?error, "could not persist the confirmed push destination");
-        }
-        let set_upstream = target.set_tracking
-            && same_branch
-            && git
-                .mutation(&[
-                    "branch",
-                    "--set-upstream-to",
-                    &upstream_branch,
-                    "--",
-                    &branch,
-                ])
-                .await
-                .is_ok();
-        drop(_repo);
-        drop(guard);
-        let _ = status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
+        let set_upstream = self
+            .record_push(&git, &root, &branch, &reference, &oid, &plan)
+            .await;
+        let _ = thread_status::refresh_thread(self.runtime_shared(), &params.thread_id).await;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let up_to_date = stdout
             .lines()
@@ -852,11 +803,106 @@ impl Engine {
                 GitPushStatus::Pushed
             },
             branch,
-            upstream_branch: (target.configured || set_upstream).then_some(upstream_branch),
+            upstream_branch: (plan.target.configured || set_upstream)
+                .then_some(plan.upstream_branch),
             set_upstream,
             stdout,
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    async fn plan_push(
+        &self,
+        git: &Git,
+        root: &Path,
+        branch: &str,
+        params: &GitPushParams,
+    ) -> Result<PushPlan, RpcError> {
+        let target = git.push_target(branch).await?;
+        let destination = format!("refs/heads/{}", target.branch);
+        let remote_ref = format!("{}:{destination}", target.remote);
+        let publish_key = format!("branch.{branch}.s1codePublishTarget");
+        let upstream_branch = format!("{}/{}", target.remote, target.branch);
+        let confirmed_destination = params.confirm_destination.as_deref() == Some(&remote_ref);
+        if target.branch != branch
+            && !confirmed_destination
+            && git.config(&publish_key).await.as_deref() != Some(&remote_ref)
+            && self
+                .store()
+                .worktree_provision(root)?
+                .and_then(|provision| provision.published_ref)
+                .as_deref()
+                != Some(&format!("refs/remotes/{upstream_branch}"))
+        {
+            return Err(failure("push_destination_differs").with("remote_ref", remote_ref));
+        }
+        if !params.confirm_default && !confirmed_destination && target.needs_confirmation(branch) {
+            let reason = if target.default.is_none() {
+                "default_branch_unknown"
+            } else {
+                "default_branch_confirmation"
+            };
+            return Err(failure(reason).with("branch", target.branch));
+        }
+        Ok(PushPlan {
+            target,
+            destination,
+            remote_ref,
+            publish_key,
+            upstream_branch,
+        })
+    }
+
+    async fn record_push(
+        &self,
+        git: &Git,
+        root: &Path,
+        branch: &str,
+        reference: &str,
+        oid: &str,
+        plan: &PushPlan,
+    ) -> bool {
+        let guard = self.checkout_lock(root).lock_owned().await;
+        if let Err(error) = self
+            .store()
+            .record_worktree_publish(root, &format!("refs/remotes/{}", plan.upstream_branch))
+        {
+            tracing::warn!(%error, "could not record the published worktree branch");
+        }
+        let common = worktree::common_dir(root).await.ok();
+        let _repo = match &common {
+            Some(common) => Some(self.checkout_lock(common).lock_owned().await),
+            None => None,
+        };
+        let same_branch = worktree::current_branch(root).await.as_deref() == Some(branch)
+            && worktree::resolve_commit(root, reference)
+                .await
+                .as_deref()
+                .ok()
+                == Some(oid);
+        if same_branch
+            && plan.target.branch != branch
+            && let Err(error) = git
+                .mutation(&["config", &plan.publish_key, &plan.remote_ref])
+                .await
+        {
+            tracing::warn!(?error, "could not persist the confirmed push destination");
+        }
+        let set_upstream = plan.target.set_tracking
+            && same_branch
+            && git
+                .mutation(&[
+                    "branch",
+                    "--set-upstream-to",
+                    &plan.upstream_branch,
+                    "--",
+                    branch,
+                ])
+                .await
+                .is_ok();
+        drop(_repo);
+        drop(guard);
+        set_upstream
     }
 }
 

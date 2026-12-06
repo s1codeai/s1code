@@ -1,15 +1,30 @@
+use std::path::Path;
 use std::sync::Arc;
 
-use s1_protocol::model::now_ms;
+use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::{ThreadSummary, now_ms};
+use s1_protocol::ops::WorkspaceStrategy;
 use s1_protocol::worktree::WorktreeSetup;
+use s1_protocol::{ErrorCode, RpcError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::*;
-
+use super::prepare::{WorkspaceError, nonempty};
+use crate::engine::Engine;
+use crate::git::branch_name;
+use crate::git::worktree::{self, Worktree};
+use crate::store::worktree::SetupCheckout;
+use crate::store::{BranchName, NewThread, StoreError};
 use crate::sync::LockExt;
 
 type SetupTask = JoinHandle<Result<ThreadSummary, WorkspaceError>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SetupResume {
+    Retry,
+    Local,
+}
 
 impl Engine {
     pub(crate) fn publish_setup(&self, id: &ThreadId) -> Result<ThreadSummary, StoreError> {
@@ -31,7 +46,7 @@ impl Engine {
             now_ms(),
             None,
             None,
-            false,
+            BranchName::Final,
             Some((&strategy, initial)),
         )?;
         let task = self.start_setup(&thread.thread_id, strategy)?;
@@ -50,7 +65,7 @@ impl Engine {
         let (cancel, token) = watch::channel(false);
         active.insert(id.clone(), cancel);
         self.store()
-            .set_setup(id, Some(WorktreeSetup::FetchingBase), false)?;
+            .set_setup(id, Some(WorktreeSetup::FetchingBase), SetupCheckout::Kept)?;
         self.publish_setup(id)?;
         let id = id.clone();
         let engine = self.clone();
@@ -85,7 +100,7 @@ impl Engine {
                 {
                     tracing::warn!(%error, thread = %id, "could not clear setup ownership ref");
                 }
-                self.store().set_setup(&id, None, false)?;
+                self.store().set_setup(&id, None, SetupCheckout::Kept)?;
                 let thread = self.publish_setup(&id)?;
                 self.wake(&id);
                 return Ok(thread);
@@ -95,19 +110,19 @@ impl Engine {
                 .with("reason", "worktree_setup_interrupted")
                 .into(),
         };
-        let detached = match self.undo_setup(&id).await {
-            Ok(detached) => detached,
+        let checkout = match self.undo_setup(&id).await {
+            Ok(checkout) => checkout,
             Err(error) => {
                 tracing::warn!(?error, thread = %id, "could not roll back worktree setup");
-                false
+                SetupCheckout::Kept
             }
         };
-        let stage = if cancelled && detached {
+        let stage = if cancelled && checkout == SetupCheckout::Detached {
             WorktreeSetup::Cancelled
         } else {
             WorktreeSetup::Failed
         };
-        self.store().set_setup(&id, Some(stage), detached)?;
+        self.store().set_setup(&id, Some(stage), checkout)?;
         self.publish_setup(&id)?;
         Err(failure)
     }
@@ -173,7 +188,7 @@ impl Engine {
                 return Ok(());
             }
             self.store()
-                .set_setup(id, Some(WorktreeSetup::Naming), false)?;
+                .set_setup(id, Some(WorktreeSetup::Naming), SetupCheckout::Kept)?;
             self.publish_setup(id)?;
         }
         let names = message
@@ -183,7 +198,7 @@ impl Engine {
             .collect::<Vec<_>>()
             .join(", ");
         let suggested = tokio::select! {
-            name = crate::branch_generation::suggest(self.runtime_shared(), &agent, &tree.path, &message.text, &names) => name,
+            name = crate::worktree::branch_naming::suggest(self.runtime_shared(), &agent, &tree.path, &message.text, &names) => name,
             _ = token.wait_for(|cancel| *cancel) => None,
         };
         let Some(suggested) = suggested else {
@@ -217,10 +232,10 @@ impl Engine {
         Ok(())
     }
 
-    async fn undo_setup(&self, id: &ThreadId) -> Result<bool, RpcError> {
+    async fn undo_setup(&self, id: &ThreadId) -> Result<SetupCheckout, RpcError> {
         let thread = self.store().thread(id)?;
         let Some(path) = thread.worktree_path else {
-            return Ok(true);
+            return Ok(SetupCheckout::Detached);
         };
         let path = Path::new(&path);
         let Some(mut claim) = self
@@ -229,20 +244,16 @@ impl Engine {
             .into_iter()
             .find(|claim| claim.tree.path == path)
         else {
-            return Ok(false);
+            return Ok(SetupCheckout::Kept);
         };
-        if !self
-            .managed_worktree_roots()
-            .iter()
-            .any(|root| worktrees_directory::managed_location(path, root).as_deref() == Some(path))
-        {
-            return Ok(false);
+        if !self.is_managed_checkout(path) {
+            return Ok(SetupCheckout::Kept);
         }
         let Some(oid) = claim.branch_oid.as_deref() else {
-            return Ok(false);
+            return Ok(SetupCheckout::Kept);
         };
         let Ok(common) = worktree::common_dir(&claim.repository).await else {
-            return Ok(false);
+            return Ok(SetupCheckout::Kept);
         };
         let _guard = self.checkout_lock(&common).lock_owned().await;
         if self
@@ -251,7 +262,7 @@ impl Engine {
             .iter()
             .any(|other| other.thread_id != *id && other.worktree_path.as_deref() == path.to_str())
         {
-            return Ok(false);
+            return Ok(SetupCheckout::Kept);
         }
         if let Some(name) = claim.rename_to.as_ref()
             && worktree::current_branch(path).await.as_ref() == Some(name)
@@ -259,12 +270,12 @@ impl Engine {
             claim.tree.branch = name.clone();
         }
         if std::fs::symlink_metadata(path).is_ok()
-            && (crate::worktree_cleanup::inspect_repositories(path)
+            && (crate::worktree::cleanup::inspect_repositories(path)
                 .await
                 .is_some()
                 || !worktree::rollback(&claim.repository, &claim.tree, oid).await)
         {
-            return Ok(false);
+            return Ok(SetupCheckout::Kept);
         }
         let marker = worktree::setup_ref(&claim.tree);
         if worktree::resolve_commit(&claim.repository, &marker)
@@ -284,21 +295,21 @@ impl Engine {
                 .split('\0')
                 .any(|field| field.strip_prefix("branch ") == Some(&reference))
             {
-                return Ok(false);
+                return Ok(SetupCheckout::Kept);
             }
             if worktree::has_commit(&claim.repository, &reference).await
                 && worktree::git(&claim.repository, &["update-ref", "-d", &reference, oid])
                     .await
                     .is_err()
             {
-                return Ok(false);
+                return Ok(SetupCheckout::Kept);
             }
         }
         worktree::git(&claim.repository, &["update-ref", "-d", &marker])
             .await
             .map_err(RpcError::internal)?;
         self.store().detach_setup_checkout(id, &claim.tree)?;
-        Ok(true)
+        Ok(SetupCheckout::Detached)
     }
 
     pub(crate) fn cancel_setup(&self, id: &ThreadId) -> Result<(), RpcError> {
@@ -307,7 +318,7 @@ impl Engine {
             .get(id)
             .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;
         self.store()
-            .set_setup(id, Some(WorktreeSetup::Cancelling), false)?;
+            .set_setup(id, Some(WorktreeSetup::Cancelling), SetupCheckout::Kept)?;
         self.publish_setup(id)?;
         sender.send_replace(true);
         Ok(())
@@ -316,7 +327,7 @@ impl Engine {
     pub(crate) async fn resume_setup(
         self: &Arc<Self>,
         id: &ThreadId,
-        local: bool,
+        resume: SetupResume,
     ) -> Result<(), RpcError> {
         let _guard = self.reserve_request(&format!("worktree-setup:{id}")).await;
         if !matches!(
@@ -325,23 +336,20 @@ impl Engine {
         ) {
             return Err(ErrorCode::AlreadyResolved.into());
         }
-        if !self.undo_setup(id).await? {
+        if self.undo_setup(id).await? == SetupCheckout::Kept {
             return Err(ErrorCode::WorktreeUnavailable.into());
         }
-        self.store().set_setup(
-            id,
-            if local {
-                None
-            } else {
-                Some(WorktreeSetup::Failed)
-            },
-            true,
-        )?;
-        if local {
-            self.publish_setup(id)?;
-            self.wake(id);
-        } else {
-            self.start_setup(id, self.store().setup_strategy(id)?)?;
+        match resume {
+            SetupResume::Local => {
+                self.store().set_setup(id, None, SetupCheckout::Detached)?;
+                self.publish_setup(id)?;
+                self.wake(id);
+            }
+            SetupResume::Retry => {
+                self.store()
+                    .set_setup(id, Some(WorktreeSetup::Failed), SetupCheckout::Detached)?;
+                self.start_setup(id, self.store().setup_strategy(id)?)?;
+            }
         }
         Ok(())
     }
@@ -386,17 +394,22 @@ impl Engine {
                     }
                 }
             }
-            let detached = !finished && self.undo_setup(id).await?;
+            let checkout = if finished {
+                SetupCheckout::Kept
+            } else {
+                self.undo_setup(id).await?
+            };
             self.store().set_setup(
                 id,
                 if finished {
                     None
-                } else if stage == WorktreeSetup::Cancelling && detached {
+                } else if stage == WorktreeSetup::Cancelling && checkout == SetupCheckout::Detached
+                {
                     Some(WorktreeSetup::Cancelled)
                 } else {
                     Some(WorktreeSetup::Failed)
                 },
-                detached,
+                checkout,
             )?;
             self.publish_setup(id)?;
         }

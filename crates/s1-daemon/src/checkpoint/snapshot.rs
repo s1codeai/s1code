@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use s1_protocol::checkpoint::CheckpointFile;
 
-use super::process::{GitCommand, GitOutput, GitProcessError};
+use crate::git::process::{GitCommand, GitOutput, GitProcessError};
 
 const INDEX_CONFIG: [&str; 10] = [
     "-c",
@@ -77,10 +77,10 @@ struct Repository {
     head: Option<String>,
 }
 
-pub(super) struct TempIndex(pub(super) PathBuf);
+pub(crate) struct TempIndex(pub(crate) PathBuf);
 
 impl TempIndex {
-    pub(super) fn new(common_dir: &Path) -> Self {
+    pub(crate) fn new(common_dir: &Path) -> Self {
         Self(common_dir.join(format!(
             "s1-checkpoint-index-{}",
             uuid::Uuid::new_v4().simple()
@@ -109,6 +109,20 @@ fn oid(output: &GitOutput, command: &'static str) -> Result<String, CheckpointEr
     Ok(oid)
 }
 
+fn missing_folder_is_not_a_repository(err: GitProcessError) -> CheckpointError {
+    match err {
+        GitProcessError::MissingCwd => CheckpointError::NotARepository,
+        other @ (GitProcessError::Cancelled
+        | GitProcessError::NotInstalled
+        | GitProcessError::Spawn(_)
+        | GitProcessError::Stdin(_)
+        | GitProcessError::Read(_)
+        | GitProcessError::Timeout(_)
+        | GitProcessError::MissingExitCode
+        | GitProcessError::Exit { .. }) => other.into(),
+    }
+}
+
 fn not_a_repository(stderr: &[u8]) -> bool {
     String::from_utf8_lossy(stderr).lines().any(|line| {
         NOT_A_REPOSITORY
@@ -134,10 +148,7 @@ async fn resolve(cwd: &Path) -> Result<Repository, CheckpointError> {
         .allow_non_zero_exit()
         .run()
         .await
-        .map_err(|err| match err {
-            GitProcessError::MissingCwd => CheckpointError::NotARepository,
-            other => other.into(),
-        })?;
+        .map_err(missing_folder_is_not_a_repository)?;
     let head_exists = output.code == 0;
     if !head_exists && output.code != 1 {
         if not_a_repository(&output.stderr) {
@@ -208,10 +219,7 @@ pub async fn resolve_ref(cwd: &Path, reference: &str) -> Result<Option<Snapshot>
         .allow_non_zero_exit()
         .run()
         .await
-        .map_err(|err| match err {
-            GitProcessError::MissingCwd => CheckpointError::NotARepository,
-            other => other.into(),
-        })?;
+        .map_err(missing_folder_is_not_a_repository)?;
     match output.code {
         _ if not_a_repository(&output.stderr) => Err(CheckpointError::NotARepository),
         0 => {

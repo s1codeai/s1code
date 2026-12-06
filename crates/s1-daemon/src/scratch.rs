@@ -32,7 +32,7 @@ impl From<ScratchError> for RpcError {
                 .with("reason", "scratch_inside_checkout")
                 .with("path", path.display().to_string()),
             ScratchError::Store(err) => err.into(),
-            other => RpcError::internal(other),
+            other @ (ScratchError::NoFolder(_) | ScratchError::Io(_)) => RpcError::internal(other),
         }
     }
 }

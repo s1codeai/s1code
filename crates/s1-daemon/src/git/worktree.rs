@@ -49,7 +49,14 @@ async fn git_with_deadline(
         .await
         .map_err(|err| match err {
             GitProcessError::Exit { stderr, .. } => GitError::Failed(stderr),
-            other => GitError::Process(other),
+            other @ (GitProcessError::Cancelled
+            | GitProcessError::NotInstalled
+            | GitProcessError::MissingCwd
+            | GitProcessError::Spawn(_)
+            | GitProcessError::Stdin(_)
+            | GitProcessError::Read(_)
+            | GitProcessError::Timeout(_)
+            | GitProcessError::MissingExitCode) => GitError::Process(other),
         })?;
     if output.stdout_truncated {
         return Err(GitError::Failed("Git output was truncated".into()));
@@ -428,7 +435,7 @@ pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBu
         if target.file_name().is_some_and(|name| name == ".git")
             && target
                 .parent()
-                .and_then(crate::worktrees_directory::real_location)
+                .and_then(crate::worktree::directory::real_location)
                 .as_deref()
                 == Some(path)
         {

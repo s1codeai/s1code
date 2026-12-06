@@ -21,7 +21,7 @@ use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
 
 use crate::engine::Engine;
-use crate::workspace::MoveOrigin;
+use crate::worktree::{MoveOrigin, SetupResume};
 
 async fn run<'a, O, F, Fut>(
     engine: &'a Arc<Engine>,
@@ -145,8 +145,8 @@ routes! {
             e.remove_managed_worktree(Path::new(&p.path)).await
         },
         WorktreeRestore => |e, p| async move { done(e.restore_worktree(&p.thread_id).await) },
-        WorktreeSetupRetry => |e, p| async move { done(e.resume_setup(&p.thread_id, false).await) },
-        WorktreeSetupLocal => |e, p| async move { done(e.resume_setup(&p.thread_id, true).await) },
+        WorktreeSetupRetry => |e, p| async move { done(e.resume_setup(&p.thread_id, SetupResume::Retry).await) },
+        WorktreeSetupLocal => |e, p| async move { done(e.resume_setup(&p.thread_id, SetupResume::Local).await) },
         WorktreeBulkPreview => |e, p| async move {
             e.preview_bulk_worktree_removal(&p.project_id).await
         },

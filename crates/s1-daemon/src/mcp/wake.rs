@@ -66,9 +66,11 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
         .timeline(child)?
         .into_iter()
         .rev()
-        .find_map(|item| match item.body {
-            ItemBody::AgentMsg { text } if item.turn_id == turn => Some(text),
-            _ => None,
+        .find_map(|item| {
+            let ItemBody::AgentMsg { text } = item.body else {
+                return None;
+            };
+            (item.turn_id == turn).then_some(text)
         }))
 }
 

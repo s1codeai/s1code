@@ -1,0 +1,469 @@
+use super::*;
+
+#[derive(Default)]
+pub(crate) struct WorktreeSizes(Mutex<SizeCache>);
+
+#[derive(Default)]
+struct SizeCache {
+    pub(super) generation: u64,
+    pub(super) entries: BTreeMap<PathBuf, SizeEntry>,
+}
+
+struct SizeEntry {
+    pub(super) at: Instant,
+    with_caches: bool,
+    pub(super) usage: Option<DiskUsage>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DiskUsage {
+    pub(super) allocated: u64,
+    pub(super) reclaimable: Option<u64>,
+}
+
+impl WorktreeSizes {
+    pub(crate) fn clear(&self) {
+        let mut cache = self.0.locked();
+        cache.entries.clear();
+        cache.generation = cache.generation.wrapping_add(1);
+    }
+
+    pub(crate) fn invalidate(&self, path: &Path) {
+        let mut cache = self.0.locked();
+        cache.entries.remove(path);
+        cache.generation = cache.generation.wrapping_add(1);
+    }
+
+    pub(super) async fn get(&self, path: &Path, with_caches: bool) -> Option<DiskUsage> {
+        let generation = {
+            let cache = self.0.locked();
+            if let Some(entry) = cache.entries.get(path)
+                && (!with_caches || entry.with_caches)
+                && entry.at.elapsed() < Duration::from_secs(60)
+            {
+                return entry.usage;
+            }
+            cache.generation
+        };
+        let path = path.to_owned();
+        let root = path.clone();
+        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        let measured = if let Some(scan) = scan {
+            let reclaimable = if with_caches {
+                ignored_caches(&path, scan.caches).await.map(|folders| {
+                    folders
+                        .iter()
+                        .fold(0u64, |sum, folder| sum.saturating_add(folder.bytes))
+                })
+            } else {
+                None
+            };
+            Some(DiskUsage {
+                allocated: scan.bytes,
+                reclaimable,
+            })
+        } else {
+            None
+        };
+        let mut cache = self.0.locked();
+        if cache.generation == generation {
+            if cache.entries.len() >= 512 {
+                cache
+                    .entries
+                    .retain(|_, entry| entry.at.elapsed() < Duration::from_secs(60));
+                while cache.entries.len() >= 512 {
+                    cache.entries.pop_first();
+                }
+            }
+            cache.entries.insert(
+                path,
+                SizeEntry {
+                    at: Instant::now(),
+                    with_caches,
+                    usage: measured,
+                },
+            );
+        }
+        measured
+    }
+}
+
+#[derive(Default)]
+pub(super) struct CheckoutScan {
+    pub(super) bytes: u64,
+    pub(super) nested: bool,
+    pub(super) caches: Vec<CacheDirectory>,
+}
+
+pub(super) struct CacheDirectory {
+    relative: PathBuf,
+    pub(super) bytes: u64,
+    pub(super) identity: (nix::libc::dev_t, nix::libc::ino_t),
+}
+
+fn scan_directory(
+    fd: &std::os::fd::OwnedFd,
+    relative: &Path,
+    root_device: nix::libc::dev_t,
+    depth: usize,
+    remaining: &mut usize,
+    measure: bool,
+) -> Result<CheckoutScan, WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    if depth > 256 {
+        return Err(InspectionFailed);
+    }
+    let metadata = fstat(fd).map_err(|_| InspectionFailed)?;
+    if metadata.st_dev != root_device {
+        return Err(InspectionFailed);
+    }
+    let mut result = CheckoutScan::default();
+    if measure {
+        result.bytes = (metadata.st_blocks.max(0) as u64).saturating_mul(512);
+    }
+    let mut bare_markers = 0;
+    let mut local_nested = false;
+    let mut dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
+        .map_err(|_| InspectionFailed)?;
+    for entry in dir.iter() {
+        let entry = entry.map_err(|_| InspectionFailed)?;
+        let name = entry.file_name();
+        let bytes = name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
+        if bytes.eq_ignore_ascii_case(b".git") {
+            local_nested |= depth != 0;
+        } else if bytes.eq_ignore_ascii_case(b"HEAD") {
+            bare_markers |= 1;
+        } else if bytes.eq_ignore_ascii_case(b"objects") {
+            bare_markers |= 2;
+        } else if bytes.eq_ignore_ascii_case(b"refs") {
+            bare_markers |= 4;
+        }
+        local_nested |= bare_markers == 7;
+        if !measure && local_nested {
+            result.nested = true;
+            return Ok(result);
+        }
+        if !measure && depth == 0 && bytes.eq_ignore_ascii_case(b".git") {
+            continue;
+        }
+        let metadata = if measure || entry.file_type().is_none() {
+            Some(fstatat(fd, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|_| InspectionFailed)?)
+        } else {
+            None
+        };
+        let directory = metadata.as_ref().map_or_else(
+            || entry.file_type() == Some(Type::Directory),
+            |stat| stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits(),
+        );
+        if directory {
+            let child =
+                openat(fd, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
+            let child_relative = relative.join(OsStr::from_bytes(bytes));
+            let mut child_scan = scan_directory(
+                &child,
+                &child_relative,
+                root_device,
+                depth + 1,
+                remaining,
+                measure,
+            )?;
+            result.nested |= child_scan.nested;
+            if !measure && result.nested {
+                return Ok(result);
+            }
+            result.bytes = result.bytes.saturating_add(child_scan.bytes);
+            if measure
+                && !child_scan.nested
+                && !local_nested
+                && name
+                    .to_str()
+                    .ok()
+                    .is_some_and(|name| BUILD_CACHE_DIRECTORIES.contains(&name))
+            {
+                let metadata = fstat(&child).map_err(|_| InspectionFailed)?;
+                result.caches.push(CacheDirectory {
+                    relative: child_relative,
+                    bytes: child_scan.bytes,
+                    identity: (metadata.st_dev, metadata.st_ino),
+                });
+            }
+            result.caches.append(&mut child_scan.caches);
+        } else if let Some(metadata) = metadata.filter(|_| measure) {
+            result.bytes = result
+                .bytes
+                .saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+        }
+    }
+    if local_nested {
+        result.nested = true;
+        result.caches.clear();
+    }
+    Ok(result)
+}
+
+pub(super) fn scan_checkout(
+    path: &Path,
+    measure: bool,
+) -> Result<CheckoutScan, WorktreeProtection> {
+    use WorktreeProtection::InspectionFailed;
+    let fd =
+        nix::fcntl::open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
+    let device = fstat(&fd).map_err(|_| InspectionFailed)?.st_dev;
+    scan_directory(&fd, Path::new(""), device, 0, &mut 1_000_000, measure)
+}
+
+pub(super) async fn ignored_caches(
+    path: &Path,
+    mut candidates: Vec<CacheDirectory>,
+) -> Option<Vec<CacheDirectory>> {
+    if candidates.is_empty() {
+        return Some(candidates);
+    }
+    const MAX_LIST: usize = 16 * 1024 * 1024;
+    let mut input = Vec::new();
+    for directory in &candidates {
+        let bytes = directory.relative.as_os_str().as_bytes();
+        if input.len().saturating_add(bytes.len() + 3) >= MAX_LIST {
+            return None;
+        }
+        input.extend_from_slice(b"./");
+        input.extend_from_slice(bytes);
+        input.push(0);
+    }
+    let ignored = GitCommand::new(path)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(input)
+        .allow_non_zero_exit()
+        .max_output_bytes(MAX_LIST)
+        .run()
+        .await
+        .ok()?;
+    if ignored.stdout_truncated || !matches!(ignored.code, 0 | 1) {
+        return None;
+    }
+    let ignored: BTreeSet<_> = ignored
+        .stdout
+        .split(|byte| *byte == 0)
+        .map(|name| name.strip_prefix(b"./").unwrap_or(name))
+        .collect();
+    let index = GitCommand::new(path)
+        .args(["ls-files", "-z"])
+        .max_output_bytes(MAX_LIST)
+        .run()
+        .await
+        .ok()?;
+    if index.stdout_truncated {
+        return None;
+    }
+    let tracked: BTreeSet<_> = index.stdout.split(|byte| *byte == 0).collect();
+    candidates.sort_by(|left, right| left.relative.cmp(&right.relative));
+    let mut eligible: Vec<CacheDirectory> = Vec::new();
+    for folder in candidates {
+        let raw = folder.relative.as_os_str().as_bytes();
+        if !ignored.contains(raw) || tracked.contains(raw) {
+            continue;
+        }
+        let mut prefix = raw.to_vec();
+        prefix.push(b'/');
+        if tracked
+            .range::<[u8], _>((
+                std::ops::Bound::Included(prefix.as_slice()),
+                std::ops::Bound::Unbounded,
+            ))
+            .next()
+            .is_some_and(|file| file.starts_with(&prefix))
+            || eligible
+                .last()
+                .is_some_and(|parent| folder.relative.starts_with(&parent.relative))
+        {
+            continue;
+        }
+        eligible.push(folder);
+    }
+    Some(eligible)
+}
+
+pub(super) fn remove_cache_directory(
+    root: &std::os::fd::OwnedFd,
+    folder: &CacheDirectory,
+    recovered: &mut u64,
+) -> Result<(), WorktreeProtection> {
+    use WorktreeProtection::*;
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    let mut parent = root.try_clone().map_err(|_| InspectionFailed)?;
+    let relative_parent = folder.relative.parent().ok_or(InspectionFailed)?;
+    for component in relative_parent.iter() {
+        parent = openat(&parent, component, DIRECTORY_FLAGS, Mode::empty())
+            .map_err(|_| ChangedSinceCheck)?;
+        let metadata = fstat(&parent).map_err(|_| InspectionFailed)?;
+        let mut contents = Dir::from_fd(parent.try_clone().map_err(|_| InspectionFailed)?)
+            .map_err(|_| InspectionFailed)?;
+        let mut bare_markers = 0;
+        for (index, entry) in contents.iter().enumerate() {
+            if index > 1_000_000 {
+                return Err(InspectionFailed);
+            }
+            let entry = entry.map_err(|_| InspectionFailed)?;
+            let name = entry.file_name().to_bytes();
+            if name.eq_ignore_ascii_case(b".git") {
+                return Err(NestedRepository);
+            }
+            if name.eq_ignore_ascii_case(b"HEAD") {
+                bare_markers |= 1;
+            }
+            if name.eq_ignore_ascii_case(b"objects") {
+                bare_markers |= 2;
+            }
+            if name.eq_ignore_ascii_case(b"refs") {
+                bare_markers |= 4;
+            }
+        }
+        if bare_markers == 7 {
+            return Err(NestedRepository);
+        }
+        if metadata.st_dev != folder.identity.0 {
+            return Err(InspectionFailed);
+        }
+    }
+    let name = folder.relative.file_name().ok_or(InspectionFailed)?;
+    let directory =
+        openat(&parent, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| ChangedSinceCheck)?;
+    let metadata = fstat(&directory).map_err(|_| InspectionFailed)?;
+    if (metadata.st_dev, metadata.st_ino) != folder.identity {
+        return Err(ChangedSinceCheck);
+    }
+    let current = scan_directory(
+        &directory,
+        Path::new(""),
+        folder.identity.0,
+        1,
+        &mut 1_000_000,
+        false,
+    )?;
+    if current.nested {
+        return Err(NestedRepository);
+    }
+    let device = folder.identity.0;
+    if let Err(error) = unlink_contents(&directory, device, 1, &mut 1_000_000, recovered) {
+        tracing::warn!(%error, path = %folder.relative.display(), "build cache removal incomplete");
+        return Err(InspectionFailed);
+    }
+    unlinkat(&parent, name, UnlinkatFlags::RemoveDir).map_err(|_| InspectionFailed)?;
+    *recovered = recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+    Ok(())
+}
+
+fn unlink_contents(
+    directory: &std::os::fd::OwnedFd,
+    device: nix::libc::dev_t,
+    depth: usize,
+    limit: &mut usize,
+    recovered: &mut u64,
+) -> Result<(), nix::errno::Errno> {
+    use nix::errno::Errno;
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    if depth > 256 {
+        return Err(Errno::EOVERFLOW);
+    }
+    if ["HEAD", "objects", "refs"].iter().all(|name| {
+        !matches!(
+            fstatat(directory, *name, AtFlags::AT_SYMLINK_NOFOLLOW),
+            Err(Errno::ENOENT)
+        )
+    }) {
+        return Err(Errno::EXDEV);
+    }
+    let mut entries = Dir::from_fd(directory.try_clone().map_err(|_| Errno::EBADF)?)?;
+    for entry in entries.iter() {
+        let entry = entry?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        if depth == 0 && name.to_bytes() == b".git" {
+            continue;
+        }
+        *limit = limit.checked_sub(1).ok_or(Errno::EOVERFLOW)?;
+        let metadata = fstatat(directory, name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+        if metadata.st_dev != device || name.to_bytes().eq_ignore_ascii_case(b".git") {
+            return Err(Errno::EXDEV);
+        }
+        if metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits() {
+            let child = openat(directory, name, DIRECTORY_FLAGS, Mode::empty())?;
+            let opened = fstat(&child)?;
+            if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino) {
+                return Err(Errno::ESTALE);
+            }
+            unlink_contents(&child, device, depth + 1, limit, recovered)?;
+            unlinkat(directory, name, UnlinkatFlags::RemoveDir)?;
+        } else {
+            unlinkat(directory, name, UnlinkatFlags::NoRemoveDir)?;
+        }
+        if metadata.st_nlink == 1
+            || metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+        {
+            *recovered =
+                recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn erase_worktree(path: &Path, expected: (u64, u64)) -> std::io::Result<()> {
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    use std::io::Write;
+    let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    let parent = nix::fcntl::open(parent, DIRECTORY_FLAGS, Mode::empty())?;
+    let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+    let checkout = openat(&parent, name, DIRECTORY_FLAGS, Mode::empty())?;
+    let metadata = std::fs::File::from(checkout.try_clone()?).metadata()?;
+    if (metadata.dev(), metadata.ino()) != expected {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let identity = fstat(&checkout)?;
+    let gitfile = {
+        let gitfile = openat(
+            &checkout,
+            ".git",
+            OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::from(gitfile)
+            .take(8193)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 8192 || !bytes.starts_with(b"gitdir: ") {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        bytes
+    };
+    unlink_contents(&checkout, identity.st_dev, 0, &mut 1_000_000, &mut 0)?;
+    let current = fstatat(&parent, name, AtFlags::AT_SYMLINK_NOFOLLOW)?;
+    if (identity.st_dev, identity.st_ino) != (current.st_dev, current.st_ino) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    unlinkat(&checkout, ".git", UnlinkatFlags::NoRemoveDir)?;
+    if let Err(error) = unlinkat(&parent, name, UnlinkatFlags::RemoveDir) {
+        let file = openat(
+            &checkout,
+            ".git",
+            OFlag::O_WRONLY | OFlag::O_NOFOLLOW | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_CLOEXEC,
+            Mode::S_IRUSR | Mode::S_IWUSR,
+        )?;
+        std::fs::File::from(file).write_all(&gitfile)?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+pub(super) fn allocated_blocks(blocks: impl Into<u64>, size: impl Into<u64>) -> u64 {
+    blocks.into().saturating_mul(size.into())
+}

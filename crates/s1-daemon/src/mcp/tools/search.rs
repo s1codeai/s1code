@@ -482,7 +482,18 @@ fn message_hits(
                     ..
                 } => (Source::User, plain_context_text(text)),
                 ItemBody::AgentMsg { text } => (Source::Assistant, Cow::Borrowed(text.as_str())),
-                _ => continue,
+                ItemBody::UserMsg { .. }
+                | ItemBody::Thought { .. }
+                | ItemBody::Plan { .. }
+                | ItemBody::ProposedPlan { .. }
+                | ItemBody::Question { .. }
+                | ItemBody::ReadSearch { .. }
+                | ItemBody::EditDiff { .. }
+                | ItemBody::ExecCommand { .. }
+                | ItemBody::Delegation { .. }
+                | ItemBody::Generic { .. }
+                | ItemBody::ContextReset { .. }
+                | ItemBody::System { .. } => continue,
             };
             let Some((quality, offset)) = message_quality(&text, query, exact) else {
                 continue;

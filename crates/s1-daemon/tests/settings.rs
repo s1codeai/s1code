@@ -1714,7 +1714,7 @@ async fn an_idle_lineage_can_remove_a_checkout_behind_the_default() {
                     settled_at: Some(1),
                     ..Default::default()
                 },
-                false,
+                s1_daemon::store::UpdatedAt::Keep,
                 1,
             )
             .unwrap();

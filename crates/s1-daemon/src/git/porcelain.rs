@@ -1,0 +1,195 @@
+use super::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusMap {
+    pub(super) files: HashMap<String, GitFileStatus>,
+    pub(super) untracked_dirs: Vec<String>,
+}
+
+impl StatusMap {
+    pub fn file(&self, path: &str) -> Option<GitFileStatus> {
+        self.files.get(path).copied().or_else(|| {
+            self.untracked_dirs
+                .iter()
+                .any(|dir| path.starts_with(dir.as_str()))
+                .then_some(GitFileStatus::Untracked)
+        })
+    }
+
+    pub fn dir(&self, path: &str) -> Option<GitFileStatus> {
+        let slashed = format!("{path}/");
+        self.untracked_dirs
+            .iter()
+            .any(|dir| slashed.starts_with(dir.as_str()))
+            .then_some(GitFileStatus::Untracked)
+    }
+
+    pub fn changed_inside(&self, path: &str) -> bool {
+        let slashed = format!("{path}/");
+        self.files.keys().any(|file| file.starts_with(&slashed))
+            || self
+                .untracked_dirs
+                .iter()
+                .any(|dir| dir.starts_with(&slashed) || slashed.starts_with(dir.as_str()))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct BranchInfo {
+    pub(super) head: Option<String>,
+    pub(super) upstream: Option<String>,
+    pub(super) ahead: u32,
+    pub(super) behind: u32,
+}
+
+pub(super) fn parse_branch(out: &[u8]) -> BranchInfo {
+    let mut info = BranchInfo::default();
+    for record in out.split(|byte| *byte == 0).map(lossy) {
+        let Some(header) = record.strip_prefix("# ") else {
+            continue;
+        };
+        if let Some(head) = header.strip_prefix("branch.head ") {
+            info.head = (head != "(detached)").then(|| head.to_owned());
+        } else if let Some(upstream) = header.strip_prefix("branch.upstream ") {
+            info.upstream = Some(upstream.to_owned());
+        } else if let Some(ab) = header.strip_prefix("branch.ab ") {
+            for part in ab.split_whitespace() {
+                if let Some(n) = part.strip_prefix('+') {
+                    info.ahead = n.parse().unwrap_or(0);
+                } else if let Some(n) = part.strip_prefix('-') {
+                    info.behind = n.parse().unwrap_or(0);
+                }
+            }
+        }
+    }
+    info
+}
+
+pub(super) fn parse_status(out: &[u8], prefix: &str) -> StatusMap {
+    let mut map = StatusMap::default();
+    let mut records = out.split(|byte| *byte == 0).map(lossy);
+    while let Some(record) = records.next() {
+        let (status, path) = match record.chars().next() {
+            Some('1') => {
+                let fields: Vec<&str> = record.splitn(9, ' ').collect();
+                let Some(path) = fields.get(8) else { continue };
+                let xy = fields.get(1).copied().unwrap_or("..");
+                let status = if xy.starts_with('A') {
+                    GitFileStatus::Added
+                } else if xy.contains('D') {
+                    GitFileStatus::Deleted
+                } else {
+                    GitFileStatus::Modified
+                };
+                (status, path.to_string())
+            }
+            Some('2') => {
+                let fields: Vec<&str> = record.splitn(10, ' ').collect();
+                let _orig = records.next();
+                let Some(path) = fields.get(9) else { continue };
+                (GitFileStatus::Renamed, path.to_string())
+            }
+            Some('u') => {
+                let fields: Vec<&str> = record.splitn(11, ' ').collect();
+                let Some(path) = fields.get(10) else { continue };
+                (GitFileStatus::Conflicted, path.to_string())
+            }
+            Some('?') => (
+                GitFileStatus::Untracked,
+                record[2.min(record.len())..].to_owned(),
+            ),
+            _ => continue,
+        };
+        let Some(relative) = path.strip_prefix(prefix) else {
+            continue;
+        };
+        if relative.is_empty() {
+            continue;
+        }
+        if status == GitFileStatus::Untracked && relative.ends_with('/') {
+            map.untracked_dirs.push(relative.to_owned());
+        } else {
+            map.files.insert(relative.to_owned(), status);
+        }
+    }
+    map
+}
+
+pub(super) fn parse_refs(out: &str) -> Vec<GitRef> {
+    out.lines()
+        .filter(|line| !line.ends_with("/HEAD"))
+        .filter_map(|line| {
+            if let Some(name) = line.strip_prefix("refs/heads/") {
+                Some(GitRef {
+                    name: name.to_owned(),
+                    remote: false,
+                })
+            } else {
+                line.strip_prefix("refs/remotes/").map(|name| GitRef {
+                    name: name.to_owned(),
+                    remote: true,
+                })
+            }
+        })
+        .collect()
+}
+
+pub(super) fn parse_log(out: &str) -> Vec<GitCommit> {
+    out.split('\u{1e}')
+        .filter_map(|record| {
+            let record = record.trim_start_matches('\n');
+            let fields: Vec<&str> = record.split('\u{1f}').collect();
+            let [sha, short, subject, author, time] = fields.as_slice() else {
+                return None;
+            };
+            Some(GitCommit {
+                sha: (*sha).to_owned(),
+                short: (*short).to_owned(),
+                subject: (*subject).to_owned(),
+                author: (*author).to_owned(),
+                time_ms: time.trim().parse::<i64>().unwrap_or(0) * 1000,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_header_reads_upstream_and_divergence() {
+        let out = b"# branch.oid abc\0# branch.head feat\0# branch.upstream origin/feat\0# branch.ab +2 -3\0";
+        let info = parse_branch(out);
+        assert_eq!(info.head.as_deref(), Some("feat"));
+        assert_eq!(info.upstream.as_deref(), Some("origin/feat"));
+        assert_eq!((info.ahead, info.behind), (2, 3));
+        let detached = parse_branch(b"# branch.head (detached)\0");
+        assert_eq!(detached.head, None);
+    }
+
+    #[test]
+    fn status_strips_prefix_and_collapses_untracked_dirs() {
+        let out = b"1 .M N... 100644 100644 100644 a b sub/a.txt\0? sub/udir/\0? other.txt\0u UU N... 1 2 3 4 h1 h2 h3 sub/c.txt\x002 R. N... 100644 100644 100644 a b R100 sub/new.rs\0sub/old.rs\0";
+        let map = parse_status(out, "sub/");
+        assert_eq!(map.file("a.txt"), Some(GitFileStatus::Modified));
+        assert_eq!(map.file("udir/deep/x.txt"), Some(GitFileStatus::Untracked));
+        assert_eq!(map.file("c.txt"), Some(GitFileStatus::Conflicted));
+        assert_eq!(map.file("new.rs"), Some(GitFileStatus::Renamed));
+        assert_eq!(map.file("other.txt"), None);
+        assert!(map.changed_inside("udir"));
+        assert_eq!(map.dir("udir/deep"), Some(GitFileStatus::Untracked));
+        assert!(!map.changed_inside("src"));
+    }
+
+    #[test]
+    fn refs_and_log_parse() {
+        let refs =
+            parse_refs("refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\n");
+        assert_eq!(refs.len(), 2);
+        assert!(refs[1].remote);
+        let log = parse_log("abc\u{1f}ab\u{1f}fix: x\u{1f}Ann\u{1f}1700000000\u{1e}\n");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].time_ms, 1_700_000_000_000);
+    }
+}

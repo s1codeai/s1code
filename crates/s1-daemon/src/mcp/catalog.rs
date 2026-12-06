@@ -8,6 +8,10 @@ use super::tools::ToolName;
 
 const TOOLS_JSON: &str = include_str!("../../../../docs/orchestration-tools.json");
 
+#[expect(
+    clippy::expect_used,
+    reason = "the definitions are compiled in from a checked-in file that a unit test parses"
+)]
 static DEFINITIONS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     serde_json::from_str(TOOLS_JSON)
         .expect("docs/orchestration-tools.json holds MCP tool definitions")
@@ -129,7 +133,7 @@ mod tests {
     #[test]
     fn every_implemented_tool_has_a_definition() {
         assert_eq!(definitions().len(), 33);
-        for tool in ToolName::IMPLEMENTED {
+        for tool in ToolName::ALL {
             assert!(
                 definitions().iter().any(|d| d.name == tool.as_str()),
                 "{tool:?}"

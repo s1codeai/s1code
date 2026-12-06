@@ -2,12 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
-use s1_protocol::item::DelegatedFrom;
 use s1_protocol::model::ThreadSummary;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::Context;
+use super::{Context, delegated_from};
 use crate::git::worktree;
 use crate::mcp::args::{Name, Prompt};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
@@ -212,43 +211,117 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
             "This credential cannot inspect worktrees.",
         ));
     }
-    let id = args
-        .thread_id
-        .clone()
-        .unwrap_or_else(|| cx.scope.thread_id.clone());
+    let id = cx.own_or(args.thread_id.as_ref());
     let thread = cx.thread(&id, "The thread was not found.")?;
+    let cwd = listing_cwd(cx, &thread)?;
+    if !cwd.exists() || !worktree::is_repository(&cwd).await {
+        return Ok(RefList {
+            is_at_repository_root: None,
+            refs: Vec::new(),
+            is_repo: false,
+            has_primary_remote: false,
+            next_cursor: None,
+            total_count: 0,
+        });
+    }
+    let repo = Repository::read(&cwd).await;
+    let (local, remote) = branch_refs(&cwd, &repo).await;
+    let local = mark_current(&cwd, &repo, local).await;
+    let refs = visible_refs(&args, local, remote);
+    let total = refs.len();
+    let limit = args.limit.map_or(DEFAULT_LIST_LIMIT, |limit| limit.0);
+    let page: Vec<VcsRef> = refs.into_iter().skip(args.cursor).take(limit).collect();
+    let end = args.cursor + page.len();
+    let at_root = match (&repo.toplevel, std::fs::canonicalize(&cwd)) {
+        (Some(root), Ok(real)) => Some(real.as_path() == Path::new(root)),
+        _ => None,
+    };
+    Ok(RefList {
+        is_at_repository_root: at_root,
+        refs: page,
+        is_repo: true,
+        has_primary_remote: !repo.remotes.is_empty(),
+        next_cursor: (end < total).then_some(end),
+        total_count: total,
+    })
+}
+
+fn listing_cwd(cx: &Context<'_>, thread: &ThreadSummary) -> ToolResult<PathBuf> {
     let project = cx
         .store()
         .project(&thread.project_id)
         .map_err(|_| ToolError::invalid("The project was not found."))?;
-    let cwd = thread
+    Ok(thread
         .worktree_path
         .as_ref()
         .map(PathBuf::from)
         .filter(|path| path.exists())
-        .unwrap_or_else(|| PathBuf::from(&project.workspace_root));
-    let empty = RefList {
-        is_at_repository_root: None,
-        refs: Vec::new(),
-        is_repo: false,
-        has_primary_remote: false,
-        next_cursor: None,
-        total_count: 0,
-    };
-    if !cwd.exists() || !worktree::is_repository(&cwd).await {
-        return Ok(empty);
+        .unwrap_or_else(|| PathBuf::from(&project.workspace_root)))
+}
+
+struct Repository {
+    toplevel: Option<String>,
+    remotes: Vec<String>,
+    worktrees: HashMap<String, String>,
+    default: Option<String>,
+    default_remote: Option<String>,
+}
+
+impl Repository {
+    async fn read(cwd: &Path) -> Self {
+        let common = worktree::common_dir(cwd)
+            .await
+            .unwrap_or_else(|_| cwd.join(".git"));
+        let toplevel = worktree::git(cwd, &["rev-parse", "--show-toplevel"])
+            .await
+            .ok();
+        let remotes = worktree::remotes(cwd).await;
+        let worktrees = branch_worktrees(cwd, &common).await;
+        let (default, default_remote) = default_branch(cwd, &remotes).await;
+        Self {
+            toplevel,
+            remotes,
+            worktrees,
+            default,
+            default_remote,
+        }
     }
-    let common = worktree::common_dir(&cwd)
-        .await
-        .unwrap_or_else(|_| cwd.join(".git"));
-    let toplevel = worktree::git(&cwd, &["rev-parse", "--show-toplevel"])
-        .await
-        .ok();
-    let remotes = worktree::remotes(&cwd).await;
-    let worktrees = branch_worktrees(&cwd, &common).await;
-    let (default, default_remote) = default_branch(&cwd, &remotes).await;
+
+    fn local_ref(&self, name: &str, upstream: &str) -> VcsRef {
+        VcsRef {
+            name: name.to_owned(),
+            is_remote: false,
+            remote_name: None,
+            upstream_ref: (!upstream.is_empty()).then(|| upstream.to_owned()),
+            current: false,
+            is_default: self.default.as_deref() == Some(name),
+            worktree_path: self.worktrees.get(name).cloned(),
+        }
+    }
+
+    fn remote_ref(&self, name: &str) -> VcsRef {
+        let owner = remote_name(name, &self.remotes);
+        let branch = owner
+            .as_ref()
+            .and_then(|owner| name.strip_prefix(&format!("{owner}/")));
+        VcsRef {
+            name: name.to_owned(),
+            is_remote: true,
+            is_default: self.default.is_some()
+                && owner.is_some()
+                && owner == self.default_remote
+                && branch == self.default.as_deref(),
+            remote_name: owner,
+            upstream_ref: None,
+            current: false,
+            worktree_path: None,
+        }
+    }
+}
+
+async fn branch_refs(cwd: &Path, repo: &Repository) -> (Vec<VcsRef>, Vec<VcsRef>) {
     let listing = worktree::git(
-        &cwd,
+        cwd,
         &[
             "for-each-ref",
             "--format=%(refname)%09%(committerdate:unix)%09%(symref)%09%(upstream)",
@@ -270,55 +343,30 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
         }
         let date: i64 = date.parse().unwrap_or(0);
         if let Some(name) = refname.strip_prefix("refs/heads/") {
-            local.push((
-                date,
-                VcsRef {
-                    name: name.to_owned(),
-                    is_remote: false,
-                    remote_name: None,
-                    upstream_ref: (!upstream.is_empty()).then(|| upstream.to_owned()),
-                    current: false,
-                    is_default: default.as_deref() == Some(name),
-                    worktree_path: worktrees.get(name).cloned(),
-                },
-            ));
+            local.push((date, repo.local_ref(name, upstream)));
         } else if let Some(name) = refname.strip_prefix("refs/remotes/") {
-            let owner = remote_name(name, &remotes);
-            let branch = owner
-                .as_ref()
-                .and_then(|owner| name.strip_prefix(&format!("{owner}/")));
-            remote.push((
-                date,
-                VcsRef {
-                    name: name.to_owned(),
-                    is_remote: true,
-                    is_default: default.is_some()
-                        && owner.is_some()
-                        && owner == default_remote
-                        && branch == default.as_deref(),
-                    remote_name: owner,
-                    upstream_ref: None,
-                    current: false,
-                    worktree_path: None,
-                },
-            ));
+            remote.push((date, repo.remote_ref(name)));
         }
     }
-    for list in [&mut local, &mut remote] {
-        list.sort_by(|left, right| {
-            right
-                .0
-                .cmp(&left.0)
-                .then_with(|| left.1.name.cmp(&right.1.name))
-        });
-    }
-    let current = worktree::current_branch(&cwd).await;
-    let mut local: Vec<VcsRef> = local.into_iter().map(|(_, entry)| entry).collect();
-    let remote: Vec<VcsRef> = remote.into_iter().map(|(_, entry)| entry).collect();
+    (newest_first(local), newest_first(remote))
+}
+
+fn newest_first(mut refs: Vec<(i64, VcsRef)>) -> Vec<VcsRef> {
+    refs.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.1.name.cmp(&right.1.name))
+    });
+    refs.into_iter().map(|(_, entry)| entry).collect()
+}
+
+async fn mark_current(cwd: &Path, repo: &Repository, mut local: Vec<VcsRef>) -> Vec<VcsRef> {
+    let current = worktree::current_branch(cwd).await;
     if let Some(current) = &current
         && !local.iter().any(|entry| entry.name == *current)
         && worktree::git(
-            &cwd,
+            cwd,
             &[
                 "show-ref",
                 "--verify",
@@ -337,14 +385,14 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
                 remote_name: None,
                 upstream_ref: None,
                 current: true,
-                is_default: default.as_deref() == Some(current.as_str()),
-                worktree_path: toplevel.clone(),
+                is_default: repo.default.as_deref() == Some(current.as_str()),
+                worktree_path: repo.toplevel.clone(),
             },
         );
     }
     for entry in &mut local {
         entry.current = current.as_deref() == Some(entry.name.as_str());
-        if let Some(root) = &toplevel {
+        if let Some(root) = &repo.toplevel {
             if entry.current {
                 entry.worktree_path = Some(root.clone());
             } else if entry.worktree_path.as_ref() == Some(root) {
@@ -352,6 +400,10 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
             }
         }
     }
+    local
+}
+
+fn visible_refs(args: &ListArgs, local: Vec<VcsRef>, remote: Vec<VcsRef>) -> Vec<VcsRef> {
     let local_names: HashSet<String> = local.iter().map(|entry| entry.name.clone()).collect();
     let remote: Vec<VcsRef> = remote
         .into_iter()
@@ -372,8 +424,7 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
     let mut refs: Vec<VcsRef> = local.into_iter().chain(remote).collect();
     refs.sort_by_key(|entry| (!entry.current, !entry.is_default));
     let query = args.query.as_deref().map(str::to_lowercase);
-    let refs: Vec<VcsRef> = refs
-        .into_iter()
+    refs.into_iter()
         .filter(|entry| match args.ref_kind {
             RefKind::All => true,
             RefKind::Local => !entry.is_remote,
@@ -384,23 +435,7 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
                 .as_ref()
                 .is_none_or(|query| entry.name.to_lowercase().contains(query))
         })
-        .collect();
-    let total = refs.len();
-    let limit = args.limit.map_or(DEFAULT_LIST_LIMIT, |limit| limit.0);
-    let page: Vec<VcsRef> = refs.into_iter().skip(args.cursor).take(limit).collect();
-    let end = args.cursor + page.len();
-    let at_root = match (&toplevel, std::fs::canonicalize(&cwd)) {
-        (Some(root), Ok(real)) => Some(real.as_path() == Path::new(root)),
-        _ => None,
-    };
-    Ok(RefList {
-        is_at_repository_root: at_root,
-        refs: page,
-        is_repo: true,
-        has_primary_remote: !remotes.is_empty(),
-        next_cursor: (end < total).then_some(end),
-        total_count: total,
-    })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -447,6 +482,55 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     let caller = cx.live_caller()?;
     worktree_capability(cx)?;
     let id = caller.thread_id.clone();
+    let root = handoff_root(cx, &id).await?;
+    let branch = args.branch.into_string();
+    refuse_existing_branch(&root, &branch).await?;
+    let base_ref = match args.base_ref {
+        Some(base) => base.into_string(),
+        None => worktree::current_branch(&root).await.ok_or_else(|| {
+            ToolError::worktree(
+                FailureCode::InvalidRequest,
+                "Could not determine the current branch of the project workspace (detached HEAD?). Pass baseRef explicitly.",
+            )
+        })?,
+    };
+    let start_from_origin = args
+        .start_from_origin
+        .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
+    let moved = cx
+        .engine
+        .move_to_worktree(
+            s1_protocol::worktree::ThreadMoveToWorktreeParams {
+                thread_id: id.clone(),
+                branch: Some(branch),
+                base_ref: Some(base_ref),
+                start_from_origin: Some(start_from_origin),
+            },
+            crate::worktree::MoveOrigin::Agent,
+        )
+        .await
+        .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
+    let continuation = match args.continuation_prompt {
+        Some(prompt) => continue_in_worktree(cx, &caller, &prompt),
+        None => Continuation::Skipped,
+    };
+    let (retention, retention_note) = retention(cx);
+    let note = format!(
+        "Handoff saved. {} {retention_note}",
+        continuation_note(&continuation)
+    );
+    Ok(HandoffResult {
+        worktree_path: moved.worktree_path,
+        branch: moved.branch,
+        base_ref: moved.base_ref,
+        started_from_origin: moved.started_from_origin,
+        retention,
+        continuation,
+        note,
+    })
+}
+
+async fn handoff_root(cx: &Context<'_>, id: &ThreadId) -> ToolResult<PathBuf> {
     let thread = own_thread(cx)?;
     if let Some(path) = &thread.worktree_path {
         return Err(ToolError::worktree(
@@ -470,79 +554,57 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             ),
         ));
     }
-    let branch = args.branch.into_string();
-    if worktree::local_branches(&root).await.contains(&branch) {
-        let mut checked_out = None;
-        for path in worktree::worktree_paths(&root).await {
-            if worktree::current_branch(&path).await.as_deref() == Some(branch.as_str()) {
-                checked_out = Some(path);
-                break;
-            }
-        }
-        let message = match checked_out {
-            Some(path) => format!(
-                "Branch '{branch}' already exists and is checked out at '{}'. Choose a different branch name, or delete the existing branch and its worktree first.",
-                path.display()
-            ),
-            None => format!(
-                "Branch '{branch}' already exists. Choose a different branch name, or delete the existing branch first."
-            ),
-        };
-        return Err(ToolError::worktree(FailureCode::InvalidRequest, message));
-    }
-    let base_ref = match args.base_ref {
-        Some(base) => base.into_string(),
-        None => worktree::current_branch(&root).await.ok_or_else(|| {
-            ToolError::worktree(
-                FailureCode::InvalidRequest,
-                "Could not determine the current branch of the project workspace (detached HEAD?). Pass baseRef explicitly.",
-            )
-        })?,
-    };
-    let start_from_origin = args
-        .start_from_origin
-        .unwrap_or_else(|| cx.engine.worktree_start_from_origin());
-    let moved = cx
-        .engine
-        .move_to_worktree(
-            s1_protocol::worktree::ThreadMoveToWorktreeParams {
-                thread_id: id.clone(),
-                branch: Some(branch),
-                base_ref: Some(base_ref),
-                start_from_origin: Some(start_from_origin),
-            },
-            crate::workspace::MoveOrigin::Agent,
-        )
+    Ok(root)
+}
+
+async fn refuse_existing_branch(root: &Path, branch: &str) -> ToolResult<()> {
+    if !worktree::local_branches(root)
         .await
-        .map_err(|error| operation_failed(format!("Unable to create the worktree: {error}")))?;
-    let path = moved.worktree_path;
-    let branch = moved.branch;
-    let base_ref = moved.base_ref;
-    let started_from_origin = moved.started_from_origin;
-    let continuation = match args.continuation_prompt {
-        Some(prompt) => {
-            let accepted = cx.engine.send_message(
-                &id,
-                &ClientMsgId::from_raw(format!("s1-handoff:{id}")),
-                NewMessage {
-                    own_turn: true,
-                    delegated_from: Some(DelegatedFrom {
-                        parent_thread_id: id.clone(),
-                        agent_id: caller.agent_id.clone(),
-                    }),
-                    ..NewMessage::text(prompt.as_str())
-                },
-            );
-            match accepted {
-                Ok(accepted) => Continuation::Scheduled {
-                    delivery: if accepted.queued { "queued" } else { "started" },
-                },
-                Err(error) => Continuation::Failed { code: error.code },
-            }
+        .iter()
+        .any(|name| name == branch)
+    {
+        return Ok(());
+    }
+    let mut checked_out = None;
+    for path in worktree::worktree_paths(root).await {
+        if worktree::current_branch(&path).await.as_deref() == Some(branch) {
+            checked_out = Some(path);
+            break;
         }
-        None => Continuation::Skipped,
+    }
+    let message = match checked_out {
+        Some(path) => format!(
+            "Branch '{branch}' already exists and is checked out at '{}'. Choose a different branch name, or delete the existing branch and its worktree first.",
+            path.display()
+        ),
+        None => format!(
+            "Branch '{branch}' already exists. Choose a different branch name, or delete the existing branch first."
+        ),
     };
-    let (retention, retention_note) = if cx.engine.settings().worktree_cleanup.worktree_on_delete {
+    Err(ToolError::worktree(FailureCode::InvalidRequest, message))
+}
+
+fn continue_in_worktree(cx: &Context<'_>, caller: &ThreadSummary, prompt: &str) -> Continuation {
+    let id = &caller.thread_id;
+    let accepted = cx.engine.send_message(
+        id,
+        &ClientMsgId::from_raw(format!("s1-handoff:{id}")),
+        NewMessage {
+            own_turn: true,
+            delegated_from: Some(delegated_from(caller)),
+            ..NewMessage::text(prompt)
+        },
+    );
+    match accepted {
+        Ok(accepted) => Continuation::Scheduled {
+            delivery: if accepted.queued { "queued" } else { "started" },
+        },
+        Err(error) => Continuation::Failed { code: error.code },
+    }
+}
+
+fn retention(cx: &Context<'_>) -> (HandoffRetention, &'static str) {
+    if cx.engine.settings().worktree_cleanup.worktree_on_delete {
         (
             HandoffRetention::DeleteWithThread,
             "Delete-with-thread is enabled. Cleanup may remove this worktree when the last thread is deleted and the safety checks pass.",
@@ -552,8 +614,11 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             HandoffRetention::KeepAfterThreadDeletion,
             "Delete-with-thread is off. Deleting the thread keeps its worktree unless removal is confirmed separately. Other enabled cleanup rules still apply.",
         )
-    };
-    let continuation_note = match continuation {
+    }
+}
+
+fn continuation_note(continuation: &Continuation) -> &'static str {
+    match continuation {
         Continuation::Scheduled { delivery: "queued" } => {
             "The continuation is queued. It can start in the new worktree after the current turn settles."
         }
@@ -562,17 +627,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
             "The handoff was saved, but the continuation could not be queued. Send the next message to continue in the new worktree."
         }
         Continuation::Skipped => "The next message continues the conversation in the new worktree.",
-    };
-    let note = format!("Handoff saved. {continuation_note} {retention_note}");
-    Ok(HandoffResult {
-        worktree_path: path,
-        branch,
-        base_ref,
-        started_from_origin,
-        retention,
-        continuation,
-        note,
-    })
+    }
 }
 
 #[cfg(test)]

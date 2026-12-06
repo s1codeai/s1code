@@ -1,8 +1,20 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdatedAt {
+    Bump,
+    Keep,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BranchName {
+    Final,
+    Temporary,
+}
+
 impl Store {
     pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
-        self.create_thread_at(new, at, None, None, false, None)
+        self.create_thread_at(new, at, None, None, BranchName::Final, None)
     }
 
     pub(crate) fn create_thread_at(
@@ -11,7 +23,7 @@ impl Store {
         at: Timestamp,
         worktree_path: Option<String>,
         branch: Option<String>,
-        name_worktree_branch: bool,
+        branch_name: BranchName,
         setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
     ) -> StoreResult<ThreadSummary> {
         let (strategy, initial) = setup.unzip();
@@ -66,7 +78,7 @@ impl Store {
                 thread.creation_source.as_str(),
                 thread.worktree_path,
                 thread.branch,
-                name_worktree_branch,
+                branch_name == BranchName::Temporary,
                 thread.worktree_setup.map(|stage| stage.as_str()),
                 strategy.map(serde_json::to_string).transpose()?,
             ],
@@ -285,7 +297,7 @@ impl Store {
         &self,
         thread: &ThreadId,
         organization: &Organization,
-        touch: bool,
+        updated_at: UpdatedAt,
         at: Timestamp,
     ) -> StoreResult<ThreadSummary> {
         self.conn.locked().execute(
@@ -305,7 +317,7 @@ impl Store {
                 organization.snoozed_at,
                 organization.last_snooze_wake_at,
                 organization.last_visited_at,
-                touch,
+                updated_at == UpdatedAt::Bump,
                 at
             ],
         )?;

@@ -47,9 +47,9 @@ pub struct Engine {
     terminals: Arc<crate::workbench::terminal::Terminals>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
-        Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree_cleanup::CleanupRequest>>>,
+        Mutex<Option<tokio::sync::mpsc::Sender<crate::worktree::cleanup::CleanupRequest>>>,
     pub(crate) disk_pressure: Mutex<Option<s1_protocol::worktree::WorktreeDiskPressure>>,
-    pub(crate) worktree_sizes: Arc<crate::worktree_cleanup::WorktreeSizes>,
+    pub(crate) worktree_sizes: Arc<crate::worktree::cleanup::WorktreeSizes>,
     pub(crate) worktree_setups:
         Mutex<std::collections::HashMap<ThreadId, tokio::sync::watch::Sender<bool>>>,
     pub(crate) worktree_sweep: tokio::sync::Mutex<()>,
@@ -68,7 +68,7 @@ impl Engine {
     ) -> Arc<Self> {
         let hub = Arc::new(Hub::new());
         let worktree_cleanup_requested = Arc::new(tokio::sync::Notify::new());
-        let worktree_sizes = Arc::new(crate::worktree_cleanup::WorktreeSizes::default());
+        let worktree_sizes = Arc::new(crate::worktree::cleanup::WorktreeSizes::default());
         let registry_home = launcher.settings().path().and_then(Path::parent);
         let acp_registry = crate::agent::acp_registry::Registry::new(registry_home);
         #[cfg(feature = "fake-agent")]
