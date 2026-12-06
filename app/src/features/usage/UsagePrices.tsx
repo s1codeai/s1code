@@ -108,7 +108,7 @@ export function UsagePrices() {
                     value={form().model}
                     disabled={form().locked || busy()}
                     testID="usage-price-model"
-                    onInput={(model) => draft.set({ ...form(), model })}
+                    onEdit={(model) => draft.set({ ...form(), model })}
                   />
                 </View>
               </View>
@@ -127,7 +127,7 @@ export function UsagePrices() {
                               value={form()[field()]}
                               disabled={busy()}
                               testID={`usage-price-${field()}`}
-                              onInput={(value) => draft.set({ ...form(), [field()]: value })}
+                              onEdit={(value) => draft.set({ ...form(), [field()]: value })}
                             />
                           </View>
                         </View>

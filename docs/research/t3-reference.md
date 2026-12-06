@@ -1,6 +1,6 @@
 # T3 对照索引
 
-开发者 2026-12-04 要求：每个开发阶段先读 T3 的对应实现，照它已经验证过的路径做，不自创方案。本页按路线图里程碑列出对照文档，以及仍待开发者决定的偏差。所有对照都基于 `pingdotgg/t3code` 提交 `89ba0007`。
+开发者 2026-12-04 要求：每个开发阶段先读 T3 的对应实现，照它已经验证过的路径做，不自创方案。本页按路线图里程碑列出对照文档，以及仍待开发者决定的偏差。已交付里程碑（M2、M5、M6、M12）的对照文档基于 `pingdotgg/t3code` 提交 `89ba0007`（2026-12-01）；2026-12-06 起，后续里程碑以 `b1f4a74`（2026-12-05，`v0.1.14` 之后）为基线，两者之间影响路线图的增量见下文「基线增量」。
 
 ## 使用方式
 
@@ -18,6 +18,23 @@
 | M7 | [`t3-github-loop.md`](./t3-github-loop.md) |
 | M12.4、M12.12、M9 | [`t3-ui-track.md`](./t3-ui-track.md) |
 | M12 外壳与面板 | [`workbench-panels.md`](./workbench-panels.md) |
+| M3a | T3 `packages/tailscale/src/tailscale.ts`、`apps/server/src/environment/DirectEndpoints.ts`、`apps/server/src/cli/pair.ts`、`apps/server/src/serviceLauncher.ts`、`docs/internals/05_remote.md`、`docs/user/remote-access.md` |
+| M4a | T3 `infra/relay`、`apps/server/src/cloud/`、`packages/shared/src/relayJwt.ts`、`docs/internals/06_t3-connect.md`、`docs/operations/02_connect-setup.md` |
+| M4b | T3 `docs/internals/07_server-updates.md`、`apps/server/src/cloud/{selfUpdate,updateHandoff,serviceLauncherClient,pinnedRuntime}.ts`、`apps/desktop/src/updates/` |
+| M14、M15 | [`orca-bots.md`](./orca-bots.md)；T3 `infra/relay/src/hooks`（webhook 转发） |
+
+## 基线增量：`89ba0007` → `b1f4a74`
+
+两者之间有 1252 个提交，绝大多数是修复，另有一次删除约 2.1 万个低价值测试（T3 `c4c0b716`），因此 diff 里大量删除行并不代表行为变化。文档引用的 T3 路径在 `b1f4a74` 上全部仍然存在。影响路线图的增量如下：
+
+| 范围 | 增量 | 路线图落点 |
+| :--- | :--- | :--- |
+| 编排工具目录 | `wait_for_background_tasks` 改收 `taskIds` 并带 `anthropic/alwaysLoad`；PR 工具的 `url` 与 `repository`、`number` 关系调整，`state` 可空，新增 `alreadyDelivered` 与按 `SourceControlFailureReason` 区分的失败码；`link_pull_request` 不再在合并时自动 settle；环境工具新增 `McpSignIn` | M7.H2 |
+| 定时任务 | 时钟回拨不跳过也不重复（#47722、#49417），重启后继续运行（#47732） | M10 |
+| Connect | `cloudflared` 的 QUIC 失败回落 HTTP/2（#48218），隧道启用后量子模式（#48046），只为已确认的隧道启动（`2798e4e6`） | M4a |
+| 远程与更新 | 远端服务器卡在关闭中时 SSH 重连替换它（#49678），更新进度在关闭界面后仍保留（#49662） | M4b |
+| 日常界面 | `⌘↩` 发送并跳到下一条线程（#49032），线程在项目之间移动（#47234），设置里管理 MCP 服务器并从 Agent 导入（#47948） | M9.7–M9.9 |
+| 不跟进 | `apps/mobile-nitro` 试验移植、Labs MCP 网关（#47943）、Workflows 工作区（#48616）、语音、Devin Desktop | 不纳入 |
 
 ## 已决定
 
@@ -52,7 +69,15 @@
 | M12.12（2026-12-04） | T3 只支持将选区加入主对话 | 开发者决定按 Cursor 的入口增加「加入侧聊」：使用当前线程最近聚焦且仍打开的侧聊，没有则新建；有选区时按 `⇧⌘S` 始终新建并带入选区 |
 | M9.5 | 统一快捷键注册表 | 只登记 s1code 现有键，不改键 |
 | M12.4 | 大体积输出「在工作台打开」 | T3 没有，移入 `LATER.8`（原推荐保留，按新原则收紧） |
+| Provider 配置与状态（2026-12-06） | 各驱动自定探测与设置页 Agents | 开发者要求每个 provider 的配置流程、状态识别与运行行为全部照 T3：设置页改为 T3 的「智能体提供方」实例模型与添加向导，状态与认证字段照 `ServerProvider`；pi 保留 0.73.x 兼容 |
+| OpenCode 1.x（2026-12-06） | T3 同时支持 1.x 与 2.x | 偏离 T3：只支持 2.x 及以上，旧版本在提供方状态里提示升级到最新版本 |
+| 通用 ACP Registry 与本会话授权文案（2026-12-06） | T3 有 Registry 搜索、托管安装与按范围命名的本会话授权按钮 | 暂时搁置，不作为当前重点 |
+| pi 跨目录恢复会话（2026-12-06） | T3 分叉历史继续 | 照 T3 |
+| `dsh` 原生权限预设（2026-12-06） | T3 不设置 `DSH_PERMISSION_MODE`，`dsh` 默认 `workspace-write`，逐项审批档下仍会直接写入 | 偏离 T3（优化）：按档位设置 `DSH_PERMISSION_MODE`，换档时空闲重启并恢复会话，让「每次询问」名副其实；通用 ACP（如 `opencode acp`）不按厂商分支，仍取决于 Agent 自身配置 |
+| 通用 ACP 与 `dsh` 权限档位（2026-12-06） | 只暴露原生档位 | 照 T3 `clientPolicy.ts` 在客户端执行四档策略，覆盖原「只暴露原生档位」规则；Agent 不发权限请求而直接写入时客户端无法拦截，与 T3 一致 |
 
 ## 待决定
 
-暂无。新的偏差先列在这里，由开发者拍板后再 fork 路线图。
+| 事项 | T3 | 提议 |
+| :--- | :--- | :--- |
+| M14 项目管家 | T3 用 Labs Workflows 做仓库分诊 | 不搬 Workflows 引擎，以规则巡检加提议卡实现，参照 Orca |

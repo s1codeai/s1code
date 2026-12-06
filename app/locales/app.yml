@@ -572,6 +572,18 @@ system.agentError:
   en: "The agent reported an error"
   zh-CN: "Agent 发生错误"
 
+system.agentDisabled:
+  en: "This provider is disabled. Enable it in Settings › Providers."
+  zh-CN: "此提供方已停用。请在设置 › 智能体提供方中启用。"
+
+system.agentNotFound:
+  en: "This provider is no longer configured. Add it again in Settings › Providers."
+  zh-CN: "此提供方已移除。请在设置 › 智能体提供方中重新添加。"
+
+system.agentNotInstalled:
+  en: "This provider is not installed. Check its executable in Settings › Providers."
+  zh-CN: "此提供方尚未安装。请在设置 › 智能体提供方中检查可执行路径。"
+
 system.authRequired:
   en: "The agent needs you to sign in"
   zh-CN: "Agent 需要先登录"
@@ -1115,17 +1127,9 @@ settings.agent.checkNow:
   en: "Check now"
   zh-CN: "立即检查"
 
-settings.agent.checkedAt:
-  en: "Last checked · %{age}"
-  zh-CN: "上次检查 · %{age}"
-
 settings.agent.configDir:
-  en: "Config directory"
+  en: "Configuration directory"
   zh-CN: "配置目录"
-
-settings.agent.configDirHint:
-  en: "Sets %{variable}. Empty uses %{path}"
-  zh-CN: "设置 %{variable}，留空用 %{path}"
 
 settings.agent.enabled:
   en: "Enable %{agent}"
@@ -1134,10 +1138,6 @@ settings.agent.enabled:
 settings.agent.env:
   en: "Environment variables"
   zh-CN: "环境变量"
-
-settings.agent.envHint:
-  en: "Added to the agent process on top of your login shell"
-  zh-CN: "在登录 shell 的环境之上追加给 Agent 进程"
 
 settings.agent.envKey:
   en: "Variable name"
@@ -1151,10 +1151,6 @@ settings.agent.executable:
   en: "Executable"
   zh-CN: "可执行文件"
 
-settings.agent.executableHint:
-  en: "Leave empty to use the one on your login shell PATH"
-  zh-CN: "留空时用登录 shell 的 PATH 里找到的那个"
-
 settings.agent.launchArgs:
   en: "Launch arguments"
   zh-CN: "启动参数"
@@ -1163,37 +1159,13 @@ settings.agent.launchArgsHint:
   en: "Extra arguments passed to the CLI, split like a shell"
   zh-CN: "额外传给命令行的参数，按 shell 规则拆分"
 
-settings.agent.missingHint:
-  en: "Install the CLI or set its executable path"
-  zh-CN: "安装命令行，或填写可执行文件路径"
-
-settings.agent.none:
-  en: "No agents"
-  zh-CN: "没有 Agent"
-
-settings.agent.noneHint:
-  en: "Connect to the daemon to see Claude Code and Codex"
-  zh-CN: "连上 Daemon 后显示 Claude Code 与 Codex"
-
 settings.agent.removeVar:
   en: "Remove variable"
   zh-CN: "删除变量"
 
-settings.agent.signInHint:
-  en: "Run %{command} in a terminal, then check again"
-  zh-CN: "在终端运行 %{command} 后再检查"
-
 settings.agent.status:
   en: "Status"
   zh-CN: "状态"
-
-settings.agent.statusVersion:
-  en: "%{status} · %{version}"
-  zh-CN: "%{status} · %{version}"
-
-settings.agentsHint:
-  en: "s1code runs the Claude Code and Codex CLIs installed on this machine."
-  zh-CN: "s1code 直接运行这台机器上安装的 Claude Code 与 Codex 命令行。"
 
 settings.archived.delete:
   en: "Delete"
@@ -1231,14 +1203,6 @@ settings.back:
   en: "Back"
   zh-CN: "返回"
 
-settings.checkAll:
-  en: "Check all agents"
-  zh-CN: "检查全部 Agent"
-
-settings.checkAllHint:
-  en: "Re-check installs, versions, sign-in and models now"
-  zh-CN: "立即重新检查安装、版本、登录与模型"
-
 settings.confirmArchive:
   en: "Confirm before archiving"
   zh-CN: "归档前确认"
@@ -1256,8 +1220,8 @@ settings.confirmDeleteHint:
   zh-CN: "永久删除对话之前先询问"
 
 settings.defaultAgent:
-  en: "Default agent"
-  zh-CN: "默认 Agent"
+  en: "Default provider"
+  zh-CN: "默认提供方"
 
 settings.defaultAgentHint:
   en: "Selected when you start a new chat"
@@ -1411,6 +1375,10 @@ settings.healthInterval:
   en: "Check interval"
   zh-CN: "检查间隔"
 
+settings.healthIntervalOff:
+  en: "Off"
+  zh-CN: "关闭"
+
 settings.healthIntervalHint:
   en: "How often s1code re-checks installs and sign-in"
   zh-CN: "多久重新检查一次安装与登录状态"
@@ -1481,8 +1449,8 @@ settings.model.addAs:
   zh-CN: "把「%{model}」添加为自定义模型"
 
 settings.model.agentDefault:
-  en: "Agent default"
-  zh-CN: "Agent 默认"
+  en: "Provider default"
+  zh-CN: "提供方默认"
 
 settings.model.custom:
   en: "Custom"
@@ -1493,8 +1461,8 @@ settings.model.default:
   zh-CN: "默认模型"
 
 settings.model.defaultHint:
-  en: "Used by new chats with this agent"
-  zh-CN: "用这个 Agent 新建对话时使用"
+  en: "Used by new chats with this provider"
+  zh-CN: "用此提供方新建对话时使用"
 
 settings.model.effort:
   en: "Reasoning effort"
@@ -1509,8 +1477,8 @@ settings.model.empty:
   zh-CN: "还没有模型"
 
 settings.model.emptyHint:
-  en: "Models appear after the agent is checked. Type a model ID above to add one."
-  zh-CN: "检查 Agent 后会列出模型，也可以在上方输入模型 ID 添加。"
+  en: "Models appear after the provider is checked. Type a model ID above to add one."
+  zh-CN: "检查提供方后会列出模型，也可以在上方输入模型 ID 添加。"
 
 settings.model.fast:
   en: "Fast mode"
@@ -1548,10 +1516,6 @@ settings.model.visible:
   en: "Show %{model} in the model picker"
   zh-CN: "在模型选择器里显示 %{model}"
 
-settings.modelsHint:
-  en: "Defaults for new chats and which models show up in the model picker."
-  zh-CN: "新对话的默认值，以及模型选择器里显示哪些模型。"
-
 settings.noResults:
   en: "No settings match"
   zh-CN: "没有匹配的设置"
@@ -1575,10 +1539,6 @@ settings.notifyDoneHint:
 settings.page.about:
   en: "About"
   zh-CN: "关于"
-
-settings.page.agents:
-  en: "Agents"
-  zh-CN: "Agent"
 
 settings.page.archived:
   en: "Archived"
@@ -1685,12 +1645,12 @@ settings.workspace.add:
   zh-CN: "添加工作区"
 
 settings.workspace.agent:
-  en: "Default agent for this workspace"
-  zh-CN: "这个工作区的默认 Agent"
+  en: "Default provider for this workspace"
+  zh-CN: "此工作区的默认提供方"
 
 settings.workspace.agentDefault:
-  en: "Default agent"
-  zh-CN: "默认 Agent"
+  en: "Default provider"
+  zh-CN: "默认提供方"
 
 settings.workspace.agentDefaultNamed:
   en: "Default · %{agent}"
@@ -1752,6 +1712,10 @@ effort.minimal:
   en: "Minimal"
   zh-CN: "最低"
 
+effort.off:
+  en: "Off"
+  zh-CN: "关闭"
+
 effort.none:
   en: "None"
   zh-CN: "关闭"
@@ -1795,10 +1759,6 @@ settings.agent.envKeyPlaceholder:
 settings.agent.envValuePlaceholder:
   en: "value"
   zh-CN: "值"
-
-settings.agent.envEquals:
-  en: "="
-  zh-CN: "="
 
 settings.env.path:
   en: "PATH"
@@ -4279,3 +4239,199 @@ usage.trendTotal:
 usage.calendarReading:
   en: "%{tokens} · %{cost}"
   zh-CN: "%{tokens} · %{cost}"
+
+settings.page.providers:
+  en: "Providers"
+  zh-CN: "智能体提供方"
+
+settings.provider.add:
+  en: "Add provider"
+  zh-CN: "添加提供方"
+
+settings.provider.chooseDriver:
+  en: "Choose a driver"
+  zh-CN: "选择驱动"
+
+settings.provider.identity:
+  en: "Provider identity"
+  zh-CN: "提供方标识"
+
+settings.provider.continue:
+  en: "Continue"
+  zh-CN: "继续"
+
+settings.provider.finish:
+  en: "Finish"
+  zh-CN: "完成"
+
+settings.provider.displayName:
+  en: "Display name"
+  zh-CN: "显示名称"
+
+settings.provider.instanceId:
+  en: "Instance ID"
+  zh-CN: "实例 ID"
+
+settings.provider.idHint:
+  en: "Start with a letter. Use letters, numbers, hyphens, or underscores."
+  zh-CN: "以字母开头，可使用字母、数字、连字符和下划线。"
+
+settings.provider.idTaken:
+  en: "This instance ID is already in use."
+  zh-CN: "此实例 ID 已被使用。"
+
+settings.provider.runtime:
+  en: "Runtime"
+  zh-CN: "运行环境"
+
+settings.provider.command:
+  en: "Command"
+  zh-CN: "命令"
+
+settings.provider.home:
+  en: "%{variable} path"
+  zh-CN: "%{variable} 路径"
+
+settings.provider.shadowHome:
+  en: "Shadow home path"
+  zh-CN: "独立主目录路径"
+
+settings.provider.shadowHomeHint:
+  en: "Keeps auth.json separate while sharing state from CODEX_HOME."
+  zh-CN: "共享 CODEX_HOME 的状态，使用独立的 auth.json。"
+
+settings.provider.shadowHomeInvalid:
+  en: "Could not prepare the shadow home. Check the path and existing files."
+  zh-CN: "无法准备独立主目录，请检查路径和现有文件。"
+
+settings.provider.authentication:
+  en: "Authentication"
+  zh-CN: "身份认证"
+
+settings.provider.signIn:
+  en: "Sign in"
+  zh-CN: "登录"
+
+settings.provider.externalAuth:
+  en: "Configure authentication in the ACP agent before starting a chat."
+  zh-CN: "开始对话前，请在 ACP 智能体中配置认证。"
+
+settings.provider.customAcp:
+  en: "Custom ACP agent"
+  zh-CN: "自定义 ACP 智能体"
+
+settings.provider.remove:
+  en: "Remove provider"
+  zh-CN: "移除提供方"
+
+settings.provider.removeHint:
+  en: "Existing chats will keep their history. To use them again, restore this instance ID."
+  zh-CN: "现有对话会保留历史记录。重新添加相同实例 ID 后可继续使用。"
+
+settings.provider.authenticated:
+  en: "Authenticated"
+  zh-CN: "已认证"
+
+settings.provider.authenticatedAs:
+  en: "Authenticated as %{email}"
+  zh-CN: "已认证为 %{email}"
+
+settings.provider.statusWithLabel:
+  en: "%{account} · %{label}"
+  zh-CN: "%{account} · %{label}"
+
+settings.provider.unauthenticated:
+  en: "Not authenticated"
+  zh-CN: "未认证"
+
+settings.provider.unauthenticatedWith:
+  en: "Not authenticated · %{label}"
+  zh-CN: "未认证 · %{label}"
+
+settings.provider.notFound:
+  en: "Not found"
+  zh-CN: "未找到"
+
+settings.provider.warning:
+  en: "Needs attention"
+  zh-CN: "需要注意"
+
+settings.provider.unavailable:
+  en: "Unavailable"
+  zh-CN: "不可用"
+
+settings.provider.available:
+  en: "Available"
+  zh-CN: "可用"
+
+settings.provider.signInUnchecked:
+  en: "Installed · Sign-in not checked"
+  zh-CN: "已安装 · 未检查登录"
+
+settings.provider.versionUnsupported:
+  en: "Version no longer supported · Upgrade to the latest version"
+  zh-CN: "此版本已不再支持 · 请升级到最新版本"
+
+settings.provider.googleAccount:
+  en: "Google account"
+  zh-CN: "Google 帐号"
+
+settings.provider.customEndpoint:
+  en: "Custom API endpoint"
+  zh-CN: "自定义 API 端点"
+
+settings.provider.deepSeekAuth:
+  en: "Set DEEPSEEK_API_KEY in Environment variables or in the configured DSH_HOME."
+  zh-CN: "请在环境变量或配置的 DSH_HOME 中设置 DEEPSEEK_API_KEY。"
+
+settings.provider.piAuth:
+  en: "Enter /login in the terminal to choose a sign-in method."
+  zh-CN: "在终端输入 /login，选择登录方式。"
+
+settings.provider.favorite:
+  en: "Pin model"
+  zh-CN: "置顶模型"
+
+settings.provider.unfavorite:
+  en: "Unpin model"
+  zh-CN: "取消置顶模型"
+
+settings.provider.modelUp:
+  en: "Move model up"
+  zh-CN: "上移模型"
+
+settings.provider.modelDown:
+  en: "Move model down"
+  zh-CN: "下移模型"
+
+settings.provider.modelName:
+  en: "Model display name"
+  zh-CN: "模型显示名称"
+
+settings.provider.discoveredModels:
+  en: "Discovered models"
+  zh-CN: "已发现的模型"
+
+settings.provider.enableAllModels:
+  en: "Show all"
+  zh-CN: "显示全部"
+
+settings.provider.disableAllModels:
+  en: "Hide all"
+  zh-CN: "隐藏全部"
+
+settings.provider.checkedNow:
+  en: "Checked just now"
+  zh-CN: "刚刚检查"
+
+settings.provider.checkedMinutes:
+  en: "Checked %{n} min ago"
+  zh-CN: "%{n} 分钟前检查"
+
+settings.provider.skipAuth:
+  en: "Skip for now"
+  zh-CN: "暂时跳过"
+
+settings.provider.disabled:
+  en: "Disabled"
+  zh-CN: "已停用"

@@ -52,6 +52,19 @@ pub struct Instruction {
     pub text: String,
 }
 
+pub fn wrap_instructions(instructions: &[Instruction], text: &str) -> String {
+    let body = instructions
+        .iter()
+        .map(|item| item.text.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if body.is_empty() {
+        return text.to_owned();
+    }
+    format!("<s1code_instructions>\n{body}\n</s1code_instructions>\n\n{text}")
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApprovalRequest {
     pub request_key: String,
@@ -235,6 +248,15 @@ pub struct ProviderStatus {
     pub authenticated: Option<bool>,
     pub models: Vec<ModelInfo>,
     pub limits: Option<UsageLimits>,
+    pub account: ProviderAccount,
+    pub version_unsupported: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProviderAccount {
+    pub kind: Option<String>,
+    pub label: Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

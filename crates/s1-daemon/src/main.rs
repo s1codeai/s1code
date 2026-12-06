@@ -41,6 +41,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(hide = true)]
+    AcpMcpStdio,
     Serve {
         #[cfg(all(debug_assertions, feature = "dev-ws"))]
         #[arg(long)]
@@ -112,12 +114,15 @@ fn child_env() -> s1_provider::Env {
 }
 
 #[cfg(not(feature = "fake-agent"))]
-fn agent_registry(config: &Path, _web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
-    Ok(AgentRegistry::load(config, false)?)
+fn agent_registry(config: Option<&Path>, _web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
+    Ok(config
+        .map(|path| AgentRegistry::load(path, false))
+        .transpose()?
+        .unwrap_or_else(AgentRegistry::builtin))
 }
 
 #[cfg(feature = "fake-agent")]
-fn agent_registry(config: &Path, web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
+fn agent_registry(config: Option<&Path>, web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
     let mode = std::env::var("S1_FAKE_AGENT");
     let mode = mode
         .as_deref()
@@ -126,7 +131,10 @@ fn agent_registry(config: &Path, web_fake_only: bool) -> anyhow::Result<AgentReg
     let mut registry = if fake_only {
         AgentRegistry::empty()
     } else {
-        AgentRegistry::load(config, true)?
+        config
+            .map(|path| AgentRegistry::load(path, true))
+            .transpose()?
+            .unwrap_or_else(AgentRegistry::builtin)
     };
     if fake_only || mode == "mixed" {
         registry.upsert(s1_provider::AgentSpec::new(
@@ -140,16 +148,37 @@ fn agent_registry(config: &Path, web_fake_only: bool) -> anyhow::Result<AgentReg
 }
 
 fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::Result<Launcher> {
-    let registry = agent_registry(&home.join("agents.toml"), web_fake_only)?;
+    let defaults = agent_registry(None, web_fake_only)?;
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
+    let registry = if settings.get().providers_migrated {
+        defaults
+    } else {
+        let legacy = agent_registry(Some(&home.join("agents.toml")), web_fake_only)?;
+        match settings.migrate_providers(&legacy, &defaults) {
+            Ok(()) => defaults,
+            Err(error) => {
+                tracing::warn!(?error, "could not persist provider migration");
+                legacy
+            }
+        }
+    };
     let launcher = Launcher::new(registry, env)
         .with_settings(settings)
-        .with_provider(AgentKind::Agy, Arc::new(s1_provider::acp::AgyProvider))
+        .with_provider(AgentKind::Acp, Arc::new(s1_acp::AcpProvider::generic()))
+        .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
+        .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
         .with_provider(
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),
         )
-        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()));
+        .with_factory(
+            AgentKind::Codex,
+            || Arc::new(s1_codex::CodexProvider::new()),
+        )
+        .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
+        .with_factory(AgentKind::Opencode, || {
+            Arc::new(s1_opencode::OpencodeProvider::new())
+        });
     #[cfg(feature = "fake-agent")]
     let launcher = launcher.with_provider(
         AgentKind::Fake,
@@ -163,6 +192,9 @@ fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Cmd::AcpMcpStdio) {
+        return Ok(s1_acp::mcp::run_stdio_bridge().await?);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("S1_LOG")
@@ -183,6 +215,7 @@ async fn main() -> anyhow::Result<()> {
     let home = home_dir(cli.home)?;
     let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
     match cli.command {
+        Cmd::AcpMcpStdio => Ok(()),
         Cmd::Serve { .. } => {
             serve(
                 &home,
@@ -605,10 +638,7 @@ mod tests {
         )
         .unwrap();
         let launcher = launcher(home.path(), Default::default(), false).unwrap();
-        assert_eq!(
-            launcher.registry().get("claude").unwrap().kind,
-            AgentKind::Claude
-        );
+        assert_eq!(launcher.spec("claude").unwrap().kind, AgentKind::Claude);
         assert!(
             launcher
                 .agents()

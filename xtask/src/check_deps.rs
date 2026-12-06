@@ -20,11 +20,20 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
     ("s1-transport", &[("s1-wire", Normal)]),
     ("s1-provider", &[("s1-protocol", Normal)]),
     (
+        "s1-acp",
+        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+    ),
+    (
         "s1-claude",
         &[("s1-protocol", Normal), ("s1-provider", Normal)],
     ),
     (
         "s1-codex",
+        &[("s1-protocol", Normal), ("s1-provider", Normal)],
+    ),
+    ("s1-pi", &[("s1-protocol", Normal), ("s1-provider", Normal)]),
+    (
+        "s1-opencode",
         &[("s1-protocol", Normal), ("s1-provider", Normal)],
     ),
     (
@@ -34,9 +43,12 @@ const ALLOWED: &[(&str, &[(&str, Kind)])] = &[
     (
         "s1-daemon",
         &[
+            ("s1-acp", Normal),
             ("s1-claude", Normal),
             ("s1-client-core", Normal),
             ("s1-codex", Normal),
+            ("s1-opencode", Normal),
+            ("s1-pi", Normal),
             ("s1-protocol", Normal),
             ("s1-provider", Normal),
             ("s1-provider", Kind::Dev),

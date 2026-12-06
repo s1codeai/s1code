@@ -69,6 +69,20 @@ pub enum TerminalEvent {
     Exited { code: i32 },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderLoginParams {
+    pub instance_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+op!(
+    ProviderLogin,
+    "provider.login",
+    ProviderLoginParams,
+    TerminalSummary
+);
+
 op!(
     TerminalOpen,
     "terminal.open",

@@ -142,23 +142,58 @@ impl Profile {
     }
 
     fn capabilities(self) -> Capabilities {
+        use s1_protocol::attachment::AttachmentKind::Image;
         let mut caps = Capabilities::native();
         match self {
             Self::Full | Self::Claude => {}
             Self::Codex => caps.auto_compact = false,
-            Self::Acp | Self::Agy | Self::Dsh => {
+            Self::Acp | Self::Dsh => {
                 caps.plan = false;
                 caps.steer = false;
                 caps.questions = false;
-                caps.permission_modes = vec![PermissionMode::ApprovalRequired];
+                caps.permission_modes = vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                    PermissionMode::FullAccess,
+                ];
+                caps.attachments.clear();
+                caps.reports_usage = false;
+                caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
+            }
+            Self::Agy => {
+                caps.plan = false;
+                caps.steer = false;
+                caps.questions = false;
+                caps.permission_modes = vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                ];
                 caps.attachments.clear();
                 caps.reports_usage = false;
                 caps.rollback = false;
                 caps.auto_compact = false;
             }
-            Self::Pi | Self::Opencode => caps
-                .permission_modes
-                .retain(|mode| *mode != PermissionMode::Auto),
+            Self::Pi => {
+                caps.plan = false;
+                caps.questions = false;
+                caps.permission_modes
+                    .retain(|mode| *mode != PermissionMode::Auto);
+                caps.attachments = vec![Image];
+                caps.reports_usage = false;
+                caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
+            }
+            Self::Opencode => {
+                caps.questions = false;
+                caps.rollback = false;
+                caps.compact = false;
+                caps.auto_compact = false;
+            }
         }
         caps
     }
@@ -256,6 +291,8 @@ impl Provider for FakeProvider {
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {
+                version_unsupported: false,
+                account: Default::default(),
                 installed: true,
                 version: None,
                 authenticated: Some(true),

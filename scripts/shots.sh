@@ -17,11 +17,36 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [ "$file" = "app/visual/settings.test.tsx" ]; then
+  mkdir -p "$work/home"
+  cp "$root/crates/s1-codex/tests/support/fake_app_server.py" "$work/codex-fixture"
+  chmod +x "$work/codex-fixture"
+  cat > "$work/home/settings.json" <<EOF
+{"providers_migrated":true,"provider_instances":{
+  "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture"}},
+  "claude":{"driver":"claude","config":{"binary_path":"$work/missing-claude"}},
+  "codex-work":{"driver":"codex","display_name":"Codex Work","enabled":false}
+}}
+EOF
+fi
 start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
-    seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
+    seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
+    if [ "$file" = "app/visual/settings.test.tsx" ]; then
+      stop_daemons
+      python3 - "$work/home/settings.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text())
+settings["provider_instances"]["fake"] = {"driver": "fake", "enabled": False}
+path.write_text(json.dumps(settings))
+PYTHON
+      start_daemon
+    fi ;;
   app/visual/worktree-setup.test.tsx)
     SEED_GIT=1 seed sandbox "setup"
     mkdir -p "$work/sandbox/.git/hooks"

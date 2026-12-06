@@ -1,0 +1,33 @@
+[package]
+name = "s1-opencode"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+command-fds = { version = "0.3.3", features = ["tokio"] }
+getrandom.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-util.workspace = true
+nix.workspace = true
+s1-protocol.workspace = true
+s1-provider.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+futures.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+hyper = { workspace = true, features = ["server", "client", "http1"] }
+
+[lints]
+workspace = true

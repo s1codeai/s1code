@@ -10,8 +10,7 @@ export type WorkbenchPane =
 export type FileTarget = { path: string; line?: number };
 export type SettingsPage =
   | "general"
-  | "agents"
-  | "models"
+  | "providers"
   | "chat"
   | "workspaces"
   | "archived"

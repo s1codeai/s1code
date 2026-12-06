@@ -20,9 +20,10 @@ export type MentionProps = {
   onPress?: () => void;
 };
 
-function brand(agentKind: string | undefined): "claude" | "gemini" | "ink" {
+function brand(agentKind: string | undefined): "claude" | "gemini" | "deepseek" | "ink" {
   if (agentKind === "claude") return "claude";
   if (agentKind === "agy" || agentKind === "gemini") return "gemini";
+  if (agentKind === "dsh") return "deepseek";
   return "ink";
 }
 
@@ -55,6 +56,7 @@ export function Mention(props: MentionProps) {
           "underline underline-offset-[3px] decoration-line-2 group-hover:decoration-current": message(),
           "text-brand-claude": tint() === "claude",
           "text-brand-gemini": tint() === "gemini",
+          "text-brand-deepseek": tint() === "deepseek",
           "text-fg-1": tint() === "ink",
         }}
       >

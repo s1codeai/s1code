@@ -11,7 +11,7 @@ use crate::source::{files, relative};
 
 pub const NSH_VERSION: &str = "0.7.2";
 const APP: &str = "app";
-const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
+pub const NATIVE: &str = "app/ext/s1-native/Cargo.toml";
 const TARGET_DIR: &str = "app/target";
 const BUILD_OUT: &str = "app/.nsh/out";
 const ON_DEMAND: [&str; 3] = ["ext", ".nsh", "visual"];

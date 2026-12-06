@@ -24,7 +24,7 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 
 最常见缺陷是只改通测试的那一条路径。交付前逐条核对，并在回复中说明哪些适用及验证证据：
 
-- **Agent**：Claude Code、Codex、agy（Gemini）、通用 ACP——每个都要有明确结论，哪怕是「不支持」。
+- **Agent**：Claude Code、Codex、agy（Gemini）、DeepSeek Harness（`dsh`）、pi、OpenCode、通用 ACP——每个都要有明确结论，哪怕是「不支持」。
 - **语言**：`en` 与 `zh-CN` 同步更新；界面布局先看英文（英文通常更长）。
 - **分层**：协议改动按 `s1-protocol` → `s1-daemon` → `s1-client-core` → `app/ext/s1-native` → `app/` 核对。
 - **入口**：左栏、`⌘K` 搜索、设置页、右键菜单；修一处不等于修全。
@@ -37,13 +37,13 @@ s1code 是极简、轻量的多 Agent 编程工作台，由无头 Rust Daemon（
 - **机械检查**：代码零注释（含文档代码块）、文案走 `t(key)` 与 `en`/`zh-CN` 同步、crate 依赖方向与 Daemon `git` 单一出口、UI 仅在 `app/src/ui/` 引 `nsh/base` 且禁用 `nsh-longbridge`、颜色角色、图标格式与注册表、应用测试隔离校验、危险命令拦截均由 `cargo xtask lint` 与 CI（含 `clippy -D warnings`、`allow_attributes`）拦截，按诊断信息修复。Rust 确需豁免 lint 时先征得开发者同意，再写 `#[expect(lint, reason = "…")]`。
 - **状态与协议边界**：业务状态全在 Rust（`s1-client-core`），TSX 只管界面状态；复杂度留在适配层，编排保持纯逻辑，视图保持简单；Rust core 与 Daemon 只发类型化代码与参数，不发句子。
 - **Shell 分类与用户配置**：判断 shell 命令类别一律走 `s1_protocol::shell::effective_words`（兼容 `rtk` 改写）；Agent 默认继承本机 `~/.claude`、`~/.codex` 配置（含 hooks），不靠禁用用户配置来「修」问题。
-- **Agent 接入**：走官方接口并严格遵守 ACP（共用 ACP 层不按厂商分支），诚实声明能力、只暴露原生权限档位（保留只读自动放行）、后台探测保持被动、行为靠真实录制回放验证；细则见 `docs/ARCHITECTURE.md` §9–10。
+- **Agent 接入**：走官方接口并严格遵守 ACP（共用 ACP 层不按厂商分支），诚实声明能力、原生驱动只暴露原生权限档位（保留只读自动放行），通用 ACP 与 `dsh` 照 T3 在客户端执行四档策略、后台探测保持被动、行为靠真实录制回放验证；细则见 `docs/ARCHITECTURE.md` §9–10。
 
 ## 5. 验证
 
 全量核验由 CI 完成（PR、推送 `main`、`workflow_dispatch`）；commit 与 push 前不跑全量检查，也不等 CI。本地只跑最小相关检查（完整矩阵见 `docs/DEVELOPMENT.md` §2）：
 
-- **静态快检**：`cargo xtask lint`（聚合 `check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`、`check-icons`）。
+- **静态快检**：`cargo xtask lint`（聚合 workspace 与 `s1-native` 的 `cargo fmt --check`、`check-comments`、`check-i18n`、`check-deps`、`lint-app`、`dev-commands`、`check-doc-lang`、`check-icons`）。
 - **日常预览只有一条命令**：`./scripts/dev.sh`。它在本 worktree 启动（或复用）唯一的 Web 预览并打印固定 URL；TSX 保存即热更新，Daemon 的 Rust 改动由它自动重编并重启。重复运行不会开新端口。用完 `./scripts/dev.sh stop`。子 Agent 不开预览，只跑定向测试。
 - **不构建 macOS app**：不跑 `./scripts/native.sh`、`./scripts/package-macos.sh`、`nsh run --target macos`，除非开发者在当前任务里明确要求。`./scripts/web.sh <port>` 只给自动化测试用。
 - **局部迭代**：`cargo test -p <crate>` · `cargo xtask test-app app/App.test.tsx` · `./scripts/live-e2e.sh` · `./scripts/shots.sh <name>`。

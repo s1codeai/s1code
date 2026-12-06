@@ -27,6 +27,7 @@ pub const GROUP_WATCH_SCRIPT: &str = concat!(
     "{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\n",
     "cd -P -- \"$1\" || exit 125\n",
     "shift\n",
+    "command -v -- \"$1\" >/dev/null || exit 127\n",
     "exec \"$@\" 3<&-",
 );
 
@@ -683,7 +684,7 @@ mod tests {
         assert_eq!(wrapper_cwd(Path::new("rel/dir")), "./rel/dir");
         assert_eq!(
             GROUP_WATCH_SCRIPT,
-            "read -r _ <&4 || exit 1\nexec 4<&-\n{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\ncd -P -- \"$1\" || exit 125\nshift\nexec \"$@\" 3<&-"
+            "read -r _ <&4 || exit 1\nexec 4<&-\n{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\ncd -P -- \"$1\" || exit 125\nshift\ncommand -v -- \"$1\" >/dev/null || exit 127\nexec \"$@\" 3<&-"
         );
     }
 

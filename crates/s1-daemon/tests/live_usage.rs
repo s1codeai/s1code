@@ -22,7 +22,7 @@ async fn engine(home: &std::path::Path) -> Arc<Engine> {
         .with(AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"))
         .with(AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy"));
     let launcher = Launcher::new(registry, fix_path(inherited()))
-        .with_provider(AgentKind::Agy, Arc::new(s1_provider::acp::AgyProvider))
+        .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
         .with_provider(
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),

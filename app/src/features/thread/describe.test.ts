@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
-import agyEdit from "../../../../crates/s1-provider/tests/fixtures/agy-edit.json";
+import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/client";
 import { childStatus, describeItem, exploredSummary, subagentActive } from "./describe";
 
@@ -182,4 +182,29 @@ test("only running subagents count as active", () => {
   expect(subagentActive({ kind: "delegation", taskStatus: "running" } as ItemView)).toBe(true);
   expect(subagentActive({ kind: "delegation", taskStatus: "completed" } as ItemView)).toBe(false);
   expect(subagentActive({ kind: "generic", tool: "subAgent", action: "delegate", status: "completed" } as ItemView)).toBe(false);
+});
+
+test("system failures disclose persisted detail in both locales", () => {
+  const item = {
+    kind: "system", systemCode: "agentError", systemDetail: "Connection closed mid-response",
+  } as ItemView;
+  for (const [locale, title] of [["en", "The agent reported an error"], ["zh-CN", "Agent 发生错误"]] as const) {
+    withLocale(locale, () => {
+      expect(describeItem(item, undefined)).toMatchObject({ verb: title, expandable: true });
+      expect(describeItem({ ...item, systemDetail: undefined }, undefined).expandable).toBe(false);
+    });
+  }
+});
+
+
+test("provider availability failures point to provider settings in both locales", () => {
+  for (const [code, en, zh] of [
+    ["agentDisabled", "This provider is disabled. Enable it in Settings › Providers.", "此提供方已停用。请在设置 › 智能体提供方中启用。"],
+    ["agentNotFound", "This provider is no longer configured. Add it again in Settings › Providers.", "此提供方已移除。请在设置 › 智能体提供方中重新添加。"],
+    ["agentNotInstalled", "This provider is not installed. Check its executable in Settings › Providers.", "此提供方尚未安装。请在设置 › 智能体提供方中检查可执行路径。"],
+  ] as const) {
+    const item = { kind: "system", systemCode: code } as ItemView;
+    withLocale("en", () => expect(describeItem(item, undefined).verb).toBe(en));
+    withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe(zh));
+  }
 });

@@ -69,7 +69,7 @@ fn view(summary: TerminalSummary) -> TerminalView {
     }
 }
 
-fn failed_view(code: FailureCode) -> TerminalView {
+pub fn failed_view(code: FailureCode) -> TerminalView {
     TerminalView {
         error: Some(code),
         ..TerminalView::default()
@@ -248,6 +248,22 @@ pub fn on_frame(frame: &EventFrame) {
             listener.apply(frame.seq, &event);
         }
     });
+}
+
+pub async fn provider_login(instance_id: String) -> TerminalView {
+    use s1_protocol::terminal::{ProviderLogin, ProviderLoginParams};
+    let Some(session) = session::current() else {
+        return failed_view(FailureCode::Disconnected);
+    };
+    let params = ProviderLoginParams {
+        instance_id,
+        cols: 80,
+        rows: 20,
+    };
+    match session.request::<ProviderLogin>(&params).await {
+        Ok(summary) => view(summary),
+        Err(error) => failed_view(error.code.into()),
+    }
 }
 
 pub async fn open(thread_id: String, cols: f64, rows: f64) -> TerminalView {

@@ -10,7 +10,7 @@ use s1_protocol::ops::{
     WorktreeRefresh, WorktreeRemove, WorktreeRestore,
 };
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
-use s1_protocol::terminal::{TerminalAttach, TerminalDetach, TerminalOpen};
+use s1_protocol::terminal::{ProviderLogin, TerminalAttach, TerminalDetach, TerminalOpen};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
 use tokio::sync::{Notify, broadcast, mpsc};
@@ -187,6 +187,9 @@ impl Session {
             | GitPush::NAME
             | GitStatusRefresh::NAME
             | TerminalOpen::NAME
+            | ProviderLogin::NAME
+            | s1_protocol::ops::AgentRefresh::NAME
+            | s1_protocol::ops::ProviderRefresh::NAME
             | s1_protocol::ops::ThreadProvision::NAME
             | s1_protocol::ops::WorktreeSetupRetry::NAME
             | s1_protocol::ops::WorktreeSetupLocal::NAME

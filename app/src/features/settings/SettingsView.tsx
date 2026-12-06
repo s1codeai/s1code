@@ -11,12 +11,12 @@ import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { showWorktreeSettingsFirst, setSettingsOpen, setSettingsPage, settingsPage, usageSettingsFocus, type SettingsPage } from "../shell/state";
 import { AboutPage } from "./pages/About";
-import { AgentsPage } from "./pages/Agents";
+import { ProvidersPage, selectProvider } from "./pages/Providers";
+import { agents } from "../../store/client";
 import { ArchivedPage } from "./pages/Archived";
 import { ChatPage } from "./pages/Chat";
 import { EnvironmentPage } from "./pages/Environment";
 import { GeneralPage } from "./pages/General";
-import { ModelsPage } from "./pages/Models";
 import { ShortcutsPage } from "./pages/Shortcuts";
 import { UsagePage } from "./pages/Usage";
 import { WorkspacesPage } from "./pages/Workspaces";
@@ -25,9 +25,8 @@ type Entry = { page: SettingsPage; icon: IconName };
 
 const primary: Entry[] = [
   { page: "general", icon: "preferences" },
-  { page: "agents", icon: "agent" },
+  { page: "providers", icon: "agent" },
   { page: "usage", icon: "usage" },
-  { page: "models", icon: "model" },
   { page: "chat", icon: "chat" },
   { page: "workspaces", icon: "folder" },
   { page: "archived", icon: "archive" },
@@ -47,21 +46,24 @@ const searchIndex: [SettingsPage, string, () => string][] = [
   ["general", "settings.notifyDone", () => t("settings.notifyDone")],
   ["general", "settings.confirmArchive", () => t("settings.confirmArchive")],
   ["general", "settings.confirmDelete", () => t("settings.confirmDelete")],
-  ["agents", "settings.agent.executable", () => t("settings.agent.executable")],
-  ["agents", "settings.agent.configDir", () => t("settings.agent.configDir")],
-  ["agents", "settings.agent.launchArgs", () => t("settings.agent.launchArgs")],
-  ["agents", "settings.agent.autoCompact", () => t("context.autoCompact")],
-  ["agents", "settings.agent.env", () => t("settings.agent.env")],
-  ["agents", "settings.healthInterval", () => t("settings.healthInterval")],
+  ["providers", "settings.provider.displayName", () => t("settings.provider.displayName")],
+  ["providers", "settings.provider.shadowHome", () => t("settings.provider.shadowHome")],
+  ["providers", "settings.provider.add", () => t("settings.provider.add")],
+  ["providers", "settings.agent.executable", () => t("settings.agent.executable")],
+  ["providers", "settings.agent.configDir", () => t("settings.agent.configDir")],
+  ["providers", "settings.agent.launchArgs", () => t("settings.agent.launchArgs")],
+  ["providers", "settings.agent.autoCompact", () => t("context.autoCompact")],
+  ["providers", "settings.agent.env", () => t("settings.agent.env")],
+  ["providers", "settings.healthInterval", () => t("settings.healthInterval")],
   ["usage", "usage.group.tokens", () => t("usage.group.tokens")],
   ["usage", "usage.group.breakdown", () => t("usage.group.breakdown")],
   ["usage", "usage.group.prices", () => t("usage.group.prices")],
   ["usage", "usage.group.limits", () => t("usage.group.limits")],
-  ["models", "settings.model.default", () => t("settings.model.default")],
-  ["models", "settings.model.effort", () => t("settings.model.effort")],
-  ["models", "settings.model.fast", () => t("settings.model.fast")],
-  ["models", "settings.model.speed", () => t("settings.model.speed")],
-  ["models", "settings.model.search", () => t("settings.model.search")],
+  ["providers", "settings.model.default", () => t("settings.model.default")],
+  ["providers", "settings.model.effort", () => t("settings.model.effort")],
+  ["providers", "settings.model.fast", () => t("settings.model.fast")],
+  ["providers", "settings.model.speed", () => t("settings.model.speed")],
+  ["providers", "settings.model.search", () => t("settings.model.search")],
   ["chat", "settings.defaultAgent", () => t("settings.defaultAgent")],
   ["chat", "settings.defaultPermission", () => t("settings.defaultPermission")],
   ["chat", "settings.sendKey", () => t("settings.sendKey")],
@@ -93,10 +95,8 @@ function pageTitle(page: SettingsPage): string {
   switch (page) {
     case "general":
       return t("settings.page.general");
-    case "agents":
-      return t("settings.page.agents");
-    case "models":
-      return t("settings.page.models");
+    case "providers":
+      return t("settings.page.providers");
     case "chat":
       return t("settings.page.chat");
     case "workspaces":
@@ -118,6 +118,12 @@ function choose(page: SettingsPage) {
   query.set("");
   narrowNav.set(false);
   setSettingsPage(page);
+}
+
+export function openProviderSettings(id?: string) {
+  if (id) selectProvider(id);
+  choose("providers");
+  setSettingsOpen(true);
 }
 
 export function closeSettings() {
@@ -177,12 +183,18 @@ function Results() {
   const needle = () => query().trim().toLowerCase();
   const matches = () =>
     searchIndex.filter(([page, , label]) => label().toLowerCase().includes(needle()) || pageTitle(page).toLowerCase().includes(needle()));
+  const providers = () => agents().filter((agent) => agent.name.toLowerCase().includes(needle()));
   return (
     <View testID="settings-results">
       <SettingsHeader title={t("settings.results")} />
       <View class="pt-6">
         <SettingCard>
-          <If when={matches().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
+          <If when={matches().length > 0 || providers().length > 0} else={<SettingRow title={t("settings.noResults")} />}>
+            <Each of={providers()} key={(agent) => agent.agentId}>
+              {(agent) => <ListItem label={agent().name}
+                trailing={<Txt size="small" tone="4">{t("settings.page.providers")}</Txt>}
+                testID={`settings-result-provider-${agent().agentId}`} onPress={() => openProviderSettings(agent().agentId)} />}
+            </Each>
             <Each of={matches()} key={([page, key]) => `${page}:${key}`}>
               {(match) => (
                 <ListItem
@@ -211,11 +223,8 @@ function Page() {
         <If when={settingsPage() === "general"}>
           <GeneralPage />
         </If>
-        <If when={settingsPage() === "agents"}>
-          <AgentsPage />
-        </If>
-        <If when={settingsPage() === "models"}>
-          <ModelsPage />
+        <If when={settingsPage() === "providers"}>
+          <ProvidersPage />
         </If>
         <If when={settingsPage() === "chat"}>
           <ChatPage />
@@ -264,7 +273,7 @@ function Content() {
         <View
           testID="settings-content"
           class="w-full"
-          classList={{ "max-w-[880px]": !query() && settingsPage() === "usage", "max-w-[680px]": !!query() || settingsPage() !== "usage", "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
+          classList={{ "max-w-[980px]": settingsPage() === "providers", "max-w-[880px]": !query() && settingsPage() === "usage", "max-w-[680px]": settingsPage() !== "providers" && (!!query() || settingsPage() !== "usage"), "px-6 pt-5": !isNarrow() && !isCompact(), "px-4 pt-4": isCompact(), "px-3 pt-2": isNarrow() }}
         >
           <Page />
         </View>

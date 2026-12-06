@@ -26,7 +26,7 @@ const collapsedKey = "sidebar.collapsed";
 const foldedKey = "sidebar.folded";
 const widthKey = "sidebar.width";
 
-export const SIDEBAR_MIN_WIDTH = 200;
+export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
 
 export const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
@@ -40,7 +40,7 @@ let seenLoaded = false;
 
 export const sidebarView = () => viewState();
 export const sidebarCollapsed = () => collapsedState();
-export const sidebarWidth = () => widthState() ?? (isCompact() ? 220 : 260);
+export const sidebarWidth = () => widthState() ?? (isCompact() ? SIDEBAR_MIN_WIDTH : 260);
 
 function clampWidth(width: number): number {
   return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, width)));

@@ -29,11 +29,18 @@ pub struct TierView {
     pub name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct EffortView {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ModelView {
     pub model_id: String,
     pub name: String,
     pub efforts: Vec<String>,
+    pub effort_names: Vec<EffortView>,
     pub default_effort: Option<String>,
     pub service_tiers: Vec<TierView>,
     pub is_default: bool,
@@ -143,7 +150,20 @@ pub struct AgentView {
     pub efforts: Vec<String>,
     pub models: Vec<ModelView>,
     pub checked_at: Option<f64>,
+    pub health: Option<ProviderHealthView>,
+    pub removable: bool,
     pub limits: Option<LimitsView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProviderHealthView {
+    pub state: crate::codes::ProviderState,
+    pub installed: bool,
+    pub auth_status: crate::codes::ProviderAuthStatus,
+    pub auth_type: String,
+    pub auth_label: String,
+    pub email: String,
+    pub message: Option<crate::codes::ProviderStatusMessage>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -185,6 +205,8 @@ pub struct EnvVarView {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AgentSettingsView {
     pub agent_id: String,
+    pub display_name: String,
+    pub shadow_home_path: String,
     pub enabled: bool,
     pub binary_path: String,
     pub home_dir: String,
@@ -192,6 +214,9 @@ pub struct AgentSettingsView {
     pub env: Vec<EnvVarView>,
     pub custom_models: Vec<String>,
     pub hidden_models: Vec<String>,
+    pub favorite_models: Vec<String>,
+    pub model_order: Vec<String>,
+    pub custom_model_names: Vec<CustomModelNameView>,
     pub default_model: String,
     pub default_effort: String,
     pub service_tier: String,
@@ -205,6 +230,12 @@ pub struct UsagePriceView {
     pub output: f64,
     pub cache_read: Option<f64>,
     pub cache_write: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CustomModelNameView {
+    pub model_id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -525,6 +556,7 @@ pub struct ItemView {
     pub attachments: Vec<AttachmentView>,
     pub selection_context: Vec<SelectionContextView>,
     pub system_code: Option<SystemCode>,
+    pub system_detail: Option<String>,
     pub reset_reason: Option<ContextResetReason>,
     pub created_at: f64,
     pub updated_at: f64,
@@ -553,6 +585,14 @@ fn model(m: &ModelInfo) -> ModelView {
         model_id: m.model_id.clone(),
         name: m.name.clone(),
         efforts: m.efforts.clone(),
+        effort_names: m
+            .effort_names
+            .iter()
+            .map(|(id, name)| EffortView {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect(),
         default_effort: m.default_effort.clone(),
         service_tiers: m
             .service_tiers
@@ -596,6 +636,16 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         efforts: a.efforts.clone(),
         models: a.models.iter().map(model).collect(),
         checked_at: a.checked_at.map(|at| at as f64),
+        removable: a.removable,
+        health: a.health.as_ref().map(|health| ProviderHealthView {
+            state: health.state.into(),
+            installed: health.installed,
+            auth_status: health.auth.status.into(),
+            auth_type: text(&health.auth.kind),
+            auth_label: text(&health.auth.label),
+            email: text(&health.auth.email),
+            message: health.message.map(Into::into),
+        }),
         limits: a.limits.as_ref().map(limits),
     }
 }
@@ -604,9 +654,14 @@ fn text(value: &Option<String>) -> String {
     value.clone().unwrap_or_default()
 }
 
-fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
+fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
+    let provider = settings.provider_instances.get(&a.agent_id);
     AgentSettingsView {
         agent_id: a.agent_id.clone(),
+        display_name: provider.map(|p| text(&p.display_name)).unwrap_or_default(),
+        shadow_home_path: provider
+            .map(|p| text(&p.config.shadow_home_path))
+            .unwrap_or_default(),
         enabled: a.enabled,
         binary_path: text(&a.binary_path),
         home_dir: text(&a.home_dir),
@@ -621,6 +676,16 @@ fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
             .collect(),
         custom_models: a.custom_models.clone(),
         hidden_models: a.hidden_models.clone(),
+        favorite_models: a.favorite_models.clone(),
+        model_order: a.model_order.clone(),
+        custom_model_names: a
+            .custom_model_names
+            .iter()
+            .map(|(model_id, name)| CustomModelNameView {
+                model_id: model_id.clone(),
+                name: name.clone(),
+            })
+            .collect(),
         default_model: text(&a.default_model),
         default_effort: text(&a.default_effort),
         service_tier: text(&a.service_tier),
@@ -651,7 +716,18 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
-        agents: s.agents.iter().map(agent_settings).collect(),
+        agents: s
+            .agents
+            .iter()
+            .map(|agent| agent.agent_id.as_str())
+            .chain(
+                s.provider_instances
+                    .keys()
+                    .filter(|id| s.agent(id).is_none())
+                    .map(String::as_str),
+            )
+            .map(|id| agent_settings(&s.agent_or_default(id), s))
+            .collect(),
     }
 }
 
@@ -818,6 +894,7 @@ pub fn item(i: &Item) -> ItemView {
         attachments: Vec::new(),
         selection_context: Vec::new(),
         system_code: None,
+        system_detail: None,
         reset_reason: None,
         created_at: i.created_at as f64,
         updated_at: i.updated_at as f64,
@@ -1010,7 +1087,33 @@ pub fn item(i: &Item) -> ItemView {
             view.target = target.clone().unwrap_or_else(|| tool.clone());
         }
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
-        ItemBody::System { code, .. } => view.system_code = Some((*code).into()),
+        ItemBody::System { code, params } => {
+            view.system_code = Some(
+                match (
+                    code,
+                    params.get("error").and_then(serde_json::Value::as_str),
+                ) {
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_disabled")) => {
+                        SystemCode::AgentDisabled
+                    }
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found"))
+                        if params.contains_key("detail") =>
+                    {
+                        SystemCode::AgentNotInstalled
+                    }
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found")) => {
+                        SystemCode::AgentNotFound
+                    }
+                    _ => (*code).into(),
+                },
+            );
+            view.system_detail = params
+                .get("detail")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|detail| !detail.is_empty())
+                .map(str::to_owned);
+        }
     }
     view
 }

@@ -14,7 +14,7 @@ The daily loop is fixed: `./scripts/dev.sh` for the browser preview plus the nar
 | :--- | :--- | :--- | :--- |
 | Daily preview | `./scripts/dev.sh` | Yes (per-worktree `.s1dev/`) | One persistent Web preview per worktree at a fixed URL; TSX hot reload; daemon rebuild and restart on Rust edits |
 | Browser regression | `npm --prefix tests/web test` | Yes (disposable `scripts/web.sh`) | Real Chromium, WebSocket, model switching and Tool Trace interactions |
-| Fast static checks | `cargo xtask lint` | No | Zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, isolated app tests, `items-with-turns`), `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons` (needs `oxlint` or `npx`) |
+| Fast static checks | `cargo xtask lint` | No | `cargo fmt --check` for the workspace and `app/ext/s1-native`, zero comments, i18n keys, crate deps, `lint-app` (oxlint, color roles, isolated app tests, `items-with-turns`), `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons` (needs `oxlint` or `npx`) |
 | Rust unit / fixture / core tests | `cargo test -p <crate>` | No | Pure logic, offline driver fixtures, in-process daemon/SQLite/MCP/reconnect, client state folding |
 | Headless NSH tests | `cargo xtask test-app app/App.test.tsx` | Yes (isolated) | Real `App.tsx` behavior in `en` and `zh-CN` |
 | Visual sweep (live Fake) | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | No | 3 widths × 2 themes × 2 locales captures in `app/shots/walk-*.png` |
@@ -23,12 +23,12 @@ The daily loop is fixed: `./scripts/dev.sh` for the browser preview plus the nar
 | Live client-daemon E2E | `./scripts/live-e2e.sh` | Yes (isolated) | Real daemon + fake agent across connect, approval, and daemon crash/restart recovery |
 | Live UI screenshots | `./scripts/shots.sh settings` or `polish` | Yes (isolated) | `LIVE_TESTS` visual regression captures in `app/shots/` |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | No (direct CLI) | Locally logged-in `claude` (or `s1-codex --test live_codex`) sanity check; uses quota, excluded from CI |
-| Full Rust + static CI | `cargo xtask ci` | No | `fmt`, `clippy --locked -D warnings`, workspace `test --locked`, and every `cargo xtask lint` check |
+| Full Rust + static CI | `cargo xtask ci` | No | Every `cargo xtask lint` check (including `fmt`), then `clippy --locked -D warnings` and workspace `test --locked` |
 | Full App CI | `cargo xtask check-app` | No | `s1-native` fmt/clippy, `nsh check`, `nsh build` (with build-warning gate), and isolated headless tests (needs pinned `NSH_VERSION`) |
 
 Check details:
 
-- `cargo xtask lint` aggregates `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons`; each individual subcommand remains callable on its own.
+- `cargo xtask lint` aggregates `cargo fmt --check` (workspace and `app/ext/s1-native`), `check-comments`, `check-i18n`, `check-deps`, `lint-app`, `dev-commands`, `check-doc-lang`, `roadmap check`, and `check-icons`; each individual subcommand remains callable on its own.
 - `cargo xtask icons` regenerates `app/src/ui/icons.ts` and the specimen page `docs/icons/index.html` from the registry `app/assets/icons/icons.toml` and the SVG masters (16 grid in `app/assets/icons/`, 12 grid in `micro/`). `cargo xtask icons sheet [name|file.svg]...` rasterizes a contact sheet into `target/icons/sheet-<n>.png` and prints the paths, for looking at icons without a browser. `cargo xtask check-icons` enforces the file format, the 1 px safe margin and a centred ink box (both measured on a resvg rasterization), solid and dot rules, registry and file sync, unique meanings, no duplicate drawings, a call site in `app/src` for every icon, and fresh generated files. Rules are in [ICONS.md](./ICONS.md); the process is `.agents/skills/design-icon`.
 - `cargo xtask roadmap` regenerates the milestone section of `docs/ROADMAP.md` and the visual page `docs/roadmap/index.html` from `docs/roadmap/revisions/r<N>.toml` (one full plan per revision) and `docs/roadmap/status.toml` (per-item status). Never hand-edit the generated parts; `roadmap check` fails when they are stale.
   - Mark progress with `cargo xtask roadmap status <item> <todo|doing|done|blocked|dropped> [--pr <url>] [--commit <sha>] [--note <text>]`. `done` requires a PR URL or commit; `blocked` requires a note.

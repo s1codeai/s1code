@@ -3,6 +3,7 @@ pub mod awake;
 mod branch_generation;
 pub mod checkpoint;
 pub mod clock;
+mod codex_home;
 pub mod db;
 pub mod editors;
 pub mod engine;

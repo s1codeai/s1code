@@ -13,7 +13,7 @@ export type TextFieldProps = {
   submitOnly?: boolean;
   autoFocus?: boolean;
   onCommit?: (value: string) => void;
-  onInput?: (value: string) => void;
+  onEdit?: (value: string) => void;
 };
 
 export function TextField(props: TextFieldProps) {
@@ -34,7 +34,7 @@ export function TextField(props: TextFieldProps) {
       autoCorrect={false}
       submitBehavior={props.submitOnly ? "submit" : "blurAndSubmit"}
       onChange={({ value }) => {
-        if (props.onInput) props.onInput(value);
+        if (props.onEdit) props.onEdit(value);
         else draft.set(value);
       }}
       onSubmit={() => commit(true)}

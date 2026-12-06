@@ -10,7 +10,7 @@ use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
     SlashCommandInput,
 };
-use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
+use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -427,6 +427,70 @@ pub fn account_authenticated(account: Option<&Value>) -> bool {
         || non_empty(account, "subscriptionType").is_some()
 }
 
+fn account_metadata(account: Option<&Value>, custom_endpoint: bool) -> ProviderAccount {
+    let account = account.unwrap_or(&Value::Null);
+    let email = non_empty(account, "email");
+    let (kind, label) = if custom_endpoint {
+        (Some("customEndpoint".into()), None)
+    } else if account["apiProvider"] == "bedrock" {
+        (Some("bedrock".into()), Some("Amazon Bedrock".into()))
+    } else if non_empty(account, "apiKeySource").is_some_and(|source| source != "none") {
+        (Some("apiKey".into()), Some("Claude API Key".into()))
+    } else if let Some(plan) = non_empty(account, "subscriptionType") {
+        (Some(plan.clone()), Some(subscription_label(&plan)))
+    } else {
+        (None, None)
+    };
+    ProviderAccount { kind, label, email }
+}
+
+fn compact(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '_' | '-'))
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn title_case(value: &str) -> String {
+    value
+        .split([' ', '_', '-'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn subscription_label(plan: &str) -> String {
+    let known = match compact(plan).as_str() {
+        "claudemaxsubscription" | "claudemax5xsubscription" | "max" | "maxplan" | "max5" => {
+            Some("Max")
+        }
+        "claudemax20xsubscription" | "max20" => Some("Ultra"),
+        "claudeenterprisesubscription" | "enterprise" => Some("Enterprise"),
+        "claudeteamsubscription" | "team" => Some("Team"),
+        "claudeprosubscription" | "pro" => Some("Pro"),
+        "claudefreesubscription" | "free" => Some("Free"),
+        _ => None,
+    };
+    let label = known.map_or_else(|| title_case(plan), str::to_owned);
+    let normalized = compact(&label);
+    match (
+        normalized.starts_with("claude"),
+        normalized.ends_with("subscription"),
+    ) {
+        (true, true) => label,
+        (true, false) => format!("{label} Subscription"),
+        (false, true) => format!("Claude {label}"),
+        (false, false) => format!("Claude {label} Subscription"),
+    }
+}
+
 pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
     let url = base_url?.trim();
     let lower = url.to_ascii_lowercase();
@@ -456,6 +520,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
     let env = probe_environment(&launch.env);
     let program = expand_home(&launch.program, &env);
     let installed = ProviderStatus {
+        account: Default::default(),
         installed: true,
         ..ProviderStatus::default()
     };
@@ -478,6 +543,7 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         AccountOutcome::Account(initialized) => initialized,
         AccountOutcome::TimedOut | AccountOutcome::Failed => {
             return ProviderStatus {
+                account: Default::default(),
                 version,
                 ..installed
             };
@@ -487,8 +553,25 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         custom_endpoint_host(env.get("ANTHROPIC_BASE_URL").map(String::as_str)).is_some();
     let authenticated = custom_endpoint || account_authenticated(account.as_ref());
     ProviderStatus {
+        account: account_metadata(account.as_ref(), custom_endpoint),
         version,
-        authenticated: Some(authenticated),
+        authenticated: if authenticated
+            && !custom_endpoint
+            && account.as_ref().is_none_or(|account| {
+                [
+                    "apiProvider",
+                    "email",
+                    "subscriptionType",
+                    "apiKeySource",
+                    "tokenSource",
+                ]
+                .iter()
+                .all(|key| non_empty(account, key).is_none_or(|v| v == "none" || v == "firstParty"))
+            }) {
+            None
+        } else {
+            Some(authenticated)
+        },
         models,
         ..installed
     }
@@ -509,6 +592,31 @@ mod tests {
         assert_eq!(parse_version("x2.0.1 1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(parse_version("1.2.34abc"), None);
         assert_eq!(parse_version("no version"), None);
+    }
+
+    #[test]
+    fn subscription_labels_follow_t3() {
+        assert_eq!(
+            subscription_label("Claude Ultra"),
+            "Claude Ultra Subscription"
+        );
+        assert_eq!(subscription_label("max"), "Claude Max Subscription");
+        assert_eq!(
+            subscription_label("claude_max_20x_subscription"),
+            "Claude Ultra Subscription"
+        );
+        assert_eq!(
+            subscription_label("Claude Pro Subscription"),
+            "Claude Pro Subscription"
+        );
+        assert_eq!(
+            subscription_label("business_subscription"),
+            "Claude Business Subscription"
+        );
+        assert_eq!(
+            subscription_label("team plus"),
+            "Claude Team Plus Subscription"
+        );
     }
 
     #[test]

@@ -55,6 +55,14 @@ export function effectiveEffort(agent: AgentView | undefined, model: string, exp
   return agent?.models.find((entry) => entry.modelId === model)?.defaultEffort ?? "";
 }
 
+function reasoningLabel(level: string, model: ModelView | undefined): string {
+  const name = model?.effortNames?.find((entry) => entry.id === level)?.name;
+  if (name) return name;
+  if (level === "default") return t("picker.default");
+  if (level === "off") return t("effort.off");
+  return effortLabel(level);
+}
+
 function fastTier(agent: AgentView | undefined, model: string): boolean {
   if (!agent) return false;
   const tier = agentSettings(agent.agentId).serviceTier;
@@ -93,6 +101,7 @@ type EffortListProps = {
   efforts: string[];
   effort: string;
   defaultEffort: string;
+  model: ModelView | undefined;
   onChoose: (effort: string) => void;
 };
 
@@ -105,16 +114,24 @@ function EffortList(props: EffortListProps) {
       <View class="gap-0.5 px-1.5 pt-1.5">
         <If when={props.efforts.length > 0} else={<PickerNote text={t("picker.noEffort")} />}>
           <Each of={props.efforts}>
-            {(entry) => (
-              <PickerRow
-                testID={`effort-${entry()}`}
-                label={effortLabel(entry())}
-                note={props.defaultEffort === entry() ? t("picker.default") : undefined}
-                highlight={false}
-                checked={props.effort === entry()}
-                onPress={() => props.onChoose(entry())}
-              />
-            )}
+            {(entry) => {
+              const label = () => reasoningLabel(entry(), props.model);
+              const note = () => {
+                const fallback = t("picker.default");
+                return props.defaultEffort === entry() &&
+                  label().toLowerCase() !== "default" && label() !== fallback ? fallback : undefined;
+              };
+              return (
+                <PickerRow
+                  testID={`effort-${entry()}`}
+                  label={label()}
+                  note={note()}
+                  highlight={false}
+                  checked={props.effort === entry()}
+                  onPress={() => props.onChoose(entry())}
+                />
+              );
+            }}
           </Each>
         </If>
       </View>
@@ -233,6 +250,7 @@ function PickerBody(props: ModelPickerProps) {
       efforts={levels()}
       effort={effort()}
       defaultEffort={chosenModel()?.defaultEffort ?? ""}
+      model={chosenModel()}
       onChoose={chooseEffort}
     />
   );
@@ -305,6 +323,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const agent = () => props.catalog.find((entry) => entry.agentId === props.agentId);
   const model = () => effectiveModel(agent(), props.model);
   const effort = () => effectiveEffort(agent(), model(), props.effort);
+  const selected = () => agent()?.models.find((entry) => entry.modelId === model());
   return (
     <Popover
       open={open()}
@@ -317,7 +336,7 @@ export function ModelPicker(props: ModelPickerProps) {
           testID={props.testID}
           leading={<If when={agent()}>{(found) => <AgentLogo kind={found().kind} size={14} testID={`${props.testID}-logo`} />}</If>}
           label={pickerName(agent(), props.agentId, model())}
-          detail={effort() ? effortLabel(effort()) : undefined}
+          detail={effort() ? reasoningLabel(effort(), selected()) : undefined}
           detailTestID={`${props.testID}-effort`}
           detailIcon={fastTier(agent(), model()) ? "zap" : undefined}
         />
