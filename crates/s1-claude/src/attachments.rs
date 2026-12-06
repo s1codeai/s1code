@@ -227,20 +227,7 @@ pub fn pdf_page_count(bytes: &[u8]) -> Option<u32> {
             previous = b"";
         }
         if byte == b'(' {
-            let mut depth = 1;
-            i += 1;
-            while i < bytes.len() && depth > 0 {
-                match bytes[i] {
-                    b'\\' => i += 1,
-                    b'(' => depth += 1,
-                    b')' => depth -= 1,
-                    _ => {}
-                }
-                i += 1;
-            }
-            if depth != 0 {
-                return None;
-            }
+            i = skip_literal_string(bytes, i)?;
             previous = b"";
             continue;
         }
@@ -284,31 +271,52 @@ pub fn pdf_page_count(bytes: &[u8]) -> Option<u32> {
             }
         }
         if previous == b"/Count" {
-            let digits = std::str::from_utf8(token).ok()?;
-            let valid = digits.len() <= 9
-                && digits.bytes().all(|b| b.is_ascii_digit())
-                && !digits.starts_with('0');
-            if !valid {
-                return None;
-            }
-            let mut next = i;
-            while next < bytes.len() {
-                if bytes[next] <= b' ' {
-                    next += 1;
-                } else if bytes[next] == b'%' {
-                    next = skip_comment(bytes, next);
-                } else {
-                    break;
-                }
-            }
-            if next < bytes.len() && !is_delimiter(bytes[next]) {
-                return None;
-            }
-            count = count.max(digits.parse().ok()?);
+            count = count.max(page_count_value(bytes, token, i)?);
         }
         previous = token;
     }
     (catalog && page_tree && pages > 0 && count == pages).then_some(pages)
+}
+
+fn skip_literal_string(bytes: &[u8], mut i: usize) -> Option<usize> {
+    let mut depth = 1;
+    i += 1;
+    while i < bytes.len() && depth > 0 {
+        match bytes[i] {
+            b'\\' => i += 1,
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    if depth != 0 {
+        return None;
+    }
+    Some(i)
+}
+
+fn page_count_value(bytes: &[u8], token: &[u8], end: usize) -> Option<u32> {
+    let digits = std::str::from_utf8(token).ok()?;
+    let valid =
+        digits.len() <= 9 && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0');
+    if !valid {
+        return None;
+    }
+    let mut next = end;
+    while next < bytes.len() {
+        if bytes[next] <= b' ' {
+            next += 1;
+        } else if bytes[next] == b'%' {
+            next = skip_comment(bytes, next);
+        } else {
+            break;
+        }
+    }
+    if next < bytes.len() && !is_delimiter(bytes[next]) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 #[cfg(test)]

@@ -358,56 +358,80 @@ impl Turn {
         }
 
         let first_sight = uuid.is_empty() || self.snapshots.insert(uuid.clone());
+        let (unstreamed, streamed_reply) = if first_sight {
+            self.snapshot_blocks(content, &message_id, &model, out)
+        } else {
+            (Vec::new(), false)
+        };
+        if first_sight && streamed_reply && unstreamed.concat().is_empty() && !uuid.is_empty() {
+            self.emitted_items.insert(uuid.clone());
+        }
+        self.emit_assistant_text(content, &uuid, streamed_reply, &unstreamed, out);
+        self.start_assistant_tools(content, out);
+    }
+
+    fn snapshot_blocks(
+        &mut self,
+        content: &[Value],
+        message_id: &str,
+        model: &str,
+        out: &mut Vec<DriverEvent>,
+    ) -> (Vec<String>, bool) {
         let mut unstreamed: Vec<String> = Vec::new();
         let mut streamed_reply = false;
-        if first_sight {
-            for block in content {
-                let kind = str_of(block, "type");
-                if kind == Some("text") {
-                    let n = Self::next_index(&mut self.snapshot_counters, &message_id, false);
-                    let key = format!("{message_id}:text:{n}");
-                    let text = str_of(block, "text").unwrap_or_default();
-                    if self.blocks.contains_key(&key) {
-                        let final_text = self.complete(&key, Some(text), out);
-                        if !final_text.is_empty() {
-                            streamed_reply = true;
-                        }
-                    } else {
-                        unstreamed.push(text.to_owned());
+        for block in content {
+            let kind = str_of(block, "type");
+            if kind == Some("text") {
+                let n = Self::next_index(&mut self.snapshot_counters, message_id, false);
+                let key = format!("{message_id}:text:{n}");
+                let text = str_of(block, "text").unwrap_or_default();
+                if self.blocks.contains_key(&key) {
+                    let final_text = self.complete(&key, Some(text), out);
+                    if !final_text.is_empty() {
+                        streamed_reply = true;
                     }
+                } else {
+                    unstreamed.push(text.to_owned());
                 }
-                if kind != Some("thinking") {
-                    let update = self.last_thinking.take();
-                    if kind == Some("tool_use")
-                        && let Some(update) = update
-                        && !update.text.trim().is_empty()
-                        && update.message_id == message_id
-                        && update.follows_thinking
-                        && writes_updates_as_thinking(&model)
-                    {
-                        let key = format!("{}:text", update.key);
-                        self.emit_whole(&key, &update.text, out);
-                    }
-                    continue;
+            }
+            if kind != Some("thinking") {
+                let update = self.last_thinking.take();
+                if kind == Some("tool_use")
+                    && let Some(update) = update
+                    && !update.text.trim().is_empty()
+                    && update.message_id == message_id
+                    && update.follows_thinking
+                    && writes_updates_as_thinking(model)
+                {
+                    let key = format!("{}:text", update.key);
+                    self.emit_whole(&key, &update.text, out);
                 }
-                let n = Self::next_index(&mut self.snapshot_counters, &message_id, true);
-                let key = format!("{message_id}:thinking:{n}");
-                self.block_mut(&key, DeltaChannel::Thought);
-                let thinking = str_of(block, "thinking").unwrap_or_default().to_owned();
-                let completed = self.complete(&key, Some(&thinking), out);
-                let previous = self.last_thinking.take();
-                self.last_thinking = Some(LastThinking {
-                    message_id: message_id.clone(),
-                    key,
-                    text: completed,
-                    follows_thinking: previous.is_some_and(|p| p.message_id == message_id),
-                });
+                continue;
             }
-            if streamed_reply && unstreamed.concat().is_empty() && !uuid.is_empty() {
-                self.emitted_items.insert(uuid.clone());
-            }
+            let n = Self::next_index(&mut self.snapshot_counters, message_id, true);
+            let key = format!("{message_id}:thinking:{n}");
+            self.block_mut(&key, DeltaChannel::Thought);
+            let thinking = str_of(block, "thinking").unwrap_or_default().to_owned();
+            let completed = self.complete(&key, Some(&thinking), out);
+            let previous = self.last_thinking.take();
+            self.last_thinking = Some(LastThinking {
+                message_id: message_id.to_owned(),
+                key,
+                text: completed,
+                follows_thinking: previous.is_some_and(|p| p.message_id == message_id),
+            });
         }
+        (unstreamed, streamed_reply)
+    }
 
+    fn emit_assistant_text(
+        &mut self,
+        content: &[Value],
+        uuid: &str,
+        streamed_reply: bool,
+        unstreamed: &[String],
+        out: &mut Vec<DriverEvent>,
+    ) {
         let all_text: String = content
             .iter()
             .filter(|b| str_of(b, "type") == Some("text"))
@@ -419,9 +443,11 @@ impl Turn {
             } else {
                 all_text
             };
-            self.emit_whole(&uuid, &text, out);
+            self.emit_whole(uuid, &text, out);
         }
+    }
 
+    fn start_assistant_tools(&mut self, content: &[Value], out: &mut Vec<DriverEvent>) {
         for block in content {
             if str_of(block, "type") != Some("tool_use") {
                 continue;

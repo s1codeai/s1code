@@ -447,7 +447,6 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
 
 pub fn project(child: &str, parent: &str, steps: &[Step]) -> Projection {
     let mut projection = Projection::default();
-    let key = |index: u64, part: &str| format!("{child}:step:{index}:{part}");
     let mut reported_at = None;
     let mut index = 0;
     while index < steps.len() {
@@ -459,10 +458,7 @@ pub fn project(child: &str, parent: &str, steps: &[Step]) -> Projection {
                     continue;
                 }
                 if let Some(text) = step.content.as_deref().and_then(delivered) {
-                    projection.entries.push(Entry::Prompt {
-                        key: key(step.step_index, "prompt"),
-                        text,
-                    });
+                    push_prompt(&mut projection, child, step, text);
                     reported_at = None;
                 }
             }
@@ -473,10 +469,7 @@ pub fn project(child: &str, parent: &str, steps: &[Step]) -> Projection {
                     .map(str::trim)
                     .filter(|t| !t.is_empty())
                 {
-                    projection.entries.push(Entry::Prompt {
-                        key: key(step.step_index, "prompt"),
-                        text: text.to_owned(),
-                    });
+                    push_prompt(&mut projection, child, step, text.to_owned());
                     reported_at = None;
                 }
             }
@@ -484,93 +477,127 @@ pub fn project(child: &str, parent: &str, steps: &[Step]) -> Projection {
                 if reported_at.is_some() && step.tool_calls.is_empty() {
                     continue;
                 }
-                let done = step
-                    .status
-                    .as_deref()
-                    .is_none_or(|s| s.eq_ignore_ascii_case("DONE"));
-                if let Some(thinking) = step
-                    .thinking
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    && done
-                {
-                    projection.entries.push(Entry::Text {
-                        key: key(step.step_index, "thinking"),
-                        channel: DeltaChannel::Thought,
-                        text: thinking.to_owned(),
-                    });
-                }
-                if let Some(content) = step
-                    .content
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    && done
-                {
-                    projection.entries.push(Entry::Text {
-                        key: key(step.step_index, "text"),
-                        channel: DeltaChannel::Message,
-                        text: content.to_owned(),
-                    });
-                }
-                let mut results = Vec::new();
-                while results.len() < step.tool_calls.len()
-                    && let Some(next) = steps.get(index)
-                {
-                    if next.kind == "CHECKPOINT" {
-                        index += 1;
-                        continue;
-                    }
-                    if NOT_RESULTS.contains(&next.kind.as_str()) {
-                        break;
-                    }
-                    results.push(next);
-                    index += 1;
-                }
-                for (call_index, call) in step.tool_calls.iter().enumerate() {
-                    let args = decoded_args(call.args.as_ref());
-                    if call.name == "send_message"
-                        && arg(&args, &["Recipient", "recipient"]) == Some(parent)
-                    {
-                        if let Some(message) = arg(&args, &["Message", "message"]) {
-                            projection.entries.push(Entry::Text {
-                                key: key(step.step_index, &format!("report:{call_index}")),
-                                channel: DeltaChannel::Message,
-                                text: message.to_owned(),
-                            });
-                            projection.report = Some(message.to_owned());
-                            reported_at = Some(step.step_index);
-                        }
-                        continue;
-                    }
-                    let result = results.get(call_index).copied();
-                    let output = cleaned(result.and_then(|r| r.content.as_deref()));
-                    projection.entries.push(Entry::Tool {
-                        key: key(step.step_index, &format!("tool:{call_index}")),
-                        name: call.name.clone(),
-                        status: result_status(result),
-                        body: tool_body(&call.name, &args, output.as_deref()),
-                        args,
-                    });
+                push_planner_text(&mut projection, child, step);
+                let results = collect_results(steps, &mut index, step.tool_calls.len());
+                if push_tool_calls(&mut projection, child, parent, step, &results) {
+                    reported_at = Some(step.step_index);
                 }
             }
             _ => {}
         }
     }
-    projection.settled = steps
+    projection.settled = is_settled(steps);
+    projection
+}
+
+fn step_key(child: &str, index: u64, part: &str) -> String {
+    format!("{child}:step:{index}:{part}")
+}
+
+fn push_prompt(projection: &mut Projection, child: &str, step: &Step, text: String) {
+    projection.entries.push(Entry::Prompt {
+        key: step_key(child, step.step_index, "prompt"),
+        text,
+    });
+}
+
+fn push_planner_text(projection: &mut Projection, child: &str, step: &Step) {
+    let done = is_done(step);
+    if let Some(thinking) = step
+        .thinking
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        && done
+    {
+        projection.entries.push(Entry::Text {
+            key: step_key(child, step.step_index, "thinking"),
+            channel: DeltaChannel::Thought,
+            text: thinking.to_owned(),
+        });
+    }
+    if let Some(content) = step
+        .content
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        && done
+    {
+        projection.entries.push(Entry::Text {
+            key: step_key(child, step.step_index, "text"),
+            channel: DeltaChannel::Message,
+            text: content.to_owned(),
+        });
+    }
+}
+
+fn collect_results<'a>(steps: &'a [Step], index: &mut usize, wanted: usize) -> Vec<&'a Step> {
+    let mut results = Vec::new();
+    while results.len() < wanted
+        && let Some(next) = steps.get(*index)
+    {
+        if next.kind == "CHECKPOINT" {
+            *index += 1;
+            continue;
+        }
+        if NOT_RESULTS.contains(&next.kind.as_str()) {
+            break;
+        }
+        results.push(next);
+        *index += 1;
+    }
+    results
+}
+
+fn push_tool_calls(
+    projection: &mut Projection,
+    child: &str,
+    parent: &str,
+    step: &Step,
+    results: &[&Step],
+) -> bool {
+    let mut reported = false;
+    for (call_index, call) in step.tool_calls.iter().enumerate() {
+        let args = decoded_args(call.args.as_ref());
+        if call.name == "send_message" && arg(&args, &["Recipient", "recipient"]) == Some(parent) {
+            if let Some(message) = arg(&args, &["Message", "message"]) {
+                projection.entries.push(Entry::Text {
+                    key: step_key(child, step.step_index, &format!("report:{call_index}")),
+                    channel: DeltaChannel::Message,
+                    text: message.to_owned(),
+                });
+                projection.report = Some(message.to_owned());
+                reported = true;
+            }
+            continue;
+        }
+        let result = results.get(call_index).copied();
+        let output = cleaned(result.and_then(|r| r.content.as_deref()));
+        projection.entries.push(Entry::Tool {
+            key: step_key(child, step.step_index, &format!("tool:{call_index}")),
+            name: call.name.clone(),
+            status: result_status(result),
+            body: tool_body(&call.name, &args, output.as_deref()),
+            args,
+        });
+    }
+    reported
+}
+
+fn is_settled(steps: &[Step]) -> bool {
+    steps
         .iter()
         .rev()
         .find(|step| step.kind != "CHECKPOINT" && step.kind != "ERROR_MESSAGE")
         .is_some_and(|step| {
-            step.kind == "PLANNER_RESPONSE"
-                && step.tool_calls.is_empty()
-                && step
-                    .status
-                    .as_deref()
-                    .is_none_or(|s| s.eq_ignore_ascii_case("DONE"))
-        });
-    projection
+            step.kind == "PLANNER_RESPONSE" && step.tool_calls.is_empty() && is_done(step)
+        })
+}
+
+fn is_done(step: &Step) -> bool {
+    step.status
+        .as_deref()
+        .is_none_or(|s| s.eq_ignore_ascii_case("DONE"))
 }
 
 pub fn same_call(name: &str, args: &Map<String, Value>, acp: &Value) -> bool {

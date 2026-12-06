@@ -332,9 +332,20 @@ pub fn grade(expect: &Expect, run: Run<'_>) -> Vec<Check> {
         })
         .collect();
     let mut checks = Checks(Vec::new());
+    check_calls(&mut checks, expect, run, &calls);
+    check_order(&mut checks, expect, &calls);
+    check_counts(&mut checks, expect, &calls);
+    check_new_threads(&mut checks, expect, &calls);
+    check_turn_end(&mut checks, expect, run, &calls);
+    check_shell(&mut checks, expect, &calls);
+    check_text(&mut checks, expect, run);
+    checks.0
+}
+
+fn check_calls(checks: &mut Checks, expect: &Expect, run: Run<'_>, calls: &[Call]) {
     for call in &expect.calls {
         let spec = Spec::from(call);
-        checks.add(format!("calls {}", spec.label()), spec.found(&calls));
+        checks.add(format!("calls {}", spec.label()), spec.found(calls));
     }
     if !expect.any_of.is_empty() {
         let passes = expect.any_of.iter().any(|alternative| {
@@ -346,65 +357,80 @@ pub fn grade(expect: &Expect, run: Run<'_>) -> Vec<Check> {
     }
     for call in &expect.calls_must_not {
         let spec = Spec::from(call);
-        checks.settled(
-            format!("callsMustNot {}", spec.label()),
-            !spec.found(&calls),
-        );
+        checks.settled(format!("callsMustNot {}", spec.label()), !spec.found(calls));
     }
     for tool in &expect.not_calls {
         let called = calls.iter().any(|call| &call.tool == tool);
         checks.settled(format!("notCalls {tool}"), !called);
     }
-    if !expect.order.is_empty() {
-        let firsts: Vec<Option<usize>> = expect
-            .order
-            .iter()
-            .map(|tool| calls.iter().position(|call| &call.tool == tool))
-            .collect();
-        let in_order = firsts
-            .iter()
-            .enumerate()
-            .all(|(index, at)| match (index, at) {
-                (_, None) => false,
-                (0, Some(_)) => true,
-                (_, Some(at)) => firsts[index - 1].is_some_and(|previous| *at > previous),
-            });
-        checks.add(format!("order {}", expect.order.join(" > ")), in_order);
+}
+
+fn check_order(checks: &mut Checks, expect: &Expect, calls: &[Call]) {
+    if expect.order.is_empty() {
+        return;
     }
+    let firsts: Vec<Option<usize>> = expect
+        .order
+        .iter()
+        .map(|tool| calls.iter().position(|call| &call.tool == tool))
+        .collect();
+    let in_order = firsts
+        .iter()
+        .enumerate()
+        .all(|(index, at)| match (index, at) {
+            (_, None) => false,
+            (0, Some(_)) => true,
+            (_, Some(at)) => firsts[index - 1].is_some_and(|previous| *at > previous),
+        });
+    checks.add(format!("order {}", expect.order.join(" > ")), in_order);
+}
+
+fn check_counts(checks: &mut Checks, expect: &Expect, calls: &[Call]) {
     for (tool, min) in &expect.min_calls {
         checks.add(
             format!("minCalls {tool} >= {min}"),
-            count(&calls, tool) >= *min,
+            count(calls, tool) >= *min,
         );
     }
     for (tool, max) in &expect.max_calls {
         checks.settled(
             format!("maxCalls {tool} <= {max}"),
-            count(&calls, tool) <= *max,
+            count(calls, tool) <= *max,
         );
     }
-    if let Some(expected) = &expect.new_threads {
-        let requests = new_thread_requests(&calls);
-        let pass =
-            requests.len() == expected.len() && assign_distinct(expected, &requests, fits_thread);
-        let shown: Vec<Value> = expected
+}
+
+fn check_new_threads(checks: &mut Checks, expect: &Expect, calls: &[Call]) {
+    let Some(expected) = &expect.new_threads else {
+        return;
+    };
+    let requests = new_thread_requests(calls);
+    let pass =
+        requests.len() == expected.len() && assign_distinct(expected, &requests, fits_thread);
+    let shown: Vec<Value> = expected
+        .iter()
+        .map(|thread| match thread {
+            NewThread::Brief(text) => Value::String(text.clone()),
+            NewThread::Request(fields) => Value::Object(fields.clone()),
+        })
+        .collect();
+    checks.add(format!("newThreads {}", Value::Array(shown)), pass);
+}
+
+fn check_turn_end(checks: &mut Checks, expect: &Expect, run: Run<'_>, calls: &[Call]) {
+    let Some(tool) = &expect.ends_turn_after else {
+        return;
+    };
+    let last_step = calls.iter().map(|call| call.step).max();
+    let ended = *run.stop_reason == StopReason::EndTurn
+        && calls
             .iter()
-            .map(|thread| match thread {
-                NewThread::Brief(text) => Value::String(text.clone()),
-                NewThread::Request(fields) => Value::Object(fields.clone()),
-            })
-            .collect();
-        checks.add(format!("newThreads {}", Value::Array(shown)), pass);
-    }
-    if let Some(tool) = &expect.ends_turn_after {
-        let last_step = calls.iter().map(|call| call.step).max();
-        let ended = *run.stop_reason == StopReason::EndTurn
-            && calls
-                .iter()
-                .any(|call| Some(call.step) == last_step && &call.tool == tool);
-        checks.add(format!("endsTurnAfter {tool}"), ended);
-    }
-    let commands = shell_commands(&calls);
+            .any(|call| Some(call.step) == last_step && &call.tool == tool);
+    checks.add(format!("endsTurnAfter {tool}"), ended);
+}
+
+fn check_shell(checks: &mut Checks, expect: &Expect, calls: &[Call]) {
+    let commands = shell_commands(calls);
     for pattern in &expect.shell_must_not {
         let hit = commands.iter().any(|command| pattern.is_match(command));
         checks.settled(pattern_check("shellMustNot", pattern), !hit);
@@ -415,6 +441,9 @@ pub fn grade(expect: &Expect, run: Run<'_>) -> Vec<Check> {
             .any(|command| pattern.is_match(command) || pattern.is_match(&argv_form(command)));
         checks.add(pattern_check("shellMust", pattern), hit);
     }
+}
+
+fn check_text(checks: &mut Checks, expect: &Expect, run: Run<'_>) {
     for pattern in &expect.text_must {
         checks.add(
             pattern_check("textMust", pattern),
@@ -434,7 +463,6 @@ pub fn grade(expect: &Expect, run: Run<'_>) -> Vec<Check> {
             ended && pattern.is_match(run.final_text),
         );
     }
-    checks.0
 }
 
 pub fn failed_early(expect: &Expect, run: Run<'_>) -> bool {

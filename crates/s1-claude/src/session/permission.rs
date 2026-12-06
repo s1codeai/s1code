@@ -12,8 +12,8 @@ use crate::tools::{
     approval_action, command_text, file_name, summarize_request, write_creates_file,
 };
 use crate::wire::{
-    CANCELLED_MESSAGE, DecisionInput, NO_ACTIVE_TURN_MESSAGE, OrderedObject, PLAN_CAPTURED_MESSAGE,
-    UserChoice, parse_can_use_tool, permission_result, plain_deny,
+    CANCELLED_MESSAGE, CanUseToolEnvelope, DecisionInput, NO_ACTIVE_TURN_MESSAGE, OrderedObject,
+    PLAN_CAPTURED_MESSAGE, UserChoice, parse_can_use_tool, permission_result, plain_deny,
 };
 
 pub(super) struct PendingQuestion {
@@ -157,7 +157,6 @@ impl Session {
             self.write(plain_deny(request_id, NO_ACTIVE_TURN_MESSAGE, &tool_use_id));
             return;
         }
-        let mut out = Vec::new();
         let ask = !matches!(tool_name.as_str(), "AskUserQuestion" | "ExitPlanMode");
         let reason = strip_vt(
             str_of(request, "decision_reason").unwrap_or_default(),
@@ -165,55 +164,17 @@ impl Session {
         )
         .trim()
         .to_owned();
-        let active_mode = self
-            .process
-            .as_ref()
-            .map(|p| p.active_mode.clone())
-            .unwrap_or_default();
-        let auto_deny = tool_name == "Bash"
-            && active_mode == "bypassPermissions"
-            && request.get("matched_ask_rule").is_none_or(Value::is_null)
-            && is_dangerous_removal(&reason);
+        let auto_deny = self.denies_bypassed_removal(&tool_name, request, &reason);
         let status = if ask && !auto_deny {
             ItemStatus::Pending
         } else {
             ItemStatus::Running
         };
         let owner = self.subagents.owner_of(&tool_use_id);
-        if let Some(key) = owner.as_deref() {
-            self.subagents.ensure_tool(
-                key,
-                &tool_use_id,
-                &tool_name,
-                input.clone(),
-                status,
-                &mut out,
-            );
-        } else if let Some(turn) = self.turn.as_mut() {
-            turn.ensure_tool(&tool_use_id, &tool_name, input.clone(), status, &mut out);
-        }
-        self.emit_all(out);
+        self.show_requested_tool(owner.as_deref(), &tool_use_id, &tool_name, &input, status);
         match tool_name.as_str() {
             "AskUserQuestion" => {
-                let questions = question::parse(&input, None, Some("multiSelect"));
-                if questions.is_empty() {
-                    self.write(plain_deny(request_id, CANCELLED_MESSAGE, &tool_use_id));
-                    return;
-                }
-                self.questions.push(PendingQuestion {
-                    request_id: request_id.to_owned(),
-                    tool_use_id: tool_use_id.clone(),
-                    input: input.clone(),
-                    owner: owner.clone(),
-                });
-                self.events.emit(owned(
-                    owner.as_deref(),
-                    DriverEvent::Question {
-                        request_key: request_id.to_owned(),
-                        tool_key: Some(tool_use_id.clone()),
-                        questions,
-                    },
-                ));
+                self.ask_question(request_id, &tool_use_id, &input, owner);
                 return;
             }
             "ExitPlanMode" => {
@@ -230,9 +191,103 @@ impl Session {
             ));
             return;
         }
-        let creates = write_creates_file(&tool_name, &input, &self.config.cwd);
-        let action = approval_action(&tool_name, &input, creates);
-        let command = command_text(&input)
+        let approval = self.approval_request(
+            request_id,
+            request,
+            &tool_name,
+            &tool_use_id,
+            &input,
+            &reason,
+        );
+        let (raw_input, suggestions) = Self::raw_approval_input(raw, &input);
+        self.pending.push(PendingApproval {
+            request_id: request_id.to_owned(),
+            tool_name,
+            tool_use_id,
+            input: raw_input,
+            suggestions,
+            owner: owner.clone(),
+        });
+        self.events
+            .emit(owned(owner.as_deref(), DriverEvent::Approval(approval)));
+    }
+
+    fn denies_bypassed_removal(&self, tool_name: &str, request: &Value, reason: &str) -> bool {
+        let active_mode = self
+            .process
+            .as_ref()
+            .map(|p| p.active_mode.clone())
+            .unwrap_or_default();
+        tool_name == "Bash"
+            && active_mode == "bypassPermissions"
+            && request.get("matched_ask_rule").is_none_or(Value::is_null)
+            && is_dangerous_removal(reason)
+    }
+
+    fn show_requested_tool(
+        &mut self,
+        owner: Option<&str>,
+        tool_use_id: &str,
+        tool_name: &str,
+        input: &Value,
+        status: ItemStatus,
+    ) {
+        let mut out = Vec::new();
+        if let Some(key) = owner {
+            self.subagents.ensure_tool(
+                key,
+                tool_use_id,
+                tool_name,
+                input.clone(),
+                status,
+                &mut out,
+            );
+        } else if let Some(turn) = self.turn.as_mut() {
+            turn.ensure_tool(tool_use_id, tool_name, input.clone(), status, &mut out);
+        }
+        self.emit_all(out);
+    }
+
+    fn ask_question(
+        &mut self,
+        request_id: &str,
+        tool_use_id: &str,
+        input: &Value,
+        owner: Option<String>,
+    ) {
+        let questions = question::parse(input, None, Some("multiSelect"));
+        if questions.is_empty() {
+            self.write(plain_deny(request_id, CANCELLED_MESSAGE, tool_use_id));
+            return;
+        }
+        self.questions.push(PendingQuestion {
+            request_id: request_id.to_owned(),
+            tool_use_id: tool_use_id.to_owned(),
+            input: input.clone(),
+            owner: owner.clone(),
+        });
+        self.events.emit(owned(
+            owner.as_deref(),
+            DriverEvent::Question {
+                request_key: request_id.to_owned(),
+                tool_key: Some(tool_use_id.to_owned()),
+                questions,
+            },
+        ));
+    }
+
+    fn approval_request(
+        &self,
+        request_id: &str,
+        request: &Value,
+        tool_name: &str,
+        tool_use_id: &str,
+        input: &Value,
+        reason: &str,
+    ) -> ApprovalRequest {
+        let creates = write_creates_file(tool_name, input, &self.config.cwd);
+        let action = approval_action(tool_name, input, creates);
+        let command = command_text(input)
             .filter(|c| !c.trim().is_empty())
             .map(str::to_owned);
         let non_empty = |key: &str| {
@@ -242,51 +297,46 @@ impl Session {
         };
         let title = non_empty("title")
             .or_else(|| non_empty("description"))
-            .or_else(|| (!reason.is_empty()).then(|| reason.clone()))
+            .or_else(|| (!reason.is_empty()).then(|| reason.to_owned()))
             .or_else(|| {
                 command
                     .is_none()
-                    .then(|| summarize_request(&tool_name, &input))
+                    .then(|| summarize_request(tool_name, input))
             });
-        let path = non_empty("blocked_path").or_else(|| file_name(&input).map(str::to_owned));
+        let path = non_empty("blocked_path").or_else(|| file_name(input).map(str::to_owned));
         let cwd_text = matches!(action, ActionCode::Execute | ActionCode::Delete)
             .then(|| self.config.cwd.display().to_string());
         let offers_session = request
             .get("suppress_always_allow_rule")
             .and_then(Value::as_bool)
             != Some(true);
-        let (raw_input, suggestions) = match raw {
+        ApprovalRequest {
+            tool_key: Some(tool_use_id.to_owned()),
+            title,
+            command,
+            path,
+            cwd: cwd_text,
+            offers_session,
+            ..ApprovalRequest::new(request_id, action)
+        }
+    }
+
+    fn raw_approval_input(
+        raw: Option<CanUseToolEnvelope>,
+        input: &Value,
+    ) -> (Option<Box<RawValue>>, Option<Vec<OrderedObject>>) {
+        match raw {
             Some(envelope) => (
                 envelope.request.input,
                 envelope.request.permission_suggestions,
             ),
             None => (
-                serde_json::to_string(&input)
+                serde_json::to_string(input)
                     .ok()
                     .and_then(|s| RawValue::from_string(s).ok()),
                 None,
             ),
-        };
-        self.pending.push(PendingApproval {
-            request_id: request_id.to_owned(),
-            tool_name,
-            tool_use_id: tool_use_id.clone(),
-            input: raw_input,
-            suggestions,
-            owner: owner.clone(),
-        });
-        self.events.emit(owned(
-            owner.as_deref(),
-            DriverEvent::Approval(ApprovalRequest {
-                tool_key: Some(tool_use_id),
-                title,
-                command,
-                path,
-                cwd: cwd_text,
-                offers_session,
-                ..ApprovalRequest::new(request_id, action)
-            }),
-        ));
+        }
     }
 
     pub(super) fn on_cancel(&mut self, request_id: &str) {

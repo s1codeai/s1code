@@ -43,19 +43,8 @@ impl Scanner<'_> {
     fn line(&mut self, start: usize, end: usize) {
         let text = &self.bytes[start..end];
         let indent = text.iter().take_while(|&&b| b == b' ').count();
-        if let Some(block) = &mut self.block {
-            if text.iter().all(u8::is_ascii_whitespace) {
-                return;
-            }
-            let inside = match block.content {
-                Some(content) => indent >= content,
-                None => block.parent.is_none_or(|parent| indent > parent),
-            };
-            if inside {
-                block.content.get_or_insert(indent);
-                return;
-            }
-            self.block = None;
+        if self.continues_block_scalar(text, indent) {
+            return;
         }
         let mut i = start;
         let mut node_start = true;
@@ -126,13 +115,7 @@ impl Scanner<'_> {
                     i += 1;
                 }
                 b'&' | b'!' if node_start => {
-                    i += self.bytes[i..end]
-                        .iter()
-                        .take_while(|&&b| {
-                            !b.is_ascii_whitespace()
-                                && !(self.flow > 0 && matches!(b, b',' | b']' | b'}'))
-                        })
-                        .count();
+                    i += self.property_len(i, end);
                 }
                 _ => {
                     if node_start {
@@ -150,6 +133,34 @@ impl Scanner<'_> {
                 content: None,
             });
         }
+    }
+
+    fn continues_block_scalar(&mut self, text: &[u8], indent: usize) -> bool {
+        let Some(block) = &mut self.block else {
+            return false;
+        };
+        if text.iter().all(u8::is_ascii_whitespace) {
+            return true;
+        }
+        let inside = match block.content {
+            Some(content) => indent >= content,
+            None => block.parent.is_none_or(|parent| indent > parent),
+        };
+        if inside {
+            block.content.get_or_insert(indent);
+            return true;
+        }
+        self.block = None;
+        false
+    }
+
+    fn property_len(&self, i: usize, end: usize) -> usize {
+        self.bytes[i..end]
+            .iter()
+            .take_while(|&&b| {
+                !b.is_ascii_whitespace() && !(self.flow > 0 && matches!(b, b',' | b']' | b'}'))
+            })
+            .count()
     }
 
     fn quoted(&mut self, mut i: usize, end: usize, quote: u8) -> usize {

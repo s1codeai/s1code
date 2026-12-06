@@ -257,7 +257,7 @@ mod tests {
             ServerMessage::Response(r) => {
                 assert_eq!(r.into_result().unwrap_err().code, ErrorCode::ThreadBusy)
             }
-            other => panic!("unexpected {other:?}"),
+            other @ ServerMessage::Event(_) => panic!("unexpected {other:?}"),
         }
 
         let event: ServerMessage = serde_json::from_value(json!({
@@ -270,7 +270,7 @@ mod tests {
                 assert_eq!(id.as_str(), "thr_01J");
                 assert_eq!(ev.event_type(), "turn_started");
             }
-            other => panic!("unexpected {other:?}"),
+            other @ ServerMessage::Response(_) => panic!("unexpected {other:?}"),
         }
     }
 

@@ -485,6 +485,12 @@ impl Turn<'_> {
 
     pub(super) async fn repair_parser(&mut self) -> Result<(), Stop> {
         let n = self.n;
+        self.inspect_parser(n).await?;
+        self.fix_parser(n).await?;
+        self.test_parser(n).await
+    }
+
+    async fn inspect_parser(&mut self, n: u32) -> Result<(), Stop> {
         self.text(
             &format!("think-{n}"),
             DeltaChannel::Thought,
@@ -526,7 +532,10 @@ impl Turn<'_> {
             preview: Some("src/parser.rs:1\ntests/parser.rs:4".into()),
         };
         self.run_tool(&format!("search-{n}"), search, self.pace)
-            .await?;
+            .await
+    }
+
+    async fn fix_parser(&mut self, n: u32) -> Result<(), Stop> {
         self.progress(&PARSER_PLAN, 1);
         self.text(
             &format!("explain-{n}"),
@@ -545,7 +554,10 @@ impl Turn<'_> {
             PARSER_BEFORE,
             PARSER_AFTER,
         );
-        self.run_tool(&format!("edit-{n}"), edit, self.pace).await?;
+        self.run_tool(&format!("edit-{n}"), edit, self.pace).await
+    }
+
+    async fn test_parser(&mut self, n: u32) -> Result<(), Stop> {
         self.progress(&PARSER_PLAN, 2);
         let exec_key = format!("exec-{n}");
         let pending = self.exec("cargo test", None, CommandOutput::default());

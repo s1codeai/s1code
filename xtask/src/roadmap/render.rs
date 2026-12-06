@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde_json::{Value, json};
 
-use super::model::{Milestone, Progress, Revision, State, StatusFile};
+use super::model::{Block, Item, Milestone, Progress, Revision, State, StatusFile};
 
 pub const BEGIN: &str = "<!-- roadmap:begin -->";
 pub const END: &str = "<!-- roadmap:end -->";
@@ -130,6 +130,24 @@ fn mermaid(revision: &Revision, out: &mut String) {
 pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
     let latest = &revisions[revisions.len() - 1];
     let mut out = String::new();
+    overview(latest, status, &mut out);
+    execution_order(latest, status, &mut out);
+    gate_table(latest, status, &mut out);
+    upcoming_items(latest, status, &mut out);
+    open_block_table(latest, status, &mut out);
+    let _ = writeln!(out, "\n### 依赖图\n");
+    let _ = writeln!(out, "粗箭头为关键路径上的依赖，虚线指向关卡。\n");
+    mermaid(latest, &mut out);
+
+    for milestone in &latest.milestones {
+        milestone_section(latest, milestone, status, &mut out);
+    }
+
+    revision_log(revisions, &mut out);
+    out
+}
+
+fn overview(latest: &Revision, status: &StatusFile, out: &mut String) {
     let state = match latest.state {
         State::Adopted => "已采纳",
         State::Draft => "草案，待开发者采纳",
@@ -148,7 +166,9 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
         latest.revision, latest.title, state, latest.date
     );
     let _ = writeln!(out, "**窗口内总进度**：{}。\n", progress_text(all));
+}
 
+fn execution_order(latest: &Revision, status: &StatusFile, out: &mut String) {
     let _ = writeln!(out, "### 执行顺序\n");
     let _ = writeln!(out, "| 里程碑 | 轨道 | 周次 | 依赖 | 进度 |");
     let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
@@ -170,30 +190,35 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
             progress_text(Progress::of(&milestone.items, status))
         );
     }
+}
 
-    if !latest.gates.is_empty() {
-        let _ = writeln!(out, "\n### 自举关卡\n");
-        let _ = writeln!(out, "| 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |");
-        let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
-        for gate in &latest.gates {
-            let items = latest
-                .milestones
-                .iter()
-                .filter(|m| gate.milestones.contains(&m.id))
-                .flat_map(|m| m.items.iter());
-            let _ = writeln!(
-                out,
-                "| {} {} | 第 {} 周 | {} | {} | {} |",
-                gate.id,
-                cell(&gate.name),
-                gate.week,
-                cell(&gate.criteria),
-                gate.milestones.join("、"),
-                progress_text(Progress::of(items, status))
-            );
-        }
+fn gate_table(latest: &Revision, status: &StatusFile, out: &mut String) {
+    if latest.gates.is_empty() {
+        return;
     }
+    let _ = writeln!(out, "\n### 自举关卡\n");
+    let _ = writeln!(out, "| 关卡 | 周末 | 标准 | 依赖里程碑 | 进度 |");
+    let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
+    for gate in &latest.gates {
+        let items = latest
+            .milestones
+            .iter()
+            .filter(|m| gate.milestones.contains(&m.id))
+            .flat_map(|m| m.items.iter());
+        let _ = writeln!(
+            out,
+            "| {} {} | 第 {} 周 | {} | {} | {} |",
+            gate.id,
+            cell(&gate.name),
+            gate.week,
+            cell(&gate.criteria),
+            gate.milestones.join("、"),
+            progress_text(Progress::of(items, status))
+        );
+    }
+}
 
+fn upcoming_items(latest: &Revision, status: &StatusFile, out: &mut String) {
     let upcoming: Vec<_> = latest
         .next
         .iter()
@@ -229,7 +254,9 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
             );
         }
     }
+}
 
+fn open_block_table(latest: &Revision, status: &StatusFile, out: &mut String) {
     let open_blocks: Vec<_> = latest
         .blocks
         .iter()
@@ -251,108 +278,125 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
         let _ = writeln!(out, "| 块 | 进度 | 前置 | 条目 | 范围 |");
         let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
         for block in open_blocks {
-            let items: Vec<_> = block
-                .items
-                .iter()
-                .filter_map(|id| latest.item(id).map(|(_, item)| item))
-                .collect();
-            let listed = block
-                .items
-                .iter()
-                .map(|id| match status.of(id) {
-                    super::model::Status::Done | super::model::Status::Dropped => {
-                        format!("~~`{id}`~~")
-                    }
-                    _ => format!("`{id}`"),
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            let after = if block.after.is_empty() {
-                "—".to_owned()
-            } else {
-                block
-                    .after
-                    .iter()
-                    .map(|id| format!("`{id}`"))
-                    .collect::<Vec<_>>()
-                    .join("、")
-            };
-            let _ = writeln!(
-                out,
-                "| `{}` {} | {} | {} | {} | {} |",
-                block.id,
-                cell(&block.name),
-                progress_text(Progress::of(items, status)),
-                after,
-                listed,
-                cell(block.goal.trim())
-            );
+            block_row(latest, block, status, out);
         }
     }
+}
 
-    let _ = writeln!(out, "\n### 依赖图\n");
-    let _ = writeln!(out, "粗箭头为关键路径上的依赖，虚线指向关卡。\n");
-    mermaid(latest, &mut out);
+fn block_row(latest: &Revision, block: &Block, status: &StatusFile, out: &mut String) {
+    let items: Vec<_> = block
+        .items
+        .iter()
+        .filter_map(|id| latest.item(id).map(|(_, item)| item))
+        .collect();
+    let listed = block
+        .items
+        .iter()
+        .map(|id| match status.of(id) {
+            super::model::Status::Done | super::model::Status::Dropped => {
+                format!("~~`{id}`~~")
+            }
+            _ => format!("`{id}`"),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let after = if block.after.is_empty() {
+        "—".to_owned()
+    } else {
+        block
+            .after
+            .iter()
+            .map(|id| format!("`{id}`"))
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    let _ = writeln!(
+        out,
+        "| `{}` {} | {} | {} | {} | {} |",
+        block.id,
+        cell(&block.name),
+        progress_text(Progress::of(items, status)),
+        after,
+        listed,
+        cell(block.goal.trim())
+    );
+}
 
-    for milestone in &latest.milestones {
-        let progress = Progress::of(&milestone.items, status);
-        let _ = writeln!(out, "\n### {}：{}\n", milestone.id, milestone.name);
-        if progress.status() == super::model::Status::Done {
-            delivered(latest, milestone, progress, status, &mut out);
-            continue;
-        }
-        let depends = if milestone.depends.is_empty() {
-            "无".to_owned()
-        } else {
-            milestone.depends.join("、")
-        };
+fn milestone_section(
+    latest: &Revision,
+    milestone: &Milestone,
+    status: &StatusFile,
+    out: &mut String,
+) {
+    let progress = Progress::of(&milestone.items, status);
+    let _ = writeln!(out, "\n### {}：{}\n", milestone.id, milestone.name);
+    if progress.status() == super::model::Status::Done {
+        delivered(latest, milestone, progress, status, out);
+        return;
+    }
+    let depends = if milestone.depends.is_empty() {
+        "无".to_owned()
+    } else {
+        milestone.depends.join("、")
+    };
+    let _ = writeln!(
+        out,
+        "**轨道**：{} · **周次**：{} · **依赖**：{} · **进度**：{}\n",
+        latest.track_name(&milestone.track),
+        schedule(latest, milestone),
+        depends,
+        progress_text(progress)
+    );
+    let _ = writeln!(out, "**目标。** {}\n", milestone.goal.trim());
+    let _ = writeln!(out, "**用户可见结果。** {}\n", milestone.result.trim());
+    item_table(milestone, status, out);
+    if !milestone.notes.trim().is_empty() {
+        out.push_str(milestone.notes.trim());
+        out.push('\n');
+    }
+}
+
+fn item_table(milestone: &Milestone, status: &StatusFile, out: &mut String) {
+    if milestone.items.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "| 状态 | 条目 | 范围项 | 工作量 | 分层 |");
+    let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
+    for item in &milestone.items {
+        let scope = item_scope(item, status);
         let _ = writeln!(
             out,
-            "**轨道**：{} · **周次**：{} · **依赖**：{} · **进度**：{}\n",
-            latest.track_name(&milestone.track),
-            schedule(latest, milestone),
-            depends,
-            progress_text(progress)
+            "| {} | `{}` | {} | {:?} | {} |",
+            status.of(&item.id).badge(),
+            item.id,
+            scope,
+            item.effort,
+            item.layers.join("、")
         );
-        let _ = writeln!(out, "**目标。** {}\n", milestone.goal.trim());
-        let _ = writeln!(out, "**用户可见结果。** {}\n", milestone.result.trim());
-        if !milestone.items.is_empty() {
-            let _ = writeln!(out, "| 状态 | 条目 | 范围项 | 工作量 | 分层 |");
-            let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
-            for item in &milestone.items {
-                let mut scope = format!("**{}**：{}", cell(&item.title), cell(item.detail.trim()));
-                if let Some(done) = &item.done {
-                    let _ = write!(scope, "<br>完成标准：{}", cell(done));
-                }
-                if let Some(entry) = status.items.get(&item.id) {
-                    if let Some(pr) = &entry.pr {
-                        let _ = write!(scope, "<br>[PR]({pr})");
-                    }
-                    if let Some(commit) = &entry.commit {
-                        let _ = write!(scope, "<br>提交 `{commit}`");
-                    }
-                    if let Some(note) = &entry.note {
-                        let _ = write!(scope, "<br>备注：{}", cell(note));
-                    }
-                }
-                let _ = writeln!(
-                    out,
-                    "| {} | `{}` | {} | {:?} | {} |",
-                    status.of(&item.id).badge(),
-                    item.id,
-                    scope,
-                    item.effort,
-                    item.layers.join("、")
-                );
-            }
-            out.push('\n');
+    }
+    out.push('\n');
+}
+
+fn item_scope(item: &Item, status: &StatusFile) -> String {
+    let mut scope = format!("**{}**：{}", cell(&item.title), cell(item.detail.trim()));
+    if let Some(done) = &item.done {
+        let _ = write!(scope, "<br>完成标准：{}", cell(done));
+    }
+    if let Some(entry) = status.items.get(&item.id) {
+        if let Some(pr) = &entry.pr {
+            let _ = write!(scope, "<br>[PR]({pr})");
         }
-        if !milestone.notes.trim().is_empty() {
-            out.push_str(milestone.notes.trim());
-            out.push('\n');
+        if let Some(commit) = &entry.commit {
+            let _ = write!(scope, "<br>提交 `{commit}`");
+        }
+        if let Some(note) = &entry.note {
+            let _ = write!(scope, "<br>备注：{}", cell(note));
         }
     }
+    scope
+}
 
+fn revision_log(revisions: &[Revision], out: &mut String) {
     let _ = writeln!(out, "\n### 修订记录\n");
     let _ = writeln!(
         out,
@@ -401,7 +445,6 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
             );
         }
     }
-    out
 }
 
 fn delivered(

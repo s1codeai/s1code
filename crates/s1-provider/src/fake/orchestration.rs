@@ -297,7 +297,7 @@ impl<'session> Turn<'session> {
                 self.mcp_call("delegate_task", json!({
                     "mode":"wait", "role":"test", "title":"Verify sidebar interactions",
                     "target":{"model":"sidebar-review"}, "task":"Check hover and context menus across both locales and drawer widths."
-                })).await?;
+                })).await
             }
             Flow::Delegate if self.variant == Some(Variant::Relay) => {
                 self.mcp_call(
@@ -306,77 +306,86 @@ impl<'session> Turn<'session> {
                         "target": {"model":"approvals"}, "task": "Review nested approvals", "title": "Nested approvals"
                     }),
                 )
-                .await?;
+                .await
             }
-            Flow::Delegate if self.variant == Some(Variant::Nested) => {
-                self.mcp_call(
-                    "delegate_task",
-                    json!({
-                        "target": {"model":"delegate-relay"}, "task": "Relay the review to a nested agent", "title": "Sandbox relay"
-                    }),
-                )
-                .await?;
-                if self.capabilities.questions {
-                    self.mcp_call(
-                        "delegate_task",
-                        json!({
-                            "target": {"model":"inbox-question"}, "task": "Pick the sandbox change", "title": "Sandbox question"
-                        }),
-                    )
-                    .await?;
-                }
-            }
-            Flow::Delegate => {
-                self.mcp_call(
-                    "delegate_task",
-                    json!({
-                        "target": {"model":"approvals"}, "task": "Review pending approvals", "title": "Sandbox approvals"
-                    }),
-                )
-                .await?;
-                self.mcp_call(
-                    "delegate_task",
-                    json!({
-                        "target": {"model": if self.capabilities.questions { "question" } else { "markdown" }}, "task": "Review parser cases",
-                        "title": "Sandbox questions", "mode": "wait"
-                    }),
-                )
-                .await?;
-            }
-            Flow::Worktree => {
-                if sandbox::sandbox_repo(self.cwd).await.is_none() {
-                    return self.message(sandbox::REQUIRED).await;
-                }
-                for (title, variant) in [
-                    ("Sandbox worktree A", "alpha"),
-                    ("Sandbox worktree B", "beta"),
-                ] {
-                    self.mcp_call("delegate_task", json!({
-                        "target": {"model": format!("edit-{variant}")}, "task": format!("Edit sandbox {variant}"), "title": title, "isolation": "worktree"
-                    })).await?;
-                }
-            }
-            Flow::Inbox => {
-                if !self.capabilities.questions {
-                    return self.message("Questions are unavailable.").await;
-                }
-                self.mcp_call(
-                    "s1_thread_launch",
-                    json!({
-                        "title": "Inbox question", "message": "Review the sandbox change", "modelSelection": {"instanceId":self.profile.id(),"model":"inbox-question"}
-                    }),
-                )
-                .await?;
-                self.mcp_call(
-                    "delegate_task",
-                    json!({
-                        "title": "Inbox child approval", "task": "Inspect the sandbox", "target":{"model":"inbox-approval"}
-                    }),
-                )
-                .await?;
-                self.inbox_approval().await?;
-            }
+            Flow::Delegate if self.variant == Some(Variant::Nested) => self.delegate_nested().await,
+            Flow::Delegate => self.delegate_reviews().await,
+            Flow::Worktree => self.delegate_worktrees().await,
+            Flow::Inbox => self.launch_inbox().await,
+        }
+    }
+
+    async fn delegate_nested(&mut self) -> Result<(), Stop> {
+        self.mcp_call(
+            "delegate_task",
+            json!({
+                "target": {"model":"delegate-relay"}, "task": "Relay the review to a nested agent", "title": "Sandbox relay"
+            }),
+        )
+        .await?;
+        if self.capabilities.questions {
+            self.mcp_call(
+                "delegate_task",
+                json!({
+                    "target": {"model":"inbox-question"}, "task": "Pick the sandbox change", "title": "Sandbox question"
+                }),
+            )
+            .await?;
         }
         Ok(())
+    }
+
+    async fn delegate_reviews(&mut self) -> Result<(), Stop> {
+        self.mcp_call(
+            "delegate_task",
+            json!({
+                "target": {"model":"approvals"}, "task": "Review pending approvals", "title": "Sandbox approvals"
+            }),
+        )
+        .await?;
+        self.mcp_call(
+            "delegate_task",
+            json!({
+                "target": {"model": if self.capabilities.questions { "question" } else { "markdown" }}, "task": "Review parser cases",
+                "title": "Sandbox questions", "mode": "wait"
+            }),
+        )
+        .await
+    }
+
+    async fn delegate_worktrees(&mut self) -> Result<(), Stop> {
+        if sandbox::sandbox_repo(self.cwd).await.is_none() {
+            return self.message(sandbox::REQUIRED).await;
+        }
+        for (title, variant) in [
+            ("Sandbox worktree A", "alpha"),
+            ("Sandbox worktree B", "beta"),
+        ] {
+            self.mcp_call("delegate_task", json!({
+                "target": {"model": format!("edit-{variant}")}, "task": format!("Edit sandbox {variant}"), "title": title, "isolation": "worktree"
+            })).await?;
+        }
+        Ok(())
+    }
+
+    async fn launch_inbox(&mut self) -> Result<(), Stop> {
+        if !self.capabilities.questions {
+            return self.message("Questions are unavailable.").await;
+        }
+        self.mcp_call(
+            "s1_thread_launch",
+            json!({
+                "title": "Inbox question", "message": "Review the sandbox change", "modelSelection": {"instanceId":self.profile.id(),"model":"inbox-question"}
+            }),
+        )
+        .await?;
+        self.mcp_call(
+            "delegate_task",
+            json!({
+                "title": "Inbox child approval", "task": "Inspect the sandbox", "target":{"model":"inbox-approval"}
+            }),
+        )
+        .await?;
+        self.inbox_approval().await
     }
 }

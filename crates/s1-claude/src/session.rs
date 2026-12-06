@@ -17,6 +17,7 @@ use s1_provider::{
 };
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::attachments::{self, Budget};
@@ -272,34 +273,7 @@ impl Session {
         if self.background.clear() {
             self.events.emit(DriverEvent::BackgroundTasks(Vec::new()));
         }
-        let launch = crate::launch::split_append_system_prompt(
-            &self.config.args,
-            &self.config.cwd,
-            &self.config.env,
-        );
-        let append_system_prompt = self
-            .config
-            .instructions
-            .iter()
-            .map(|instruction| instruction.text.clone())
-            .chain(launch.append_system_prompt)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let spec = LaunchSpec {
-            program: self.program.clone(),
-            cwd: self.config.cwd.clone(),
-            session_id: self.session_id.clone(),
-            resume,
-            resume_at: self.resume_at.clone().filter(|_| resume),
-            mode: self.desired_mode,
-            interaction_mode: self.desired_interaction,
-            model: self.desired.model.clone(),
-            effort: self.desired.effort.clone(),
-            fast: self.desired.service_tier.as_deref() == Some(crate::provider::FAST_TIER),
-            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
-            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
-            extra: launch.rest,
-        };
+        let (spec, append_system_prompt) = self.launch_spec(resume);
         let args = session_args(&spec);
         let active_mode = spec.permission_mode_flag().to_owned();
         let env = session_environment(
@@ -316,73 +290,15 @@ impl Session {
         let exited = Arc::new(AtomicBool::new(false));
         let stderr_tail = Arc::new(Mutex::new(String::new()));
 
-        let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<String>();
-        let mut stdin = spawned.pipes.stdin;
-        tokio::spawn(async move {
-            while let Some(frame) = writer_rx.recv().await {
-                if stdin.write_all(frame.as_bytes()).await.is_err() {
-                    break;
-                }
-                let _ = stdin.flush().await;
-            }
-            let _ = stdin.shutdown().await;
-        });
-
-        let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
-        let mut child = spawned.child;
-        let waiter_exited = exited.clone();
-        tokio::spawn(async move {
-            let status = child.wait().await.ok();
-            waiter_exited.store(true, Ordering::SeqCst);
-            signal_group(pid, Signal::SIGKILL);
-            let _ = status_tx.send(ExitInfo::from_status(status));
-        });
-
-        let mut stderr = spawned.pipes.stderr;
-        let tail = stderr_tail.clone();
-        tokio::spawn(async move {
-            let mut buf = vec![0u8; 8192];
-            loop {
-                match stderr.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        if let Ok(mut t) = tail.lock() {
-                            push_tail(&mut t, &text);
-                        }
-                    }
-                }
-            }
-        });
-
-        let stdout = spawned.pipes.stdout;
-        let tx = self.internal_tx.clone();
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout);
-            let mut buf = Vec::new();
-            loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        let line = String::from_utf8_lossy(&buf);
-                        let line = line.trim_end_matches(['\n', '\r']);
-                        if line.trim().is_empty() {
-                            continue;
-                        }
-                        let _ = tx.send(Internal::Line {
-                            generation,
-                            line: line.to_owned(),
-                        });
-                    }
-                }
-            }
-            let exit = status_rx.await.unwrap_or(ExitInfo {
-                code: None,
-                signal: None,
-            });
-            let _ = tx.send(Internal::Exited { generation, exit });
-        });
+        let writer_tx = Self::spawn_stdin_writer(spawned.pipes.stdin);
+        let status_rx = Self::spawn_exit_waiter(spawned.child, pid, exited.clone());
+        Self::spawn_stderr_tail(spawned.pipes.stderr, stderr_tail.clone());
+        Self::spawn_stdout_reader(
+            spawned.pipes.stdout,
+            self.internal_tx.clone(),
+            generation,
+            status_rx,
+        );
 
         let initialize_id = control_request_id();
         let _ = writer_tx.send(initialize_frame(
@@ -412,6 +328,118 @@ impl Session {
             context_id: None,
         });
         Ok(())
+    }
+
+    fn launch_spec(&self, resume: bool) -> (LaunchSpec, String) {
+        let launch = crate::launch::split_append_system_prompt(
+            &self.config.args,
+            &self.config.cwd,
+            &self.config.env,
+        );
+        let append_system_prompt = self
+            .config
+            .instructions
+            .iter()
+            .map(|instruction| instruction.text.clone())
+            .chain(launch.append_system_prompt)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let spec = LaunchSpec {
+            program: self.program.clone(),
+            cwd: self.config.cwd.clone(),
+            session_id: self.session_id.clone(),
+            resume,
+            resume_at: self.resume_at.clone().filter(|_| resume),
+            mode: self.desired_mode,
+            interaction_mode: self.desired_interaction,
+            model: self.desired.model.clone(),
+            effort: self.desired.effort.clone(),
+            fast: self.desired.service_tier.as_deref() == Some(crate::provider::FAST_TIER),
+            auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
+            mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
+            extra: launch.rest,
+        };
+        (spec, append_system_prompt)
+    }
+
+    fn spawn_stdin_writer(mut stdin: ChildStdin) -> mpsc::UnboundedSender<String> {
+        let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(frame) = writer_rx.recv().await {
+                if stdin.write_all(frame.as_bytes()).await.is_err() {
+                    break;
+                }
+                let _ = stdin.flush().await;
+            }
+            let _ = stdin.shutdown().await;
+        });
+        writer_tx
+    }
+
+    fn spawn_exit_waiter(
+        mut child: Child,
+        pid: i32,
+        exited: Arc<AtomicBool>,
+    ) -> oneshot::Receiver<ExitInfo> {
+        let (status_tx, status_rx) = oneshot::channel::<ExitInfo>();
+        tokio::spawn(async move {
+            let status = child.wait().await.ok();
+            exited.store(true, Ordering::SeqCst);
+            signal_group(pid, Signal::SIGKILL);
+            let _ = status_tx.send(ExitInfo::from_status(status));
+        });
+        status_rx
+    }
+
+    fn spawn_stderr_tail(mut stderr: ChildStderr, tail: Arc<Mutex<String>>) {
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 8192];
+            loop {
+                match stderr.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if let Ok(mut t) = tail.lock() {
+                            push_tail(&mut t, &text);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn spawn_stdout_reader(
+        stdout: ChildStdout,
+        tx: mpsc::UnboundedSender<Internal>,
+        generation: u64,
+        status_rx: oneshot::Receiver<ExitInfo>,
+    ) {
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf);
+                        let line = line.trim_end_matches(['\n', '\r']);
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        let _ = tx.send(Internal::Line {
+                            generation,
+                            line: line.to_owned(),
+                        });
+                    }
+                }
+            }
+            let exit = status_rx.await.unwrap_or(ExitInfo {
+                code: None,
+                signal: None,
+            });
+            let _ = tx.send(Internal::Exited { generation, exit });
+        });
     }
 
     fn kill_all(&mut self) {

@@ -59,9 +59,10 @@ pub fn install_script(dir: &Path, name: &str, contents: &str) -> PathBuf {
         return path;
     }
     let staging = dir.join(format!("{name}.{}", std::process::id()));
-    std::fs::write(&staging, contents).unwrap();
-    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staging, &path).unwrap();
+    std::fs::write(&staging, contents).expect("staging script is writable");
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))
+        .expect("staging script can be made executable");
+    std::fs::rename(&staging, &path).expect("staging script can replace the target script");
     path
 }
 
