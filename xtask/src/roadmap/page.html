@@ -282,7 +282,7 @@ function blocks(rev) {
     const p = progress(entries.map((x) => x.it));
     const ready = b.after.every(finished);
     const wait = b.after.length
-      ? `<div class="wait${ready ? " ready" : ""}">${ready ? "前置已合入，可开工" : "等待前置"}：${b.after.map((a) => `<code>${esc(a)}</code>`).join(" ")}</div>`
+      ? `<div class="wait${ready ? " ready" : ""}">${ready ? "可开工，前置已合入" : "等待前置"}：${b.after.map((a) => `<code>${esc(a)}</code>`).join("、")}</div>`
       : `<div class="wait ready">无前置，可立即开工</div>`;
     const items = entries.map(({ m, it }) => {
       const st = statusOf(it.id);
@@ -290,7 +290,7 @@ function blocks(rev) {
     }).join("");
     return `<div class="block"><div class="row"><h3>${esc(b.id)} · ${esc(b.name)}</h3><span class="muted">${p.done} / ${p.total}</span></div><div class="goal">${b.goal}</div>${meter(p)}${wait}<ul>${items}</ul></div>`;
   }).join("");
-  return `<h2>并行开发块</h2><p class="muted">每块交给一个 worktree 和一个负责的 Agent，块内按条目顺序推进；前置合入后再开工，块之间的少量冲突在合并时解决。已完成的块不再显示。</p><div class="blocks">${cards}</div>`;
+  return `<h2>并行开发块</h2><p class="muted">每块交给一个 worktree 和一个负责的 Agent，块内按条目顺序推进；前置合入后再开工，块之间的少量冲突在合并时解决。已完成的块不再列出。</p><div class="blocks">${cards}</div>`;
 }
 function timeline(rev) {
   const W = rev.windowWeeks;
@@ -376,7 +376,7 @@ function cards(rev) {
     const notes = m.notes ? `<details class="notes"><summary>验收、风险与砍掉</summary><div class="body">${m.notes}</div></details>` : "";
     const head = `<div class="head"><div><h3>${esc(m.id)} · ${esc(m.name)}</h3><div class="meta">${esc(track)} · ${when} · 依赖 ${esc(deps)}</div></div><div style="min-width:220px">${badge(p.status)} <span class="muted">${p.done} / ${p.total}</span>${meter(p)}</div></div>`;
     if (p.status === "done") {
-      return `<section class="card" id="m-${esc(m.id)}">${head}<div class="goal"><p><b>目标</b> ${m.goal}</p></div><details class="notes delivered"><summary>已交付的 ${m.items.length} 项与 PR</summary><table class="items"><tbody>${rows}</tbody></table></details></section>`;
+      return `<section class="card" id="m-${esc(m.id)}">${head}<div class="goal"><p><b>目标</b> ${m.goal}</p></div><details class="notes delivered"><summary>已交付的 ${p.done} 项与 PR</summary><table class="items"><tbody>${rows}</tbody></table></details></section>`;
     }
     return `<section class="card" id="m-${esc(m.id)}"><div class="head"><div><h3>${esc(m.id)} · ${esc(m.name)}</h3><div class="meta">${esc(track)} · ${when} · 依赖 ${esc(deps)}</div></div><div style="min-width:220px">${badge(p.status)} <span class="muted">${p.done} / ${p.total}</span>${meter(p)}</div></div><div class="goal"><p><b>目标</b> ${m.goal}</p><p><b>用户可见结果</b> ${m.result}</p></div>${m.items.length ? `<table class="items"><tbody>${rows}</tbody></table>` : ""}${notes}</section>`;
   }).join("");

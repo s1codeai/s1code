@@ -216,7 +216,7 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
     if !upcoming.is_empty() {
         let _ = writeln!(out, "\n### 接下来要做\n");
         let _ = writeln!(out, "按 `next` 顺序列出前 10 个未完成的 PR 级任务。\n");
-        let _ = writeln!(out, "| 状态 | 条目 | 任务 | 并行块 |");
+        let _ = writeln!(out, "| 状态 | 条目 | 任务 | 块 |");
         let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");
         for (_, item) in upcoming {
             let _ = writeln!(
@@ -425,7 +425,7 @@ fn delivered(
     let _ = writeln!(
         out,
         "<details><summary>已交付的 {} 项与 PR</summary>\n",
-        milestone.items.len()
+        progress.done
     );
     let _ = writeln!(out, "| 状态 | 条目 | 范围项 | 证据 |");
     let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");

@@ -1,15 +1,15 @@
 # s1code 路线图
 
-> 本文是 s1code 唯一的路线图。叙述部分由人维护；里程碑、范围项与状态、关卡、关键路径依赖图与修订记录由 `cargo xtask roadmap` 根据 [`docs/roadmap/`](./roadmap/) 的数据写进中间的生成区块。
+> 本文是 s1code 唯一的路线图。叙述部分由人维护；里程碑、范围项与状态、关卡、并行开发块、依赖图与修订记录由 `cargo xtask roadmap` 根据 [`docs/roadmap/`](./roadmap/) 的数据写进中间的生成区块。
 > 当前修订与采纳状态见下方生成区块的开头；计划覆盖 2026-12-01 至 2027-02-22 的 12 周窗口，开发在 `main` 上进行。
 > 配套文档：[ARCHITECTURE.md](./ARCHITECTURE.md)、[FRONTEND.md](./FRONTEND.md)、[ORCHESTRATION.md](./ORCHESTRATION.md)、[SETTINGS.md](./SETTINGS.md)、[DEV-WORKFLOW.md](./DEV-WORKFLOW.md)、[AGENTS.md](../AGENTS.md)。
 
 ## 怎么读与怎么改
 
-- **看。** 用浏览器打开 `docs/roadmap/index.html`，可视化展示进度、现在做什么、并行开发块、时间线、修订与里程碑。本文的生成区块是同一份数据的文字版；已交付的里程碑只保留目标与条目清单，更早修订只列标题。
+- **看。** 用浏览器打开 `docs/roadmap/index.html`，可视化展示进度、现在做什么、并行开发块、时间线、修订与里程碑。本文的生成区块是同一份数据的文字版；已交付的里程碑只保留目标与条目清单，早于最近两版的修订只列标题。
 - **数据在哪。** 全部在 [`docs/roadmap/`](./roadmap/)：`revisions/r<N>.toml` 每版一份完整计划（里程碑、范围项、关卡、接下来的任务、并行开发块 `[[blocks]]` 与相对上一版的 `[[changes]]`）；[`status.toml`](./roadmap/status.toml) 记录每个范围项的状态，没有条目的项视为 `todo`。生成区块不要手改，改数据后重新运行 `cargo xtask roadmap`。
 - **改状态。** `cargo xtask roadmap status <id> <status> --pr <url>`。状态取值为 `todo`、`doing`、`done`、`blocked`、`dropped`；`done` 必须附 PR 链接或提交，`blocked` 必须附说明。
-- **调整计划。** 计划只分叉、不原地修改。先运行 `cargo xtask roadmap fork "<标题>"` 生成新一版修订文件，在其中修改，并在 `[[changes]]` 里逐项记录新增、移除、移动与调整范围的对象及原因；开发者确认后运行 `cargo xtask roadmap adopt` 采纳。已采纳的修订会被封存，不能再改。
+- **调整计划。** 计划只分叉、不原地修改。先运行 `cargo xtask roadmap fork "<标题>"` 生成新一版修订文件，在其中修改，并在 `[[changes]]` 里逐项记录新增、移除、移动与调整范围的对象及原因；开发者确认后运行 `cargo xtask roadmap adopt` 采纳。已采纳的修订带封印，不可再改。
 - **护栏。** `cargo xtask lint` 强制以上全部规则。
 
 ## 约定
@@ -18,8 +18,8 @@
 
 - **工作量**：**S** 为 1 个 PR，不到一天 Agent 工作量加评审；**M** 为 2 到 4 个 PR；**L** 为 5 个及以上 PR，或需要先做一次 spike。
 - **分层**：**P** `s1-protocol`、**D** `s1-daemon`、**C** `s1-client-core`、**N** `app/ext/s1-native`、**A** `app/`。Provider crate 与 `infra/relay` 直接点名。
-- **里程碑编号只是名称，不代表执行顺序。** 执行顺序见下方生成区块。M4 拆成 **M4a**（S1 Connect 中继）与 **M4b**（打包、常驻与远程更新）；M11 至 M16 为后续新增。
-- **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 的源码树，不在本仓库内。对照基线为 `b1f4a74`（2026-12-05），M16 为 `9d4413a`（2026-12-06）；已交付里程碑的研究文档以 `89ba0007` 为准，影响路线图的增量记在 [`research/t3-reference.md`](./research/t3-reference.md)。
+- **里程碑编号**：只是名称，不代表执行顺序，具体顺序见下方生成区块。M3 拆成 **M3a**（直连远程）与 **M3b**（关联环境），M4 拆成 **M4a**（S1 Connect 中继）与 **M4b**（打包、常驻与远程更新）；M11 至 M16 为后续新增。
+- **T3 路径**：凡写「T3 `路径`」均指 `pingdotgg/t3code` 的源码树，不在本仓库内。对照基线为 `b1f4a74`（2026-12-05），M16 与 `M7.7` 为 `9d4413a`（2026-12-06）；已交付里程碑的研究文档以 `89ba0007` 为准，影响路线图的增量记在 [`research/t3-reference.md`](./research/t3-reference.md)。
 - **日历**：第 1 周始于 2026-12-01，第 12 周止于 2027-02-22。日期仅供参考。吞吐瓶颈在评审与验证，而不在代码量。
 
 ## 产品主张与范围
@@ -35,8 +35,8 @@
 | 跨线程待处理 | 第三轮评审移除左栏收件箱；由线程标签状态点、父线程等待横幅与左栏既有状态点承担，线程内停靠区保留 | M12 |
 | 右侧栏 | 收起时为线程详情卡；展开后为可调宽、按线程记忆标签的面板，承载差异、文件、终端、PR、侧聊与子任务 | M12、M7（PR） |
 | Worktree 根目录 | 受管根目录加用户自定义存放路径 | M6 |
-| Git 管理 | 开发者 2026-12-06 决定完全对齐 T3 `9d4413a`：状态流与 HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流与组合动作、init、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录 | M16（PR 栈在 M7） |
-| 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间；不含计费、定价与商业化功能 | M13 |
+| Git 管理 | 完全对齐 T3 `9d4413a`（限于 GitHub，token 不落盘）：状态契约与 HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流与组合动作、`git init`、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录 | M16（PR 栈在 M7） |
+| 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间，以及本机 token 与等效费用统计；不含商业化计费与套餐功能 | M13 |
 | T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生；身份用 Clerk，数据库为 Neon 经 Hyperdrive | M4a，接缝在 M3a |
 | Tailscale 直连与常驻服务 | 照 T3 `packages/tailscale` 与 `serviceLauncher`：`tailscale serve` HTTPS、多路由故障切换、launchd 与 systemd 常驻 | M3a |
 | 远程更新 | 应用用 NSH 自带的签名更新清单与增量补丁；远端 Daemon 照 T3 的 launcher 试运行、快照与回滚 | M4b |
@@ -52,10 +52,9 @@
 | 八个代码托管平台与两个 issue 跟踪器 | s1code 只支持 GitHub。 |
 | 文件编辑器 | s1code 不是 IDE。右侧栏提供只读文件浏览与查看，加「在编辑器中打开」。 |
 | 多仓库项目、`t3.json` 任务目录、setup 脚本 | 一个工作区就是一个根目录（`crates/s1-protocol/src/model.rs:46`）。评审未发现需要它们的强理由；worktree 根目录单独纳入。 |
-| 交互式 PTY 终端 | 留在开发者的 Phase 2。 |
 | stash、hunk 暂存、通用合并与变基界面 | T3 没有对应界面；Git 管理只对齐 T3 已有的能力（M16）。 |
 | 托管企业策略、遥测、自定义主题与 CSS | 面向团队与商业化的功能。用量监控已从这一行拆出并纳入。 |
-| 用量里的成本估算、定价表、历史聚合、CLIProxyAPI 汇聚、重置额度兑换 | 属于计费视角，M13 只做「还剩多少」。 |
+| 用量里的 CLIProxyAPI 汇聚、重置额度兑换、商业套餐计费 | 面向商业化与外部代理；M13 只做剩余额度与本机 token、等效费用统计。 |
 | 语音、SnapShots、提示词链接、访客分享、会话导入、MCP Apps | 处于监督闭环之外。 |
 | T3 Connect 里的移动推送、Live Activity、移动端遥测、T3 Chat 套餐关联 | s1code 尚无移动端也没有 T3 Chat，这些在出现对应客户端前没有使用方；其余 Connect 能力随 M4a 一次交付。 |
 | 贡献分诊、担保、发布视频与发布博客技能 | 面向高流量公开仓库的流程。 |
@@ -63,15 +62,15 @@
 
 ## 适用于每个里程碑的规则
 
-**按并行开发块分派（r9 起）。** 生成区块的「并行开发块」把未完成的工作切成可以整块交出去的单元：每块一个 worktree、一个负责的 Agent，块内按条目顺序一 PR 一问题；前置块合入后再开依赖它的块；块之间接受少量代码冲突，合并时解决。同时开几块取决于评审吞吐，不再限定四条轨道。块之间的优先级为：关键路径（Git 追平 M16 在前，远程 M3a、M4a、M4b 随后）、自动化轨道（M7、M10、M14、M15）、接入轨道、界面轨道；评审跟不上或拖慢关卡时，按优先级从低到高先停。
+**按并行开发块分派（r9 起）。** 生成区块的「并行开发块」把近期未完成的工作切成可以整块交出去的单元：每块一个 worktree、一个负责的 Agent，块内按条目顺序一 PR 一问题；前置（块或条目）合入后再开依赖它的块；块之间接受少量代码冲突，合并时解决。同时开几块取决于评审吞吐，不再按轨道限制并发数。块之间的优先级为：关键路径（Git 追平 M16 在前，远程 M3a、M4a、M4b 随后）、自动化轨道（M7、M10、M14、M15）、接入轨道、界面轨道；评审跟不上或拖慢关卡时，按优先级从低到高先停。
 
 用六道自举关卡衡量进展，各关卡的周次与标准见生成区块。关卡 6 是本窗口最先允许顺延的一道。M8、M13、M9 延期均不影响任何关卡。
 
-1. **验证基础先行。** 依赖新协议类型的 Fake 场景作为对应里程碑或开发块的第一个 PR 合入。无法用 Fake Agent 展示的功能不具备开工条件。
+1. **验证基础先行。** 依赖新协议类型的 Fake 场景作为对应里程碑或并行开发块的第一个 PR 合入。无法用 Fake Agent 展示的功能不具备开工条件。
 2. **副作用归 Daemon。** Git、`gh`、GitHub 请求、定时器、文件读取、`cloudflared` 托管全跑在 `s1-daemon`，经 `s1-protocol` 给客户端；客户端从不启外部命令。
 3. **统一出口关口。** 所有 `git`、`gh`、`cloudflared` 子进程经过同一个 Daemon 模块，统一设置 `GIT_TERMINAL_PROMPT=0`、超时与类型化错误；所有对外 HTTP 经过同一个出站模块，统一超时、重定向策略与脱敏。护栏禁止在其他地方直接起这些命令或建 HTTP 客户端。
 4. **服务真落地再挂工具。** 即 ORCHESTRATION §2 第 3 条。每个新挂载的工具在同一个 PR 里带入对应 T3 指令文本并更新预算基线。
-5. **以 `AGENTS.md` §3 的核对矩阵作为完成定义。** M8 落地后矩阵里的 Agent 列扩为 Claude Code、Codex、agy、DeepSeek Harness、pi、opencode、通用 ACP；下文每个里程碑统一写明各 Agent 结论。
+5. **以 `AGENTS.md` §3 的核对矩阵作为完成定义。** M8 落地后矩阵里的 Agent 列扩为 Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP；下文每个里程碑统一写明各 Agent 结论。
 6. **日常开发走 Web 加隔离的开发 Daemon。** 不在日常循环里构建 macOS 应用；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。客户端 wasm 依赖图里禁止出现 `wasm-bindgen`。
 7. **照搬 T3 契约，写惯用 Rust。** 类型化 `serde`、`thiserror`，不做逐行转写。
 
@@ -101,7 +100,7 @@
 | [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
 | [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 4/11 |
 | [M10：定时任务](#m10定时任务) | 自动化轨道 | 第 6–7 周（01-05 → 01-18） | M7 | ⬜ 未开始 · 已完成 0/3 |
-| [M14：项目管家：主动巡检与提议](#m14项目管家主动巡检与提议) | 自动化轨道 | 第 7–9 周（01-12 → 02-01） | M6、M7、M10 | ⬜ 未开始 · 已完成 0/6 |
+| [M14：项目管家：主动巡检与提议](#m14项目管家主动巡检与提议) | 自动化轨道 | 第 7–9 周（01-12 → 02-01） | M6、M7、M10、M16 | ⬜ 未开始 · 已完成 0/6 |
 | [M15：管家渠道：GitHub 提及与 IM](#m15管家渠道github-提及与-im) | 自动化轨道 | 第 10–12 周（02-02 → 02-22） | M14、M4a | ⬜ 未开始 · 已完成 0/3 |
 | [M3b：关联环境](#m3b关联环境) | 窗口之后 | 窗口之后 | M3a、M4a、M7 | ⬜ 未开始 · 已完成 0/5 |
 | [LATER：窗口之后的其他事项](#later窗口之后的其他事项) | 窗口之后 | 窗口之后 | — | ⬜ 未开始 · 已完成 0/7 |
@@ -121,7 +120,7 @@
 
 按 `next` 顺序列出前 10 个未完成的 PR 级任务。
 
-| 状态 | 条目 | 任务 | 并行块 |
+| 状态 | 条目 | 任务 | 块 |
 | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `M16.H1` | Fake 沙盒 Git 场景 | `B0` |
 | ⬜ 未开始 | `M16.1` | 状态契约补全 | `B0` |
@@ -140,17 +139,17 @@
 
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
-| `B0` Git 契约先行 | ⬜ 未开始 · 已完成 0/2 | — | `M16.H1` `M16.1` | Fake Git 场景与扩展后的 `GitStatus` 契约先合入，后面各块都建在它上面，也最容易引起冲突，所以单独先做。 |
-| `B1` 状态与远端同步 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.2` `M16.3` `M16.4` `M16.5` | Daemon 侧的 HEAD 监听、后台 fetch、自动 pull 与 pull 结果体，集中在 `git/status.rs` 与新的 fetch 模块。 |
+| `B0` Git 契约先行 | ⬜ 未开始 · 已完成 0/2 | — | `M16.H1` `M16.1` | Fake Git 场景与扩展后的 `GitStatus` 契约先合入；多数 Git 开发块依赖它，它也最容易引起冲突，所以单独先做。 |
+| `B1` 状态与远端同步 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.2` `M16.3` `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/status.rs` 与新的 fetch 模块。 |
 | `B2` 分支管理 | ⬜ 未开始 · 已完成 0/3 | `B0` | `M16.6` `M16.7` `M16.16` | 分支列表、切换、新建与分支选择器，以及分支命名模式。 |
 | `B3` 提交动作管线 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.8` `M16.9` `M16.10` `M16.11` | Daemon 侧组合动作、hook 输出进度流、`git init` 与提交写作风格，集中在 `git/actions.rs` 与提交弹层。 |
 | `B4` Worktree 检出选项 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.17` `M16.18` `M16.19` | 子模块、稀疏检出与快速检出，集中在 worktree 准备流程；快速检出先做评估。 |
 | `B5` 克隆与新项目 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.12` `M16.15` `M16.13` | 克隆、克隆 MCP 工具、仓库查询、新建项目与发布仓库；`M16.13` 等 `M7.1` 合入后再做。 |
 | `B6` GitHub 接入与 PR 关联 | ⬜ 未开始 · 已完成 0/5 | — | `M7.H1` `M7.1` `M7.2` `M16.14` `M16.20` | 假 GitHub、Forge 模块与内存凭证、PR 关联，以及建在其上的用 PR 开线程与 GitHub App 登录。 |
 | `B7` PR 创建、唤醒与面板 | ⬜ 未开始 · 已完成 0/4 | `M7.2`、`M16.9` | `M7.3` `M7.4` `M7.5` `M7.7` | 创建 PR、PR 唤醒轮询、PR 面板与合并、PR 栈。 |
-| `B8` 工具目录与 Issue | ⬜ 未开始 · 已完成 0/2 | — | `M7.H2` `M7.6` | 编排工具目录对齐 T3 与 Issue 工具，主要改 `docs/orchestration-tools.json` 与 MCP 工具，与其他块少有交集。 |
+| `B8` 工具目录与 Issue | ⬜ 未开始 · 已完成 0/2 | — | `M7.H2` `M7.6` | 编排工具目录对齐 T3，以及 Issue 关联与工具；`M7.H2` 可直接开工，`M7.6` 涉及全栈，需等 `M7.1` 合入。 |
 | `B9` 远程传输与配对 | ⬜ 未开始 · 已完成 0/4 | — | `M3a.H1` `M3a.1` `M3a.2` `M3a.3` | 双 Daemon 测试架、远程 WebSocket 监听、身份、配对与 Noise、设备管理子命令；密码学部分须开发者亲自评审。 |
-| `B10` 远端常驻与 Tailscale | ⬜ 未开始 · 已完成 0/3 | — | `M3a.7` `M3a.6` `M3a.5` | 常驻服务、Tailscale 路由与 Linux 静态构建，集中在 Daemon 子命令、脚本与 CI。 |
+| `B10` 远端常驻与 Tailscale | ⬜ 未开始 · 已完成 0/3 | — | `M3a.7` `M3a.6` `M3a.5` | 常驻服务、Tailscale 路由与 Linux 静态构建；`M3a.7` 与 `M3a.5` 集中在 Daemon 子命令、脚本与 CI，`M3a.6` 另涉及传输层与环境路由展示。 |
 | `B11` 多环境客户端 | ⬜ 未开始 · 已完成 0/1 | `M3a.1` | `M3a.4` | 环境列表、分环境会话、退避重连、配对弹窗与环境选择器。 |
 | `B12` 日常顺手度 | ⬜ 未开始 · 已完成 0/7 | — | `M9.1` `M9.2` `M9.4` `M9.5` `M9.7` `M9.8` `M9.9` | M9 剩余各项互不依赖，可按条目再拆给多个 Agent。 |
 | `B13` Provider 与用量收尾 | 🔄 进行中 · 已完成 0/4，进行中 3 | — | `M8.1` `M8.8` `M13.H1` `M13.3` | 能力声明剩余字段、编排指令包装、`/usage` 场景与阈值提示。 |
@@ -202,6 +201,7 @@ flowchart LR
     M6 --> M14
     M7 --> M14
     M10 --> M14
+    M16 --> M14
     M14 --> M15
     M4a --> M15
     M3a --> M3b
@@ -247,7 +247,7 @@ flowchart LR
 
 **目标。** Daemon 已完成的编排能力全部在客户端可见、可控，并且日常开发可以在浏览器里对着开发 Daemon 进行。
 
-<details><summary>已交付的 12 项与 PR</summary>
+<details><summary>已交付的 11 项与 PR</summary>
 
 | 状态 | 条目 | 范围项 | 证据 |
 | :--- | :--- | :--- | :--- |
@@ -319,49 +319,51 @@ flowchart LR
 
 **轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：⬜ 未开始 · 已完成 0/21
 
-**目标。** s1code 的 Git 管理能力与 T3 Code 当前版本完全对齐：T3 有的仓库、分支、远端与源码托管能力全部具备，开发者不必为任何 Git 操作回到终端或 T3。
+**目标。** s1code 的 Git 管理能力与 T3 `9d4413a` 对齐（限于 GitHub，保留 token 不落盘等既定偏离）：T3 有的仓库、分支、远端与 GitHub 仓库管理能力全部具备，日常 Git 操作无需回到终端或 T3。
 
 **用户可见结果。** 终端里切换分支后界面立即更新；后台 fetch 让落后数与 Pull 按钮始终可信，默认分支可自动快进；在详情卡或 `⌘K` 搜索、切换、新建分支；提交与推送的 hook 输出逐行出现；在非仓库目录一键 `git init`；从 URL 克隆项目、新建项目并发布到 GitHub；粘贴 PR 链接即在本机或新 worktree 里开线程；worktree 支持子模块、稀疏检出与快速检出。
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `/git switch <ref>`、`/git remote-advance`（往裸远端推一个提交）、`/git init-plain`（非仓库目录）与可克隆的 `file://` 裸远端；失败注入 fetch 鉴权失败与克隆中途停顿；各场景在 `/help` 可见 | S | s1-provider、D 测试 |
+| ⬜ 未开始 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `/git switch <ref>`、`/git remote-advance`（往裸远端推一个提交）、`/git init-plain`（非仓库目录）与可克隆的 `file://` 裸远端；故障注入覆盖 fetch 鉴权失败与克隆中途停顿；各场景在 `/help` 可见 | S | s1-provider、D 测试 |
 | ⬜ 未开始 | `M16.1` | **状态契约补全**：`GitStatus` 扩为 T3 `VcsStatusLocalShape` 与 `VcsStatusRemoteShape` 的 GitHub 子集：`is_repo`、`has_primary_remote`、`is_default_ref`、`ahead_of_default`、工作区增删行数、`branch_changes`、`refs_revision`；`GitActionInfo` 改由同一份状态派生，去掉两套来源；`pr` 字段留给 `M7.2` | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify` | M | D |
-| ⬜ 未开始 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受暂停影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到 | M | P、D、C、N、A |
+| ⬜ 未开始 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify` | M | D |
+| ⬜ 未开始 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受后台 fetch 关闭或退避影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.4` | **自动 pull**：照 T3 `maybeAutoPull` 与 `defaultAutoPull`：有 upstream、领先为 0、落后大于 0、在默认分支、无工作区改动时 `--ff-only` 快进；全局默认加项目级覆盖，入口在设置 › 工作区与项目右键菜单 | S | P、D、A |
-| ⬜ 未开始 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，toast 文案照 T3「Pulled / Already up to date / Updated X from Y」 | S | P、D、N、A |
-| ⬜ 未开始 | `M16.6` | **分支列表、切换与新建**：照 T3 `vcs.listRefs`、`vcs.switchRef`、`vcs.createRef`：列表支持搜索、游标分页（上限 200）、`ref_kind` 与刷新，每个 ref 带 `current`、`is_default`、`worktree_path`、`upstream_ref`；切远端 ref 时复用已有跟踪分支，否则新建并设 upstream；拒绝以 `-` 开头的名字；checkout 不设超时；按线程或项目寻址，客户端不传路径 | M | P、D |
+| ⬜ 未开始 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，提示文案照 T3「Pulled / Already up to date / Updated X from Y」 | S | P、D、N、A |
+| ⬜ 未开始 | `M16.6` | **分支列表、切换与新建**：照 T3 `vcs.listRefs`、`vcs.switchRef`、`vcs.createRef`：列表支持搜索、游标分页（上限 200）、`ref_kind` 与刷新，每个 ref 带 `current`、`is_default`、`worktree_path`、`upstream_ref`；切远端 ref 时复用已有跟踪分支，否则新建并设 upstream；拒绝以 `-` 开头的名字；切换分支不设超时；按线程或项目寻址，客户端不传路径 | M | P、D |
 | ⬜ 未开始 | `M16.7` | **分支选择器**：照 T3 `BranchToolbarBranchSelector` 与 `BranchToolbar.logic.ts`：搜索、分页、「新建并切换」、复制分支名、选到其他 worktree 上的分支时复用该 worktree、运行中禁用、本机检出漂移横幅；逻辑与测试移植到 `s1-client-core`；入口为详情卡分支行、输入框下方状态行、`⌘K`「切换分支」与线程右键菜单；需前后对比截图 | M | C、N、A |
 | ⬜ 未开始 | `M16.8` | **Git 动作进度流**：照 T3 `GitActionProgressEvent`：线程级事件按阶段、hook 开始、逐行输出、hook 结束、完成与失败下发；`git.commit` 与 `git.push` 接受 `action_id`，提交弹层实时显示 hook 输出与退出码 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.9` | **Daemon 侧组合动作**：照 T3 `git.runStackedAction`：一次调用完成 `commit`、`push` 或 `commit_push`，结果按 `branch`、`commit`、`push` 三段返回，客户端断线时动作仍由 Daemon 走完；枚举预留 `create_pr` 与 `commit_push_pr` 供 `M7.3` 实现；旧的分立调用在同一 PR 删除 | M | P、D、C、A |
 | ⬜ 未开始 | `M16.10` | **`git init` 入口**：照 T3 `vcs.init`：非仓库项目的快捷操作变为「Initialize」，入口在详情卡 Git 行、`⌘K` 与新对话页的非仓库提示处 | S | P、D、C、A |
-| ⬜ 未开始 | `M16.11` | **提交写作风格与写作模型**：照 T3 `sourceControlWritingStyle` 与 `sourceControlWriterModelSelection`：`repo_conventions`、`conventional_commits`、`custom` 三种模式加自定义指令，并可单独选择生成提交信息的模型；本项只作用于提交信息，PR 模板与评审导览归 M7 | S | P、D、A |
+| ⬜ 未开始 | `M16.11` | **提交写作风格与写作模型**：照 T3 `sourceControlWritingStyle` 与 `sourceControlWriterModelSelection`：`repo_conventions`、`conventional_commits`、`custom` 三种模式加自定义指令，并可单独选择生成提交信息的模型；本项只作用于提交信息；PR 模板归 `M7.3`，评审导览不在范围内（见 M7 砍掉清单） | S | P、D、A |
 | ⬜ 未开始 | `M16.12` | **克隆项目**：照 T3 `projectClone.*` 与 `ProjectCloneTracker`：开始、取消、重试与带快照的进度事件（阶段、百分比、20 秒无输出标 `stalled`）；目标目录须不存在或为空；取消或失败只删含 `.git` 的残留；URL 凭证脱敏；自动选择的 SSH 被拒时回退 HTTPS；默认目录与 ghq 布局照 T3 `addProjectBaseDirectory`、`ghqCloneLayout`；入口为左栏「添加项目」、`⌘K`、新对话页项目选择器与空状态页；`owner/repo` 简写随 `M16.13` | L | P、D、C、N、A |
 | ⬜ 未开始 | `M16.13` | **仓库查询、新建项目与发布仓库**：照 T3 `sourceControl.lookupRepository`、`projects.createNew` 与 `sourceControl.publishRepository`：新建项目建目录、`git init` 与首个提交；发布在 GitHub 建仓库、添加远端并推送，空仓库返回 `remote_added`；快捷操作 `NoRemote` 改为可点的「Publish repository」；依赖 `M7.1` | L | P、D、C、N、A |
-| ⬜ 未开始 | `M16.14` | **用 PR 开线程**：照 T3 `git.resolvePullRequest`、`git.preparePullRequestThread` 与 `PullRequestThreadDialog`：接受 PR 链接、`gh pr checkout` 命令与 `#N`，在本机或新 worktree 检出 PR 分支；本机模式先过共享检出保护并拒绝有已跟踪改动的检出；入口为分支选择器里的 PR 引用条目与 `⌘K`；依赖 `M7.1`、`M7.2` | M | P、D、C、N、A |
+| ⬜ 未开始 | `M16.14` | **用 PR 开线程**：照 T3 `git.resolvePullRequest`、`git.preparePullRequestThread` 与 `PullRequestThreadDialog`：接受 PR 链接、`gh pr checkout` 命令与 `#N`，在本机或新 worktree 检出 PR 分支；本机模式先过共享检出保护并拒绝有已跟踪改动的检出；入口为分支选择器里的 PR 引用条目（需 `M16.7`）与 `⌘K`；依赖 `M7.1`、`M7.2` | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.15` | **MCP `s1_project_clone`**：照 T3 `t3_project_clone` 挂载克隆工具并带入 T3 指令文本，更新预算基线（规则 4）；与 `M7.H2` 的工具目录对齐同批或紧随其后 | S | D、evals |
 | ⬜ 未开始 | `M16.16` | **分支命名模式**：照 T3 `branchNamingMode`、`branchNamePrefix` 与 `branchNameInstructions`：补齐 `semantic`、`custom`、可配前缀与命名指令；入口在设置 › 工作区 | S | P、D、A |
 | ⬜ 未开始 | `M16.17` | **Worktree 子模块**：照 T3 `worktreeSubmodules`：全局设置 `recursive`、`top-level`、`none`，worktree 准备流程增加 `submodules` 阶段，移除与清理的安全检查覆盖子模块；`t3.json` 覆盖不做 | M | P、D、C、A |
 | ⬜ 未开始 | `M16.18` | **稀疏检出**：照 T3 的 worktree 稀疏检出与稀疏仓库的评审 diff 处理；T3 的模式文件路径来自 `t3.json`，s1code 改为项目设置里的一个路径字段，不引入 `t3.json` | M | P、D、C、A |
-| ⬜ 未开始 | `M16.19` | **快速检出**：照 T3 `fastWorktreeCheckout` 与 `worktreeCheckoutCache`（macOS，T3 标为 Labs beta）：从缓存检出克隆新 worktree 而不是逐个写文件；先做一次 spike，评估与 M6.10–M6.14 存储概览、构建缓存清理的交互后再实现 | L | D、P、A |
-| ⬜ 未开始 | `M16.20` | **GitHub App 登录与应用覆盖**：照 T3 `sourceControl.signInStart`、`signInWait`、`signInCancel` 与 `sourceControl.appAccess`：设备码登录，仅在配置了 `github_app_client_id` 时出现入口；会话与刷新令牌只在 Daemon 内存，重启后重新登录；需开发者注册 GitHub App；依赖 `M7.1` | L | P、D、C、N、A |
+| ⬜ 未开始 | `M16.19` | **快速检出**：照 T3 `fastWorktreeCheckout` 与 `worktreeCheckoutCache`（macOS，T3 标为 Labs beta）：从缓存目录克隆新 worktree，避免逐文件写入；先做一次 spike，评估与 M6.10–M6.14 存储概览、构建缓存清理的交互后再实现 | L | D、P、A |
+| ⬜ 未开始 | `M16.20` | **GitHub App 登录与应用访问检查**：照 T3 `sourceControl.signInStart`、`signInWait`、`signInCancel` 与 `sourceControl.appAccess`：设备码登录，仅在配置了 `github_app_client_id` 时出现入口；会话与刷新令牌只在 Daemon 内存，重启后重新登录；需开发者注册 GitHub App；依赖 `M7.1` | L | P、D、C、N、A |
 
 **来由（2026-12-06 开发者决定）。** 「缺少 Git 就做不了真正的项目」：Git 管理必须完全对齐 T3，并优先于其他路线图工作。对照基线为 T3 `9d4413a`（2026-12-06）。范围规则：T3 有的 Git、仓库与源码托管能力全部纳入，包括 M6 曾砍掉的部分；T3 没有的不做。托管 PR、CI 与 Issue 闭环仍归 M7。
 
-**保留的既定偏离。** Git 统一出口由 lint 强制（`crates/s1-daemon/src/git/process.rs`）；token 只在内存，不落盘（M7 决策 2），因此 GitHub App 会话在 Daemon 重启后需重新登录；设置里的 Worktrees 列表与存储管理（M6.6、M6.10–M6.14）。
+**保留的既定偏离。** Git 统一出口由 lint 强制（`crates/s1-daemon/src/git/process.rs`）；token 只在内存，不落盘（M7 决策 2），因此 GitHub App 会话在 Daemon 重启后需重新登录；设置里的 Worktrees 列表与存储管理（M6.6、M6.10–M6.14，T3 没有）；不引入 `t3.json`，稀疏检出改放项目设置（`M16.18`）。
 
 **与 M7 的分工。** Forge 模块、GitHub 客户端与内存凭证由 `M7.1` 落地；状态里的 `pr` 字段由 `M7.2` 落地；`create_pr` 与 `commit_push_pr` 由 `M7.3` 建在 `M16.9` 的组合动作与 `M16.8` 的进度流之上。`M16.13`、`M16.14`、`M16.20` 依赖 `M7.1`（`M16.14` 另依赖 `M7.2`），排在第 4–5 周。
 
-**安全规则。** 所有子进程走统一出口；联网命令一律带 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`、空 `GIT_ASKPASS` 与 `SSH_ASKPASS`、`SSH_ASKPASS_REQUIRE=never`；绝不加 `--no-verify`，hook 输出原样呈报；切换、新建分支与检出 PR 前复用 `assert_checkout_idle`；脏树由 Git 自己拒绝并映射为类型化错误，不自动 stash；stderr 只用于分类，不进日志与事件。文案照 T3 原文。
+**安全规则。** 所有子进程走统一出口；联网命令一律带 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`、空 `GIT_ASKPASS` 与 `SSH_ASKPASS`、`SSH_ASKPASS_REQUIRE=never`；绝不加 `--no-verify`，hook 输出经凭证脱敏后呈报；切换、新建分支与检出 PR 前复用 `assert_checkout_idle`；脏树由 Git 自己拒绝并映射为类型化错误，不自动 stash；不属于进度流的原始 stderr 只用于错误分类，不进日志与事件。
 
-**Agent 覆盖。** 与 provider 无关，Claude Code、Codex、agy、DeepSeek Harness、pi、opencode、通用 ACP 行为一致。例外：`M16.11` 写作风格与 `M16.16` 语义命名依赖文本生成，未声明该能力的 Agent 隐藏对应入口；`M16.15` 的 MCP 工具只对声明 HTTP MCP 的 Agent 可见，pi 经扩展桥接。
+**文案。** 用户可见文案照 T3 原文，`en` 与 `zh-CN` 同步。
 
-**Fake Agent 验收。** `M16.H1` 的沙盒场景覆盖本里程碑每一项：`/git switch` 后不经 RPC 分支即更新；`/git remote-advance` 后一个 fetch 间隔内落后数变 1，鉴权失败时退避且不弹凭证提示；切换分支在另一线程运行时被拒并点名该线程；慢 pre-commit hook 输出逐行出现；克隆 `file://` 裸远端成功，停顿显示 `stalled`，取消后目录为空；用假 GitHub 发布沙盒仓库，空仓库得到 `remote_added`，流程后扫描数据目录与日志不出现 token；PR 引用在本机与 worktree 两种模式下开线程。
+**Agent 覆盖。** 与 provider 无关，Claude Code、Codex、agy、DeepSeek Harness、pi、OpenCode、通用 ACP 行为一致。例外：`M16.11` 写作风格与 `M16.16` 语义命名依赖文本生成，未声明该能力的 Agent 隐藏对应入口；`M16.15` 的 MCP 工具只对声明 HTTP MCP 的 Agent 可见，pi 经扩展桥接。
+
+**Fake Agent 验收。** `M16.H1` 沙盒（发布仓库与用 PR 开线程另需 `M7.H1` 的假 GitHub）覆盖核心链路：`/git switch` 后不经 RPC 分支即更新；`/git remote-advance` 后一个 fetch 间隔内落后数变 1，鉴权失败时退避且不弹凭证提示；切换分支在另一线程运行时被拒并点名该线程；慢 pre-commit hook 输出逐行出现；克隆 `file://` 裸远端成功，停顿显示 `stalled`，取消后目录为空；用假 GitHub 发布沙盒仓库，空仓库得到 `remote_added`，流程后扫描数据目录与日志不出现 token；PR 引用在本机与 worktree 两种模式下开线程。
 
 **风险。** 新增依赖 `notify` 用于监听 HEAD；后台 fetch 跑网络，只在有可见订阅时运行并按 T3 退避；克隆与发布涉及删除与远端写入，残留清理只删含 `.git` 的目录。
 
-**T3 无，不做。** stash 界面、hunk 暂存、通用合并、变基、cherry-pick 与 revert 界面、tag、blame、bisect、reflog、Jujutsu、本机检出与 worktree 往返搬运未提交改动、GitHub 以外的平台。另不做：T3 推广自身仓库的星标提示；后台活动档位与电源感知（不属于 Git，另议）；`sourceControlHosts` 里保存 token 的路径。
+**砍掉。** T3 没有对应能力，不做：stash 界面、hunk 暂存、通用合并、变基、cherry-pick 与 revert 界面、tag、blame、bisect、reflog、Jujutsu、本机检出与 worktree 往返搬运未提交改动。T3 有但不做：GitHub 以外的平台、`sourceControlHosts` 里保存 token 的路径、T3 推广自身仓库的星标提示、后台活动档位与电源感知（不属于 Git，另议）。
 
 ### M7：GitHub 闭环：PR、CI、监听与 Issue
 
@@ -375,7 +377,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `M7.H1` | **假 GitHub 与 `/pr` 系列场景**：假 GitHub 服务、假 `gh` 与 `/pr` 系列场景（M11 第 10 项） | M | D 测试 |
 | ⬜ 未开始 | `M7.H2` | **工具目录对齐 T3 `b1f4a74`**：用单个 PR 让 `docs/orchestration-tools.json` 对齐 T3 `b1f4a74`（2026-12-05）：现有 33 个工具按 `89ba0007` → `b1f4a74` 的增量更新描述与字段（`wait_for_background_tasks` 改收 `taskIds` 并带 `anthropic/alwaysLoad`；PR 工具的 `url` 与 `repository`、`number` 关系、可空 `state`、`alreadyDelivered` 与按 `SourceControlFailureReason` 区分的失败码；`link_pull_request` 不再在合并时自动 settle），新增 16 个 PR 工具与 8 个 Issue 工具，贴预算标签并跑定向评测（决策 7 按 r4 调整，r7 基线更新） | M | D、evals |
-| ⬜ 未开始 | `M7.1` | **Forge 模块与内存凭证**：Forge 模块：内存凭证、GraphQL 与 REST 客户端、限速与二级限流退避、被动状态探测；设置 › 源码托管页照 T3 发现页展示 git 与 `gh` 的安装、版本与登录账号，支持重新扫描；是 `M16.13`、`M16.14`、`M16.20` 的前置 | L | P、D、C、N、A |
+| ⬜ 未开始 | `M7.1` | **Forge 模块与内存凭证**：Forge 模块：内存凭证、GraphQL 与 REST 客户端、限速与二级限流退避、被动状态探测；设置 › 源码托管页照 T3 发现页展示 `git` 与 `gh` 的安装、版本与登录账号，支持重新扫描；是 `M16.13`、`M16.14`、`M16.20` 的前置 | L | P、D、C、N、A |
 | ⬜ 未开始 | `M7.2` | **PR 与线程关联**：PR 与线程关联：按线程分支自动识别、PR 标签、关联与取消关联。挂载 `link_pull_request`、`unlink_pull_request`、`list_thread_pull_requests`、`pull_request_read` 及其批量版本 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M7.3` | **创建 PR 与推送保护**：在变更面板用生成文案创建 PR；快捷操作补齐 `commit_push_pr` 与 `create_pr`，建在 `M16.9` 组合动作与 `M16.8` 进度流之上；挂载 `pull_request_create` 与 `pull_request_update`；低于完全放行档位时照 T3 弹推送保护确认 | M | P、D、N、A |
 | ⬜ 未开始 | `M7.4` | **PR 唤醒源轮询器**：唤醒源：Daemon 侧带退避的轮询器，监控已关联且处于监听中的打开 PR，按变更合并一条通知写入 `thread_queue`。挂载 `watch_pull_request`、`unwatch_pull_request`、`ci_logs`、`ci_rerun` | L | D、P |
@@ -391,7 +393,7 @@ flowchart LR
 
 **风险。** 自建 GraphQL 客户端比调 `gh --json` 工作量大一档，换来的是与 T3 一致的批量读取与限流控制。轮询开销：只监听未归档线程上的打开 PR。新增 24 个工具定义会推高上下文预算：分片挂载并实测。
 
-**与 M16 的分工（r9）。** `M7.1` 的 Forge 模块是 `M16.13` 发布仓库、`M16.14` 用 PR 开线程与 `M16.20` GitHub App 登录的前置，按 `next` 提前；`M7.3` 的 `create_pr` 与 `commit_push_pr` 建在 `M16.9` 组合动作与 `M16.8` 进度流之上。
+**与 M16 的分工（r9）。** `M7.1` 的 Forge 模块是 `M16.13` 发布仓库、`M16.14` 用 PR 开线程与 `M16.20` GitHub App 登录的前置；`M7.2` 补齐状态里的 `pr` 字段，是 `M16.14` 的前置；两者按 `next` 提前；`M7.3` 的 `create_pr` 与 `commit_push_pr` 建在 `M16.9` 组合动作与 `M16.8` 进度流之上。
 
 **砍掉。** GitHub 以外的所有平台、在设置里保存 token、Linear 与 Jira、仓库级 PR 浏览器、行内评审撰写、评审导览、自动合并。GitHub App 登录移入 `M16.20`，PR 栈纳入 `M7.7`。
 
@@ -414,7 +416,7 @@ flowchart LR
 | ⬜ 未开始 | `M3a.6` | **Tailscale 路由与 `tailscale serve`**：照 T3 `packages/tailscale`：探测 MagicDNS 名与 HTTPS 能力，`pair --tailscale` 托管 `tailscale serve`，配对链接携带局域网与 tailnet 两条路由，客户端按路由列表故障切换；设置 › 环境显示当前路由 | M | D、s1-transport、C、A |
 | ⬜ 未开始 | `M3a.7` | **`s1-daemon service` 常驻服务**：`service install\|uninstall\|status`：launchd 与 systemd 用户单元，开机与登录后自动运行、崩溃退避重启；照 T3 避开 Linux 单元的 `uresourced` 循环（T3 #25185） | S | D、scripts |
 
-**节奏（2026-12-06 开发者调整）。** 开发者希望尽早在远程用 s1code 开发 s1code，M3a 提到关键路径前列，M4a 紧随其后。r9 起 Git 管理追平 T3（M16）排在最前，M3a 顺延到第 3–4 周。M3a 不依赖任何外部账号，是最快能用上的远程路径。
+**节奏（2026-12-06 开发者调整）。** 开发者希望尽早在远程用 s1code 开发 s1code，r7 将 M3a 提前到关键路径前列，M4a 紧随其后。r9 起 Git 管理追平 T3（M16）排在最前，M3a 顺延到第 3–4 周。M3a 不依赖任何外部账号，是最快能用上的远程路径。
 
 **Tailscale（照 T3 `packages/tailscale/src/tailscale.ts`、`apps/server/src/environment/DirectEndpoints.ts`、`apps/server/src/cli/pair.ts`）。** 读 `tailscale status --json` 得到 MagicDNS 名与 HTTPS 能力；`pair --tailscale` 时经统一子进程出口执行 `tailscale serve`（默认 443）把专用回环监听暴露为 tailnet 内 HTTPS，配对链接同时带局域网与 tailnet 路由；未装 Tailscale 或无 HTTPS 能力时如实提示并回落到局域网路由。Tailscale 之上仍跑 `Noise_IK`。
 
@@ -674,7 +676,7 @@ flowchart LR
 
 ### M14：项目管家：主动巡检与提议
 
-**轨道**：自动化轨道 · **周次**：第 7–9 周（01-12 → 02-01） · **依赖**：M6、M7、M10 · **进度**：⬜ 未开始 · 已完成 0/6
+**轨道**：自动化轨道 · **周次**：第 7–9 周（01-12 → 02-01） · **依赖**：M6、M7、M10、M16 · **进度**：⬜ 未开始 · 已完成 0/6
 
 **目标。** 每个工作区有一个常驻后台的项目管家：用确定性规则主动发现需要处理的 PR、Issue、分支、worktree 与本机开发环境问题，以提议卡请开发者批准后执行；也能像普通线程一样对话，跑完整开发流程。
 
@@ -693,7 +695,7 @@ flowchart LR
 
 **参照。** 巡检与记忆照 Orca（`docs/research/orca-bots.md` §5、§8）：巡检时工具调用点限制为只读，产出建议；职责 `SOUL.md` 与事实索引 `MEMORY.md` 落在 Daemon 数据目录，不进仓库，注入时有行数上限与引用边界。不照搬 Orca 的多 Bot、群组、模板、共享包与第三方连接器。
 
-**巡检以规则为主。** Daemon 规则不消耗额度：已合并或远端已删的分支、无主 worktree 与构建缓存体积（复用 M6.10–M6.14 的存储概览与清理安全检查）；远端读数直接用 `M16.3` 的后台 fetch，默认分支同步交给 `M16.4` 自动 pull，管家不另建轮询器、过期或冲突的 PR、失败的 CI、等你评审的 PR、新 Issue；本机环境只看 Daemon 自己记录的进程与端口、Daemon 健康、Agent CLI 可升级、磁盘余量。只有需要判断的项（Issue 重要性与重复、PR 摘要）才调模型，受 M13 额度提示约束，可关闭。
+**巡检以规则为主。** Daemon 规则不消耗额度：已合并或远端已删的分支、无主 worktree 与构建缓存体积（复用 M6.10–M6.14 的存储概览与清理安全检查）、过期或冲突的 PR、失败的 CI、等你评审的 PR、新 Issue；远端读数直接用 `M16.3` 的后台 fetch，默认分支同步交给 `M16.4` 自动 pull，管家不另建轮询器；本机环境只看 Daemon 自己记录的进程与端口、Daemon 健康、Agent CLI 可升级、磁盘余量。只有需要判断的项（Issue 重要性与重复、PR 摘要）才调模型，受 M13 额度提示约束，可关闭。
 
 **提议卡。** 类型化代码加参数，文案由客户端翻译；动作分两类：确定性动作由 Daemon 现有服务直接执行（删分支、回收 worktree、清构建缓存、关闭 PR），需要写代码的派子线程（修 CI、rebase、解决冲突）。每类动作可设自动批准；驳回与稍后提醒写入管家记忆，避免反复提。
 
@@ -773,14 +775,14 @@ flowchart LR
 
 #### r9「Git 管理追平 T3」（2026-12-06，草案，自 r8 分叉）
 
-开发者 2026-12-06 决定 Git 管理完全对齐 T3 `9d4413a` 并优先于其他路线图工作：新增关键路径里程碑 M16「Git 管理追平 T3」（第 2–5 周），覆盖状态流、HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流、组合动作、init、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录；M6 砍掉清单中 T3 有的项移入 M16，T3 没有的（stash、hunk 暂存、合并与变基界面）继续不做。M7 加回 PR 栈并顺延一周，`M7.1` 作为 M16 的前置提前；M3a、M4a、M4b、M10 各顺延一周，G3、G4、G5 随之顺延。新增 `[[blocks]]` 把未完成的工作切成 14 个可整块并行开发的单元，接受少量代码冲突，合并时解决。
+开发者 2026-12-06 决定 Git 管理完全对齐 T3 `9d4413a` 并优先于其他路线图工作：新增关键路径里程碑 M16「Git 管理追平 T3」（第 2–5 周），覆盖状态契约、HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流、组合动作、`git init`、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录；M6 砍掉清单中 T3 有的项移入 M16，T3 没有的（stash、hunk 暂存、合并与变基界面）继续不做。M7 加回 PR 栈并顺延一周，`M7.1` 作为 M16 的前置提前；M3a、M4a、M4b、M10 各顺延一周，G3、G4、G5 随之顺延。新增 `[[blocks]]` 把近期未完成的工作切成 14 个可整块并行开发的单元，接受少量代码冲突，合并时解决。
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
-| 新增 | `M16` | 开发者 2026-12-06 决定 Git 管理完全对齐 T3 `9d4413a` 并优先于其他路线图工作：状态流、HEAD 监听、后台 fetch、分支选择器、克隆、发布、用 PR 开线程等此前未规划或被 M6 砍掉 |
+| 新增 | `M16` | 开发者 2026-12-06 决定 Git 管理完全对齐 T3 `9d4413a` 并优先于其他路线图工作：状态契约、HEAD 监听、后台 fetch、分支选择器、克隆、发布、用 PR 开线程等此前未规划或被 M6 砍掉 |
 | 新增 | `M16.H1` | 随 M16 新增：Git 场景的 Fake 验证先行 |
 | 新增 | `M16.1` | T3 状态契约有默认分支、主远端、领先默认分支数与增删行数，s1code 缺 |
-| 新增 | `M16.2` | T3 监听 HEAD，终端里切分支界面立即更新，s1code 只在轮次结束刷新 |
+| 新增 | `M16.2` | T3 监听 HEAD，终端里切分支界面立即更新，s1code 只在轮次结束与切换线程时刷新 |
 | 新增 | `M16.3` | T3 默认每 30 秒后台 fetch，s1code 从不 fetch，落后数与 Pull 按钮会过期 |
 | 新增 | `M16.4` | T3 有默认分支自动快进与项目级覆盖 |
 | 新增 | `M16.5` | T3 的 pull 返回结果体，界面据此提示已是最新或已更新 |
@@ -791,19 +793,19 @@ flowchart LR
 | 新增 | `M16.10` | T3 可在非仓库项目里初始化，M6 曾砍掉 |
 | 新增 | `M16.11` | T3 有提交写作风格与单独的写作模型设置 |
 | 新增 | `M16.12` | T3 支持带进度、停顿检测、取消与重试的克隆，M6 曾砍掉 |
-| 新增 | `M16.13` | T3 支持新建项目与发布仓库到源码托管平台，M6 曾砍掉 publish |
+| 新增 | `M16.13` | T3 支持新建项目与发布仓库到源码托管平台，M6 曾砍掉发布仓库 |
 | 新增 | `M16.14` | T3 可粘贴 PR 引用在本机或 worktree 开线程，M7 原有条目未覆盖 |
 | 新增 | `M16.15` | T3 有 `t3_project_clone` MCP 工具 |
 | 新增 | `M16.16` | T3 有语义与自定义分支命名、可配前缀与指令，s1code 只有固定前缀 |
 | 新增 | `M16.17` | T3 有 worktree 子模块选项，M6 曾砍掉 |
 | 新增 | `M16.18` | T3 支持稀疏检出，M6 曾砍掉；配置入口不引入 `t3.json` |
 | 新增 | `M16.19` | T3 有 macOS 快速检出（Labs beta），M6 曾砍掉；也直接缓解 worktree 磁盘占用 |
-| 新增 | `M16.20` | T3 有 GitHub App 设备码登录与应用覆盖检查，M7 曾砍掉；会话只放内存 |
-| 调整范围 | `M6` | 砍掉清单移除 clone、init、publish、子模块、稀疏检出与 APFS 快速检出：T3 均有，移入 M16；合并与变基界面、stash、hunk 暂存仍不做（T3 无对应界面），分支栈改由 `M7.7` 按 T3 PR 栈交付 |
+| 新增 | `M16.20` | T3 有 GitHub App 设备码登录与应用访问权限检查，M7 曾砍掉；会话只放内存 |
+| 调整范围 | `M6` | 砍掉清单移除克隆、`git init`、发布仓库、子模块、稀疏检出与 APFS 快速检出：T3 均有，移入 M16；合并与变基界面、stash、hunk 暂存仍不做（T3 无对应界面），分支栈改由 `M7.7` 按 T3 PR 栈交付 |
 | 调整范围 | `M7` | 砍掉清单移除 GitHub App 登录（移入 `M16.20`）与 PR 栈（新增 `M7.7`），以完全对齐 T3；token 不落盘的约束不变 |
 | 移动 | `M7` | 新增 L 级 `M7.7`，且 M16 占用关键路径，周次由第 2–4 周改为第 2–5 周 |
 | 新增 | `M7.7` | T3 有 PR 栈（`githubStackActions.ts`、`usePullRequestStack.ts`），Git 管理完全对齐 T3 后纳入 |
-| 调整范围 | `M7.1` | 设置 › 源码托管页扩为 T3 发现页全集；本项是 `M16.13`、`M16.14`、`M16.20` 的前置，在 `next` 中提前到第 2–3 周 |
+| 调整范围 | `M7.1` | 设置 › 源码托管页照 T3 发现页补齐安装、版本、登录状态与重新扫描；本项是 `M16.13`、`M16.14`、`M16.20` 的前置，在 `next` 中提前，以便第 2–3 周完成 |
 | 调整范围 | `M7.3` | `create_pr` 与 `commit_push_pr` 建在 `M16.9` 的 Daemon 侧组合动作与 `M16.8` 的进度流之上 |
 | 移动 | `G3` | 随 M7 顺延到第 5 周 |
 | 移动 | `M3a` | M16 进入关键路径并排在最前，M3a 由第 2–3 周顺延到第 3–4 周 |
@@ -812,7 +814,7 @@ flowchart LR
 | 移动 | `G5` | 随 M4a 顺延到第 6 周 |
 | 移动 | `M4b` | 随 M3a 由第 5–7 周顺延到第 6–8 周 |
 | 移动 | `M10` | 前置 M7 顺延到第 5 周，M10 由第 5–6 周改为第 6–7 周 |
-| 调整范围 | `M14` | 巡检复用 `M16.3` 的后台 fetch 与 `M16.4` 的自动 pull，不另建轮询器 |
+| 调整范围 | `M14` | 巡检复用 `M16.3` 的后台 fetch 与 `M16.4` 的自动 pull，不另建轮询器，依赖随之加上 M16 |
 
 #### r8「按 12-06 实际交付校准 Provider、用量与设置」（2026-12-06，已采纳，自 r7 分叉）
 
@@ -841,15 +843,15 @@ flowchart LR
 
 ## 现行决策
 
-只保留仍然有效的决策；被取代的决策（1 源码托管排在远程之前、3 自创回退语义）已删除，编号保留以便引用。
+只保留仍然有效的决策；被取代或合并的决策（1 源码托管排在远程之前、3 自创回退语义、16 原生端行内渲染并入 4）已删除，编号保留以便引用。
 
 | # | 议题 | 结果 | 落点 |
 | :--- | :--- | :--- | :--- |
 | 2 | 如何与 GitHub 通信 | 与 T3 一致：自有 GraphQL 与 REST 客户端，凭证按需取自 `gh auth token`。附加硬约束：token 只在内存里短时持有，不落盘、不进日志与事件 | M7 |
-| 4 | 预览渲染 | 照 T3 只渲染围栏 `mermaid`，在对话内渲染，沙盒化、禁网络，桥只接受高度消息；原生端也要支持 | M9 第 1 项 |
-| 5 | ACP 范围 | 按 Agent 逐个决定：有稳定结构化原生协议的走原生（Claude Code、Codex、pi、opencode），否则走 ACP（agy、DeepSeek Harness、自定义命令） | M8 |
+| 4 | 预览渲染 | 照 T3 只渲染围栏 `mermaid`，在对话内渲染，沙盒化、禁网络，桥只接受高度消息；原生端也要支持 | `M9.1` |
+| 5 | ACP 范围 | 按 Agent 逐个决定：有稳定结构化原生协议的走原生（Claude Code、Codex、pi、OpenCode），否则走 ACP（agy、DeepSeek Harness、自定义命令） | M8 |
 | 6 | Worktree 默认值与清理 | 与 T3 一致：沿用上次的运行位置，委派子线程默认 `shared`，自动清理默认关闭，活动会话与共享 worktree 永不移除 | M6 |
-| 7 | 工具目录版本钉定 | M7 开头用单个 PR 对齐 T3 `b1f4a74`，只新增 PR 与 Issue 工具 | `M7.H2` |
+| 7 | 工具目录版本钉定 | `M7.H2` 用单个 PR 对齐 T3 `b1f4a74` 并新增 PR 与 Issue 工具；`s1_project_clone` 随 `M16.15` 补入 | `M7.H2`、`M16.15` |
 | 8 | 自举关卡 | 以迁移 fixture 测试为前置，每过一道关卡前手动备份数据目录 | 关卡（生成区块） |
 | 9 | 以 Web 作为日常主力 | 日常开发走 Web 加隔离的开发 Daemon | 规则 6 |
 | 10 | DeepSeek Harness 的身份 | `deepseek-ai/deepseek-harness`（命令 `dsh`），接受预览期随上游返工 | M8 |
@@ -860,12 +862,12 @@ flowchart LR
 | 15 | 隧道之上保留 Noise | 与 T3 的有意差异，维持端到端加密 | M4a |
 | 17 | 回退语义 | 完全照 T3：「回到这条消息之前」，对话回滚加可选文件恢复，文件恢复只限隔离 worktree | M5 |
 | 18 | T3 没有的入口 | 先不做：围栏 `html` 渲染、大体积输出「在工作台打开」、「从 Issue 新建对话」 | `LATER.8` |
-| 19 | 其余偏差 | 照 T3；只保留比 T3 更严的单一 git 出口 lint | 各里程碑 |
+| 19 | 其余偏差 | 除本表已列的差异、Worktrees 管理列表、不引入 `t3.json` 与单一 `git` 出口 lint 外，其余照 T3 | 各里程碑 |
 | 20 | Git 管理 | 完全对齐 T3 `9d4413a`，优先于其他工作；T3 没有的（stash、hunk 暂存、合并与变基界面）不做；token 仍不落盘 | M16、`M7.7` |
 | 21 | 开发方式 | 按并行开发块分派，接受少量代码冲突，合并时解决 | 规则（上文） |
 
 ## 仍待开发者拍板
 
-1. **隧道主机名所在的域。** `s1code.dev` 一级子域，或为隧道单独准备一个域名。M4a 开工时再定，不影响窗口内工作。
+1. **隧道主机名所在的域。** `s1code.dev` 一级子域，或为隧道单独准备一个域名。M4a 开工时再定，不影响 M4a 之前的工作。
 
 远期工作（移动端、Windows 与 Linux 桌面、Provider 追平与超过 T3 等）见生成区块里的 `LATER`。当前已落地行为以 [ARCHITECTURE.md](./ARCHITECTURE.md) 与 [ORCHESTRATION.md](./ORCHESTRATION.md) 为准。
