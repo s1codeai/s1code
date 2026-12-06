@@ -137,7 +137,7 @@ Start `scripts/fake-github.py <state-file>` with a writable temporary copy of `s
 - Oversized command output keeps only the head and tail; spilling full output to `~/.s1code/artifacts/` is not yet implemented.
 - The daemon runs independently of the app process and keeps running after you quit the app so tasks are unaffected; to restart it, use Settings › Environments › Restart daemon. During development, stop only processes you started and recorded the PID for (see AGENTS.md §2).
 - System notifications may be unavailable in unsigned dev hosts (NSH reports `unavailable`); verify approval notifications in a packaged app.
-- Adding a project uses the native folder picker, which automated tests cannot drive and must be verified manually.
+- On macOS, adding a project uses the native folder picker, which automated tests cannot drive and must be verified manually. Web has no file dialog, so it asks for a typed path instead (`tests/web/workspace-open.spec.ts`).
 
 ## 6. Frontend
 

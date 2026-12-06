@@ -961,6 +961,22 @@ new.pickFolder:
   en: "Choose a workspace folder"
   zh-CN: "选择工作区文件夹"
 
+new.folderPath:
+  en: "Folder path"
+  zh-CN: "文件夹路径"
+
+new.folderPathHint:
+  en: "Enter a folder on the computer running s1code. ~ means your home folder."
+  zh-CN: "输入运行 s1code 的电脑上的文件夹路径，~ 表示主目录。"
+
+new.folderPlaceholder:
+  en: "~/code/project"
+  zh-CN: "~/code/project"
+
+new.openFolder:
+  en: "Open"
+  zh-CN: "打开"
+
 new.placeholder:
   en: "Describe a task for the agent"
   zh-CN: "描述要交给 Agent 的任务"
@@ -1000,10 +1016,6 @@ new.noAgents:
 new.noWorkspace:
   en: "No workspace"
   zh-CN: "无工作区"
-
-new.noWorkspaceHint:
-  en: "A plain chat in its own folder"
-  zh-CN: "在独立文件夹里的普通对话"
 
 connection.connecting:
   en: "Connecting…"
@@ -1076,6 +1088,14 @@ failure.notARepository:
 failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
+
+failure.folderNotFound:
+  en: "No folder at that path"
+  zh-CN: "这个路径下没有文件夹"
+
+failure.workspaceExists:
+  en: "That workspace is already open"
+  zh-CN: "这个工作区已经打开了"
 
 
 

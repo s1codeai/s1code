@@ -11,6 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { Input } from "../../ui/Input";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Checkbox } from "../../ui/Checkbox";
+import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
 import { askConfirm } from "../shell/confirm";
 import { failureText } from "../shell/failures";
@@ -290,14 +291,15 @@ export function GitActions(props: { thread: ThreadView }) {
 
   return (
     <If when={info()?.repo}>
-      <View class="min-h-8 w-full flex-row items-center gap-2.5 px-2.5" testID="details-git-actions">
+      <View class="h-8 w-full flex-row items-center gap-2.5 pl-2.5" testID="details-git-actions">
         <Icon name="branch" size={14} tone="3" />
         <Txt tone="2" grow>{t("git.action.label")}</Txt>
-        <Button variant="outline" testID="git-action-primary" label={primaryLabel()}
-          accessibilityLabel={disabledHint(choice()) ?? primaryLabel()}
-          disabled={busy() || (!canCommit() && choice() !== "pull" && choice() !== "push")} onPress={() => void primary()} />
+        <Pressable shape="chip" testID="git-action-primary" label={disabledHint(choice()) ?? primaryLabel()}
+          disabled={busy() || (!canCommit() && choice() !== "pull" && choice() !== "push")} onPress={() => void primary()}>
+          <Txt size="small" tone="2" hoverTone="1" lines={1}>{primaryLabel()}</Txt>
+        </Pressable>
         <Menu label={t("git.action.label")} align="end"
-          trigger={<MenuIconTrigger icon="more" size={24} testID="git-action-menu" />}>
+          trigger={<MenuIconTrigger icon="more" size={28} iconSize={14} testID="git-action-menu" />}>
           <MenuItem label={t("git.action.commit")} disabled={busy() || !info()?.canCommit}
             onSelect={() => void withBusy(() => loadFiles(false))} />
           <MenuItem testID="git-action-push-only" label={t("git.action.push")} disabled={busy() || !info()?.canPush}
