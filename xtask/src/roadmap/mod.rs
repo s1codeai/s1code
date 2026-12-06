@@ -341,6 +341,7 @@ mod tests {
             window_weeks: 12,
             next: vec!["M1.1".into()],
             changes: vec![],
+            blocks: vec![],
             tracks: vec![
                 Track {
                     id: "critical".into(),
@@ -438,6 +439,40 @@ mod tests {
             problems.iter().any(|p| p.contains("no such item")),
             "{problems:?}"
         );
+    }
+
+    #[test]
+    fn blocks_name_known_items_once_and_known_prerequisites() {
+        use super::model::Block;
+        let mut revision = sealed(base());
+        revision.blocks = vec![Block {
+            id: "B1".into(),
+            name: "块".into(),
+            goal: "范围".into(),
+            items: vec!["M1.1".into()],
+            after: vec![],
+        }];
+        revision.seal = Some(check::seal(&revision));
+        assert!(check::check(&[revision.clone()], &StatusFile::default()).is_empty());
+        revision.blocks.push(Block {
+            id: "B2".into(),
+            name: "重复".into(),
+            goal: "范围".into(),
+            items: vec!["M1.1".into(), "M1.9".into()],
+            after: vec!["B9".into()],
+        });
+        revision.seal = Some(check::seal(&revision));
+        let problems = check::check(&[revision], &StatusFile::default());
+        for needle in [
+            "more than one block",
+            "unknown item `M1.9`",
+            "unknown block or item `B9`",
+        ] {
+            assert!(
+                problems.iter().any(|p| p.contains(needle)),
+                "{needle}: {problems:?}"
+            );
+        }
     }
 
     #[test]

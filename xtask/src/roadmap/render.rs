@@ -206,10 +206,17 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
         })
         .take(10)
         .collect();
+    let block_of = |id: &str| {
+        latest
+            .blocks
+            .iter()
+            .find(|block| block.items.iter().any(|item| item == id))
+            .map_or_else(|| "—".to_owned(), |block| format!("`{}`", block.id))
+    };
     if !upcoming.is_empty() {
         let _ = writeln!(out, "\n### 接下来要做\n");
         let _ = writeln!(out, "按 `next` 顺序列出前 10 个未完成的 PR 级任务。\n");
-        let _ = writeln!(out, "| 状态 | 条目 | 任务 | 完成标准 |");
+        let _ = writeln!(out, "| 状态 | 条目 | 任务 | 块 |");
         let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");
         for (_, item) in upcoming {
             let _ = writeln!(
@@ -218,7 +225,67 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
                 status.of(&item.id).badge(),
                 item.id,
                 cell(&item.title),
-                cell(item.done.as_deref().unwrap_or("—"))
+                block_of(&item.id)
+            );
+        }
+    }
+
+    let open_blocks: Vec<_> = latest
+        .blocks
+        .iter()
+        .filter(|block| {
+            block.items.iter().any(|id| {
+                !matches!(
+                    status.of(id),
+                    super::model::Status::Done | super::model::Status::Dropped
+                )
+            })
+        })
+        .collect();
+    if !open_blocks.is_empty() {
+        let _ = writeln!(out, "\n### 并行开发块\n");
+        let _ = writeln!(
+            out,
+            "每块交给一个 worktree 和一个负责的 Agent，块内按条目顺序推进；前置合入后再开工，块之间的少量冲突在合并时解决。已完成的块不再列出。\n"
+        );
+        let _ = writeln!(out, "| 块 | 进度 | 前置 | 条目 | 范围 |");
+        let _ = writeln!(out, "| :--- | :--- | :--- | :--- | :--- |");
+        for block in open_blocks {
+            let items: Vec<_> = block
+                .items
+                .iter()
+                .filter_map(|id| latest.item(id).map(|(_, item)| item))
+                .collect();
+            let listed = block
+                .items
+                .iter()
+                .map(|id| match status.of(id) {
+                    super::model::Status::Done | super::model::Status::Dropped => {
+                        format!("~~`{id}`~~")
+                    }
+                    _ => format!("`{id}`"),
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let after = if block.after.is_empty() {
+                "—".to_owned()
+            } else {
+                block
+                    .after
+                    .iter()
+                    .map(|id| format!("`{id}`"))
+                    .collect::<Vec<_>>()
+                    .join("、")
+            };
+            let _ = writeln!(
+                out,
+                "| `{}` {} | {} | {} | {} | {} |",
+                block.id,
+                cell(&block.name),
+                progress_text(Progress::of(items, status)),
+                after,
+                listed,
+                cell(block.goal.trim())
             );
         }
     }
@@ -230,6 +297,10 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
     for milestone in &latest.milestones {
         let progress = Progress::of(&milestone.items, status);
         let _ = writeln!(out, "\n### {}：{}\n", milestone.id, milestone.name);
+        if progress.status() == super::model::Status::Done {
+            delivered(latest, milestone, progress, status, &mut out);
+            continue;
+        }
         let depends = if milestone.depends.is_empty() {
             "无".to_owned()
         } else {
@@ -287,7 +358,8 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
         out,
         "每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。\n"
     );
-    for revision in revisions.iter().rev() {
+    let (older, recent) = revisions.split_at(revisions.len().saturating_sub(2));
+    for revision in recent.iter().rev() {
         let state = match revision.state {
             State::Adopted => "已采纳",
             State::Draft => "草案",
@@ -316,7 +388,68 @@ pub fn markdown(revisions: &[Revision], status: &StatusFile) -> String {
             out.push('\n');
         }
     }
+    if !older.is_empty() {
+        let _ = writeln!(
+            out,
+            "更早的修订只列标题，逐项调整见 `docs/roadmap/revisions/` 或可视化页面：\n"
+        );
+        for revision in older.iter().rev() {
+            let _ = writeln!(
+                out,
+                "- r{}「{}」（{}）",
+                revision.revision, revision.title, revision.date
+            );
+        }
+    }
     out
+}
+
+fn delivered(
+    revision: &Revision,
+    milestone: &Milestone,
+    progress: Progress,
+    status: &StatusFile,
+    out: &mut String,
+) {
+    let _ = writeln!(
+        out,
+        "**轨道**：{} · **周次**：{} · **进度**：{}\n",
+        revision.track_name(&milestone.track),
+        schedule(revision, milestone),
+        progress_text(progress)
+    );
+    let _ = writeln!(out, "**目标。** {}\n", milestone.goal.trim());
+    if milestone.items.is_empty() {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "<details><summary>已交付的 {} 项与 PR</summary>\n",
+        progress.done
+    );
+    let _ = writeln!(out, "| 状态 | 条目 | 范围项 | 证据 |");
+    let _ = writeln!(out, "| :--- | :--- | :--- | :--- |");
+    for item in &milestone.items {
+        let entry = status.items.get(&item.id);
+        let evidence = entry
+            .and_then(|entry| {
+                entry
+                    .pr
+                    .as_ref()
+                    .map(|pr| format!("[PR]({pr})"))
+                    .or_else(|| entry.commit.as_ref().map(|commit| format!("`{commit}`")))
+            })
+            .unwrap_or_else(|| "—".to_owned());
+        let _ = writeln!(
+            out,
+            "| {} | `{}` | {} | {} |",
+            status.of(&item.id).badge(),
+            item.id,
+            cell(&item.title),
+            evidence
+        );
+    }
+    out.push_str("\n</details>\n");
 }
 
 fn anchor(milestone: &Milestone) -> String {
@@ -472,6 +605,13 @@ fn revision_json(revision: &Revision) -> Value {
             "why": inline(&change.why),
         })).collect::<Vec<_>>(),
         "tracks": revision.tracks,
+        "blocks": revision.blocks.iter().map(|block| json!({
+            "id": block.id,
+            "name": block.name,
+            "goal": inline(&block.goal),
+            "items": block.items,
+            "after": block.after,
+        })).collect::<Vec<_>>(),
         "gates": revision.gates.iter().map(|gate| json!({
             "id": gate.id,
             "name": gate.name,
