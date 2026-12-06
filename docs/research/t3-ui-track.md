@@ -63,7 +63,7 @@
 - 只有 `Generic` 结果里的 MCP 图片块会出图：`result_images()`（`app/ext/s1-native/src/views.rs:729-756`）拼成 `data:` URL，`GenericDetail` 用 NSH `Image` 渲染 `max-h-[240px]`（`app/src/features/thread/Steps.tsx:88-112`）。没有数量上限、没有 MIME 白名单、没有画廊。
 - Codex `imageView` 被映射为 `Generic{action: Read, tool: "view_image", target: path, result: None}`（`crates/s1-codex/src/items.rs:238-243`），**不出图**。
 - Claude `Read` 读图片时，工具结果里的 `image` 块被 `tool_result_text()` 丢弃（`crates/s1-claude/src/tools.rs:294-307`，只保留 `text` 块），**不出图**。
-- ACP：`tool_body()` 只特判 `diff` 内容（`crates/s1-provider/src/acp.rs:978-`），图片内容块没有处理（推断：ACP `content` 里 `{type:"content", content:{type:"image"}}` 目前不会进 `images`）。
+- ACP：`tool_body()`（`crates/s1-acp/src/protocol.rs`）特判 `diff` 内容，读取类调用的目标是图片扩展名时设 `viewed_image_path`；`content` 里的图片内容块本身仍不进 `images`。
 - `workspace.file.read` 对二进制只返回 `binary: true` 不带字节（`crates/s1-protocol/src/ops.rs:213-223`；Daemon 读上限 `MAX_READ_BYTES = 256 KiB`，`crates/s1-daemon/src/files.rs:20`），没有办法取工作区图片。
 
 **建议路径：**
@@ -85,10 +85,9 @@
 - `ItemBody::Plan { entries: Vec<PlanEntry> }`，`PlanEntry { content, status: Pending | InProgress | Completed }`（`crates/s1-protocol/src/item.rs:222-234`）。
 - 视图 `PlanList` 已有图标清单（`Steps.tsx:37-55`），摘要 `planSummary()` 用 `tn("step.planItems", n, {done})`（`app/src/features/thread/describe.ts:135-138`），进行中自动展开（`Steps.tsx:157-159`）。
 - Claude `TodoWrite` 与 Task 列表已归一（`crates/s1-claude/src/tools.rs:95-`），Codex 走 `turn/plan/updated`（`crates/s1-codex/src/items.rs:360`）。
-- **缺口**：ACP 的 `sessionUpdate: "plan"` 在 `emit_update()` 里落入 `_ => return`（`crates/s1-provider/src/acp.rs:916-973`），agy 与通用 ACP 的计划全部丢失。
+- ACP 的 `sessionUpdate: "plan"` 已由 `emit_update()` 经 `plan_entries()` 映射为 `Plan`（`crates/s1-acp/src/session.rs`、`protocol.rs`）。
 
 **建议：**
-- **D**：ACP 适配层处理 `plan` 更新，`entries[].content/status` 原样映射（ACP 规范字段与 `PlanEntry` 同名同值，`in_progress` ↔ `InProgress`）。在 `crates/s1-provider/tests` 加一条 ACP 录制回放。
 - **A**：摘要文案改为 T3 句式（`en`：「Tasks {done}/{total} · {current}」；`zh-CN`：「任务 {done}/{total} · {current}」），让当前项一眼可见；展开保留现有图标清单（比 T3 的纯文本更贴合 s1code 的图标语言，属于合理偏离）。
 - 详情卡「Agent tasks」行可放进 M12.3 的可选行，默认隐藏，与 T3 一致；不是 M12.4 必须项。
 - **不抄**：`durationAnchorAt` 计时（各 Agent 不报，s1code 无数据源）。

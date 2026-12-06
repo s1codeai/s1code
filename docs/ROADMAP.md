@@ -78,9 +78,9 @@
 
 ## 里程碑与进度
 
-> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r7「按实际进度重排，远程与 Relay 提前，加入项目管家」**（已采纳，2026-12-06）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
+> 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r8「按 12-06 实际交付校准 Provider、用量与设置」**（已采纳，2026-12-06）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 65/120，进行中 2。
+**窗口内总进度**：🔄 进行中 · 已完成 71/123，进行中 3。
 
 ### 执行顺序
 
@@ -96,8 +96,8 @@
 | [M4b：打包、常驻与远程更新](#m4b打包常驻与远程更新) | 关键路径 | 第 5–7 周（12-29 → 01-18） | M3a | ⬜ 未开始 · 已完成 0/5 |
 | [M12：右侧工作台：详情卡、五类面板与工具视图](#m12右侧工作台详情卡五类面板与工具视图) | 界面轨道 | 第 1 周（12-01 → 12-07） | M2、M11 | ✅ 已完成 · 已完成 10/10 |
 | [M8：Provider 广度：能力声明、ACP、agy、DeepSeek Harness、pi、opencode](#m8provider-广度能力声明acpagydeepseek-harnesspiopencode) | 接入轨道 | 第 1–6 周（12-01 → 01-11） | M11 | 🔄 进行中 · 已完成 9/11，进行中 1 |
-| [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | ⬜ 未开始 · 已完成 0/5 |
-| [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 1/9，进行中 1 |
+| [M13：用量监控](#m13用量监控) | 接入轨道 | 第 5–7 周（12-29 → 01-18） | M8 | 🔄 进行中 · 已完成 3/6，进行中 2 |
+| [M9：日常使用顺手度（含行内渲染）](#m9日常使用顺手度含行内渲染) | 界面轨道 | 第 2–6 周（12-08 → 01-11） | M12 | 🔄 进行中 · 已完成 4/11 |
 | [M10：定时任务](#m10定时任务) | 自动化轨道 | 第 5–6 周（12-29 → 01-11） | M7 | ⬜ 未开始 · 已完成 0/3 |
 | [M14：项目管家：主动巡检与提议](#m14项目管家主动巡检与提议) | 自动化轨道 | 第 7–9 周（01-12 → 02-01） | M6、M7、M10 | ⬜ 未开始 · 已完成 0/6 |
 | [M15：管家渠道：GitHub 提及与 IM](#m15管家渠道github-提及与-im) | 自动化轨道 | 第 10–12 周（02-02 → 02-22） | M14、M4a | ⬜ 未开始 · 已完成 0/3 |
@@ -562,15 +562,15 @@ flowchart LR
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ✅ 已完成 | `M8.H1` | **ACP 回放接缝**：ACP 回放接缝：把录制的轨迹与 Spike B 报文灌进真实驱动回放，覆盖权限、取消与会话加载<br>完成标准：agy 的真实录制在 `s1-provider::acp` 驱动上回放通过握手、纯文本轮次、权限请求、取消与会话加载<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：agy 的真实录制（agy-edit、agy-subagent）已在 s1-provider 单测里回放；取消、审批等待中断与会话加载尚未覆盖。 | M | s1-provider 测试 |
-| 🔄 进行中 | `M8.1` | **`Capabilities` 与按能力门控**：`Capabilities`：权限档位、plan、插话、恢复、新上下文、附件类型、提问、MCP 接入方式、后台等待、文本生成、额度上报；客户端全部入口按能力门控（与 M11 第 1 项同序列）<br>备注：M11.1 已交付 `Capabilities`（权限档位、plan、插话、提问、附件类型、额度上报、rollback）并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。 | M | s1-provider、P、D、C、N、A |
-| ✅ 已完成 | `M8.2` | **通用 ACP 驱动**：按 ACP 规范把 `s1-provider::acp` 从 agy 专用入口整理为通用 ACP 驱动：initialize、新建与加载会话、prompt、update、权限请求、set mode、配置项、cancel、HTTP `mcpServers` 已随 agy 落地；补齐不按厂商分支的通用入口与 v2 协商失败回落 v1<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：ACP 驱动已在 `s1-provider::acp` 随 agy 落地（initialize、新建与加载会话、prompt、权限、set_mode、set_model、cancel、HTTP mcpServers），未拆 s1-acp crate；尚缺通用 ACP 入口（见 M8.7）与 v2 协商回落。 | M | s1-provider、D |
+| ✅ 已完成 | `M8.H1` | **ACP 回放接缝**：ACP 回放接缝：把录制的轨迹与 Spike B 报文灌进真实驱动回放，覆盖权限、取消与会话加载<br>完成标准：agy 的真实录制在 `s1-acp` 驱动上回放通过握手、纯文本轮次、权限请求、取消与会话加载<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>提交 `2345d03`<br>备注：s1-acp 的回放测试覆盖握手、纯文本轮次、权限、取消、配置失败与 /compact；agy 真实录制在单测里回放，会话加载与审批等待中断尚未覆盖。 | M | s1-acp 测试 |
+| 🔄 进行中 | `M8.1` | **`Capabilities` 与按能力门控**：`Capabilities`：权限档位、plan、插话、恢复、新上下文、附件类型、提问、MCP 接入方式、后台等待、文本生成、额度上报；客户端全部入口按能力门控（与 M11 第 1 项同序列）<br>备注：Capabilities 已声明权限档位、plan、插话、提问、附件类型、额度上报、rollback，PR 36 增加 compact 与 auto_compact 并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。 | M | s1-provider、P、D、C、N、A |
+| ✅ 已完成 | `M8.2` | **通用 ACP 驱动**：按 ACP 规范把 ACP 驱动从 agy 专用入口整理为独立 crate `s1-acp` 中的通用 ACP 驱动：initialize、新建与加载会话、prompt、update、权限请求、set mode、配置项、cancel、HTTP `mcpServers` 已随 agy 落地；补齐不按厂商分支的通用入口与 v2 协商失败回落 v1<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>提交 `2345d03`<br>备注：ACP 驱动拆为 s1-acp crate：通用入口、v2 协商失败回落 v1、通用 ACP 与 dsh 照 T3 在客户端执行四档策略。 | M | s1-provider、D |
 | ✅ 已完成 | `M8.3` | **内置注册 agy**：内置注册 agy（显示为 Gemini）：`agy acp`、被动探测、模式到权限档位的映射；子 Agent 照 T3 读落盘子会话<br>[PR](https://github.com/s1codeai/s1code/pull/20)<br>提交 `fdd4042`<br>备注：agy 以内置 Gemini 注册，经 `agy acp` 建立、恢复会话并处理审批；子 Agent 照 T3 读落盘子会话（PR 25），与原计划「不移植 agy 专用解析」不同，r7 调整范围。 | M | s1-provider、D |
 | ✅ 已完成 | `M8.4` | **内置注册 DeepSeek Harness**：内置注册 DeepSeek Harness：`dsh --profile acp`、临时会话目录的被动探测；先用真实安装录制（先 spike）<br>[PR](https://github.com/s1codeai/s1code/pull/37) | M | s1-provider、D |
 | ✅ 已完成 | `M8.T23` | **`dsh` 与 `agy` 的 ACP 录制 spike**：Spike：用真实安装的 `dsh` 与 `agy` 各录一次 ACP 发现报文（并行）<br>完成标准：确认命令行形态、模式列表与会话落盘行为；不合并驱动代码<br>[PR](https://github.com/s1codeai/s1code/pull/37)<br>备注：agy 已用真实安装录制；dsh 尚未录制。 | S | spikes |
 | ✅ 已完成 | `M8.5` | **`s1-pi` 原生驱动**：`s1-pi` 原生驱动：JSONL RPC、会话恢复、模型与思考强度发现、经 pi 扩展桥接 `/mcp` 与审批、三档权限<br>[PR](https://github.com/s1codeai/s1code/pull/37) | L | 新 crate、D |
 | ✅ 已完成 | `M8.6` | **`s1-opencode` 原生驱动**：`s1-opencode` 原生驱动：托管本机服务与随机密码、SSE 事件归一化、会话恢复、权限应答、模型目录<br>[PR](https://github.com/s1codeai/s1code/pull/37) | L | 新 crate、D |
-| ✅ 已完成 | `M8.7` | **自定义 ACP Agent**：自定义 Agent：`agents.toml` 支持 `kind = "acp"`，设置 › Agents 增加添加表单<br>[PR](https://github.com/s1codeai/s1code/pull/37) | M | D、P、N、A |
+| ✅ 已完成 | `M8.7` | **自定义 ACP Agent**：自定义 ACP Agent：照 T3 的提供方实例模型，设置 › 智能体提供方的添加向导可创建、编辑与移除自定义 ACP 实例；原 `agents.toml` 的 `kind = "acp"` 迁入设置文件<br>[PR](https://github.com/s1codeai/s1code/pull/37) | M | D、P、N、A |
 | ⬜ 未开始 | `M8.8` | **编排指令包装**：为缺少系统提示词字段的 Agent 按 ORCHESTRATION §7.4 包装编排指令 | S | D |
 | ✅ 已完成 | `M8.9` | **驱动表与 Agent 矩阵文档**：文档：`ARCHITECTURE.md` §9.1 的驱动表与 `AGENTS.md` §3 的 Agent 矩阵扩为七列<br>[PR](https://github.com/s1codeai/s1code/pull/37) | S | docs |
 
@@ -587,7 +587,7 @@ flowchart LR
 
 **关于「比 T3 做得更好、兼容更多」。** T3 目前有十个内置驱动加 ACP 注册表。12 周内在数量上超过它不现实。窗口内的目标是：六个内置 Agent 加开放的 ACP 命令入口，并在三件事上做得比 T3 严格——能力声明诚实到每个控件、探测完全被动、每个 Agent 都有 Fake 画像与真实录制回放。数量上的追平（ACP 注册表浏览、Cursor、Kiro、Grok Build、Muse）放在窗口之后，届时只需新增注册数据或驱动 crate，不动上层。
 
-**厂商差异放在哪里。** 通用 ACP 层不按厂商名分支（`ARCHITECTURE.md` §9.1 的既有红线不变）。每个内置 ACP Agent 只有一份声明式注册数据：命令、参数、环境、模式映射、能力覆盖。T3 为 agy 写的子 Agent 解析已照搬：驱动读 agy 落盘的子会话，与 ACP 转发的同一调用合并（`crates/s1-provider/src/agy_children.rs`，见 `ARCHITECTURE.md` §9）；计划清单等其余专用解析仍不移植，对应能力在声明里关闭，并附最小报文向上游提 issue。
+**厂商差异放在哪里。** 通用 ACP 层不按厂商名分支（`ARCHITECTURE.md` §9.1 的既有红线不变）。每个内置 ACP Agent 只有一份声明式注册数据：命令、参数、环境、模式映射、能力覆盖。T3 为 agy 写的子 Agent 解析已照搬：驱动读 agy 落盘的子会话，与 ACP 转发的同一调用合并（`crates/s1-acp/src/agy_children.rs`，见 `ARCHITECTURE.md` §9）；计划清单等其余专用解析仍不移植，对应能力在声明里关闭，并附最小报文向上游提 issue。
 
 **Agent 覆盖。** Claude 与 Codex 保持原生驱动不变。四个新 Agent 各自在能力声明里写明结论；任何一项「不支持」都必须在 Fake 对应画像下有一条界面断言。
 
@@ -595,23 +595,24 @@ flowchart LR
 
 **风险。** 两个原生驱动在 T3 里各约五千行适配代码，是本轨道最大的不确定性：顺序固定为 ACP 与 agy、DeepSeek Harness、pi、opencode，时间不够时 opencode 整体顺延到窗口之后，期间用户可经自定义 ACP 命令使用它（官方文档列有 `opencode acp`，接入前实测）。pi 的 MCP 桥接需要随 Daemon 分发一份 TypeScript 扩展文件，属于 pi 的官方扩展接口，但要跟随 pi 版本维护。DeepSeek Harness 处于预览期，录制可能很快过期。
 
-**砍掉。** ACP 注册表浏览与自动安装、Cursor、Kiro、Grok Build、Muse 的专用驱动、产品内安装与登录、provider 多实例与多账号、OpenCode 1.x、连接外部 opencode 服务、ACP 客户端侧终端与文件系统方法。
+**砍掉。** ACP 注册表浏览与自动安装、Cursor、Kiro、Grok Build、Muse 的专用驱动、产品内安装、OpenCode 1.x、连接外部 opencode 服务、ACP 客户端侧终端与文件系统方法。
 
 ### M13：用量监控
 
-**轨道**：接入轨道 · **周次**：第 5–7 周（12-29 → 01-18） · **依赖**：M8 · **进度**：⬜ 未开始 · 已完成 0/5
+**轨道**：接入轨道 · **周次**：第 5–7 周（12-29 → 01-18） · **依赖**：M8 · **进度**：🔄 进行中 · 已完成 3/6，进行中 2
 
 **目标。** 开发者随时知道每个已接入 Agent 还剩多少额度、何时重置。这是监控，不是计费。
 
-**用户可见结果。** 设置 › 用量页列出每个 Agent 的会话、每周、每月窗口的已用比例与重置时间；线程详情与工作台里有当前 Agent 的紧凑摘要；额度将尽时在输入框旁出现琥珀色提示；不上报额度的 Agent 明确显示「该 Agent 不上报额度」。
+**用户可见结果。** 设置 › 用量页列出每个 Agent 的额度窗口已用比例与重置时间，并汇总本机 token、等效 API 费用、按 Agent 与模型的趋势和热力图；线程详情卡里有当前 Agent 的紧凑摘要；额度将尽时在输入框旁出现琥珀色提示；不上报额度的 Agent 明确显示「该 Agent 不上报额度」。
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M13.H1` | **Fake `/usage` 场景**：Fake `/usage` 场景与各画像的额度形态 | S | s1-provider、fixtures |
-| ⬜ 未开始 | `M13.1` | **`UsageLimits` 协议与存储**：协议与存储：`UsageLimits` 快照、环境流推送、按 Agent 缓存最近一次快照与获取时间 | M | P、D、C |
-| ⬜ 未开始 | `M13.2` | **Claude 与 Codex 额度来源**：Claude 与 Codex 的来源接入；复用既有被动探测，不为取额度单独开会话 | M | s1-claude、s1-codex、D |
-| ⬜ 未开始 | `M13.3` | **用量页、摘要与额度提示**：设置 › 用量页、线程详情与工作台摘要、`⌘K` 的「查看用量」、阈值提示与系统通知 | M | N、A |
+| 🔄 进行中 | `M13.H1` | **Fake `/usage` 场景**：Fake `/usage` 场景与各画像的额度形态<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>备注：Fake 上下文画像已上报额度窗口并在轮次中更新；带 exhausted 等分支的 /usage 场景与虚拟时钟尚未实现。 | S | s1-provider、fixtures |
+| ✅ 已完成 | `M13.1` | **`UsageLimits` 协议与存储**：协议与存储：`UsageLimits` 快照、环境流推送、按 Agent 缓存最近一次快照与获取时间<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>提交 `ff67a1b`<br>备注：AgentInfo 携带 UsageLimits 快照（五小时、每周窗口与获取时间）并经环境流推送；Daemon 按实例缓存在内存，重启后不保留，缓存快照与 probeFailed 状态尚未实现。 | M | P、D、C |
+| ✅ 已完成 | `M13.2` | **Claude 与 Codex 额度来源**：Claude 与 Codex 的来源接入；复用既有被动探测，不为取额度单独开会话<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>提交 `ff67a1b`<br>备注：Claude 读对话里的 rate_limit_event（未接 get_usage 控制请求）；Codex 探测时调用 account/rateLimits/read，会话中合并 account/rateLimits/updated。 | M | s1-claude、s1-codex、D |
+| 🔄 进行中 | `M13.3` | **用量页、摘要与额度提示**：设置 › 用量页、线程详情与工作台摘要、`⌘K` 的「查看用量」、阈值提示与系统通知<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>备注：用量页、详情卡摘要与 ⌘K「打开用量」已在 PR 36 交付；输入框旁的琥珀色阈值提示与系统通知未做。 | M | N、A |
 | ⬜ 未开始 | `M13.4` | **其余 Agent 的额度来源**：其余 Agent 随各自驱动落地时补来源或声明不支持 | S | 各驱动 |
+| ✅ 已完成 | `M13.5` | **本机 token 与成本统计**：设置 › 用量的本机统计：Claude Code、Codex、`agy` 本机会话记录与 s1code 会话指标合并，按周期汇总 token、等效 API 费用、缓存命中与输出速度，按 Agent 与模型的趋势、53 周热力图；LiteLLM 公开费率与按模型自定义价格；扫描结果持久化以便重启后复用<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>提交 `ff67a1b` | L | P、D、C、N、A |
 
 **契约对齐。** 照 T3 `packages/contracts/src/providerUsageLimits.ts`：每个 Agent 一份快照，含若干窗口（`kind` 为 `session`、`weekly`、`monthly`、`other`，带已用百分比、窗口时长、重置时间），或带原因的不可用状态（`unsupported`、`probeFailed`）；轮次中途的增量更新对应其 `ProviderUsageLimitsUpdate`。T3 的 `ProviderUsageLimitsIngestion.ts` 在该提交已是空层，实际来源在各驱动内，对照如下。
 
@@ -630,15 +631,17 @@ flowchart LR
 
 **风险。** 各家额度接口都不是稳定公开契约，随 CLI 版本变化：解析失败一律降级为 `probeFailed` 并保留上次快照，绝不显示猜测值。读取额度可能需要读 Agent 的登录态：遵守被动探测红线，凡需要额外授权的来源先不接。
 
-**砍掉。** token 与成本历史、定价表与模型映射、跨环境账号去重与汇聚、CLIProxyAPI 与 HTTP 额度源、重置额度兑换、移动端小组件。
+**本机用量统计（r8 纳入）。** PR 36 在额度之外交付了本机 token 与成本统计：读取 Claude Code、Codex、`agy` 的本机会话记录（含 s1code 之外的用量），扫描结果持久化在 Daemon 数据目录；费率取 LiteLLM 公开价目并支持按模型自定义价格。细节见 `docs/SETTINGS.md` 的 Usage 一节。
+
+**砍掉。** 跨环境账号去重与汇聚、CLIProxyAPI 与 HTTP 额度源、重置额度兑换、移动端小组件。
 
 ### M9：日常使用顺手度（含行内渲染）
 
-**轨道**：界面轨道 · **周次**：第 2–6 周（12-08 → 01-11） · **依赖**：M12 · **进度**：🔄 进行中 · 已完成 1/9，进行中 1
+**轨道**：界面轨道 · **周次**：第 2–6 周（12-08 → 01-11） · **依赖**：M12 · **进度**：🔄 进行中 · 已完成 4/11
 
 **目标。** 消掉会把开发者推回 T3 的日常小摩擦，并交付行内渲染。
 
-**用户可见结果。** 附件、文件提及、线程内查找与统一快捷键都顺手可用；围栏 `mermaid` 块直接在对话里、紧贴所属回答渲染。
+**用户可见结果。** 附件、文件提及、线程内查找、统一快捷键与设置搜索都顺手可用；上下文可以手动或自动压缩；围栏 `mermaid` 块直接在对话里、紧贴所属回答渲染。
 
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -647,10 +650,12 @@ flowchart LR
 | ✅ 已完成 | `M9.3` | **输入框文件提及**：输入框文件提及，由 Daemon 在已跟踪文件上做搜索<br>[PR](https://github.com/s1codeai/s1code/pull/22)<br>提交 `f04f506`<br>备注：输入框 @ 菜单的文件组走 Daemon `workspace.search`，插入相对路径链接。 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M9.4` | **线程内查找**：线程内 `⌘F` 查找，覆盖已加载与更早历史条目 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M9.5` | **统一快捷键注册表**：统一快捷键注册表，同时驱动按键绑定、悬停提示、快捷键页与 `⌘K` 操作；只登记 s1code 现有按键，不在本项改键 | S | A |
-| 🔄 进行中 | `M9.6` | **设置搜索与 `⌘K` 入口**：新增页面与面板的设置搜索与 `⌘K` 入口<br>备注：设置页已有搜索索引（`settings-search`）；M12 新增面板的 `⌘K` 入口未核对。 | S | A |
+| ✅ 已完成 | `M9.6` | **设置搜索与 `⌘K` 入口**：新增页面与面板的设置搜索与 `⌘K` 入口<br>[PR](https://github.com/s1codeai/s1code/pull/39)<br>提交 `8dbe622`<br>备注：设置搜索覆盖全部页面与智能体提供方各行；⌘K 有「打开用量」与提供方入口。 | S | A |
 | ⬜ 未开始 | `M9.7` | **`⌘↩` 发送并跳到下一条线程**：照 T3 #49032：发送后跳到下一条需要处理的线程 | S | A |
 | ⬜ 未开始 | `M9.8` | **线程在项目之间移动**：照 T3 #47234：线程移到另一个项目，项目文件夹丢失时可重新指定 | M | P、D、C、A |
 | ⬜ 未开始 | `M9.9` | **设置里管理 MCP 服务器**：照 T3 #47948：设置 › 工具增删 MCP 服务器并从已装 Agent 导入，按 Agent 注入 | M | P、D、C、A |
+| ✅ 已完成 | `M9.10` | **设置行级搜索、生效提示与逐项恢复默认**：照 T3：设置搜索在窄屏保持挂载，索引每一行与快捷键并定位、聚焦、高亮到行（智能体提供方的结果先选中实例再聚焦）；Daemon 侧设置按页或分组说明生效时机并只给一次保存反馈；改动过的常用设置逐项恢复默认；分组列表支持方向键与 Home/End，窄屏返回恢复焦点<br>[PR](https://github.com/s1codeai/s1code/pull/39)<br>提交 `8dbe622`<br>备注：PR 32 只合入了叠加分支；PR 39 移植到智能体提供方与用量页结构，Agents 与 Models 互链因页面已合并而取消。 | M | N、A |
+| ✅ 已完成 | `M9.11` | **上下文压缩控制**：环境信息从输入框底栏移入详情卡；上下文区提供手动压缩与自动压缩开关（自动压缩只对能关闭它的 Agent 出现，目前是 Claude，设置 › 智能体提供方同步提供）；ACP Agent 广告 `/compact` 时手动压缩可用并记录压缩行<br>[PR](https://github.com/s1codeai/s1code/pull/36)<br>提交 `ff67a1b`<br>备注：ACP 侧不按厂商分支：Agent 广告 /compact 即可用；Codex、agy、dsh、pi、OpenCode 不支持自动压缩开关。 | M | P、D、s1-acp、s1-claude、N、A |
 
 **Agent 覆盖。** 附件按各 Agent 声明的类型走，未声明的不显示附件控件；其余各项与 provider 无关。行内渲染只看消息内容，不依赖 Agent 侧工具。
 
@@ -774,6 +779,20 @@ flowchart LR
 ### 修订记录
 
 每次调整计划都从上一版分叉出新修订；已采纳的修订带封印，不可再改。
+
+#### r8「按 12-06 实际交付校准 Provider、用量与设置」（2026-12-06，已采纳，自 r7 分叉）
+
+按 2026-12-06 的实际交付校准，不调整周次与关卡。PR 37 把 ACP 拆为 `s1-acp` crate，并照 T3 做了提供方实例模型、添加向导与内嵌登录，纠正 r7「不再新建 `s1-acp`」与 M8 砍掉清单里的实例与登录。PR 36 交付了 M13 的额度协议、Claude 与 Codex 来源和用量页，以及本机 token 与成本统计（原列为砍掉，改为纳入 M13）；手动与自动压缩记为 M9 新项。PR 32 合入叠加分支后从未进入 `main`，由 PR 39 移植到新设置结构，记为 M9 新项，M9.6 随之完成。
+
+| 类型 | 对象 | 原因 |
+| :--- | :--- | :--- |
+| 调整范围 | `M8` | PR 37 把 ACP 拆为 `s1-acp` crate，并照 T3 交付提供方实例、添加向导与内嵌登录：纠正 r7 关于不拆 crate 的表述，从砍掉清单移除实例与登录 |
+| 调整范围 | `M8.2` | 通用 ACP 驱动落在独立 crate `s1-acp` |
+| 调整范围 | `M8.7` | 自定义 ACP 改由设置里的提供方添加向导创建，不再写 `agents.toml` |
+| 调整范围 | `M13` | PR 36 交付了本机 token 与成本统计，从砍掉清单移入范围 |
+| 新增 | `M13.5` | 记录 PR 36 已交付的本机 token 与成本统计 |
+| 新增 | `M9.10` | PR 32 合入叠加分支后从未进入 `main`，由 PR 39 移植到新设置结构 |
+| 新增 | `M9.11` | 记录 PR 36 已交付的上下文压缩控制 |
 
 #### r7「按实际进度重排，远程与 Relay 提前，加入项目管家」（2026-12-06，已采纳，自 r6 分叉）
 
