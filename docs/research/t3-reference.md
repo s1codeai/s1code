@@ -1,6 +1,6 @@
 # T3 对照索引
 
-开发者 2026-12-04 要求：每个开发阶段先读 T3 的对应实现，照它已经验证过的路径做，不自创方案。本页按路线图里程碑列出对照文档，以及仍待开发者决定的偏差。所有对照都基于 `pingdotgg/t3code` 提交 `89ba0007`。
+开发者 2026-12-04 要求：每个开发阶段先读 T3 的对应实现，照它已经验证过的路径做，不自创方案。本页按路线图里程碑列出对照文档，以及仍待开发者决定的偏差。已交付里程碑（M2、M5、M6、M12）的对照文档基于 `pingdotgg/t3code` 提交 `89ba0007`（2026-12-01）；2026-12-06 起，后续里程碑以 `b1f4a74`（2026-12-05，`v0.1.14` 之后）为基线，两者之间影响路线图的增量见下文「基线增量」。
 
 ## 使用方式
 
@@ -18,6 +18,23 @@
 | M7 | [`t3-github-loop.md`](./t3-github-loop.md) |
 | M12.4、M12.12、M9 | [`t3-ui-track.md`](./t3-ui-track.md) |
 | M12 外壳与面板 | [`workbench-panels.md`](./workbench-panels.md) |
+| M3a | T3 `packages/tailscale/src/tailscale.ts`、`apps/server/src/environment/DirectEndpoints.ts`、`apps/server/src/cli/pair.ts`、`apps/server/src/serviceLauncher.ts`、`docs/internals/05_remote.md`、`docs/user/remote-access.md` |
+| M4a | T3 `infra/relay`、`apps/server/src/cloud/`、`packages/shared/src/relayJwt.ts`、`docs/internals/06_t3-connect.md`、`docs/operations/02_connect-setup.md` |
+| M4b | T3 `docs/internals/07_server-updates.md`、`apps/server/src/cloud/{selfUpdate,updateHandoff,serviceLauncherClient,pinnedRuntime}.ts`、`apps/desktop/src/updates/` |
+| M14、M15 | [`orca-bots.md`](./orca-bots.md)；T3 `infra/relay/src/hooks`（webhook 转发） |
+
+## 基线增量：`89ba0007` → `b1f4a74`
+
+两者之间有 1252 个提交，绝大多数是修复，另有一次删除约 2.1 万个低价值测试（T3 `c4c0b716`），因此 diff 里大量删除行并不代表行为变化。文档引用的 T3 路径在 `b1f4a74` 上全部仍然存在。影响路线图的增量如下：
+
+| 范围 | 增量 | 路线图落点 |
+| :--- | :--- | :--- |
+| 编排工具目录 | `wait_for_background_tasks` 改收 `taskIds` 并带 `anthropic/alwaysLoad`；PR 工具的 `url` 与 `repository`、`number` 关系调整，`state` 可空，新增 `alreadyDelivered` 与按 `SourceControlFailureReason` 区分的失败码；`link_pull_request` 不再在合并时自动 settle；环境工具新增 `McpSignIn` | M7.H2 |
+| 定时任务 | 时钟回拨不跳过也不重复（#47722、#49417），重启后继续运行（#47732） | M10 |
+| Connect | `cloudflared` 的 QUIC 失败回落 HTTP/2（#48218），隧道启用后量子模式（#48046），只为已确认的隧道启动（`2798e4e6`） | M4a |
+| 远程与更新 | 远端服务器卡在关闭中时 SSH 重连替换它（#49678），更新进度在关闭界面后仍保留（#49662） | M4b |
+| 日常界面 | `⌘↩` 发送并跳到下一条线程（#49032），线程在项目之间移动（#47234），设置里管理 MCP 服务器并从 Agent 导入（#47948） | M9.7–M9.9 |
+| 不跟进 | `apps/mobile-nitro` 试验移植、Labs MCP 网关（#47943）、Workflows 工作区（#48616）、语音、Devin Desktop | 不纳入 |
 
 ## 已决定
 
@@ -61,5 +78,6 @@
 
 ## 待决定
 
-新的偏差先列在这里，由开发者拍板后再 fork 路线图。暂无。
-
+| 事项 | T3 | 提议 |
+| :--- | :--- | :--- |
+| M14 项目管家 | T3 用 Labs Workflows 做仓库分诊 | 不搬 Workflows 引擎，以规则巡检加提议卡实现，参照 Orca |
