@@ -1,0 +1,8 @@
+{"send":{"id":"state-1","type":"get_state"}}
+{"receive":{"id":"state-1","type":"response","command":"get_state","success":true,"data":{"model":{"id":"unknown","name":"unknown","api":"unknown","provider":"unknown","baseUrl":"","reasoning":false,"input":[],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":0,"maxTokens":0},"thinkingLevel":"off","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionId":"redacted","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"send":{"id":"prompt-2","type":"prompt","message":"/s1-record"}}
+{"receive":{"id":"prompt-2","type":"response","command":"prompt","success":true,"data":{"disposition":"handled"}}}
+{"send":{"id":"idle-3","type":"get_state"}}
+{"receive":{"id":"idle-3","type":"response","command":"get_state","success":true,"data":{"model":{"id":"unknown","name":"unknown","api":"unknown","provider":"unknown","baseUrl":"","reasoning":false,"input":[],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":0,"maxTokens":0},"thinkingLevel":"off","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionId":"redacted","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"send":{"id":"levels-4","type":"get_available_thinking_levels"}}
+{"receive":{"id":"levels-4","type":"response","command":"get_available_thinking_levels","success":true,"data":{"levels":["off"]}}}
