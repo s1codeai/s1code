@@ -101,8 +101,8 @@ date = "2026-12-04"
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/18"
 commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
-note = "PR 行与 Git 快捷操作行按计划随 M7、M6 接入。"
-date = "2026-12-04"
+note = "PR 18 交付详情卡；后续改为运行环境、检出位置与分支、照 T3 分体的 Git 快捷操作行。PR 行随 M7、分支切换随 M16.7 接入。"
+date = "2026-12-06"
 
 [items."M12.4"]
 status = "done"
