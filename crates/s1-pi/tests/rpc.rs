@@ -634,3 +634,57 @@ done
     ));
     handle.send(DriverCommand::Shutdown);
 }
+
+#[tokio::test]
+async fn resume_from_another_workspace_forks_into_the_current_one() {
+    let origin = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let source = origin.path().join("old.jsonl");
+    let header = json!({"type": "session", "cwd": origin.path()}).to_string();
+    std::fs::write(&source, format!("{header}\n")).unwrap();
+    let program = script(
+        bin.path(),
+        r#"
+if [ "$1" = "--version" ]; then
+  echo 1.8.0
+  exit 0
+fi
+case " $* " in
+  *" --fork "*)
+    case " $* " in *" --no-tools "*) ;; *) exit 2 ;; esac
+    case " $* " in *" --no-extensions "*) ;; *) exit 2 ;; esac
+    file="$PWD/forked.jsonl"
+    printf '{"type":"session","cwd":"%s"}\n' "$PWD" > "$file"
+    ;;
+  *"forked.jsonl"*) file="$PWD/forked.jsonl" ;;
+  *"old.jsonl"*) exit 1 ;;
+  *) file="$PWD/fresh.jsonl" ;;
+esac
+while read -r line; do
+  case "$line" in
+    *get_state*)
+      id=${line#*\"id\":\"}
+      id=${id%%\"*}
+      echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionFile\":\"$file\"}}"
+      ;;
+  esac
+done
+"#,
+    );
+    let mut handle = PiProvider::new()
+        .start(SessionConfig {
+            cwd: project.path().to_path_buf(),
+            program,
+            resume: Some(source.to_string_lossy().into_owned()),
+            ..base_config()
+        })
+        .await
+        .unwrap();
+    match handle.events.recv().await {
+        Some(DriverEvent::Ready { native_id }) => {
+            assert!(native_id.ends_with("forked.jsonl"), "{native_id}");
+        }
+        other => panic!("expected a forked session, got {other:?}"),
+    }
+}

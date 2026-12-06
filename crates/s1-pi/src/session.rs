@@ -126,7 +126,20 @@ async fn open(
                 Err(error) => return Err(error),
             }
         } else {
-            Some("pi session is unavailable in the current workspace".into())
+            match fork_into_cwd(config, &path).await {
+                Some(forked) => {
+                    let mut peer = spawn(config, Some(&forked), legacy)?;
+                    match peer.ready(config).await {
+                        Ok(id) => return Ok((peer, id, None)),
+                        Err(StartError::Failed(_)) => {
+                            peer.stop().await;
+                            Some("pi could not open the forked session".into())
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                None => Some("pi session is unavailable in the current workspace".into()),
+            }
         }
     } else {
         None
@@ -134,6 +147,36 @@ async fn open(
     let mut peer = spawn(config, None, legacy)?;
     let id = peer.ready(config).await?;
     Ok((peer, id, failure))
+}
+
+async fn fork_into_cwd(config: &SessionConfig, source: &Path) -> Option<std::path::PathBuf> {
+    let args = crate::launch::args(&config.args, false).ok()?;
+    let mut child = Command::new(&config.program)
+        .args(["--mode", "rpc"])
+        .args(args)
+        .args(["--no-extensions", "--no-tools", "--fork"])
+        .arg(source)
+        .env_clear()
+        .envs(&config.env)
+        .current_dir(&config.cwd)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let mut lines = BufReader::new(child.stdout.take()?).lines();
+    let state = tokio::time::timeout(
+        Duration::from_secs(30),
+        crate::probe::rpc(&mut stdin, &mut lines, "fork-state", "get_state"),
+    )
+    .await;
+    drop(stdin);
+    let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+    let _ = child.kill().await;
+    let file = std::path::PathBuf::from(state.ok()?.ok()?["sessionFile"].as_str()?);
+    (file != source && file.is_file()).then_some(file)
 }
 
 fn spawn(

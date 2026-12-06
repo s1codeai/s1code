@@ -100,7 +100,7 @@ async fn inventory(
     parse_models(&models, &state).ok_or_else(|| io::Error::other("Invalid pi model inventory"))
 }
 
-async fn rpc(
+pub(crate) async fn rpc(
     stdin: &mut tokio::process::ChildStdin,
     lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
     id: &str,
