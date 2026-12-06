@@ -2,7 +2,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::model::ModelInfo;
-use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
+use s1_provider::{LaunchCommand, ProviderAccount, ProviderStatus, cli_version};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -25,6 +25,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
     let version = cli_version(&command).await;
     let output = Command::new(&command.program)
         .args(args)
+        .args(&command.args)
         .env_clear()
         .envs(&command.env)
         .stdin(Stdio::null())
@@ -32,10 +33,14 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
         .output();
     match tokio::time::timeout(Duration::from_secs(10), output).await {
         Ok(Ok(output)) => ProviderStatus {
-            account: Default::default(),
+            account: ProviderAccount {
+                kind: Some("oauth-personal".into()),
+                label: Some("Google account".into()),
+                email: None,
+            },
             installed: true,
             version,
-            authenticated: Some(output.status.success()),
+            authenticated: None,
             models: String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .filter_map(|line| {

@@ -61,7 +61,7 @@ pub enum Link {
 #[derive(Debug)]
 pub enum Update {
     Link(Link),
-    Snapshot(EnvSnapshot),
+    Snapshot(Box<EnvSnapshot>),
     Event(EventFrame),
     Subscribed(ThreadId, ThreadSubscription),
     SubscribeFailed(ThreadId, RpcError),
@@ -401,7 +401,7 @@ impl Wire {
                 let snapshot = response
                     .decode::<EnvSubscribe>()
                     .map_err(|e| OfflineReason::Rejected(e.code))?;
-                if updates.send(Update::Snapshot(snapshot)).is_err() {
+                if updates.send(Update::Snapshot(Box::new(snapshot))).is_err() {
                     return Ok(false);
                 }
                 if !self.reached_online {

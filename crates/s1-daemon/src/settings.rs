@@ -1,9 +1,15 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use s1_protocol::settings::{AgentSettings, Settings, SettingsUpdateParams};
+use s1_protocol::model::AgentKind;
+use s1_protocol::settings::{
+    AgentSettings, ProviderInstance, ProviderInstanceMutation, Settings, SettingsUpdateParams,
+    valid_provider_instance_id,
+};
 use s1_protocol::shell::split_words;
 use s1_protocol::{ErrorCode, RpcError};
+use s1_provider::AgentRegistry;
 
 const MAX_LAUNCH_ARGS: usize = 64;
 const MAX_ENV: usize = 128;
@@ -64,6 +70,55 @@ impl SettingsStore {
         }
     }
 
+    pub fn migrate_providers(
+        &self,
+        legacy: &AgentRegistry,
+        defaults: &AgentRegistry,
+    ) -> Result<(), RpcError> {
+        let mut current = self.current.write().unwrap_or_else(|e| e.into_inner());
+        if current.providers_migrated {
+            return Ok(());
+        }
+        let mut next = current.clone();
+        for spec in legacy.specs() {
+            let default = defaults.get(&spec.id);
+            if next.provider_instances.contains_key(&spec.id) {
+                continue;
+            }
+            let mut agent = next.agent_or_default(&spec.id);
+            let mut instance = ProviderInstance::new(spec.kind);
+            instance.take_legacy_runtime(&mut agent);
+            if default.is_none_or(|base| base.name != spec.name) {
+                instance.display_name = Some(spec.name.clone());
+            }
+            if instance.config.binary_path.is_none()
+                && default.is_none_or(|base| base.command != spec.command)
+            {
+                instance.config.binary_path = Some(spec.command.clone());
+            }
+            let mut environment = spec.env.clone();
+            if instance.config.home_path.is_some()
+                && let Some(var) = spec.kind.home_variable()
+            {
+                environment.remove(var);
+            }
+            environment.append(&mut instance.environment);
+            instance.environment = environment;
+            if default.is_none_or(|base| base != spec)
+                || instance != ProviderInstance::new(spec.kind)
+            {
+                next.provider_instances.insert(spec.id.clone(), instance);
+            }
+            next.upsert(agent);
+        }
+        next.providers_migrated = true;
+        if next.provider_instances != current.provider_instances || next.agents != current.agents {
+            self.persist(&next)?;
+        }
+        *current = next;
+        Ok(())
+    }
+
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -80,19 +135,6 @@ impl SettingsStore {
         params: SettingsUpdateParams,
         known_agent: impl Fn(&str) -> bool,
     ) -> Result<Change, RpcError> {
-        for agent in &params.agents {
-            if !known_agent(&agent.agent_id) {
-                return Err(RpcError::new(ErrorCode::AgentNotFound)
-                    .with("agent_id", agent.agent_id.clone()));
-            }
-            validate_agent(agent)?;
-        }
-        if let Some(defaults) = &params.defaults
-            && let Some(agent_id) = defaults.agent_id.as_deref()
-            && !known_agent(agent_id)
-        {
-            return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", agent_id));
-        }
         if let Some(maintenance) = &params.maintenance
             && maintenance
                 .health_check_minutes
@@ -103,11 +145,33 @@ impl SettingsStore {
         let mut guard = self.current.write().unwrap_or_else(|e| e.into_inner());
         let before = guard.clone();
         let mut next = before.clone();
+        if let Some(mutation) = params.provider_instance_mutation {
+            mutate_provider(&mut next, mutation, &known_agent)?;
+        }
+        let known = |id: &str| next.provider_instances.contains_key(id) || known_agent(id);
         if let Some(defaults) = params.defaults {
+            if let Some(id) = &defaults.agent_id
+                && !known(id)
+            {
+                return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id.clone()));
+            }
             next.defaults = defaults;
         }
+        for agent in &params.agents {
+            if !next.provider_instances.contains_key(&agent.agent_id)
+                && !known_agent(&agent.agent_id)
+            {
+                return Err(RpcError::new(ErrorCode::AgentNotFound)
+                    .with("agent_id", agent.agent_id.clone()));
+            }
+            validate_agent(agent)?;
+        }
         for agent in params.agents {
-            next.upsert(normalize(agent));
+            let mut agent = normalize(agent);
+            if let Some(instance) = next.provider_instances.get_mut(&agent.agent_id) {
+                instance.take_legacy_runtime(&mut agent);
+            }
+            next.upsert(agent);
         }
         if let Some(maintenance) = params.maintenance {
             next.maintenance = maintenance;
@@ -160,21 +224,48 @@ impl SettingsStore {
             self.persist(&next)?;
             *guard = next.clone();
         }
-        let ids: Vec<String> = before
+        let ids: std::collections::BTreeSet<String> = before
             .agents
             .iter()
             .chain(next.agents.iter())
             .map(|a| a.agent_id.clone())
+            .chain(
+                before
+                    .provider_instances
+                    .keys()
+                    .chain(next.provider_instances.keys())
+                    .cloned(),
+            )
             .collect();
         let mut relaunch = Vec::new();
         let mut models = false;
         for id in ids {
             let old = before.agent_or_default(&id);
             let new = next.agent_or_default(&id);
-            if old.launch_differs(&new) && !relaunch.contains(&id) {
+            let old_config = before.provider_instances.get(&id);
+            let new_config = next.provider_instances.get(&id);
+            let instance_changed = match (old_config, new_config) {
+                (Some(old), Some(new)) => {
+                    old.driver != new.driver
+                        || old.config.shadow_home_path != new.config.shadow_home_path
+                }
+                (None, None) => false,
+                _ => {
+                    !known_agent(&id)
+                        || old_config.or(new_config).is_some_and(|config| {
+                            config.config.shadow_home_path.is_some() || config.driver.as_str() != id
+                        })
+                }
+            };
+            if old.launch_differs(&new) || instance_changed {
                 relaunch.push(id.clone());
             }
-            if old.custom_models != new.custom_models || old.hidden_models != new.hidden_models {
+            if old.custom_models != new.custom_models
+                || old.hidden_models != new.hidden_models
+                || old.favorite_models != new.favorite_models
+                || old.model_order != new.model_order
+                || old.custom_model_names != new.custom_model_names
+            {
                 models = true;
             }
         }
@@ -197,15 +288,90 @@ impl SettingsStore {
                 "settings file could not be read or backed up",
             ));
         }
-        let text = serde_json::to_string_pretty(settings).map_err(RpcError::internal)?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(RpcError::internal)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, format!("{text}\n")).map_err(RpcError::internal)?;
-        std::fs::rename(&tmp, path).map_err(RpcError::internal)?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::create_dir_all(parent).map_err(RpcError::internal)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent).map_err(RpcError::internal)?;
+        serde_json::to_writer_pretty(tmp.as_file_mut(), settings).map_err(RpcError::internal)?;
+        tmp.write_all(b"\n").map_err(RpcError::internal)?;
+        tmp.persist(path).map_err(RpcError::internal)?;
         Ok(())
     }
+}
+
+fn mutate_provider(
+    settings: &mut Settings,
+    mutation: ProviderInstanceMutation,
+    known_default: impl Fn(&str) -> bool,
+) -> Result<(), RpcError> {
+    let create = matches!(mutation, ProviderInstanceMutation::Create { .. });
+    let (id, mut instance) = match mutation {
+        ProviderInstanceMutation::Create {
+            instance_id,
+            instance,
+        }
+        | ProviderInstanceMutation::Upsert {
+            instance_id,
+            instance,
+        } => (instance_id.trim().to_owned(), instance),
+        ProviderInstanceMutation::Remove { instance_id } => {
+            if settings.provider_instances.remove(&instance_id).is_none() {
+                return Err(invalid("instance_id"));
+            }
+            if !known_default(&instance_id) {
+                settings.agents.retain(|a| a.agent_id != instance_id);
+                if settings.defaults.agent_id.as_ref() == Some(&instance_id) {
+                    settings.defaults.agent_id = None;
+                }
+            }
+            return Ok(());
+        }
+    };
+    let previous = settings.provider_instances.get(&id);
+    if (!valid_provider_instance_id(&id) && previous.is_none())
+        || (create && (previous.is_some() || known_default(&id)))
+        || (previous.is_none() && known_default(&id) && instance.driver.as_str() != id)
+    {
+        return Err(invalid("instance_id"));
+    }
+    if instance.driver == AgentKind::Fake && (id != "fake" || !known_default(&id))
+        || previous.is_some_and(|old| old.driver != instance.driver)
+    {
+        return Err(invalid("driver"));
+    }
+    instance.display_name = blank_to_none(instance.display_name);
+    if instance.display_name.as_deref().is_some_and(has_control) {
+        return Err(invalid("display_name"));
+    }
+    instance.config.shadow_home_path = blank_to_none(instance.config.shadow_home_path);
+    if instance
+        .config
+        .shadow_home_path
+        .as_deref()
+        .is_some_and(|path| instance.driver != AgentKind::Codex || has_control(path))
+    {
+        return Err(invalid("shadow_home_path"));
+    }
+    let legacy = settings.agent_or_default(&id);
+    let mut agent = AgentSettings {
+        enabled: instance.enabled,
+        binary_path: instance.config.binary_path.take(),
+        home_dir: instance.config.home_path.take(),
+        launch_args: instance.config.launch_args.take(),
+        env: std::mem::take(&mut instance.environment),
+        ..legacy
+    };
+    validate_agent(&agent)?;
+    agent = normalize(agent);
+    if instance.driver == AgentKind::Acp && agent.binary().is_none() {
+        return Err(invalid("binary_path"));
+    }
+    instance.take_legacy_runtime(&mut agent);
+    settings.upsert(agent);
+    settings.provider_instances.insert(id, instance);
+    Ok(())
 }
 
 fn invalid(field: &str) -> RpcError {
@@ -246,12 +412,27 @@ fn validate_agent(agent: &AgentSettings) -> Result<(), RpcError> {
         return Err(invalid("env"));
     }
     for (key, value) in &agent.env {
-        if !valid_env_key(key) || value.contains('\0') {
+        if key.len() > 128 || !valid_env_key(key) || value.contains('\0') {
             return Err(invalid("env").with("key", key.clone()));
         }
     }
-    if agent.custom_models.len() > MAX_MODELS || agent.hidden_models.len() > MAX_MODELS {
-        return Err(invalid("custom_models"));
+    for (field, list) in [
+        ("custom_models", &agent.custom_models),
+        ("hidden_models", &agent.hidden_models),
+        ("favorite_models", &agent.favorite_models),
+        ("model_order", &agent.model_order),
+    ] {
+        if list.len() > MAX_MODELS {
+            return Err(invalid(field));
+        }
+    }
+    if agent.custom_model_names.len() > MAX_MODELS
+        || agent
+            .custom_model_names
+            .values()
+            .any(|name| has_control(name))
+    {
+        return Err(invalid("custom_model_names"));
     }
     if agent
         .custom_models
@@ -285,6 +466,14 @@ fn normalize(mut agent: AgentSettings) -> AgentSettings {
     agent.custom_models = custom;
     agent.hidden_models.sort();
     agent.hidden_models.dedup();
+    agent.favorite_models.sort();
+    agent.favorite_models.dedup();
+    let mut seen = std::collections::BTreeSet::new();
+    agent.model_order.retain(|model| seen.insert(model.clone()));
+    agent.custom_model_names.retain(|id, name| {
+        *name = name.trim().to_owned();
+        !name.is_empty() && agent.custom_models.contains(id)
+    });
     agent
 }
 
@@ -417,5 +606,81 @@ mod tests {
         assert_eq!(result.unwrap_err().code, ErrorCode::Internal);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
         assert_eq!(store.get(), Settings::default());
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+
+    #[test]
+    fn migrates_toml_and_json_once_and_keeps_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let legacy = dir.path().join("agents.toml");
+        std::fs::write(&legacy, "[[agents]]\nid = 'work'\nkind = 'codex'\nname = 'Work'\ncommand = '/old/codex'\n[agents.env]\nOLD = 'yes'\nKEY = 'old'\n").unwrap();
+        std::fs::write(&path, r#"{"agents":[{"agent_id":"work","binary_path":"/new/codex","env":{"KEY":"new"},"default_model":"model"}]}"#).unwrap();
+        let legacy = AgentRegistry::load(&legacy, false).unwrap();
+        let defaults = AgentRegistry::builtin();
+        let store = SettingsStore::load(&path);
+        store.migrate_providers(&legacy, &defaults).unwrap();
+        let saved = SettingsStore::load(&path).get();
+        let work = &saved.provider_instances["work"];
+        assert_eq!(work.driver, AgentKind::Codex);
+        assert_eq!(work.display_name.as_deref(), Some("Work"));
+        assert_eq!(work.environment["OLD"], "yes");
+        assert_eq!(work.environment["KEY"], "new");
+        assert_eq!(saved.agent_or_default("work").binary(), Some("/new/codex"));
+        assert_eq!(
+            saved.agent_or_default("work").default_model.as_deref(),
+            Some("model")
+        );
+
+        store
+            .update(
+                SettingsUpdateParams {
+                    provider_instance_mutation: Some(ProviderInstanceMutation::Remove {
+                        instance_id: "work".into(),
+                    }),
+                    ..SettingsUpdateParams::default()
+                },
+                |id| defaults.get(id).is_some(),
+            )
+            .unwrap();
+        let reopened = SettingsStore::load(&path);
+        reopened.migrate_providers(&legacy, &defaults).unwrap();
+        assert!(!reopened.get().provider_instances.contains_key("work"));
+        assert!(reopened.get().agent("work").is_none());
+    }
+
+    #[test]
+    fn mutations_reserve_builtins_and_distinguish_instances() {
+        let store = SettingsStore::in_memory(Settings::default());
+        let known = |id: &str| id == "codex";
+        let instance = ProviderInstance::new(AgentKind::Codex);
+        let apply = |mutation| {
+            store.update(
+                SettingsUpdateParams {
+                    provider_instance_mutation: Some(mutation),
+                    ..SettingsUpdateParams::default()
+                },
+                known,
+            )
+        };
+        let create = |id: &str| ProviderInstanceMutation::Create {
+            instance_id: id.into(),
+            instance: instance.clone(),
+        };
+        assert!(apply(create("codex")).is_err());
+        assert!(apply(create("2invalid")).is_err());
+        let change = apply(create("codex-work")).unwrap();
+        assert_eq!(change.relaunch, ["codex-work"]);
+        assert!(apply(create("codex-work")).is_err());
+        let change = apply(ProviderInstanceMutation::Remove {
+            instance_id: "codex-work".into(),
+        })
+        .unwrap();
+        assert_eq!(change.relaunch, ["codex-work"]);
+        assert!(change.settings.provider_instances.is_empty());
     }
 }

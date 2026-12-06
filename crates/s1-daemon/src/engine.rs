@@ -13,17 +13,17 @@ use s1_protocol::ops::{
     EditorOpen, Empty, EnvSnapshot, GitCommitsList, GitDiffGet, GitRefsList, GitStatusRefresh,
     GitSummaryGet, Hello, HelloParams, HelloResult, MessageAccepted, MessageSend,
     PermissionResolve, ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
-    ProjectWorktreeRefsGet, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
-    ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate, ThreadUpdateParams,
-    ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead, WorkspaceImageRead,
-    WorkspaceSearchQuery, WorkspaceStrategy,
+    ProjectWorktreeRefsGet, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet,
+    SettingsUpdate, ThreadContextGet, ThreadCreate, ThreadDelete, ThreadFork, ThreadUpdate,
+    ThreadUpdateParams, ToolOutputImageRead, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorkspaceStrategy,
 };
 use s1_protocol::permission::Decision;
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::settings::Settings;
 use s1_protocol::task::{TransferKind, TransferStatus};
 use s1_protocol::terminal::{
-    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
+    ProviderLogin, TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite,
 };
 use s1_protocol::version::PROTOCOL_VERSION;
 use s1_protocol::workbench::ThreadForkParams;
@@ -406,12 +406,8 @@ impl Engine {
     }
 
     pub async fn refresh_agents(&self) -> bool {
-        let changed = self.shared.launcher.refresh().await;
-        if changed {
-            self.hub().publish_env(&EnvEvent::AgentsChanged {
-                agents: self.agents(),
-            });
-        }
+        self.shared.launcher.refresh().await;
+        self.publish_agents();
         self.agents()
             .iter()
             .all(|a| a.status != AgentStatus::Checking)
@@ -473,7 +469,7 @@ impl Engine {
     }
 
     fn known_agent(&self, agent_id: &str) -> bool {
-        self.shared.launcher.registry().get(agent_id).is_some()
+        self.shared.launcher.spec(agent_id).is_some()
     }
 
     pub(crate) fn thread_workspace(&self, thread_id: &ThreadId) -> Result<PathBuf, RpcError> {
@@ -659,12 +655,24 @@ impl Engine {
                 request.params::<AgentRefresh>()?;
                 self.launcher().forget_catalogs();
                 self.refresh_agents().await;
+                to_value(Ok(self.agents()))
+            }
+            ProviderRefresh::NAME => {
+                let params = request.params::<ProviderRefresh>()?;
+                if !self.known_agent(&params.instance_id) {
+                    return Err(RpcError::new(ErrorCode::AgentNotFound)
+                        .with("agent_id", params.instance_id));
+                }
+                self.launcher().forget_catalogs();
+                self.launcher()
+                    .refresh_only(Some(vec![params.instance_id]))
+                    .await;
                 self.publish_agents();
                 to_value(Ok(self.agents()))
             }
             AgentWorkspaceCatalog::NAME => {
                 let params = request.params::<AgentWorkspaceCatalog>()?;
-                if self.launcher().registry().get(&params.agent_id).is_none() {
+                if self.launcher().spec(&params.agent_id).is_none() {
                     return Err(RpcError::new(ErrorCode::InvalidParams));
                 }
                 let root = match params.root {
@@ -692,7 +700,7 @@ impl Engine {
                     .shared
                     .launcher
                     .settings()
-                    .update(params, |id| self.known_agent(id))?;
+                    .update(params, |id| self.launcher().registry().get(id).is_some())?;
                 let settings = change.settings.clone();
                 self.apply_settings_change(change).await;
                 to_value(Ok(settings))
@@ -956,6 +964,23 @@ impl Engine {
                 let store = self.shared.store.clone();
                 tokio::task::spawn_blocking(move || {
                     to_value(crate::tool_images::read(&store, &params))
+                })
+                .await
+                .map_err(RpcError::internal)?
+            }
+            ProviderLogin::NAME => {
+                let params = request.params::<ProviderLogin>()?;
+                let command = self.launcher().login(&params.instance_id)?;
+                let cwd = self
+                    .launcher()
+                    .env()
+                    .get("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_dir())
+                    .unwrap_or_else(|| self.home());
+                let terminals = self.terminals.clone();
+                tokio::task::spawn_blocking(move || {
+                    to_value(terminals.open_login(&cwd, &command, params.cols, params.rows))
                 })
                 .await
                 .map_err(RpcError::internal)?

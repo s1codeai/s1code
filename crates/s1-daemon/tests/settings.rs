@@ -121,6 +121,98 @@ async fn thread_event(
 }
 
 #[tokio::test]
+async fn custom_provider_routing_and_login_use_the_instance_configuration() {
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
+    use s1_protocol::terminal::{
+        ProviderLogin, ProviderLoginParams, TerminalAttach, TerminalAttachParams, TerminalClose,
+        TerminalEvent, TerminalRef,
+    };
+
+    let mut h = harness(Duration::ZERO).await;
+    let instance_id = "codex-work".to_owned();
+    let mut instance = ProviderInstance::new(AgentKind::Codex);
+    instance.display_name = Some("Work account".into());
+    instance.config.binary_path = Some("/bin/echo".into());
+    let mutate = |mutation| SettingsUpdateParams {
+        provider_instance_mutation: Some(mutation),
+        ..SettingsUpdateParams::default()
+    };
+    update(
+        &h,
+        mutate(ProviderInstanceMutation::Create {
+            instance_id: instance_id.clone(),
+            instance,
+        }),
+    )
+    .await;
+
+    let listing = h.client.request::<AgentList>(&Empty {}).await.unwrap();
+    let agent = listing
+        .iter()
+        .find(|agent| agent.agent_id == instance_id)
+        .unwrap();
+    assert_eq!(agent.name, "Work account");
+    assert_eq!(agent.kind, AgentKind::Codex);
+    assert!(agent.removable);
+
+    let opened = h
+        .client
+        .request::<ProviderLogin>(&ProviderLoginParams {
+            instance_id: instance_id.clone(),
+            cols: 80,
+            rows: 20,
+        })
+        .await
+        .unwrap();
+    let terminal_id = opened.terminal_id;
+    let attachment = h
+        .client
+        .request::<TerminalAttach>(&TerminalAttachParams {
+            terminal_id: terminal_id.clone(),
+            after: None,
+        })
+        .await
+        .unwrap();
+    let mut output = attachment.data;
+    if attachment.terminal.exited.is_none() {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = h.events.recv().await {
+                if let Some((id, event)) = frame.terminal_event()
+                    && id == terminal_id
+                {
+                    match event {
+                        TerminalEvent::Output { data } => output.push_str(&data),
+                        TerminalEvent::Exited { code } => {
+                            assert_eq!(code, 0);
+                            return;
+                        }
+                    }
+                }
+            }
+            panic!("terminal stream closed");
+        })
+        .await
+        .unwrap();
+    }
+    assert!(output.contains("login"));
+    h.client
+        .request::<TerminalClose>(&TerminalRef { terminal_id })
+        .await
+        .unwrap();
+
+    update(
+        &h,
+        mutate(ProviderInstanceMutation::Remove {
+            instance_id: instance_id.clone(),
+        }),
+    )
+    .await;
+    let listing = h.client.request::<AgentList>(&Empty {}).await.unwrap();
+    assert!(!listing.iter().any(|agent| agent.agent_id == instance_id));
+}
+
+#[tokio::test]
 async fn settings_round_trip_and_shape_new_threads() {
     let mut h = harness(Duration::ZERO).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
