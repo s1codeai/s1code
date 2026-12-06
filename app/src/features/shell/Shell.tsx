@@ -16,6 +16,7 @@ import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
 import { currentThreadId, source, startNewThread, unwatchSubagent, watchSubagent } from "../../store/client";
 import { ConfirmHost } from "./confirm";
+import { FolderPromptHost } from "../newthread/FolderPrompt";
 import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
 import {
   activeSideChat,
@@ -162,6 +163,7 @@ export function Shell() {
       </If>
       <SearchPalette />
       <ConfirmHost />
+      <FolderPromptHost />
       <ToastHost />
     </View>
   );

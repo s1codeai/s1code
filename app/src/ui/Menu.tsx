@@ -12,6 +12,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
+import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
 type Presentation = { sheet: boolean; close: () => void };
@@ -242,6 +243,7 @@ export type MenuItemProps = {
   destructive?: boolean;
   closeOnSelect?: boolean;
   description?: string;
+  hint?: string;
   checked?: boolean;
   checkable?: boolean;
   disabled?: boolean;
@@ -266,7 +268,7 @@ function Lead(props: MenuItemProps) {
 function ItemBody(props: MenuItemProps) {
   return (
     <>
-      <View class="flex-1 gap-0.5">
+      <View class="flex-1 gap-0.5" tooltip={props.hint ? <Tip label={props.hint} placement="left" /> : undefined}>
         <Txt tone={props.destructive ? "destructive" : "1"}>{props.label}</Txt>
         <If when={props.description}>{(text) => <Txt size="small" tone="3">{text()}</Txt>}</If>
       </View>

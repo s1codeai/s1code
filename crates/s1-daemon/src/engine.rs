@@ -1606,13 +1606,46 @@ fn scratch_refused() -> RpcError {
     RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
 }
 
+fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
+    let rest = match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest.trim_start_matches('/'),
+        _ => return PathBuf::from(path),
+    };
+    match home {
+        Some(home) if rest.is_empty() => home.to_path_buf(),
+        Some(home) => home.join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
 fn canonical_dir(path: &str) -> Result<String, RpcError> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let expanded = expand_home(path.trim(), home.as_deref());
     let canonical =
-        std::fs::canonicalize(path).map_err(|_| RpcError::not_found("directory", path))?;
+        std::fs::canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
     if !canonical.is_dir() {
         return Err(RpcError::invalid_params(
             "workspace_root is not a directory",
         ));
     }
     Ok(canonical.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand_home;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn expand_home_resolves_tilde_paths_only() {
+        let home = Some(Path::new("/Users/me"));
+        assert_eq!(expand_home("~", home), PathBuf::from("/Users/me"));
+        assert_eq!(
+            expand_home("~/code/app", home),
+            PathBuf::from("/Users/me/code/app")
+        );
+        assert_eq!(expand_home("/srv/app", home), PathBuf::from("/srv/app"));
+        assert_eq!(expand_home("~other/app", home), PathBuf::from("~other/app"));
+        assert_eq!(expand_home("~/app", None), PathBuf::from("~/app"));
+    }
 }

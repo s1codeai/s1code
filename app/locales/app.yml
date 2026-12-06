@@ -950,6 +950,22 @@ new.pickFolder:
   en: "Choose a workspace folder"
   zh-CN: "选择工作区文件夹"
 
+new.folderPath:
+  en: "Folder path"
+  zh-CN: "文件夹路径"
+
+new.folderPathHint:
+  en: "Enter a folder on the computer running s1code. ~ means your home folder."
+  zh-CN: "输入运行 s1code 的电脑上的文件夹路径，~ 表示主目录。"
+
+new.folderPlaceholder:
+  en: "~/code/project"
+  zh-CN: "~/code/project"
+
+new.openFolder:
+  en: "Open"
+  zh-CN: "打开"
+
 new.placeholder:
   en: "Describe a task for the agent"
   zh-CN: "描述要交给 Agent 的任务"
@@ -989,10 +1005,6 @@ new.noAgents:
 new.noWorkspace:
   en: "No workspace"
   zh-CN: "无工作区"
-
-new.noWorkspaceHint:
-  en: "A plain chat in its own folder"
-  zh-CN: "在独立文件夹里的普通对话"
 
 connection.connecting:
   en: "Connecting…"
@@ -1065,6 +1077,14 @@ failure.notARepository:
 failure.invalidFolder:
   en: "That folder can't be used"
   zh-CN: "无法使用这个文件夹"
+
+failure.folderNotFound:
+  en: "No folder at that path"
+  zh-CN: "这个路径下没有文件夹"
+
+failure.workspaceExists:
+  en: "That workspace is already open"
+  zh-CN: "这个工作区已经打开了"
 
 archive.confirmTitle:
   en: "Archive this chat?"
@@ -2154,10 +2174,6 @@ envbar.runOn:
   en: "Run on"
   zh-CN: "运行在"
 
-envbar.gitStatus:
-  en: "%{branch} · %{status}"
-  zh-CN: "%{branch} · %{status}"
-
 envbar.detached:
   en: "Detached HEAD"
   zh-CN: "分离 HEAD"
@@ -2166,6 +2182,12 @@ envbar.gitClean:
   en: "Clean"
   zh-CN: "无改动"
 
+envbar.gitAhead:
+  en: "↑%{count}"
+  zh-CN: "↑%{count}"
+envbar.gitBehind:
+  en: "↓%{count}"
+  zh-CN: "↓%{count}"
 envbar.gitDirty.one:
   en: "%{count} changed file"
   zh-CN: "%{count} 个文件有改动"
@@ -2410,6 +2432,18 @@ details.chooseEditor:
   en: "Choose editor"
   zh-CN: "选择编辑器"
 
+details.checkout.menu:
+  en: "Checkout"
+  zh-CN: "检出位置"
+
+details.checkout.local:
+  en: "Local checkout"
+  zh-CN: "本地检出"
+
+details.checkout.worktree:
+  en: "Worktree"
+  zh-CN: "Worktree"
+
 details.copyBranch:
   en: "Copy branch name"
   zh-CN: "复制分支名"
@@ -2519,16 +2553,16 @@ details.resetRows:
   zh-CN: "恢复默认"
 
 details.row.location:
-  en: "Location"
-  zh-CN: "运行位置"
+  en: "Environment"
+  zh-CN: "运行环境"
 
 details.row.editor:
   en: "Open in editor"
   zh-CN: "在编辑器中打开"
 
 details.row.branch:
-  en: "Branch"
-  zh-CN: "分支"
+  en: "Checkout and branch"
+  zh-CN: "检出位置与分支"
 
 details.row.changes:
   en: "Changes"
@@ -3266,12 +3300,6 @@ settings.worktree.invalidLocation:
 system.branchNotRenamed:
   en: "Branch not renamed"
   zh-CN: "分支未重命名"
-envbar.gitAhead:
-  en: "↑%{count}"
-  zh-CN: "↑%{count}"
-envbar.gitBehind:
-  en: "↓%{count}"
-  zh-CN: "↓%{count}"
 new.worktree.current:
   en: "Current checkout"
   zh-CN: "当前检出"
@@ -3509,6 +3537,26 @@ git.action.retryPush:
 git.action.commitSucceeded:
   en: "The commit was created. Retry to push it."
   zh-CN: "提交已创建，可重试推送。"
+git.action.createPr:
+  en: "Create PR"
+  zh-CN: "创建 PR"
+
+git.menu.cleanTree:
+  en: "Worktree is clean. Make changes before committing."
+  zh-CN: "工作区没有改动。先修改再提交。"
+
+git.menu.detached:
+  en: "Detached HEAD: check out a branch before pushing."
+  zh-CN: "HEAD 处于游离状态：推送前请先检出分支。"
+
+git.menu.behind:
+  en: "Branch is behind upstream. Pull/rebase before pushing."
+  zh-CN: "分支落后于上游。推送前请先拉取或变基。"
+
+git.menu.prUnavailable:
+  en: "Pull requests need a GitHub connection, which isn't available yet."
+  zh-CN: "创建 PR 需要连接 GitHub，目前还不支持。"
+
 git.action.output:
   en: "Git output"
   zh-CN: "Git 输出"
