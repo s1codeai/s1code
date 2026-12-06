@@ -100,6 +100,7 @@ async fn create_thread(h: &Harness) -> ThreadSummary {
             permission_mode: None,
             model_id: None,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await
@@ -343,6 +344,7 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
             permission_mode: None,
             model_id: None,
             effort: None,
+            service_tier: None,
             agent_id: None,
             archived: Some(true),
             interaction_mode: None,

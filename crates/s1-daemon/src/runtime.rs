@@ -629,7 +629,7 @@ impl Runtime {
             resume_at: self.store().resume_at(&self.thread_id).ok().flatten(),
             model: thread.model_id.clone(),
             effort: thread.effort.clone(),
-            service_tier: None,
+            service_tier: thread.service_tier.clone(),
             title: Some(thread.title.clone()).filter(|t| !t.is_empty()),
             client_name: CLIENT_NAME.into(),
             client_version: env!("CARGO_PKG_VERSION").into(),
@@ -734,11 +734,10 @@ impl Runtime {
 
     fn turn_options(&self) -> Option<TurnOptions> {
         let thread = self.store().thread(&self.thread_id).ok()?;
-        let settings = self.shared.launcher.settings().get();
         Some(TurnOptions {
             model: thread.model_id,
             effort: thread.effort,
-            service_tier: settings.agent_or_default(&thread.agent_id).service_tier,
+            service_tier: thread.service_tier,
         })
     }
 
@@ -1770,6 +1769,7 @@ impl Runtime {
                 agent_id: parent.agent_id.clone(),
                 model_id: model.or(parent.model_id.clone()),
                 effort: None,
+                service_tier: None,
                 permission_mode: parent.permission_mode,
                 interaction_mode: parent.interaction_mode,
                 created_by: Actor::Agent,

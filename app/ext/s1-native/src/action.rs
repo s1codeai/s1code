@@ -24,6 +24,7 @@ pub struct NewThread {
     pub permission_mode: PermissionMode,
     pub model: String,
     pub effort: String,
+    pub service_tier: Option<String>,
     pub title: String,
 }
 
@@ -37,6 +38,7 @@ pub struct ThreadPatch {
     pub pinned: Option<bool>,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub service_tier: Option<String>,
 }
 
 pub enum Action {
@@ -209,6 +211,7 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
                 permission_mode: patch.permission_mode,
                 model_id: patch.model_id,
                 effort: patch.effort,
+                service_tier: patch.service_tier,
                 agent_id: patch.agent_id,
                 archived: patch.archived,
                 interaction_mode: patch.interaction_mode,
@@ -290,7 +293,12 @@ async fn create_thread(session: Session, new: NewThread) -> ActionResult {
         title: optional(new.title),
         permission_mode: Some(new.permission_mode),
         model_id: optional(new.model),
-        effort: optional(new.effort),
+        effort: if new.service_tier.is_some() {
+            Some(new.effort)
+        } else {
+            optional(new.effort)
+        },
+        service_tier: new.service_tier.and_then(optional),
         interaction_mode: Some(new.interaction_mode),
     };
     let result = if matches!(

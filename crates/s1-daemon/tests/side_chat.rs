@@ -139,6 +139,7 @@ async fn harness() -> Harness {
             permission_mode: Some(PermissionMode::AutoAcceptEdits),
             model_id: Some("model-x".into()),
             effort: Some("high".into()),
+            service_tier: None,
             interaction_mode: None,
         })
         .await
@@ -217,6 +218,7 @@ impl Harness {
                 permission_mode: None,
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 agent_id: None,
                 archived: Some(archived),
                 interaction_mode: None,

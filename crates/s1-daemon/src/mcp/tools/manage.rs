@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::launch::{ModelSelection, ModelSelectionArg, inherited_selection, validate_selection};
-use super::tasks::{effort_of, first_line_title};
+use super::tasks::{effort_of, first_line_title, service_tier_of};
 use super::threads::Status;
 use super::{Context, effective_model};
 use crate::engine::Engine;
@@ -136,6 +136,7 @@ pub async fn update(cx: &Context<'_>, args: UpdateArgs) -> ToolResult<UpdateResu
                     permission_mode: None,
                     model_id: None,
                     effort: None,
+                    service_tier: None,
                     agent_id: None,
                     archived: None,
                     interaction_mode: None,
@@ -502,6 +503,7 @@ async fn archive(
             permission_mode: None,
             model_id: None,
             effort: None,
+            service_tier: None,
             agent_id: None,
             archived: Some(archive),
             interaction_mode: None,
@@ -630,6 +632,7 @@ pub async fn configure(cx: &Context<'_>, args: ConfigureArgs) -> ToolResult<Conf
             permission_mode: None,
             model_id: (!unchanged_model || switching).then(|| selection.model.clone()),
             effort: Some(effort_of(&selection.options).unwrap_or_default()),
+            service_tier: Some(service_tier_of(&selection.options).unwrap_or_default()),
             agent_id: switching.then(|| selection.instance_id.clone()),
             archived: None,
             interaction_mode: None,

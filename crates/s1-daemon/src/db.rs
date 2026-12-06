@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 23;
+pub const SCHEMA_VERSION: i64 = 24;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -446,6 +446,12 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
                  AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';",
         )?;
         tx.pragma_update(None, "user_version", 23)?;
+        tx.commit()?;
+    }
+    if version < 24 {
+        let tx = conn.transaction()?;
+        tx.execute_batch("ALTER TABLE threads ADD COLUMN service_tier TEXT;")?;
+        tx.pragma_update(None, "user_version", 24)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))

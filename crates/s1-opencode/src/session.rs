@@ -251,9 +251,7 @@ async fn run_loop(
                 if options.model.is_some() {
                     policy.model = options.model;
                 }
-                if options.effort.is_some() {
-                    policy.effort = options.effort;
-                }
+                policy.effort = options.effort;
                 if let Some(model_ref) = policy
                     .model
                     .as_deref()

@@ -24,6 +24,7 @@ import {
   subagentThread,
   subagentThreadId,
   subagentTurns,
+  type ModelSelectionView,
   updateModel,
   updateModelFor,
   updatePermission,
@@ -47,7 +48,7 @@ export type ThreadScope = {
   itemForRowLayout: (id: string) => ItemView | undefined;
   sendMessage: (text: string, freshContext?: boolean) => Promise<ActionResult>;
   cancelRun: () => Promise<ActionResult>;
-  updateModel: (model: string, effort: string) => Promise<ActionResult>;
+  updateModel: (choice: ModelSelectionView) => Promise<ActionResult>;
   updatePermission: (mode: PermissionMode) => Promise<ActionResult>;
   implementPlan: (text: string) => Promise<ActionResult>;
   answerQuestion: (requestId: string, answers: AnswerView[]) => Promise<ActionResult>;
@@ -95,10 +96,10 @@ export const sideScope: ThreadScope = {
     const threadId = subagentThreadId();
     return envId && threadId ? cancelRunFor(envId, threadId) : missing();
   },
-  updateModel: (model, effort) => {
+  updateModel: (choice) => {
     const envId = subagentEnvId();
     const threadId = subagentThreadId();
-    return envId && threadId ? updateModelFor(envId, threadId, model, effort) : missing();
+    return envId && threadId ? updateModelFor(envId, threadId, choice) : missing();
   },
   updatePermission: (mode) => {
     const envId = subagentEnvId();

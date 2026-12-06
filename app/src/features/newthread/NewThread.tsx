@@ -1,13 +1,16 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import {
-  agentSettings,
   agents,
   clearDraftAgent,
   clearDraftWorkspaceSeed,
   draftAgentId,
   draftWorkspaceSeed,
   ensureScratchProject,
+  newDraftRevision,
+  newThreadSelection,
+  pickerSelection,
+  rememberModel,
   environmentOf,
   LOCAL,
   NO_WORKSPACE,
@@ -21,6 +24,7 @@ import {
   source,
   workspaces,
   type AgentView,
+  type ModelSelectionView,
   type PermissionMode,
   type ProjectView,
   type WorkspaceRequest,
@@ -44,7 +48,7 @@ import { pickProject } from "./actions";
 
 const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
-const modelChoice = signal<{ agentId: string; model: string; effort: string } | null>(null);
+const modelChoice = signal<{ revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
 const pendingInitialMessage = signal<{ threadId: string; text: string } | null>(null);
 const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
@@ -59,12 +63,13 @@ function chosenMode(): PermissionMode {
   return supportedMode(chosenAgent()?.capabilities.permissionModes ?? [], modeChoice() ?? settings().defaultPermission);
 }
 
-function chosenModel(agent: AgentView | undefined): { model: string; effort: string } {
-  if (!agent) return { model: "", effort: "" };
-  const picked = draftAgentId() ? null : modelChoice();
-  if (picked && picked.agentId === agent.agentId) return { model: picked.model, effort: picked.effort };
-  const config = agentSettings(agent.agentId);
-  return { model: config.defaultModel, effort: config.defaultEffort };
+function chosenModel(): ModelSelectionView | undefined {
+  const picked = modelChoice();
+  const choice = !draftAgentId() && picked && (picked.revision === newDraftRevision() || draft().trim())
+    ? picked.selection : null;
+  return choice && agents().some((agent) => agent.available && agent.agentId === choice.agentId)
+    ? pickerSelection(choice.agentId, undefined, choice)
+    : newThreadSelection(chosenProject()?.defaultAgentId ?? undefined);
 }
 
 function noWorkspace(): boolean {
@@ -85,13 +90,8 @@ function chooseNoWorkspace() {
 }
 
 function chosenAgent(): AgentView | undefined {
-  const ready = agents().filter((agent) => agent.available);
-  const preferred = [draftAgentId(), modelChoice()?.agentId, chosenProject()?.defaultAgentId, settings().defaultAgentId];
-  for (const id of preferred) {
-    const match = id ? ready.find((agent) => agent.agentId === id) : undefined;
-    if (match) return match;
-  }
-  return ready[0];
+  const id = chosenModel()?.agentId;
+  return agents().find((agent) => agent.agentId === id);
 }
 
 function WorkspaceMenu() {
@@ -276,17 +276,18 @@ function Compose() {
     try {
       let pending = pendingInitialMessage();
       if (!pending) {
+        const choice = chosenModel();
         const agent = chosenAgent();
-        if (!agent) return;
+        if (!choice || !agent) return;
         const chosenWorkspace = workspace();
         const text = draft();
         stage.set("creating");
         const projectId = await target();
         if (!projectId) return;
-        const { model, effort } = chosenModel(agent);
+        const { modelId: model, effort, serviceTier } = choice;
         const plan = planChoice() && agent.capabilities.plan;
         const result = await createThreadFromDraft({
-          projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, plan, workspace: chosenWorkspace,
+          projectId, agentId: agent.agentId, mode: chosenMode(), model, effort, serviceTier, plan, workspace: chosenWorkspace,
         }, text);
         if (!result.ok || !result.id) {
           error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
@@ -300,6 +301,7 @@ function Compose() {
       if (result.ok) {
         pendingInitialMessage.set(null);
         draft.set("");
+        modelChoice.set(null);
         planChoice.set(false);
         workspaceChoice.set(null);
         clearDraftWorkspaceSeed();
@@ -312,9 +314,12 @@ function Compose() {
       stage.set(null);
     }
   };
-  const choose = (agentId: string, model: string, effort: string) => {
-    modelChoice.set({ agentId, model, effort });
+  const choose = (selection: ModelSelectionView) => {
+    const previous = chosenModel();
+    const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
+    modelChoice.set({ revision: newDraftRevision(), selection });
     clearDraftAgent();
+    reportAsync(rememberModel(selection, optionsOnly));
   };
   return (
     <View class="relative w-full gap-2">
@@ -347,9 +352,7 @@ function Compose() {
             open={open}
             catalog={agents()}
             testID="new-agent-menu"
-            agentId={chosenAgent()?.agentId}
-            model={chosenModel(chosenAgent()).model}
-            effort={chosenModel(chosenAgent()).effort}
+            selection={chosenModel()}
             permission={chosenMode()}
             onChoose={choose}
             onPermission={(mode) => modeChoice.set(mode)}

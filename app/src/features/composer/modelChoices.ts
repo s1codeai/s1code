@@ -37,3 +37,11 @@ export function defaultVariant(choice: ModelChoice, models: Model[]): string {
 export function familyName(models: Model[], modelId: string): string | undefined {
   return modelChoices(models).find((choice) => choice.modelId === modelId || choice.variants.some((variant) => variant.modelId === modelId))?.name;
 }
+
+export function modelMatchRank(choice: ModelChoice, query: string): number {
+  const tokens = [choice.name, choice.modelId, ...choice.variants.map((variant) => variant.modelId)]
+    .map((token) => token.toLowerCase());
+  if (tokens.includes(query)) return 3;
+  if (tokens.some((token) => token.startsWith(query))) return 2;
+  return tokens.some((token) => token.includes(query)) ? 1 : 0;
+}

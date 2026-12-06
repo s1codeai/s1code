@@ -90,6 +90,7 @@ pub struct NewThread {
     pub agent_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub service_tier: Option<String>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: InteractionMode,
     pub created_by: Actor,
@@ -292,6 +293,7 @@ impl Store {
             agent_id: new.agent_id,
             model_id: new.model_id,
             effort: new.effort,
+            service_tier: new.service_tier,
             permission_mode: new.permission_mode,
             interaction_mode: new.interaction_mode,
             created_by: new.created_by,
@@ -316,8 +318,8 @@ impl Store {
         tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -337,6 +339,7 @@ impl Store {
                 name_worktree_branch,
                 thread.worktree_setup.map(|stage| stage.as_str()),
                 strategy.map(serde_json::to_string).transpose()?,
+                thread.service_tier,
             ],
         )?;
         if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
@@ -537,6 +540,7 @@ impl Store {
             && patch.permission_mode.is_none()
             && patch.model_id.is_none()
             && patch.effort.is_none()
+            && patch.service_tier.is_none()
             && patch.agent_id.is_none()
             && patch.archived.is_none()
             && patch.interaction_mode.is_none();
@@ -551,6 +555,9 @@ impl Store {
                 archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
                 updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
                 effort = NULLIF(COALESCE(?8, effort), ''),
+                service_tier = CASE WHEN ?12 IS NOT NULL THEN NULLIF(?12, '')
+                    WHEN (?4 IS NOT NULL AND NULLIF(?4, '') IS NOT model_id)
+                      OR (?5 IS NOT NULL AND ?5 != agent_id) THEN NULL ELSE service_tier END,
                 interaction_mode = COALESCE(?11, interaction_mode),
                 pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
              WHERE thread_id = ?1",
@@ -565,7 +572,8 @@ impl Store {
                 patch.effort,
                 patch.pinned,
                 pin_only,
-                patch.interaction_mode.map(InteractionMode::as_str)
+                patch.interaction_mode.map(InteractionMode::as_str),
+                patch.service_tier,
             ],
         )?;
         if changed == 0 {
@@ -1317,7 +1325,7 @@ const THREAD_SELECT: &str =
                 'kind', 'question', 'created_at', json_extract(payload_json, '$.created_at'))
          FROM thread_items WHERE thread_id = threads.thread_id AND kind = 'question'
            AND json_extract(payload_json, '$.status') IN ('pending', 'running')
-         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup
+         ORDER BY first_seq LIMIT 1)) END, worktree_removed, worktree_recovery, worktree_setup, service_tier
     FROM threads";
 
 fn project_from_row(r: &Row<'_>) -> rusqlite::Result<ProjectSummary> {
@@ -1374,6 +1382,7 @@ fn thread_from_row(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         effort: r.get(15)?,
+        service_tier: r.get(34)?,
         created_by: parse_column(16, &r.get::<_, String>(16)?, Actor::parse)?,
         creation_source: parse_column(17, &r.get::<_, String>(17)?, CreationSource::parse)?,
         organization: Organization {
@@ -1482,6 +1491,7 @@ mod tests {
                     agent_id: "fake".into(),
                     model_id: None,
                     effort: Some("high".into()),
+                    service_tier: None,
                     permission_mode: PermissionMode::ApprovalRequired,
                     interaction_mode: Default::default(),
                     created_by: Default::default(),
@@ -1500,6 +1510,7 @@ mod tests {
             permission_mode: None,
             model_id: None,
             effort: None,
+            service_tier: None,
             agent_id: None,
             archived: None,
             interaction_mode: None,
@@ -1528,7 +1539,7 @@ mod tests {
     }
 
     #[test]
-    fn model_and_effort_update_and_clear() {
+    fn model_options_update_and_clear() {
         let (store, thread) = setup();
         assert_eq!(
             store.thread(&thread.thread_id).unwrap().effort.as_deref(),
@@ -1537,9 +1548,11 @@ mod tests {
         let mut set = patch(&thread);
         set.model_id = Some("opus".into());
         set.effort = Some("max".into());
+        set.service_tier = Some("fast".into());
         let updated = store.update_thread(&set, 2).unwrap();
         assert_eq!(updated.model_id.as_deref(), Some("opus"));
         assert_eq!(updated.effort.as_deref(), Some("max"));
+        assert_eq!(updated.service_tier.as_deref(), Some("fast"));
         let untouched = store.update_thread(&patch(&thread), 3).unwrap();
         assert_eq!(untouched.model_id.as_deref(), Some("opus"));
         let mut clear = patch(&thread);
@@ -1548,6 +1561,7 @@ mod tests {
         let cleared = store.update_thread(&clear, 4).unwrap();
         assert_eq!(cleared.model_id, None);
         assert_eq!(cleared.effort, None);
+        assert_eq!(cleared.service_tier, None);
     }
 
     #[test]
@@ -1710,6 +1724,7 @@ mod tests {
                     agent_id: "fake".into(),
                     model_id: None,
                     effort: None,
+                    service_tier: None,
                     permission_mode: PermissionMode::ApprovalRequired,
                     interaction_mode: Default::default(),
                     created_by: Default::default(),

@@ -390,3 +390,40 @@ test("shift-click in the diff gutter saves both added lines as a single context 
   const savedDraft = await page.evaluate(() => localStorage.getItem("nsh:dev.s1code.app:composer-drafts"));
   expect(savedDraft).toContain("+first added line\\n+second added line");
 });
+
+test("picker favorites share state with the agent list and follow visible shortcuts", async ({ page }) => {
+  await page.goto("/");
+  const trigger = page.getByTestId("agent-menu");
+  await trigger.click();
+  const fake = page.getByTestId("agent-fake");
+  await fake.click();
+  const search = page.getByTestId("picker-search").locator("input");
+  await search.fill("profile");
+  const row = page.getByTestId("model-profile");
+  await row.hover();
+  const favorite = page.getByTestId("favorite-profile");
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-label", "Remove from favorites");
+  await expect(trigger).not.toContainText("profile");
+  await page.keyboard.press("Escape");
+
+  await trigger.click();
+  await expect(row).toBeVisible();
+  await expect(page.getByTestId("model-import-stream")).toHaveCount(0);
+  await expect(page.getByTestId("picker-speed-fast")).toBeDisabled();
+  await expect(page.getByTestId("permission-menu")).toBeVisible();
+  await fake.click();
+  const otherModel = page.getByTestId("model-import-stream");
+  await expect(otherModel).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+  await expect(otherModel).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowDown");
+  await expect(otherModel).toBeVisible();
+  await expect(row).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(trigger).toContainText("profile");
+
+  await page.getByTestId("agent-favorites").click();
+  await favorite.click();
+  await expect(page.getByText("No favorites yet")).toBeVisible();
+});

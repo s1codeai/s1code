@@ -42,6 +42,7 @@ export type PickerRowProps = {
   leading?: JSX.Element;
   note?: string;
   checked: boolean;
+  disabled?: boolean;
   shortcut?: string;
   shortcutColumn?: boolean;
   highlight?: boolean;
@@ -57,6 +58,7 @@ export function PickerRow(props: PickerRowProps) {
       label={props.label}
       shape="option"
       selected={props.checked}
+      disabled={props.disabled}
       highlightSelected={props.highlight !== false}
       tooltip={props.tooltip}
       onPress={props.onPress}

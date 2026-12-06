@@ -7,19 +7,28 @@ use s1_client_core::net::{
     Link, OfflineReason, SessionConfig, SessionHandle, Update, channel, run,
 };
 use s1_daemon::engine::Engine;
+use s1_daemon::launcher::Launcher;
 use s1_daemon::server;
+use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId};
 use s1_protocol::item::{Item, ItemBody, SystemCode};
-use s1_protocol::model::ThreadStatus;
+use s1_protocol::model::{AgentKind, Capabilities, ServiceTier, ThreadStatus};
+use s1_protocol::model_selection::{ModelMemoryUpdate, ModelOptions, ModelSelection};
 use s1_protocol::ops::{
-    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, ThreadCreate,
-    ThreadCreateParams, ThreadHistory, ThreadHistoryParams, ToolOutputImageParams,
-    ToolOutputImageRead,
+    MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, SettingsUpdate,
+    ThreadCreate, ThreadCreateParams, ThreadHistory, ThreadHistoryParams, ThreadUpdate,
+    ThreadUpdateParams, ToolOutputImageParams, ToolOutputImageRead,
 };
 use s1_protocol::permission::PermissionMode;
+use s1_protocol::settings::SettingsUpdateParams;
+use s1_provider::fake::FakeProvider;
+use s1_provider::{
+    BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus,
+    SessionConfig as DriverConfig, StartError,
+};
 use s1_transport::LocalListener;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -35,6 +44,10 @@ struct Daemon {
 
 impl Daemon {
     fn start(db: &Path, socket: &Path) -> Self {
+        Self::start_with(db, socket, common::fake_launcher(Duration::ZERO))
+    }
+
+    fn start_with(db: &Path, socket: &Path, launcher: Arc<Launcher>) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -45,9 +58,9 @@ impl Daemon {
         runtime.spawn(async move {
             let listener = LocalListener::bind(&socket).await.unwrap();
             let store = Arc::new(Store::open(&db).unwrap());
-            let launcher = common::fake_launcher(Duration::ZERO);
             let engine = Engine::new(store, launcher, "test");
             engine.recover().unwrap();
+            engine.refresh_agents().await;
             ready.send(()).unwrap();
             server::serve(engine, listener).await;
         });
@@ -166,6 +179,7 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await
@@ -255,6 +269,171 @@ async fn session_reconnects_and_catches_up_after_a_daemon_crash() {
     drop(restarted);
 }
 
+struct TierFixture(FakeProvider);
+
+impl Provider for TierFixture {
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+
+    fn start(&self, config: DriverConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+        self.0.start(config)
+    }
+
+    fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+        let status = self.0.probe(command);
+        Box::pin(async move {
+            let mut status = status.await;
+            for model in &mut status.models {
+                if model.model_id == "profile" {
+                    model.service_tiers.push(ServiceTier {
+                        id: "fast".into(),
+                        name: "Fast".into(),
+                    });
+                }
+            }
+            status
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let db = dir.path().join("s1code.db");
+    let socket = dir.path().join("d.sock");
+    let settings = dir.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        r#"{"agents":[{"agent_id":"fake","default_model":"profile","service_tier":"fast"}]}"#,
+    )
+    .unwrap();
+    let start = || {
+        let launcher = Arc::try_unwrap(common::fake_launcher(Duration::ZERO))
+            .ok()
+            .unwrap()
+            .with_settings(Arc::new(SettingsStore::load(&settings)))
+            .with_provider(
+                AgentKind::Fake,
+                Arc::new(TierFixture(FakeProvider::new(Duration::ZERO))),
+            );
+        Daemon::start_with(&db, &socket, Arc::new(launcher))
+    };
+    let daemon = start();
+    let mut client = Client::connect(&socket);
+    client.until("online", |c| c.link == Link::Online).await;
+    let project = client
+        .handle
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: workspace.path().display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .store
+            .env()
+            .settings()
+            .model_memory
+            .options("fake", "profile")
+            .unwrap()
+            .service_tier
+            .as_deref(),
+        Some("fast")
+    );
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    assert!(saved["agents"][0].get("service_tier").is_none());
+    for tier in ["fast", "default"] {
+        client
+            .handle
+            .request::<SettingsUpdate>(&SettingsUpdateParams {
+                remember_model: Some(ModelMemoryUpdate {
+                    selection: ModelSelection {
+                        agent_id: "fake".into(),
+                        model_id: "profile".into(),
+                        options: ModelOptions {
+                            service_tier: Some(tier.into()),
+                            ..Default::default()
+                        },
+                    },
+                    options_only: false,
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+    let create = |tier: Option<&str>| ThreadCreateParams {
+        workspace_strategy: None,
+        project_id: project.project_id.clone(),
+        agent_id: "fake".into(),
+        title: None,
+        permission_mode: None,
+        model_id: Some("profile".into()),
+        effort: None,
+        service_tier: tier.map(str::to_owned),
+        interaction_mode: None,
+    };
+    let fast = client
+        .handle
+        .request::<ThreadCreate>(&create(Some("fast")))
+        .await
+        .unwrap();
+    let standard = client
+        .handle
+        .request::<ThreadCreate>(&create(Some("default")))
+        .await
+        .unwrap();
+    let updated = client
+        .handle
+        .request::<ThreadUpdate>(&ThreadUpdateParams {
+            thread_id: standard.thread_id.clone(),
+            title: None,
+            permission_mode: None,
+            model_id: None,
+            effort: None,
+            service_tier: Some("default".into()),
+            agent_id: None,
+            archived: None,
+            interaction_mode: None,
+            pinned: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(updated.service_tier.as_deref(), Some("default"));
+    assert_eq!(fast.service_tier.as_deref(), Some("fast"));
+    drop(daemon);
+    client
+        .until("offline", |c| matches!(c.link, Link::Offline(_)))
+        .await;
+    let _restarted = start();
+    client
+        .until("online with model memory and both tiers", |c| {
+            let env = c.store.env();
+            c.link == Link::Online
+                && env
+                    .thread(&fast.thread_id)
+                    .and_then(|thread| thread.service_tier.as_deref())
+                    == Some("fast")
+                && env
+                    .thread(&standard.thread_id)
+                    .and_then(|thread| thread.service_tier.as_deref())
+                    == Some("default")
+                && env.settings().model_memory.active_agent.as_deref() == Some("fake")
+                && env
+                    .settings()
+                    .model_memory
+                    .options("fake", "profile")
+                    .and_then(|options| options.service_tier.as_deref())
+                    == Some("default")
+        })
+        .await;
+}
+
 fn is_tool_image(item: &Item) -> bool {
     matches!(&item.body, ItemBody::Generic { tool, .. } if tool == "mcp__images__preview")
 }
@@ -306,6 +485,7 @@ async fn tool_images_are_loaded_separately_from_live_replay_and_history() {
             permission_mode: Some(PermissionMode::FullAccess),
             model_id: Some("tools-rich".into()),
             effort: None,
+            service_tier: None,
             interaction_mode: None,
             workspace_strategy: None,
         })
@@ -557,6 +737,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: Some("approvals".into()),
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await

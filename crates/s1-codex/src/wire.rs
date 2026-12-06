@@ -417,7 +417,7 @@ pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
                         .collect()
                 })
                 .unwrap_or_default();
-            let service_tiers = model
+            let mut service_tiers: Vec<ServiceTier> = model
                 .get("serviceTiers")
                 .and_then(Value::as_array)
                 .map(|list| {
@@ -430,12 +430,23 @@ pub fn model_infos(models: &[Value]) -> Vec<ModelInfo> {
                         .collect()
                 })
                 .unwrap_or_default();
+            if service_tiers.is_empty()
+                && let Some(tiers) = model.get("additionalSpeedTiers").and_then(Value::as_array)
+            {
+                service_tiers.extend(tiers.iter().filter_map(Value::as_str).map(|id| {
+                    ServiceTier {
+                        id: id.to_owned(),
+                        name: id.to_owned(),
+                    }
+                }));
+            }
             Some(ModelInfo {
                 default_effort: text(model, "defaultReasoningEffort"),
                 is_default: model.get("isDefault").and_then(Value::as_bool) == Some(true),
                 hidden: model.get("hidden").and_then(Value::as_bool) == Some(true),
                 efforts,
                 service_tiers,
+                default_service_tier: text(model, "defaultServiceTier"),
                 ..ModelInfo::new(&model_id, &name)
             })
         })

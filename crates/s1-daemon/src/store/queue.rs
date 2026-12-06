@@ -515,6 +515,7 @@ mod tests {
                     agent_id: "fake".into(),
                     model_id: None,
                     effort: None,
+                    service_tier: None,
                     permission_mode: PermissionMode::FullAccess,
                     interaction_mode: Default::default(),
                     created_by: Default::default(),

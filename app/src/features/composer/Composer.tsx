@@ -11,6 +11,8 @@ import {
   settings,
   threads,
   switchAgent,
+  threadModel,
+  type ModelSelectionView,
 } from "../../store/client";
 import { pendingQuestion } from "./questions";
 import { QuestionDock } from "./QuestionDock";
@@ -55,28 +57,25 @@ function ThreadPicker(props: { open: Signal<boolean> }) {
     const id = thread()?.parentThreadId;
     return id ? threads().find((candidate) => candidate.threadId === id) : undefined;
   };
+  const choose = (choice: ModelSelectionView) => {
+    const current = thread();
+    const next = agents().find((candidate) => candidate.agentId === choice.agentId);
+    if (!current || !next) return;
+    if (current.agentId === choice.agentId) reportAsync(scope.updateModel(choice));
+    else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), choice));
+  };
   return (
     <ModelPicker
       open={props.open}
       catalog={agents()}
       testID={scopedTestId(scope, "agent-menu")}
-      agentId={thread()?.agentId}
-      model={thread()?.modelId ?? ""}
-      effort={thread()?.effort ?? ""}
+      selection={thread() ? threadModel(thread()!) : undefined}
       permission={thread()?.permissionMode ?? "approvalRequired"}
       permissionCeiling={parent()?.permissionMode}
       agentLockReason={thread()?.parentThreadId ? t("agent.childLocked") : thread()?.busy ? t("agent.busyLocked") : undefined}
       switchingContext
-      onChoose={(id, model, effort) => {
-        const current = thread();
-        const next = agents().find((candidate) => candidate.agentId === id);
-        if (!current || !next) return;
-        if (current.agentId === id) reportAsync(scope.updateModel(model, effort));
-        else reportAsync(switchAgent(current, next, supportedMode(next.capabilities.permissionModes, current.permissionMode), model, effort));
-      }}
-      onPermission={(mode) => {
-        if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode));
-      }}
+      onChoose={choose}
+      onPermission={(mode) => { if (mode !== thread()?.permissionMode) reportAsync(scope.updatePermission(mode)); }}
     />
   );
 }

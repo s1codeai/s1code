@@ -3,6 +3,7 @@ pub mod change;
 pub mod draft;
 pub mod env;
 pub mod git_actions;
+pub mod model_picker;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod store;

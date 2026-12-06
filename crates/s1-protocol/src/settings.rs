@@ -80,8 +80,8 @@ pub struct AgentSettings {
     pub default_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub service_tier: Option<String>,
+    #[serde(default, skip_serializing, rename = "service_tier")]
+    pub legacy_service_tier: Option<String>,
     #[serde(default = "enabled_by_default", skip_serializing_if = "is_true")]
     pub auto_compact: bool,
 }
@@ -107,7 +107,7 @@ impl AgentSettings {
             custom_model_names: BTreeMap::new(),
             default_model: None,
             default_effort: None,
-            service_tier: None,
+            legacy_service_tier: None,
             auto_compact: true,
         }
     }
@@ -266,6 +266,8 @@ pub struct AgentModelPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favorite_models: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_favorite: Option<ModelFavorite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_order: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_model_names: Option<BTreeMap<String, String>>,
@@ -273,8 +275,6 @@ pub struct AgentModelPatch {
     pub default_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub service_tier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_compact: Option<bool>,
 }
@@ -305,6 +305,12 @@ impl AgentModelPatch {
         if let Some(value) = self.favorite_models {
             agent.favorite_models = value;
         }
+        if let Some(favorite) = self.model_favorite {
+            agent.favorite_models.retain(|id| *id != favorite.model_id);
+            if favorite.favorite {
+                agent.favorite_models.push(favorite.model_id);
+            }
+        }
         if let Some(value) = self.model_order {
             agent.model_order = value;
         }
@@ -317,13 +323,16 @@ impl AgentModelPatch {
         if let Some(value) = self.default_effort {
             agent.default_effort = Some(value);
         }
-        if let Some(value) = self.service_tier {
-            agent.service_tier = Some(value);
-        }
         if let Some(value) = self.auto_compact {
             agent.auto_compact = value;
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelFavorite {
+    pub model_id: String,
+    pub favorite: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +390,8 @@ pub struct UsagePrice {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub model_memory: crate::model_selection::ModelMemory,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub usage_price_overrides: BTreeMap<String, UsagePrice>,
     #[serde(default)]
@@ -449,6 +460,8 @@ impl Settings {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsUpdateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember_model: Option<crate::model_selection::ModelMemoryUpdate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub usage_price_overrides: BTreeMap<String, Option<UsagePrice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

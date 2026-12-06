@@ -569,6 +569,7 @@ async fn complete(engine: &Engine, thread: &ThreadId, request_id: &str, outcome:
                 permission_mode: None,
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 agent_id: None,
                 archived: None,
                 interaction_mode: None,

@@ -369,19 +369,51 @@ pub(super) fn resolve_options(
     agent: &AgentInfo,
     parent: &ThreadSummary,
     target: &Target,
+    model_id: Option<&str>,
 ) -> Vec<ProviderOption> {
-    match &target.options {
+    let mut options = match &target.options {
         Some(Options(options)) => options.clone(),
-        None if agent.agent_id == parent.agent_id => parent
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: driver_kind(agent).effort_option().to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
+        None if agent.agent_id == parent.agent_id => {
+            thread_options(parent, driver_kind(agent).effort_option())
+        }
         None => Vec::new(),
-    }
+    };
+    let model = agent
+        .models
+        .iter()
+        .find(|model| Some(model.model_id.as_str()) == model_id);
+    options.retain(|option| {
+        option.id != "serviceTier"
+            || ((target.options.is_some() || model_id == parent.model_id.as_deref())
+                && option
+                    .value
+                    .as_str()
+                    .is_some_and(|tier| model.is_some_and(|model| model.supports_tier(tier))))
+    });
+    options
+}
+
+pub(super) fn thread_options(thread: &ThreadSummary, effort_id: &str) -> Vec<ProviderOption> {
+    [
+        (effort_id, &thread.effort),
+        ("serviceTier", &thread.service_tier),
+    ]
+    .into_iter()
+    .filter_map(|(id, value)| {
+        Some(ProviderOption {
+            id: id.to_owned(),
+            value: value.as_deref()?.into(),
+        })
+    })
+    .collect()
+}
+
+pub(super) fn service_tier_of(options: &[ProviderOption]) -> Option<String> {
+    options
+        .iter()
+        .find(|option| option.id == "serviceTier")
+        .and_then(|option| option.value.as_str())
+        .map(str::to_owned)
 }
 
 pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
@@ -458,7 +490,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
     let agents = cx.engine.agents();
     let agent = resolve_agent(&agents, &parent, &target)?;
     let model = resolve_model(cx.engine, agent, &parent, target.model.as_deref())?;
-    let options = resolve_options(agent, &parent, &target);
+    let options = resolve_options(agent, &parent, &target, model.as_deref());
     let runtime_mode = resolve_runtime_mode(parent.permission_mode, args.runtime_mode)?;
     let interaction_mode =
         resolve_interaction_mode(parent.interaction_mode, args.interaction_mode)?;
@@ -488,6 +520,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         agent_id: agent.agent_id.clone(),
         model_id: model.clone(),
         effort: effort_of(&options),
+        service_tier: service_tier_of(&options),
         permission_mode: runtime_mode,
         interaction_mode,
         created_by: Actor::Agent,

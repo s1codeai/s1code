@@ -425,7 +425,11 @@ impl Session {
             interaction_mode: self.desired_interaction,
             model: self.desired.model.clone(),
             effort: self.desired.effort.clone(),
-            fast: self.desired.service_tier.as_deref() == Some(crate::FAST_TIER),
+            fast: self
+                .desired
+                .service_tier
+                .as_deref()
+                .map(|tier| tier == crate::FAST_TIER),
             auto_disabled: crate::launch::auto_mode_disabled(&self.config.env, &self.config.cwd),
             mcp_server: self.config.mcp.as_ref().map(|mcp| mcp.name.clone()),
             extra: launch.rest,

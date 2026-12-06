@@ -386,6 +386,7 @@ async fn chat(
             permission_mode: Some(mode),
             model_id: model,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await
