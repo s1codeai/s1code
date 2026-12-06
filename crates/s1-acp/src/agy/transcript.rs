@@ -421,12 +421,13 @@ fn tool_body(name: &str, args: &Map<String, Value>, output: Option<&str>) -> Ite
             arg(args, &["Query", "Pattern", "query", "pattern"]).or(path),
         );
     }
-    let generic = |action, tool: Option<&str>, target: Option<&str>| ItemBody::Generic {
-        viewed_image_path: None,
-        action,
-        tool: tool.unwrap_or(name).to_owned(),
-        target: target.map(str::to_owned),
-        result: content_result(output),
+    let generic = |action, tool: Option<&str>, target: Option<&str>| {
+        ItemBody::generic(
+            action,
+            tool.unwrap_or(name),
+            target.map(str::to_owned),
+            content_result(output),
+        )
     };
     if EDIT_TOOLS.contains(&name) {
         return generic(ActionCode::Edit, path, path);

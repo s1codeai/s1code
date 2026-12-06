@@ -116,7 +116,7 @@ fn child_env() -> s1_provider::Env {
 #[cfg(not(feature = "fake-agent"))]
 fn agent_registry(config: Option<&Path>, _web_fake_only: bool) -> anyhow::Result<AgentRegistry> {
     Ok(config
-        .map(|path| AgentRegistry::load(path, false))
+        .map(AgentRegistry::load)
         .transpose()?
         .unwrap_or_else(AgentRegistry::builtin))
 }
@@ -132,7 +132,7 @@ fn agent_registry(config: Option<&Path>, web_fake_only: bool) -> anyhow::Result<
         AgentRegistry::empty()
     } else {
         config
-            .map(|path| AgentRegistry::load(path, true))
+            .map(|path| AgentRegistry::load_with_fake(path))
             .transpose()?
             .unwrap_or_else(AgentRegistry::builtin)
     };

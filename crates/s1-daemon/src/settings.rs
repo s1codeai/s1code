@@ -686,7 +686,7 @@ mod provider_tests {
         let legacy = dir.path().join("agents.toml");
         std::fs::write(&legacy, "[[agents]]\nid = 'work'\nkind = 'codex'\nname = 'Work'\ncommand = '/old/codex'\n[agents.env]\nOLD = 'yes'\nKEY = 'old'\n").unwrap();
         std::fs::write(&path, r#"{"agents":[{"agent_id":"work","binary_path":"/new/codex","env":{"KEY":"new"},"default_model":"model"}]}"#).unwrap();
-        let legacy = AgentRegistry::load(&legacy, false).unwrap();
+        let legacy = AgentRegistry::load(&legacy).unwrap();
         let defaults = AgentRegistry::builtin();
         let store = SettingsStore::load(&path);
         store.migrate_providers(&legacy, &defaults).unwrap();

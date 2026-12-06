@@ -721,41 +721,6 @@ mod tests {
 
     struct StaticProvider(ProviderStatus, Calls);
 
-    #[test]
-    fn fake_profiles_match_the_registered_drivers() {
-        use s1_provider::fake::{FakeProvider, Profile};
-        for profile in Profile::ALL {
-            let declaration = FakeProvider::default().with_profile(profile).capabilities();
-            match profile {
-                Profile::Claude => {
-                    assert_eq!(declaration, s1_claude::ClaudeProvider::new().capabilities())
-                }
-                Profile::Codex => {
-                    assert_eq!(declaration, s1_codex::CodexProvider::new().capabilities())
-                }
-                Profile::Acp => {
-                    assert_eq!(declaration, s1_acp::AcpProvider::generic().capabilities())
-                }
-                Profile::Agy => {
-                    assert_eq!(declaration, s1_acp::AcpProvider::agy().capabilities())
-                }
-                Profile::Dsh => {
-                    assert_eq!(declaration, s1_acp::AcpProvider::dsh().capabilities())
-                }
-                Profile::Pi => {
-                    assert_eq!(declaration, s1_pi::PiProvider::new().capabilities())
-                }
-                Profile::Opencode => {
-                    assert_eq!(
-                        declaration,
-                        s1_opencode::OpencodeProvider::new().capabilities()
-                    )
-                }
-                Profile::Full => {}
-            }
-        }
-    }
-
     impl Provider for StaticProvider {
         fn capabilities(&self) -> s1_protocol::model::Capabilities {
             s1_protocol::model::Capabilities::native()

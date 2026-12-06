@@ -1,11 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
-use s1_protocol::context::ContextReport;
-use s1_protocol::event::Usage;
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::Decision;
-use s1_provider::DriverEvent;
 use serde_json::{Value, json};
 
 pub(crate) fn initialize(name: &str, version: &str) -> Value {
@@ -49,10 +45,6 @@ pub struct SessionMeta {
     pub commands: HashSet<String>,
 }
 
-pub fn is_compact_command(text: &str) -> bool {
-    text.trim().eq_ignore_ascii_case("/compact")
-}
-
 pub fn command_names(update: &Value) -> HashSet<String> {
     update["availableCommands"]
         .as_array()
@@ -61,21 +53,6 @@ pub fn command_names(update: &Value) -> HashSet<String> {
         .filter_map(|command| command["name"].as_str())
         .map(str::to_owned)
         .collect()
-}
-
-pub fn compaction_row(session: &str, request: u64) -> DriverEvent {
-    DriverEvent::Tool {
-        key: format!("compact:{session}:{request}"),
-        status: ItemStatus::Completed,
-        body: ItemBody::Generic {
-            viewed_image_path: None,
-            action: ActionCode::Call,
-            tool: "context_compaction".into(),
-            target: None,
-            result: None,
-        },
-        urgent: false,
-    }
 }
 
 pub fn parse_session_meta(result: &Value) -> SessionMeta {
@@ -143,6 +120,13 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
         }
     }
 
+    let model = |id: &str, name: &str, is_default: bool| ModelInfo {
+        is_default,
+        efforts: efforts.clone(),
+        effort_names: effort_names.clone(),
+        default_effort: default_effort.clone(),
+        ..ModelInfo::new(id, name)
+    };
     if let Some(available) = result["models"]["availableModels"].as_array() {
         let current = result["models"]["currentModelId"].as_str();
         for entry in available {
@@ -150,34 +134,15 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
                 continue;
             };
             let name = entry["name"].as_str().unwrap_or(id);
-            meta.models.push(ModelInfo {
-                is_default: current == Some(id),
-                efforts: efforts.clone(),
-                effort_names: effort_names.clone(),
-                default_effort: default_effort.clone(),
-                ..ModelInfo::new(id, name)
-            });
+            meta.models.push(model(id, name, current == Some(id)));
         }
-    } else if !config_models.is_empty() {
-        for (value, name, is_default) in config_models {
-            meta.models.push(ModelInfo {
-                is_default,
-                efforts: efforts.clone(),
-                effort_names: effort_names.clone(),
-                default_effort: default_effort.clone(),
-                ..ModelInfo::new(&value, &name)
-            });
+    } else {
+        for (value, name, is_default) in &config_models {
+            meta.models.push(model(value, name, *is_default));
         }
     }
-
     if meta.models.is_empty() && !efforts.is_empty() {
-        meta.models.push(ModelInfo {
-            is_default: true,
-            efforts: efforts.clone(),
-            effort_names,
-            default_effort,
-            ..ModelInfo::new("default", "Default")
-        });
+        meta.models.push(model("default", "Default", true));
     }
 
     meta.efforts = efforts;
@@ -185,66 +150,20 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
 }
 
 fn collect_select_options(value: &Value) -> Vec<(String, String)> {
-    let Some(items) = value.as_array() else {
-        return Vec::new();
+    let named = |item: &Value| {
+        let value = item["value"].as_str()?;
+        let name = item["name"].as_str().unwrap_or(value);
+        Some((value.to_owned(), name.to_owned()))
     };
-    let mut out = Vec::new();
-    for item in items {
-        if let Some(nested) = item["options"].as_array() {
-            for child in nested {
-                if let Some(val) = child["value"].as_str() {
-                    let name = child["name"].as_str().unwrap_or(val);
-                    out.push((val.to_owned(), name.to_owned()));
-                }
-            }
-        } else if let Some(val) = item["value"].as_str() {
-            let name = item["name"].as_str().unwrap_or(val);
-            out.push((val.to_owned(), name.to_owned()));
-        }
-    }
-    out
-}
-
-#[derive(Debug, Default)]
-pub struct Meter {
-    gauge: Option<(u64, u64)>,
-    breakdown: Option<[u64; 4]>,
-}
-
-impl Meter {
-    pub fn gauge(&mut self, update: &Value) -> Option<ContextReport> {
-        let used = update["used"].as_u64()?;
-        let size = update["size"].as_u64()?;
-        self.gauge = Some((used, size));
-        self.report()
-    }
-
-    pub fn turn(&mut self, usage: &Value) -> Usage {
-        let field = |key: &str| usage[key].as_u64();
-        let input = field("inputTokens");
-        let output = field("outputTokens");
-        if let (Some(input), Some(output)) = (input, output) {
-            self.breakdown = Some([
-                field("cachedReadTokens").unwrap_or(0),
-                input,
-                output,
-                field("thoughtTokens").unwrap_or(0),
-            ]);
-        }
-        Usage {
-            input_tokens: input,
-            output_tokens: output,
-            context_tokens: self.gauge.map(|(used, _)| used).filter(|used| *used > 0),
-            context_window: self.gauge.map(|(_, size)| size).filter(|size| *size > 0),
-            ..Usage::default()
-        }
-    }
-
-    pub fn report(&self) -> Option<ContextReport> {
-        let (used, size) = self.gauge?;
-        let [cached, input, output, thought] = self.breakdown.unwrap_or_default();
-        ContextReport::from_turn_tokens(used, size, cached, input, output, thought)
-    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|item| match item["options"].as_array() {
+            Some(nested) => nested.iter().filter_map(named).collect::<Vec<_>>(),
+            None => named(item).into_iter().collect(),
+        })
+        .collect()
 }
 
 pub fn outcome(options: &Value, decision: Decision) -> Value {
@@ -277,80 +196,50 @@ pub(crate) fn auto_outcome(options: &Value) -> Value {
     }
 }
 
-pub fn action(tool: &Value) -> ActionCode {
-    let action = serde_json::from_value(tool["kind"].clone()).unwrap_or(ActionCode::Call);
-    if matches!(
-        action,
-        ActionCode::Search | ActionCode::Fetch | ActionCode::Call
-    ) && tool["title"]
-        .as_str()
-        .is_some_and(s1_protocol::item::is_web_search_tool)
-    {
-        ActionCode::Search
-    } else {
-        action
-    }
-}
-
-pub fn tool_body(update: &Value, id: &str) -> ItemBody {
-    if let Some(diff) = update["content"]
-        .as_array()
-        .and_then(|content| content.iter().find(|part| part["type"] == "diff"))
-        && let Some(path) = diff["path"].as_str()
-    {
-        let summary = s1_provider::diff::line_diff(
-            diff["oldText"].as_str().unwrap_or_default(),
-            diff["newText"].as_str().unwrap_or_default(),
-        );
-        return ItemBody::EditDiff {
-            action: action(update),
-            path: path.into(),
-            new_path: None,
-            added: summary.added,
-            removed: summary.removed,
-            hunks: summary.hunks,
-        };
-    }
-    let tool = update["title"].as_str().unwrap_or(id);
-    let mut target = update["locations"][0]["path"].as_str();
-    if target.is_none() && s1_protocol::item::is_web_search_tool(tool) {
-        target = update["rawInput"]["query"].as_str();
-    }
-    let viewed_image_path = target
-        .filter(|path| {
-            update["kind"] == "read"
-                && s1_protocol::attachment::workspace_image_mime(path).is_some()
-        })
-        .map(str::to_owned);
-    ItemBody::Generic {
-        viewed_image_path,
-        action: action(update),
-        tool: tool.into(),
-        target: target.map(str::to_owned),
-        result: update.get("content").cloned(),
-    }
-}
-
-pub fn plan_entries(update: &Value) -> Option<Vec<PlanEntry>> {
-    let items = update["entries"].as_array()?;
-    let entries = items
-        .iter()
-        .filter_map(|entry| {
-            let content = entry["content"].as_str()?.to_owned();
-            let status = match entry["status"].as_str() {
-                Some("in_progress") => PlanEntryStatus::InProgress,
-                Some("completed") => PlanEntryStatus::Completed,
-                _ => PlanEntryStatus::Pending,
-            };
-            Some(PlanEntry { content, status })
-        })
-        .collect();
-    Some(entries)
-}
-
 #[cfg(test)]
-mod permission_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn parses_recorded_dsh_discovery_config_options() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/dsh-discovery.json")).unwrap();
+        let meta = parse_session_meta(&fixture["session_new"]);
+        assert_eq!(meta.model_config_id.as_deref(), Some("model"));
+        assert_eq!(meta.effort_config_id.as_deref(), Some("reasoning_effort"));
+        assert_eq!(meta.efforts, vec!["off", "low", "high", "max"]);
+        assert_eq!(meta.models.len(), 1);
+        assert_eq!(
+            meta.models[0].model_id,
+            "[\"deepseek-official\",\"deepseek-v4-flash\"]"
+        );
+        assert_eq!(meta.models[0].name, "deepseek-v4-flash");
+        assert!(meta.models[0].is_default);
+        assert_eq!(meta.models[0].default_effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn serializes_the_agents_effort_label_separately_from_its_id() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/dsh-discovery.json")).unwrap();
+        let meta = parse_session_meta(&fixture["session_new"]);
+        let model = serde_json::to_value(&meta.models[0]).unwrap();
+        assert_eq!(model["efforts"][0], "off");
+        assert_eq!(model["effort_names"]["off"], "Off");
+    }
+
+    #[test]
+    fn parses_recorded_agy_discovery_models_and_modes() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/agy-discovery.json")).unwrap();
+        let meta = parse_session_meta(&fixture["session_new"]);
+        assert!(meta.has_legacy_modes);
+        assert!(meta.has_legacy_models);
+        assert_eq!(meta.models.len(), 2);
+        assert_eq!(meta.models[0].model_id, "gemini-4-neon-high");
+        assert!(meta.models[0].is_default);
+        assert_eq!(meta.efforts, vec!["low", "medium", "high", "xhigh"]);
+    }
 
     #[test]
     fn declining_without_a_one_time_option_cancels() {

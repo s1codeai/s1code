@@ -1,15 +1,16 @@
-pub mod extension;
-mod launch;
+pub mod launch;
 pub mod normalize;
 pub mod probe;
+mod process;
+mod rpc;
 pub mod session;
 
-use s1_protocol::attachment::AttachmentKind;
-use s1_protocol::model::Capabilities;
-use s1_protocol::permission::PermissionMode;
+use s1_protocol::model::{AgentKind, Capabilities};
 use s1_provider::{
     BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
 };
+
+pub use rpc::Dialect;
 
 #[derive(Clone, Default)]
 pub struct PiProvider;
@@ -22,21 +23,7 @@ impl PiProvider {
 
 impl Provider for PiProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            permission_modes: vec![
-                PermissionMode::ApprovalRequired,
-                PermissionMode::AutoAcceptEdits,
-                PermissionMode::FullAccess,
-            ],
-            plan: false,
-            steer: true,
-            questions: false,
-            attachments: vec![AttachmentKind::Image],
-            reports_usage: false,
-            rollback: false,
-            compact: false,
-            auto_compact: false,
-        }
+        Capabilities::of(AgentKind::Pi)
     }
 
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {

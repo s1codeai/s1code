@@ -339,6 +339,41 @@ impl Capabilities {
         }
     }
 
+    pub fn of(kind: AgentKind) -> Self {
+        use crate::attachment::AttachmentKind::Image;
+        use PermissionMode::*;
+        let native = Self::native();
+        match kind {
+            AgentKind::Claude | AgentKind::Fake => native,
+            AgentKind::Codex => Self {
+                auto_compact: false,
+                ..native
+            },
+            AgentKind::Acp | AgentKind::Dsh => Self {
+                permission_modes: native.permission_modes,
+                ..Self::default()
+            },
+            AgentKind::Agy => Self {
+                permission_modes: vec![ApprovalRequired, AutoAcceptEdits, Auto],
+                compact: true,
+                ..Self::default()
+            },
+            AgentKind::Pi => Self {
+                permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
+                steer: true,
+                attachments: vec![Image],
+                ..Self::default()
+            },
+            AgentKind::Opencode => Self {
+                questions: false,
+                rollback: false,
+                compact: false,
+                auto_compact: false,
+                ..native
+            },
+        }
+    }
+
     pub fn narrow(&self, mode: PermissionMode) -> PermissionMode {
         self.permission_modes
             .iter()
@@ -553,7 +588,84 @@ pub struct PendingPermission {
 
 #[cfg(test)]
 mod tests {
-    use super::{LimitWindow, LimitWindowKind, UsageLimits};
+    use super::{AgentKind, Capabilities, LimitWindow, LimitWindowKind, UsageLimits};
+
+    #[test]
+    fn every_driver_declares_only_what_its_agent_supports() {
+        use crate::attachment::AttachmentKind::{File, Image};
+        use crate::permission::PermissionMode::*;
+        let every_mode = vec![ApprovalRequired, AutoAcceptEdits, Auto, FullAccess];
+        let native = Capabilities {
+            permission_modes: every_mode.clone(),
+            plan: true,
+            steer: true,
+            questions: true,
+            attachments: vec![File, Image],
+            reports_usage: true,
+            rollback: true,
+            compact: true,
+            auto_compact: true,
+        };
+        let acp = Capabilities {
+            permission_modes: every_mode.clone(),
+            plan: false,
+            steer: false,
+            questions: false,
+            attachments: vec![],
+            reports_usage: false,
+            rollback: false,
+            compact: false,
+            auto_compact: false,
+        };
+        let expected = [
+            (AgentKind::Claude, native.clone()),
+            (AgentKind::Fake, native.clone()),
+            (
+                AgentKind::Codex,
+                Capabilities {
+                    auto_compact: false,
+                    ..native.clone()
+                },
+            ),
+            (AgentKind::Acp, acp.clone()),
+            (AgentKind::Dsh, acp.clone()),
+            (
+                AgentKind::Agy,
+                Capabilities {
+                    permission_modes: vec![ApprovalRequired, AutoAcceptEdits, Auto],
+                    compact: true,
+                    ..acp.clone()
+                },
+            ),
+            (
+                AgentKind::Pi,
+                Capabilities {
+                    permission_modes: vec![ApprovalRequired, AutoAcceptEdits, FullAccess],
+                    steer: true,
+                    attachments: vec![Image],
+                    ..acp
+                },
+            ),
+            (
+                AgentKind::Opencode,
+                Capabilities {
+                    permission_modes: every_mode,
+                    plan: true,
+                    steer: true,
+                    questions: false,
+                    attachments: vec![File, Image],
+                    reports_usage: true,
+                    rollback: false,
+                    compact: false,
+                    auto_compact: false,
+                },
+            ),
+        ];
+        assert_eq!(expected.len(), AgentKind::ALL.len());
+        for (kind, capabilities) in expected {
+            assert_eq!(Capabilities::of(kind), capabilities, "{kind}");
+        }
+    }
 
     #[test]
     fn usage_limits_merge_keeps_windows_the_update_omits() {

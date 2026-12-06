@@ -43,12 +43,7 @@ fn escape_attribute(value: &str) -> String {
 }
 
 fn display_kind(kind: &str) -> String {
-    let spaced = kind.replace('-', " ");
-    let mut chars = spaced.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+    crate::text::capitalize(&kind.replace('-', " "))
 }
 
 fn marker(kind: &str, label: &str, context_id: &str) -> String {

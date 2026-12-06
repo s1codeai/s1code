@@ -1,16 +1,14 @@
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io;
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use base64::Engine;
-use command_fds::{CommandFdExt, FdMapping};
 use http_body_util::BodyExt;
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use s1_provider::process::{stop_group, watch_group};
 use s1_provider::{LaunchCommand, StartError};
 use serde_json::Value;
 use tokio::process::{Child, Command};
@@ -22,6 +20,8 @@ use crate::http::{Client, SseParser};
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const TERMINATE_GRACE: Duration = Duration::from_secs(1);
+const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
+const READY_POLL: Duration = Duration::from_millis(100);
 const GROUP_WATCH_SCRIPT: &str = concat!(
     "read -r _ <&4 || exit 1\n",
     "exec 4<&-\n",
@@ -78,25 +78,22 @@ impl ManagedServer {
         cwd: Option<&Path>,
     ) -> Result<Arc<Self>, StartError> {
         let temp = if cwd.is_none() {
-            Some(tempfile::tempdir().map_err(|error| StartError::Failed(error.to_string()))?)
+            Some(tempfile::tempdir()?)
         } else {
             None
         };
         let cwd = cwd.or_else(|| temp.as_ref().map(tempfile::TempDir::path));
-        let (mut child, watchdog, client) =
-            spawn_process(command, cwd).map_err(|error| StartError::Failed(error.to_string()))?;
+        let (mut child, watchdog, client) = spawn_process(command, cwd)?;
         let version = match wait_ready(&client, &mut child).await {
             Ok(version) => version,
             Err(error) => {
-                stop_process(&mut child).await;
+                stop_group(&mut child, TERMINATE_GRACE).await;
                 return Err(error);
             }
         };
         if !crate::probe::supported(&version) {
-            stop_process(&mut child).await;
-            return Err(StartError::Failed(format!(
-                "OpenCode {version} is no longer supported. Upgrade OpenCode to the latest version."
-            )));
+            stop_group(&mut child, TERMINATE_GRACE).await;
+            return Err(crate::probe::unsupported(&version));
         }
         let (activity, active) = watch::channel(Some(0));
         let (stopped_tx, stopped) = watch::channel(false);
@@ -104,7 +101,7 @@ impl ManagedServer {
         tokio::spawn(async move {
             tokio::select! {
                 _ = child.wait() => {}
-                _ = wait_for_idle(&ownership, active) => stop_process(&mut child).await,
+                _ = wait_for_idle(&ownership, active) => stop_group(&mut child, TERMINATE_GRACE).await,
             }
             ownership.send_replace(None);
             drop(watchdog);
@@ -163,6 +160,11 @@ impl ManagedServer {
             .then(|| Lease(self.clone()))
     }
 
+    pub(crate) fn lease(self: &Arc<Self>) -> Result<Lease, StartError> {
+        self.borrow()
+            .ok_or_else(|| StartError::Failed("OpenCode server exited".into()))
+    }
+
     pub(crate) async fn wait_connected(&self) -> Result<(), StartError> {
         let mut connected = self.connected.clone();
         match timeout(STARTUP_TIMEOUT, connected.wait_for(|ready| *ready)).await {
@@ -175,7 +177,7 @@ impl ManagedServer {
 
     pub fn subscribe(&self, session_id: &str) -> mpsc::UnboundedReceiver<StreamEvent> {
         let (tx, rx) = mpsc::unbounded_channel();
-        let mut routes = self.routes.lock().unwrap();
+        let mut routes = lock(&self.routes);
         if !*self.stopped.borrow() && self.connected.has_changed().is_ok() {
             routes.roots.insert(session_id.to_owned(), tx);
         }
@@ -183,7 +185,7 @@ impl ManagedServer {
     }
 
     pub fn unsubscribe(&self, session_id: &str) {
-        let mut routes = self.routes.lock().unwrap();
+        let mut routes = lock(&self.routes);
         routes.roots.remove(session_id);
         routes.owners.retain(|_, owner| owner != session_id);
     }
@@ -192,6 +194,10 @@ impl ManagedServer {
         self.activity.send_replace(None);
         let _ = self.stopped.clone().wait_for(|done| *done).await;
     }
+}
+
+fn lock(routes: &Mutex<Routes>) -> MutexGuard<'_, Routes> {
+    routes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn spawn_process(
@@ -206,8 +212,6 @@ fn spawn_process(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"))
     );
-    let (watch_read, watch_write) = io::pipe()?;
-    let (gate_read, mut gate_write) = io::pipe()?;
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", GROUP_WATCH_SCRIPT, "s1-opencode", &command.program])
         .args([
@@ -222,7 +226,6 @@ fn spawn_process(
         .envs(&command.env)
         .env_remove("OPENCODE_SERVER_PASSWORD")
         .env("OPENCODE_PASSWORD", password)
-        .process_group(0)
         .kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -230,31 +233,10 @@ fn spawn_process(
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    cmd.fd_mappings(vec![
-        FdMapping {
-            parent_fd: watch_read.into(),
-            child_fd: 3,
-        },
-        FdMapping {
-            parent_fd: gate_read.into(),
-            child_fd: 4,
-        },
-    ])
-    .map_err(io::Error::other)?;
+    let gate = watch_group(&mut cmd)?;
     let child = cmd.spawn()?;
-    gate_write.write_all(b"ready\n")?;
-    Ok((child, watch_write, Client::new(port, auth)))
-}
-
-async fn stop_process(child: &mut Child) {
-    if let Some(pid) = child.id() {
-        let group = Pid::from_raw(pid as i32);
-        let _ = killpg(group, Signal::SIGTERM);
-        if timeout(TERMINATE_GRACE, child.wait()).await.is_err() {
-            let _ = killpg(group, Signal::SIGKILL);
-            let _ = child.wait().await;
-        }
-    }
+    let owner = gate.release()?;
+    Ok((child, owner, Client::new(port, auth)))
 }
 
 async fn wait_for_idle(
@@ -299,7 +281,7 @@ async fn route_stream(
         _ = follow_stream(&client, &routes, &connected) => {}
     }
     drop(connected);
-    *routes.lock().unwrap() = Routes::default();
+    *lock(&routes) = Routes::default();
 }
 
 async fn follow_stream(client: &Client, routes: &Mutex<Routes>, connected: &watch::Sender<bool>) {
@@ -311,7 +293,7 @@ async fn follow_stream(client: &Client, routes: &Mutex<Routes>, connected: &watc
         {
             connected.send_replace(true);
             if reconnecting {
-                for sender in routes.lock().unwrap().roots.values() {
+                for sender in lock(routes).roots.values() {
                     let _ = sender.send(StreamEvent::Reconnected);
                 }
             }
@@ -335,7 +317,7 @@ async fn follow_stream(client: &Client, routes: &Mutex<Routes>, connected: &watc
         if Instant::now() >= deadline {
             return;
         }
-        sleep(Duration::from_millis(250)).await;
+        sleep(RECONNECT_INTERVAL).await;
     }
 }
 
@@ -347,7 +329,7 @@ fn dispatch_event(routes: &Mutex<Routes>, event: Value) {
     else {
         return;
     };
-    let mut routes = routes.lock().unwrap();
+    let mut routes = lock(routes);
     if event["type"] == "session.created"
         && let Some(parent) = data["parentID"].as_str()
     {
@@ -388,7 +370,7 @@ async fn wait_ready(client: &Client, child: &mut Child) -> Result<String, StartE
             {
                 return Ok(version.to_owned());
             }
-            sleep(Duration::from_millis(100)).await;
+            sleep(READY_POLL).await;
         }
     })
     .await
@@ -397,6 +379,8 @@ async fn wait_ready(client: &Client, child: &mut Child) -> Result<String, StartE
 
 #[cfg(test)]
 mod tests {
+    use nix::unistd::Pid;
+
     use super::*;
 
     #[tokio::test(start_paused = true)]
@@ -458,7 +442,7 @@ mod tests {
                 .as_raw(),
             pid
         );
-        killpg(Pid::from_raw(pid), Signal::SIGTERM).unwrap();
+        nix::sys::signal::killpg(Pid::from_raw(pid), nix::sys::signal::Signal::SIGTERM).unwrap();
         assert!(
             timeout(STARTUP_TIMEOUT, subscription.recv())
                 .await
@@ -469,12 +453,12 @@ mod tests {
     }
     #[tokio::test]
     async fn watchdog_terminates_a_server_after_owner_pipe_closes() {
-        use std::os::unix::fs::PermissionsExt;
-
         let temp = tempfile::tempdir().unwrap();
-        let program = temp.path().join("opencode");
-        std::fs::write(&program, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let program = s1_provider::testing::install_script(
+            temp.path(),
+            "opencode",
+            "#!/bin/sh\nexec /bin/sleep 60\n",
+        );
         let launch = LaunchCommand {
             program: program.display().to_string(),
             env: std::env::vars().collect(),
@@ -484,7 +468,7 @@ mod tests {
         drop(owner);
         let result = timeout(TERMINATE_GRACE + Duration::from_secs(3), child.wait()).await;
         if result.is_err() {
-            stop_process(&mut child).await;
+            stop_group(&mut child, TERMINATE_GRACE).await;
         }
         assert!(!result.unwrap().unwrap().success());
     }

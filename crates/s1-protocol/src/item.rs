@@ -283,6 +283,15 @@ impl ItemBody {
         Self::generic(ActionCode::Call, COMPACTION_TOOL, None, None)
     }
 
+    pub fn viewed_image(action: ActionCode, target: Option<&str>) -> Option<String> {
+        target
+            .filter(|path| {
+                action == ActionCode::Read
+                    && crate::attachment::workspace_image_mime(path).is_some()
+            })
+            .map(str::to_owned)
+    }
+
     pub fn is_compaction(&self) -> bool {
         matches!(self, Self::Generic { tool, .. } if tool == COMPACTION_TOOL)
     }

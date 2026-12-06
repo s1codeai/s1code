@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use s1_protocol::permission::PermissionMode;
@@ -8,11 +8,21 @@ use s1_provider::{SessionConfig, StartError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::http::{Client, location_query};
+use crate::http::{Client, check_response, location_query, read_location};
+
+const AGENTS_TIMEOUT: Duration = Duration::from_secs(5);
+const AGENTS_POLL: Duration = Duration::from_millis(250);
 
 fn mcp_name(thread_key: &str) -> String {
     let digest = format!("{:x}", Sha256::digest(thread_key.as_bytes()));
     format!("s1code-{}", &digest[..16])
+}
+
+fn agent_name(interaction: InteractionMode) -> &'static str {
+    match interaction {
+        InteractionMode::Default => "build",
+        InteractionMode::Plan => "plan",
+    }
 }
 
 pub(crate) fn rule(action: &str, resource: &str, effect: &str) -> Value {
@@ -99,8 +109,6 @@ pub(crate) struct Policy {
     grants: HashMap<String, Vec<Value>>,
     written: HashMap<String, Vec<Value>>,
     pub children: HashSet<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
 }
 
 impl Policy {
@@ -115,8 +123,6 @@ impl Policy {
             grants: HashMap::new(),
             written: HashMap::new(),
             children: HashSet::new(),
-            model: config.model.clone(),
-            effort: config.effort.clone(),
         }
     }
 
@@ -127,7 +133,7 @@ impl Policy {
         {
             return;
         }
-        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        let _ = tokio::time::timeout(AGENTS_TIMEOUT, async {
             loop {
                 self.agents = read_location(client, "/api/agent", &self.cwd).await;
                 if self.agents["data"]
@@ -136,10 +142,14 @@ impl Policy {
                 {
                     return;
                 }
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::time::sleep(AGENTS_POLL).await;
             }
         })
         .await;
+    }
+
+    pub fn mcp_path(&self) -> String {
+        location_query(&format!("/api/experimental/mcp/{}", self.mcp), &self.cwd)
     }
 
     pub fn session_grants(&mut self, session: &str) -> &mut Vec<Value> {
@@ -147,25 +157,17 @@ impl Policy {
     }
 
     pub fn rules(&self, grants: &[Value]) -> Vec<Value> {
-        let agent = match self.interaction {
-            InteractionMode::Default => "build",
-            InteractionMode::Plan => "plan",
-        };
-        let paths = agent_paths(&self.agents, agent, self.interaction);
+        let paths = agent_paths(&self.agents, agent_name(self.interaction), self.interaction);
         permissions(self.mode, self.interaction, grants, &paths, &self.mcp)
     }
 
     pub async fn sync(&mut self, client: &Client, root: &str) -> Result<(), StartError> {
         if self.agent != Some(self.interaction) {
             self.refresh_agents(client).await;
-            let agent = match self.interaction {
-                InteractionMode::Plan => "plan",
-                InteractionMode::Default => "build",
-            };
             let response = client
                 .post_json(
                     &format!("/api/session/{root}/agent"),
-                    json!({"agent": agent}),
+                    json!({"agent": agent_name(self.interaction)}),
                 )
                 .await;
             check_response(response, "switch OpenCode agent")?;
@@ -197,28 +199,6 @@ impl Policy {
             self.written.insert(session.to_owned(), rules);
         }
         Ok(())
-    }
-}
-
-pub(crate) fn check_response(
-    response: std::io::Result<(http::StatusCode, Value)>,
-    operation: &str,
-) -> Result<Value, StartError> {
-    match response {
-        Ok((status, value)) if status.is_success() => Ok(value),
-        Ok((status, _)) => Err(StartError::Failed(format!(
-            "Failed to {operation} ({status})"
-        ))),
-        Err(error) => Err(StartError::Failed(format!(
-            "Failed to {operation}: {error}"
-        ))),
-    }
-}
-
-pub(crate) async fn read_location(client: &Client, route: &str, cwd: &Path) -> Value {
-    match client.get_json(&location_query(route, cwd)).await {
-        Ok((status, value)) if status.is_success() => value,
-        _ => Value::Null,
     }
 }
 

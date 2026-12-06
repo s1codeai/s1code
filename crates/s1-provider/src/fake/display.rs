@@ -1,14 +1,23 @@
 use std::io::Write;
 
+use super::scenarios::Gating;
 use super::*;
 use s1_protocol::item::ContextResetReason;
 use serde_json::json;
 
+#[derive(Clone, Copy)]
+pub(super) enum Sample {
+    ToolsRich,
+    Render,
+    Context,
+    Attach,
+}
+
 impl Turn<'_> {
-    pub(super) async fn display(&mut self, name: &str) -> Result<(), Stop> {
-        match name {
-            "tools-rich" => {
-                self.tools(false, concat!(
+    pub(super) async fn display(&mut self, sample: Sample) -> Result<(), Stop> {
+        match sample {
+            Sample::ToolsRich => {
+                self.tools(Gating::Direct, concat!(
                     "**Reviewed all three cases.**\n\n",
                     "Plain and empty values passed. Whitespace around the `=` separator remained in the parsed key.\n\n",
                     "Trim both sides before storing the pair, then rerun the parser tests."
@@ -41,7 +50,6 @@ impl Turn<'_> {
                             target: Some(image.into()),
                             result: None,
                         },
-                        true,
                     );
                 }
                 let preview_image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAANwAAABuCAIAAADDOuqoAAABK0lEQVR42u3awQnAIBBFQauym1RpJZZgBzkJnrSHBHSRgVeBzMXPptqGFKrkCQSlBKWglKAUlBKUglKCUoJSUEpQCkoJSkEphUX59il9DkpBKUEpKKEUlIISSkEpKKEUlBKUglKCUlBCKSgFJZSCUlBCKSglKAXlD5T5KToSlFBCCaWghBJKKHny0YESSpOQTEJQCkoJSkEpQSkooRSUghJKQSkooRSUkoMMBxlQQgkllFBCCSWUUApKKKGEUoJSUEpQCkooBaWghFJQCkooBaUEpaCUHGTomtMQKAUllFBCKSihhBJKQWkSkp1SUEIpKCUoBaUEpaCEUlAKSigFpaCEUlBKUApKKAWloJSiBKWglKAUlBKUglKCUlBKUEpQCkoJSkEpQSkopc0td7ByfOSc1dYAAAAASUVORK5CYII="});
@@ -85,30 +93,23 @@ impl Turn<'_> {
                     self.tool(
                         &key,
                         ItemStatus::Completed,
-                        ItemBody::Generic {
-                            viewed_image_path: None,
-                            action,
-                            tool: tool.into(),
-                            target: Some(target.into()),
-                            result: Some(result),
-                        },
-                        true,
+                        ItemBody::generic(action, tool, Some(target.into()), Some(result)),
                     );
                 }
                 self.message("Tool inspection complete. One command failed.")
                     .await
             }
-            "render" => {
+            Sample::Render => {
                 let example = format!(
                     "## Render samples\n\n```mermaid\nflowchart LR\n  Input --> Parser --> Output\n```\n\n```html\n<article><h1>Parser report</h1></article>\n```\n\n```html\n<script>void 0</script><img src=\"https://example.invalid/preview.png\">\n```\n\n```text\n{}\n```",
                     "large block\n".repeat(768)
                 );
                 self.message(&example).await
             }
-            "context" => {
+            Sample::Context => {
                 match self.variant {
-                    Some("compact") => self.context /= 4,
-                    Some("reset") => {
+                    Some(Variant::Compact) => self.context /= 4,
+                    Some(Variant::Reset) => {
                         self.context = 1_200;
                         let key = self.key("context");
                         self.tool(
@@ -117,7 +118,6 @@ impl Turn<'_> {
                             ItemBody::ContextReset {
                                 reason: ContextResetReason::UserRequested,
                             },
-                            true,
                         );
                     }
                     _ => {}
@@ -128,10 +128,12 @@ impl Turn<'_> {
                 ))
                 .await
             }
-            _ if self.variant == Some("demo") && self.attachments.is_empty() => {
+            Sample::Attach
+                if self.variant == Some(Variant::Demo) && self.attachments.is_empty() =>
+            {
                 self.attachment_demo().await
             }
-            _ => {
+            Sample::Attach => {
                 let mut lines = vec!["## Received attachments".to_owned()];
                 lines.extend(self.attachments.iter().map(|saved| {
                     let a = &saved.attachment;

@@ -2,13 +2,18 @@ use std::time::Duration;
 
 use http::StatusCode;
 use s1_protocol::model::ModelInfo;
-use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
+use s1_provider::{LaunchCommand, ProviderStatus, StartError, cli_version};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use crate::http::Client;
 use crate::normalize::parse_models;
 use crate::server::ManagedServer;
+
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(120);
+const STARTING_RETRY: Duration = Duration::from_secs(1);
+const CATALOG_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+const CATALOG_POLL: Duration = Duration::from_millis(250);
 
 pub(crate) fn supported(version: &str) -> bool {
     version
@@ -18,12 +23,10 @@ pub(crate) fn supported(version: &str) -> bool {
         .is_some_and(|major| major >= 2)
 }
 
-pub(crate) fn unavailable(version: String) -> ProviderStatus {
-    ProviderStatus {
-        installed: true,
-        version: Some(version),
-        ..ProviderStatus::default()
-    }
+pub(crate) fn unsupported(version: &str) -> StartError {
+    StartError::Failed(format!(
+        "OpenCode {version} is no longer supported. Upgrade OpenCode to the latest version."
+    ))
 }
 
 pub(crate) async fn server_status(server: &ManagedServer) -> ProviderStatus {
@@ -36,7 +39,7 @@ pub(crate) async fn server_status(server: &ManagedServer) -> ProviderStatus {
     ProviderStatus {
         authenticated,
         models: result.unwrap_or_default(),
-        ..unavailable(server.version.clone())
+        ..ProviderStatus::installed(Some(server.version.clone()))
     }
 }
 
@@ -45,13 +48,13 @@ pub async fn fetch_models(client: &Client) -> Vec<ModelInfo> {
 }
 
 async fn load_models(client: &Client) -> Result<Vec<ModelInfo>, StatusCode> {
-    let Ok(first) = timeout(Duration::from_secs(120), async {
+    let Ok(first) = timeout(CATALOG_TIMEOUT, async {
         loop {
             match read_catalog(client).await {
                 Err((StatusCode::SERVICE_UNAVAILABLE, body))
                     if body["service"] == "plugin" || body["code"] == "service_starting" =>
                 {
-                    sleep(Duration::from_secs(1)).await;
+                    sleep(STARTING_RETRY).await;
                 }
                 result => break result.map_err(|(status, _)| status),
             }
@@ -64,9 +67,9 @@ async fn load_models(client: &Client) -> Result<Vec<ModelInfo>, StatusCode> {
     let first = first?;
     let mut latest = parse_models(&first);
     let mut previous = fingerprint(&first);
-    let _ = timeout(Duration::from_secs(5), async {
+    let _ = timeout(CATALOG_SETTLE_TIMEOUT, async {
         loop {
-            sleep(Duration::from_millis(250)).await;
+            sleep(CATALOG_POLL).await;
             let Ok(catalog) = read_catalog(client).await else {
                 break;
             };

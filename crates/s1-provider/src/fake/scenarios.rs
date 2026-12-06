@@ -1,22 +1,33 @@
+use super::display::Sample;
+use super::orchestration::Flow;
+use super::sandbox::Op;
 use super::*;
 use crate::driver::BackgroundTask;
 use crate::output::HeadTail;
 use s1_protocol::ids::TaskId;
-use s1_protocol::item::{DelegationStatus, SystemCode};
+use s1_protocol::item::{DelegationStatus, QuestionOption};
 use s1_protocol::task::BackgroundKind;
+use serde_json::json;
 
 use Step::*;
+
+const PARSER_BEFORE: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k, v))\n}\n";
+const PARSER_AFTER: &str = "pub fn parse_line(line: &str) -> Option<(&str, &str)> {\n    let (k, v) = line.split_once('=')?;\n    Some((k.trim(), v.trim()))\n}\n";
+const TEST_OUTPUT: &str = "running 3 tests\ntest parses_plain_pair ... ok\ntest trims_key_and_value ... ok\ntest rejects_missing_equals ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n";
+
+const PARSER_PLAN: [&str; 3] = ["Read the parser", "Fix parse_line", "Run the tests"];
+const REVIEWED: &str = "Reviewed all three cases.";
 
 #[derive(Clone, Copy)]
 enum Step {
     Development(development::Session),
-    Display,
+    Display(Sample),
     SidebarDevelopment,
     SidebarReview,
     ShowProfile,
     Catalog,
-    Sandbox,
-    Orchestration,
+    Sandbox(Op),
+    Orchestration(Flow),
     NativeSubagent,
     Parser,
     Markdown,
@@ -35,6 +46,26 @@ enum Step {
     Fail(SystemCode, &'static str),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Variant {
+    Compact,
+    Reset,
+    Demo,
+    Rejected,
+    Alpha,
+    Beta,
+    Question,
+    Approval,
+    Nested,
+    Relay,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Gating {
+    Direct,
+    Approved,
+}
+
 pub(super) struct Scenario {
     pub(super) name: &'static str,
     summary: &'static str,
@@ -44,11 +75,15 @@ pub(super) struct Scenario {
 impl Scenario {
     fn group(&self) -> usize {
         match self.steps {
-            [Sandbox] => 1,
-            [Orchestration] => 2,
+            [Sandbox(_)] => 1,
+            [Orchestration(_)] => 2,
             [Exit | Reset | Withdraw | Finish(_) | Fail(_, _)] => 3,
             _ => 0,
         }
+    }
+
+    pub(super) fn proposes_plan(&self) -> bool {
+        matches!(self.steps, [Plan])
     }
 }
 
@@ -60,62 +95,52 @@ const fn scenario(name: &'static str, summary: &'static str, steps: &'static [St
     }
 }
 
+macro_rules! trace {
+    ($name:literal, $summary:literal, $file:literal) => {
+        scenario(
+            $name,
+            $summary,
+            &[Development(development::Session(include_str!(concat!(
+                "development/",
+                $file,
+                ".trace"
+            ))))],
+        )
+    };
+}
+
 pub(super) const SCENARIOS: &[Scenario] = &[
-    scenario(
+    trace!(
         "import-stream",
-        "Build a streaming inventory importer",
-        &[Development(development::Session(include_str!(
-            "development/import-stream.trace"
-        )))],
+        "Build a streaming inventory importer", "import-stream"
     ),
-    scenario(
+    trace!(
         "parser-guardrails",
-        "Reproduce and fix invalid inventory keys",
-        &[Development(development::Session(include_str!(
-            "development/parser-guardrails.trace"
-        )))],
+        "Reproduce and fix invalid inventory keys", "parser-guardrails"
     ),
-    scenario(
+    trace!(
         "report-polish",
-        "Polish and verify the HTML diagnostics report",
-        &[Development(development::Session(include_str!(
-            "development/report-polish.trace"
-        )))],
+        "Polish and verify the HTML diagnostics report", "report-polish"
     ),
-    scenario(
+    trace!(
         "diagnostic-refactor",
-        "Review and simplify diagnostic boundaries",
-        &[Development(development::Session(include_str!(
-            "development/diagnostic-refactor.trace"
-        )))],
+        "Review and simplify diagnostic boundaries", "diagnostic-refactor"
     ),
-    scenario(
+    trace!(
         "compatibility-spike",
-        "Compare fixture behavior across Rust and Node",
-        &[Development(development::Session(include_str!(
-            "development/compatibility-spike.trace"
-        )))],
+        "Compare fixture behavior across Rust and Node", "compatibility-spike"
     ),
-    scenario(
+    trace!(
         "grove-review-import",
-        "Review import fixtures and ownership",
-        &[Development(development::Session(include_str!(
-            "development/review-import.trace"
-        )))],
+        "Review import fixtures and ownership", "review-import"
     ),
-    scenario(
+    trace!(
         "grove-review-report",
-        "Review report markup and escaping",
-        &[Development(development::Session(include_str!(
-            "development/review-report.trace"
-        )))],
+        "Review report markup and escaping", "review-report"
     ),
-    scenario(
+    trace!(
         "grove-review-profiles",
-        "Review profile compatibility",
-        &[Development(development::Session(include_str!(
-            "development/review-profiles.trace"
-        )))],
+        "Review profile compatibility", "review-profiles"
     ),
     scenario(
         "sidebar-development",
@@ -130,54 +155,66 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario(
         "tools-rich",
         "Inspect rich tool results and failed commands",
-        &[Display],
+        &[Display(Sample::ToolsRich)],
     ),
     scenario(
         "render",
         "Inspect fenced HTML and Mermaid as untrusted content",
-        &[Display],
+        &[Display(Sample::Render)],
     ),
-    scenario("context", "Grow the context token count", &[Display]),
+    scenario(
+        "context",
+        "Grow the context token count",
+        &[Display(Sample::Context)],
+    ),
     scenario(
         "attach",
         "Echo received attachments and file mentions",
-        &[Display],
+        &[Display(Sample::Attach)],
     ),
     scenario("profile", "Show active capabilities", &[ShowProfile]),
     scenario("help", "List fake agent scenarios", &[Catalog]),
-    scenario("edit", "Edit files in the marked Git sandbox", &[Sandbox]),
+    scenario(
+        "edit",
+        "Edit files in the marked Git sandbox",
+        &[Sandbox(Op::Edit)],
+    ),
     scenario(
         "checkpoint",
         "Change sandbox files differently on each turn",
-        &[Sandbox],
+        &[Sandbox(Op::Checkpoint)],
     ),
-    scenario("commit", "Commit the sandbox edits", &[Sandbox]),
-    scenario("push", "Push to the sandbox origin", &[Sandbox]),
+    scenario("commit", "Commit the sandbox edits", &[Sandbox(Op::Commit)]),
+    scenario("push", "Push to the sandbox origin", &[Sandbox(Op::Push)]),
     scenario(
         "git-switch",
         "Switch the sandbox between main and alternate",
-        &[Sandbox],
+        &[Sandbox(Op::Switch)],
     ),
     scenario(
         "git-remote-advance",
         "Push a commit to the sandbox origin from another clone",
-        &[Sandbox],
+        &[Sandbox(Op::RemoteAdvance)],
     ),
     scenario(
         "git-init-plain",
         "Create a folder without Git beside the sandbox",
-        &[Sandbox],
+        &[Sandbox(Op::InitPlain)],
     ),
-    scenario("delegate", "Run two real delegated tasks", &[Orchestration]),
+    scenario(
+        "delegate",
+        "Run two real delegated tasks",
+        &[Orchestration(Flow::Delegate)],
+    ),
     scenario(
         "worktree",
         "Edit two managed sandbox worktrees",
-        &[Orchestration],
+        &[Orchestration(Flow::Worktree)],
     ),
     scenario(
         "inbox",
         "Open three pending requests across threads",
-        &[Orchestration],
+        &[Orchestration(Flow::Inbox)],
     ),
     scenario(
         "subagent",
@@ -276,28 +313,78 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ),
 ];
 
-pub(super) const VARIANTS: &[(&str, &str, &str)] = &[
-    ("context-compact", "context", "compact"),
-    ("context-reset", "context", "reset"),
-    ("attach-demo", "attach", "demo"),
-    ("push-rejected", "push", "rejected"),
-    ("edit-alpha", "edit", "alpha"),
-    ("edit-beta", "edit", "beta"),
-    ("inbox-question", "inbox", "question"),
-    ("inbox-approval", "inbox", "approval"),
-    ("delegate-nested", "delegate", "nested"),
-    ("delegate-relay", "delegate", "relay"),
+pub(super) const VARIANTS: &[(&str, &str, Variant)] = &[
+    ("context-compact", "context", Variant::Compact),
+    ("context-reset", "context", Variant::Reset),
+    ("attach-demo", "attach", Variant::Demo),
+    ("push-rejected", "push", Variant::Rejected),
+    ("edit-alpha", "edit", Variant::Alpha),
+    ("edit-beta", "edit", Variant::Beta),
+    ("inbox-question", "inbox", Variant::Question),
+    ("inbox-approval", "inbox", Variant::Approval),
+    ("delegate-nested", "delegate", Variant::Nested),
+    ("delegate-relay", "delegate", Variant::Relay),
 ];
 
-pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<&'static str>)> {
+pub(super) fn select(model: &str) -> Option<(&'static Scenario, Option<Variant>)> {
     let (name, variant) = VARIANTS
         .iter()
         .find(|(id, _, _)| *id == model)
-        .map_or((model, None), |(_, base, arg)| (*base, Some(*arg)));
+        .map_or((model, None), |(_, base, variant)| (*base, Some(*variant)));
     SCENARIOS
         .iter()
         .find(|scene| scene.name == name)
         .map(|scene| (scene, variant))
+}
+
+fn catalog() -> String {
+    let mut catalog = String::new();
+    for (group, heading) in [
+        "Presentation",
+        "Marked Git sandbox required",
+        "Daemon MCP required",
+        "Turn lifecycle",
+    ]
+    .iter()
+    .enumerate()
+    {
+        catalog.push_str(&format!("\n## {heading}\n"));
+        for scene in SCENARIOS.iter().filter(|s| s.group() == group) {
+            catalog.push_str(&format!("- `{}` — {}", scene.name, scene.summary));
+            for (id, _, _) in VARIANTS.iter().filter(|(_, base, _)| *base == scene.name) {
+                catalog.push_str(&format!(" · `{id}`"));
+            }
+            catalog.push('\n');
+        }
+    }
+    catalog
+}
+
+fn parser_questions() -> Vec<Question> {
+    vec![
+        Question {
+            id: "cases".into(),
+            header: "Cases".into(),
+            question: "Which parser cases should we investigate?".into(),
+            options: [
+                ("Unicode", "Non-ASCII fields"),
+                ("Whitespace", "Padded fields"),
+            ]
+            .map(|(label, description)| QuestionOption {
+                label: label.into(),
+                description: description.into(),
+            })
+            .to_vec(),
+            multi_select: true,
+        },
+        Question {
+            id: "notes".into(),
+            header: "Notes".into(),
+            question: "What else should the tests cover?".into(),
+            options: vec![],
+            multi_select: false,
+        },
+    ]
 }
 
 const MARKDOWN: &str = r#"# Parser review
@@ -336,157 +423,176 @@ flowchart LR
 impl Turn<'_> {
     pub(super) async fn play(&mut self, scenario: &Scenario) -> Result<(), Stop> {
         for step in scenario.steps {
-            match *step {
-                Development(session) => self.development(session).await?,
-                Display => self.display(scenario.name).await?,
-                SidebarReview => {
-                    let cwd = self.cwd.display().to_string();
-                    self.command(&cwd, "./scripts/shots.sh walk", "Verified hover, right-click, archive and drawer at desktop and narrow widths.", 0).await?;
-                    self.message(
-                        "Layout checks passed in English and Chinese, including dark mode.",
-                    )
-                    .await?;
-                }
-                SidebarDevelopment => self.sidebar_development().await?,
-                ShowProfile => {
-                    let data = serde_json::json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
-                    self.message(&data.to_string()).await?;
-                }
-                Steer if !self.capabilities.steer => {
-                    self.message("Steering is unavailable.").await?
-                }
-                Plan if !self.capabilities.plan => {
-                    self.message("Plan mode is unavailable.").await?
-                }
-                Ask if !self.capabilities.questions => {
-                    self.message("Questions are unavailable.").await?
-                }
-                Catalog => {
-                    let mut catalog = String::new();
-                    for (group, heading) in [
-                        "Presentation",
-                        "Marked Git sandbox required",
-                        "Daemon MCP required",
-                        "Turn lifecycle",
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        catalog.push_str(&format!("\n## {heading}\n"));
-                        for scene in SCENARIOS.iter().filter(|s| s.group() == group) {
-                            catalog.push_str(&format!("- `{}` — {}", scene.name, scene.summary));
-                            for (id, _, _) in
-                                VARIANTS.iter().filter(|(_, base, _)| *base == scene.name)
-                            {
-                                catalog.push_str(&format!(" · `{id}`"));
-                            }
-                            catalog.push('\n');
-                        }
-                    }
-                    self.message(&catalog).await?;
-                }
-                Sandbox => self.sandbox(scenario.name).await?,
-                Orchestration => self.orchestration(scenario.name).await?,
-                NativeSubagent => self.native_subagent().await?,
-                Parser => self.run().await?,
-                Markdown => {
-                    let key = self.key("markdown");
-                    self.text(&key, DeltaChannel::Message, &[MARKDOWN, &"Each record retains its original source location so diagnostics can point to the input line. ".repeat(80)]).await?;
-                }
-                Ask => {
-                    self.questions(vec![
-                        Question {
-                            id: "cases".into(),
-                            header: "Cases".into(),
-                            question: "Which parser cases should we investigate?".into(),
-                            options: [
-                                ("Unicode", "Non-ASCII fields"),
-                                ("Whitespace", "Padded fields"),
-                            ]
-                            .map(|(label, description)| s1_protocol::item::QuestionOption {
-                                label: label.into(),
-                                description: description.into(),
-                            })
-                            .to_vec(),
-                            multi_select: true,
-                        },
-                        Question {
-                            id: "notes".into(),
-                            header: "Notes".into(),
-                            question: "What else should the tests cover?".into(),
-                            options: vec![],
-                            multi_select: false,
-                        },
-                    ])
-                    .await?
-                }
-                Steer => {
-                    let key = self.key("steer");
-                    self.emit(DriverEvent::TextDone {
-                        key,
-                        channel: DeltaChannel::Message,
-                        text: Some("Send a follow-up prompt to steer this turn.".into()),
-                    });
-                    loop {
-                        match self.command_input().await {
-                            Some(DriverCommand::Prompt { text, .. }) => {
-                                self.message(&format!("Following the updated request: {text}"))
-                                    .await?;
-                                break;
-                            }
-                            Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
-                            None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
-                            _ => {}
-                        }
-                    }
-                }
-                Tools | Approvals => {
-                    self.tools(matches!(step, Approvals), "Reviewed all three cases.")
-                        .await?;
-                }
-                Plan => self.revised_plan().await?,
-                Workflow => self.workflow().await?,
-                Stream => self.stream().await?,
-                Stress => {
-                    for index in 1..=120 {
-                        self.command(
-                            &self.cwd.display().to_string(),
-                            &format!("cargo test case_{index}"),
-                            &format!("test case_{index} ... ok"),
-                            0,
-                        )
-                        .await?;
-                    }
-                    self.context = FAKE_CONTEXT_WINDOW - 512;
-                }
-                Withdraw => self.withdraw().await?,
-                Reset => self.emit(DriverEvent::ResumeFailed {
-                    detail: "Simulated stale session".into(),
-                }),
-                Exit => {
-                    self.message("Starting the driver process check.").await?;
-                    return Err(Stop::Exit);
-                }
-                Finish(reason) => {
-                    self.message(reason.as_str()).await?;
-                    return Err(Stop::End(reason));
-                }
-                Fail(code, detail) => {
-                    self.message("Starting the next request.").await?;
-                    return Err(Stop::Failure(code, detail));
-                }
-            }
+            self.step(*step).await?;
         }
         Ok(())
     }
 
-    pub(super) async fn message(&mut self, text: &str) -> Result<(), Stop> {
-        let key = self.key("message");
-        self.text(&key, DeltaChannel::Message, &[text]).await
+    async fn step(&mut self, step: Step) -> Result<(), Stop> {
+        match step {
+            Development(session) => self.development(session).await,
+            Display(sample) => self.display(sample).await,
+            SidebarReview => self.sidebar_review().await,
+            SidebarDevelopment => self.sidebar_development().await,
+            ShowProfile => {
+                let data =
+                    json!({ "profile": self.profile.id(), "capabilities": self.capabilities });
+                self.message(&data.to_string()).await
+            }
+            Steer if !self.capabilities.steer => self.message("Steering is unavailable.").await,
+            Plan if !self.capabilities.plan => self.message("Plan mode is unavailable.").await,
+            Ask if !self.capabilities.questions => self.message("Questions are unavailable.").await,
+            Catalog => self.message(&catalog()).await,
+            Sandbox(op) => self.sandbox(op).await,
+            Orchestration(flow) => self.orchestration(flow).await,
+            NativeSubagent => self.native_subagent().await,
+            Parser => self.repair_parser().await,
+            Markdown => {
+                let key = self.key("markdown");
+                let filler = "Each record retains its original source location so diagnostics can point to the input line. ".repeat(80);
+                self.text(&key, DeltaChannel::Message, &[MARKDOWN, &filler])
+                    .await
+            }
+            Ask => self.questions(parser_questions()).await,
+            Steer => self.await_steer().await,
+            Tools => self.tools(Gating::Direct, REVIEWED).await,
+            Approvals => self.tools(Gating::Approved, REVIEWED).await,
+            Plan => self.revised_plan().await,
+            Workflow => self.workflow().await,
+            Stream => self.stream().await,
+            Stress => self.stress().await,
+            Withdraw => self.withdraw().await,
+            Reset => {
+                self.emit(DriverEvent::ResumeFailed {
+                    detail: "Simulated stale session".into(),
+                });
+                Ok(())
+            }
+            Exit => {
+                self.message("Starting the driver process check.").await?;
+                Err(Stop::Exit)
+            }
+            Finish(reason) => {
+                self.message(reason.as_str()).await?;
+                Err(Stop::End(reason))
+            }
+            Fail(code, detail) => {
+                self.message("Starting the next request.").await?;
+                Err(Stop::Failure(code, detail))
+            }
+        }
+    }
+
+    pub(super) async fn repair_parser(&mut self) -> Result<(), Stop> {
+        let n = self.n;
+        self.text(
+            &format!("think-{n}"),
+            DeltaChannel::Thought,
+            &["Let me look at ", "the parser and its tests first."],
+        )
+        .await?;
+        self.progress(&PARSER_PLAN, 0);
+        let read = ItemBody::ReadSearch {
+            viewed_image_path: None,
+            action: ActionCode::Read,
+            target: self.path("src/parser.rs"),
+            locations: vec![Location {
+                path: self.path("src/parser.rs"),
+                line: None,
+            }],
+            lines: Some(4),
+            matches: None,
+            files: None,
+            preview: Some(PARSER_BEFORE.into()),
+        };
+        self.run_tool(&format!("read-{n}"), read, self.pace).await?;
+        let search = ItemBody::ReadSearch {
+            viewed_image_path: None,
+            action: ActionCode::Search,
+            target: "parse_line".into(),
+            locations: vec![
+                Location {
+                    path: self.path("src/parser.rs"),
+                    line: Some(1),
+                },
+                Location {
+                    path: self.path("tests/parser.rs"),
+                    line: Some(4),
+                },
+            ],
+            lines: None,
+            matches: Some(2),
+            files: Some(2),
+            preview: Some("src/parser.rs:1\ntests/parser.rs:4".into()),
+        };
+        self.run_tool(&format!("search-{n}"), search, self.pace)
+            .await?;
+        self.progress(&PARSER_PLAN, 1);
+        self.text(
+            &format!("explain-{n}"),
+            DeltaChannel::Message,
+            &[
+                "The test expects ",
+                "keys and values to be trimmed, ",
+                "but `parse_line` returns them raw. ",
+            ],
+        )
+        .await?;
+        let edit = self.edit(
+            ActionCode::Edit,
+            "src/parser.rs",
+            None,
+            PARSER_BEFORE,
+            PARSER_AFTER,
+        );
+        self.run_tool(&format!("edit-{n}"), edit, self.pace).await?;
+        self.progress(&PARSER_PLAN, 2);
+        let exec_key = format!("exec-{n}");
+        let pending = self.exec("cargo test", None, CommandOutput::default());
+        let approved = self
+            .gate(
+                &exec_key,
+                ActionCode::Execute,
+                "cargo test",
+                pending,
+                Consent::ByPolicy,
+            )
+            .await?;
+        if !approved {
+            return self
+                .text(
+                    &format!("final-{n}"),
+                    DeltaChannel::Message,
+                    &["I left the tests unrun because the command was denied."],
+                )
+                .await;
+        }
+        self.tool_progress(
+            &exec_key,
+            self.exec("cargo test", None, from_text("running 3 tests\n")),
+        );
+        self.pause().await?;
+        self.tool(
+            &exec_key,
+            ItemStatus::Completed,
+            self.exec("cargo test", Some((0, 840)), from_text(TEST_OUTPUT)),
+        );
+        self.progress(&PARSER_PLAN, 3);
+        self.text(
+            &format!("final-{n}"),
+            DeltaChannel::Message,
+            &[
+                "Fixed. `parse_line` now trims ",
+                "both sides of the `=`, and all ",
+                "3 parser tests pass.\n\n",
+                "- `src/parser.rs`: trim key and value\n",
+            ],
+        )
+        .await
     }
 
     pub(super) async fn revised_plan(&mut self) -> Result<(), Stop> {
-        self.plan(0);
+        self.progress(&PARSER_PLAN, 0);
         self.pause().await?;
         let tasks = [
             "Read the parser",
@@ -498,8 +604,56 @@ impl Turn<'_> {
             self.pause().await?;
         }
         let key = self.key("proposal");
-        self.tool(&key, ItemStatus::Completed, ItemBody::ProposedPlan { text: "## Parser update\n1. Add a whitespace regression test.\n2. Trim both fields.\n3. Run the parser suite.".into() }, true);
+        self.tool(&key, ItemStatus::Completed, ItemBody::ProposedPlan { text: "## Parser update\n1. Add a whitespace regression test.\n2. Trim both fields.\n3. Run the parser suite.".into() });
         Ok(())
+    }
+
+    async fn await_steer(&mut self) -> Result<(), Stop> {
+        let key = self.key("steer");
+        self.emit(DriverEvent::TextDone {
+            key,
+            channel: DeltaChannel::Message,
+            text: Some("Send a follow-up prompt to steer this turn.".into()),
+        });
+        loop {
+            match self.command_input().await {
+                Some(DriverCommand::Prompt { text, .. }) => {
+                    return self
+                        .message(&format!("Following the updated request: {text}"))
+                        .await;
+                }
+                Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
+                None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
+                _ => {}
+            }
+        }
+    }
+
+    async fn stress(&mut self) -> Result<(), Stop> {
+        for index in 1..=120 {
+            self.command(
+                &self.cwd.display().to_string(),
+                &format!("cargo test case_{index}"),
+                &format!("test case_{index} ... ok"),
+                0,
+            )
+            .await?;
+        }
+        self.context = FAKE_CONTEXT_WINDOW - 512;
+        Ok(())
+    }
+
+    async fn sidebar_review(&mut self) -> Result<(), Stop> {
+        let cwd = self.cwd.display().to_string();
+        self.command(
+            &cwd,
+            "./scripts/shots.sh walk",
+            "Verified hover, right-click, archive and drawer at desktop and narrow widths.",
+            0,
+        )
+        .await?;
+        self.message("Layout checks passed in English and Chinese, including dark mode.")
+            .await
     }
 
     pub(super) fn edit(
@@ -521,115 +675,123 @@ impl Turn<'_> {
         }
     }
 
-    pub(super) async fn tools(&mut self, approval: bool, review: &str) -> Result<(), Stop> {
+    fn sample_body(&mut self, action: ActionCode) -> ItemBody {
+        use ActionCode::*;
+        let path = "src/sample.rs";
+        match action {
+            Read | Search | List => ItemBody::ReadSearch {
+                viewed_image_path: None,
+                action,
+                target: match action {
+                    Search => "parse_line".into(),
+                    List => self.path("src"),
+                    _ => self.path("src/parser.rs"),
+                },
+                locations: vec![Location {
+                    path: self.path("src/parser.rs"),
+                    line: Some(1),
+                }],
+                lines: (action == Read).then_some(4),
+                matches: (action == Search).then_some(1),
+                files: Some(1),
+                preview: Some(
+                    if action == List {
+                        "parser.rs"
+                    } else {
+                        PARSER_BEFORE
+                    }
+                    .into(),
+                ),
+            },
+            Create => self.edit(action, path, None, "", PARSER_BEFORE),
+            Edit => self.edit(action, path, None, PARSER_BEFORE, PARSER_AFTER),
+            Move => self.edit(
+                action,
+                path,
+                Some("src/example.rs"),
+                PARSER_AFTER,
+                PARSER_AFTER,
+            ),
+            Delete => self.edit(action, "src/example.rs", None, PARSER_AFTER, ""),
+            Execute => self.exec("cargo test", None, CommandOutput::default()),
+            Fetch => ItemBody::generic(
+                action,
+                "web_fetch",
+                Some("https://example.org/parser".into()),
+                None,
+            ),
+            Call => ItemBody::generic(action, "mcp__docs__lookup", Some("parser".into()), None),
+            Delegate => ItemBody::Delegation {
+                task_id: TaskId::from_raw(self.key("task")),
+                child_thread_id: None,
+                agent_id: "fake".into(),
+                task: "Review parser cases".into(),
+                task_status: DelegationStatus::Running,
+                conclusion: None,
+            },
+        }
+    }
+
+    fn settled(&self, body: ItemBody, review: &str) -> ItemBody {
+        match body {
+            ItemBody::Delegation {
+                task_id,
+                child_thread_id,
+                agent_id,
+                task,
+                ..
+            } => ItemBody::Delegation {
+                task_id,
+                child_thread_id,
+                agent_id,
+                task,
+                task_status: DelegationStatus::Completed,
+                conclusion: Some(review.into()),
+            },
+            ItemBody::Generic {
+                viewed_image_path,
+                action,
+                tool,
+                target,
+                ..
+            } => ItemBody::Generic {
+                viewed_image_path,
+                action,
+                tool,
+                target,
+                result: Some(json!({"title":"Parser reference", "examples":3})),
+            },
+            ItemBody::ExecCommand { .. } => {
+                self.exec("cargo test", Some((0, 840)), from_text(TEST_OUTPUT))
+            }
+            other => other,
+        }
+    }
+
+    pub(super) async fn tools(&mut self, gating: Gating, review: &str) -> Result<(), Stop> {
         use ActionCode::*;
         for action in [
             Read, Search, List, Create, Edit, Move, Delete, Execute, Fetch, Call, Delegate,
         ] {
-            let path = "src/sample.rs";
-            let body = match action {
-                Read | Search | List => ItemBody::ReadSearch {
-                    viewed_image_path: None,
-                    action,
-                    target: match action {
-                        Search => "parse_line".into(),
-                        List => self.path("src"),
-                        _ => self.path("src/parser.rs"),
-                    },
-                    locations: vec![Location {
-                        path: self.path("src/parser.rs"),
-                        line: Some(1),
-                    }],
-                    lines: (action == Read).then_some(4),
-                    matches: (action == Search).then_some(1),
-                    files: Some(1),
-                    preview: Some(
-                        if action == List {
-                            "parser.rs"
-                        } else {
-                            PARSER_BEFORE
-                        }
-                        .into(),
-                    ),
-                },
-                Create => self.edit(action, path, None, "", PARSER_BEFORE),
-                Edit => self.edit(action, path, None, PARSER_BEFORE, PARSER_AFTER),
-                Move => self.edit(
-                    action,
-                    path,
-                    Some("src/example.rs"),
-                    PARSER_AFTER,
-                    PARSER_AFTER,
-                ),
-                Delete => self.edit(action, "src/example.rs", None, PARSER_AFTER, ""),
-                Execute => self.exec(Default::default(), None, None),
-                Fetch | Call => ItemBody::Generic {
-                    viewed_image_path: None,
-                    action,
-                    tool: if action == Fetch {
-                        "web_fetch"
-                    } else {
-                        "mcp__docs__lookup"
-                    }
-                    .into(),
-                    target: Some(
-                        if action == Fetch {
-                            "https://example.org/parser"
-                        } else {
-                            "parser"
-                        }
-                        .into(),
-                    ),
-                    result: None,
-                },
-                Delegate => ItemBody::Delegation {
-                    task_id: TaskId::from_raw(self.key("task")),
-                    child_thread_id: None,
-                    agent_id: "fake".into(),
-                    task: "Review parser cases".into(),
-                    task_status: DelegationStatus::Running,
-                    conclusion: None,
-                },
-            };
+            let body = self.sample_body(action);
             let key = self.key(action.as_str());
-            if approval {
-                self.tool(&key, ItemStatus::Pending, body.clone(), true);
-                let path = match &body {
-                    ItemBody::EditDiff { path, .. } => Some(path.clone()),
-                    ItemBody::ReadSearch { target, .. } => Some(target.clone()),
-                    _ => None,
-                };
+            if gating == Gating::Approved {
                 let title = if action == Execute {
                     "cargo test"
                 } else {
                     action.as_str()
                 };
-                if self.approval(&key, action, title, path, true).await? == Decision::Deny {
-                    self.tool(&key, ItemStatus::Cancelled, body, true);
+                let approved = self
+                    .gate(&key, action, title, body.clone(), Consent::Always)
+                    .await?;
+                if !approved {
                     continue;
                 }
             }
-            self.tool(&key, ItemStatus::Running, body.clone(), true);
+            self.tool(&key, ItemStatus::Running, body.clone());
             self.pause().await?;
-            let mut done = body;
-            match &mut done {
-                ItemBody::Delegation {
-                    task_status,
-                    conclusion,
-                    ..
-                } => {
-                    *task_status = DelegationStatus::Completed;
-                    *conclusion = Some(review.into());
-                }
-                ItemBody::Generic { result, .. } => {
-                    *result = Some(serde_json::json!({"title":"Parser reference", "examples":3}))
-                }
-                ItemBody::ExecCommand { .. } => {
-                    done = self.exec(from_text(TEST_OUTPUT), Some(0), Some(840))
-                }
-                _ => {}
-            }
-            self.tool(&key, ItemStatus::Completed, done, true);
+            let done = self.settled(body, review);
+            self.tool(&key, ItemStatus::Completed, done);
         }
         Ok(())
     }
@@ -642,29 +804,21 @@ impl Turn<'_> {
         code: i32,
     ) -> Result<(), Stop> {
         let key = self.key("command");
-        let body = |exit_code, output| ItemBody::ExecCommand {
-            command: command.into(),
-            cwd: Some(cwd.into()),
-            exit_code,
-            duration_ms: exit_code.map(|_| 640),
-            output,
-        };
         self.tool(
             &key,
             ItemStatus::Running,
-            body(None, Default::default()),
-            true,
+            exec_body(cwd, command, None, CommandOutput::default()),
         );
         self.pause().await?;
+        let status = if code == 0 {
+            ItemStatus::Completed
+        } else {
+            ItemStatus::Failed
+        };
         self.tool(
             &key,
-            if code == 0 {
-                ItemStatus::Completed
-            } else {
-                ItemStatus::Failed
-            },
-            body(Some(code), from_text(output)),
-            true,
+            status,
+            exec_body(cwd, command, Some((code, 640)), from_text(output)),
         );
         Ok(())
     }
@@ -672,14 +826,15 @@ impl Turn<'_> {
     async fn native_subagent(&mut self) -> Result<(), Stop> {
         const SUMMARY: &str = "The parser change is correct and all 12 parser tests pass.";
         let key = self.key("subagent");
-        let row = |result: Option<&str>| ItemBody::Generic {
-            viewed_image_path: None,
-            action: ActionCode::Delegate,
-            tool: "subAgent".into(),
-            target: Some("Parser reviewer".into()),
-            result: result.map(|text| serde_json::json!(text)),
+        let row = |result: Option<&str>| {
+            ItemBody::generic(
+                ActionCode::Delegate,
+                "subAgent",
+                Some("Parser reviewer".into()),
+                result.map(|text| serde_json::json!(text)),
+            )
         };
-        self.tool(&key, ItemStatus::Running, row(None), true);
+        self.tool(&key, ItemStatus::Running, row(None));
         for update in [
             crate::SubagentUpdate::Started {
                 title: Some("Parser reviewer".into()),
@@ -708,12 +863,13 @@ impl Turn<'_> {
             },
         ));
         child?;
-        self.tool(&key, ItemStatus::Completed, row(Some(SUMMARY)), true);
+        self.tool(&key, ItemStatus::Completed, row(Some(SUMMARY)));
         self.message("The parser reviewer approved the change.")
             .await
     }
 
     async fn native_child(&mut self, summary: &str) -> Result<(), Stop> {
+        const COMMAND: &str = "cargo test parser";
         let key = self.key("message");
         self.text(
             &key,
@@ -722,49 +878,24 @@ impl Turn<'_> {
         )
         .await?;
         let command = self.key("command");
-        let cwd = self.cwd.display().to_string();
-        let body = |exit_code, output| ItemBody::ExecCommand {
-            command: "cargo test parser".into(),
-            cwd: Some(cwd.clone()),
-            exit_code,
-            duration_ms: exit_code.map(|_| 640),
-            output,
-        };
-        self.tool(
-            &command,
-            ItemStatus::Pending,
-            body(None, Default::default()),
-            true,
-        );
-        let decision = self
-            .approval(
+        let pending = self.exec(COMMAND, None, CommandOutput::default());
+        let approved = self
+            .gate(
                 &command,
                 ActionCode::Execute,
-                "cargo test parser",
-                None,
-                false,
+                COMMAND,
+                pending.clone(),
+                Consent::ByPolicy,
             )
             .await?;
-        if decision == Decision::Deny {
-            self.tool(
-                &command,
-                ItemStatus::Cancelled,
-                body(None, Default::default()),
-                true,
-            );
-        } else {
-            self.tool(
-                &command,
-                ItemStatus::Running,
-                body(None, Default::default()),
-                true,
-            );
+        if approved {
+            self.tool(&command, ItemStatus::Running, pending);
             self.pause().await?;
+            let output = from_text("test result: ok. 12 passed; 0 failed");
             self.tool(
                 &command,
                 ItemStatus::Completed,
-                body(Some(0), from_text("test result: ok. 12 passed; 0 failed")),
-                true,
+                self.exec(COMMAND, Some((0, 640)), output),
             );
         }
         self.message(summary).await
@@ -786,12 +917,7 @@ impl Turn<'_> {
                     "test cases::batch_{batch}::parser_{test} ... ok\n"
                 ));
             }
-            self.tool(
-                &key,
-                ItemStatus::Running,
-                self.exec(output.to_output(), None, None),
-                false,
-            );
+            self.tool_progress(&key, self.exec("cargo test", None, output.to_output()));
             let paused = self.pause().await;
             if paused.is_err() {
                 self.emit(DriverEvent::BackgroundTasks(vec![]));
@@ -801,15 +927,11 @@ impl Turn<'_> {
         self.tool(
             &key,
             ItemStatus::Completed,
-            self.exec(output.to_output(), Some(0), Some(6830)),
-            true,
+            self.exec("cargo test", Some((0, 6830)), output.to_output()),
         );
         self.emit(DriverEvent::BackgroundTasks(vec![]));
         Ok(())
     }
-}
-
-impl Turn<'_> {
     async fn sidebar_development(&mut self) -> Result<(), Stop> {
         let cwd = self.cwd.display().to_string();
         let steps = [
@@ -835,7 +957,7 @@ impl Turn<'_> {
         .await?;
         self.progress(&steps, 2);
         if self.mcp.is_some() {
-            self.orchestration("sidebar-review").await?;
+            self.orchestration(Flow::SidebarReview).await?;
         }
         self.command(
             &cwd,
@@ -967,32 +1089,25 @@ impl Turn<'_> {
     async fn workflow_edit(&mut self, path: &str, before: &str, after: &str) -> Result<(), Stop> {
         let body = self.edit(ActionCode::Edit, path, None, before, after);
         let key = self.key("edit");
-        self.tool(&key, ItemStatus::Running, body.clone(), true);
-        self.pause().await?;
-        self.tool(&key, ItemStatus::Completed, body, true);
-        Ok(())
+        self.run_tool(&key, body, self.pace).await
     }
 
     async fn withdraw(&mut self) -> Result<(), Stop> {
         let key = self.key("command");
         let request_key = self.key("permission");
-        let body = self.exec(Default::default(), None, None);
-        self.tool(&key, ItemStatus::Pending, body.clone(), true);
+        let body = self.exec("cargo test", None, CommandOutput::default());
+        self.tool(&key, ItemStatus::Pending, body.clone());
         self.emit(DriverEvent::Approval(ApprovalRequest {
-            request_key: request_key.clone(),
             tool_key: Some(key.clone()),
-            action: ActionCode::Execute,
             title: Some("cargo test".into()),
             command: Some("cargo test".into()),
-            path: None,
             cwd: Some(self.cwd.display().to_string()),
             offers_session: true,
-            session_covers_kind: false,
-            always_ask: false,
+            ..ApprovalRequest::new(request_key.clone(), ActionCode::Execute)
         }));
         self.pause().await?;
         self.emit(DriverEvent::ApprovalWithdrawn { request_key });
-        self.tool(&key, ItemStatus::Cancelled, body, true);
+        self.tool(&key, ItemStatus::Cancelled, body);
         if !self.capabilities.questions {
             return Ok(());
         }
@@ -1011,5 +1126,24 @@ impl Turn<'_> {
         self.pause().await?;
         self.emit(DriverEvent::QuestionWithdrawn { request_key });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_development_trace_parses() {
+        let mut traces = 0;
+        for scenario in SCENARIOS {
+            if let [Development(session)] = scenario.steps {
+                let trace = session.parse().unwrap();
+                assert!(!trace.plan.is_empty(), "{}", scenario.name);
+                assert!(!trace.steps.is_empty(), "{}", scenario.name);
+                traces += 1;
+            }
+        }
+        assert_eq!(traces, 8);
     }
 }

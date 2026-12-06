@@ -1,16 +1,16 @@
 pub mod http;
 pub mod normalize;
+mod permissions;
 mod policy;
 pub mod probe;
 mod recovery;
 pub mod server;
 pub mod session;
+mod turn;
 
 use std::sync::Arc;
 
-use s1_protocol::attachment::AttachmentKind;
-use s1_protocol::model::Capabilities;
-use s1_protocol::permission::PermissionMode;
+use s1_protocol::model::{AgentKind, Capabilities};
 use s1_provider::{
     BoxFuture, DriverHandle, LaunchCommand, Provider, ProviderStatus, SessionConfig, StartError,
 };
@@ -49,14 +49,10 @@ impl OpencodeProvider {
             && let Some(version) = probe::opencode_version(command).await
             && !probe::supported(&version)
         {
-            return Err(StartError::Failed(format!(
-                "OpenCode {version} is no longer supported. Upgrade OpenCode to the latest version."
-            )));
+            return Err(probe::unsupported(&version));
         }
         let spawned = ManagedServer::spawn(command).await?;
-        let lease = spawned
-            .borrow()
-            .ok_or_else(|| StartError::Failed("OpenCode server exited".into()))?;
+        let lease = spawned.lease()?;
         *slot = Some(SharedServer {
             launch: command.clone(),
             server: spawned.clone(),
@@ -74,22 +70,7 @@ impl OpencodeProvider {
 
 impl Provider for OpencodeProvider {
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            permission_modes: vec![
-                PermissionMode::ApprovalRequired,
-                PermissionMode::AutoAcceptEdits,
-                PermissionMode::Auto,
-                PermissionMode::FullAccess,
-            ],
-            plan: true,
-            steer: true,
-            questions: false,
-            attachments: vec![AttachmentKind::File, AttachmentKind::Image],
-            reports_usage: true,
-            rollback: false,
-            compact: false,
-            auto_compact: false,
-        }
+        Capabilities::of(AgentKind::Opencode)
     }
 
     fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
@@ -114,12 +95,12 @@ impl Provider for OpencodeProvider {
             if !probe::supported(&version) {
                 return ProviderStatus {
                     version_unsupported: true,
-                    ..probe::unavailable(version)
+                    ..ProviderStatus::installed(Some(version))
                 };
             }
             match provider.ensure_server(&command, Some(&version)).await {
                 Ok((server, _lease)) => probe::server_status(&server).await,
-                Err(_) => probe::unavailable(version),
+                Err(_) => ProviderStatus::installed(Some(version)),
             }
         })
     }

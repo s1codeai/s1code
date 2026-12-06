@@ -1,10 +1,16 @@
-use s1_protocol::model::Capabilities;
+use s1_protocol::model::{AgentKind, Capabilities};
 use s1_protocol::permission::PermissionMode;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeStrategy {
     ModelsCommand { args: Vec<String> },
-    AcpHandshake { dsh_temp_patch: bool },
+    AcpHandshake { history: ProbeHistory },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeHistory {
+    AgentManaged,
+    Redirected,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,18 +34,10 @@ impl AcpProfile {
     pub fn generic() -> Self {
         Self {
             subcommand: Vec::new(),
-            capabilities: Capabilities {
-                permission_modes: vec![
-                    PermissionMode::ApprovalRequired,
-                    PermissionMode::AutoAcceptEdits,
-                    PermissionMode::Auto,
-                    PermissionMode::FullAccess,
-                ],
-                ..Capabilities::default()
-            },
+            capabilities: Capabilities::of(AgentKind::Acp),
             mode_map: Vec::new(),
             probe: ProbeStrategy::AcpHandshake {
-                dsh_temp_patch: false,
+                history: ProbeHistory::AgentManaged,
             },
             subagent_mirror: false,
             enforce_client_policy: true,
@@ -50,15 +48,7 @@ impl AcpProfile {
     pub fn agy() -> Self {
         Self {
             subcommand: vec!["acp".into()],
-            capabilities: Capabilities {
-                permission_modes: vec![
-                    PermissionMode::ApprovalRequired,
-                    PermissionMode::AutoAcceptEdits,
-                    PermissionMode::Auto,
-                ],
-                compact: true,
-                ..Capabilities::default()
-            },
+            capabilities: Capabilities::of(AgentKind::Agy),
             mode_map: vec![
                 (PermissionMode::ApprovalRequired, "default".into()),
                 (PermissionMode::AutoAcceptEdits, "accept-edits".into()),
@@ -76,18 +66,10 @@ impl AcpProfile {
     pub fn dsh() -> Self {
         Self {
             subcommand: vec!["--profile".into(), "acp".into()],
-            capabilities: Capabilities {
-                permission_modes: vec![
-                    PermissionMode::ApprovalRequired,
-                    PermissionMode::AutoAcceptEdits,
-                    PermissionMode::Auto,
-                    PermissionMode::FullAccess,
-                ],
-                ..Capabilities::default()
-            },
+            capabilities: Capabilities::of(AgentKind::Dsh),
             mode_map: Vec::new(),
             probe: ProbeStrategy::AcpHandshake {
-                dsh_temp_patch: true,
+                history: ProbeHistory::Redirected,
             },
             subagent_mirror: false,
             enforce_client_policy: true,

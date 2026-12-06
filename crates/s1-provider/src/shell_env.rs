@@ -91,34 +91,28 @@ fn user_login_shell() -> Option<String> {
     passwd_user().and_then(|u| trim_non_empty(Some(&u.shell.display().to_string())))
 }
 
+fn read_login_shell(shell: &str, env: &Env, slow_retry: &mut Option<Duration>) -> Option<Env> {
+    let read =
+        |timeout| read_environment_from_login_shell(shell, LOGIN_SHELL_ENV_NAMES, env, timeout);
+    let error = match read(LOGIN_SHELL_TIMEOUT) {
+        Ok(values) => return Some(values),
+        Err(error) => error,
+    };
+    tracing::warn!(shell = %shell, ?error, "failed to read PATH from login shell");
+    let timeout = slow_retry.take_if(|_| matches!(error, ReadError::Timeout))?;
+    read(timeout)
+        .inspect_err(|error| {
+            tracing::warn!(shell = %shell, ?error, "failed to read PATH from slow login shell")
+        })
+        .ok()
+}
+
 fn hydrate_path(env: &mut Env) {
     let mut shell_env = Env::new();
-    let mut waited_for_slow_shell = false;
+    let mut slow_retry = Some(SLOW_LOGIN_SHELL_TIMEOUT);
     for shell in login_shell_candidates(env.get("SHELL").map(String::as_str), user_login_shell()) {
-        match read_environment_from_login_shell(
-            &shell,
-            LOGIN_SHELL_ENV_NAMES,
-            env,
-            LOGIN_SHELL_TIMEOUT,
-        ) {
-            Ok(values) => shell_env = values,
-            Err(error) => {
-                tracing::warn!(shell = %shell, ?error, "failed to read PATH from login shell");
-                if !waited_for_slow_shell && matches!(error, ReadError::Timeout) {
-                    waited_for_slow_shell = true;
-                    match read_environment_from_login_shell(
-                        &shell,
-                        LOGIN_SHELL_ENV_NAMES,
-                        env,
-                        SLOW_LOGIN_SHELL_TIMEOUT,
-                    ) {
-                        Ok(values) => shell_env = values,
-                        Err(error) => {
-                            tracing::warn!(shell = %shell, ?error, "failed to read PATH from slow login shell")
-                        }
-                    }
-                }
-            }
+        if let Some(values) = read_login_shell(&shell, env, &mut slow_retry) {
+            shell_env = values;
         }
         if shell_env.contains_key("PATH") {
             break;
@@ -469,11 +463,6 @@ mod tests {
         };
         assert!(values.get("PATH").is_some_and(|p| p.contains('/')));
     }
-}
-
-#[cfg(test)]
-mod launchd_like {
-    use super::*;
 
     #[test]
     #[ignore]

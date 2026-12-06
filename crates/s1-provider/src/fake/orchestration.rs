@@ -1,13 +1,16 @@
 use super::*;
 use http::{Request, Uri};
-use http_body_util::{BodyExt, Full};
+use http_body_util::Full;
 use hyper::body::Bytes;
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
-use tokio::net::TcpStream;
 
-use crate::driver::McpServerConfig;
+#[derive(Clone, Copy)]
+pub(super) enum Flow {
+    Delegate,
+    Worktree,
+    Inbox,
+    SidebarReview,
+}
 
 fn endpoint(server: &McpServerConfig) -> Result<http::uri::Authority, String> {
     let url: Uri = server.url.parse().map_err(|_| "Invalid MCP endpoint")?;
@@ -26,25 +29,14 @@ async fn request(
     authority: &http::uri::Authority,
     request: Request<Full<Bytes>>,
 ) -> Result<Bytes, String> {
-    let stream = TcpStream::connect(authority.as_str())
-        .await
-        .map_err(|error| error.to_string())?;
-    let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
-        .await
-        .map_err(|error| error.to_string())?;
-    tokio::spawn(connection);
-    let response = sender
-        .send_request(request)
+    let response = crate::http::send(authority.as_str(), request)
         .await
         .map_err(|error| error.to_string())?;
     if !response.status().is_success() {
         return Err(format!("Daemon returned HTTP {}", response.status()));
     }
-    response
-        .into_body()
-        .collect()
+    crate::http::body(response)
         .await
-        .map(|body| body.to_bytes())
         .map_err(|error| error.to_string())
 }
 
@@ -169,7 +161,7 @@ async fn answer_pending(
 
 impl<'session> Turn<'session> {
     pub(super) async fn wake(&mut self) -> Result<(), Stop> {
-        if self.variant == Some("nested")
+        if self.variant == Some(Variant::Nested)
             && let Some((thread, request)) = question_wake(self.prompt)
         {
             let args = json!({ "action": "respond", "threadId": thread, "requestId": request });
@@ -234,21 +226,17 @@ impl<'session> Turn<'session> {
             .unwrap_or_default();
         let body = |result: Option<Value>| {
             crate::delegation::delegation_body(server_name, name, args, result.as_ref())
-                .unwrap_or_else(|| ItemBody::Generic {
-                    viewed_image_path: None,
-                    action: ActionCode::Call,
-                    tool: name.into(),
-                    target: (!server_name.is_empty()).then(|| server_name.to_owned()),
-                    result,
+                .unwrap_or_else(|| {
+                    let target = (!server_name.is_empty()).then(|| server_name.to_owned());
+                    ItemBody::generic(ActionCode::Call, name, target, result)
                 })
         };
-        self.tool(&key, ItemStatus::Running, body(None), true);
+        self.tool(&key, ItemStatus::Running, body(None));
         let Some(server) = self.mcp else {
             self.tool(
                 &key,
                 ItemStatus::Failed,
                 body(Some(json!("Daemon MCP is unavailable."))),
-                true,
             );
             return Ok(());
         };
@@ -257,13 +245,8 @@ impl<'session> Turn<'session> {
         let outcome = loop {
             tokio::select! {
                 output = &mut request => break output.unwrap_or_else(|_| Err("MCP request timed out".into())),
-                command = self.command_input() => match command {
-                    None | Some(DriverCommand::Shutdown) => return Err(Stop::Shutdown),
-                    Some(DriverCommand::Interrupt) => return Err(Stop::Interrupted),
-                    Some(DriverCommand::Prompt { text, attachments, .. }) => {
-                        self.emit(DriverEvent::SteerRejected { text, attachments });
-                    }
-                    Some(_) => {}
+                command = self.command_input() => {
+                    self.screen(command)?;
                 }
             }
         };
@@ -271,44 +254,36 @@ impl<'session> Turn<'session> {
             Ok(result) => (ItemStatus::Completed, result),
             Err(error) => (ItemStatus::Failed, json!(error)),
         };
-        self.tool(&key, status, body(Some(result)), true);
+        self.tool(&key, status, body(Some(result)));
         Ok(())
     }
 
     async fn inbox_approval(&mut self) -> Result<(), Stop> {
+        const COMMAND: &str = "echo fake-inbox";
         let key = self.key("inbox");
-        let cmd = "echo fake-inbox";
-        let body = ItemBody::ExecCommand {
-            command: cmd.into(),
-            cwd: Some(self.cwd.display().to_string()),
-            exit_code: None,
-            duration_ms: None,
-            output: CommandOutput::default(),
-        };
-        self.tool(&key, ItemStatus::Pending, body.clone(), true);
-        let decision = self
-            .approval(&key, ActionCode::Execute, cmd, None, true)
+        let body = self.exec(COMMAND, None, CommandOutput::default());
+        let approved = self
+            .gate(
+                &key,
+                ActionCode::Execute,
+                COMMAND,
+                body.clone(),
+                Consent::Always,
+            )
             .await?;
-        self.tool(
-            &key,
-            if decision == Decision::Deny {
-                ItemStatus::Cancelled
-            } else {
-                ItemStatus::Completed
-            },
-            body,
-            true,
-        );
+        if approved {
+            self.tool(&key, ItemStatus::Completed, body);
+        }
         Ok(())
     }
 
-    pub(super) async fn orchestration(&mut self, scenario: &str) -> Result<(), Stop> {
-        if scenario == "inbox" {
+    pub(super) async fn orchestration(&mut self, flow: Flow) -> Result<(), Stop> {
+        if matches!(flow, Flow::Inbox) {
             match self.variant {
-                Some("question") => {
+                Some(Variant::Question) => {
                     return self.ask("Which sandbox change should we review?").await;
                 }
-                Some("approval") => return self.inbox_approval().await,
+                Some(Variant::Approval) => return self.inbox_approval().await,
                 _ => {}
             }
         }
@@ -317,14 +292,14 @@ impl<'session> Turn<'session> {
                 .message("Connect the Fake Agent to the daemon MCP endpoint to run this scenario.")
                 .await;
         }
-        match scenario {
-            "sidebar-review" => {
+        match flow {
+            Flow::SidebarReview => {
                 self.mcp_call("delegate_task", json!({
                     "mode":"wait", "role":"test", "title":"Verify sidebar interactions",
                     "target":{"model":"sidebar-review"}, "task":"Check hover and context menus across both locales and drawer widths."
                 })).await?;
             }
-            "delegate" if self.variant == Some("relay") => {
+            Flow::Delegate if self.variant == Some(Variant::Relay) => {
                 self.mcp_call(
                     "delegate_task",
                     json!({
@@ -333,7 +308,7 @@ impl<'session> Turn<'session> {
                 )
                 .await?;
             }
-            "delegate" if self.variant == Some("nested") => {
+            Flow::Delegate if self.variant == Some(Variant::Nested) => {
                 self.mcp_call(
                     "delegate_task",
                     json!({
@@ -351,7 +326,7 @@ impl<'session> Turn<'session> {
                     .await?;
                 }
             }
-            "delegate" => {
+            Flow::Delegate => {
                 self.mcp_call(
                     "delegate_task",
                     json!({
@@ -368,9 +343,9 @@ impl<'session> Turn<'session> {
                 )
                 .await?;
             }
-            "worktree" => {
-                if super::sandbox::sandbox_repo(self.cwd).await.is_none() {
-                    return self.message("Open a repository created by scripts/sandbox-repo.sh to run this scenario.").await;
+            Flow::Worktree => {
+                if sandbox::sandbox_repo(self.cwd).await.is_none() {
+                    return self.message(sandbox::REQUIRED).await;
                 }
                 for (title, variant) in [
                     ("Sandbox worktree A", "alpha"),
@@ -381,7 +356,7 @@ impl<'session> Turn<'session> {
                     })).await?;
                 }
             }
-            _ => {
+            Flow::Inbox => {
                 if !self.capabilities.questions {
                     return self.message("Questions are unavailable.").await;
                 }

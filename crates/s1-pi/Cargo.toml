@@ -8,11 +8,12 @@ publish = false
 base64.workspace = true
 s1-protocol.workspace = true
 s1-provider.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-tracing.workspace = true
+
+[dev-dependencies]
+s1-provider = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

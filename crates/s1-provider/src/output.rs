@@ -82,48 +82,6 @@ pub fn from_text(text: &str) -> CommandOutput {
     buf.to_output()
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct RollingWindow {
-    limit: Option<usize>,
-    buf: VecDeque<u8>,
-    truncated: bool,
-}
-
-impl RollingWindow {
-    pub fn new(limit: Option<usize>) -> Self {
-        Self {
-            limit,
-            buf: VecDeque::new(),
-            truncated: false,
-        }
-    }
-
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.buf.extend(bytes);
-        if let Some(limit) = self.limit
-            && self.buf.len() > limit
-        {
-            let excess = self.buf.len() - limit;
-            self.buf.drain(..excess);
-            self.truncated = true;
-        }
-    }
-
-    pub fn text(&self) -> String {
-        let bytes: Vec<u8> = self.buf.iter().copied().collect();
-        let start = if self.truncated {
-            skip_continuation(&bytes)
-        } else {
-            0
-        };
-        String::from_utf8_lossy(&bytes[start..]).into_owned()
-    }
-
-    pub fn truncated(&self) -> bool {
-        self.truncated
-    }
-}
-
 fn skip_continuation(bytes: &[u8]) -> usize {
     bytes
         .iter()
@@ -174,18 +132,5 @@ mod tests {
         assert_eq!(out.head, "中");
         assert!(out.tail.chars().all(|c| c == '中' || c == '文'));
         assert!(!out.tail.contains('\u{FFFD}'));
-    }
-
-    #[test]
-    fn rolling_window_keeps_latest_bytes() {
-        let mut win = RollingWindow::new(Some(5));
-        win.push(b"hello ");
-        win.push(b"world");
-        assert_eq!(win.text(), "world");
-        assert!(win.truncated());
-        let mut unlimited = RollingWindow::new(None);
-        unlimited.push(b"abc");
-        assert_eq!(unlimited.text(), "abc");
-        assert!(!unlimited.truncated());
     }
 }

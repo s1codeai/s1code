@@ -1,0 +1,231 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use s1_protocol::shell::is_compact_command;
+
+use super::*;
+
+const CURSOR: &str = "fake-turn-";
+const TURN_TOKENS: u64 = 23_600;
+
+static SESSIONS: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn spawn(config: SessionConfig, pace: Duration, profile: Profile) -> DriverHandle {
+    let (handle, events, commands) = DriverHandle::channel();
+    let native_id = config.resume.clone().unwrap_or_else(|| {
+        let session = SESSIONS.fetch_add(1, Ordering::Relaxed);
+        format!("fake-{}-{session}", config.thread_key)
+    });
+    tokio::spawn(async move {
+        events.ready(native_id);
+        Session::new(config, pace, profile, events)
+            .run(commands)
+            .await;
+    });
+    handle
+}
+
+enum Script {
+    Wake,
+    Compact,
+    Parser,
+    RevisedPlan,
+    Scenario(&'static Scenario),
+}
+
+struct Ended {
+    stop: StopReason,
+    failure: Option<(SystemCode, String)>,
+    context: u64,
+}
+
+async fn play(mut turn: Turn<'_>, script: Script) -> Option<Ended> {
+    let outcome = match script {
+        Script::Wake => turn.wake().await,
+        Script::Compact => turn.compact().await,
+        Script::Parser => turn.repair_parser().await,
+        Script::RevisedPlan => turn.revised_plan().await,
+        Script::Scenario(scenario) => turn.play(scenario).await,
+    };
+    let (stop, failure) = match outcome {
+        Ok(()) => (StopReason::EndTurn, None),
+        Err(Stop::End(stop)) => (stop, None),
+        Err(Stop::Failure(code, detail)) => (StopReason::Failed, Some((code, detail.into()))),
+        Err(Stop::Exit) => {
+            turn.emit(DriverEvent::Exited {
+                detail: "Simulated process exit".into(),
+            });
+            return None;
+        }
+        Err(Stop::Interrupted) => {
+            if let Some((key, body)) = turn.active_tool.take() {
+                turn.tool(&key, ItemStatus::Cancelled, body);
+            }
+            (StopReason::Cancelled, None)
+        }
+        Err(Stop::Shutdown) => return None,
+    };
+    Some(Ended {
+        stop,
+        failure,
+        context: turn.context,
+    })
+}
+
+struct Session {
+    profile: Profile,
+    capabilities: Capabilities,
+    pace: Duration,
+    cwd: PathBuf,
+    mcp: Option<McpServerConfig>,
+    model: Option<String>,
+    interaction: InteractionMode,
+    proposed: bool,
+    turns: u32,
+    context: u64,
+    events: EventSink,
+}
+
+impl Session {
+    fn new(config: SessionConfig, pace: Duration, profile: Profile, events: EventSink) -> Self {
+        let turns = config
+            .resume
+            .as_ref()
+            .and(config.resume_at.as_deref())
+            .and_then(|cursor| cursor.strip_prefix(CURSOR))
+            .and_then(|turn| turn.parse().ok())
+            .unwrap_or(0);
+        Self {
+            profile,
+            capabilities: profile.capabilities(),
+            pace,
+            cwd: config.cwd,
+            mcp: config.mcp,
+            model: config.model,
+            interaction: config.interaction_mode,
+            proposed: false,
+            turns,
+            context: context_tokens(0),
+            events,
+        }
+    }
+
+    async fn run(mut self, mut commands: mpsc::UnboundedReceiver<DriverCommand>) {
+        while let Some(command) = commands.recv().await {
+            match command {
+                DriverCommand::Prompt {
+                    text,
+                    attachments,
+                    wake,
+                } => {
+                    self.turns += 1;
+                    let compacting = is_compact_command(&text);
+                    if !compacting {
+                        self.context =
+                            (self.context + TURN_TOKENS).min(FAKE_CONTEXT_WINDOW - 4_000);
+                    }
+                    let selected = self.model.as_deref().and_then(scenarios::select);
+                    let script = match selected {
+                        _ if wake => Script::Wake,
+                        _ if compacting => Script::Compact,
+                        selected => self.script(selected.map(|(scenario, _)| scenario)),
+                    };
+                    let variant = selected.and_then(|(_, variant)| variant);
+                    let turn = self.turn(&mut commands, variant, &text, &attachments);
+                    match play(turn, script).await {
+                        Some(ended) => self.finish(ended),
+                        None => break,
+                    }
+                }
+                DriverCommand::Configure(options) => {
+                    if self.model != options.model {
+                        self.proposed = false;
+                    }
+                    self.model = options.model;
+                }
+                DriverCommand::SetInteractionMode(mode) => self.interaction = mode,
+                DriverCommand::Shutdown => break,
+                _ => {}
+            }
+        }
+    }
+
+    fn script(&mut self, scenario: Option<&'static Scenario>) -> Script {
+        match scenario {
+            Some(scenario)
+                if scenario.proposes_plan()
+                    && self.proposed
+                    && self.interaction == InteractionMode::Default =>
+            {
+                self.proposed = false;
+                Script::Parser
+            }
+            Some(scenario) => {
+                self.proposed = scenario.proposes_plan();
+                Script::Scenario(scenario)
+            }
+            None if self.interaction == InteractionMode::Plan => Script::RevisedPlan,
+            None => Script::Parser,
+        }
+    }
+
+    fn turn<'a>(
+        &'a mut self,
+        commands: &'a mut mpsc::UnboundedReceiver<DriverCommand>,
+        variant: Option<Variant>,
+        prompt: &'a str,
+        attachments: &'a [SavedAttachment],
+    ) -> Turn<'a> {
+        Turn {
+            profile: self.profile,
+            capabilities: &self.capabilities,
+            prompt,
+            variant,
+            next_model: &mut self.model,
+            attachments,
+            n: self.turns,
+            interaction: &mut self.interaction,
+            serial: 0,
+            active_tool: None,
+            subagent: None,
+            context: self.context,
+            cwd: &self.cwd,
+            mcp: self.mcp.as_ref(),
+            pace: self.pace,
+            events: &self.events,
+            commands,
+        }
+    }
+
+    fn finish(&mut self, ended: Ended) {
+        self.context = ended.context;
+        let reports_usage = self.capabilities.reports_usage;
+        if reports_usage {
+            self.events
+                .emit(DriverEvent::Context(context_report(self.context)));
+            let weekly = (62 + self.turns).min(99) as u8;
+            self.events
+                .emit(DriverEvent::Limits(fake_limits(34, weekly)));
+        }
+        if self.capabilities.rollback {
+            self.events.emit(DriverEvent::TurnCursor {
+                native_id: format!("{CURSOR}{}", self.turns),
+            });
+        }
+        let usage = if reports_usage {
+            Usage {
+                input_tokens: Some(1200),
+                output_tokens: Some(180),
+                context_tokens: Some(self.context),
+                context_window: Some(FAKE_CONTEXT_WINDOW),
+                ..Usage::default()
+            }
+        } else {
+            Usage::default()
+        };
+        self.events.emit(DriverEvent::TurnEnded {
+            stop: ended.stop,
+            failure: ended.failure,
+            usage,
+        });
+    }
+}

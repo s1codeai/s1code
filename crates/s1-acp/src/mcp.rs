@@ -3,14 +3,12 @@ use std::io;
 use std::time::Duration;
 
 use http::{Request, Uri};
-use http_body_util::{BodyExt, Full};
+use http_body_util::Full;
 use hyper::body::Bytes;
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
-use s1_provider::McpServerConfig;
+use s1_provider::http::{body as read_body, send};
+use s1_provider::{JsonLines, McpServerConfig};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::io::BufReader;
 use tokio::task::JoinSet;
 
 use crate::protocol::{error_message, is_v2};
@@ -94,11 +92,6 @@ impl Endpoint {
             .uri
             .authority()
             .ok_or_else(|| io::Error::other("Missing MCP authority"))?;
-        let stream = TcpStream::connect(authority.as_str()).await?;
-        let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
-            .await
-            .map_err(io::Error::other)?;
-        tokio::spawn(connection);
         let request = Request::post(self.uri.path())
             .header("Host", authority.as_str())
             .header("Authorization", &self.authorization)
@@ -107,22 +100,14 @@ impl Endpoint {
             .header("Connection", "close")
             .body(Full::new(Bytes::from(serde_json::to_vec(frame)?)))
             .map_err(io::Error::other)?;
-        let response = sender
-            .send_request(request)
-            .await
-            .map_err(io::Error::other)?;
+        let response = send(authority.as_str(), request).await?;
         if !response.status().is_success() {
             return Err(io::Error::other(format!(
                 "MCP endpoint returned HTTP {}",
                 response.status()
             )));
         }
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .map_err(io::Error::other)?
-            .to_bytes();
+        let body = read_body(response).await?;
         if body.is_empty() {
             Ok(None)
         } else {
@@ -135,12 +120,8 @@ pub async fn run_stdio_bridge() -> io::Result<()> {
     let env = |key| std::env::var(key).map_err(io::Error::other);
     let timeout = env(TIMEOUT_VAR)?.parse().map_err(io::Error::other)?;
     let endpoint = Endpoint::new(&env(URL_VAR)?, env(AUTH_VAR)?, Duration::from_secs(timeout))?;
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut stdout = tokio::io::stdout();
-    while let Some(line) = lines.next_line().await? {
-        let Ok(frame) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
+    let mut io = JsonLines::new(tokio::io::stdout(), BufReader::new(tokio::io::stdin()));
+    while let Some(frame) = io.next().await? {
         let result = match endpoint.send(&frame).await {
             Ok(Some(result)) => result,
             Ok(None) => continue,
@@ -149,9 +130,7 @@ pub async fn run_stdio_bridge() -> io::Result<()> {
             }
             Err(_) => continue,
         };
-        stdout.write_all(&serde_json::to_vec(&result)?).await?;
-        stdout.write_all(b"\n").await?;
-        stdout.flush().await?;
+        io.send(&result).await?;
     }
     Ok(())
 }
