@@ -38,7 +38,6 @@ import { ModelPicker } from "../composer/ModelPicker";
 import { report, reportAsync } from "../shell/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../shell/EnvIndicator";
-import { shortPath } from "../shell/names";
 import { pickProject } from "./actions";
 
 const draft = signal("");
@@ -121,7 +120,6 @@ function WorkspaceMenu() {
         checkable
         checked={noWorkspace()}
         label={t("new.noWorkspace")}
-        description={t("new.noWorkspaceHint")}
         disabled={source() !== "live"}
         onSelect={chooseNoWorkspace}
       />
@@ -131,7 +129,6 @@ function WorkspaceMenu() {
             checkable
             checked={!noWorkspace() && chosenProject()?.projectId === project().projectId}
             label={project().name}
-            description={shortPath(project().workspaceRoot)}
             onSelect={() => setPreferredProject(project().projectId)}
           />
         )}
@@ -139,7 +136,13 @@ function WorkspaceMenu() {
       <MenuItem testID="new-add-project" icon="workspace-add" disabled={source() !== "live"} label={t("new.addProject")} onSelect={pickProject} />
       <MenuSeparator />
       <MenuNote text={t("envbar.runOn")} />
-      <MenuItem checkable checked leading={<EnvIndicator envId={LOCAL} />} label={t("env.local")} description={connectionDetail(environmentOf(LOCAL))} />
+      <MenuItem
+        checkable
+        checked
+        leading={<EnvIndicator envId={LOCAL} />}
+        label={t("env.local")}
+        description={environmentOf(LOCAL)?.connection === "online" ? undefined : connectionDetail(environmentOf(LOCAL))}
+      />
     </Menu>
   );
 }

@@ -574,12 +574,15 @@ export async function archiveThread(thread?: ThreadView): Promise<ActionResult> 
   return result;
 }
 
-export async function addProject(title: string): Promise<ActionResult | null> {
-  const path = await Client.pickFolder(title);
-  if (!path) return null;
+export async function addProjectAt(path: string): Promise<ActionResult> {
   const result = await Client.createProject(LOCAL, path);
   if (result.ok && result.id) preferredProjectSignal.set(result.id);
   return result;
+}
+
+export async function addProject(title: string): Promise<ActionResult | null> {
+  const path = await Client.pickFolder(title);
+  return path ? addProjectAt(path) : null;
 }
 
 export async function ensureScratchProject(): Promise<ActionResult> {

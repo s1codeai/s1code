@@ -482,6 +482,9 @@ function ContextRow(props: { thread: ThreadView }) {
             <View class="mx-1 my-1 h-px bg-line-1" />
             <Pressable shape="row" label={t("details.context")} testID="details-context-toggle" expanded={open()} disabled={!canExpand()} onPress={toggleContextExpanded}>
               <View class="h-8 w-full flex-row items-center gap-1.5 px-2.5">
+                <View class="mr-1 shrink-0">
+                  <Icon name="usage" size={14} tone="3" hoverTone="1" />
+                </View>
                 <Txt tone="2" hoverTone="1">
                   {t("details.context")}
                 </Txt>

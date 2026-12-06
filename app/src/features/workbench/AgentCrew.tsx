@@ -276,6 +276,9 @@ export function Crew(props: { thread: ThreadView }) {
           onPress={toggleCrewExpanded}
         >
           <View class="h-8 w-full flex-row items-center gap-1.5 px-2.5">
+            <View class="mr-1 shrink-0">
+              <Icon name="subagents" size={14} tone="3" hoverTone="1" />
+            </View>
             <Txt tone="2" hoverTone="1">
               {t("details.subagents")}
             </Txt>
