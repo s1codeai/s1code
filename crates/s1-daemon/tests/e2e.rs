@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::Engine;
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, PermissionOutcome, StopReason, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
@@ -94,16 +94,8 @@ async fn pin_is_persisted_and_broadcast() {
     let thread = new_thread(&h).await;
     h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
     let patch = |pinned| ThreadUpdateParams {
-        interaction_mode: None,
-
-        thread_id: thread.thread_id.clone(),
-        title: None,
-        permission_mode: None,
-        model_id: None,
-        effort: None,
-        agent_id: None,
-        archived: None,
         pinned: Some(pinned),
+        ..ThreadUpdateParams::new(thread.thread_id.clone())
     };
     let pinned = h
         .client

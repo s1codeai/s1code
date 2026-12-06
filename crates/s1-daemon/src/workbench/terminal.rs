@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -12,15 +12,13 @@ use s1_protocol::terminal::{TerminalAttachment, TerminalEvent, TerminalSummary};
 use s1_provider::shell_env::Env;
 use tokio::sync::{broadcast, mpsc};
 
+use crate::sync::LockExt;
+
 pub const REPLAY_BYTES: usize = 512 * 1024;
 const READ_CHUNK: usize = 16 * 1024;
 const LIVE_CAPACITY: usize = 1024;
 const DRAIN_GRACE: Duration = Duration::from_millis(500);
 const FALLBACK_SHELL: &str = "/bin/zsh";
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 #[derive(Debug, Default)]
 pub struct Utf8Stream {
@@ -147,7 +145,7 @@ impl Shared {
         if text.is_empty() {
             return;
         }
-        let mut output = lock(&self.output);
+        let mut output = self.output.locked();
         let end = output.ring.push(text);
         let _ = output.live.send(Chunk::Data {
             end,
@@ -156,7 +154,7 @@ impl Shared {
     }
 
     fn exit(&self, code: i32) {
-        let mut output = lock(&self.output);
+        let mut output = self.output.locked();
         output.exited = Some(code);
         let _ = output.live.send(Chunk::Exit(code));
     }
@@ -180,15 +178,15 @@ impl Session {
             thread_id: self.thread_id.clone(),
             cwd: self.cwd.clone(),
             process,
-            exited: lock(&self.shared.output).exited,
+            exited: self.shared.output.locked().exited,
         }
     }
 
     fn foreground(&self) -> Option<String> {
-        if lock(&self.shared.output).exited.is_some() {
+        if self.shared.output.locked().exited.is_some() {
             return None;
         }
-        let leader = lock(&self.master).process_group_leader()?;
+        let leader = self.master.locked().process_group_leader()?;
         if self
             .shell_pid
             .is_some_and(|pid| i64::from(pid) == i64::from(leader))
@@ -199,10 +197,10 @@ impl Session {
     }
 
     fn kill(&self) {
-        if lock(&self.shared.output).exited.is_some() {
+        if self.shared.output.locked().exited.is_some() {
             return;
         }
-        if let Some(leader) = lock(&self.master).process_group_leader()
+        if let Some(leader) = self.master.locked().process_group_leader()
             && self
                 .shell_pid
                 .is_none_or(|pid| i64::from(pid) != i64::from(leader))
@@ -212,7 +210,7 @@ impl Session {
                 nix::sys::signal::Signal::SIGHUP,
             );
         }
-        let _ = lock(&self.killer).kill();
+        let _ = self.killer.locked().kill();
     }
 }
 
@@ -338,19 +336,22 @@ impl Terminals {
             })
             .map_err(RpcError::internal)?;
         let summary = session.summary(None);
-        lock(&self.sessions).insert(session.id.clone(), session);
+        self.sessions.locked().insert(session.id.clone(), session);
         Ok(summary)
     }
 
     fn get(&self, id: &TerminalId) -> Result<Arc<Session>, RpcError> {
-        lock(&self.sessions)
+        self.sessions
+            .locked()
             .get(id)
             .cloned()
             .ok_or_else(|| RpcError::not_found("terminal", id))
     }
 
     pub fn list(&self, thread_id: &ThreadId) -> Vec<TerminalSummary> {
-        let mut sessions: Vec<Arc<Session>> = lock(&self.sessions)
+        let mut sessions: Vec<Arc<Session>> = self
+            .sessions
+            .locked()
             .values()
             .filter(|s| &s.thread_id == thread_id)
             .cloned()
@@ -361,10 +362,10 @@ impl Terminals {
 
     pub fn write(&self, id: &TerminalId, data: &str) -> Result<(), RpcError> {
         let session = self.get(id)?;
-        if lock(&session.shared.output).exited.is_some() {
+        if session.shared.output.locked().exited.is_some() {
             return Err(RpcError::invalid_params("terminal exited"));
         }
-        let mut writer = lock(&session.writer);
+        let mut writer = session.writer.locked();
         writer
             .write_all(data.as_bytes())
             .and_then(|()| writer.flush())
@@ -373,10 +374,12 @@ impl Terminals {
 
     pub fn resize(&self, id: &TerminalId, cols: u16, rows: u16) -> Result<(), RpcError> {
         let session = self.get(id)?;
-        if lock(&session.shared.output).exited.is_some() {
+        if session.shared.output.locked().exited.is_some() {
             return Ok(());
         }
-        lock(&session.master)
+        session
+            .master
+            .locked()
             .resize(PtySize {
                 rows: rows.max(1),
                 cols: cols.max(1),
@@ -388,14 +391,18 @@ impl Terminals {
 
     pub fn size(&self, id: &TerminalId) -> Result<(u16, u16), RpcError> {
         let session = self.get(id)?;
-        let size = lock(&session.master)
+        let size = session
+            .master
+            .locked()
             .get_size()
             .map_err(RpcError::internal)?;
         Ok((size.cols, size.rows))
     }
 
     pub fn close(&self, id: &TerminalId) -> Result<(), RpcError> {
-        let session = lock(&self.sessions)
+        let session = self
+            .sessions
+            .locked()
             .remove(id)
             .ok_or_else(|| RpcError::not_found("terminal", id))?;
         session.kill();
@@ -404,7 +411,7 @@ impl Terminals {
 
     pub fn close_thread(&self, thread_id: &ThreadId) {
         let removed: Vec<Arc<Session>> = {
-            let mut sessions = lock(&self.sessions);
+            let mut sessions = self.sessions.locked();
             let ids: Vec<TerminalId> = sessions
                 .values()
                 .filter(|s| &s.thread_id == thread_id)
@@ -418,7 +425,7 @@ impl Terminals {
     }
 
     pub fn close_all(&self) {
-        let removed: Vec<Arc<Session>> = lock(&self.sessions).drain().map(|(_, s)| s).collect();
+        let removed: Vec<Arc<Session>> = self.sessions.locked().drain().map(|(_, s)| s).collect();
         for session in removed {
             session.kill();
         }
@@ -433,7 +440,7 @@ impl Terminals {
         let session = self.get(id)?;
         let process = session.foreground();
         let (attachment, live, exited) = {
-            let output = lock(&session.shared.output);
+            let output = session.shared.output.locked();
             let live = output.live.subscribe();
             let (start, data, reset) = output.ring.since(after);
             let attachment = TerminalAttachment {
@@ -513,7 +520,7 @@ async fn forward(
             }
             Err(broadcast::error::RecvError::Lagged(_)) => {
                 let (data, end, exited) = {
-                    let output = lock(&shared.output);
+                    let output = shared.output.locked();
                     let (_, data, _) = output.ring.since(Some(cursor));
                     (data, output.ring.end(), output.exited)
                 };

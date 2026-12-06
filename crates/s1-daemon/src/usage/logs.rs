@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use s1_protocol::event::Usage;
 use s1_protocol::model::{AgentKind, Timestamp};
-use s1_protocol::ops::{UsageBucket, UsageDay, UsageSummary};
+use s1_protocol::ops::{UsageBucket, UsageDay, UsageSummary, UsageSummaryParams};
 use s1_protocol::settings::UsagePrice;
 use s1_provider::shell_env::expand_home;
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,10 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::launcher::Launcher;
-use crate::usage_pricing::{Estimate, Table, Tier, usd_nanos};
+use crate::agent::launcher::Launcher;
+use crate::store::{Store, StoreError};
+use crate::sync::LockExt;
+use crate::usage::pricing::{Estimate, Table, Tier, usd_nanos};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Source {
@@ -33,8 +35,18 @@ impl Source {
             AgentKind::Claude => Some(Self::Claude),
             AgentKind::Codex => Some(Self::Codex),
             AgentKind::Agy => Some(Self::Agy),
-            _ => None,
+            AgentKind::Acp
+            | AgentKind::Dsh
+            | AgentKind::Fake
+            | AgentKind::Opencode
+            | AgentKind::Pi => None,
         }
+    }
+
+    fn for_agent_id(id: &str) -> Option<Self> {
+        [Self::Claude, Self::Codex, Self::Agy]
+            .into_iter()
+            .find(|source| source.agent() == id)
     }
 
     fn agent(self) -> &'static str {
@@ -111,6 +123,60 @@ pub(crate) fn roots(launcher: &Launcher) -> Vec<(Source, PathBuf)> {
         .collect()
 }
 
+pub(crate) struct SummaryRequest {
+    pub(crate) params: UsageSummaryParams,
+    pub(crate) home: PathBuf,
+    pub(crate) roots: Vec<(Source, PathBuf)>,
+    pub(crate) rates: Arc<Table>,
+    pub(crate) scanner: Arc<Mutex<Scanner>>,
+    pub(crate) launcher: Arc<Launcher>,
+    pub(crate) store: Arc<Store>,
+    pub(crate) overrides: BTreeMap<String, UsagePrice>,
+}
+
+impl SummaryRequest {
+    pub(crate) fn run(self) -> Result<UsageSummary, StoreError> {
+        let Self {
+            params,
+            home,
+            roots,
+            rates,
+            scanner,
+            launcher,
+            store,
+            overrides,
+        } = self;
+        let oldest = s1_protocol::model::now_ms() - 372 * 86_400_000;
+        let history_since = params.history_since.map(|at| at.max(oldest));
+        let mut summary = Summary::new(params.since, history_since);
+        if params.bucket_starts.len() <= 100 && params.history_starts.len() <= 371 {
+            summary = summary.with_boundaries(params.bucket_starts, params.history_starts);
+        }
+        store.add_usage(summary.scan_since(), |at, agent, model, session, usage| {
+            let kind = launcher.registry().get(&agent).map(|spec| &spec.kind);
+            if kind == Some(&AgentKind::Fake) || agent == AgentKind::Fake.as_str() {
+                return;
+            }
+            let local =
+                kind.and_then(Source::for_kind).is_some() || Source::for_agent_id(&agent).is_some();
+            let estimate = if local {
+                Estimate::default()
+            } else {
+                summary.add_session(at, &agent, &session);
+                rates.estimate(&overrides, model.as_deref(), None, Tier::default(), &usage)
+            };
+            let tally = if local { Tally::SpeedOnly } else { Tally::Full };
+            summary.add(at, &agent, model.as_deref(), &usage, estimate, tally);
+        })?;
+        if !roots.is_empty() {
+            let mut scanner = scanner.locked();
+            scanner.set_home(&home);
+            scanner.add(&roots, &rates, &overrides, &mut summary);
+        }
+        Ok(summary.finish())
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Record {
     pub(super) at: Timestamp,
@@ -124,17 +190,20 @@ pub(super) struct Record {
 
 impl Record {
     pub(super) fn merge(&mut self, other: &Self) {
-        let (fresh, read, write, output) = token_parts(&self.usage);
-        let (other_fresh, other_read, other_write, other_output) = token_parts(&other.usage);
-        self.usage = usage(
-            fresh.max(other_fresh),
-            read.max(other_read),
-            write.max(other_write),
-            output.max(other_output),
-            self.usage
+        let mine = Tokens::of(&self.usage);
+        let other_tokens = Tokens::of(&other.usage);
+        self.usage = Tokens {
+            fresh: mine.fresh.max(other_tokens.fresh),
+            read: mine.read.max(other_tokens.read),
+            write: mine.write.max(other_tokens.write),
+            output: mine.output.max(other_tokens.output),
+            write_1h: self
+                .usage
                 .cache_write_1h_tokens
                 .max(other.usage.cache_write_1h_tokens)
                 .unwrap_or_default(),
+        }
+        .usage(
             self.usage
                 .reported_cost_nanos
                 .max(other.usage.reported_cost_nanos),
@@ -156,38 +225,47 @@ impl Record {
     }
 }
 
-pub(super) fn usage(
-    fresh: u64,
-    read: u64,
-    write: u64,
-    output: u64,
-    write_1h: u64,
-    reported: Option<u64>,
-) -> Usage {
-    Usage {
-        input_tokens: Some(fresh.saturating_add(read).saturating_add(write)),
-        output_tokens: Some(output),
-        cache_read_tokens: Some(read),
-        cache_write_tokens: Some(write),
-        cache_write_1h_tokens: Some(write_1h),
-        reported_cost_nanos: reported,
-        ..Usage::default()
-    }
+#[derive(Clone, Copy, Default)]
+pub(super) struct Tokens {
+    pub(super) fresh: u64,
+    pub(super) read: u64,
+    pub(super) write: u64,
+    pub(super) output: u64,
+    pub(super) write_1h: u64,
 }
 
-fn token_parts(usage: &Usage) -> (u64, u64, u64, u64) {
-    let read = usage.cache_read_tokens.unwrap_or_default();
-    let write = usage.cache_write_tokens.unwrap_or_default();
-    (
-        usage
-            .input_tokens
-            .unwrap_or_default()
-            .saturating_sub(read)
-            .saturating_sub(write),
-        read,
-        write,
-        usage.output_tokens.unwrap_or_default(),
-    )
+impl Tokens {
+    fn of(usage: &Usage) -> Self {
+        let read = usage.cache_read_tokens.unwrap_or_default();
+        let write = usage.cache_write_tokens.unwrap_or_default();
+        Self {
+            fresh: usage
+                .input_tokens
+                .unwrap_or_default()
+                .saturating_sub(read)
+                .saturating_sub(write),
+            read,
+            write,
+            output: usage.output_tokens.unwrap_or_default(),
+            write_1h: 0,
+        }
+    }
+
+    pub(super) fn usage(self, reported: Option<u64>) -> Usage {
+        Usage {
+            input_tokens: Some(
+                self.fresh
+                    .saturating_add(self.read)
+                    .saturating_add(self.write),
+            ),
+            output_tokens: Some(self.output),
+            cache_read_tokens: Some(self.read),
+            cache_write_tokens: Some(self.write),
+            cache_write_1h_tokens: Some(self.write_1h),
+            reported_cost_nanos: reported,
+            ..Usage::default()
+        }
+    }
 }
 
 const DAY_MS: i64 = 86_400_000;
@@ -201,6 +279,12 @@ fn bucket_start(starts: &[Timestamp], at: Timestamp) -> Option<Timestamp> {
                 .checked_sub(1)?,
         )
         .copied()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tally {
+    Full,
+    SpeedOnly,
 }
 
 pub(crate) struct Summary {
@@ -263,11 +347,11 @@ impl Summary {
         model: Option<&str>,
         usage: &Usage,
         estimate: Estimate,
-        speed_only: bool,
+        tally: Tally,
     ) {
         let input = usage.input_tokens.unwrap_or_default();
         let output = usage.output_tokens.unwrap_or_default();
-        if !speed_only && self.history_since.is_some_and(|since| at >= since) {
+        if tally == Tally::Full && self.history_since.is_some_and(|since| at >= since) {
             let start = bucket_start(&self.history_starts, at);
             let day = start.unwrap_or(at).div_euclid(DAY_MS);
             let bucket = self
@@ -324,8 +408,8 @@ impl Summary {
             bucket.stream_tokens = bucket.stream_tokens.saturating_add(output);
             bucket.timed_turns += 1;
         }
-        if !speed_only {
-            let (_, read, write, _) = token_parts(usage);
+        if tally == Tally::Full {
+            let Tokens { read, write, .. } = Tokens::of(usage);
             bucket.turns += 1;
             bucket.input_tokens = bucket.input_tokens.saturating_add(input);
             bucket.output_tokens = bucket.output_tokens.saturating_add(output);
@@ -404,6 +488,13 @@ fn identity(metadata: &Metadata) -> Option<(u64, u64)> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FileIdentity {
+    size: u64,
+    id: Option<(u64, u64)>,
+    created: Option<SystemTime>,
+}
+
 impl FileCache {
     fn read(&mut self, path: &Path, source: Source, metadata: &Metadata) -> io::Result<bool> {
         let created = metadata.created().ok();
@@ -411,7 +502,7 @@ impl FileCache {
         let size = metadata.len();
         let id = identity(metadata);
         let wal = (source == Source::Agy)
-            .then(|| fs::metadata(crate::usage_agy::wal(path)).ok())
+            .then(|| fs::metadata(crate::usage::agy::wal(path)).ok())
             .flatten()
             .map(|m| (m.len(), m.modified().ok()));
         if self.modified == modified
@@ -422,54 +513,19 @@ impl FileCache {
         {
             return Ok(false);
         }
-        if source == Source::Agy {
-            self.records = crate::usage_agy::read(path, modified)?;
-        } else {
-            let mut file = File::open(path)?;
-            let opened = file.metadata()?;
-            if identity(&opened) != id || opened.created().ok() != created || opened.len() < size {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            let appended = id.is_some()
-                && id == self.identity
-                && created == self.created
-                && self.offset <= self.size
-                && size > self.size
-                && Some(read_guard(&mut file, 0, self.offset.min(GUARD as u64))?) == self.head
-                && Some(read_tail(&mut file, self.offset)?) == self.guard;
-            if !appended {
-                *self = Self::default();
-            }
-            file.seek(SeekFrom::Start(self.offset))?;
-            let mut reader = BufReader::new(file.take(size - self.offset));
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                let count = reader.read_until(b'\n', &mut line)?;
-                if count == 0 || line.last() != Some(&b'\n') {
-                    break;
+        let opened = FileIdentity { size, id, created };
+        match source {
+            Source::Agy => self.records = crate::usage::agy::read(path, modified)?,
+            Source::Claude => self.append_lines(path, source, opened, |cache, line| {
+                if let Ok(row) = serde_json::from_slice::<ClaudeRow>(line) {
+                    cache.records.extend(claude(row));
                 }
-                self.offset += count as u64;
-                if !relevant(source, &line) {
-                    continue;
+            })?,
+            Source::Codex => self.append_lines(path, source, opened, |cache, line| {
+                if let Ok(value) = serde_json::from_slice::<Value>(line) {
+                    cache.records.extend(cache.codex.parse(&value));
                 }
-                match source {
-                    Source::Claude => {
-                        if let Ok(row) = serde_json::from_slice::<ClaudeRow>(&line) {
-                            self.records.extend(claude(row));
-                        }
-                    }
-                    Source::Codex => {
-                        if let Ok(value) = serde_json::from_slice::<Value>(&line) {
-                            self.records.extend(self.codex.parse(&value));
-                        }
-                    }
-                    Source::Agy => unreachable!(),
-                }
-            }
-            let mut file = reader.into_inner().into_inner();
-            self.head = Some(read_guard(&mut file, 0, self.offset.min(GUARD as u64))?);
-            self.guard = Some(read_tail(&mut file, self.offset)?);
+            })?,
         }
         self.created = created;
         self.modified = modified;
@@ -477,6 +533,51 @@ impl FileCache {
         self.identity = id;
         self.wal = wal;
         Ok(true)
+    }
+
+    fn append_lines(
+        &mut self,
+        path: &Path,
+        source: Source,
+        opened: FileIdentity,
+        parse: impl Fn(&mut Self, &[u8]),
+    ) -> io::Result<()> {
+        let FileIdentity { size, id, created } = opened;
+        let mut file = File::open(path)?;
+        let metadata = file.metadata()?;
+        if identity(&metadata) != id || metadata.created().ok() != created || metadata.len() < size
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let appended = id.is_some()
+            && id == self.identity
+            && created == self.created
+            && self.offset <= self.size
+            && size > self.size
+            && Some(read_guard(&mut file, 0, self.offset.min(GUARD as u64))?) == self.head
+            && Some(read_tail(&mut file, self.offset)?) == self.guard;
+        if !appended {
+            *self = Self::default();
+        }
+        file.seek(SeekFrom::Start(self.offset))?;
+        let mut reader = BufReader::new(file.take(size - self.offset));
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let count = reader.read_until(b'\n', &mut line)?;
+            if count == 0 || line.last() != Some(&b'\n') {
+                break;
+            }
+            self.offset += count as u64;
+            if !relevant(source, &line) {
+                continue;
+            }
+            parse(self, &line);
+        }
+        let mut file = reader.into_inner().into_inner();
+        self.head = Some(read_guard(&mut file, 0, self.offset.min(GUARD as u64))?);
+        self.guard = Some(read_tail(&mut file, self.offset)?);
+        Ok(())
     }
 }
 
@@ -571,6 +672,48 @@ impl Scanner {
         let cache_dir = self.home.join(SCAN_CACHE);
         let persistent =
             !self.home.as_os_str().is_empty() && fs::create_dir_all(&cache_dir).is_ok();
+        let cache_dir = persistent.then_some(cache_dir);
+        let mut files = self.collect_files(roots, since, cache_dir.as_deref());
+        refresh_caches(&mut files);
+        if let Some(cache_dir) = &cache_dir {
+            prune_cache_dir(cache_dir, &files);
+        }
+        self.files = files
+            .into_iter()
+            .filter_map(|file| file.cache.map(|cache| (file.key, cache)))
+            .collect();
+        for (source, path, record) in self
+            .merged_records()
+            .into_iter()
+            .filter(|(_, _, record)| record.at >= since)
+        {
+            let estimate = rates.estimate(
+                overrides,
+                record.model.as_deref(),
+                record.rate_model.as_deref(),
+                record.tier,
+                &record.usage,
+            );
+            let fallback = path.to_string_lossy();
+            let session = record.session.as_deref().unwrap_or(&fallback);
+            summary.add_session(record.at, source.agent(), session);
+            summary.add(
+                record.at,
+                source.agent(),
+                record.model.as_deref(),
+                &record.usage,
+                estimate,
+                Tally::Full,
+            );
+        }
+    }
+
+    fn collect_files(
+        &mut self,
+        roots: &[(Source, PathBuf)],
+        since: Timestamp,
+        cache_dir: Option<&Path>,
+    ) -> Vec<ScanFile> {
         let mut files = Vec::new();
         let mut directories = HashSet::new();
         let mut stack = roots.to_vec();
@@ -597,73 +740,27 @@ impl Scanner {
                     })
                     && let Ok(metadata) = entry.metadata()
                 {
-                    let key = (source, path);
-                    if metadata
-                        .modified()
-                        .ok()
-                        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
-                        .is_some_and(|age| {
-                            (age.as_millis() as i64) < since.saturating_sub(129_600_000)
-                        })
-                        && source != Source::Agy
-                    {
+                    if source != Source::Agy && modified_before(&metadata, since) {
                         continue;
                     }
-                    let disk = (persistent && source != Source::Agy)
-                        .then(|| cache_file(&cache_dir, source, &key.1));
+                    let disk = cache_dir
+                        .filter(|_| source != Source::Agy)
+                        .map(|directory| cache_file(directory, source, &path));
+                    let key = (source, path);
                     let cache = self.files.remove(&key);
-                    files.push((key, metadata, cache, disk));
+                    files.push(ScanFile {
+                        key,
+                        metadata,
+                        cache,
+                        disk,
+                    });
                 }
             }
         }
-        let workers = thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(4);
-        let chunk_size = files.len().div_ceil(workers).max(1);
-        thread::scope(|scope| {
-            for chunk in files.chunks_mut(chunk_size) {
-                scope.spawn(|| {
-                    for ((source, path), metadata, cached, disk) in chunk {
-                        let mut cache = cached.take().unwrap_or_else(|| {
-                            disk.as_deref().map(FileCache::load).unwrap_or_default()
-                        });
-                        match cache.read(path, *source, metadata) {
-                            Ok(changed) => {
-                                cache.needs_save |= changed;
-                                if cache.needs_save && let Some(disk) = disk {
-                                    match cache.persist(disk) {
-                                        Ok(()) => cache.needs_save = false,
-                                        Err(error) => tracing::debug!(%error, "could not persist usage scan cache"),
-                                    }
-                                }
-                                *cached = Some(cache);
-                            }
-                            Err(_) => {
-                                if let Some(disk) = disk {
-                                    let _ = fs::remove_file(disk);
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        });
-        if persistent && let Ok(entries) = fs::read_dir(&cache_dir) {
-            let active: HashSet<_> = files
-                .iter()
-                .filter_map(|(_, _, _, disk)| disk.as_ref())
-                .collect();
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().is_some_and(|ext| ext == "json") && !active.contains(&path) {
-                    let _ = fs::remove_file(path);
-                }
-            }
-        }
-        self.files = files
-            .into_iter()
-            .filter_map(|(key, _, cache, _)| cache.map(|cache| (key, cache)))
-            .collect();
+        files
+    }
+
+    fn merged_records(&self) -> Vec<(Source, &PathBuf, Record)> {
         let mut files: Vec<_> = self.files.iter().collect();
         files.sort_by(|a, b| a.0.1.cmp(&b.0.1));
         let mut records: Vec<Option<(Source, &PathBuf, Record)>> = Vec::new();
@@ -677,8 +774,8 @@ impl Scanner {
                         let target = *index.get_or_insert(existing);
                         if existing != target
                             && let Some((_, _, duplicate)) = records[existing].take()
+                            && let Some((_, _, record)) = records[target].as_mut()
                         {
-                            let (_, _, record) = records[target].as_mut().unwrap();
                             record.merge(&duplicate);
                             for alias in duplicate.keys {
                                 keyed.insert((*source, alias.clone()), target);
@@ -688,11 +785,12 @@ impl Scanner {
                     }
                 }
                 if let Some(index) = index {
-                    let (_, _, held) = records[index].as_mut().unwrap();
-                    held.merge(record);
-                    for key in &record.keys {
-                        if keyed.insert((*source, key.clone()), index).is_none() {
-                            held.keys.push(key.clone());
+                    if let Some((_, _, held)) = records[index].as_mut() {
+                        held.merge(record);
+                        for key in &record.keys {
+                            if keyed.insert((*source, key.clone()), index).is_none() {
+                                held.keys.push(key.clone());
+                            }
                         }
                     }
                 } else {
@@ -704,29 +802,75 @@ impl Scanner {
                 }
             }
         }
-        for (source, path, record) in records
-            .into_iter()
-            .flatten()
-            .filter(|(_, _, record)| record.at >= since)
-        {
-            let estimate = rates.estimate(
-                overrides,
-                record.model.as_deref(),
-                record.rate_model.as_deref(),
-                record.tier,
-                &record.usage,
-            );
-            let fallback = path.to_string_lossy();
-            let session = record.session.as_deref().unwrap_or(&fallback);
-            summary.add_session(record.at, source.agent(), session);
-            summary.add(
-                record.at,
-                source.agent(),
-                record.model.as_deref(),
-                &record.usage,
-                estimate,
-                false,
-            );
+        records.into_iter().flatten().collect()
+    }
+}
+
+struct ScanFile {
+    key: FileKey,
+    metadata: Metadata,
+    cache: Option<FileCache>,
+    disk: Option<PathBuf>,
+}
+
+fn modified_before(metadata: &Metadata, since: Timestamp) -> bool {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .is_some_and(|age| (age.as_millis() as i64) < since.saturating_sub(129_600_000))
+}
+
+fn refresh_caches(files: &mut [ScanFile]) {
+    let workers = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4);
+    let chunk_size = files.len().div_ceil(workers).max(1);
+    thread::scope(|scope| {
+        for chunk in files.chunks_mut(chunk_size) {
+            scope.spawn(|| chunk.iter_mut().for_each(refresh_cache));
+        }
+    });
+}
+
+fn refresh_cache(file: &mut ScanFile) {
+    let (source, path) = &file.key;
+    let mut cache = file.cache.take().unwrap_or_else(|| {
+        file.disk
+            .as_deref()
+            .map(FileCache::load)
+            .unwrap_or_default()
+    });
+    match cache.read(path, *source, &file.metadata) {
+        Ok(changed) => {
+            cache.needs_save |= changed;
+            if cache.needs_save
+                && let Some(disk) = &file.disk
+            {
+                match cache.persist(disk) {
+                    Ok(()) => cache.needs_save = false,
+                    Err(error) => tracing::debug!(%error, "could not persist usage scan cache"),
+                }
+            }
+            file.cache = Some(cache);
+        }
+        Err(_) => {
+            if let Some(disk) = &file.disk {
+                let _ = fs::remove_file(disk);
+            }
+        }
+    }
+}
+
+fn prune_cache_dir(cache_dir: &Path, files: &[ScanFile]) {
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return;
+    };
+    let active: HashSet<_> = files.iter().filter_map(|file| file.disk.as_ref()).collect();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "json") && !active.contains(&path) {
+            let _ = fs::remove_file(path);
         }
     }
 }
@@ -810,14 +954,14 @@ fn claude(row: ClaudeRow) -> Vec<Record> {
         at,
         model: Some(model),
         tier,
-        usage: usage(
-            tokens(data, "input_tokens"),
-            tokens(data, "cache_read_input_tokens"),
-            tokens(data, "cache_creation_input_tokens"),
-            tokens(data, "output_tokens"),
-            tokens(&data["cache_creation"], "ephemeral_1h_input_tokens"),
-            cost,
-        ),
+        usage: Tokens {
+            fresh: tokens(data, "input_tokens"),
+            read: tokens(data, "cache_read_input_tokens"),
+            write: tokens(data, "cache_creation_input_tokens"),
+            output: tokens(data, "output_tokens"),
+            write_1h: tokens(&data["cache_creation"], "ephemeral_1h_input_tokens"),
+        }
+        .usage(cost),
         keys: key.into_iter().collect(),
         ..Record::default()
     };
@@ -880,14 +1024,14 @@ impl Counts {
     }
 
     fn usage(self) -> Usage {
-        usage(
-            self.input - self.cached - self.written,
-            self.cached,
-            self.written,
-            self.output,
-            0,
-            None,
-        )
+        Tokens {
+            fresh: self.input - self.cached - self.written,
+            read: self.cached,
+            write: self.written,
+            output: self.output,
+            write_1h: 0,
+        }
+        .usage(None)
     }
 
     fn request(self) -> bool {
@@ -1049,8 +1193,10 @@ impl Codex {
                                 .pending
                                 .last()
                                 .and_then(|(counts, _)| counts.minus(last));
-                            if let (true, Some(tail)) = (delta == pending, tail) {
-                                let (_, mut final_record) = self.pending.pop().unwrap();
+                            if delta == pending
+                                && let Some(tail) = tail
+                                && let Some((_, mut final_record)) = self.pending.pop()
+                            {
                                 result.extend(self.pending.drain(..).map(|(_, row)| row));
                                 if tail.request() {
                                     final_record.usage = tail.usage();
@@ -1153,17 +1299,31 @@ mod tests {
     #[test]
     fn history_and_period_share_cost_but_only_count_period_sessions_and_speed() {
         let mut summary = Summary::new(DAY_MS + 1, Some(0));
-        let logged = usage(5, 80, 10, 5, 0, None);
+        let logged = Tokens {
+            fresh: 5,
+            read: 80,
+            write: 10,
+            output: 5,
+            write_1h: 0,
+        }
+        .usage(None);
         let priced = Estimate {
             cost: Some(20),
             cache_savings: Some(60),
         };
 
         summary.add_session(DAY_MS, "claude", "older");
-        summary.add(DAY_MS, "claude", Some("model"), &logged, priced, false);
+        summary.add(
+            DAY_MS,
+            "claude",
+            Some("model"),
+            &logged,
+            priced,
+            Tally::Full,
+        );
         for at in [DAY_MS + 1, DAY_MS * 2] {
             summary.add_session(at, "claude", "active");
-            summary.add(at, "claude", Some("model"), &logged, priced, false);
+            summary.add(at, "claude", Some("model"), &logged, priced, Tally::Full);
         }
         summary.add(
             DAY_MS * 2,
@@ -1171,7 +1331,7 @@ mod tests {
             Some("model"),
             &logged,
             Estimate::default(),
-            false,
+            Tally::Full,
         );
         let timed = Usage {
             stream_ms: Some(2_000),
@@ -1184,7 +1344,7 @@ mod tests {
             Some("model"),
             &timed,
             Estimate::default(),
-            true,
+            Tally::SpeedOnly,
         );
 
         let result = summary.finish();
@@ -1218,9 +1378,13 @@ mod tests {
                 vec![midnight - HOUR_MS, midnight],
                 vec![midnight - DAY_MS, midnight],
             );
-        let usage = usage(1, 0, 0, 0, 0, None);
+        let usage = Tokens {
+            fresh: 1,
+            ..Tokens::default()
+        }
+        .usage(None);
         for at in [midnight - 1, midnight] {
-            summary.add(at, "claude", None, &usage, Estimate::default(), false);
+            summary.add(at, "claude", None, &usage, Estimate::default(), Tally::Full);
         }
         let summary = summary.finish();
         assert_eq!(

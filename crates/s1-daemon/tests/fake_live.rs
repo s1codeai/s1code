@@ -34,7 +34,7 @@ impl Harness {
     async fn with_launcher(
         temp: tempfile::TempDir,
         workspace: &Path,
-        launcher: Arc<s1_daemon::launcher::Launcher>,
+        launcher: Arc<s1_daemon::agent::launcher::Launcher>,
     ) -> Self {
         let store = Arc::new(Store::open_in_memory().unwrap());
         let engine = Engine::new(store.clone(), launcher, "fake-live");
@@ -75,15 +75,8 @@ impl Harness {
     async fn select(&self, model: &str) {
         self.engine
             .update_thread(&s1_protocol::ops::ThreadUpdateParams {
-                thread_id: self.thread.clone(),
                 model_id: Some(model.to_owned()),
-                title: None,
-                permission_mode: None,
-                effort: None,
-                agent_id: None,
-                archived: None,
-                interaction_mode: None,
-                pinned: None,
+                ..s1_protocol::ops::ThreadUpdateParams::new(self.thread.clone())
             })
             .await
             .unwrap();
@@ -978,15 +971,8 @@ async fn fake_delegate_runs_two_children_and_delivers_one_completion_wake() {
 
 fn select_on(h: &Harness, thread: &ThreadId, model: &str) -> impl std::future::Future<Output = ()> {
     let params = s1_protocol::ops::ThreadUpdateParams {
-        thread_id: thread.clone(),
         model_id: Some(model.to_owned()),
-        title: None,
-        permission_mode: None,
-        effort: None,
-        agent_id: None,
-        archived: None,
-        interaction_mode: None,
-        pinned: None,
+        ..s1_protocol::ops::ThreadUpdateParams::new(thread.clone())
     };
     let engine = h.engine.clone();
     async move {
@@ -1354,15 +1340,8 @@ async fn fake_plan_then_implement_restores_default_mode_and_runs_the_turn() {
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let update = |mode| s1_protocol::ops::ThreadUpdateParams {
-        thread_id: h.thread.clone(),
-        title: None,
-        permission_mode: None,
-        model_id: None,
-        effort: None,
-        agent_id: None,
-        archived: None,
         interaction_mode: Some(mode),
-        pinned: None,
+        ..s1_protocol::ops::ThreadUpdateParams::new(h.thread.clone())
     };
     h.engine
         .update_thread(&update(InteractionMode::Plan))
@@ -2260,7 +2239,7 @@ async fn moving_to_a_worktree_checks_shared_checkout_activity_and_leaves_local_e
         "Original text\n"
     );
     use s1_client_core::net::DaemonClient;
-    use s1_daemon::server::handle_connection;
+    use s1_daemon::rpc::server::handle_connection;
     use s1_protocol::ops::{MessageSend, MessageSendParams};
     use s1_transport::Connection;
 
@@ -2525,7 +2504,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
     let mut local_events = h.engine.hub().subscribe_thread(&h.thread);
     let mut other_events = h.engine.hub().subscribe_thread(&other);
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(s1_daemon::server::handle_connection(
+    tokio::spawn(s1_daemon::rpc::server::handle_connection(
         h.engine.clone(),
         Connection::new(server_io),
     ));
@@ -2582,7 +2561,7 @@ async fn a_push_hook_does_not_delay_sends_to_either_checkout() {
 
 #[tokio::test]
 async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
-    use s1_daemon::launcher::Launcher;
+    use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::{AgentKind, Capabilities};
     use s1_protocol::rpc::Request;
     use s1_provider::fake::FakeProvider;

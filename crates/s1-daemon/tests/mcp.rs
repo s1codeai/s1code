@@ -1578,7 +1578,7 @@ async fn worktree_tools_follow_t3() {
         }
     }).await.unwrap();
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    tokio::spawn(s1_daemon::server::handle_connection(
+    tokio::spawn(s1_daemon::rpc::server::handle_connection(
         h.engine.clone(),
         s1_transport::Connection::new(server_io),
     ));

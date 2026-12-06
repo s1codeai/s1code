@@ -8,6 +8,8 @@ use base64::Engine as _;
 use s1_protocol::ids::ThreadId;
 use sha2::{Digest, Sha256};
 
+use crate::sync::LockExt;
+
 const DEFAULT_LIVENESS: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -60,7 +62,7 @@ impl Registry {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<TokenHash, Record>> {
-        self.records.lock().unwrap_or_else(|e| e.into_inner())
+        self.records.locked()
     }
 
     pub fn issue(

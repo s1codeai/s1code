@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_daemon::launcher::Launcher;
+use s1_daemon::agent::launcher::Launcher;
 use s1_protocol::model::AgentKind;
 use s1_provider::fake::FakeProvider;
 use s1_provider::{AgentRegistry, AgentSpec, Env};

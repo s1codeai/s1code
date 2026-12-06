@@ -54,8 +54,26 @@ fn failure(error: RegistryError, fallback: AcpRegistryFailure) -> AcpRegistryFai
     match error {
         RegistryError::Checksum => AcpRegistryFailure::ChecksumMismatch,
         RegistryError::Archive(_) => AcpRegistryFailure::ArchiveInvalid,
-        _ => fallback,
+        RegistryError::Catalog
+        | RegistryError::Download
+        | RegistryError::Command
+        | RegistryError::Http(_)
+        | RegistryError::Json(_)
+        | RegistryError::Io(_)
+        | RegistryError::Timeout(_)
+        | RegistryError::Task(_) => fallback,
     }
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "building a client without custom TLS settings does not fail"
+)]
+fn https_client() -> Client {
+    Client::builder()
+        .https_only(true)
+        .build()
+        .expect("HTTPS client")
 }
 
 #[derive(Default)]
@@ -80,10 +98,7 @@ impl Registry {
             root: home
                 .and_then(|home| std::path::absolute(home).ok())
                 .map(|home| home.join("acp-registry")),
-            client: Client::builder()
-                .https_only(true)
-                .build()
-                .expect("HTTPS client"),
+            client: https_client(),
             cache: Mutex::default(),
             installs: Mutex::default(),
             #[cfg(any(test, feature = "fake-agent"))]
@@ -105,7 +120,7 @@ impl Registry {
         #[cfg(any(test, feature = "fake-agent"))]
         if self.fixture_executable.is_some() {
             let agents = index::decode(include_bytes!(
-                "../tests/fixtures/acp-registry/registry.json"
+                "../../tests/fixtures/acp-registry/registry.json"
             ))
             .map_err(|error| failure(error, AcpRegistryFailure::RegistryUnavailable))?;
             return Ok((Arc::new(agents), false));
@@ -400,7 +415,7 @@ async fn verify_executable(root: &Path, path: &Path) -> Option<()> {
 mod tests {
     use super::*;
 
-    const RECORDING: &[u8] = include_bytes!("../tests/fixtures/acp-registry/registry.json");
+    const RECORDING: &[u8] = include_bytes!("../../tests/fixtures/acp-registry/registry.json");
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp-registry/agent.py")
@@ -488,7 +503,7 @@ mod tests {
         use s1_protocol::settings::{ProviderInstance, Settings};
         use s1_provider::AgentRegistry;
 
-        use crate::launcher::Launcher;
+        use crate::agent::launcher::Launcher;
         use crate::settings::SettingsStore;
 
         let home = tempfile::tempdir().unwrap();

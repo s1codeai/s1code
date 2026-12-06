@@ -13,6 +13,7 @@ use crate::git::checkpoint::{self as git, CheckpointError};
 use s1_protocol::event::ThreadEvent;
 
 use crate::store::{Store, StoreResult};
+use crate::sync::LockExt;
 
 pub const REF_PREFIX: &str = "refs/s1/checkpoints";
 const BASELINE_BUDGET: Duration = Duration::from_secs(5);
@@ -31,7 +32,7 @@ pub fn checkpoint_ref(thread: &ThreadId, ordinal: u32) -> String {
 }
 
 pub struct Checkpoints {
-    hub: Option<Arc<crate::hub::Hub>>,
+    hub: Option<Arc<crate::rpc::hub::Hub>>,
     locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
     timeouts: Mutex<HashMap<PathBuf, u32>>,
     pending: Mutex<HashMap<ThreadId, Pending>>,
@@ -80,7 +81,7 @@ struct Captured {
 }
 
 impl Checkpoints {
-    pub fn with_hub(hub: Arc<crate::hub::Hub>) -> Self {
+    pub fn with_hub(hub: Arc<crate::rpc::hub::Hub>) -> Self {
         Self {
             hub: Some(hub),
             ..Self::default()
@@ -94,8 +95,7 @@ impl Checkpoints {
     async fn lock(&self, cwd: &Path) -> OwnedMutexGuard<()> {
         let lock = self
             .locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .locked()
             .entry(cwd.to_path_buf())
             .or_default()
             .clone();
@@ -103,7 +103,7 @@ impl Checkpoints {
     }
 
     fn note_timeout(&self, cwd: &Path, timed_out: bool) {
-        let mut timeouts = self.timeouts.lock().unwrap_or_else(|e| e.into_inner());
+        let mut timeouts = self.timeouts.locked();
         if timed_out {
             *timeouts.entry(cwd.to_path_buf()).or_default() += 1;
         } else {
@@ -113,8 +113,7 @@ impl Checkpoints {
 
     fn baseline_blocked(&self, cwd: &Path) -> bool {
         self.timeouts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .locked()
             .get(cwd)
             .is_some_and(|count| *count >= BASELINE_TIMEOUT_LIMIT)
     }
@@ -138,11 +137,7 @@ impl Checkpoints {
     }
 
     pub async fn settle(&self, thread: &ThreadId) {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(thread);
+        let pending = self.pending.locked().remove(thread);
         if let Some((_, capture)) = pending {
             let _ = capture.await;
         }
@@ -273,11 +268,7 @@ impl Checkpoints {
     }
 
     async fn forget_thread(&self, cwd: &Path, thread: &ThreadId) -> bool {
-        let pending = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(thread);
+        let pending = self.pending.locked().remove(thread);
         if let Some((_, capture)) = pending {
             capture.abort();
             let _ = capture.await;
@@ -312,7 +303,7 @@ impl Checkpoints {
                 return;
             }
         };
-        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = self.pending.locked();
         pending.retain(|_, (_, capture)| !capture.is_finished());
         let (mut turns, previous) = match pending.remove(&thread) {
             Some((turns, previous)) => (turns, Some(Chained(previous))),
@@ -332,11 +323,7 @@ impl Checkpoints {
 
     pub async fn baseline(&self, store: &Store, thread: &ThreadId, cwd: &Path, ordinal: u32) {
         let deadline = tokio::time::Instant::now() + BASELINE_BUDGET;
-        let previous = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(thread);
+        let previous = self.pending.locked().remove(thread);
         if let Some((turns, mut previous)) = previous
             && tokio::time::timeout_at(deadline, &mut previous)
                 .await

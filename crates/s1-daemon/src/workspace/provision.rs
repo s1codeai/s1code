@@ -7,6 +7,8 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+use crate::sync::LockExt;
+
 type SetupTask = JoinHandle<Result<ThreadSummary, WorkspaceError>>;
 
 impl Engine {
@@ -41,10 +43,7 @@ impl Engine {
         id: &ThreadId,
         strategy: WorkspaceStrategy,
     ) -> Result<SetupTask, RpcError> {
-        let mut active = self
-            .worktree_setups
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut active = self.worktree_setups.locked();
         if active.contains_key(id) {
             return Err(ErrorCode::ThreadBusy.into());
         }
@@ -74,10 +73,7 @@ impl Engine {
             .prepare_setup_checkout(root, &id, strategy, token.clone())
             .await;
         let cancelled = {
-            let mut active = self
-                .worktree_setups
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut active = self.worktree_setups.locked();
             let cancelled = *token.borrow();
             active.remove(&id);
             cancelled
@@ -172,10 +168,7 @@ impl Engine {
             return Ok(());
         }
         {
-            let _active = self
-                .worktree_setups
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let _active = self.worktree_setups.locked();
             if *token.borrow() {
                 return Ok(());
             }
@@ -309,10 +302,7 @@ impl Engine {
     }
 
     pub(crate) fn cancel_setup(&self, id: &ThreadId) -> Result<(), RpcError> {
-        let active = self
-            .worktree_setups
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let active = self.worktree_setups.locked();
         let sender = active
             .get(id)
             .ok_or_else(|| RpcError::new(ErrorCode::AlreadyResolved))?;

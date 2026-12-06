@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
 use s1_daemon::engine::{DaemonPaths, Engine};
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::event::{EnvEvent, ThreadEvent};
 use s1_protocol::ids::ClientMsgId;
@@ -38,7 +38,7 @@ async fn harness(pace: Duration) -> Harness {
     harness_with_launcher(common::fake_launcher(pace)).await
 }
 
-async fn harness_with_launcher(launcher: Arc<s1_daemon::launcher::Launcher>) -> Harness {
+async fn harness_with_launcher(launcher: Arc<s1_daemon::agent::launcher::Launcher>) -> Harness {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let engine = Engine::new(store.clone(), launcher, "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
@@ -275,15 +275,9 @@ async fn settings_round_trip_and_shape_new_threads() {
     let changed = h
         .client
         .request::<ThreadUpdate>(&ThreadUpdateParams {
-            thread_id: explicit.thread_id.clone(),
-            title: None,
-            permission_mode: None,
             model_id: Some(String::new()),
             effort: Some("max".into()),
-            agent_id: None,
-            archived: None,
-            interaction_mode: None,
-            pinned: None,
+            ..ThreadUpdateParams::new(explicit.thread_id.clone())
         })
         .await
         .unwrap();
@@ -475,7 +469,7 @@ async fn disabled_agent_is_reported_and_refused() {
 
 #[tokio::test]
 async fn missing_installation_and_removed_instance_have_distinct_turn_errors() {
-    use s1_daemon::launcher::Launcher;
+    use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::AgentKind;
     use s1_protocol::settings::{ProviderInstance, ProviderInstanceMutation};
     use s1_provider::{AgentRegistry, Env};

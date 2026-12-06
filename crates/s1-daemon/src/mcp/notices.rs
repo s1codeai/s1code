@@ -4,6 +4,8 @@ use s1_protocol::event::StopReason;
 use s1_protocol::ids::{RequestId, ThreadId};
 use tokio::sync::{mpsc, watch};
 
+use crate::sync::LockExt;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     TurnEnded {
@@ -77,7 +79,7 @@ impl Notices {
     }
 
     pub(super) fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<Notice>> {
-        self.rx.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.rx.locked().take()
     }
 }
 

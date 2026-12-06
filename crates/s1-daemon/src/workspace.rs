@@ -590,8 +590,8 @@ mod tests {
     use s1_provider::{AgentRegistry, Env};
 
     use super::*;
+    use crate::agent::launcher::Launcher;
     use crate::engine::DaemonPaths;
-    use crate::launcher::Launcher;
     use crate::store::Store;
 
     #[tokio::test]

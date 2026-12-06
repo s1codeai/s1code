@@ -1,0 +1,211 @@
+use std::path::{Path, PathBuf};
+
+use s1_protocol::event::EnvEvent;
+use s1_protocol::ids::ThreadId;
+use s1_protocol::model::{ProjectSummary, ThreadSummary, now_ms};
+use s1_protocol::ops::{ProjectCreateParams, ProjectRef, ProjectUpdateParams};
+use s1_protocol::workbench::ProjectWorktreeRefs;
+use s1_protocol::{ErrorCode, RpcError};
+
+use super::Engine;
+
+impl Engine {
+    pub async fn ensure_scratch_project(&self) -> Result<ProjectSummary, RpcError> {
+        let ensured = crate::scratch::ensure_project(self.store(), &self.home(), now_ms()).await?;
+        if ensured.changed {
+            self.hub().publish_env(&EnvEvent::ProjectUpserted {
+                project: ensured.project.clone(),
+            });
+        }
+        Ok(ensured.project)
+    }
+
+    pub async fn place_in_scratch(
+        &self,
+        project: &ProjectSummary,
+        thread: &ThreadId,
+        seed: &str,
+    ) -> Result<ThreadSummary, RpcError> {
+        let placed = crate::scratch::thread_folder(
+            Path::new(&project.workspace_root),
+            seed,
+            thread,
+            now_ms(),
+        )
+        .await;
+        match placed {
+            Ok(folder) => Ok(self
+                .store()
+                .set_worktree(thread, &folder.to_string_lossy(), None)?),
+            Err(err) => {
+                if let Err(cleanup) = self.store().delete_thread(thread) {
+                    tracing::warn!(%thread, "discarding the unplaced scratch thread failed: {cleanup}");
+                }
+                Err(err.into())
+            }
+        }
+    }
+
+    pub(crate) fn create_project(
+        &self,
+        params: ProjectCreateParams,
+    ) -> Result<ProjectSummary, RpcError> {
+        let root = canonical_dir(&params.workspace_root)?;
+        let name = params.name.unwrap_or_else(|| {
+            Path::new(&root)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| root.clone())
+        });
+        let project = self.store().create_project(
+            &root,
+            &name,
+            params.default_agent_id.as_deref(),
+            now_ms(),
+        )?;
+        self.hub().publish_env(&EnvEvent::ProjectUpserted {
+            project: project.clone(),
+        });
+        Ok(project)
+    }
+
+    pub(crate) fn update_project(
+        &self,
+        params: ProjectUpdateParams,
+    ) -> Result<ProjectSummary, RpcError> {
+        let name = params.name.as_deref().map(str::trim);
+        if name.is_some_and(str::is_empty) {
+            return Err(RpcError::invalid_params("name is empty"));
+        }
+        if name.is_some() && self.store().project(&params.project_id)?.is_scratch() {
+            return Err(scratch_refused());
+        }
+        if let Some(agent) = params.default_agent_id.as_deref().filter(|a| !a.is_empty())
+            && !self.known_agent(agent)
+        {
+            return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", agent));
+        }
+        let project = self.store().update_project(
+            &params.project_id,
+            name,
+            params.default_agent_id.as_deref(),
+            now_ms(),
+        )?;
+        self.hub().publish_env(&EnvEvent::ProjectUpserted {
+            project: project.clone(),
+        });
+        Ok(project)
+    }
+
+    pub(crate) async fn remove_project(&self, params: ProjectRef) -> Result<(), RpcError> {
+        if self.store().project(&params.project_id)?.is_scratch() {
+            return Err(scratch_refused());
+        }
+        if self
+            .store()
+            .threads()?
+            .iter()
+            .any(|thread| thread.project_id == params.project_id && thread.worktree_setup.is_some())
+        {
+            return Err(ErrorCode::ThreadBusy.into());
+        }
+        let threads: Vec<ThreadId> = self
+            .store()
+            .threads()?
+            .into_iter()
+            .filter(|t| t.project_id == params.project_id)
+            .map(|t| t.thread_id)
+            .collect();
+        for thread in &threads {
+            self.stop_runtime(thread).await;
+            self.terminals.close_thread(thread);
+        }
+        self.store().remove_project(&params.project_id)?;
+        self.clean_up_checkpoints();
+        self.hub().publish_env(&EnvEvent::ProjectRemoved {
+            project_id: params.project_id,
+        });
+        Ok(())
+    }
+
+    pub(crate) async fn project_worktree_refs(
+        &self,
+        params: ProjectRef,
+    ) -> Result<ProjectWorktreeRefs, RpcError> {
+        let project = self.store().project(&params.project_id)?;
+        let mut refs = if project.is_scratch() {
+            ProjectWorktreeRefs::default()
+        } else {
+            self.git_at(Path::new(&project.workspace_root))
+                .project_worktree_refs()
+                .await?
+        };
+        for thread in self
+            .store()
+            .threads()?
+            .into_iter()
+            .filter(|thread| thread.project_id == project.project_id)
+        {
+            if let Some(path) = thread.worktree_path
+                && let Ok(real) = Path::new(&path).canonicalize()
+                && let Some(real) = real.to_str()
+                && path != real
+                && refs
+                    .worktree_paths
+                    .iter()
+                    .any(|registered| registered == real)
+            {
+                refs.worktree_aliases.insert(path, real.to_owned());
+            }
+        }
+        Ok(refs)
+    }
+}
+
+pub(super) fn scratch_refused() -> RpcError {
+    RpcError::new(ErrorCode::InvalidParams).with("reason", "scratch_project")
+}
+
+fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
+    let rest = match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest.trim_start_matches('/'),
+        _ => return PathBuf::from(path),
+    };
+    match home {
+        Some(home) if rest.is_empty() => home.to_path_buf(),
+        Some(home) => home.join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+fn canonical_dir(path: &str) -> Result<String, RpcError> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let expanded = expand_home(path.trim(), home.as_deref());
+    let canonical =
+        std::fs::canonicalize(expanded).map_err(|_| RpcError::not_found("directory", path))?;
+    if !canonical.is_dir() {
+        return Err(RpcError::invalid_params(
+            "workspace_root is not a directory",
+        ));
+    }
+    Ok(canonical.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand_home;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn expand_home_resolves_tilde_paths_only() {
+        let home = Some(Path::new("/Users/me"));
+        assert_eq!(expand_home("~", home), PathBuf::from("/Users/me"));
+        assert_eq!(
+            expand_home("~/code/app", home),
+            PathBuf::from("/Users/me/code/app")
+        );
+        assert_eq!(expand_home("/srv/app", home), PathBuf::from("/srv/app"));
+        assert_eq!(expand_home("~other/app", home), PathBuf::from("~other/app"));
+        assert_eq!(expand_home("~/app", None), PathBuf::from("~/app"));
+    }
+}

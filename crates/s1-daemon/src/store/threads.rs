@@ -1,0 +1,404 @@
+use super::*;
+
+impl Store {
+    pub fn create_thread(&self, new: NewThread, at: Timestamp) -> StoreResult<ThreadSummary> {
+        self.create_thread_at(new, at, None, None, false, None)
+    }
+
+    pub(crate) fn create_thread_at(
+        &self,
+        new: NewThread,
+        at: Timestamp,
+        worktree_path: Option<String>,
+        branch: Option<String>,
+        name_worktree_branch: bool,
+        setup: Option<(&s1_protocol::ops::WorkspaceStrategy, Option<&str>)>,
+    ) -> StoreResult<ThreadSummary> {
+        let (strategy, initial) = setup.unzip();
+        let mut thread = ThreadSummary {
+            thread_id: ThreadId::new(),
+            project_id: new.project_id,
+            parent_thread_id: new.parent_thread_id,
+            delegation_result: None,
+            title: new.title,
+            agent_id: new.agent_id,
+            model_id: new.model_id,
+            effort: new.effort,
+            permission_mode: new.permission_mode,
+            interaction_mode: new.interaction_mode,
+            created_by: new.created_by,
+            creation_source: new.creation_source,
+            organization: Organization::default(),
+            status: ThreadStatus::Idle,
+            last_seq: 0,
+            worktree_path,
+            worktree_removed: false,
+            worktree_recovery: None,
+            worktree_setup: strategy.map(|_| s1_protocol::worktree::WorktreeSetup::FetchingBase),
+            branch,
+            git_status: None,
+            context_updated_at: None,
+            pending_request: None,
+            archived: false,
+            created_at: at,
+            updated_at: at,
+        };
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
+                permission_mode, interaction_mode, status, created_at, updated_at, effort,
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            params![
+                thread.thread_id.as_str(),
+                thread.project_id.as_str(),
+                thread.parent_thread_id.as_ref().map(|t| t.as_str()),
+                thread.title,
+                thread.agent_id,
+                thread.model_id,
+                thread.permission_mode.as_str(),
+                thread.interaction_mode.as_str(),
+                thread.status.as_str(),
+                at,
+                thread.effort,
+                thread.created_by.as_str(),
+                thread.creation_source.as_str(),
+                thread.worktree_path,
+                thread.branch,
+                name_worktree_branch,
+                thread.worktree_setup.map(|stage| stage.as_str()),
+                strategy.map(serde_json::to_string).transpose()?,
+            ],
+        )?;
+        if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
+            let key = s1_protocol::ids::ClientMsgId::initial(&thread.thread_id);
+            if let Enqueued::New(entry) =
+                Self::enqueue_in(&tx, &thread.thread_id, &key, NewMessage::text(text), at)?
+            {
+                let event = ThreadEvent::UserMsg {
+                    item: entry.pending_item(),
+                };
+                thread.last_seq = append_in(&tx, &thread.thread_id, &event, None, at)?;
+            }
+        }
+        tx.commit()?;
+        Ok(thread)
+    }
+
+    pub fn thread(&self, id: &ThreadId) -> StoreResult<ThreadSummary> {
+        self.conn
+            .locked()
+            .query_row(
+                &format!("{THREAD_SELECT} WHERE thread_id = ?1"),
+                [id.as_str()],
+                thread_from_row,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))
+    }
+
+    pub fn threads(&self) -> StoreResult<Vec<ThreadSummary>> {
+        let conn = self.conn.locked();
+        row::list(
+            &conn,
+            &format!("{THREAD_SELECT} ORDER BY created_at"),
+            [],
+            thread_from_row,
+        )
+    }
+
+    pub fn agent_session(&self, id: &ThreadId) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT agent_session_id FROM threads WHERE thread_id = ?1 AND context_agent_id = agent_id",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn set_agent_session(&self, id: &ThreadId, session: Option<&str>) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE threads SET agent_session_id = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), session],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_status(
+        &self,
+        id: &ThreadId,
+        status: ThreadStatus,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET status = ?2, updated_at = ?3 WHERE thread_id = ?1",
+            params![id.as_str(), status.as_str(), at],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("thread"));
+        }
+        self.thread(id)
+    }
+
+    pub fn set_git_status(
+        &self,
+        id: &ThreadId,
+        status: Option<&GitStatus>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = status.map(serde_json::to_string).transpose()?;
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET git_status = ?2 WHERE thread_id = ?1 AND git_status IS NOT ?2",
+            params![id.as_str(), value],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        self.thread(id).map(Some)
+    }
+
+    pub(crate) fn record_git_status(
+        &self,
+        id: &ThreadId,
+        expected_path: Option<&str>,
+        expected_branch: Option<&str>,
+        branch: Option<&str>,
+        status: Option<&GitStatus>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let value = status.map(serde_json::to_string).transpose()?;
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET git_status = ?4, branch = ?5
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3
+               AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
+            params![id.as_str(), expected_path, expected_branch, value, branch],
+        )?;
+        (changed != 0).then(|| self.thread(id)).transpose()
+    }
+
+    pub fn set_context_report(
+        &self,
+        id: &ThreadId,
+        report: &ContextReport,
+    ) -> StoreResult<ThreadSummary> {
+        let value = serde_json::to_string(report)?;
+        self.conn.locked().execute(
+            "UPDATE threads SET context_report = ?2 WHERE thread_id = ?1",
+            params![id.as_str(), value],
+        )?;
+        self.thread(id)
+    }
+
+    pub fn context_report(&self, id: &ThreadId) -> StoreResult<Option<ContextReport>> {
+        let text: Option<String> = self
+            .conn
+            .locked()
+            .query_row(
+                "SELECT context_report FROM threads WHERE thread_id = ?1",
+                params![id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound("thread"))?;
+        Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+    }
+
+    pub fn update_thread(
+        &self,
+        patch: &ThreadUpdateParams,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        let pin_only = patch.pinned.is_some()
+            && patch.title.is_none()
+            && patch.permission_mode.is_none()
+            && patch.model_id.is_none()
+            && patch.effort.is_none()
+            && patch.agent_id.is_none()
+            && patch.archived.is_none()
+            && patch.interaction_mode.is_none();
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET
+                title = COALESCE(?2, title),
+                permission_mode = COALESCE(?3, permission_mode),
+                model_id = NULLIF(COALESCE(?4, model_id), ''),
+                agent_id = COALESCE(?5, agent_id),
+                git_status = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN git_status ELSE NULL END,
+                context_report = CASE WHEN COALESCE(?5, agent_id) = agent_id THEN context_report ELSE NULL END,
+                archived_at = CASE WHEN ?6 IS NULL THEN archived_at WHEN ?6 THEN ?7 ELSE NULL END,
+                updated_at = CASE WHEN ?10 THEN updated_at ELSE ?7 END,
+                effort = NULLIF(COALESCE(?8, effort), ''),
+                interaction_mode = COALESCE(?11, interaction_mode),
+                pinned_at = CASE WHEN ?9 IS NULL THEN pinned_at WHEN ?9 THEN COALESCE(pinned_at, ?7) ELSE NULL END
+             WHERE thread_id = ?1",
+            params![
+                patch.thread_id.as_str(),
+                patch.title,
+                patch.permission_mode.map(PermissionMode::as_str),
+                patch.model_id,
+                patch.agent_id,
+                patch.archived,
+                at,
+                patch.effort,
+                patch.pinned,
+                pin_only,
+                patch.interaction_mode.map(InteractionMode::as_str)
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("thread"));
+        }
+        self.thread(&patch.thread_id)
+    }
+
+    pub fn delete_thread(&self, id: &ThreadId) -> StoreResult<Vec<ThreadId>> {
+        let mut conn = self.conn.locked();
+        let tx = conn.transaction()?;
+        if setup_busy(&tx, "thread_id", id.as_str())? {
+            return Err(StoreError::ThreadBusy);
+        }
+        let children: Vec<ThreadId> = {
+            row::ids(
+                &tx,
+                "SELECT thread_id FROM threads WHERE parent_thread_id = ?1",
+                [id.as_str()],
+            )?
+        };
+        checkpoints::queue_cleanups(&tx, "t.thread_id = ?1", id.as_str())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO deleted_worktrees(path, project_id, thread_id, title)
+             SELECT worktree_path, project_id, thread_id, title FROM threads
+             WHERE thread_id = ?1 AND worktree_path IS NOT NULL AND worktree_removed = 0",
+            [id.as_str()],
+        )?;
+        let changed = tx.execute("DELETE FROM threads WHERE thread_id = ?1", [id.as_str()])?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("thread"));
+        }
+        tx.commit()?;
+        Ok(children)
+    }
+
+    pub fn set_organization(
+        &self,
+        thread: &ThreadId,
+        organization: &Organization,
+        touch: bool,
+        at: Timestamp,
+    ) -> StoreResult<ThreadSummary> {
+        self.conn.locked().execute(
+            "UPDATE threads SET pinned_at = ?2, pin_order_key = ?3, settled_override = ?4,
+                 settled_at = ?5, unsettled_at = ?6, snoozed_until = ?7, snoozed_at = ?8,
+                 last_snooze_wake_at = ?9, last_visited_at = ?10,
+                 updated_at = CASE WHEN ?11 THEN ?12 ELSE updated_at END
+             WHERE thread_id = ?1",
+            params![
+                thread.as_str(),
+                organization.pinned_at,
+                organization.pin_order_key,
+                organization.settled_override.map(SettledOverride::as_str),
+                organization.settled_at,
+                organization.unsettled_at,
+                organization.snoozed_until,
+                organization.snoozed_at,
+                organization.last_snooze_wake_at,
+                organization.last_visited_at,
+                touch,
+                at
+            ],
+        )?;
+        self.thread(thread)
+    }
+
+    pub fn smallest_pin_order_key(&self) -> StoreResult<Option<String>> {
+        Ok(self.conn.locked().query_row(
+            "SELECT MIN(pin_order_key) FROM threads WHERE pinned_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn set_branch(&self, thread: &ThreadId, branch: Option<&str>) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE threads SET branch = ?2 WHERE thread_id = ?1",
+            params![thread.as_str(), branch],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn claim_branch_naming(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<bool> {
+        self.conn.locked().execute(
+            "UPDATE threads SET name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3 AND name_worktree_branch = 1",
+            params![thread.as_str(), path, branch],
+        ).map(|changed| changed != 0).map_err(Into::into)
+    }
+
+    pub(crate) fn rename_workspace_branch(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        expected: &str,
+        replacement: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET branch = ?4, git_status = NULL, name_worktree_branch = 0
+             WHERE thread_id = ?1 AND worktree_path = ?2 AND branch = ?3",
+            params![thread.as_str(), path, expected, replacement],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
+    pub(crate) fn attach_local_worktree(
+        &self,
+        thread: &ThreadId,
+        path: &str,
+        branch: &str,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3, git_status = NULL
+             WHERE thread_id = ?1 AND worktree_path IS NULL AND archived_at IS NULL AND worktree_removed = 0",
+            params![thread.as_str(), path, branch],
+        )?;
+        (changed != 0).then(|| self.thread(thread)).transpose()
+    }
+
+    pub fn set_worktree(
+        &self,
+        thread: &ThreadId,
+        worktree_path: &str,
+        branch: Option<&str>,
+    ) -> StoreResult<ThreadSummary> {
+        self.conn.locked().execute(
+            "UPDATE threads SET worktree_path = ?2, branch = ?3,
+                git_status = CASE WHEN worktree_path IS ?2 THEN git_status ELSE NULL END,
+                name_worktree_branch = CASE WHEN worktree_path IS ?2 THEN name_worktree_branch ELSE 0 END,
+                worktree_removed = CASE WHEN worktree_path IS ?2 THEN worktree_removed ELSE 0 END,
+                worktree_recovery = CASE WHEN worktree_path IS ?2 THEN worktree_recovery ELSE NULL END
+             WHERE thread_id = ?1",
+            params![thread.as_str(), worktree_path, branch],
+        )?;
+        self.thread(thread)
+    }
+
+    pub fn inherit_checkout(
+        &self,
+        child: &ThreadId,
+        parent: &ThreadSummary,
+    ) -> StoreResult<ThreadSummary> {
+        match parent.worktree_path.as_deref().filter(|p| !p.is_empty()) {
+            Some(path) => self.set_worktree(child, path, parent.branch.as_deref()),
+            None => {
+                self.set_branch(child, parent.branch.as_deref())?;
+                self.thread(child)
+            }
+        }
+    }
+}

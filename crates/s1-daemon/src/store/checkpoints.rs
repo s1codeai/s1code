@@ -4,7 +4,9 @@ use s1_protocol::ids::{ThreadId, TurnId};
 
 use s1_protocol::event::ThreadEvent;
 
-use super::{Store, StoreError, StoreResult, bump_thread, insert_event, next_seq, parsed};
+use super::{Store, StoreError, StoreResult, append_in, parsed};
+
+use crate::sync::LockExt;
 
 const SELECT: &str =
     "SELECT thread_id, ordinal, turn_id, status, files_json, captured_at FROM checkpoints";
@@ -76,7 +78,7 @@ fn with_files((mut checkpoint, files): (Checkpoint, String)) -> StoreResult<Chec
 
 impl Store {
     pub fn record_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
-        upsert(&self.lock(), checkpoint)
+        upsert(&self.conn.locked(), checkpoint)
     }
 
     pub fn record_checkpoint_event(
@@ -101,7 +103,7 @@ impl Store {
         at: s1_protocol::model::Timestamp,
         keep_ready: bool,
     ) -> StoreResult<Option<(u64, ThreadEvent)>> {
-        let mut conn = self.lock();
+        let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let query = format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2");
         let key = params![checkpoint.thread_id.as_str(), checkpoint.ordinal];
@@ -120,15 +122,14 @@ impl Store {
         let event = ThreadEvent::Checkpoint {
             checkpoint: with_files(saved)?,
         };
-        let seq = next_seq(&tx, &checkpoint.thread_id)?;
-        insert_event(&tx, &checkpoint.thread_id, seq, &event, at)?;
-        bump_thread(&tx, &checkpoint.thread_id, seq, at)?;
+        let seq = append_in(&tx, &checkpoint.thread_id, &event, None, at)?;
         tx.commit()?;
         Ok(Some((seq, event)))
     }
 
     pub fn checkpoint(&self, thread: &ThreadId, ordinal: u32) -> StoreResult<Option<Checkpoint>> {
-        self.lock()
+        self.conn
+            .locked()
             .query_row(
                 &format!("{SELECT} WHERE thread_id = ?1 AND ordinal = ?2"),
                 params![thread.as_str(), ordinal],
@@ -141,7 +142,7 @@ impl Store {
 
     pub fn checkpoints(&self, thread: &ThreadId) -> StoreResult<Vec<Checkpoint>> {
         let rows: Vec<(Checkpoint, String)> = {
-            let conn = self.lock();
+            let conn = self.conn.locked();
             let mut stmt =
                 conn.prepare(&format!("{SELECT} WHERE thread_id = ?1 ORDER BY ordinal"))?;
             stmt.query_map([thread.as_str()], checkpoint_from_row)?
@@ -151,23 +152,24 @@ impl Store {
     }
 
     pub fn checkpoint_cleanups(&self) -> StoreResult<Vec<CheckpointCleanup>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(
+        let conn = self.conn.locked();
+        super::row::list(
+            &conn,
             "SELECT thread_id, worktree_path, workspace_root FROM checkpoint_cleanups
              ORDER BY thread_id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(CheckpointCleanup {
-                thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
-                worktree_path: r.get(1)?,
-                workspace_root: r.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+            [],
+            |r| {
+                Ok(CheckpointCleanup {
+                    thread_id: ThreadId::from_raw(r.get::<_, String>(0)?),
+                    worktree_path: r.get(1)?,
+                    workspace_root: r.get(2)?,
+                })
+            },
+        )
     }
 
     pub fn finish_checkpoint_cleanup(&self, thread: &ThreadId) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             "DELETE FROM checkpoint_cleanups WHERE thread_id = ?1",
             [thread.as_str()],
         )?;
@@ -175,7 +177,8 @@ impl Store {
     }
 
     pub fn turn_ordinal(&self, turn: &TurnId) -> StoreResult<(ThreadId, u32)> {
-        self.lock()
+        self.conn
+            .locked()
             .query_row(
                 "SELECT t.thread_id,
                     (SELECT COUNT(*) FROM turns o
@@ -190,7 +193,7 @@ impl Store {
     }
 
     pub fn turns_missing_checkpoints(&self) -> StoreResult<Vec<TurnId>> {
-        let conn = self.lock();
+        let conn = self.conn.locked();
         let mut stmt = conn.prepare(
             "SELECT t.turn_id FROM turns t
              WHERE t.ended_at IS NOT NULL

@@ -220,18 +220,14 @@ fn fork(
             cx.store().thread(&target.thread_id)?
         }
     };
-    cx.store().insert_transfer(&ContextTransfer {
-        transfer_id: transfer_id(TransferKind::Fork, &source.thread_id, &target.thread_id),
-        kind: TransferKind::Fork,
-        source_thread_id: source.thread_id.clone(),
-        target_thread_id: target.thread_id.clone(),
-        source_run_id: Some(run.turn_id.clone()),
-        status: TransferStatus::Pending,
-        error: None,
-        created_by: Actor::Agent,
-        created_at: at,
-        updated_at: at,
-    })?;
+    cx.store().insert_transfer(&ContextTransfer::pending(
+        TransferKind::Fork,
+        &source.thread_id,
+        &target.thread_id,
+        Some(run.turn_id.clone()),
+        Actor::Agent,
+        at,
+    ))?;
     cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
         thread: Box::new(target.clone()),
     });

@@ -316,6 +316,11 @@ struct SavedRates {
 
 #[derive(Default)]
 pub struct Pricing {
+    state: Arc<Mutex<PricingState>>,
+}
+
+#[derive(Default)]
+struct PricingState {
     table: Arc<Table>,
     loaded: bool,
     fetched_at: Option<i64>,
@@ -324,7 +329,8 @@ pub struct Pricing {
 }
 
 impl Pricing {
-    pub async fn rates(cache: Arc<Mutex<Self>>, home: &Path) -> Arc<Table> {
+    pub async fn rates(&self, home: &Path) -> Arc<Table> {
+        let cache = self.state.clone();
         let path = home.join("usage-model-rates.json");
         let mut state = cache.lock().await;
         if !state.loaded {

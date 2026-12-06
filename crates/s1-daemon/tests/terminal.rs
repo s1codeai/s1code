@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use s1_client_core::net::DaemonClient;
+use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::Engine;
-use s1_daemon::launcher::Launcher;
-use s1_daemon::server::handle_connection;
+use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::ids::TerminalId;
@@ -341,15 +341,8 @@ async fn deleting_or_archiving_the_thread_kills_its_terminals() {
 
     h.client
         .request::<ThreadUpdate>(&ThreadUpdateParams {
-            thread_id: archived.thread_id.clone(),
-            title: None,
-            permission_mode: None,
-            model_id: None,
-            effort: None,
-            agent_id: None,
             archived: Some(true),
-            interaction_mode: None,
-            pinned: None,
+            ..ThreadUpdateParams::new(archived.thread_id.clone())
         })
         .await
         .unwrap();

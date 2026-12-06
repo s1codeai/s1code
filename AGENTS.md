@@ -70,7 +70,7 @@ lint 管不到、靠判断的部分：
 | :--- | :--- | :--- |
 | 仓库分层与协议 | `crates/s1-protocol/src/ops.rs` + daemon/bridge | `docs/ARCHITECTURE.md` §5、§7、§11 |
 | 断线重连与传输 | `crates/s1-client-core/src/net/session.rs`、`crates/s1-daemon/tests/session.rs` | `docs/ARCHITECTURE.md` §6–7 |
-| Agent 驱动、探测与权限 | `crates/s1-daemon/src/launcher.rs` + provider 探测与 fixture | `docs/ARCHITECTURE.md` §9–10 |
+| Agent 驱动、探测与权限 | `crates/s1-daemon/src/agent/launcher.rs` + provider 探测与 fixture | `docs/ARCHITECTURE.md` §9–10 |
 | 多 Agent 编排与 `/mcp` | `crates/s1-daemon/src/mcp/`、`crates/s1-daemon/tests/mcp.rs` | `docs/ARCHITECTURE.md` §8、`docs/ORCHESTRATION.md` |
 | 界面与开发场景 | `app/src/features/`、`app/App.test.tsx`、`./scripts/dev.sh` | `docs/FRONTEND.md`、`docs/ARCHITECTURE.md` §13 |
 | 图标 | `app/assets/icons/icons.toml`、`xtask/src/icons/` | `docs/ICONS.md`、`.agents/skills/design-icon` |

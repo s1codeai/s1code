@@ -91,7 +91,7 @@ async fn forward(socket: TcpStream, engine: Arc<Engine>, access: Access) -> anyh
     )
     .await??;
     let (dev, rpc) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(s1_daemon::server::handle_connection(
+    tokio::spawn(s1_daemon::rpc::server::handle_connection(
         engine,
         Connection::new(rpc),
     ));

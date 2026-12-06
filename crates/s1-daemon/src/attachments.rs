@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::clock::Clock;
+use crate::sync::LockExt;
 
 pub const PENDING_SEGMENT: &str = "pending";
 pub const UPLOAD_PREFIX: &str = "/api/attachments/upload/";
@@ -292,6 +293,10 @@ pub struct Attachments {
     state: Mutex<State>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the daemon cannot sign uploads without system randomness"
+)]
 fn random_key() -> [u8; 32] {
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).expect("system randomness unavailable");
@@ -337,21 +342,18 @@ impl Attachments {
     }
 
     pub fn set_home(&self, home: PathBuf) {
-        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = home;
+        *self.home.locked() = home;
     }
 
     fn home(&self) -> PathBuf {
-        self.home.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.home.locked().clone()
     }
 
     pub fn dir(&self) -> PathBuf {
         dir(&self.home())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
+    #[expect(clippy::expect_used, reason = "HMAC accepts keys of any length")]
     fn mac(&self) -> HmacSha256 {
         let key = self.key.get_or_init(|| load_key(&self.home()));
         HmacSha256::new_from_slice(key).expect("hmac accepts any key length")
@@ -385,7 +387,7 @@ impl Attachments {
         let mut mac = self.mac();
         mac.update(payload.as_bytes());
         let signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-        let mut state = self.lock();
+        let mut state = self.state.locked();
         state
             .owners
             .retain(|_, owner| now - owner.issued_at <= OWNER_TTL_MS);
@@ -420,7 +422,7 @@ impl Attachments {
     }
 
     pub fn discard(&self, owner: &str, id: &str) -> Result<(), DiscardError> {
-        let mut state = self.lock();
+        let mut state = self.state.locked();
         if state.owners.get(id).is_none_or(|entry| entry.key != owner) {
             return Err(DiscardError::NotOwner);
         }
@@ -436,7 +438,7 @@ impl Attachments {
 
     fn sweep(&self, dir: &Path) {
         {
-            let mut state = self.lock();
+            let mut state = self.state.locked();
             let now = Instant::now();
             if state
                 .swept

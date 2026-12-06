@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 use crate::engine::Engine;
 use crate::git::{process::GitCommand, worktree};
 use crate::store::worktree::DeletedWorktree;
+use crate::sync::LockExt;
 use crate::worktrees_directory::{managed_location, real_location, resolve};
 
 const DAY_MS: i64 = 86_400_000;
@@ -76,20 +77,20 @@ fn budget_bytes(entries: &[BudgetCheckout]) -> u64 {
 
 impl WorktreeSizes {
     pub(crate) fn clear(&self) {
-        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut cache = self.0.locked();
         cache.entries.clear();
         cache.generation = cache.generation.wrapping_add(1);
     }
 
     pub(crate) fn invalidate(&self, path: &Path) {
-        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut cache = self.0.locked();
         cache.entries.remove(path);
         cache.generation = cache.generation.wrapping_add(1);
     }
 
     async fn get(&self, path: &Path, with_caches: bool) -> Option<DiskUsage> {
         let generation = {
-            let cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            let cache = self.0.locked();
             if let Some(entry) = cache.entries.get(path)
                 && (!with_caches || entry.with_caches)
                 && entry.at.elapsed() < Duration::from_secs(60)
@@ -121,7 +122,7 @@ impl WorktreeSizes {
         } else {
             None
         };
-        let mut cache = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut cache = self.0.locked();
         if cache.generation == generation {
             if cache.entries.len() >= 512 {
                 cache
@@ -1954,11 +1955,7 @@ impl Engine {
     pub(crate) async fn run_manual_worktree_cleanup(
         &self,
     ) -> Result<WorktreeCleanupReport, RpcError> {
-        let sender = self
-            .manual_worktree_cleanup
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let sender = self.manual_worktree_cleanup.locked().clone();
         if let Some(sender) = sender {
             let (reply, response) = tokio::sync::oneshot::channel();
             sender
@@ -2102,31 +2099,21 @@ impl Engine {
 
     async fn refresh_worktree_disk_pressure(&self) {
         let roots = self.managed_worktree_roots();
-        let previous = self
-            .disk_pressure
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
+        let previous = self.disk_pressure.locked().clone();
         let prior = previous.clone();
         let next = tokio::task::spawn_blocking(move || sample_disk_pressure(roots, prior.as_ref()))
             .await
             .ok()
             .flatten();
         if previous != next {
-            *self
-                .disk_pressure
-                .lock()
-                .unwrap_or_else(|error| error.into_inner()) = next.clone();
+            *self.disk_pressure.locked() = next.clone();
             self.hub()
                 .publish_env(&EnvEvent::WorktreeDiskPressureChanged { pressure: next });
         }
     }
 
     pub fn start_worktree_cleanup(self: &Arc<Self>) {
-        let mut worker = self
-            .manual_worktree_cleanup
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut worker = self.manual_worktree_cleanup.locked();
         if worker.is_some() {
             return;
         }

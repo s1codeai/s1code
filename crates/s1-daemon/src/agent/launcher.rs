@@ -17,11 +17,18 @@ use s1_provider::{
 use s1_protocol::shell::split_words;
 
 use crate::settings::SettingsStore;
+use crate::sync::LockExt;
 
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
 type Limits = Arc<Mutex<HashMap<String, UsageLimits>>>;
-type ProbeResult = (ProviderStatus, Timestamp, bool, ProbeLocation);
+#[derive(Clone)]
+struct Probe {
+    status: ProviderStatus,
+    checked_at: Timestamp,
+    shadow_home_invalid: bool,
+    location: ProbeLocation,
+}
 
 #[derive(Clone, Default)]
 struct ProbeLocation {
@@ -61,7 +68,7 @@ impl ProbeLocation {
             AgentKind::Dsh => Some(("DSH_HOME", "~/.dsh")),
             AgentKind::Pi => Some(("PI_CODING_AGENT_DIR", "~/.pi/agent")),
             AgentKind::Opencode => Some(("XDG_DATA_HOME", "~/.local/share")),
-            _ => None,
+            AgentKind::Acp | AgentKind::Agy | AgentKind::Fake => None,
         }
         .map(|(variable, fallback)| {
             expand_home(
@@ -89,7 +96,7 @@ fn is_executable(file: &std::fs::Metadata) -> bool {
 
 #[derive(Default)]
 struct StatusCache {
-    results: HashMap<String, ProbeResult>,
+    results: HashMap<String, Probe>,
     retained: HashMap<String, Vec<ModelInfo>>,
     pending: HashMap<String, u64>,
     generation: u64,
@@ -117,7 +124,7 @@ impl CatalogSlot {
     }
 }
 
-type Catalogs = Arc<Mutex<HashMap<(String, PathBuf), CatalogSlot>>>;
+type Catalogs = Mutex<HashMap<(String, PathBuf), CatalogSlot>>;
 
 pub struct Launcher {
     registry: AgentRegistry,
@@ -136,13 +143,13 @@ pub struct Launcher {
 fn provider_health(
     kind: AgentKind,
     enabled: bool,
-    result: Option<&ProbeResult>,
+    result: Option<&Probe>,
 ) -> Option<ProviderHealth> {
     use ProviderState::*;
     use ProviderStatusMessage::*;
-    let installed = result.is_some_and(|(s, _, _, _)| s.installed);
+    let installed = result.is_some_and(|probe| probe.status.installed);
     let auth = result
-        .map(|(status, _, _, _)| ProviderAuth {
+        .map(|Probe { status, .. }| ProviderAuth {
             status: match status.authenticated {
                 Some(true) => ProviderAuthStatus::Authenticated,
                 Some(false) => ProviderAuthStatus::Unauthenticated,
@@ -155,18 +162,18 @@ fn provider_health(
         .unwrap_or_default();
     let (state, message) = if !enabled {
         (Disabled, None)
-    } else if result?.2 {
+    } else if result?.shadow_home_invalid {
         (Error, Some(ShadowHomeInvalid))
     } else if !installed {
         (Error, Some(CliMissing))
-    } else if result.is_some_and(|(s, _, _, _)| s.version_unsupported) {
+    } else if result.is_some_and(|probe| probe.status.version_unsupported) {
         (Error, Some(VersionUnsupported))
     } else if auth.status == ProviderAuthStatus::Unauthenticated {
         (Warning, Some(SignInRequired))
     } else if kind == AgentKind::Agy && auth.status == ProviderAuthStatus::Unknown {
         (Warning, Some(SignInUnchecked))
     } else if auth.status == ProviderAuthStatus::Unknown
-        && result.is_some_and(|(s, _, _, _)| s.models.is_empty())
+        && result.is_some_and(|probe| probe.status.models.is_empty())
     {
         (Warning, Some(CheckIncomplete))
     } else {
@@ -175,15 +182,15 @@ fn provider_health(
     Some(ProviderHealth {
         state,
         installed,
-        executable: result.and_then(|(_, _, _, location)| location.executable.clone()),
-        config_dir: result.and_then(|(_, _, _, location)| location.config_dir.clone()),
+        executable: result.and_then(|probe| probe.location.executable.clone()),
+        config_dir: result.and_then(|probe| probe.location.config_dir.clone()),
         auth,
         message,
     })
 }
 
 fn merge_limits(limits: &Limits, agent_id: &str, fresh: UsageLimits) -> bool {
-    let mut map = limits.lock().unwrap_or_else(|e| e.into_inner());
+    let mut map = limits.locked();
     let entry = map.entry(agent_id.to_owned()).or_default();
     let before = entry.clone();
     entry.merge(fresh);
@@ -203,7 +210,7 @@ fn merge_models(
             hidden: settings.hidden_models.contains(&m.model_id),
             more: settings.more_models.contains(&m.model_id)
                 && !settings.hidden_models.contains(&m.model_id),
-            legacy: m.legacy || crate::model_age::legacy(kind, &m.model_id),
+            legacy: m.legacy || crate::agent::model_age::legacy(kind, &m.model_id),
             custom: false,
             ..m.clone()
         })
@@ -267,7 +274,7 @@ impl Launcher {
             statuses: Arc::default(),
             homes: Mutex::default(),
             limits: Arc::default(),
-            catalogs: Arc::default(),
+            catalogs: Mutex::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
         }
     }
@@ -297,7 +304,7 @@ impl Launcher {
             return Some(provider.clone());
         }
         let factory = self.factories.get(&spec.kind)?;
-        let mut managed = self.managed.lock().unwrap_or_else(|e| e.into_inner());
+        let mut managed = self.managed.locked();
         Some(
             managed
                 .entry((spec.id.clone(), spec.kind))
@@ -413,8 +420,8 @@ impl Launcher {
                 .get("CODEX_HOME")
                 .map(|path| expand_home(path, &command.env))
                 .unwrap_or_else(|| expand_home("~/.codex", &command.env));
-            let _guard = self.homes.lock().unwrap_or_else(|e| e.into_inner());
-            crate::codex_home::prepare(Path::new(&shared), &shadow)?;
+            let _guard = self.homes.locked();
+            crate::agent::codex_home::prepare(Path::new(&shared), &shadow)?;
             let marketplace = shadow.join(".tmp/bundled-marketplaces/openai-bundled");
             let source = serde_json::Value::String(marketplace.to_string_lossy().into_owned());
             command.args.splice(
@@ -485,7 +492,7 @@ impl Launcher {
     pub async fn workspace_catalog(&self, agent_id: &str, cwd: &Path) -> Option<ProviderCatalog> {
         let (provider, command) = self.text_generator(agent_id)?;
         let cell = {
-            let mut catalogs = self.catalogs.lock().unwrap_or_else(|e| e.into_inner());
+            let mut catalogs = self.catalogs.locked();
             let key = (agent_id.to_owned(), cwd.to_path_buf());
             match catalogs.get(&key) {
                 Some(slot) if slot.fresh() => slot.cell.clone(),
@@ -509,24 +516,20 @@ impl Launcher {
     }
 
     pub fn forget_catalogs(&self) {
-        self.catalogs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.catalogs.locked().clear();
     }
 
     pub fn forget(&self, agent_id: &str) {
-        let mut statuses = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((status, _, _, _)) = statuses.results.remove(agent_id)
-            && !status.models.is_empty()
+        let mut statuses = self.statuses.locked();
+        if let Some(probe) = statuses.results.remove(agent_id)
+            && !probe.status.models.is_empty()
         {
-            statuses.retained.insert(agent_id.to_owned(), status.models);
+            statuses
+                .retained
+                .insert(agent_id.to_owned(), probe.status.models);
         }
         statuses.pending.remove(agent_id);
-        self.catalogs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|(id, _), _| id != agent_id);
+        self.catalogs.locked().retain(|(id, _), _| id != agent_id);
     }
 
     pub fn record_limits(&self, agent_id: &str, fresh: UsageLimits) -> bool {
@@ -552,18 +555,14 @@ impl Launcher {
     pub fn agents(&self) -> Vec<AgentInfo> {
         let settings = self.settings.get();
         let (statuses, retained, pending) = {
-            let cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
+            let cache = self.statuses.locked();
             (
                 cache.results.clone(),
                 cache.retained.clone(),
                 cache.pending.clone(),
             )
         };
-        let limits = self
-            .limits
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let limits = self.limits.locked().clone();
         self.specs(&settings)
             .into_iter()
             .map(|spec| {
@@ -582,7 +581,7 @@ impl Launcher {
                 let provider = self.provider(&spec);
                 let provider_efforts = provider.as_ref().map(|p| p.efforts()).unwrap_or_default();
                 let catalog = entry
-                    .map(|(s, _, _, _)| s.models.as_slice())
+                    .map(|probe| probe.status.models.as_slice())
                     .filter(|models| !models.is_empty())
                     .or_else(|| retained.get(&spec.id).map(Vec::as_slice))
                     .unwrap_or_default();
@@ -592,7 +591,7 @@ impl Launcher {
                     agent_id: spec.id.clone(),
                     name: spec.name.clone(),
                     available: status == AgentStatus::Ready,
-                    version: entry.and_then(|(s, _, _, _)| s.version.clone()),
+                    version: entry.and_then(|probe| probe.status.version.clone()),
                     models: merge_models(catalog, &agent, &efforts, spec.kind),
                     probe_pending: agent.enabled && pending.contains_key(&spec.id),
                     status,
@@ -608,7 +607,7 @@ impl Launcher {
                             .unwrap_or_else(|| self.effective(&spec, &agent).program),
                     ),
                     efforts,
-                    checked_at: entry.map(|(_, at, _, _)| *at),
+                    checked_at: entry.map(|probe| probe.checked_at),
                     health,
                     removable: self.registry.get(&spec.id).is_none(),
                     limits: limits.get(&spec.id).cloned(),
@@ -622,7 +621,7 @@ impl Launcher {
     }
 
     pub fn refresh_only(&self, only: Option<Vec<String>>) -> BoxFuture<bool> {
-        let mut cache = self.statuses.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.statuses.locked();
         let settings = self.settings.get();
         cache.generation += 1;
         let generation = cache.generation;
@@ -669,7 +668,7 @@ impl Launcher {
             let mut changed = false;
             for (id, handle) in handles {
                 let result = handle.await;
-                let mut cache = statuses.lock().unwrap_or_else(|e| e.into_inner());
+                let mut cache = statuses.locked();
                 if cache.pending.get(&id) != Some(&generation) {
                     continue;
                 }
@@ -680,23 +679,27 @@ impl Launcher {
                 if let Some(fresh) = status.limits.take() {
                     changed |= merge_limits(&limits, &id, fresh);
                 }
-                if cache
-                    .results
-                    .get(&id)
-                    .is_none_or(|(old, _, error, _)| old != &status || *error != shadow_error)
-                {
+                if cache.results.get(&id).is_none_or(|old| {
+                    old.status != status || old.shadow_home_invalid != shadow_error
+                }) {
                     changed = true;
                 }
-                cache
-                    .results
-                    .insert(id, (status, now_ms(), shadow_error, location));
+                cache.results.insert(
+                    id,
+                    Probe {
+                        status,
+                        checked_at: now_ms(),
+                        shadow_home_invalid: shadow_error,
+                        location,
+                    },
+                );
             }
             changed
         })
     }
 
     pub fn shutdown(&self) -> BoxFuture<()> {
-        let managed = self.managed.lock().unwrap_or_else(|e| e.into_inner());
+        let managed = self.managed.locked();
         let providers: Vec<Arc<dyn Provider>> = self
             .providers
             .values()
@@ -778,29 +781,29 @@ mod tests {
             label: Some("ChatGPT Pro 200 Subscription".into()),
             email: Some("sample@example.invalid".into()),
         };
-        let mut result = (
-            ProviderStatus {
+        let mut result = Probe {
+            status: ProviderStatus {
                 account,
                 installed: true,
                 authenticated: Some(true),
                 ..ProviderStatus::default()
             },
-            1,
-            false,
-            ProbeLocation::default(),
-        );
+            checked_at: 1,
+            shadow_home_invalid: false,
+            location: ProbeLocation::default(),
+        };
         let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
         assert_eq!(health.state, ProviderState::Ready);
         assert_eq!(health.auth.status, ProviderAuthStatus::Authenticated);
         assert_eq!(health.auth.email.as_deref(), Some("sample@example.invalid"));
-        result.0.authenticated = Some(false);
+        result.status.authenticated = Some(false);
         let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
         assert_eq!(health.state, ProviderState::Warning);
         assert_eq!(health.message, Some(ProviderStatusMessage::SignInRequired));
-        result.0.authenticated = None;
+        result.status.authenticated = None;
         let health = provider_health(AgentKind::Agy, true, Some(&result)).unwrap();
         assert_eq!(health.message, Some(ProviderStatusMessage::SignInUnchecked));
-        result.2 = true;
+        result.shadow_home_invalid = true;
         let health = provider_health(AgentKind::Codex, true, Some(&result)).unwrap();
         assert_eq!(health.state, ProviderState::Error);
         assert_eq!(
@@ -826,7 +829,12 @@ mod tests {
         let health = provider_health(
             AgentKind::Opencode,
             true,
-            Some(&(status, 1, false, ProbeLocation::default())),
+            Some(&Probe {
+                status,
+                checked_at: 1,
+                shadow_home_invalid: false,
+                location: ProbeLocation::default(),
+            }),
         )
         .unwrap();
         assert_eq!(health.state, ProviderState::Error);

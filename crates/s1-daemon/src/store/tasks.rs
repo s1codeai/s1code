@@ -9,6 +9,8 @@ use s1_protocol::task::{
 
 use super::{Store, StoreResult, parse_column};
 
+use crate::sync::LockExt;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DelegatedTask {
     pub task_id: TaskId,
@@ -115,7 +117,7 @@ fn read_task(row: &Row<'_>) -> rusqlite::Result<DelegatedTask> {
 
 impl Store {
     pub fn insert_task(&self, task: &DelegatedTask) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             &format!(
                 "INSERT INTO delegated_tasks ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                  ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)"
@@ -153,16 +155,19 @@ impl Store {
         filter: &str,
         values: impl rusqlite::Params,
     ) -> StoreResult<Vec<DelegatedTask>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM delegated_tasks WHERE {filter} ORDER BY created_at, rowid"
-        ))?;
-        let rows = stmt.query_map(values, read_task)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let conn = self.conn.locked();
+        super::row::list(
+            &conn,
+            &format!(
+                "SELECT {COLUMNS} FROM delegated_tasks WHERE {filter} ORDER BY created_at, rowid"
+            ),
+            values,
+            read_task,
+        )
     }
 
     pub fn task(&self, task_id: &TaskId) -> StoreResult<Option<DelegatedTask>> {
-        let conn = self.lock();
+        let conn = self.conn.locked();
         let mut stmt = conn.prepare(&format!(
             "SELECT {COLUMNS} FROM delegated_tasks WHERE task_id = ?1"
         ))?;
@@ -199,7 +204,7 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         let completed = update.status.is_some_and(DelegationStatus::is_terminal);
-        self.lock().execute(
+        self.conn.locked().execute(
             "UPDATE delegated_tasks SET
                  status = COALESCE(?2, status),
                  summary = COALESCE(?3, summary),
@@ -222,7 +227,7 @@ impl Store {
     }
 
     pub fn parents_awaiting_wakes(&self) -> StoreResult<Vec<ThreadId>> {
-        let conn = self.lock();
+        let conn = self.conn.locked();
         let mut stmt = conn.prepare(
             "SELECT DISTINCT parent_thread_id FROM delegated_tasks
              WHERE completion_delivery = 'pending' AND completion_wake = 'always'
@@ -247,16 +252,10 @@ mod tests {
         store
             .create_thread(
                 NewThread {
-                    project_id: project.project_id,
-                    parent_thread_id: None,
                     title: "Parent".into(),
                     agent_id: "claude".into(),
-                    model_id: None,
-                    effort: None,
                     permission_mode: PermissionMode::Auto,
-                    interaction_mode: Default::default(),
-                    created_by: Default::default(),
-                    creation_source: Default::default(),
+                    ..crate::store::fixtures::new_thread(project.project_id)
                 },
                 0,
             )
@@ -301,16 +300,10 @@ mod tests {
         let child = store
             .create_thread(
                 NewThread {
-                    project_id: store.thread(&owner).unwrap().project_id,
                     parent_thread_id: Some(owner.clone()),
                     title: "Child".into(),
-                    agent_id: "fake".into(),
-                    model_id: None,
-                    effort: None,
                     permission_mode: PermissionMode::Auto,
-                    interaction_mode: Default::default(),
-                    created_by: Default::default(),
-                    creation_source: Default::default(),
+                    ..crate::store::fixtures::new_thread(store.thread(&owner).unwrap().project_id)
                 },
                 1,
             )

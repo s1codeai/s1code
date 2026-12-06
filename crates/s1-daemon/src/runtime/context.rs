@@ -43,7 +43,7 @@ fn escape_attribute(value: &str) -> String {
 }
 
 fn display_kind(kind: &str) -> String {
-    crate::text::capitalize(&kind.replace('-', " "))
+    s1_provider::text::capitalize(&kind.replace('-', " "))
 }
 
 fn marker(kind: &str, label: &str, context_id: &str) -> String {

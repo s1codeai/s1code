@@ -1,0 +1,185 @@
+use std::future::{Future, ready};
+use std::path::Path;
+use std::sync::Arc;
+
+use s1_protocol::ops::{
+    AcpRegistryList, AcpRegistryPrepare, AgentList, AgentRefresh, AgentWorkspaceCatalog,
+    CheckpointRollback, DaemonInfoGet, EditorList, EditorOpen, Empty, GitActionInfoGet,
+    GitCommitCreate, GitCommitMessageGenerate, GitCommitsList, GitDiffGet, GitPull, GitPush,
+    GitRefsList, GitStatusRefresh, GitSummaryGet, Hello, MessageSend, PermissionResolve,
+    ProjectCreate, ProjectEnsureScratch, ProjectRemove, ProjectUpdate, ProjectWorktreeRefsGet,
+    ProviderLogin, ProviderRefresh, QuestionAnswer, RunCancel, SettingsGet, SettingsUpdate,
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, ThreadContextGet,
+    ThreadCreate, ThreadDelete, ThreadFork, ThreadMoveToWorktree, ThreadProvision, ThreadUpdate,
+    ToolOutputImageRead, UsageSummaryGet, WorkspaceEntriesList, WorkspaceFileRead,
+    WorkspaceImageRead, WorkspaceSearchQuery, WorktreeBulkPreview, WorktreeBulkRemove,
+    WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh, WorktreeRemove,
+    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+};
+use s1_protocol::rpc::{Op, Request};
+use s1_protocol::{ErrorCode, RpcError};
+use serde_json::Value;
+
+use crate::engine::Engine;
+use crate::workspace::MoveOrigin;
+
+async fn run<'a, O, F, Fut>(
+    engine: &'a Arc<Engine>,
+    request: &Request,
+    handler: F,
+) -> Result<Value, RpcError>
+where
+    O: Op,
+    F: FnOnce(&'a Arc<Engine>, O::Params) -> Fut,
+    Fut: Future<Output = Result<O::Output, RpcError>>,
+{
+    let params = request.params::<O>()?;
+    respond::<O>(handler(engine, params).await)
+}
+
+fn respond<O: Op>(result: Result<O::Output, RpcError>) -> Result<Value, RpcError> {
+    result.and_then(|output| serde_json::to_value(output).map_err(RpcError::internal))
+}
+
+fn done(result: Result<(), RpcError>) -> Result<Empty, RpcError> {
+    result.map(|()| Empty {})
+}
+
+macro_rules! routes {
+    (
+        without_params { $($bare:ident => $bare_handler:expr,)+ }
+        inline { $($inline:ident => $inline_handler:expr,)+ }
+        detached { $($detached:ident => $detached_handler:expr,)+ }
+    ) => {
+        #[cfg(test)]
+        const ROUTED: &[&str] = &[$($bare::NAME,)+ $($inline::NAME,)+ $($detached::NAME,)+];
+
+        const DETACHED: &[&str] = &[$($detached::NAME,)+];
+
+        pub(crate) async fn handle(
+            engine: &Arc<Engine>,
+            request: &Request,
+        ) -> Result<Value, RpcError> {
+            match request.op.as_str() {
+                $($bare::NAME => respond::<$bare>(Ok(($bare_handler)(engine))),)+
+                $($inline::NAME => run::<$inline, _, _>(engine, request, $inline_handler).await,)+
+                $($detached::NAME => {
+                    run::<$detached, _, _>(engine, request, $detached_handler).await
+                })+
+                other => Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
+            }
+        }
+    };
+}
+
+routes! {
+    without_params {
+        AgentList => |e: &Arc<Engine>| e.agents(),
+        SettingsGet => |e: &Arc<Engine>| e.settings(),
+        DaemonInfoGet => |e: &Arc<Engine>| e.daemon_info(),
+    }
+    inline {
+        Hello => |e, p| ready(e.hello(p)),
+        AgentWorkspaceCatalog => |e, p| e.workspace_catalog(p),
+        SettingsUpdate => |e, p| e.update_settings(p),
+        UsageSummaryGet => |e, p| e.usage_summary(p),
+        ProjectCreate => |e, p| ready(e.create_project(p)),
+        ProjectUpdate => |e, p| ready(e.update_project(p)),
+        ProjectRemove => |e, p| async move { done(e.remove_project(p).await) },
+        ProjectEnsureScratch => |e, _| e.ensure_scratch_project(),
+        ProjectWorktreeRefsGet => |e, p| e.project_worktree_refs(p),
+        ThreadUpdate => |e, p| async move { e.update_thread(&p).await },
+        ThreadContextGet => |e, p| ready(e.thread_context(&p.thread_id)),
+        RunCancel => |e, p| ready(done(e.cancel_run(&p.thread_id))),
+        QuestionAnswer => |e, p| async move { done(e.answer_client_question(p).await) },
+        PermissionResolve => |e, p| async move {
+            done(e.resolve_permission(p.request_id, p.decision, None).await)
+        },
+        CheckpointRollback => |e, p| e.roll_back(p),
+        WorkspaceEntriesList => |e, p| e.workspace_entries(p),
+        WorkspaceSearchQuery => |e, p| e.search_workspace(p),
+        WorkspaceFileRead => |e, p| ready(e.read_workspace_file(&p)),
+        WorkspaceImageRead => |e, p| ready(e.read_workspace_image(&p)),
+        ToolOutputImageRead => |e, p| e.read_tool_output_image(p),
+        EditorList => |e, _| ready(Ok(e.editors())),
+        EditorOpen => |e, p| ready(done(e.open_editor(&p))),
+        GitSummaryGet => |e, p| async move { e.thread_git(&p.thread_id)?.summary().await },
+        GitDiffGet => |e, p| async move { e.git_diff(&p).await },
+        GitRefsList => |e, p| async move { e.thread_git(&p.thread_id)?.refs().await },
+        GitCommitsList => |e, p| async move {
+            e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
+        },
+        GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
+        WorktreeSetupCancel => |e, p| ready(done(e.cancel_setup(&p.thread_id))),
+        TerminalList => |e, p| e.list_terminals(p),
+        TerminalWrite => |e, p| async move { done(e.write_terminal(p).await) },
+        TerminalResize => |e, p| {
+            ready(done(e.terminals().resize(&p.terminal_id, p.cols, p.rows)))
+        },
+        TerminalClose => |e, p| ready(done(e.terminals().close(&p.terminal_id))),
+    }
+    detached {
+        AcpRegistryList => |e, _| e.acp_registry_list(),
+        AcpRegistryPrepare => |e, p| e.acp_registry_prepare(p),
+        AgentRefresh => |e, _| e.refresh_all_agents(),
+        ProviderRefresh => |e, p| e.refresh_provider(p),
+        ProviderLogin => |e, p| e.provider_login(p),
+        ThreadCreate => |e, p| e.create_thread(p),
+        ThreadProvision => |e, p| e.provision_thread(p),
+        ThreadFork => |e, p| async move { e.fork_thread(&p).await },
+        ThreadDelete => |e, p| async move { e.delete_thread(&p.thread_id).await },
+        ThreadMoveToWorktree => |e, p| e.move_to_worktree(p, MoveOrigin::Client),
+        MessageSend => |e, p| e.accept_message(p),
+        GitStatusRefresh => |e, p| e.refresh_git_status(p.thread_id),
+        GitCommitCreate => |e, p| e.commit_checkout(p),
+        GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
+        GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
+        GitPush => |e, p| e.push_checkout(p),
+        TerminalOpen => |e, p| e.open_terminal(p),
+        WorktreeList => |e, _| e.managed_worktrees(),
+        WorktreeRefresh => |e, _| async move {
+            e.worktree_sizes.clear();
+            e.managed_worktrees().await
+        },
+        WorktreeRemove => |e, p| async move {
+            e.remove_managed_worktree(Path::new(&p.path)).await
+        },
+        WorktreeRestore => |e, p| async move { done(e.restore_worktree(&p.thread_id).await) },
+        WorktreeSetupRetry => |e, p| async move { done(e.resume_setup(&p.thread_id, false).await) },
+        WorktreeSetupLocal => |e, p| async move { done(e.resume_setup(&p.thread_id, true).await) },
+        WorktreeBulkPreview => |e, p| async move {
+            e.preview_bulk_worktree_removal(&p.project_id).await
+        },
+        WorktreeBulkRemove => |e, p| e.remove_previewed_worktrees(p),
+        WorktreeClearCaches => |e, p| e.clear_worktree_caches(p),
+        WorktreeCleanup => |e, _| e.run_manual_worktree_cleanup(),
+    }
+}
+
+pub(crate) fn is_detached(op: &str) -> bool {
+    DETACHED.contains(&op)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DETACHED, ROUTED};
+    use crate::rpc::server::SESSION_OPS;
+
+    #[test]
+    fn every_declared_op_is_routed_exactly_once() {
+        for name in s1_protocol::ops::NAMES {
+            let routes = ROUTED.iter().chain(SESSION_OPS).filter(|op| *op == name);
+            assert_eq!(routes.count(), 1, "{name} must be routed exactly once");
+        }
+        assert_eq!(
+            ROUTED.len() + SESSION_OPS.len(),
+            s1_protocol::ops::NAMES.len()
+        );
+    }
+
+    #[test]
+    fn detached_ops_are_engine_routes() {
+        assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
+        assert_eq!(DETACHED.len(), 27);
+    }
+}

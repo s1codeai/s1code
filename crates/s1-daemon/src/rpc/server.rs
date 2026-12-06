@@ -3,13 +3,9 @@ use std::sync::Arc;
 
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{
-    Empty, EnvSubscribe, GitCommitCreate, GitCommitMessageGenerate, GitPull, GitPush,
-    GitStatusRefresh, Hello, HistoryPage, ThreadCreate, ThreadDelete, ThreadFork, ThreadHistory,
-    ThreadMoveToWorktree, ThreadSubscribe, ThreadSubscription, ThreadUnsubscribe,
-    WorktreeBulkPreview, WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList,
-    WorktreeRefresh, WorktreeRemove, WorktreeRestore,
+    Empty, EnvSubscribe, Hello, HistoryPage, TerminalAttach, TerminalDetach, ThreadHistory,
+    ThreadSubscribe, ThreadSubscription, ThreadUnsubscribe,
 };
-use s1_protocol::ops::{ProviderLogin, TerminalAttach, TerminalDetach, TerminalOpen};
 use s1_protocol::rpc::{EventFrame, Op, Request, Response, ServerMessage, StreamId};
 use s1_protocol::{ErrorCode, RpcError};
 use s1_transport::{Connection, LocalListener, TransportError};
@@ -20,6 +16,16 @@ use crate::engine::Engine;
 
 const SNAPSHOT_ITEMS: u32 = 50;
 const CATCHUP_LIMIT: u64 = 2000;
+
+#[cfg(test)]
+pub(crate) const SESSION_OPS: &[&str] = &[
+    EnvSubscribe::NAME,
+    ThreadSubscribe::NAME,
+    ThreadUnsubscribe::NAME,
+    TerminalAttach::NAME,
+    TerminalDetach::NAME,
+    ThreadHistory::NAME,
+];
 
 pub async fn serve(engine: Arc<Engine>, listener: LocalListener) {
     loop {
@@ -98,6 +104,18 @@ fn response(id: &str, result: Result<serde_json::Value, RpcError>) -> ServerMess
 }
 
 impl Session {
+    fn track(&mut self, stream: StreamId, task: JoinHandle<()>) {
+        if let Some(old) = self.subscriptions.insert(stream, task) {
+            old.abort();
+        }
+    }
+
+    fn untrack(&mut self, stream: &StreamId) {
+        if let Some(task) = self.subscriptions.remove(stream) {
+            task.abort();
+        }
+    }
+
     fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
         let _ = self.out.send(response(id, result));
     }
@@ -120,9 +138,7 @@ impl Session {
             ThreadSubscribe::NAME => self.subscribe_thread(&request),
             ThreadUnsubscribe::NAME => {
                 let result = request.params::<ThreadUnsubscribe>().map(|p| {
-                    if let Some(task) = self.subscriptions.remove(&StreamId::Thread(p.thread_id)) {
-                        task.abort();
-                    }
+                    self.untrack(&StreamId::Thread(p.thread_id));
                     serde_json::json!(Empty {})
                 });
                 self.reply(&request.id, result);
@@ -140,22 +156,14 @@ impl Session {
                 match attached {
                     Ok((value, stream, forward)) => {
                         self.reply(&request.id, Ok(value));
-                        if let Some(old) = self.subscriptions.insert(stream, tokio::spawn(forward))
-                        {
-                            old.abort();
-                        }
+                        self.track(stream, tokio::spawn(forward));
                     }
                     Err(err) => self.reply(&request.id, Err(err)),
                 }
             }
             TerminalDetach::NAME => {
                 let result = request.params::<TerminalDetach>().map(|p| {
-                    if let Some(task) = self
-                        .subscriptions
-                        .remove(&StreamId::Terminal(p.terminal_id))
-                    {
-                        task.abort();
-                    }
+                    self.untrack(&StreamId::Terminal(p.terminal_id));
                     serde_json::json!(Empty {})
                 });
                 self.reply(&request.id, result);
@@ -181,33 +189,7 @@ impl Session {
                 });
                 self.reply(&request.id, result);
             }
-            GitCommitCreate::NAME
-            | GitCommitMessageGenerate::NAME
-            | GitPull::NAME
-            | GitPush::NAME
-            | GitStatusRefresh::NAME
-            | TerminalOpen::NAME
-            | ProviderLogin::NAME
-            | s1_protocol::ops::AcpRegistryList::NAME
-            | s1_protocol::ops::AcpRegistryPrepare::NAME
-            | s1_protocol::ops::AgentRefresh::NAME
-            | s1_protocol::ops::ProviderRefresh::NAME
-            | s1_protocol::ops::ThreadProvision::NAME
-            | s1_protocol::ops::WorktreeSetupRetry::NAME
-            | s1_protocol::ops::WorktreeSetupLocal::NAME
-            | s1_protocol::ops::MessageSend::NAME
-            | ThreadCreate::NAME
-            | ThreadDelete::NAME
-            | ThreadFork::NAME
-            | ThreadMoveToWorktree::NAME
-            | WorktreeBulkPreview::NAME
-            | WorktreeBulkRemove::NAME
-            | WorktreeCleanup::NAME
-            | WorktreeClearCaches::NAME
-            | WorktreeList::NAME
-            | WorktreeRefresh::NAME
-            | WorktreeRemove::NAME
-            | WorktreeRestore::NAME => {
+            op if crate::rpc::dispatch::is_detached(op) => {
                 let engine = self.engine.clone();
                 let out = self.out.downgrade();
                 tokio::spawn(async move {
@@ -255,9 +237,7 @@ impl Session {
                 }
             }
         });
-        if let Some(old) = self.subscriptions.insert(StreamId::Env, task) {
-            old.abort();
-        }
+        self.track(StreamId::Env, task);
     }
 
     fn subscribe_thread(&mut self, request: &Request) {
@@ -325,9 +305,7 @@ impl Session {
             replay,
             out,
         ));
-        if let Some(old) = self.subscriptions.insert(StreamId::Thread(thread_id), task) {
-            old.abort();
-        }
+        self.track(StreamId::Thread(thread_id), task);
     }
 }
 

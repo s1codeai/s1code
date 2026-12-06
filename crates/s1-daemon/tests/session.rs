@@ -7,7 +7,7 @@ use s1_client_core::net::{
     Link, OfflineReason, SessionConfig, SessionHandle, Update, channel, run,
 };
 use s1_daemon::engine::Engine;
-use s1_daemon::server;
+use s1_daemon::rpc::server;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
 use s1_protocol::event::ThreadEvent;

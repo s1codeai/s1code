@@ -1,5 +1,4 @@
 pub mod attachment;
-pub mod context;
 pub mod delegation;
 pub mod diff;
 pub mod driver;

@@ -54,16 +54,15 @@ struct NpmManifest {
     bin: NpmBin,
 }
 
-fn package_parts<'a>(kind: Distribution<'_>, entry: &'a Package) -> (&'a str, &'a str) {
+fn package_parts<'a>(kind: Distribution<'_>, entry: &'a Package) -> Option<(&'a str, &'a str)> {
     let (name, version) = match kind {
         Distribution::Uvx(_) => entry
             .package
             .rsplit_once("==")
             .or_else(|| entry.package.rsplit_once('@')),
-        _ => entry.package.rsplit_once('@'),
-    }
-    .unwrap();
-    (name, version.trim_start_matches('v'))
+        Distribution::Binary(_) | Distribution::Npx(_) => entry.package.rsplit_once('@'),
+    }?;
+    Some((name, version.trim_start_matches('v')))
 }
 
 async fn npm_commands(
@@ -126,7 +125,7 @@ pub(super) async fn package(
             command.env("PATH", path);
         }
     }
-    let (name, version) = package_parts(distribution, package);
+    let (name, version) = package_parts(distribution, package).ok_or(RegistryError::Catalog)?;
     let unscoped = name.rsplit('/').next().unwrap_or(name);
     let names = match distribution {
         Distribution::Npx(_) => {

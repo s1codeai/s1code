@@ -5,6 +5,8 @@ use s1_protocol::task::{TransferKind, TransferStatus};
 
 use super::{Store, StoreResult, parse_column};
 
+use crate::sync::LockExt;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContextTransfer {
     pub transfer_id: String,
@@ -17,6 +19,30 @@ pub struct ContextTransfer {
     pub created_by: Actor,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl ContextTransfer {
+    pub(crate) fn pending(
+        kind: TransferKind,
+        source: &ThreadId,
+        target: &ThreadId,
+        source_run_id: Option<TurnId>,
+        created_by: Actor,
+        at: Timestamp,
+    ) -> Self {
+        Self {
+            transfer_id: crate::mcp::tools::transfer::transfer_id(kind, source, target),
+            kind,
+            source_thread_id: source.clone(),
+            target_thread_id: target.clone(),
+            source_run_id,
+            status: TransferStatus::Pending,
+            error: None,
+            created_by,
+            created_at: at,
+            updated_at: at,
+        }
+    }
 }
 
 const COLUMNS: &str =
@@ -40,7 +66,7 @@ fn read_transfer(row: &Row<'_>) -> rusqlite::Result<ContextTransfer> {
 
 impl Store {
     pub fn insert_transfer(&self, transfer: &ContextTransfer) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             &format!("INSERT INTO context_transfers ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
             params![
                 transfer.transfer_id,
@@ -63,12 +89,15 @@ impl Store {
         filter: &str,
         thread: &ThreadId,
     ) -> StoreResult<Vec<ContextTransfer>> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM context_transfers WHERE {filter} ORDER BY created_at, rowid"
-        ))?;
-        let rows = stmt.query_map([thread.as_str()], read_transfer)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let conn = self.conn.locked();
+        super::row::list(
+            &conn,
+            &format!(
+                "SELECT {COLUMNS} FROM context_transfers WHERE {filter} ORDER BY created_at, rowid"
+            ),
+            [thread.as_str()],
+            read_transfer,
+        )
     }
 
     pub fn transfers_touching(&self, thread: &ThreadId) -> StoreResult<Vec<ContextTransfer>> {
@@ -86,7 +115,7 @@ impl Store {
         error: Option<&str>,
         at: Timestamp,
     ) -> StoreResult<()> {
-        self.lock().execute(
+        self.conn.locked().execute(
             "UPDATE context_transfers SET status = ?2, error = COALESCE(?3, error), updated_at = ?4
              WHERE transfer_id = ?1",
             params![transfer_id, status.as_str(), error, at],

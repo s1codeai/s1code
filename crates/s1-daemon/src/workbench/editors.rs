@@ -173,7 +173,13 @@ pub fn command(
                 args: vec!["-a".into(), "Terminal".into(), text(dir)],
             });
         }
-        _ => {}
+        EditorKind::Cursor
+        | EditorKind::Vscode
+        | EditorKind::Zed
+        | EditorKind::Windsurf
+        | EditorKind::Xcode
+        | EditorKind::Sublime
+        | EditorKind::Intellij => {}
     }
     let Some(cli) = detected.cli.clone() else {
         let app = detected.app.as_deref()?;

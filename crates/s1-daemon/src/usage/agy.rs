@@ -5,7 +5,7 @@ use std::{fs, io};
 
 use rusqlite::{Connection, OpenFlags};
 
-use crate::usage_logs::{Record, usage};
+use crate::usage::logs::{Record, Tokens};
 
 #[derive(Clone, Copy)]
 enum Field<'a> {
@@ -70,7 +70,7 @@ impl<'a> Fields<'a> {
     fn bytes(&self, number: u64) -> Option<&'a [u8]> {
         match self.values(number).next()? {
             Field::Bytes(bytes) => Some(bytes),
-            _ => None,
+            Field::Number(_) => None,
         }
     }
 
@@ -203,24 +203,64 @@ struct Candidate {
     record: Record,
 }
 
+#[derive(Clone, Copy)]
+enum Shape {
+    Generation,
+    Step,
+}
+
+struct Layout {
+    model_id: u64,
+    model_name: u64,
+    model_alias: u64,
+    usage: u64,
+    retries: u64,
+}
+
+impl Shape {
+    fn layout(self) -> Layout {
+        match self {
+            Self::Generation => Layout {
+                model_id: 3,
+                model_name: 19,
+                model_alias: 21,
+                usage: 4,
+                retries: 17,
+            },
+            Self::Step => Layout {
+                model_id: 1,
+                model_name: 12,
+                model_alias: 8,
+                usage: 9,
+                retries: 28,
+            },
+        }
+    }
+}
+
 fn decode(
     bytes: &[u8],
-    step: bool,
+    shape: Shape,
     fallback: i64,
     models: &mut HashMap<u64, Option<String>>,
 ) -> Option<Vec<Candidate>> {
+    let layout = shape.layout();
     let root = Fields::parse(bytes)?;
-    let row = if step { root } else { root.nested(1)? };
-    let model_fields = if step {
-        row.nested(24).unwrap_or_default()
-    } else {
-        Fields::default()
+    let (row, model_fields) = match shape {
+        Shape::Generation => (root.nested(1)?, Fields::default()),
+        Shape::Step => {
+            let model_fields = root.nested(24).unwrap_or_default();
+            (root, model_fields)
+        }
     };
-    let model_data = if step { &model_fields } else { &row };
-    let model_id = model_data.number(if step { 1 } else { 3 });
+    let model_data = match shape {
+        Shape::Generation => &row,
+        Shape::Step => &model_fields,
+    };
+    let model_id = model_data.number(layout.model_id);
     let model = model_data
-        .text(if step { 12 } else { 19 })
-        .or_else(|| model_data.text(if step { 8 } else { 21 }))
+        .text(layout.model_name)
+        .or_else(|| model_data.text(layout.model_alias))
         .filter(|value| !value.starts_with("MODEL_"))
         .map(normalize);
     if model_id > 0
@@ -234,22 +274,20 @@ fn decode(
             *held = None;
         }
     }
-    let at = if step {
-        row.nested(8)
+    let at = match shape {
+        Shape::Generation => row.nested(9).and_then(|v| v.nested(4)?.timestamp()),
+        Shape::Step => row
+            .nested(8)
             .and_then(|v| v.timestamp())
-            .or_else(|| row.nested(1)?.timestamp())
-    } else {
-        row.nested(9).and_then(|v| v.nested(4)?.timestamp())
+            .or_else(|| row.nested(1)?.timestamp()),
     }
     .unwrap_or(fallback);
-    let retries = row
-        .values(if step { 28 } else { 17 })
-        .filter_map(|field| match field {
-            Field::Bytes(bytes) => Fields::parse(bytes)?.bytes(2),
-            _ => None,
-        });
+    let retries = row.values(layout.retries).filter_map(|field| match field {
+        Field::Bytes(bytes) => Fields::parse(bytes)?.bytes(2),
+        Field::Number(_) => None,
+    });
     let records = row
-        .bytes(if step { 9 } else { 4 })
+        .bytes(layout.usage)
         .into_iter()
         .chain(retries)
         .filter_map(|bytes| {
@@ -264,14 +302,14 @@ fn decode(
                 record: Record {
                     at,
                     model,
-                    usage: usage(
-                        data.number(2),
-                        data.number(5),
-                        data.number(4),
+                    usage: Tokens {
+                        fresh: data.number(2),
+                        read: data.number(5),
+                        write: data.number(4),
                         output,
-                        0,
-                        None,
-                    ),
+                        write_1h: 0,
+                    }
+                    .usage(None),
                     keys: [11, 12, 7]
                         .into_iter()
                         .filter_map(|key| Some(format!("{key}:{}", data.text(key)?)))
@@ -290,7 +328,7 @@ pub(crate) fn wal(path: &Path) -> PathBuf {
     wal.into()
 }
 
-pub(crate) fn read(path: &Path, modified: Option<SystemTime>) -> io::Result<Vec<Record>> {
+pub(super) fn read(path: &Path, modified: Option<SystemTime>) -> io::Result<Vec<Record>> {
     let journal = wal(path);
     let work = tempfile::tempdir()?;
     let copy = work.path().join("conversation.db");
@@ -323,11 +361,14 @@ pub(crate) fn read(path: &Path, modified: Option<SystemTime>) -> io::Result<Vec<
         .unwrap_or_default();
     let mut models = HashMap::new();
     let mut candidates = Vec::new();
-    for (query, step) in [
-        ("SELECT data FROM gen_metadata ORDER BY rowid", false),
+    for (query, shape) in [
+        (
+            "SELECT data FROM gen_metadata ORDER BY rowid",
+            Shape::Generation,
+        ),
         (
             "SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY rowid",
-            true,
+            Shape::Step,
         ),
     ] {
         let Ok(mut stmt) = db.prepare(query) else {
@@ -338,7 +379,7 @@ pub(crate) fn read(path: &Path, modified: Option<SystemTime>) -> io::Result<Vec<
             .map_err(io::Error::other)?;
         for bytes in rows.flatten() {
             candidates.extend(
-                decode(&bytes, step, fallback, &mut models)
+                decode(&bytes, shape, fallback, &mut models)
                     .into_iter()
                     .flatten(),
             );

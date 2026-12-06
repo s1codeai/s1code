@@ -1,6 +1,7 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
-pub const SCHEMA_VERSION: i64 = 23;
+#[cfg(test)]
+const SCHEMA_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -206,103 +207,27 @@ pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
-    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version < 1 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V1)?;
-        tx.pragma_update(None, "user_version", 1)?;
-        tx.commit()?;
-    }
-    if version < 2 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V2)?;
-        tx.pragma_update(None, "user_version", 2)?;
-        tx.commit()?;
-    }
-    let main_v3 = version == 3 && !conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'delegated_tasks')",
-        [],
-        |row| row.get::<_, bool>(0),
-    )?;
-    if version < 3 || main_v3 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V3)?;
-        tx.pragma_update(None, "user_version", 3)?;
-        tx.commit()?;
-    }
-    if version < 4 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V4)?;
-        tx.pragma_update(None, "user_version", 4)?;
-        tx.commit()?;
-    }
-    if version < 5 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V5)?;
-        tx.pragma_update(None, "user_version", 5)?;
-        tx.commit()?;
-    }
-    if version < 6 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(SCHEMA_V6)?;
-        tx.pragma_update(None, "user_version", 6)?;
-        tx.commit()?;
-    }
-    if version < 7 {
-        let tx = conn.transaction()?;
-        for (table, column) in [
-            ("threads", "pinned_at"),
-            ("turns", "context_tokens"),
-            ("turns", "context_window"),
-        ] {
-            let present: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
-                [table, column],
-                |r| r.get(0),
-            )?;
-            if !present {
-                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
-            }
-        }
-        tx.pragma_update(None, "user_version", 7)?;
-        tx.commit()?;
-    }
-    if version < 8 {
-        let tx = conn.transaction()?;
-        tx.execute_batch("ALTER TABLE threads ADD COLUMN git_status TEXT;")?;
-        tx.pragma_update(None, "user_version", 8)?;
-        tx.commit()?;
-    }
-    if version < 9 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE threads ADD COLUMN context_agent_id TEXT;
+enum Step {
+    Sql(&'static str),
+    Run(fn(&Transaction) -> rusqlite::Result<()>),
+}
+
+const MIGRATIONS: &[(i64, Step)] = &[
+    (1, Step::Sql(SCHEMA_V1)),
+    (2, Step::Sql(SCHEMA_V2)),
+    (3, Step::Sql(SCHEMA_V3)),
+    (4, Step::Sql(SCHEMA_V4)),
+    (5, Step::Sql(SCHEMA_V5)),
+    (6, Step::Sql(SCHEMA_V6)),
+    (7, Step::Run(add_turn_and_pin_columns)),
+    (8, Step::Sql("ALTER TABLE threads ADD COLUMN git_status TEXT;")),
+    (9, Step::Sql("ALTER TABLE threads ADD COLUMN context_agent_id TEXT;
              UPDATE threads SET context_agent_id = agent_id
              WHERE agent_session_id IS NOT NULL OR EXISTS
-               (SELECT 1 FROM thread_items WHERE thread_items.thread_id = threads.thread_id AND kind = 'user_msg');",
-        )?;
-        tx.pragma_update(None, "user_version", 9)?;
-        tx.commit()?;
-    }
-    if version < 10 {
-        let tx = conn.transaction()?;
-        tx.execute_batch("ALTER TABLE threads ADD COLUMN context_report TEXT;")?;
-        tx.pragma_update(None, "user_version", 10)?;
-        tx.commit()?;
-    }
-    if version < 11 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'workspace';",
-        )?;
-        tx.pragma_update(None, "user_version", 11)?;
-        tx.commit()?;
-    }
-    if version < 12 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE checkpoints (
+               (SELECT 1 FROM thread_items WHERE thread_items.thread_id = threads.thread_id AND kind = 'user_msg');")),
+    (10, Step::Sql("ALTER TABLE threads ADD COLUMN context_report TEXT;")),
+    (11, Step::Sql("ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'workspace';")),
+    (12, Step::Sql("CREATE TABLE checkpoints (
                 thread_id   TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
                 ordinal     INTEGER NOT NULL,
                 turn_id     TEXT,
@@ -319,23 +244,9 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
              ALTER TABLE turns ADD COLUMN agent_id TEXT;
              ALTER TABLE turns ADD COLUMN native_turn_id TEXT;
              ALTER TABLE turns ADD COLUMN rolled_back_at INTEGER;
-             ALTER TABLE threads ADD COLUMN resume_at TEXT;",
-        )?;
-        tx.pragma_update(None, "user_version", 12)?;
-        tx.commit()?;
-    }
-    if version < 13 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE threads ADD COLUMN name_worktree_branch INTEGER NOT NULL DEFAULT 0;",
-        )?;
-        tx.pragma_update(None, "user_version", 13)?;
-        tx.commit()?;
-    }
-    if version < 14 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE threads ADD COLUMN worktree_removed INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE threads ADD COLUMN resume_at TEXT;")),
+    (13, Step::Sql("ALTER TABLE threads ADD COLUMN name_worktree_branch INTEGER NOT NULL DEFAULT 0;")),
+    (14, Step::Sql("ALTER TABLE threads ADD COLUMN worktree_removed INTEGER NOT NULL DEFAULT 0;
              CREATE TABLE deleted_worktrees (
                  path TEXT PRIMARY KEY,
                  project_id TEXT NOT NULL,
@@ -345,110 +256,90 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
              CREATE TABLE worktree_cleanup_report (
                  id INTEGER PRIMARY KEY CHECK(id = 1),
                  payload TEXT NOT NULL
-             );",
-        )?;
-        tx.pragma_update(None, "user_version", 14)?;
-        tx.commit()?;
-    }
-    if version < 15 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE worktree_claims (
+             );")),
+    (15, Step::Sql("CREATE TABLE worktree_claims (
                 path TEXT PRIMARY KEY,
                 repository TEXT NOT NULL,
                 branch TEXT NOT NULL,
                 lock_reason TEXT NOT NULL,
                 interrupted INTEGER NOT NULL DEFAULT 0
-             );",
-        )?;
-        tx.pragma_update(None, "user_version", 15)?;
-        tx.commit()?;
-    }
-    if version < 16 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE provisioned_worktrees (
+             );")),
+    (16, Step::Sql("CREATE TABLE provisioned_worktrees (
                 path TEXT PRIMARY KEY,
                 identity TEXT NOT NULL
-             );",
-        )?;
-        tx.pragma_update(None, "user_version", 16)?;
-        tx.commit()?;
-    }
-    if version < 17 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE threads ADD COLUMN worktree_recovery TEXT;
+             );")),
+    (17, Step::Sql("ALTER TABLE threads ADD COLUMN worktree_recovery TEXT;
              ALTER TABLE provisioned_worktrees ADD COLUMN base_oid TEXT;
              ALTER TABLE provisioned_worktrees ADD COLUMN published_ref TEXT;
              ALTER TABLE worktree_claims ADD COLUMN base_oid TEXT;
              ALTER TABLE worktree_claims ADD COLUMN branch_oid TEXT;
-             ALTER TABLE worktree_claims ADD COLUMN rollback_failed INTEGER NOT NULL DEFAULT 0;",
-        )?;
-        tx.pragma_update(None, "user_version", 17)?;
-        tx.commit()?;
-    }
-    if version < 18 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE worktree_automatic_report (
+             ALTER TABLE worktree_claims ADD COLUMN rollback_failed INTEGER NOT NULL DEFAULT 0;")),
+    (18, Step::Sql("CREATE TABLE worktree_automatic_report (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 payload TEXT NOT NULL
-             );",
-        )?;
-        tx.pragma_update(None, "user_version", 18)?;
-        tx.commit()?;
-    }
-    if version < 19 {
-        let tx = conn.transaction()?;
-        tx.execute(
-            "ALTER TABLE provisioned_worktrees ADD COLUMN removal_incomplete INTEGER NOT NULL DEFAULT 0",
-            [],
-        )?;
-        tx.pragma_update(None, "user_version", 19)?;
-        tx.commit()?;
-    }
-    if version < 20 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE threads ADD COLUMN worktree_setup TEXT;
+             );")),
+    (19, Step::Sql("ALTER TABLE provisioned_worktrees ADD COLUMN removal_incomplete INTEGER NOT NULL DEFAULT 0")),
+    (20, Step::Sql("ALTER TABLE threads ADD COLUMN worktree_setup TEXT;
             ALTER TABLE threads ADD COLUMN worktree_strategy TEXT;
-            ALTER TABLE worktree_claims ADD COLUMN rename_to TEXT;",
-        )?;
-        tx.pragma_update(None, "user_version", 20)?;
-        tx.commit()?;
-    }
-    if version < 21 {
-        let tx = conn.transaction()?;
-        tx.execute_batch("ALTER TABLE turns ADD COLUMN stream_ms INTEGER;")?;
-        tx.pragma_update(None, "user_version", 21)?;
-        tx.commit()?;
-    }
-    if version < 22 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "ALTER TABLE turns ADD COLUMN model_id TEXT;
+            ALTER TABLE worktree_claims ADD COLUMN rename_to TEXT;")),
+    (21, Step::Sql("ALTER TABLE turns ADD COLUMN stream_ms INTEGER;")),
+    (22, Step::Sql("ALTER TABLE turns ADD COLUMN model_id TEXT;
              ALTER TABLE turns ADD COLUMN cache_read_tokens INTEGER;
              ALTER TABLE turns ADD COLUMN cache_write_tokens INTEGER;
              ALTER TABLE turns ADD COLUMN cache_write_1h_tokens INTEGER;
-             ALTER TABLE turns ADD COLUMN cost_nanos INTEGER;",
-        )?;
-        tx.pragma_update(None, "user_version", 22)?;
-        tx.commit()?;
-    }
-    if version < 23 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(
-            "UPDATE turns SET cost_nanos = NULL WHERE cost_nanos IS NOT NULL;
+             ALTER TABLE turns ADD COLUMN cost_nanos INTEGER;")),
+    (23, Step::Sql("UPDATE turns SET cost_nanos = NULL WHERE cost_nanos IS NOT NULL;
              UPDATE turns AS t SET cost_nanos = json_extract(e.payload_json, '$.usage.reported_cost_nanos')
                FROM thread_events AS e WHERE e.event_type = 'turn_ended'
                  AND e.thread_id = t.thread_id AND json_extract(e.payload_json, '$.turn_id') = t.turn_id
-                 AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';",
-        )?;
-        tx.pragma_update(None, "user_version", 23)?;
-        tx.commit()?;
+                 AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';")),
+];
+
+pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let repair_v3 = version == 3 && !has_delegated_tasks(conn)?;
+    for (target, step) in MIGRATIONS {
+        if version < *target || (*target == 3 && repair_v3) {
+            apply(conn, *target, step)?;
+        }
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))
+}
+
+fn has_delegated_tasks(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'delegated_tasks')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )
+}
+
+fn apply(conn: &mut Connection, target: i64, step: &Step) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    match step {
+        Step::Sql(sql) => tx.execute_batch(sql)?,
+        Step::Run(run) => run(&tx)?,
+    }
+    tx.pragma_update(None, "user_version", target)?;
+    tx.commit()
+}
+
+fn add_turn_and_pin_columns(tx: &Transaction) -> rusqlite::Result<()> {
+    for (table, column) in [
+        ("threads", "pinned_at"),
+        ("turns", "context_tokens"),
+        ("turns", "context_window"),
+    ] {
+        let present: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
+            [table, column],
+            |r| r.get(0),
+        )?;
+        if !present {
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER"))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -460,15 +351,15 @@ mod tests {
         for (version, fixture) in [
             (
                 7,
-                include_bytes!("../tests/fixtures/schema-v7.sqlite3").as_slice(),
+                include_bytes!("../../tests/fixtures/schema-v7.sqlite3").as_slice(),
             ),
             (
                 8,
-                include_bytes!("../tests/fixtures/schema-v8.sqlite3").as_slice(),
+                include_bytes!("../../tests/fixtures/schema-v8.sqlite3").as_slice(),
             ),
             (
                 9,
-                include_bytes!("../tests/fixtures/schema-v9.sqlite3").as_slice(),
+                include_bytes!("../../tests/fixtures/schema-v9.sqlite3").as_slice(),
             ),
         ] {
             let dir = tempfile::tempdir().unwrap();
@@ -623,6 +514,12 @@ mod tests {
                 .unwrap();
             conn.execute("DELETE FROM delegated_tasks", []).unwrap();
         }
+    }
+
+    #[test]
+    fn migration_versions_are_contiguous() {
+        let versions: Vec<i64> = MIGRATIONS.iter().map(|(version, _)| *version).collect();
+        assert_eq!(versions, (1..=SCHEMA_VERSION).collect::<Vec<_>>());
     }
 
     #[test]
