@@ -130,6 +130,38 @@ commit = "a5ec55d521e2f03cdd68f9bf0caf7ed16c0122a1"
 note = "基于补丁，未改动行无法展开到 hunk 之外；最新一轮由客户端从对话 hunk 拼出。"
 date = "2026-12-04"
 
+[items."M13.1"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+commit = "ff67a1b"
+note = "AgentInfo 携带 UsageLimits 快照（五小时、每周窗口与获取时间）并经环境流推送；Daemon 按实例缓存在内存，重启后不保留，缓存快照与 probeFailed 状态尚未实现。"
+date = "2026-12-06"
+
+[items."M13.2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+commit = "ff67a1b"
+note = "Claude 读对话里的 rate_limit_event（未接 get_usage 控制请求）；Codex 探测时调用 account/rateLimits/read，会话中合并 account/rateLimits/updated。"
+date = "2026-12-06"
+
+[items."M13.3"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+note = "用量页、详情卡摘要与 ⌘K「打开用量」已在 PR 36 交付；输入框旁的琥珀色阈值提示与系统通知未做。"
+date = "2026-12-06"
+
+[items."M13.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+commit = "ff67a1b"
+date = "2026-12-06"
+
+[items."M13.H1"]
+status = "doing"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+note = "Fake 上下文画像已上报额度窗口并在轮次中更新；带 exhausted 等分支的 /usage 场景与虚拟时钟尚未实现。"
+date = "2026-12-06"
+
 [items."M2.1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/16"
@@ -353,13 +385,14 @@ date = "2026-12-04"
 
 [items."M8.1"]
 status = "doing"
-note = "M11.1 已交付 `Capabilities`（权限档位、plan、插话、提问、附件类型、额度上报、rollback）并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。"
-date = "2026-12-05"
+note = "Capabilities 已声明权限档位、plan、插话、提问、附件类型、额度上报、rollback，PR 36 增加 compact 与 auto_compact 并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。"
+date = "2026-12-06"
 
 [items."M8.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
-note = "ACP 驱动已在 `s1-provider::acp` 随 agy 落地（initialize、新建与加载会话、prompt、权限、set_mode、set_model、cancel、HTTP mcpServers），未拆 s1-acp crate；尚缺通用 ACP 入口（见 M8.7）与 v2 协商回落。"
+commit = "2345d03"
+note = "ACP 驱动拆为 s1-acp crate：通用入口、v2 协商失败回落 v1、通用 ACP 与 dsh 照 T3 在客户端执行四档策略。"
 date = "2026-12-06"
 
 [items."M8.3"]
@@ -397,13 +430,28 @@ date = "2026-12-06"
 [items."M8.H1"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
-note = "agy 的真实录制（agy-edit、agy-subagent）已在 s1-provider 单测里回放；取消、审批等待中断与会话加载尚未覆盖。"
+commit = "2345d03"
+note = "s1-acp 的回放测试覆盖握手、纯文本轮次、权限、取消、配置失败与 /compact；agy 真实录制在单测里回放，会话加载与审批等待中断尚未覆盖。"
 date = "2026-12-06"
 
 [items."M8.T23"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
 note = "agy 已用真实安装录制；dsh 尚未录制。"
+date = "2026-12-06"
+
+[items."M9.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/39"
+commit = "8dbe622"
+note = "PR 32 只合入了叠加分支；PR 39 移植到智能体提供方与用量页结构，Agents 与 Models 互链因页面已合并而取消。"
+date = "2026-12-06"
+
+[items."M9.11"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/36"
+commit = "ff67a1b"
+note = "ACP 侧不按厂商分支：Agent 广告 /compact 即可用；Codex、agy、dsh、pi、OpenCode 不支持自动压缩开关。"
 date = "2026-12-06"
 
 [items."M9.3"]
@@ -414,6 +462,8 @@ note = "输入框 @ 菜单的文件组走 Daemon `workspace.search`，插入相�
 date = "2026-12-05"
 
 [items."M9.6"]
-status = "doing"
-note = "设置页已有搜索索引（`settings-search`）；M12 新增面板的 `⌘K` 入口未核对。"
-date = "2026-12-05"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/39"
+commit = "8dbe622"
+note = "设置搜索覆盖全部页面与智能体提供方各行；⌘K 有「打开用量」与提供方入口。"
+date = "2026-12-06"
