@@ -463,8 +463,15 @@ mod tests {
         });
         revision.seal = Some(check::seal(&revision));
         let problems = check::check(&[revision], &StatusFile::default());
-        for needle in ["more than one block", "unknown item `M1.9`", "unknown block or item `B9`"] {
-            assert!(problems.iter().any(|p| p.contains(needle)), "{needle}: {problems:?}");
+        for needle in [
+            "more than one block",
+            "unknown item `M1.9`",
+            "unknown block or item `B9`",
+        ] {
+            assert!(
+                problems.iter().any(|p| p.contains(needle)),
+                "{needle}: {problems:?}"
+            );
         }
     }
 
