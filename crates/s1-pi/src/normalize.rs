@@ -1,6 +1,8 @@
+use std::collections::HashSet;
+
 use base64::Engine;
 use s1_protocol::item::{ActionCode, ItemBody};
-use s1_protocol::model::ModelInfo;
+use s1_protocol::model::{ModelInfo, ServiceTier};
 use s1_protocol::shell::effective_words;
 use s1_provider::output::from_text;
 use s1_provider::{ApprovalRequest, SavedAttachment};
@@ -102,8 +104,7 @@ pub fn extract_text(result: &Value) -> Option<String> {
     }
 }
 
-pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
-    let value: Value = serde_json::from_str(payload).ok()?;
+pub(crate) fn approval_request(id: String, value: &Value) -> ApprovalRequest {
     let tool_name = value["toolName"].as_str().unwrap_or("tool");
     let input = &value["input"];
     let action = classify_tool(tool_name, input);
@@ -112,8 +113,9 @@ pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
         .as_str()
         .or_else(|| input["file_path"].as_str())
         .map(str::to_owned);
-    let offers_session = action != ActionCode::Delete;
-    Some(ApprovalRequest {
+    let offers_session =
+        s1_protocol::permission::SessionScope::for_request(action, command.as_deref()).is_some();
+    ApprovalRequest {
         request_key: id,
         tool_key: value["toolCallId"].as_str().map(str::to_owned),
         action,
@@ -123,8 +125,8 @@ pub fn parse_approval(id: String, payload: &str) -> Option<ApprovalRequest> {
         cwd: None,
         offers_session,
         session_covers_kind: false,
-        always_ask: false,
-    })
+        always_ask: true,
+    }
 }
 
 pub fn encode_images(attachments: &[SavedAttachment]) -> Vec<Value> {
@@ -144,35 +146,77 @@ pub fn encode_images(attachments: &[SavedAttachment]) -> Vec<Value> {
         .collect()
 }
 
-pub fn parse_models(data: &Value, default_levels: &[String]) -> Vec<ModelInfo> {
-    let Some(list) = data["models"].as_array() else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter_map(|entry| {
-            let id = entry["id"].as_str()?;
-            let provider = entry["provider"].as_str();
-            let model_id = match provider {
-                Some(p) if !p.is_empty() && !id.contains('/') => format!("{p}/{id}"),
-                _ => id.to_owned(),
-            };
-            let name = entry["name"].as_str().unwrap_or(id);
-            let reasoning = entry["reasoning"].as_bool().unwrap_or(false);
-            let efforts = if reasoning {
-                if default_levels.is_empty() {
-                    THINKING_LEVELS.iter().map(|s| (*s).to_owned()).collect()
-                } else {
-                    default_levels.to_vec()
-                }
-            } else {
-                Vec::new()
-            };
-            Some(ModelInfo {
-                efforts,
-                ..ModelInfo::new(&model_id, name)
-            })
-        })
-        .collect()
+pub fn parse_models(data: &Value, state: &Value) -> Option<Vec<ModelInfo>> {
+    let list = data["models"].as_array()?;
+    let mut seen = HashSet::new();
+    let mut models = Vec::new();
+    for entry in list {
+        let provider = entry["provider"]
+            .as_str()
+            .filter(|name| !name.trim().is_empty())?;
+        let id = entry["id"].as_str().filter(|id| !id.trim().is_empty())?;
+        let slug = format!("{provider}/{id}");
+        if !seen.insert(slug.clone()) {
+            continue;
+        }
+        let name = entry["name"].as_str().unwrap_or(&slug);
+        let mut model = ModelInfo::new(&slug, name);
+        if entry["reasoning"] == true {
+            let level_map = entry["thinkingLevelMap"].as_object();
+            model.efforts = THINKING_LEVELS
+                .iter()
+                .copied()
+                .filter(|level| match level_map.and_then(|map| map.get(*level)) {
+                    Some(value) => !value.is_null(),
+                    None => !matches!(*level, "xhigh" | "max"),
+                })
+                .map(str::to_owned)
+                .collect();
+            if state["model"]["id"] == id
+                && state["model"]["provider"] == provider
+                && let Some(level) = state["thinkingLevel"].as_str()
+                && let Some(index) = THINKING_LEVELS
+                    .iter()
+                    .position(|candidate| *candidate == level)
+            {
+                model.default_effort = THINKING_LEVELS[index..]
+                    .iter()
+                    .chain(THINKING_LEVELS[..index].iter().rev())
+                    .find(|candidate| model.efforts.iter().any(|option| option == **candidate))
+                    .map(|level| (*level).to_owned());
+            }
+        }
+        if let Some(tiers) = entry["serviceTiers"].as_array() {
+            let mut seen = HashSet::from(["default"]);
+            model.service_tiers = tiers
+                .iter()
+                .filter_map(|tier| {
+                    let id = tier["id"]
+                        .as_str()
+                        .filter(|id| !id.trim().is_empty() && seen.insert(id))?;
+                    let name = tier["name"]
+                        .as_str()
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or(id);
+                    Some(ServiceTier {
+                        id: id.to_owned(),
+                        name: name.to_owned(),
+                    })
+                })
+                .collect();
+            if !model.service_tiers.is_empty() {
+                model.service_tiers.insert(
+                    0,
+                    ServiceTier {
+                        id: "default".into(),
+                        name: "Standard".into(),
+                    },
+                );
+            }
+        }
+        models.push(model);
+    }
+    Some(models)
 }
 
 pub fn split_model_ref(model: &str) -> Option<(&str, &str)> {

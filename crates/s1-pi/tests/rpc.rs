@@ -68,8 +68,8 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
 
         let set_model = read_frame(&mut lines).await;
         assert_eq!(set_model["type"], "set_model");
-        assert_eq!(set_model["provider"], "anthropic");
-        assert_eq!(set_model["modelId"], "claude-sonnet-4");
+        assert_eq!(set_model["provider"], "gateway");
+        assert_eq!(set_model["modelId"], "org/model");
         write_frame(
             &mut server_w,
             &json!({"id": set_model["id"], "type": "response", "command": "set_model", "success": true}),
@@ -82,6 +82,15 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
         write_frame(
             &mut server_w,
             &json!({"id": set_think["id"], "type": "response", "command": "set_thinking_level", "success": true}),
+        )
+        .await;
+
+        let tier = read_frame(&mut lines).await;
+        assert_eq!(tier["type"], "prompt");
+        assert_eq!(tier["message"], "/s1-service-tier fast");
+        write_frame(
+            &mut server_w,
+            &json!({"id": tier["id"], "type": "response", "command": "prompt", "success": true}),
         )
         .await;
 
@@ -113,9 +122,9 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
             &json!({
                 "type": "extension_ui_request",
                 "id": "ui-1",
-                "method": "select",
-                "title": format!("{APPROVAL_PREFIX}{approval_payload}"),
-                "options": ["allow_once", "allow_session", "deny"]
+                "method": "confirm",
+                "title": "Allow bash?",
+                "message": format!("{APPROVAL_PREFIX}{approval_payload}")
             }),
         )
         .await;
@@ -123,11 +132,41 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
         let ui_reply = read_frame(&mut lines).await;
         assert_eq!(ui_reply["type"], "extension_ui_response");
         assert_eq!(ui_reply["id"], "ui-1");
-        assert_eq!(ui_reply["value"], "allow_once");
+        assert_eq!(ui_reply["confirmed"], true);
 
-        let steer = read_frame(&mut lines).await;
+        write_frame(
+            &mut server_w,
+            &json!({
+                "type": "extension_ui_request",
+                "id": "ui-repeat",
+                "method": "confirm",
+                "message": format!("{APPROVAL_PREFIX}{}", approval_payload.replace("tc-1", "tc-2"))
+            }),
+        )
+        .await;
+        let (mut repeat, mut steer) = (read_frame(&mut lines).await, read_frame(&mut lines).await);
+        if repeat["type"] == "steer" {
+            std::mem::swap(&mut repeat, &mut steer);
+        }
+        assert_eq!(repeat["id"], "ui-repeat");
+        assert_eq!(repeat["confirmed"], true);
+
         assert_eq!(steer["type"], "steer");
         assert_eq!(steer["message"], "Also check lint");
+        let changed_payload = approval_payload.replace("cargo test", "cargo test --all");
+        write_frame(
+            &mut server_w,
+            &json!({
+                "type": "extension_ui_request",
+                "id": "ui-changed",
+                "method": "confirm",
+                "message": format!("{APPROVAL_PREFIX}{changed_payload}")
+            }),
+        )
+        .await;
+        let changed = read_frame(&mut lines).await;
+        assert_eq!(changed["id"], "ui-changed");
+        assert_eq!(changed["confirmed"], false);
         write_frame(
             &mut server_w,
             &json!({"id": steer["id"], "type": "response", "command": "steer", "success": false, "error": "queue full"}),
@@ -156,15 +195,9 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
         .await;
     });
 
-    let mut handle = session::start_io(
-        base_config(),
-        client_w,
-        BufReader::new(client_r),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), false)
+        .await
+        .unwrap();
 
     assert!(matches!(
         handle.events.recv().await,
@@ -172,9 +205,9 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
     ));
 
     handle.send(DriverCommand::Configure(TurnOptions {
-        model: Some("anthropic/claude-sonnet-4".into()),
+        model: Some("gateway/org/model".into()),
         effort: Some("high".into()),
-        service_tier: None,
+        service_tier: Some("fast".into()),
     }));
     handle.send(DriverCommand::prompt("Run tests"));
 
@@ -196,12 +229,25 @@ async fn streams_text_thinking_tools_approvals_and_steer() {
             } => saw_text.push_str(&delta),
             DriverEvent::Approval(req) => {
                 assert_eq!(req.action, ActionCode::Execute);
-                assert_eq!(req.command.as_deref(), Some("cargo test"));
-                handle.send(DriverCommand::Answer {
-                    request_key: req.request_key,
-                    decision: Decision::AllowOnce,
-                });
-                handle.send(DriverCommand::prompt("Also check lint"));
+                assert!(req.always_ask);
+                match req.request_key.as_str() {
+                    "ui-1" => {
+                        assert_eq!(req.command.as_deref(), Some("cargo test"));
+                        handle.send(DriverCommand::Answer {
+                            request_key: req.request_key,
+                            decision: Decision::AllowSession,
+                        });
+                        handle.send(DriverCommand::prompt("Also check lint"));
+                    }
+                    "ui-changed" => {
+                        assert_eq!(req.command.as_deref(), Some("cargo test --all"));
+                        handle.send(DriverCommand::Answer {
+                            request_key: req.request_key,
+                            decision: Decision::Deny,
+                        });
+                    }
+                    other => panic!("Unexpected confirmation: {other}"),
+                }
             }
             DriverEvent::SteerRejected { text, .. } => {
                 assert_eq!(text, "Also check lint");
@@ -258,7 +304,7 @@ async fn interrupt_cancels_pending_approval_and_aborts_turn() {
         let payload = json!({"toolCallId": "tc-del", "toolName": "bash", "input": {"command": "rm -rf build"}}).to_string();
         write_frame(
             &mut server_w,
-            &json!({"type": "extension_ui_request", "id": "ui-del", "method": "select", "title": format!("{APPROVAL_PREFIX}{payload}"), "options": ["allow_once", "allow_session", "deny"]}),
+            &json!({"type": "extension_ui_request", "id": "ui-del", "method": "confirm", "title": "Allow bash?", "message": format!("{APPROVAL_PREFIX}{payload}")}),
         )
         .await;
         let clear = read_frame(&mut lines).await;
@@ -275,15 +321,9 @@ async fn interrupt_cancels_pending_approval_and_aborts_turn() {
         .await;
     });
 
-    let mut handle = session::start_io(
-        base_config(),
-        client_w,
-        BufReader::new(client_r),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), false)
+        .await
+        .unwrap();
     let _ = handle.events.recv().await;
     handle.send(DriverCommand::prompt("Clean up"));
     let mut withdrew = false;
@@ -321,14 +361,276 @@ async fn local_pi_passive_probe_creates_no_session_files() {
         "PI_CODING_AGENT_DIR".into(),
         agent_dir.to_string_lossy().into_owned(),
     );
-    let status = PiProvider::new()
-        .probe(LaunchCommand {
-            program: "pi".into(),
-            args: vec![],
-            env,
-        })
-        .await;
+    let extension = dir.path().join("must-not-run.ts");
+    let marker = dir.path().join("ran");
+    std::fs::write(
+        &extension,
+        format!(
+            "import fs from 'node:fs'; export default () => fs.writeFileSync({}, 'started');",
+            serde_json::to_string(&marker).unwrap(),
+        ),
+    )
+    .unwrap();
+    let mut launch = LaunchCommand {
+        program: "pi".into(),
+        args: vec![
+            "--extension".into(),
+            extension.to_string_lossy().into_owned(),
+        ],
+        env,
+    };
+    let status = PiProvider::new().probe(launch.clone()).await;
     assert!(status.installed);
     assert!(status.version.is_some());
+    assert!(status.authenticated.is_some());
     assert!(!agent_dir.join("sessions").exists());
+    assert!(!marker.exists());
+
+    if let Ok(provider) = std::env::var("S1_PI_LIVE_PROVIDER") {
+        launch.env = std::env::vars().collect();
+        let status = PiProvider::new().probe(launch).await;
+        assert_eq!(status.authenticated, Some(true));
+        assert_eq!(status.account.kind.as_deref(), Some("pi"));
+        assert!(status.models.iter().any(|model| {
+            model
+                .model_id
+                .split_once('/')
+                .is_some_and(|(name, _)| name == provider)
+        }));
+    }
+}
+
+async fn replay_recording(
+    recording: &'static str,
+    legacy: bool,
+) -> (s1_provider::DriverHandle, tokio::task::JoinHandle<()>) {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (client_r, client_w) = tokio::io::split(client);
+    let (server_r, mut server_w) = tokio::io::split(server);
+    let replay = tokio::spawn(async move {
+        let mut lines = BufReader::new(server_r).lines();
+        for line in recording.lines() {
+            let record: Value = serde_json::from_str(line).unwrap();
+            if record["send"]["id"] == "levels-4" {
+                break;
+            }
+            if let Some(expected) = record.get("send") {
+                assert_eq!(&read_frame(&mut lines).await, expected);
+            } else {
+                write_frame(&mut server_w, &record["receive"]).await;
+            }
+        }
+    });
+    let mut handle = session::start_io(base_config(), client_w, BufReader::new(client_r), legacy)
+        .await
+        .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::Ready { .. })
+    ));
+    (handle, replay)
+}
+
+#[tokio::test]
+async fn replays_real_pi_command_acknowledgements() {
+    for (recording, legacy) in [
+        (include_str!("fixtures/command-0.73.1.jsonl"), true),
+        (include_str!("fixtures/command-1.8.0.jsonl"), false),
+    ] {
+        let (mut handle, replay) = replay_recording(recording, legacy).await;
+        handle.send(DriverCommand::prompt("/s1-record"));
+        assert!(matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(2), handle.events.recv()).await,
+            Ok(Some(DriverEvent::TurnEnded {
+                stop: StopReason::EndTurn,
+                ..
+            }))
+        ));
+        replay.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn replays_real_pi_turns_with_mcp_and_confirmation() {
+    for (recording, legacy) in [
+        (include_str!("fixtures/turn-1.8.0.jsonl"), false),
+        (include_str!("fixtures/turn-0.73.1.jsonl"), true),
+    ] {
+        let (mut handle, replay) = replay_recording(recording, legacy).await;
+        handle.send(DriverCommand::prompt("Run the fixture tools."));
+        let mut saw_mcp = false;
+        let mut saw_denial = false;
+        let mut text = String::new();
+        loop {
+            match tokio::time::timeout(std::time::Duration::from_secs(2), handle.events.recv())
+                .await
+                .unwrap()
+                .unwrap()
+            {
+                DriverEvent::Approval(req) => {
+                    assert_eq!(req.command.as_deref(), Some("echo test"));
+                    handle.send(DriverCommand::Answer {
+                        request_key: req.request_key,
+                        decision: Decision::Deny,
+                    });
+                }
+                DriverEvent::Tool {
+                    status: ItemStatus::Failed,
+                    body: ItemBody::ExecCommand { command, .. },
+                    ..
+                } => {
+                    assert_eq!(command, "echo test");
+                    saw_denial = true;
+                }
+                DriverEvent::Tool {
+                    status: ItemStatus::Completed,
+                    body:
+                        ItemBody::Generic {
+                            tool,
+                            result: Some(result),
+                            ..
+                        },
+                    ..
+                } => {
+                    assert_eq!(tool, "mcp__s1code__lookup");
+                    assert_eq!(result, "fixture result");
+                    saw_mcp = true;
+                }
+                DriverEvent::Text {
+                    channel: DeltaChannel::Message,
+                    delta,
+                    ..
+                } => text.push_str(&delta),
+                DriverEvent::TurnEnded { stop, .. } => {
+                    assert_eq!(stop, StopReason::EndTurn);
+                    break;
+                }
+                DriverEvent::Exited { detail } => panic!("{detail}"),
+                _ => {}
+            }
+        }
+        assert!(saw_mcp && saw_denial);
+        assert_eq!(text, "Fixture complete.");
+        replay.await.unwrap();
+    }
+}
+
+fn script(directory: &std::path::Path, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = directory.join("pi");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn probe_declines_project_trust_and_keeps_slash_model_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = script(
+        dir.path(),
+        r#"
+if [ "$1" = "--version" ]; then
+  echo 1.8.0 >&2
+  exit 0
+fi
+case " $* " in
+  *" --offline "*) ;;
+  *) exit 1 ;;
+esac
+case " $* " in
+  *" --no-approve "*) ;;
+  *) echo "Project trust"; exit 0 ;;
+esac
+while read -r line; do
+  case "$line" in
+    *get_state*) echo '{"type":"response","command":"get_state","success":true,"data":{}}' ;;
+    *get_available_thinking_levels*) echo '{"type":"response","command":"get_available_thinking_levels","success":false,"error":"Unknown command: get_available_thinking_levels"}' ;;
+    *get_available_models*) echo '{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"gateway","id":"org/model","reasoning":true}]}}' ;;
+  esac
+done
+"#,
+    );
+    let status = PiProvider::new()
+        .probe(LaunchCommand {
+            program,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(status.authenticated, Some(true));
+    assert_eq!(status.account.kind.as_deref(), Some("pi"));
+    assert_eq!(status.models[0].model_id, "gateway/org/model");
+}
+
+#[tokio::test]
+async fn resume_falls_back_and_mode_change_reopens_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let stale = dir.path().join("stale.jsonl");
+    let active = dir.path().join("active.jsonl");
+    let active = active
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join("active.jsonl");
+    let header = json!({"type": "session", "cwd": dir.path()}).to_string();
+    std::fs::write(&stale, format!("{header}\n")).unwrap();
+    std::fs::write(&active, format!("{header}\n")).unwrap();
+    let program = script(
+        dir.path(),
+        r#"
+if [ "$1" = "--version" ]; then
+  echo 1.8.0
+  exit 0
+fi
+case " $* " in
+  *"stale.jsonl "*) exit 1 ;;
+esac
+while read -r line; do
+  case "$line" in
+    *get_state*)
+      id=${line#*\"id\":\"}
+      id=${id%%\"*}
+      echo "{\"id\":\"$id\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionFile\":\"$PWD/active.jsonl\"}}"
+      ;;
+    *prompt*)
+      if [ "$S1_PI_MODE" = "full_access" ]; then
+        echo '{"type":"agent_settled","aborted":false}'
+      else
+        exit 1
+      fi
+      ;;
+  esac
+done
+"#,
+    );
+    let mut handle = PiProvider::new()
+        .start(SessionConfig {
+            cwd: dir.path().to_path_buf(),
+            program,
+            resume: Some(stale.to_string_lossy().into_owned()),
+            ..base_config()
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::ResumeFailed { .. })
+    ));
+    assert!(
+        matches!(handle.events.recv().await, Some(DriverEvent::Ready { native_id }) if native_id == active.to_string_lossy())
+    );
+    handle.send(DriverCommand::SetMode(PermissionMode::FullAccess));
+    handle.send(DriverCommand::prompt("Check mode"));
+    assert!(
+        matches!(handle.events.recv().await, Some(DriverEvent::Ready { native_id }) if native_id == active.to_string_lossy())
+    );
+    assert!(matches!(
+        handle.events.recv().await,
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    ));
+    handle.send(DriverCommand::Shutdown);
 }

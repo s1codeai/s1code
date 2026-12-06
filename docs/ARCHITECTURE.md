@@ -305,7 +305,7 @@ Thread 流的订阅规则：
 | Codex | `s1-codex` | 所有 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
 | Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（v2 回落 v1）；`agy models` 被动探测；3 档权限映射 |
 | DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话与存储目录重定向到临时目录；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume` |
-| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程 | 严格 JSONL RPC；随会话注入 TypeScript 扩展通过 `registerMcpServer` 桥接 `/mcp`、经 `tool_call` + `extension_ui_request` 承担审批；3 档权限（无 `auto`）；`--no-session` + `PI_OFFLINE=1` 被动探测 |
+| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程，换权限档时带当前会话重启 | JSONL RPC；会话扩展通过 HTTP 请求 `/mcp`，pi 0.99 起支持延迟加载工具；通过 `tool_call` 和 `ctx.ui.confirm` 审批；3 档权限（无 `auto`）；探测带 `--no-session`、`--offline` 和 `--no-extensions` |
 | OpenCode | `s1-opencode` | 同一启动配置的 Thread 共用托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_PASSWORD`），最后一个使用者释放后空闲 30 秒退出 | OpenCode 2.x HTTP + SSE。MCP 按工作目录注册，权限规则只放行当前 Thread 的托管 MCP。权限档位与 Plan 模式通过会话规则设置 |
 | 通用 ACP | `s1-acp` | 按 `agents.toml` 中 `kind = "acp"` 启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
 
@@ -394,6 +394,7 @@ Agent 默认继承用户本机的 `~/.claude`、`~/.codex` 配置（含 hooks）
 - **本会话允许的范围**是「工具类别 + 可执行名或命令前缀」，写入该 Thread 的内存白名单，不扩大到同类别的其他命令。删除类操作不提供本会话允许。
 - 回答 Agent 时用 T3 的应答体：Claude 的 `can_use_tool` 回 `allow` / `deny` 控制响应，Codex 回 `accept` / `acceptForSession` / `decline`。Claude 的本会话允许把权限更新的目标设为 `session`，Codex 的 `acceptForSession` 按 T3 的做法同时交给 Codex。
 - 需要人工确认的请求落盘到 `pending_permissions`，同时进入 Thread 流与环境流。客户端掉线不影响挂起；重连后立即呈现。
+- pi 由会话扩展判断自动放行范围。`approval-required` 放行内置只读工具与桥接服务明确标注只读的工具；自动接受编辑档额外放行工作目录内的内置编辑和写入。本会话允许只覆盖相同工具与相同参数，换档重启后清除。
 
 ### 10.4 子 Thread
 
