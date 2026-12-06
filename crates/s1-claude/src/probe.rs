@@ -437,26 +437,58 @@ fn account_metadata(account: Option<&Value>, custom_endpoint: bool) -> ProviderA
     } else if non_empty(account, "apiKeySource").is_some_and(|source| source != "none") {
         (Some("apiKey".into()), Some("Claude API Key".into()))
     } else if let Some(plan) = non_empty(account, "subscriptionType") {
-        let normalized = plan.to_ascii_lowercase().replace([' ', '_', '-'], "");
-        let product = match normalized.as_str() {
-            "claudemaxsubscription" | "claudemax5xsubscription" | "max" | "maxplan" | "max5" => {
-                "Max"
-            }
-            "claudemax20xsubscription" | "max20" => "Ultra",
-            "claudeenterprisesubscription" | "enterprise" => "Enterprise",
-            "claudeteamsubscription" | "team" => "Team",
-            "claudeprosubscription" | "pro" => "Pro",
-            "claudefreesubscription" | "free" => "Free",
-            _ => plan.as_str(),
-        };
-        (
-            Some(plan.clone()),
-            Some(format!("Claude {product} Subscription")),
-        )
+        (Some(plan.clone()), Some(subscription_label(&plan)))
     } else {
         (None, None)
     };
     ProviderAccount { kind, label, email }
+}
+
+fn compact(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '_' | '-'))
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn title_case(value: &str) -> String {
+    value
+        .split([' ', '_', '-'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn subscription_label(plan: &str) -> String {
+    let known = match compact(plan).as_str() {
+        "claudemaxsubscription" | "claudemax5xsubscription" | "max" | "maxplan" | "max5" => {
+            Some("Max")
+        }
+        "claudemax20xsubscription" | "max20" => Some("Ultra"),
+        "claudeenterprisesubscription" | "enterprise" => Some("Enterprise"),
+        "claudeteamsubscription" | "team" => Some("Team"),
+        "claudeprosubscription" | "pro" => Some("Pro"),
+        "claudefreesubscription" | "free" => Some("Free"),
+        _ => None,
+    };
+    let label = known.map_or_else(|| title_case(plan), str::to_owned);
+    let normalized = compact(&label);
+    match (
+        normalized.starts_with("claude"),
+        normalized.ends_with("subscription"),
+    ) {
+        (true, true) => label,
+        (true, false) => format!("{label} Subscription"),
+        (false, true) => format!("Claude {label}"),
+        (false, false) => format!("Claude {label} Subscription"),
+    }
 }
 
 pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
@@ -560,6 +592,31 @@ mod tests {
         assert_eq!(parse_version("x2.0.1 1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(parse_version("1.2.34abc"), None);
         assert_eq!(parse_version("no version"), None);
+    }
+
+    #[test]
+    fn subscription_labels_follow_t3() {
+        assert_eq!(
+            subscription_label("Claude Ultra"),
+            "Claude Ultra Subscription"
+        );
+        assert_eq!(subscription_label("max"), "Claude Max Subscription");
+        assert_eq!(
+            subscription_label("claude_max_20x_subscription"),
+            "Claude Ultra Subscription"
+        );
+        assert_eq!(
+            subscription_label("Claude Pro Subscription"),
+            "Claude Pro Subscription"
+        );
+        assert_eq!(
+            subscription_label("business_subscription"),
+            "Claude Business Subscription"
+        );
+        assert_eq!(
+            subscription_label("team plus"),
+            "Claude Team Plus Subscription"
+        );
     }
 
     #[test]
