@@ -91,6 +91,8 @@ fn provider_health(
         (Error, Some(ShadowHomeInvalid))
     } else if !installed {
         (Error, Some(CliMissing))
+    } else if result.is_some_and(|(s, _, _)| s.version_unsupported) {
+        (Error, Some(VersionUnsupported))
     } else if auth.status == ProviderAuthStatus::Unauthenticated {
         (Warning, Some(SignInRequired))
     } else if kind == AgentKind::Agy && auth.status == ProviderAuthStatus::Unknown {
@@ -617,6 +619,7 @@ mod tests {
     fn status(version: &str, authenticated: bool, calls: &Calls) -> Arc<dyn Provider> {
         Arc::new(StaticProvider(
             ProviderStatus {
+                version_unsupported: false,
                 account: Default::default(),
                 installed: true,
                 version: Some(version.into()),
@@ -679,6 +682,22 @@ mod tests {
                 .unwrap()
                 .state,
             ProviderState::Disabled
+        );
+    }
+
+    #[test]
+    fn unsupported_versions_are_errors_that_ask_for_an_upgrade() {
+        let status = ProviderStatus {
+            installed: true,
+            version: Some("1.19.6".into()),
+            version_unsupported: true,
+            ..ProviderStatus::default()
+        };
+        let health = provider_health(AgentKind::Opencode, true, Some(&(status, 1, false))).unwrap();
+        assert_eq!(health.state, ProviderState::Error);
+        assert_eq!(
+            health.message,
+            Some(ProviderStatusMessage::VersionUnsupported)
         );
     }
 

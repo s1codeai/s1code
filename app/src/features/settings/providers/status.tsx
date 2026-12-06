@@ -11,6 +11,7 @@ export function providerSummary(agent: AgentView, detail: boolean): string {
   if (health.state === "disabled") return t("settings.provider.disabled");
   if (health.message === "shadowHomeInvalid") return t("settings.provider.shadowHomeInvalid");
   if (!health.installed) return t("settings.provider.notFound");
+  if (health.message === "versionUnsupported") return t("settings.provider.versionUnsupported");
   const label = health.authType === "customEndpoint" ? t("settings.provider.customEndpoint")
     : (health.authType === "oauth-personal" && agent.kind === "agy") ? t("settings.provider.googleAccount")
     : health.authLabel || health.authType;

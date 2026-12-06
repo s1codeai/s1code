@@ -91,10 +91,10 @@ impl ManagedServer {
                 return Err(error);
             }
         };
-        if !version.starts_with("2.") {
+        if !crate::probe::supported(&version) {
             stop_process(&mut child).await;
             return Err(StartError::Failed(format!(
-                "OpenCode 2.x required, found {version}"
+                "OpenCode {version} is no longer supported. Upgrade OpenCode to the latest version."
             )));
         }
         let (activity, active) = watch::channel(Some(0));

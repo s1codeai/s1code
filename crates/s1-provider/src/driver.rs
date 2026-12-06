@@ -246,6 +246,7 @@ pub struct ProviderStatus {
     pub authenticated: Option<bool>,
     pub models: Vec<ModelInfo>,
     pub account: ProviderAccount,
+    pub version_unsupported: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

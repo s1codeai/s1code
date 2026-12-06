@@ -47,10 +47,10 @@ impl OpencodeProvider {
         }
         if version.is_none()
             && let Some(version) = probe::opencode_version(command).await
-            && version.starts_with("1.")
+            && !probe::supported(&version)
         {
             return Err(StartError::Failed(format!(
-                "OpenCode 2.x required, found {version}"
+                "OpenCode {version} is no longer supported. Upgrade OpenCode to the latest version."
             )));
         }
         let spawned = ManagedServer::spawn(command).await?;
@@ -109,8 +109,11 @@ impl Provider for OpencodeProvider {
             let Some(version) = probe::opencode_version(&command).await else {
                 return ProviderStatus::default();
             };
-            if !version.starts_with("2.") {
-                return probe::unavailable(version);
+            if !probe::supported(&version) {
+                return ProviderStatus {
+                    version_unsupported: true,
+                    ..probe::unavailable(version)
+                };
             }
             match provider.ensure_server(&command, Some(&version)).await {
                 Ok((server, _lease)) => probe::server_status(&server).await,

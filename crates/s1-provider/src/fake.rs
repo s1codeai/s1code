@@ -279,6 +279,7 @@ impl Provider for FakeProvider {
     fn probe(&self, _command: LaunchCommand) -> BoxFuture<ProviderStatus> {
         Box::pin(async {
             ProviderStatus {
+                version_unsupported: false,
                 account: Default::default(),
                 installed: true,
                 version: None,

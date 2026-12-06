@@ -388,6 +388,7 @@ pub enum ProviderStatusMessage {
     SignInUnchecked,
     CheckIncomplete,
     ShadowHomeInvalid,
+    VersionUnsupported,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

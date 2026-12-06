@@ -10,6 +10,14 @@ use crate::http::Client;
 use crate::normalize::parse_models;
 use crate::server::ManagedServer;
 
+pub(crate) fn supported(version: &str) -> bool {
+    version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 2)
+}
+
 pub(crate) fn unavailable(version: String) -> ProviderStatus {
     ProviderStatus {
         installed: true,
@@ -129,4 +137,18 @@ pub(crate) async fn opencode_version(command: &LaunchCommand) -> Option<String> 
         .unwrap_or(&line)
         .trim_start_matches('v');
     (!version.is_empty()).then(|| version.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supported;
+
+    #[test]
+    fn only_opencode_2_and_later_are_supported() {
+        assert!(supported("2.4.5"));
+        assert!(supported("3.0.0"));
+        assert!(!supported("1.19.6"));
+        assert!(!supported("0.9.0"));
+        assert!(!supported("dev"));
+    }
 }

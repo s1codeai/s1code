@@ -79,6 +79,7 @@ pub fn status_from_account(version: Option<String>, account: &Value) -> Provider
         None
     };
     ProviderStatus {
+        version_unsupported: false,
         account: account_metadata(&account["account"]),
         installed: true,
         version,
@@ -221,6 +222,7 @@ mod tests {
         assert_eq!(
             ready,
             ProviderStatus {
+                version_unsupported: false,
                 account: ProviderAccount {
                     kind: Some("chatgpt".into()),
                     label: Some("ChatGPT Plus Subscription".into()),

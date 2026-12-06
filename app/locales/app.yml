@@ -3956,6 +3956,10 @@ settings.provider.signInUnchecked:
   en: "Installed · Sign-in not checked"
   zh-CN: "已安装 · 未检查登录"
 
+settings.provider.versionUnsupported:
+  en: "Version no longer supported · Upgrade to the latest version"
+  zh-CN: "此版本已不再支持 · 请升级到最新版本"
+
 settings.provider.googleAccount:
   en: "Google account"
   zh-CN: "Google 帐号"

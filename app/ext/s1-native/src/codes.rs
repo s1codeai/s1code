@@ -111,6 +111,7 @@ mirror!(
         SignInUnchecked,
         CheckIncomplete,
         ShadowHomeInvalid,
+        VersionUnsupported,
     }
 );
 
