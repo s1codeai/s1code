@@ -108,7 +108,7 @@ export function AcpRegistrySection(props: {
           <If when={online() && catalog() === null}>
             <Row><Txt tone="3" size="small" pulse>{t("settings.registry.loading")}</Txt></Row>
           </If>
-          <If when={online() && catalog()?.error}>{(error) => (
+          <If when={online() ? catalog()?.error : undefined}>{(error) => (
             <Row>
               <Txt grow tone="destructive" size="small">{failureLabel(error())}</Txt>
               <Button label={t("settings.registry.retry")} onPress={reload} />
