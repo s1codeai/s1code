@@ -37,6 +37,10 @@ const kindDetails: Record<AgentKind, KindDetails> = {
   claude: { homeVariable: "CLAUDE_CONFIG_DIR", homePlaceholder: "~/.claude", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
   codex: { homeVariable: "CODEX_HOME", homePlaceholder: "~/.codex", argsPlaceholder: "-c model_verbosity=low", signInCommand: "codex login" },
   agy: { homeVariable: null, homePlaceholder: "", argsPlaceholder: "", signInCommand: "agy" },
+  dsh: { homeVariable: "DSH_HOME", homePlaceholder: "~/.dsh", argsPlaceholder: "", signInCommand: "dsh web" },
+  pi: { homeVariable: "PI_CODING_AGENT_DIR", homePlaceholder: "~/.pi/agent", argsPlaceholder: "", signInCommand: "pi auth login" },
+  opencode: { homeVariable: null, homePlaceholder: "", argsPlaceholder: "", signInCommand: "opencode auth login" },
+  acp: { homeVariable: null, homePlaceholder: "", argsPlaceholder: "", signInCommand: "" },
   fake: { homeVariable: null, homePlaceholder: "~/.codex", argsPlaceholder: "--fallback-model sonnet", signInCommand: "claude /login" },
 };
 
@@ -49,7 +53,7 @@ function checkedHint(agent: AgentView): string {
 }
 
 const statusHints: Record<AgentStatus, (agent: AgentView) => string> = {
-  unauthenticated: (agent) => t("settings.agent.signInHint", { command: kindDetails[agent.kind].signInCommand }),
+  unauthenticated: (agent) => t("settings.agent.signInHint", { command: kindDetails[agent.kind].signInCommand || agent.command || agent.kind }),
   notInstalled: () => t("settings.agent.missingHint"),
   checking: () => t("settings.status.checking"),
   ready: checkedHint,

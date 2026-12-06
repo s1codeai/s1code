@@ -264,7 +264,7 @@ mod tests {
             "shared-workspace"
         );
         round_trip(
-            &every!(AgentKind: Claude, Codex, Agy, Fake),
+            &every!(AgentKind: Acp, Agy, Claude, Codex, Dsh, Fake, Opencode, Pi),
             AgentKind::as_str,
         );
         round_trip(

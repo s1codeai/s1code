@@ -144,12 +144,19 @@ fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::
     let settings = Arc::new(SettingsStore::load(&home.join("settings.json")));
     let launcher = Launcher::new(registry, env)
         .with_settings(settings)
-        .with_provider(AgentKind::Agy, Arc::new(s1_provider::acp::AgyProvider))
+        .with_provider(AgentKind::Acp, Arc::new(s1_acp::AcpProvider::generic()))
+        .with_provider(AgentKind::Agy, Arc::new(s1_acp::AcpProvider::agy()))
+        .with_provider(AgentKind::Dsh, Arc::new(s1_acp::AcpProvider::dsh()))
         .with_provider(
             AgentKind::Claude,
             Arc::new(s1_claude::ClaudeProvider::new()),
         )
-        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()));
+        .with_provider(AgentKind::Codex, Arc::new(s1_codex::CodexProvider::new()))
+        .with_provider(AgentKind::Pi, Arc::new(s1_pi::PiProvider::new()))
+        .with_provider(
+            AgentKind::Opencode,
+            Arc::new(s1_opencode::OpencodeProvider::new()),
+        );
     #[cfg(feature = "fake-agent")]
     let launcher = launcher.with_provider(
         AgentKind::Fake,

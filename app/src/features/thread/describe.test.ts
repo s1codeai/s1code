@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { setLocale, t } from "nsh/i18n";
-import agyEdit from "../../../../crates/s1-provider/tests/fixtures/agy-edit.json";
+import agyEdit from "../../../../crates/s1-acp/tests/fixtures/agy-edit.json";
 import type { ApprovalView, ItemView, ThreadView } from "../../store/client";
 import { childStatus, describeItem, exploredSummary, subagentActive } from "./describe";
 

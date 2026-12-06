@@ -283,40 +283,62 @@ fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum DriverKind {
+    #[serde(rename = "acp")]
+    Acp,
     #[serde(rename = "agy")]
     Agy,
     #[serde(rename = "claudeAgent")]
     ClaudeAgent,
     #[serde(rename = "codex")]
     Codex,
+    #[serde(rename = "dsh")]
+    Dsh,
     #[serde(rename = "fake")]
     Fake,
+    #[serde(rename = "opencode")]
+    Opencode,
+    #[serde(rename = "pi")]
+    Pi,
 }
 
 impl DriverKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Acp => "acp",
             Self::ClaudeAgent => "claudeAgent",
             Self::Codex => "codex",
+            Self::Dsh => "dsh",
             Self::Fake => "fake",
             Self::Agy => "agy",
+            Self::Opencode => "opencode",
+            Self::Pi => "pi",
         }
     }
 
     pub fn effort_option(self) -> &'static str {
         match self {
             Self::Codex => "reasoningEffort",
-            Self::ClaudeAgent | Self::Fake | Self::Agy => "effort",
+            Self::ClaudeAgent
+            | Self::Fake
+            | Self::Agy
+            | Self::Acp
+            | Self::Dsh
+            | Self::Pi
+            | Self::Opencode => "effort",
         }
     }
 }
 
 pub fn driver_kind(agent: &AgentInfo) -> DriverKind {
     match agent.kind {
+        s1_protocol::AgentKind::Acp => DriverKind::Acp,
         s1_protocol::AgentKind::Agy => DriverKind::Agy,
         s1_protocol::AgentKind::Claude => DriverKind::ClaudeAgent,
         s1_protocol::AgentKind::Codex => DriverKind::Codex,
+        s1_protocol::AgentKind::Dsh => DriverKind::Dsh,
         s1_protocol::AgentKind::Fake => DriverKind::Fake,
+        s1_protocol::AgentKind::Opencode => DriverKind::Opencode,
+        s1_protocol::AgentKind::Pi => DriverKind::Pi,
     }
 }
 

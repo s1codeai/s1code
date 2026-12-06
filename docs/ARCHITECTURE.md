@@ -96,8 +96,11 @@ flowchart LR
 | `crates/s1-protocol` | RPC 信封、归一化事件与条目、DTO、错误码、版本协商 |
 | `crates/s1-transport` | 帧连接与本机 Unix Socket 的监听与连接；§6 设计的 `Transport` 抽象、远程传输、配对与 Noise_IK 将落在这里 |
 | `crates/s1-provider` | 驱动的公共接口（`Provider` trait、会话配置、上报事件、下发命令、状态）、Agent 注册表、登录 shell 环境探测、输出截断与行级 Diff。Daemon 集成测试通过开发依赖启用 `fake-agent`，用 `FakeProvider` 离线验证会话 |
+| `crates/s1-acp` | 通用 ACP 驱动：JSON-RPC stdio 握手（v2 回落 v1）、能力协商、`configOptions`、权限、HTTP `mcpServers` 与声明式配置（内置 `agy`、`dsh` 与自定义 `kind = "acp"`） |
 | `crates/s1-claude` | Claude Code 驱动：照 T3 的方式启动 `claude`，stream-json 收发，归一化与审批 |
 | `crates/s1-codex` | Codex 驱动：共享的 `codex app-server`，JSON-RPC 收发，归一化与审批 |
+| `crates/s1-pi` | pi 原生驱动：`pi --mode rpc` 严格 JSONL、`--extension` 桥接 `/mcp` 与审批、`--no-session` 被动探测 |
+| `crates/s1-opencode` | OpenCode 原生驱动：托管带随机密码的 `opencode serve`（v2 API）、HTTP + SSE 归一化、`/mcp` 与指令注入 |
 | `crates/s1-daemon` | 无头 Daemon（`serve` / `agents` / `chat` CLI；`pair` / `devices` 规划见 §6）、SQLite、编排器与 `/mcp` |
 | `crates/s1-client-core` | 客户端核心：连接管理、同步、把事件折叠成界面可读的状态。不依赖 NSH，可用 `cargo test` 独立测试 |
 | `app/` | NSH mixed 工程。`App.tsx` 是入口，`theme.json` 是设计令牌，`locales/` 是文案 |
@@ -115,7 +118,7 @@ NSH 的 mixed 模板让 `ext/` 下的 crate 自带空的 `[workspace]` 独立构
 ```text
 界面        app/src/features → app/src/ui、app/src/store
 客户端      app/ext/s1-native → s1-client-core
-Daemon      s1-daemon → s1-claude、s1-codex → s1-provider
+Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode → s1-provider
 协议与传输  s1-protocol；s1-transport → s1-wire
 ```
 
@@ -300,6 +303,11 @@ Thread 流的订阅规则：
 | :--- | :--- | :--- | :--- |
 | Claude Code | `s1-claude` | 每个 Thread 一个常驻 `claude` 进程。外层是 T3 的 `/bin/sh` 看护脚本：fd 4 写入 `ready` 后放行，fd 3 断开（Daemon 退出或崩溃）时结束整个进程组 | stream-json，参数、环境与控制消息和 Claude Agent SDK 0.3.321 相同；审批是 CLI 发来的 `can_use_tool` 控制请求 |
 | Codex | `s1-codex` | 所有 Thread 共用一个 `codex app-server -c thread_unload_delay_secs=0`，空闲 2 分钟释放，下次对话自动重启并 `thread/resume` | 按行 JSON-RPC（不带 `jsonrpc` 字段）：`initialize`、`thread/start` / `thread/resume`、`turn/start`、`turn/interrupt`；审批是服务端请求 |
+| Gemini（`agy`） | `s1-acp` | 每个 Thread 一个 `agy acp` 进程 | 标准 ACP JSON-RPC stdio（v2 回落 v1）；`agy models` 被动探测；3 档权限映射 |
+| DeepSeek Harness（`dsh`） | `s1-acp` | 每个 Thread 一个 `dsh --profile acp` 进程 | 标准 ACP JSON-RPC stdio；`--patch` 将被动探测的会话与存储目录重定向到临时目录；通过 `configOptions` 选择模型与推理强度，支持 HTTP `mcpServers` 与 `session/resume` |
+| pi | `s1-pi` | 每个 Thread 一个 `pi --mode rpc` 进程 | 严格 JSONL RPC；随会话注入 TypeScript 扩展通过 `registerMcpServer` 桥接 `/mcp`、经 `tool_call` + `extension_ui_request` 承担审批；3 档权限（无 `auto`）；`--no-session` + `PI_OFFLINE=1` 被动探测 |
+| OpenCode | `s1-opencode` | 所有 Thread 共用一个托管的 `opencode serve --hostname 127.0.0.1 --port <端口>`（随机 `OPENCODE_SERVER_PASSWORD`） | OpenCode 2.x HTTP + SSE（`/api/event`、`/api/session`、`/api/experimental/mcp`、`/api/experimental/session/{id}/instructions`）；3 档权限（无 `auto`） |
+| 通用 ACP | `s1-acp` | 按 `agents.toml` 中 `kind = "acp"` 启动自定义命令 | 标准 ACP JSON-RPC stdio，按握手返回的能力声明协商模型、`mcpServers` 与恢复方式 |
 
 两个驱动与假驱动都实现 `s1-provider` 里的 `Provider` trait：Daemon 下发「发一轮 / 打断 / 换档 / 回答审批 / 关闭」，驱动上报「会话就绪 / 流式文本 / 工具条目 / 计划 / 审批请求 / 一轮结束 / 进程退出」，运行时其余部分（增量合并、落盘、本会话白名单、轮次与状态）不区分来源。
 

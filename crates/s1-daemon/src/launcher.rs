@@ -56,7 +56,9 @@ fn home_var(kind: AgentKind) -> Option<&'static str> {
     match kind {
         AgentKind::Claude => Some("CLAUDE_CONFIG_DIR"),
         AgentKind::Codex => Some("CODEX_HOME"),
-        AgentKind::Agy | AgentKind::Fake => None,
+        AgentKind::Dsh => Some("DSH_HOME"),
+        AgentKind::Pi => Some("PI_CODING_AGENT_DIR"),
+        AgentKind::Acp | AgentKind::Agy | AgentKind::Opencode | AgentKind::Fake => None,
     }
 }
 
@@ -382,7 +384,25 @@ mod tests {
                 Profile::Codex => {
                     assert_eq!(declaration, s1_codex::CodexProvider::new().capabilities())
                 }
-                _ => {}
+                Profile::Acp => {
+                    assert_eq!(declaration, s1_acp::AcpProvider::generic().capabilities())
+                }
+                Profile::Agy => {
+                    assert_eq!(declaration, s1_acp::AcpProvider::agy().capabilities())
+                }
+                Profile::Dsh => {
+                    assert_eq!(declaration, s1_acp::AcpProvider::dsh().capabilities())
+                }
+                Profile::Pi => {
+                    assert_eq!(declaration, s1_pi::PiProvider::new().capabilities())
+                }
+                Profile::Opencode => {
+                    assert_eq!(
+                        declaration,
+                        s1_opencode::OpencodeProvider::new().capabilities()
+                    )
+                }
+                Profile::Full => {}
             }
         }
     }

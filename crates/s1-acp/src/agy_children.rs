@@ -7,8 +7,8 @@ use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::output::HeadTail;
-use crate::shell_env::Env;
+use s1_provider::Env;
+use s1_provider::output::HeadTail;
 
 const PROFILES: [&str; 2] = ["antigravity-cli", "antigravity-acp"];
 const TRANSCRIPT_BYTES: u64 = 2 * 1024 * 1024;

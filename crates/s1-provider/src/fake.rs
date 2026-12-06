@@ -138,10 +138,11 @@ impl Profile {
     }
 
     fn capabilities(self) -> Capabilities {
+        use s1_protocol::attachment::AttachmentKind::Image;
         let mut caps = Capabilities::native();
         match self {
             Self::Full | Self::Claude | Self::Codex => {}
-            Self::Acp | Self::Agy | Self::Dsh => {
+            Self::Acp | Self::Dsh => {
                 caps.plan = false;
                 caps.steer = false;
                 caps.questions = false;
@@ -150,9 +151,33 @@ impl Profile {
                 caps.reports_usage = false;
                 caps.rollback = false;
             }
-            Self::Pi | Self::Opencode => caps
-                .permission_modes
-                .retain(|mode| *mode != PermissionMode::Auto),
+            Self::Agy => {
+                caps.plan = false;
+                caps.steer = false;
+                caps.questions = false;
+                caps.permission_modes = vec![
+                    PermissionMode::ApprovalRequired,
+                    PermissionMode::AutoAcceptEdits,
+                    PermissionMode::Auto,
+                ];
+                caps.attachments.clear();
+                caps.reports_usage = false;
+                caps.rollback = false;
+            }
+            Self::Pi => {
+                caps.plan = false;
+                caps.questions = false;
+                caps.permission_modes
+                    .retain(|mode| *mode != PermissionMode::Auto);
+                caps.attachments = vec![Image];
+                caps.reports_usage = false;
+                caps.rollback = false;
+            }
+            Self::Opencode => {
+                caps.permission_modes
+                    .retain(|mode| *mode != PermissionMode::Auto);
+                caps.rollback = false;
+            }
         }
         caps
     }

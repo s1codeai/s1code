@@ -58,6 +58,9 @@ impl AgentRegistry {
                 AgentSpec::new("claude", "Claude Code", AgentKind::Claude, "claude"),
                 AgentSpec::new("codex", "Codex", AgentKind::Codex, "codex"),
                 AgentSpec::new("agy", "Gemini", AgentKind::Agy, "agy"),
+                AgentSpec::new("dsh", "DeepSeek Harness", AgentKind::Dsh, "dsh"),
+                AgentSpec::new("pi", "pi", AgentKind::Pi, "pi"),
+                AgentSpec::new("opencode", "OpenCode", AgentKind::Opencode, "opencode"),
             ],
         }
     }
