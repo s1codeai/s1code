@@ -111,10 +111,7 @@ function EffortList(props: EffortListProps) {
         <PickerHeader title={t("picker.reasoning")} detail={isNarrow() ? undefined : props.modelLabel} />
       </View>
       <View class="gap-0.5 px-1.5 pt-1.5">
-        <If when={props.efforts.length > 0} else={
-          <PickerRow label={t("picker.default")} checked={false} disabled
-            tooltip={<Tip label={t("picker.noEffort")} placement="top" />} onPress={() => {}} />
-        }>
+        <If when={props.efforts.length > 0} else={<PickerNote text={t("picker.noEffort")} />}>
           <Each of={props.efforts}>
             {(entry) => {
               const label = () => reasoningLabel(entry(), props.model);
@@ -317,7 +314,6 @@ function PickerBody(props: ModelPickerProps) {
             iconSize={14}
             size={24}
             label={favoriteLabel()}
-            selected={entry().favorite}
             onPress={() => persist(saveAgentSettings(entry().agent.agentId, {
               modelFavorite: { modelId: entry().favoriteId, favorite: !entry().favorite },
             }))}
