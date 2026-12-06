@@ -74,6 +74,4 @@
 
 | 事项 | T3 | 提议 |
 | :--- | :--- | :--- |
-| M4a 身份与数据库 | Clerk 加 PlanetScale | 开发者 2026-12-06 提议改用 Supabase Auth 与 Supabase Postgres（Free 档）；评估可用，限制与绕法写在路线图 r7 的 M4a，随 r7 采纳生效 |
-| M4a 无头登录 | Clerk 设备授权 | Supabase 不支持 RFC 8628，由中继自实现设备授权端点 |
 | M14 项目管家 | T3 用 Labs Workflows 做仓库分诊 | 不搬 Workflows 引擎，以规则巡检加提议卡实现，参照 Orca |

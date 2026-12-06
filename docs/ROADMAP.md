@@ -38,7 +38,7 @@
 | 右侧栏 | 收起时为线程详情卡；展开后为可调宽、按线程记忆标签的面板，承载差异、文件、终端、PR、侧聊与子任务 | M12、M7（PR） |
 | Worktree 根目录 | 受管根目录加用户自定义存放路径 | M6 |
 | 用量监控 | 展示每个已接入 Agent 的剩余额度、窗口与重置时间；不含计费、定价与商业化功能 | M13 |
-| T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生；身份与数据库评估改用 Supabase | M4a（第 3–5 周），接缝在 M3a |
+| T3 Connect | 在 Cloudflare 上以 `s1code.dev` 自建同构中继，控制面代码自 T3 `infra/relay` 派生；身份用 Clerk，数据库为 Neon 经 Hyperdrive | M4a（第 3–5 周），接缝在 M3a |
 | Tailscale 直连与常驻服务 | 照 T3 `packages/tailscale` 与 `serviceLauncher`：`tailscale serve` HTTPS、多路由故障切换、launchd 与 systemd 常驻 | M3a |
 | 远程更新 | 应用用 NSH 自带的签名更新清单与增量补丁；远端 Daemon 照 T3 的 launcher 试运行、快照与回滚 | M4b |
 | 检查点服务 | 每轮捕获、按轮 diff、回到某条消息之前（对话回滚加隔离 worktree 内的文件恢复），契约对齐 T3 的检查点存储、查询与回滚 | M5 |
@@ -434,8 +434,8 @@ flowchart LR
 | 状态 | 条目 | 范围项 | 工作量 | 分层 |
 | :--- | :--- | :--- | :--- | :--- |
 | ⬜ 未开始 | `M4a.H1` | **假中继、假 `cloudflared` 与 `/relay`**：假中继、假 `cloudflared` 与 Fake `/relay` 场景（登录、关联、取隧道、连接、隧道掉线与恢复、吊销），作为本里程碑第一个 PR | M | s1-provider、测试、scripts |
-| ⬜ 未开始 | `M4a.1` | **派生并裁剪 `infra/relay`**：自 T3 `b1f4a74` 派生并裁剪 `infra/relay`，把 Clerk 校验换成 Supabase JWKS 校验、删除 webhook 换成外键级联、补上设备授权端点，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具） | L | infra/relay |
-| ⬜ 未开始 | `M4a.2` | **部署到 `relay.s1code.dev`**：部署到 `relay.s1code.dev`：alchemy 栈、Supabase（Auth 与经会话池接入 Hyperdrive 的 Postgres）、密钥与 CI 工作流（账号由开发者操作）；允许先部署个人 stage | M | infra/relay、CI |
+| ⬜ 未开始 | `M4a.1` | **派生并裁剪 `infra/relay`**：自 T3 `b1f4a74` 派生并裁剪 `infra/relay`，本地测试通过（T3 的测试用 pglite 与 alchemy 测试工具） | L | infra/relay |
+| ⬜ 未开始 | `M4a.2` | **部署到 `relay.s1code.dev`**：部署到 `relay.s1code.dev`：alchemy 栈、Clerk、Neon 与 Hyperdrive、密钥与 CI 工作流（账号由开发者操作）；允许先部署个人 stage | M | infra/relay、CI |
 | ⬜ 未开始 | `M4a.3` | **Daemon `connect` 模块**：Daemon `connect` 模块 | L | D |
 | ⬜ 未开始 | `M4a.4` | **`ConnectTransport` 与中继签发配对码**：`ConnectTransport` 与经中继签发配对码的握手路径 | M | s1-transport、D、C |
 | ⬜ 未开始 | `M4a.5` | **客户端登录与环境列表**：客户端登录与环境列表界面 | L | C、N、A |
@@ -448,7 +448,7 @@ flowchart LR
 - **中继只是控制面，不在数据路径上。** 连接建立后，HTTP 与 WebSocket 流量从客户端直达环境的隧道主机名。
 - **数据路径是 Cloudflare Tunnel。** 中继用 Cloudflare API 为每个环境创建隧道、写入口规则（只指向环境自己的回环 HTTP 源）、建 DNS 记录并取连接器 token；环境侧由服务端托管一个固定版本的 `cloudflared`（T3 `apps/server/src/cloud/ManagedEndpointRuntime.ts`）。
 - **部署栈。** 一个 Cloudflare Worker（T3 `infra/relay/src/worker.ts`），用 alchemy 声明（`alchemy.run.ts`），状态存 Postgres（PlanetScale，经 Hyperdrive，drizzle 迁移），Queues 用于移动推送，一个 Durable Object 用于 webhook 暂存，Cron 每 5 分钟清理过期状态，Axiom 做追踪。它**没有**使用 D1。
-- **身份与信任。** T3 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权；耦合点集中在 `infra/relay/src/http/Api.ts` 的令牌校验、`accounts/AccountDeletion.ts` 的删除 webhook 与 `apps/server/src/cloud/CliTokenManager.ts`）。s1code 改用 Supabase，见下表。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
+- **身份与信任。** 云端身份用 Clerk（交互式客户端用会话模板 JWT，无头 CLI 用公开 PKCE 客户端或设备授权）。连接时中继请环境签发一枚绑定到客户端 DPoP 证明密钥的一次性引导凭证，客户端直接向环境兑换成环境会话；中继看不到会话 token。环境只接受有界、防重放的中继证明，中继校验环境的签名应答。
 
 **s1code 的实现路径。**
 
@@ -456,10 +456,10 @@ flowchart LR
 | :--- | :--- |
 | 控制面代码 | 在本仓库新建 `infra/relay`，自 T3 `infra/relay`（MIT）派生并保留署名，按 1 比 1 移植：`src/auth`（`RelayTokens`、`DpopProofs`、`CloudMintSigner`）、`src/environments`（`EnvironmentLinker`、`EnvironmentLinks`、`EnvironmentCredentials`、`EnvironmentConnector`、`ManagedEndpoint*`、`ManagedTunnelLimits`）、`src/accounts`（账号删除与邮件）、`src/persistence`、`src/http/Api.ts` 的对应路由、Cron 清理与预览 stage 清扫。只有没有使用方的模块不移植：`agentActivity` 与 `mobileTelemetry`（无移动端）、`t3chat`（不适用）；`hooks` 的 webhook 转发随 Webhook 触发一起做 |
 | 契约 | 路由与请求应答结构照 T3 `packages/contracts/src/relay.ts` 的环境部分：`/v1/environments`、`/v1/client/environment-links`、连接、状态、隧道恢复、DPoP 换取访问令牌 |
-| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源；`s1code.dev` 托管在开发者的 Cloudflare 账号上。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod`；数据库迁移在 CI 里直连 Supabase 会话池执行，不经 Hyperdrive |
-| 数据库 | **Supabase Postgres 经 Hyperdrive（2026-12-06 开发者提议，评估可用，改写决策 12 的供应商）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite，换供应商只改 alchemy 栈里的数据库资源。Hyperdrive 官方支持 Supabase，但 Free 档直连主机只有 IPv6，因此 Hyperdrive 源用 Supavisor **会话池**（IPv4，端口 5432），不用 6543 事务池（避免与 Hyperdrive 自身的池叠加）；Hyperdrive 以事务模式池化，`pg_advisory_xact_lock` 可用，会话级锁、`LISTEN` 与 SQL `PREPARE` 不可用，T3 中继不依赖它们。Free 档 500 MB 与 2 个项目远超个人中继所需。闲置一周无数据库活动会被暂停（恢复窗口 1 年）：Cron 每 5 分钟的过期清理本身就是真实查询，另加一条心跳；仍需在风险里记下「Free 档不保证不暂停」。不改 D1 |
-| 账号与身份 | **Supabase Auth 取代 Clerk（2026-12-06 开发者提议，评估可用）。** 只开 GitHub 登录，不需要邮件发送。项目使用非对称 JWT 签名密钥（ES256，GA），中继用 JWKS（`/auth/v1/.well-known/jwks.json`）在 Worker 内本地校验，不调用 `/auth/v1/user`；JWKS 在 Supabase 边缘缓存 10 分钟，轮换密钥时要考虑。Mac 客户端经系统浏览器走 GitHub OAuth 加 PKCE、回环回调（回调地址进白名单，端口固定或实测通配是否生效）。Supabase 不支持 RFC 8628 设备授权，远端无头 `s1-daemon connect login` 由中继自己实现设备授权：中继发 `device_code` 与 `user_code`，用户在已登录的 `s1code.dev/device` 页面确认，中继用 T3 已有的 `RelayTokens` 与 `CloudMintSigner` 签发 CLI 令牌（Daemon 侧照 T3 `CliTokenManager` 的设备轮询）。Supabase 的 OAuth 2.1 服务端仍是 beta 且无设备授权，不依赖。Free 档不能用自定义认证域名，OAuth 回调停在 `<ref>.supabase.co`，`relay.s1code.dev` 不受影响。中继表以 `auth.users.id` 为键，与账号同库：用外键 `ON DELETE CASCADE` 加一条删除记录触发器取代 T3 的 Clerk 删除 webhook；中继不存账号资料 |
-| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（有浏览器时回环回调的 PKCE，无头时走中继自实现的设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
+| 部署 | 沿用 alchemy，不改成 Wrangler：栈里的 DNS 读写绑定、Hyperdrive 与多 stage 域名推导都是 alchemy 资源；`s1code.dev` 托管在开发者的 Cloudflare 账号上。API 域名为 `relay.s1code.dev`，个人 stage 为 `relay-<stage>.s1code.dev`；隧道主机名形如 `prod-<摘要>.<隧道区>`。GitHub Actions 在推送 `main` 时部署 `prod` |
+| 数据库 | **Postgres 经 Hyperdrive（已定，决策 12）。** T3 中继只用标准 Postgres：drizzle 迁移、`@effect/sql-pg`、隧道限额里的 `pg_advisory_xact_lock`，测试用 pglite。PlanetScale 只是供应商，换供应商只改 alchemy 栈里的数据库资源，业务代码不动。Cloudflare 本身不提供托管 Postgres，Hyperdrive 只是连接池与查询缓存，需要接一个外部 Postgres；Hyperdrive 已对 Workers 免费计划开放（有每日限额）。首选 Neon 免费档（Hyperdrive 官方支持，闲时缩到零，个人中继的数据量远小于免费额度）；备选自托管 Postgres；Supabase 免费项目闲置会被暂停，不适合常驻。不改 D1，因为要重写方言与并发控制 |
+| 账号与数据拆分 | 与 T3 一致：用户、邮箱、会话与登录全部在 Clerk；中继数据库只存以 Clerk `user_id` 为键的中继表（环境关联、环境凭证、DPoP 证明、受管端点分配、隧道限额、账号删除记录、上游 API 暂停），不存任何账号资料 |
+| Daemon 侧 | 新增 `connect` 模块，对照 T3 `apps/server/src/cloud/`：`connect login`（回环回调的 PKCE 与设备授权）、环境密钥与签名应答、关联与解除、取连接器 token、下载并校验固定版本 `cloudflared`、托管其进程与健康检查、网络变化后重拨、隧道恢复。全部经规则 3 的统一出口 |
 | 传输 | `s1-transport` 新增 `ConnectTransport`：`wss://<隧道主机名>/ws`。隧道只暴露一个专用回环监听，其上只有 WebSocket 与中继回调两类路由；`/mcp` 不经隧道暴露，留到 M3b |
 | 与 Noise 的结合 | 隧道在 Cloudflare 边缘终止 TLS，因此其上仍跑 `ARCHITECTURE.md` §6.1 的 `Noise_IK`，保持「中继与边缘看不到明文」。T3 的「一次性引导凭证」对应 s1code 的一次性配对 `code`：中继请 Daemon 为该设备的静态公钥签发 `code`，客户端随即经隧道完成 `Noise_IKpsk2` 配对并写入 `trusted_devices`，此后重连只用 `Noise_IK`。T3 的 DPoP 证明密钥继续用于中继的 HTTP API |
 | 客户端 | 设置 › 环境里的 S1 Connect：登录、环境列表、在线状态、连接与解除关联；可选的新设备须批准（对应 T3 `requireConnectDeviceApproval`）。Web 目标与原生同一套状态机 |
@@ -470,7 +470,7 @@ flowchart LR
 
 **验收。** 在假中继上：登录、关联、连接、远程跑 Fake `/approvals`、杀掉假 `cloudflared` 后自动恢复、解除关联后立即断连且旧配对码不可用；抓取隧道内的帧只见 Noise 密文；被篡改的中继应答被 Daemon 拒绝；重复关联同一环境 id 到另一把密钥被拒。完成标准另需在真实 `relay.s1code.dev` 上用两台机器手动跑通一次。
 
-**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Supabase、`cloudflared` 的分发与更新。开工前须由开发者备齐 Cloudflare（`s1code.dev` 所在账号；Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Supabase 项目（启用 GitHub 登录与非对称签名密钥）与一个 GitHub OAuth App，并存入 GitHub Actions 密钥。Supabase Free 档不保证不暂停，被暂停时中继登录与关联不可用，但已配对设备经 M3a 的局域网与 Tailscale 路由仍可直连；数据量增长或需要保证常驻时升级 Pro 或换供应商，业务代码不动。T3 `cloudflared` 的 QUIC 失败回落 HTTP/2（T3 #48218）与后量子隧道（T3 #48046）一并照搬。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。
+**风险。** 这是全计划里外部依赖最多的一块：Cloudflare 账号权限、Clerk、Postgres 供应商、`cloudflared` 的分发与更新，开工前须由开发者备齐 Cloudflare（Workers、DNS、Tunnel、Hyperdrive 权限的 API token 与隧道配额）、Clerk（含设备授权）与 Neon 账号，并存入 GitHub Actions 密钥。中继签名密钥被攻破时可为攻击者的公钥签发配对码，与 T3 的信任假设相同：以「新设备须批准」开关与指纹展示缓解，并写进文档。注册限额、滥用处置与账号删除照 T3 已有实现一并移植。T3 `cloudflared` 的 QUIC 失败回落 HTTP/2（T3 #48218）与后量子隧道（T3 #48046）一并照搬。
 
 **不在本里程碑。** 移动推送、Live Activity 与移动端遥测（等移动端）、T3 Chat 关联（不适用）、webhook 转发与离线暂存（随 M15.2）、经隧道暴露 `/mcp`（随 M3b）。
 
@@ -777,7 +777,7 @@ flowchart LR
 
 #### r7「按实际进度重排，远程与 Relay 提前，加入项目管家」（2026-12-06，草案，自 r6 分叉）
 
-按 2026-12-05 的实际进度校准：M11、M2、M5、M6、M12 已在第 1 周全部交付，G1、G2 提前达成；M8 的 ACP 驱动与 agy 已在 `s1-provider` 内落地，不再新建 `s1-acp` crate。2026-12-06 开发者把远程放到最前：M3a 提到第 2–3 周并纳入照 T3 的 Tailscale 与常驻服务，M4a S1 Connect 从窗口之后提到第 3–5 周、允许先部署个人 stage，并按开发者提议评估改用 Supabase Auth 与 Supabase Postgres（经 Hyperdrive 会话池）取代 Clerk 与 Neon；M4b 提到第 5–7 周并吸收照 T3 的 Daemon 远程更新与 NSH 自带的应用更新通道；多端以 Mac 为主，移动端与其他桌面留在 `LATER.7`。新增自动化轨道承载 M7、M10，以及新里程碑 M14 项目管家（规则巡检加提议卡，轻入口）与 M15 管家渠道（GitHub 提及、中继 webhook、Telegram）。T3 对照基线从 `89ba0007` 更新到 `b1f4a74`（2026-12-05），M7.H2、M10 吸收其增量，M9 增加 T3 新近的三个小项。新增关卡 G5 外网远程自举（第 5 周）与 G6 管家值守（第 10 周），G4 前移到第 3 周
+按 2026-12-05 的实际进度校准：M11、M2、M5、M6、M12 已在第 1 周全部交付，G1、G2 提前达成；M8 的 ACP 驱动与 agy 已在 `s1-provider` 内落地，不再新建 `s1-acp` crate。2026-12-06 开发者把远程放到最前：M3a 提到第 2–3 周并纳入照 T3 的 Tailscale 与常驻服务，M4a S1 Connect 从窗口之后提到第 3–5 周、允许先部署个人 stage，身份与数据库维持 Clerk 加 Neon（经 Hyperdrive）；M4b 提到第 5–7 周并吸收照 T3 的 Daemon 远程更新与 NSH 自带的应用更新通道；多端以 Mac 为主，移动端与其他桌面留在 `LATER.7`。新增自动化轨道承载 M7、M10，以及新里程碑 M14 项目管家（规则巡检加提议卡，轻入口）与 M15 管家渠道（GitHub 提及、中继 webhook、Telegram）。T3 对照基线从 `89ba0007` 更新到 `b1f4a74`（2026-12-05），M7.H2、M10 吸收其增量，M9 增加 T3 新近的三个小项。新增关卡 G5 外网远程自举（第 5 周）与 G6 管家值守（第 10 周），G4 前移到第 3 周
 
 | 类型 | 对象 | 原因 |
 | :--- | :--- | :--- |
@@ -806,7 +806,7 @@ flowchart LR
 | 新增 | `M3a.7` | 远端 Daemon 需要不依赖终端会话常驻，也是 M4b 远程更新 launcher 的前置 |
 | 移动 | `G4` | 随 M3a 前移到第 3 周，标准加上远端常驻与 Tailscale HTTPS |
 | 移动 | `M4a` | 开发者 2026-12-06 要求 Relay 尽早可用：从窗口之后提到第 3–5 周，进入关键路径 |
-| 调整范围 | `M4a` | 允许先部署个人 stage；按开发者提议评估改用 Supabase Auth 与 Supabase Postgres（Hyperdrive 经会话池），取代 Clerk 与 Neon；Supabase 无设备授权，由中继自实现；删除 webhook 改为外键级联；吸收 T3 `cloudflared` 的 HTTP/2 回落与后量子隧道 |
+| 调整范围 | `M4a` | 允许先部署个人 stage；吸收 T3 `cloudflared` 的 HTTP/2 回落与后量子隧道。曾评估 Supabase Auth 与 Postgres 取代 Clerk 与 Neon，开发者 2026-12-06 出于稳定性考虑维持原方案 |
 | 新增 | `G5` | M4a 提入窗口后给出可验证的外网远程自举标准 |
 | 移动 | `M4b` | 远程开发需要远端 Daemon 可远程更新：从窗口之后提到第 5–7 周，依赖改为 M3a |
 | 调整范围 | `M4b` | 更名为「打包、常驻与远程更新」：吸收照 T3 的 Daemon launcher 自更新、协议版本协商与统一更新入口；应用更新改用 NSH 自带的签名清单、增量补丁与 `.nshpkg` |
@@ -1049,9 +1049,9 @@ S1 Connect（M4a）整块移到窗口之后，M3a 只预留接缝，关卡 4 改
 | # | 议题 | 结果 | 落点 |
 | :--- | :--- | :--- | :--- |
 | 10 | DeepSeek Harness 的身份 | **确认**为 `deepseek-ai/deepseek-harness`（命令 `dsh`），接受开发者预览期随上游返工 | M8 |
-| 11 | 中继的身份供应商 | **Clerk**，照搬 T3。**r7 调整**：开发者提议改用 Supabase Auth（GitHub 登录、JWKS 校验；无设备授权，由中继自实现），评估可用，随 r7 采纳生效 | M4a |
-| 12 | 中继的数据库 | **Postgres 经 Hyperdrive**，不用 PlanetScale；中继代码只依赖标准 Postgres，换供应商只改栈配置。**r7 调整**：供应商改为 Supabase Free（Hyperdrive 经 Supavisor 会话池接入），与 Auth 同库，中继表以 `auth.users.id` 为键并外键级联删除 | M4a |
-| 13 | Cloudflare、CI 与身份供应商账号 | **开发者自己操作** | M4a 第 2 项 |
+| 11 | 中继的身份供应商 | **Clerk**，照搬 T3 | M4a |
+| 12 | 中继的数据库 | **Postgres 经 Hyperdrive**，不用 PlanetScale：Cloudflare 不提供托管 Postgres，首选 Neon 免费档，备选自托管；中继代码只依赖标准 Postgres，换供应商只改栈配置。账号资料留在 Clerk，中继库只存中继表，与 T3 的拆分一致 | M4a |
+| 13 | Cloudflare、CI 与 Clerk 账号 | **开发者自己操作** | M4a 第 2 项 |
 | 14 | S1 Connect 的节奏 | **放到最后，整块一次交付**。**r7 调整**：开发者要求尽早可用，M4a 紧接 M3a 进入关键路径，允许先部署个人 stage，验收仍一次完成 | M3a、M4a |
 | 15 | 隧道之上保留 Noise | **同意**，与 T3 的有意差异，维持端到端加密承诺 | M4a |
 | 16 | 原生端行内渲染 | **要支持**；M9 的 spike 目标是找到做法，确认不可行才回退 | M9 第 1 项 |
