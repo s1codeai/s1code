@@ -357,9 +357,10 @@ note = "M11.1 已交付 `Capabilities`（权限档位、plan、插话、提问�
 date = "2026-12-05"
 
 [items."M8.2"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
 note = "ACP 驱动已在 `s1-provider::acp` 随 agy 落地（initialize、新建与加载会话、prompt、权限、set_mode、set_model、cancel、HTTP mcpServers），未拆 s1-acp crate；尚缺通用 ACP 入口（见 M8.7）与 v2 协商回落。"
-date = "2026-12-05"
+date = "2026-12-06"
 
 [items."M8.3"]
 status = "done"
@@ -368,15 +369,42 @@ commit = "fdd4042"
 note = "agy 以内置 Gemini 注册，经 `agy acp` 建立、恢复会话并处理审批；子 Agent 照 T3 读落盘子会话（PR 25），与原计划「不移植 agy 专用解析」不同，r7 调整范围。"
 date = "2026-12-05"
 
+[items."M8.4"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
+date = "2026-12-06"
+
+[items."M8.5"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
+date = "2026-12-06"
+
+[items."M8.6"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
+date = "2026-12-06"
+
+[items."M8.7"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
+date = "2026-12-06"
+
+[items."M8.9"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
+date = "2026-12-06"
+
 [items."M8.H1"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
 note = "agy 的真实录制（agy-edit、agy-subagent）已在 s1-provider 单测里回放；取消、审批等待中断与会话加载尚未覆盖。"
-date = "2026-12-05"
+date = "2026-12-06"
 
 [items."M8.T23"]
-status = "doing"
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/37"
 note = "agy 已用真实安装录制；dsh 尚未录制。"
-date = "2026-12-05"
+date = "2026-12-06"
 
 [items."M9.3"]
 status = "done"
