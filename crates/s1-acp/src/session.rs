@@ -1,10 +1,11 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
+use s1_protocol::permission::Decision;
 use s1_provider::{
     ApprovalRequest, DriverCommand, DriverEvent, DriverHandle, SessionConfig, StartError,
     SubagentUpdate, wrap_instructions,
@@ -13,11 +14,15 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 use crate::agy_children::{self, Entry, Profile as ChildProfile};
+use crate::client_policy::{ClientPolicy, permission_tool};
+use crate::mcp::{AcpBridge, session_server};
 use crate::profile::AcpProfile;
 use crate::protocol::{
-    Meter, SessionMeta, action, outcome, parse_session_meta, plan_entries, tool_body,
+    Meter, SessionMeta, action, auto_outcome, error_message, initialize, is_v2, outcome,
+    parse_session_meta, plan_entries, session_capability, tool_body,
 };
 
 const CHILD_POLL: Duration = Duration::from_secs(1);
@@ -87,6 +92,37 @@ struct Opened {
     session_id: String,
     meta: SessionMeta,
     can_close: bool,
+    v2: bool,
+}
+
+impl Opened {
+    fn mode_request(&self, mode_id: &str) -> Option<(&'static str, Value)> {
+        if self.meta.has_legacy_modes {
+            Some((
+                "session/set_mode",
+                json!({"sessionId": self.session_id, "modeId": mode_id}),
+            ))
+        } else {
+            self.meta
+                .mode_config_id
+                .as_deref()
+                .map(|id| ("session/set_config_option", self.option_params(id, mode_id)))
+        }
+    }
+
+    fn option_params(&self, id: &str, value: &str) -> Value {
+        let mut params = json!({"sessionId": self.session_id, "configId": id, "value": value});
+        if self.v2 {
+            params["type"] = json!("id");
+        }
+        params
+    }
+}
+
+struct PendingApproval {
+    id: Value,
+    options: Value,
+    tool_id: Option<String>,
 }
 
 struct Peer<W, R> {
@@ -94,6 +130,9 @@ struct Peer<W, R> {
     input: W,
     lines: Lines<R>,
     serial: u64,
+    notifications: VecDeque<Value>,
+    bridge: Option<AcpBridge>,
+    bridge_replies: JoinSet<Option<Value>>,
 }
 
 impl<W, R> Peer<W, R>
@@ -107,6 +146,9 @@ where
             input,
             lines: reader.lines(),
             serial: 0,
+            notifications: VecDeque::new(),
+            bridge: None,
+            bridge_replies: JoinSet::new(),
         }
     }
 
@@ -125,9 +167,8 @@ where
         Ok(self.serial)
     }
 
-    async fn receive(&mut self) -> io::Result<Value> {
-        let line = self
-            .lines
+    async fn receive(lines: &mut Lines<R>) -> io::Result<Value> {
+        let line = lines
             .next_line()
             .await?
             .ok_or_else(|| io::Error::other("ACP connection closed"))?;
@@ -151,35 +192,41 @@ where
     async fn exchange(&mut self, method: &str, params: Value) -> io::Result<Value> {
         let id = self.request(method, params).await?;
         loop {
-            let frame = self.receive().await?;
+            let frame = tokio::select! {
+                frame = Self::receive(&mut self.lines) => frame?,
+                reply = self.bridge_replies.join_next(), if !self.bridge_replies.is_empty() => {
+                    if let Some(Ok(Some(reply))) = reply {
+                        self.send(reply).await?;
+                    }
+                    continue;
+                }
+            };
+            if self.dispatch_mcp(&frame) {
+                continue;
+            }
             if frame.get("method").is_some() {
-                self.unsupported(&frame).await?;
+                if frame.get("id").is_some() {
+                    self.unsupported(&frame).await?;
+                } else {
+                    self.notifications.push_back(frame);
+                }
             } else if frame["id"] == id {
                 if let Some(error) = frame.get("error") {
-                    return Err(io::Error::other(error.to_string()));
+                    return Err(io::Error::other(
+                        error_message(error)
+                            .unwrap_or("ACP request failed")
+                            .to_owned(),
+                    ));
                 }
                 return Ok(frame["result"].clone());
             }
         }
     }
 
-    async fn negotiate(&mut self) -> io::Result<Value> {
-        let params_v2 = json!({"protocolVersion": 2, "clientCapabilities": {}});
-        match self.call("initialize", params_v2).await {
-            Ok(hello) if matches!(hello["protocolVersion"].as_u64(), Some(1 | 2)) => Ok(hello),
-            Ok(_) | Err(_) => {
-                let hello = self
-                    .call(
-                        "initialize",
-                        json!({"protocolVersion": 1, "clientCapabilities": {}}),
-                    )
-                    .await?;
-                if !matches!(hello["protocolVersion"].as_u64(), Some(1 | 2)) {
-                    return Err(io::Error::other("Unsupported ACP version"));
-                }
-                Ok(hello)
-            }
-        }
+    fn dispatch_mcp(&mut self, frame: &Value) -> bool {
+        self.bridge
+            .as_mut()
+            .is_some_and(|bridge| bridge.dispatch(frame, &mut self.bridge_replies))
     }
 
     async fn open(
@@ -187,29 +234,29 @@ where
         config: &SessionConfig,
         tx: &mpsc::UnboundedSender<DriverEvent>,
     ) -> io::Result<Opened> {
-        let hello = self.negotiate().await?;
-        let http_mcp = hello["agentCapabilities"]["mcpCapabilities"]["http"] == true;
-        let can_resume = hello["agentCapabilities"]["sessionCapabilities"]["resume"].is_object()
-            || hello["agentCapabilities"]["session_capabilities"]["resume"].is_object();
+        let hello = self
+            .call(
+                "initialize",
+                initialize(&config.client_name, &config.client_version),
+            )
+            .await?;
+        let v2 = is_v2(&hello);
+        let can_resume = session_capability(&hello, "resume");
         let can_load = hello["agentCapabilities"]["loadSession"] == true
             || hello["agentCapabilities"]["load_session"] == true
-            || hello["agentCapabilities"]["sessionCapabilities"]["load"].is_object();
-        let can_close = hello["agentCapabilities"]["sessionCapabilities"]["close"].is_object()
-            || hello["agentCapabilities"]["session_capabilities"]["close"].is_object();
+            || session_capability(&hello, "load");
+        let can_close = session_capability(&hello, "close");
 
-        let servers: Vec<Value> = config
-            .mcp
-            .iter()
-            .filter(|_| http_mcp)
-            .map(|server| {
-                json!({
-                    "type": "http",
-                    "name": server.name,
-                    "url": server.url,
-                    "headers": [{"name": "Authorization", "value": server.authorization}]
-                })
-            })
-            .collect();
+        let mut servers = Vec::new();
+        if let Some(server) = &config.mcp {
+            let (wire, bridge) = session_server(&hello, server)?;
+            if bridge {
+                self.bridge = Some(AcpBridge::new(server)?);
+            }
+            if !wire.is_null() {
+                servers.push(wire);
+            }
+        }
         let params = json!({"cwd": config.cwd, "mcpServers": servers});
 
         if let Some(session) = &config.resume {
@@ -225,10 +272,19 @@ where
             if let Some(method) = method {
                 match self.call(method, load).await {
                     Ok(result) => {
+                        if method == "session/load" {
+                            self.notifications.retain(|frame| {
+                                matches!(
+                                    frame["params"]["update"]["sessionUpdate"].as_str(),
+                                    Some("config_option_update" | "usage_update")
+                                )
+                            });
+                        }
                         return Ok(Opened {
                             session_id: session.clone(),
                             meta: parse_session_meta(&result),
                             can_close,
+                            v2,
                         });
                     }
                     Err(err) => {
@@ -249,74 +305,102 @@ where
             session_id,
             meta: parse_session_meta(&result),
             can_close,
+            v2,
         })
     }
 
-    async fn apply_mode(
+    async fn configure_turn(
         &mut self,
-        session: &str,
-        profile: &AcpProfile,
-        meta: &SessionMeta,
-        mode: s1_protocol::permission::PermissionMode,
-        in_turn: bool,
-        pending_mode_changes: &mut HashSet<u64>,
+        opened: &Opened,
+        mode_id: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
     ) -> io::Result<()> {
-        let Some(mode_id) = profile.mode_id(mode) else {
-            return Ok(());
-        };
-        if meta.has_legacy_modes {
-            if in_turn {
-                let id = self
-                    .request(
-                        "session/set_mode",
-                        json!({"sessionId": session, "modeId": mode_id}),
-                    )
-                    .await?;
-                pending_mode_changes.insert(id);
-            } else {
+        let session = &opened.session_id;
+        let meta = &opened.meta;
+        if let Some((method, params)) = mode_id.and_then(|id| opened.mode_request(id)) {
+            self.call(method, params).await?;
+        }
+
+        let mut effort_option = meta.effort_config_id.clone();
+        if let Some(model) = model.or(meta.current_model.as_deref()) {
+            if meta.has_legacy_models {
                 self.call(
-                    "session/set_mode",
-                    json!({"sessionId": session, "modeId": mode_id}),
+                    "session/set_model",
+                    json!({"sessionId": session, "modelId": model}),
                 )
                 .await?;
-            }
-        } else if let Some(config_id) = &meta.mode_config_id {
-            if in_turn {
-                let id = self
-                    .request(
-                        "session/set_config_option",
-                        json!({"sessionId": session, "configId": config_id, "value": mode_id}),
-                    )
-                    .await?;
-                pending_mode_changes.insert(id);
-            } else {
-                self.call(
-                    "session/set_config_option",
-                    json!({"sessionId": session, "configId": config_id, "value": mode_id}),
-                )
-                .await?;
+            } else if let Some(config_id) = &meta.model_config_id {
+                let result = self.set_option(opened, config_id, model).await?;
+                let update = self.notifications.iter().rev().find_map(|frame| {
+                    (frame["params"]["sessionId"] == *session
+                        && frame["params"]["update"]["sessionUpdate"] == "config_option_update")
+                        .then_some(&frame["params"]["update"])
+                });
+                let latest = update.unwrap_or(&result);
+                if latest["configOptions"].is_array() {
+                    effort_option = parse_session_meta(latest).effort_config_id;
+                }
             }
         }
+
+        if let (Some(level), Some(config_id)) = (effort, effort_option) {
+            self.set_option(opened, &config_id, level).await?;
+        }
+        Ok(())
+    }
+
+    async fn set_option(&mut self, opened: &Opened, id: &str, value: &str) -> io::Result<Value> {
+        self.call("session/set_config_option", opened.option_params(id, value))
+            .await
+    }
+
+    async fn cancel_turn(
+        &mut self,
+        session: &str,
+        approvals: &mut HashMap<String, PendingApproval>,
+        subagents: &mut Subagents,
+        tx: &mpsc::UnboundedSender<DriverEvent>,
+    ) -> io::Result<()> {
+        self.send(json!({
+            "method": "session/cancel",
+            "params": {"sessionId": session}
+        }))
+        .await?;
+        for (key, approval) in approvals.drain() {
+            self.send(json!({"id": approval.id, "result": {"outcome": {"outcome": "cancelled"}}}))
+                .await?;
+            let _ = tx.send(subagents.request_event(
+                &key,
+                DriverEvent::ApprovalWithdrawn {
+                    request_key: key.clone(),
+                },
+            ));
+        }
+        subagents.requests.clear();
         Ok(())
     }
 
     async fn run(
         &mut self,
         profile: AcpProfile,
-        opened: Opened,
+        mut opened: Opened,
         mut commands: mpsc::UnboundedReceiver<DriverCommand>,
         tx: &mpsc::UnboundedSender<DriverEvent>,
         config: SessionConfig,
     ) -> io::Result<()> {
-        let session = opened.session_id;
-        let mut meta = opened.meta;
+        let session = opened.session_id.clone();
         let mut mode = config.mode;
         let mut model = config.model;
         let mut effort = config.effort;
         let mut instructed = false;
         let mut prompt: Option<u64> = None;
-        let mut mode_changes = HashSet::new();
-        let mut approvals: HashMap<String, (Value, Value)> = HashMap::new();
+        let mut prompt_ack = false;
+        let mut completion = None;
+        let mut mode_requests = HashSet::new();
+        let mut mode_failure = None;
+        let mut approvals: HashMap<String, PendingApproval> = HashMap::new();
+        let mut policy = ClientPolicy::default();
         let mut tools: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
         let mut subagents = if profile.subagent_mirror {
             Subagents::new(&session, ChildProfile::new(&config.env))
@@ -330,17 +414,26 @@ where
         enum Input {
             Command(Option<DriverCommand>),
             Frame(Value),
+            Reply(Option<Value>),
             Tick,
         }
 
         loop {
-            let input = tokio::select! {
-                command = commands.recv() => Input::Command(command),
-                frame = self.receive() => Input::Frame(frame?),
-                _ = ticker.tick(), if subagents.active() => Input::Tick,
+            let input = if let Some(frame) = self.notifications.pop_front() {
+                Input::Frame(frame)
+            } else {
+                tokio::select! {
+                    command = commands.recv() => Input::Command(command),
+                    frame = Self::receive(&mut self.lines) => Input::Frame(frame?),
+                    reply = self.bridge_replies.join_next(), if !self.bridge_replies.is_empty() =>
+                        Input::Reply(reply.and_then(Result::ok).flatten()),
+                    _ = ticker.tick(), if subagents.active() => Input::Tick,
+                }
             };
             match input {
                 Input::Tick => subagents.poll(&tools, tx),
+                Input::Reply(Some(reply)) => self.send(reply).await?,
+                Input::Reply(None) => {}
                 Input::Command(command) => match command {
                     None | Some(DriverCommand::Shutdown) => {
                         if opened.can_close {
@@ -358,47 +451,39 @@ where
                         let _ = tx.send(DriverEvent::SteerRejected { text, attachments });
                     }
                     Some(DriverCommand::Prompt { text, .. }) => {
-                        self.apply_mode(&session, &profile, &meta, mode, false, &mut mode_changes)
-                            .await?;
-                        if let Some(id) = model.as_ref().or(meta.current_model.as_ref()) {
-                            if meta.has_legacy_models {
-                                self.call(
-                                    "session/set_model",
-                                    json!({"sessionId": session, "modelId": id}),
-                                )
-                                .await?;
-                            } else if let Some(config_id) = meta.model_config_id.clone()
-                                && let Ok(updated) = self
-                                    .call(
-                                        "session/set_config_option",
-                                        json!({
-                                            "sessionId": session,
-                                            "configId": config_id,
-                                            "value": id
-                                        }),
-                                    )
-                                    .await
+                        let configured = self
+                            .configure_turn(
+                                &opened,
+                                profile.mode_id(mode),
+                                model.as_deref(),
+                                effort.as_deref(),
+                            )
+                            .await;
+                        for notification in self.notifications.drain(..) {
+                            let params = &notification["params"];
+                            if params["sessionId"] == session
+                                && notification["method"] == "session/update"
                             {
-                                let refreshed = parse_session_meta(&updated);
-                                if refreshed.model_config_id.is_some() {
-                                    meta.effort_config_id = refreshed.effort_config_id;
-                                }
+                                project_update(
+                                    &params["update"],
+                                    &mut opened.meta,
+                                    &mut meter,
+                                    &mut tools,
+                                    &mut subagents,
+                                    tx,
+                                );
                             }
                         }
-                        if let Some(level) = effort.as_ref()
-                            && let Some(config_id) = meta.effort_config_id.clone()
-                        {
-                            let _ = self
-                                .call(
-                                    "session/set_config_option",
-                                    json!({
-                                        "sessionId": session,
-                                        "configId": config_id,
-                                        "value": level
-                                    }),
-                                )
-                                .await;
+                        if let Err(error) = configured {
+                            let _ = tx.send(DriverEvent::TurnEnded {
+                                stop: StopReason::Failed,
+                                failure: Some((SystemCode::AgentError, error.to_string())),
+                                usage: Usage::default(),
+                            });
+                            continue;
                         }
+                        prompt_ack = false;
+                        completion = None;
                         let content = if !instructed && !config.instructions.is_empty() {
                             instructed = true;
                             wrap_instructions(&config.instructions, &text)
@@ -418,16 +503,11 @@ where
                     }
                     Some(DriverCommand::SetMode(next)) => {
                         mode = next;
-                        if prompt.is_some() {
-                            self.apply_mode(
-                                &session,
-                                &profile,
-                                &meta,
-                                next,
-                                true,
-                                &mut mode_changes,
-                            )
-                            .await?;
+                        if prompt.is_some()
+                            && let Some((method, params)) =
+                                profile.mode_id(next).and_then(|id| opened.mode_request(id))
+                        {
+                            mode_requests.insert(self.request(method, params).await?);
                         }
                     }
                     Some(DriverCommand::Configure(options)) => {
@@ -435,33 +515,25 @@ where
                         effort = options.effort;
                     }
                     Some(DriverCommand::Interrupt) => {
-                        self.send(json!({
-                            "method": "session/cancel",
-                            "params": {"sessionId": session}
-                        }))
-                        .await?;
-                        for (key, (id, _)) in approvals.drain() {
-                            self.send(
-                                json!({"id": id, "result": {"outcome": {"outcome": "cancelled"}}}),
-                            )
+                        self.cancel_turn(&session, &mut approvals, &mut subagents, tx)
                             .await?;
-                            let _ = tx.send(subagents.request_event(
-                                &key,
-                                DriverEvent::ApprovalWithdrawn {
-                                    request_key: key.clone(),
-                                },
-                            ));
-                        }
                     }
                     Some(DriverCommand::Answer {
                         request_key,
                         decision,
                     }) => {
                         subagents.requests.remove(&request_key);
-                        if let Some((id, options)) = approvals.remove(&request_key) {
+                        if let Some(approval) = approvals.remove(&request_key) {
+                            let selected = outcome(&approval.options, decision);
+                            if decision != Decision::Deny
+                                && selected["outcome"] == "selected"
+                                && let Some(tool) = approval.tool_id
+                            {
+                                policy.allow_tool(tool);
+                            }
                             self.send(json!({
-                                "id": id,
-                                "result": {"outcome": outcome(&options, decision)}
+                                "id": approval.id,
+                                "result": {"outcome": selected}
                             }))
                             .await?;
                         }
@@ -469,74 +541,184 @@ where
                     Some(_) => {}
                 },
                 Input::Frame(frame) => {
+                    if self.dispatch_mcp(&frame) {
+                        continue;
+                    }
                     let params = &frame["params"];
+                    let mut turn_result = None;
+                    let approval_required =
+                        ClientPolicy::requires_approval(profile.enforce_client_policy, mode);
                     match frame["method"].as_str() {
-                        Some("session/update")
-                            if params["sessionId"] == session
-                                && params["update"]["sessionUpdate"] == "usage_update" =>
-                        {
-                            if let Some(report) = meter.gauge(&params["update"]) {
-                                let _ = tx.send(DriverEvent::Context(report));
-                            }
-                        }
                         Some("session/update") if params["sessionId"] == session => {
-                            emit_update(&params["update"], tx, &mut tools, &mut subagents)
+                            let update = &params["update"];
+                            if opened.v2
+                                && prompt.is_some()
+                                && update["sessionUpdate"] == "state_update"
+                                && update["state"] == "idle"
+                            {
+                                if prompt_ack {
+                                    turn_result = Some(update.clone());
+                                } else {
+                                    completion = Some(update.clone());
+                                }
+                            } else {
+                                project_update(
+                                    update,
+                                    &mut opened.meta,
+                                    &mut meter,
+                                    &mut tools,
+                                    &mut subagents,
+                                    tx,
+                                );
+                                if approval_required
+                                    && prompt.is_some()
+                                    && let Some(id) = update["toolCallId"].as_str()
+                                    && let Some(tool) = tools.get(id)
+                                {
+                                    policy.observe(id, tool);
+                                }
+                            }
                         }
                         Some("session/request_permission")
                             if params["sessionId"] == session && prompt.is_some() =>
                         {
+                            let tool = permission_tool(params, &frame["id"]);
                             let key = frame["id"].to_string();
-                            approvals.insert(
-                                key.clone(),
-                                (frame["id"].clone(), params["options"].clone()),
-                            );
-                            let _ = tx.send(permission_event(
-                                key,
-                                &params["toolCall"],
-                                &tools,
-                                &mut subagents,
-                            ));
+                            let tool_id = tool["toolCallId"].as_str();
+                            let kind = tool["kind"]
+                                .as_str()
+                                .or_else(|| tools.get(tool_id?)?.get("kind")?.as_str());
+                            if profile.enforce_client_policy && ClientPolicy::read_only(kind) {
+                                self.send(json!({"id": frame["id"], "result": {
+                                    "outcome": auto_outcome(&params["options"])
+                                }}))
+                                .await?;
+                            } else {
+                                approvals.insert(
+                                    key.clone(),
+                                    PendingApproval {
+                                        id: frame["id"].clone(),
+                                        options: params["options"].clone(),
+                                        tool_id: tool_id.map(str::to_owned),
+                                    },
+                                );
+                                let _ =
+                                    tx.send(permission_event(key, &tool, &tools, &mut subagents));
+                            }
+                        }
+                        Some("fs/write_text_file" | "terminal/create")
+                            if approval_required && frame.get("id").is_some() =>
+                        {
+                            self.send(json!({"id": frame["id"], "error": {
+                                "code": -32603,
+                                "message": "The active runtime policy requires approval for this operation."
+                            }})).await?;
                         }
                         Some(_) => self.unsupported(&frame).await?,
                         None if frame["id"]
                             .as_u64()
-                            .is_some_and(|id| mode_changes.remove(&id)) =>
+                            .is_some_and(|id| mode_requests.remove(&id)) =>
                         {
                             if let Some(error) = frame.get("error") {
-                                return Err(io::Error::other(error.to_string()));
+                                mode_failure = Some(
+                                    error_message(error)
+                                        .unwrap_or("ACP mode change failed")
+                                        .to_owned(),
+                                );
+                                self.cancel_turn(&session, &mut approvals, &mut subagents, tx)
+                                    .await?;
                             }
                         }
                         None if prompt.is_some() && frame["id"].as_u64() == prompt => {
-                            let failure = frame
+                            if let Some(error) = frame.get("error") {
+                                turn_result = Some(json!({"error": error}));
+                            } else if opened.v2 {
+                                prompt_ack = true;
+                                turn_result = completion.take();
+                            } else {
+                                turn_result = Some(frame["result"].clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                    if let Some(result) = turn_result {
+                        let failure =
+                            result
                                 .get("error")
-                                .map(|error| (SystemCode::AgentError, error.to_string()));
-                            let stop = match frame["result"]["stopReason"].as_str() {
+                                .filter(|error| !error.is_null())
+                                .map(|error| {
+                                    let message =
+                                        error_message(error).unwrap_or("ACP request failed");
+                                    (SystemCode::AgentError, message.to_owned())
+                                });
+                        let failure = mode_failure
+                            .take()
+                            .map(|detail| (SystemCode::AgentError, detail))
+                            .or(failure);
+                        let failure = failure.or_else(|| {
+                            policy.unapproved_operation.map(|operation| {
+                                (
+                                    SystemCode::AgentError,
+                                    format!("The ACP agent reported {operation} without approval."),
+                                )
+                            })
+                        });
+                        let stop = if failure.is_some() {
+                            StopReason::Failed
+                        } else {
+                            match result["stopReason"].as_str() {
                                 Some("cancelled") => StopReason::Cancelled,
                                 Some("max_tokens") => StopReason::MaxTokens,
                                 Some("max_turn_requests") => StopReason::MaxTurnRequests,
                                 Some("refusal") => StopReason::Refusal,
                                 Some("end_turn") => StopReason::EndTurn,
+                                None if opened.v2 => StopReason::EndTurn,
                                 _ => StopReason::Failed,
-                            };
-                            subagents.finish(stop, &tools, tx);
-                            let usage = meter.turn(&frame["result"]["usage"]);
-                            if let Some(report) = meter.report() {
-                                let _ = tx.send(DriverEvent::Context(report));
                             }
-                            let _ = tx.send(DriverEvent::TurnEnded {
-                                stop,
-                                failure,
-                                usage,
-                            });
-                            prompt = None;
-                            approvals.clear();
-                            tools.clear();
+                        };
+                        subagents.finish(stop, &tools, tx);
+                        let usage = meter.turn(&result["usage"]);
+                        if let Some(report) = meter.report() {
+                            let _ = tx.send(DriverEvent::Context(report));
                         }
-                        _ => {}
+                        let _ = tx.send(DriverEvent::TurnEnded {
+                            stop,
+                            failure,
+                            usage,
+                        });
+                        prompt = None;
+                        mode_requests.clear();
+                        policy = ClientPolicy::default();
+                        approvals.clear();
+                        tools.clear();
                     }
                 }
             }
         }
+    }
+}
+
+fn project_update(
+    update: &Value,
+    meta: &mut SessionMeta,
+    meter: &mut Meter,
+    tools: &mut HashMap<String, serde_json::Map<String, Value>>,
+    subagents: &mut Subagents,
+    tx: &mpsc::UnboundedSender<DriverEvent>,
+) {
+    match update["sessionUpdate"].as_str() {
+        Some("usage_update") => {
+            if let Some(report) = meter.gauge(update) {
+                let _ = tx.send(DriverEvent::Context(report));
+            }
+        }
+        Some("config_option_update") if update["configOptions"].is_array() => {
+            let refreshed = parse_session_meta(update);
+            meta.model_config_id = refreshed.model_config_id;
+            meta.effort_config_id = refreshed.effort_config_id;
+            meta.mode_config_id = refreshed.mode_config_id;
+        }
+        _ => emit_update(update, tx, tools, subagents),
     }
 }
 

@@ -1668,3 +1668,54 @@ async fn scratch_launches_get_their_own_folders_and_ignore_worktrees_like_t3() {
     assert!(kinds.contains(&(project_id, "scratch".to_owned())));
     assert!(kinds.contains(&(h.thread.project_id.to_string(), "workspace".to_owned())));
 }
+
+#[tokio::test]
+async fn acp_stdio_bridge_talks_to_the_thread_endpoint() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let h = harness().await;
+    let mut process = tokio::process::Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+        .arg(s1_acp::mcp::STDIO_BRIDGE)
+        .env("S1_ACP_MCP_URL", &h.endpoint)
+        .env("S1_ACP_MCP_AUTHORIZATION", format!("Bearer {}", token(&h)))
+        .env("S1_ACP_MCP_TIMEOUT_SECONDS", "5")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut input = process.stdin.take().unwrap();
+    let mut output = BufReader::new(process.stdout.take().unwrap()).lines();
+    for (id, method, params) in [
+        (
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18", "clientInfo": {"name": "test", "version": "1"},
+                "capabilities": {}
+            }),
+        ),
+        (2, "tools/list", json!({})),
+    ] {
+        let frame = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        input
+            .write_all(format!("{frame}\n").as_bytes())
+            .await
+            .unwrap();
+        let line = output.next_line().await.unwrap().unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], id);
+        assert!(reply["result"].is_object(), "{reply}");
+        if id == 2 {
+            assert!(
+                reply["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|tool| tool["name"] == "orchestrator_capabilities")
+            );
+        }
+    }
+    drop(input);
+    assert!(process.wait().await.unwrap().success());
+}

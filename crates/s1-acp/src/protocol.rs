@@ -1,9 +1,39 @@
+use std::collections::BTreeMap;
+
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
 use s1_protocol::item::{ActionCode, ItemBody, PlanEntry, PlanEntryStatus};
 use s1_protocol::model::ModelInfo;
 use s1_protocol::permission::Decision;
 use serde_json::{Value, json};
+
+pub(crate) fn initialize(name: &str, version: &str) -> Value {
+    let info = json!({"name": name, "version": version});
+    json!({
+        "protocolVersion": 2,
+        "info": info,
+        "capabilities": {},
+        "clientInfo": info,
+        "clientCapabilities": {}
+    })
+}
+
+pub(crate) fn is_v2(hello: &Value) -> bool {
+    hello["info"].is_object()
+}
+
+pub(crate) fn session_capability(hello: &Value, capability: &str) -> bool {
+    hello["agentCapabilities"]["sessionCapabilities"][capability].is_object()
+        || hello["agentCapabilities"]["session_capabilities"][capability].is_object()
+        || hello["capabilities"]["session"][capability].is_object()
+        || (is_v2(hello)
+            && hello["capabilities"]["session"].is_object()
+            && matches!(capability, "resume" | "close"))
+}
+
+pub(crate) fn error_message(error: &Value) -> Option<&str> {
+    error["message"].as_str().or_else(|| error.as_str())
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionMeta {
@@ -28,22 +58,38 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
     };
 
     let mut efforts = Vec::new();
+    let mut effort_names = BTreeMap::new();
     let mut default_effort = None;
     let mut config_models = Vec::new();
 
     if let Some(options) = result["configOptions"].as_array() {
+        let has_canonical_effort = options
+            .iter()
+            .any(|option| option["category"] == "thought_level");
         for option in options {
-            let Some(id) = option["id"].as_str() else {
+            let Some(id) = option["id"]
+                .as_str()
+                .or_else(|| option["configId"].as_str())
+            else {
                 continue;
             };
             let category = option["category"].as_str().unwrap_or_default();
+            let category =
+                if !has_canonical_effort && category == "thinking" && option["type"] == "select" {
+                    "thought_level"
+                } else {
+                    category
+                };
             match category {
                 "thought_level" => {
                     meta.effort_config_id = Some(id.to_owned());
                     default_effort = option["currentValue"].as_str().map(str::to_owned);
-                    for (value, _) in collect_select_options(&option["options"]) {
+                    for (value, name) in collect_select_options(&option["options"]) {
                         if !efforts.contains(&value) {
-                            efforts.push(value);
+                            efforts.push(value.clone());
+                            if name != value {
+                                effort_names.insert(value, name);
+                            }
                         }
                     }
                 }
@@ -76,6 +122,7 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
             meta.models.push(ModelInfo {
                 is_default: current == Some(id),
                 efforts: efforts.clone(),
+                effort_names: effort_names.clone(),
                 default_effort: default_effort.clone(),
                 ..ModelInfo::new(id, name)
             });
@@ -85,10 +132,21 @@ pub fn parse_session_meta(result: &Value) -> SessionMeta {
             meta.models.push(ModelInfo {
                 is_default,
                 efforts: efforts.clone(),
+                effort_names: effort_names.clone(),
                 default_effort: default_effort.clone(),
                 ..ModelInfo::new(&value, &name)
             });
         }
+    }
+
+    if meta.models.is_empty() && !efforts.is_empty() {
+        meta.models.push(ModelInfo {
+            is_default: true,
+            efforts: efforts.clone(),
+            effort_names,
+            default_effort,
+            ..ModelInfo::new("default", "Default")
+        });
     }
 
     meta.efforts = efforts;
@@ -159,7 +217,7 @@ impl Meter {
 
 pub fn outcome(options: &Value, decision: Decision) -> Value {
     let preferred: &[&str] = match decision {
-        Decision::Deny => &["reject_once", "reject_always"],
+        Decision::Deny => &["reject_once"],
         Decision::AllowOnce => &["allow_once"],
         Decision::AllowSession => &["allow_always", "allow_once"],
     };
@@ -176,6 +234,15 @@ pub fn outcome(options: &Value, decision: Decision) -> Value {
         }
     }
     json!({"outcome": "cancelled"})
+}
+
+pub(crate) fn auto_outcome(options: &Value) -> Value {
+    let once = outcome(options, Decision::AllowOnce);
+    if once["outcome"] == "selected" {
+        once
+    } else {
+        outcome(options, Decision::AllowSession)
+    }
 }
 
 pub fn action(tool: &Value) -> ActionCode {
@@ -247,4 +314,20 @@ pub fn plan_entries(update: &Value) -> Option<Vec<PlanEntry>> {
         })
         .collect();
     Some(entries)
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn declining_without_a_one_time_option_cancels() {
+        assert_eq!(
+            outcome(
+                &json!([{"kind":"reject_always","optionId":"forever"}]),
+                Decision::Deny
+            ),
+            json!({"outcome":"cancelled"})
+        );
+    }
 }

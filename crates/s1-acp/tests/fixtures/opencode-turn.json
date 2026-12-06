@@ -1,0 +1,51 @@
+{
+  "initialize": {
+    "protocolVersion": 1,
+    "agentCapabilities": {
+      "loadSession": true,
+      "mcpCapabilities": {
+        "http": true,
+        "sse": false
+      },
+      "promptCapabilities": {
+        "embeddedContext": true,
+        "image": true
+      },
+      "sessionCapabilities": {
+        "additionalDirectories": {},
+        "close": {},
+        "delete": {},
+        "fork": {},
+        "list": {},
+        "resume": {}
+      },
+      "_meta": {
+        "opencode/child-session-updates": true
+      }
+    },
+    "authMethods": [
+      {
+        "description": "Run `opencode auth login` in the terminal",
+        "name": "Login with opencode",
+        "id": "opencode-login"
+      }
+    ],
+    "agentInfo": {
+      "name": "OpenCode",
+      "version": "2.4.5"
+    }
+  },
+  "updates": [
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "msg_2494afb06001Mteqkh0GLDYOCJ",
+      "content": {
+        "type": "text",
+        "text": "READY"
+      }
+    }
+  ],
+  "prompt_result": {
+    "stopReason": "end_turn"
+  }
+}

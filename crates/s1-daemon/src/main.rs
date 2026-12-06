@@ -41,6 +41,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(hide = true)]
+    AcpMcpStdio,
     Serve {
         #[cfg(all(debug_assertions, feature = "dev-ws"))]
         #[arg(long)]
@@ -170,6 +172,9 @@ fn launcher(home: &Path, env: s1_provider::Env, web_fake_only: bool) -> anyhow::
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Cmd::AcpMcpStdio) {
+        return Ok(s1_acp::mcp::run_stdio_bridge().await?);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("S1_LOG")
@@ -190,6 +195,7 @@ async fn main() -> anyhow::Result<()> {
     let home = home_dir(cli.home)?;
     let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
     match cli.command {
+        Cmd::AcpMcpStdio => Ok(()),
         Cmd::Serve { .. } => {
             serve(
                 &home,

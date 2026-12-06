@@ -14,6 +14,7 @@ pub struct AcpProfile {
     pub mode_map: Vec<(PermissionMode, String)>,
     pub probe: ProbeStrategy,
     pub subagent_mirror: bool,
+    pub enforce_client_policy: bool,
 }
 
 impl AcpProfile {
@@ -29,6 +30,7 @@ impl AcpProfile {
                 dsh_temp_patch: false,
             },
             subagent_mirror: false,
+            enforce_client_policy: true,
         }
     }
 
@@ -52,6 +54,7 @@ impl AcpProfile {
                 args: vec!["models".into()],
             },
             subagent_mirror: true,
+            enforce_client_policy: false,
         }
     }
 
@@ -67,6 +70,7 @@ impl AcpProfile {
                 dsh_temp_patch: true,
             },
             subagent_mirror: false,
+            enforce_client_policy: false,
         }
     }
 

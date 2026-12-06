@@ -1,0 +1,38 @@
+{
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "deepseek-harness-acp",
+      "version": "0.0.1"
+    },
+    "agentCapabilities": {
+      "mcpCapabilities": {
+        "http": true
+      },
+      "promptCapabilities": {
+        "image": false,
+        "audio": false,
+        "embeddedContext": false
+      },
+      "sessionCapabilities": {
+        "close": {},
+        "list": {},
+        "resume": {}
+      }
+    },
+    "authMethods": []
+  },
+  "updates": [
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "messageId": "b121ad91-30af-495b-8b1d-4da85a7c8664",
+      "content": {
+        "type": "text",
+        "text": "READY"
+      }
+    }
+  ],
+  "prompt_result": {
+    "stopReason": "end_turn"
+  }
+}
