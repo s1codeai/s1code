@@ -34,7 +34,7 @@ import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
 import { Crew } from "./AgentCrew";
 import { GitActions } from "./GitActions";
-import { SplitRow } from "./SplitRow";
+import { RowChevron, SplitRow } from "./SplitRow";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
 import { agentOf, compactReady, compactSupported, compactThread } from "./compact";
 
@@ -77,7 +77,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
   const label = () => (env()?.kind === "local" ? t("details.thisMac") : props.thread.envId);
   const online = () => env()?.connection === "online";
   const trigger = (
-    <View testID="details-location" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+    <View testID="details-location" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md pl-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
       <EnvIndicator envId={props.thread.envId} />
       <Txt tone="2" hoverTone="1" lines={1} grow>
         {label()}
@@ -87,7 +87,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
           {connectionDetail(env())}
         </Txt>
       </If>
-      <Icon name="chevron-down" size={12} tone="4" />
+      <RowChevron />
     </View>
   );
   return (
@@ -143,7 +143,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
   const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
   const isRepo = () => branch() !== undefined;
   const trigger = (
-    <View testID="details-checkout" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+    <View testID="details-checkout" class="group h-8 w-full flex-row items-center gap-2.5 rounded-md pl-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
       <Icon name={isRepo() ? "branch" : "folder"} size={14} tone="3" hoverTone="1" />
       <If
         when={branch()}
@@ -164,7 +164,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
           {place()}
         </Txt>
       </If>
-      <Icon name="chevron-down" size={12} tone="4" />
+      <RowChevron />
     </View>
   );
   return (

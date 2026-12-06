@@ -332,7 +332,7 @@ export function GitActions(props: { thread: ThreadView }) {
           testID="git-action-primary"
           menuLabel={t("git.action.label")}
           triggerTestID="git-action-menu"
-          menuIcon={busy() ? "loader" : "chevron-down"}
+          busy={busy()}
           onPress={() => void primary()}
         >
           <MenuItem icon="commit" label={t("git.action.commit")} disabled={busy() || !info()?.canCommit}

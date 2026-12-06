@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { Menu, MenuIconTrigger } from "../../ui/Menu";
+import { Menu } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
@@ -16,7 +16,7 @@ export function SplitRow(props: {
   menuLabel: string;
   menuTestID?: string;
   triggerTestID?: string;
-  menuIcon?: IconName;
+  busy?: boolean;
   detail?: JSX.Element;
   onPress: () => void;
   children: JSX.Element;
@@ -42,9 +42,28 @@ export function SplitRow(props: {
         </Pressable>
       </View>
       <View class="h-4 w-px shrink-0 bg-line-1 opacity-0 transition-opacity duration-100 group-hover:opacity-100" />
-      <Menu label={props.menuLabel} align="end" testID={props.menuTestID} trigger={<MenuIconTrigger icon={props.menuIcon ?? "chevron-down"} size={28} iconSize={14} testID={props.triggerTestID} />}>
+      <Menu
+        label={props.menuLabel}
+        align="end"
+        testID={props.menuTestID}
+        trigger={
+          <View testID={props.triggerTestID} class="h-8 w-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-3 aria-expanded:bg-surface-3">
+            <If when={props.busy} else={<Icon name="chevron-down" size={12} tone="4" />}>
+              <Icon name="loader" size={14} tone="3" />
+            </If>
+          </View>
+        }
+      >
         {props.children}
       </Menu>
+    </View>
+  );
+}
+
+export function RowChevron() {
+  return (
+    <View class="h-8 w-7 shrink-0 items-center justify-center">
+      <Icon name="chevron-down" size={12} tone="4" />
     </View>
   );
 }
