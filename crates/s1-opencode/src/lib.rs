@@ -36,6 +36,7 @@ impl OpencodeProvider {
     async fn ensure_server(
         &self,
         command: &LaunchCommand,
+        version: Option<&str>,
     ) -> Result<(Arc<ManagedServer>, Lease), StartError> {
         let mut slot = self.shared.lock().await;
         if let Some(existing) = slot.as_ref()
@@ -43,6 +44,14 @@ impl OpencodeProvider {
             && let Some(lease) = existing.server.borrow()
         {
             return Ok((existing.server.clone(), lease));
+        }
+        if version.is_none()
+            && let Some(version) = probe::opencode_version(command).await
+            && version.starts_with("1.")
+        {
+            return Err(StartError::Failed(format!(
+                "OpenCode 2.x required, found {version}"
+            )));
         }
         let spawned = ManagedServer::spawn(command).await?;
         let lease = spawned
@@ -89,13 +98,25 @@ impl Provider for OpencodeProvider {
                 args: config.args.clone(),
                 env: config.env.clone(),
             };
-            let (server, _lease) = provider.ensure_server(&launch).await?;
+            let (server, _lease) = provider.ensure_server(&launch, None).await?;
             session::start_with_server(server, config).await
         })
     }
 
     fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
-        Box::pin(probe::probe(command))
+        let provider = self.clone();
+        Box::pin(async move {
+            let Some(version) = probe::opencode_version(&command).await else {
+                return ProviderStatus::default();
+            };
+            if !version.starts_with("2.") {
+                return probe::unavailable(version);
+            }
+            match provider.ensure_server(&command, Some(&version)).await {
+                Ok((server, _lease)) => probe::server_status(&server).await,
+                Err(_) => probe::unavailable(version),
+            }
+        })
     }
 
     fn shutdown(&self) -> BoxFuture<()> {

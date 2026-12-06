@@ -1,86 +1,128 @@
 use std::time::Duration;
 
-use http_body_util::BodyExt;
+use http::StatusCode;
 use s1_protocol::model::ModelInfo;
 use s1_provider::{LaunchCommand, ProviderStatus, cli_version};
+use serde_json::{Value, json};
+use tokio::time::{sleep, timeout};
 
-use crate::http::{Client, SseParser};
+use crate::http::Client;
 use crate::normalize::parse_models;
 use crate::server::ManagedServer;
 
-pub async fn probe(command: LaunchCommand) -> ProviderStatus {
-    let Some(version) = opencode_version(&command).await else {
-        return ProviderStatus::default();
-    };
-    let dir = tempfile::tempdir().ok();
-    let server = match ManagedServer::spawn_in(&command, dir.as_ref().map(|d| d.path())).await {
-        Ok(server) => server,
-        Err(_) => {
-            return ProviderStatus {
-                account: Default::default(),
-                installed: true,
-                version: Some(version),
-                authenticated: None,
-                models: Vec::new(),
-            };
-        }
-    };
-    let models = fetch_models(&server.client).await;
-    let server_version = server.version.clone();
-    server.shutdown().await;
+pub(crate) fn unavailable(version: String) -> ProviderStatus {
     ProviderStatus {
-        account: Default::default(),
         installed: true,
-        version: Some(server_version),
-        authenticated: Some(!models.is_empty()),
-        models,
+        version: Some(version),
+        ..ProviderStatus::default()
+    }
+}
+
+pub(crate) async fn server_status(server: &ManagedServer) -> ProviderStatus {
+    let result = load_models(&server.client).await;
+    let authenticated = match &result {
+        Ok(models) if !models.is_empty() => Some(true),
+        Err(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => Some(false),
+        _ => None,
+    };
+    ProviderStatus {
+        authenticated,
+        models: result.unwrap_or_default(),
+        ..unavailable(server.version.clone())
     }
 }
 
 pub async fn fetch_models(client: &Client) -> Vec<ModelInfo> {
-    tokio::time::timeout(Duration::from_secs(10), fetch_models_inner(client))
-        .await
-        .unwrap_or_default()
+    load_models(client).await.unwrap_or_default()
 }
 
-async fn fetch_models_inner(client: &Client) -> Vec<ModelInfo> {
-    let sse = client.open_sse("/api/event").await.ok();
-    let initial = match client.get_json("/api/model").await {
-        Ok((status, body)) if status.is_success() => parse_models(&body),
-        _ => return Vec::new(),
-    };
-    if !initial.is_empty() {
-        return initial;
-    }
-    let Some(mut body) = sse else {
-        return Vec::new();
-    };
-    let mut parser = SseParser::default();
-    let mut updated = false;
-    while let Some(frame) = body.frame().await {
-        let Ok(frame) = frame else {
-            break;
-        };
-        if let Some(data) = frame.data_ref()
-            && parser
-                .push(data)
-                .into_iter()
-                .any(|event| event["type"].as_str() == Some("model.updated"))
-        {
-            updated = true;
-            break;
+async fn load_models(client: &Client) -> Result<Vec<ModelInfo>, StatusCode> {
+    let Ok(first) = timeout(Duration::from_secs(120), async {
+        loop {
+            match read_catalog(client).await {
+                Err((StatusCode::SERVICE_UNAVAILABLE, body))
+                    if body["service"] == "plugin" || body["code"] == "service_starting" =>
+                {
+                    sleep(Duration::from_secs(1)).await;
+                }
+                result => break result.map_err(|(status, _)| status),
+            }
         }
-    }
-    if !updated {
-        return Vec::new();
-    }
+    })
+    .await
+    else {
+        return Ok(Vec::new());
+    };
+    let first = first?;
+    let mut latest = parse_models(&first);
+    let mut previous = fingerprint(&first);
+    let _ = timeout(Duration::from_secs(5), async {
+        loop {
+            sleep(Duration::from_millis(250)).await;
+            let Ok(catalog) = read_catalog(client).await else {
+                break;
+            };
+            let models = parse_models(&catalog);
+            let current = fingerprint(&catalog);
+            if !models.is_empty() {
+                latest = models;
+                if current == previous {
+                    break;
+                }
+            }
+            previous = current;
+        }
+    })
+    .await;
+    latest.sort_by(|left, right| {
+        left.name
+            .cmp(&right.name)
+            .then(left.model_id.cmp(&right.model_id))
+    });
+    Ok(latest)
+}
+
+async fn read_catalog(client: &Client) -> Result<Value, (StatusCode, Value)> {
     match client.get_json("/api/model").await {
-        Ok((status, body)) if status.is_success() => parse_models(&body),
-        _ => Vec::new(),
+        Ok((status, body)) if status.is_success() => Ok(body),
+        Ok((status, body)) => Err((status, body)),
+        Err(_) => Err((StatusCode::BAD_GATEWAY, Value::Null)),
     }
 }
 
-async fn opencode_version(command: &LaunchCommand) -> Option<String> {
+fn fingerprint(catalog: &Value) -> Vec<String> {
+    let mut models: Vec<_> = catalog["data"]
+        .as_array()
+        .or_else(|| catalog.as_array())
+        .into_iter()
+        .flatten()
+        .map(|model| {
+            let mut variants: Vec<_> = model["variants"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|variant| variant["id"].as_str())
+                .collect();
+            variants.sort_unstable();
+            json!([
+                model["providerID"],
+                model["id"],
+                model["name"],
+                model["providerName"],
+                variants,
+                model["family"],
+                model["released"],
+                model["deprecated"],
+                model["price"]
+            ])
+            .to_string()
+        })
+        .collect();
+    models.sort_unstable();
+    models
+}
+
+pub(crate) async fn opencode_version(command: &LaunchCommand) -> Option<String> {
     let line = cli_version(command).await?;
     let version = line
         .strip_prefix("opencode ")

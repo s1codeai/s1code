@@ -541,16 +541,11 @@ impl futures::Stream for SseStream {
 }
 
 #[tokio::test]
-async fn probe_waits_for_model_updated_when_initial_catalog_is_empty() {
+async fn probe_retries_activation_and_waits_for_two_equal_catalogs() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let calls = Arc::new(AtomicUsize::new(0));
-    let (sse_tx, sse_rx) = mpsc::unbounded_channel::<Option<Bytes>>();
-    let sse_rx = Arc::new(tokio::sync::Mutex::new(Some(sse_rx)));
-
     let calls_srv = calls.clone();
-    let sse_tx_srv = sse_tx.clone();
-    let sse_rx_srv = sse_rx.clone();
 
     let server_task = tokio::spawn(async move {
         loop {
@@ -558,42 +553,30 @@ async fn probe_waits_for_model_updated_when_initial_catalog_is_empty() {
                 break;
             };
             let calls_c = calls_srv.clone();
-            let sse_tx_c = sse_tx_srv.clone();
-            let sse_rx_c = sse_rx_srv.clone();
             tokio::spawn(async move {
                 let svc = service_fn(move |req: Request<Incoming>| {
                     let calls_c = calls_c.clone();
-                    let sse_tx_c = sse_tx_c.clone();
-                    let sse_rx_c = sse_rx_c.clone();
                     async move {
                         let method = req.method().as_str().to_owned();
                         let path = req.uri().path().to_owned();
-                        if method == "GET" && path == "/api/event" {
-                            let rx = sse_rx_c.lock().await.take();
-                            let body = StreamBody::new(futures_sse(rx)).boxed();
-                            return Ok::<_, std::convert::Infallible>(
-                                Response::builder()
-                                    .status(StatusCode::OK)
-                                    .header("content-type", "text/event-stream")
-                                    .body(body)
-                                    .unwrap(),
-                            );
-                        }
                         if method == "GET" && path == "/api/model" {
                             let n = calls_c.fetch_add(1, Ordering::SeqCst);
                             if n == 0 {
-                                push_sse(
-                                    &sse_tx_c,
-                                    &json!({"type": "project.updated", "data": {}}),
-                                );
-                                push_sse(&sse_tx_c, &json!({"type": "model.updated", "data": {}}));
-                                return Ok(full_json(StatusCode::OK, json!({"data": []})));
+                                return Ok(full_json(
+                                    StatusCode::SERVICE_UNAVAILABLE,
+                                    json!({"service": "plugin"}),
+                                ));
                             }
+                            let id = if n == 1 {
+                                "partial-model"
+                            } else {
+                                "kimi-k2.7-code"
+                            };
                             return Ok(full_json(
                                 StatusCode::OK,
                                 json!({
                                     "data": [{
-                                        "id": "kimi-k2.7-code",
+                                        "id": id,
                                         "providerID": "opencode",
                                         "name": "Kimi K2.7 Code",
                                         "variants": [{"id": "low"}, {"id": "high"}]
@@ -601,7 +584,10 @@ async fn probe_waits_for_model_updated_when_initial_catalog_is_empty() {
                                 }),
                             ));
                         }
-                        Ok(full_json(StatusCode::NOT_FOUND, json!({})))
+                        Ok::<_, std::convert::Infallible>(full_json(
+                            StatusCode::NOT_FOUND,
+                            json!({}),
+                        ))
                     }
                 });
                 let _ = http1::Builder::new()
@@ -615,7 +601,7 @@ async fn probe_waits_for_model_updated_when_initial_catalog_is_empty() {
     let models = fetch_models(&client).await;
     server_task.abort();
 
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].model_id, "opencode/kimi-k2.7-code");
     assert_eq!(models[0].name, "Kimi K2.7 Code");
@@ -625,7 +611,20 @@ async fn probe_waits_for_model_updated_when_initial_catalog_is_empty() {
 #[tokio::test]
 #[ignore = "requires a locally installed opencode 2.x CLI"]
 async fn local_opencode_passive_probe_reads_server_info() {
-    let env: Env = std::env::vars().collect();
+    let temp = tempfile::tempdir().unwrap();
+    let mut env: Env = std::env::vars().collect();
+    for key in [
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        env.insert(key.into(), temp.path().join(key).display().to_string());
+    }
+    env.insert(
+        "OPENCODE_SERVER_PASSWORD".into(),
+        "unused-inherited-password".into(),
+    );
     let status = OpencodeProvider::new()
         .probe(LaunchCommand {
             program: "opencode".into(),
