@@ -1,34 +1,9 @@
 use s1_protocol::item::{ActionCode, ItemBody};
 use s1_protocol::model::ModelInfo;
-use s1_protocol::permission::PermissionMode;
 use s1_protocol::shell::effective_words;
 use s1_provider::ApprovalRequest;
 use s1_provider::output::from_text;
 use serde_json::{Value, json};
-
-pub fn permission_rules(mode: PermissionMode) -> Value {
-    match mode {
-        PermissionMode::FullAccess => json!([
-            {"action": "*", "resource": "*", "effect": "allow"}
-        ]),
-        PermissionMode::AutoAcceptEdits => json!([
-            {"action": "*", "resource": "*", "effect": "ask"},
-            {"action": "read", "resource": "*", "effect": "allow"},
-            {"action": "glob", "resource": "*", "effect": "allow"},
-            {"action": "grep", "resource": "*", "effect": "allow"},
-            {"action": "list", "resource": "*", "effect": "allow"},
-            {"action": "edit", "resource": "*", "effect": "allow"},
-            {"action": "write", "resource": "*", "effect": "allow"}
-        ]),
-        PermissionMode::ApprovalRequired | PermissionMode::Auto => json!([
-            {"action": "*", "resource": "*", "effect": "ask"},
-            {"action": "read", "resource": "*", "effect": "allow"},
-            {"action": "glob", "resource": "*", "effect": "allow"},
-            {"action": "grep", "resource": "*", "effect": "allow"},
-            {"action": "list", "resource": "*", "effect": "allow"}
-        ]),
-    }
-}
 
 pub fn parse_model_ref(model: &str, effort: Option<&str>) -> Option<Value> {
     let (provider_id, id) = model.split_once('/')?;
@@ -205,7 +180,7 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
     };
     Some(ApprovalRequest {
         request_key: id,
-        tool_key: data["metadata"]["toolID"].as_str().map(str::to_owned),
+        tool_key: data["source"]["id"].as_str().map(str::to_owned),
         action,
         title: data["message"]
             .as_str()
@@ -214,8 +189,9 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
         command,
         path,
         cwd: None,
-        offers_session: action != ActionCode::Delete,
+        offers_session: action != ActionCode::Delete
+            && data["save"].as_array().is_some_and(|save| !save.is_empty()),
         session_covers_kind: false,
-        always_ask: false,
+        always_ask: true,
     })
 }
