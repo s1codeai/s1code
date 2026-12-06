@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use s1_protocol::event::{StopReason, Usage};
 use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
+use s1_provider::json::owned_text_of;
 use s1_provider::{DriverEvent, EventSink, SubagentUpdate};
 use serde_json::Value;
 
@@ -12,14 +13,6 @@ pub(crate) const CHILD_POLL: Duration = Duration::from_secs(1);
 const LAUNCH_TOOLS: [&str; 2] = ["invoke_subagent", "start_subagent"];
 
 pub(crate) type ToolCalls = HashMap<String, serde_json::Map<String, Value>>;
-
-fn text_field(value: &Value, key: &str) -> Option<String> {
-    value[key]
-        .as_str()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
 
 pub(crate) fn is_launch(update: &Value) -> bool {
     let named = |name: &str| {
@@ -34,7 +27,7 @@ pub(crate) fn is_launch(update: &Value) -> bool {
 }
 
 fn role(input: &Value) -> Option<String> {
-    text_field(input, "Role").or_else(|| text_field(input, "TypeName"))
+    owned_text_of(input, "Role").or_else(|| owned_text_of(input, "TypeName"))
 }
 
 pub(crate) fn launch_body(update: &Value, result: Option<Value>) -> ItemBody {
@@ -245,7 +238,7 @@ impl Subagents {
                 },
             });
         }
-        if let Some(prompt) = text_field(input, "Prompt")
+        if let Some(prompt) = owned_text_of(input, "Prompt")
             && let Some(launch) = self.launch_mut(id)
             && !launch.prompted
         {

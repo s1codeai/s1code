@@ -3,7 +3,7 @@ use std::process::Stdio;
 
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
 use crate::driver::StartError;
 
@@ -73,6 +73,23 @@ pub fn spawn_piped(command: &mut Command) -> io::Result<(Child, ChildLines)> {
         return Err(io::Error::other("missing stdio pipes"));
     };
     Ok((child, JsonLines::new(stdin, BufReader::new(stdout))))
+}
+
+pub struct ChildPipes {
+    pub stdin: ChildStdin,
+    pub stdout: ChildStdout,
+    pub stderr: ChildStderr,
+}
+
+pub fn take_pipes(child: &mut Child) -> io::Result<ChildPipes> {
+    match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+        (Some(stdin), Some(stdout), Some(stderr)) => Ok(ChildPipes {
+            stdin,
+            stdout,
+            stderr,
+        }),
+        _ => Err(io::Error::other("missing stdio pipes")),
+    }
 }
 
 pub fn start_error(program: &str, error: io::Error) -> StartError {

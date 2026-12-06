@@ -23,6 +23,15 @@ struct Home {
 }
 
 const RUST: &[&str] = &["rs"];
+const DRIVERS: &[&str] = &[
+    "crates/s1-acp",
+    "crates/s1-claude",
+    "crates/s1-codex",
+    "crates/s1-opencode",
+    "crates/s1-pi",
+    "crates/s1-protocol",
+    "crates/s1-provider",
+];
 
 const HOMES: &[Home] = &[
     Home {
@@ -39,7 +48,9 @@ const HOMES: &[Home] = &[
         pattern: r"\b(time|thread)::sleep\(",
         scan: &[
             "crates/s1-acp",
+            "crates/s1-claude",
             "crates/s1-client-core",
+            "crates/s1-codex",
             "crates/s1-opencode",
             "crates/s1-pi",
             "crates/s1-protocol",
@@ -50,6 +61,33 @@ const HOMES: &[Home] = &[
         code: Code::Tests,
         homes: &[],
         fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
+    },
+    Home {
+        name: "compaction-tool",
+        pattern: r#""context_compaction""#,
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/item.rs"],
+        fix: "build the row with `ItemBody::compaction()` and test it with `ItemBody::is_compaction()`",
+    },
+    Home {
+        name: "capabilities-table",
+        pattern: r"(?<!-> )(?<!impl )(?<!struct )\bCapabilities \{",
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/model.rs"],
+        fix: "read the agent's capabilities from `Capabilities::of(kind)`",
+    },
+    Home {
+        name: "loopback-http",
+        pattern: r"\bhttp1::handshake\b",
+        scan: DRIVERS,
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-provider/src/http.rs"],
+        fix: "send the request with `s1_provider::http::send`",
     },
 ];
 

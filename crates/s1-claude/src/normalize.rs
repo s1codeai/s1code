@@ -1,41 +1,24 @@
-use crate::attachments::Content;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use s1_protocol::event::{DeltaChannel, StopReason, Usage};
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, SystemCode};
+use s1_protocol::item::{ItemBody, ItemStatus, SystemCode};
 use s1_provider::DriverEvent;
 use s1_provider::HeadTail;
+use s1_provider::json::str_of;
 use serde_json::Value;
 
-use crate::tools::{
-    TASK_TOOL_NAMES, TaskList, ToolOutcome, ToolView, apply_task_tool, normalized_tool_name,
-    read_task_store, task_entries, todo_entries, tool_result_text, write_creates_file,
+use crate::attachments::Content;
+use crate::result::{
+    TerminalStatus, USAGE_LIMIT_TEXT, api_error_status, context_window, failure_message,
+    is_error_flag, is_success, request_context, terminal_status, usage_from_result,
 };
-use crate::wire::CONVERSATION_NOT_FOUND;
-
-pub const USAGE_LIMIT_TEXT: &str =
-    "Claude usage limit reached. Send the message again once the limit resets.";
-const CONTEXT_WINDOW_FULL_ERROR: &str = "Claude stopped: the prompt exceeds the model's context window. Run /compact or start a new thread.";
-
-pub fn signed_out_message(config_dir: Option<&str>, cwd: &Path) -> String {
-    let configuration = match config_dir {
-        Some(dir) => format!(
-            " from {}, with CLAUDE_CONFIG_DIR set to {}",
-            quote_path(&cwd.display().to_string()),
-            quote_path(dir)
-        ),
-        None => String::new(),
-    };
-    format!(
-        "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine{configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials."
-    )
-}
-
-fn quote_path(path: &str) -> String {
-    serde_json::to_string(path).unwrap_or_else(|_| path.to_owned())
-}
+use crate::tasks::TaskState;
+use crate::tasks::{TASK_TOOL_NAMES, apply_task_tool, read_task_store, task_entries, todo_entries};
+use crate::tools::{
+    ToolOutcome, ToolView, normalized_tool_name, tool_result_text, write_creates_file,
+};
 
 pub fn writes_updates_as_thinking(model: &str) -> bool {
     let mut rest = model;
@@ -64,15 +47,7 @@ pub fn writes_updates_as_thinking(model: &str) -> bool {
     false
 }
 
-#[derive(Debug, Default)]
-pub struct TaskState {
-    pub known: bool,
-    pub list: Option<TaskList>,
-    pub store: Option<PathBuf>,
-}
-
 pub struct Ctx<'a> {
-    pub cwd: &'a Path,
     pub tasks: &'a mut TaskState,
     pub signed_out: &'a str,
 }
@@ -102,13 +77,6 @@ pub struct ToolTrack {
     pub live: Option<HeadTail>,
 }
 
-#[derive(Debug, Default)]
-pub struct FrameEffects {
-    pub start_tail: Option<TailRequest>,
-    pub stop_tails: Vec<String>,
-    pub ended: bool,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct TailRequest {
     pub tool_key: String,
@@ -119,6 +87,7 @@ pub struct TailRequest {
 #[derive(Debug, Default)]
 pub struct Turn {
     pub prompt: Content,
+    cwd: PathBuf,
     last_assistant: Option<String>,
     pub interrupted: bool,
     pub steered: bool,
@@ -143,10 +112,6 @@ pub struct Turn {
     sidechain: bool,
 }
 
-fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
 fn is_top_level(frame: &Value) -> bool {
     frame.get("parent_tool_use_id").is_none_or(Value::is_null)
 }
@@ -155,12 +120,12 @@ fn non_execution_kind<'a>(frame: &'a Value, id: &str) -> Option<&'a str> {
     frame
         .get("tool_result_meta")
         .and_then(Value::as_array)
-        .and_then(|meta| meta.iter().find(|m| str_field(m, "id") == Some(id)))
-        .and_then(|m| str_field(m, "non_execution_kind"))
+        .and_then(|meta| meta.iter().find(|m| str_of(m, "id") == Some(id)))
+        .and_then(|m| str_of(m, "non_execution_kind"))
 }
 
 pub fn tool_result_status(frame: &Value, result: &Value, interrupted: bool) -> ItemStatus {
-    let id = str_field(result, "tool_use_id").unwrap_or_default();
+    let id = str_of(result, "tool_use_id").unwrap_or_default();
     let is_error = result.get("is_error").and_then(Value::as_bool) == Some(true);
     match non_execution_kind(frame, id) {
         Some("cancelled" | "interrupted") => ItemStatus::Cancelled,
@@ -168,215 +133,6 @@ pub fn tool_result_status(frame: &Value, result: &Value, interrupted: bool) -> I
         _ if is_error => ItemStatus::Failed,
         _ => ItemStatus::Completed,
     }
-}
-
-pub fn conversation_missing(frame: &Value) -> Option<String> {
-    if str_field(frame, "type") != Some("result") || str_field(frame, "subtype") == Some("success")
-    {
-        return None;
-    }
-    frame
-        .get("errors")?
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .find(|e| e.starts_with(CONVERSATION_NOT_FOUND))
-        .map(str::to_owned)
-}
-
-pub fn usage_from_result(frame: &Value) -> Usage {
-    let usage = frame.get("usage");
-    let field = |key: &str| usage.and_then(|u| u.get(key)).and_then(Value::as_u64);
-    let input = [
-        "input_tokens",
-        "cache_creation_input_tokens",
-        "cache_read_input_tokens",
-    ]
-    .iter()
-    .filter_map(|k| field(k))
-    .reduce(|a, b| a + b);
-    let models = frame.get("modelUsage").and_then(Value::as_object);
-    let single_model = models.is_none_or(|models| models.len() <= 1);
-    Usage {
-        input_tokens: input,
-        output_tokens: field("output_tokens"),
-        model_id: models
-            .filter(|models| models.len() == 1)
-            .and_then(|models| models.keys().next().cloned()),
-        cache_read_tokens: input
-            .filter(|_| single_model)
-            .map(|_| field("cache_read_input_tokens").unwrap_or(0)),
-        cache_write_tokens: input
-            .filter(|_| single_model)
-            .map(|_| field("cache_creation_input_tokens").unwrap_or(0)),
-        cache_write_1h_tokens: usage
-            .and_then(|u| u.pointer("/cache_creation/ephemeral_1h_input_tokens"))
-            .and_then(Value::as_u64),
-        reported_cost_nanos: frame
-            .get("total_cost_usd")
-            .and_then(Value::as_f64)
-            .filter(|usd| usd.is_finite() && (0.0..=(i64::MAX as f64 / 1e9)).contains(usd))
-            .map(|usd| (usd * 1e9).round() as u64),
-        ..Usage::default()
-    }
-}
-
-fn request_context(usage: Option<&Value>) -> Option<u64> {
-    let usage = usage?;
-    let total: u64 = [
-        "input_tokens",
-        "cache_creation_input_tokens",
-        "cache_read_input_tokens",
-    ]
-    .iter()
-    .filter_map(|k| usage.get(*k).and_then(Value::as_u64))
-    .sum();
-    (total > 0).then_some(total)
-}
-
-fn context_window(frame: &Value, model: Option<&str>) -> Option<u64> {
-    let entries = frame.get("modelUsage")?.as_object()?;
-    let window = |v: &Value| {
-        v.get("contextWindow")
-            .and_then(Value::as_u64)
-            .filter(|w| *w > 0)
-    };
-    if let Some(model) = model.filter(|m| !m.is_empty()) {
-        if let Some(w) = entries.get(model).and_then(window) {
-            return Some(w);
-        }
-        if let Some(w) = entries
-            .iter()
-            .filter(|(k, _)| k.starts_with(model) || model.starts_with(k.as_str()))
-            .find_map(|(_, v)| window(v))
-        {
-            return Some(w);
-        }
-    }
-    entries.values().filter_map(window).max()
-}
-
-fn terminal_result_error(reason: Option<&str>, hint: Option<&str>) -> Option<String> {
-    let text = match reason? {
-        "api_error" => {
-            return Some(
-                hint.unwrap_or("Claude gave up after repeated API errors.")
-                    .to_owned(),
-            );
-        }
-        "malformed_tool_use_exhausted" => "Claude gave up after repeated malformed tool calls.",
-        "budget_exhausted" => "Claude stopped: the turn's token budget was exhausted.",
-        "structured_output_retry_exhausted" => {
-            "Claude could not produce the requested structured output."
-        }
-        "tool_deferred_unavailable" => {
-            "Claude could not resume a deferred tool call: the tool is no longer available."
-        }
-        "turn_setup_failed" => "Claude could not start the turn.",
-        "blocking_limit" => return Some(hint.unwrap_or(CONTEXT_WINDOW_FULL_ERROR).to_owned()),
-        "rapid_refill_breaker" => {
-            "Claude stopped: the context refilled too quickly after compaction."
-        }
-        "prompt_too_long" => CONTEXT_WINDOW_FULL_ERROR,
-        "image_error" => "Claude stopped: an image in the conversation could not be processed.",
-        "model_error" => "Claude stopped: the model returned an error.",
-        _ => return None,
-    };
-    Some(text.to_owned())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TerminalStatus {
-    Completed,
-    Interrupted,
-    Cancelled,
-    Failed,
-}
-
-fn api_error_status(frame: &Value) -> Option<u64> {
-    frame.get("api_error_status").and_then(Value::as_u64)
-}
-
-fn is_success(frame: &Value) -> bool {
-    str_field(frame, "subtype") == Some("success")
-}
-
-fn is_error_flag(frame: &Value) -> bool {
-    frame.get("is_error").and_then(Value::as_bool) == Some(true)
-}
-
-fn result_errors(frame: &Value) -> Vec<&str> {
-    frame
-        .get("errors")
-        .and_then(Value::as_array)
-        .map(|errors| errors.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default()
-}
-
-pub fn terminal_status(frame: &Value, hint: Option<&str>) -> TerminalStatus {
-    let reason = str_field(frame, "terminal_reason");
-    if matches!(reason, Some("aborted_tools" | "aborted_streaming")) {
-        return TerminalStatus::Interrupted;
-    }
-    if is_success(frame) {
-        let status = api_error_status(frame);
-        return if status == Some(529)
-            || status == Some(429)
-            || terminal_result_error(reason, hint).is_some()
-            || (is_error_flag(frame) && hint.is_some())
-        {
-            TerminalStatus::Failed
-        } else {
-            TerminalStatus::Completed
-        };
-    }
-    let text = result_errors(frame).join("\n").to_lowercase();
-    if text.contains("interrupt") {
-        TerminalStatus::Interrupted
-    } else if text.contains("cancel") {
-        TerminalStatus::Cancelled
-    } else {
-        TerminalStatus::Failed
-    }
-}
-
-pub fn failure_message(frame: &Value, hint: Option<&str>) -> Option<String> {
-    let success = is_success(frame);
-    let is_error = is_error_flag(frame);
-    let errors = result_errors(frame);
-    let listed = if success && !is_error {
-        None
-    } else {
-        errors
-            .iter()
-            .find(|e| !e.starts_with("[ede_diagnostic]"))
-            .map(|e| (*e).to_owned())
-    };
-    let result_text = str_field(frame, "result").unwrap_or_default();
-    let reason = str_field(frame, "terminal_reason");
-    let api_error_message =
-        (success && reason == Some("api_error") && result_text.trim().starts_with("API Error:"))
-            .then(|| result_text.chars().take(500).collect::<String>());
-    let status = api_error_status(frame);
-    let structured = if success && status == Some(529) {
-        Some("Claude API is overloaded (529). Try again shortly.".to_owned())
-    } else if success && status == Some(429) {
-        Some("Claude API rate limit reached. Try again later.".to_owned())
-    } else {
-        terminal_result_error(reason, hint.or(api_error_message.as_deref()))
-    };
-    if !success {
-        return Some(listed.or(structured).unwrap_or_else(|| errors.join("\n")));
-    }
-    if !is_error && structured.is_none() {
-        return None;
-    }
-    Some(
-        listed
-            .or(structured)
-            .or_else(|| hint.map(str::to_owned))
-            .unwrap_or_else(|| result_text.to_owned()),
-    )
 }
 
 pub fn echoed_prompt_uuids(frame: &Value) -> Vec<String> {
@@ -387,22 +143,24 @@ pub fn echoed_prompt_uuids(frame: &Value) -> Vec<String> {
             .map(str::to_owned)
             .collect();
     }
-    str_field(frame, "user_message_uuid")
+    str_of(frame, "user_message_uuid")
         .map(|u| vec![u.to_owned()])
         .unwrap_or_default()
 }
 
 impl Turn {
-    pub fn new(prompt: Content) -> Self {
+    pub fn new(prompt: Content, cwd: &Path) -> Self {
         Self {
             prompt,
+            cwd: cwd.to_path_buf(),
             ..Self::default()
         }
     }
 
-    pub fn sidechain() -> Self {
+    pub fn sidechain(cwd: &Path) -> Self {
         Self {
             sidechain: true,
+            cwd: cwd.to_path_buf(),
             ..Self::default()
         }
     }
@@ -411,16 +169,8 @@ impl Turn {
         self.sidechain || is_top_level(frame)
     }
 
-    pub fn emitted_text(&self) -> bool {
-        self.emitted_text
-    }
-
     pub fn has_tool(&self, key: &str) -> bool {
         self.tools.contains_key(key) || self.plan_tools.contains(key)
-    }
-
-    pub fn tool_status(&self, key: &str) -> Option<ItemStatus> {
-        self.tools.get(key).map(|t| t.status)
     }
 
     fn block_mut(&mut self, key: &str, channel: DeltaChannel) -> &mut Block {
@@ -520,13 +270,13 @@ impl Turn {
             return;
         };
         let index = event.get("index").and_then(Value::as_u64);
-        match str_field(event, "type") {
+        match str_of(event, "type") {
             Some("message_start") => {
                 let message = event.get("message");
                 if let Some(tokens) = request_context(message.and_then(|m| m.get("usage"))) {
                     self.context_tokens = Some(tokens);
                 }
-                self.stream_message = message.and_then(|m| str_field(m, "id")).map(str::to_owned);
+                self.stream_message = message.and_then(|m| str_of(m, "id")).map(str::to_owned);
                 self.stream_blocks.clear();
             }
             Some("content_block_start") => {
@@ -537,7 +287,7 @@ impl Turn {
                 ) else {
                     return;
                 };
-                let (thinking, channel, field) = match str_field(block, "type") {
+                let (thinking, channel, field) = match str_of(block, "type") {
                     Some("thinking") => (true, DeltaChannel::Thought, "thinking"),
                     Some("text") => (false, DeltaChannel::Message, "text"),
                     _ => return,
@@ -547,14 +297,14 @@ impl Turn {
                 let key = format!("{message}:{kind}:{n}");
                 self.stream_blocks.insert(index, key.clone());
                 self.block_mut(&key, channel);
-                let initial = str_field(block, field).unwrap_or_default().to_owned();
+                let initial = str_of(block, field).unwrap_or_default().to_owned();
                 self.append(&key, channel, &initial, out);
             }
             Some("content_block_delta") => {
                 let (Some(index), Some(delta)) = (index, event.get("delta")) else {
                     return;
                 };
-                let (channel, field) = match str_field(delta, "type") {
+                let (channel, field) = match str_of(delta, "type") {
                     Some("thinking_delta") => (DeltaChannel::Thought, "thinking"),
                     Some("text_delta") => (DeltaChannel::Message, "text"),
                     _ => return,
@@ -565,7 +315,7 @@ impl Turn {
                 if self.blocks.get(&key).map(|b| b.channel) != Some(channel) {
                     return;
                 }
-                let text = str_field(delta, field).unwrap_or_default().to_owned();
+                let text = str_of(delta, field).unwrap_or_default().to_owned();
                 self.append(&key, channel, &text, out);
             }
             Some("content_block_stop") => {
@@ -584,26 +334,26 @@ impl Turn {
         let Some(message) = frame.get("message") else {
             return;
         };
-        let message_id = str_field(message, "id").unwrap_or_default().to_owned();
-        let model = str_field(message, "model").unwrap_or_default().to_owned();
+        let message_id = str_of(message, "id").unwrap_or_default().to_owned();
+        let model = str_of(message, "model").unwrap_or_default().to_owned();
         if !model.is_empty() && model != "<synthetic>" {
             self.model = Some(model.clone());
         }
         if let Some(tokens) = request_context(message.get("usage")) {
             self.context_tokens = Some(tokens);
         }
-        let uuid = str_field(frame, "uuid").unwrap_or_default().to_owned();
+        let uuid = str_of(frame, "uuid").unwrap_or_default().to_owned();
         if !uuid.is_empty() && !self.sidechain {
             self.last_assistant = Some(uuid.clone());
         }
-        let content: Vec<Value> = message
+        let content: &[Value] = message
             .get("content")
             .and_then(Value::as_array)
-            .cloned()
+            .map(Vec::as_slice)
             .unwrap_or_default();
 
-        self.assistant_rate_limited = str_field(frame, "error") == Some("rate_limit");
-        if str_field(frame, "error") == Some("authentication_failed") {
+        self.assistant_rate_limited = str_of(frame, "error") == Some("rate_limit");
+        if str_of(frame, "error") == Some("authentication_failed") {
             self.auth_failure = Some(ctx.signed_out.to_owned());
         }
 
@@ -611,12 +361,12 @@ impl Turn {
         let mut unstreamed: Vec<String> = Vec::new();
         let mut streamed_reply = false;
         if first_sight {
-            for block in &content {
-                let kind = str_field(block, "type");
+            for block in content {
+                let kind = str_of(block, "type");
                 if kind == Some("text") {
                     let n = Self::next_index(&mut self.snapshot_counters, &message_id, false);
                     let key = format!("{message_id}:text:{n}");
-                    let text = str_field(block, "text").unwrap_or_default();
+                    let text = str_of(block, "text").unwrap_or_default();
                     if self.blocks.contains_key(&key) {
                         let final_text = self.complete(&key, Some(text), out);
                         if !final_text.is_empty() {
@@ -643,7 +393,7 @@ impl Turn {
                 let n = Self::next_index(&mut self.snapshot_counters, &message_id, true);
                 let key = format!("{message_id}:thinking:{n}");
                 self.block_mut(&key, DeltaChannel::Thought);
-                let thinking = str_field(block, "thinking").unwrap_or_default().to_owned();
+                let thinking = str_of(block, "thinking").unwrap_or_default().to_owned();
                 let completed = self.complete(&key, Some(&thinking), out);
                 let previous = self.last_thinking.take();
                 self.last_thinking = Some(LastThinking {
@@ -660,8 +410,8 @@ impl Turn {
 
         let all_text: String = content
             .iter()
-            .filter(|b| str_field(b, "type") == Some("text"))
-            .filter_map(|b| str_field(b, "text"))
+            .filter(|b| str_of(b, "type") == Some("text"))
+            .filter_map(|b| str_of(b, "text"))
             .collect();
         if !all_text.is_empty() && !uuid.is_empty() {
             let text = if streamed_reply {
@@ -672,11 +422,11 @@ impl Turn {
             self.emit_whole(&uuid, &text, out);
         }
 
-        for block in &content {
-            if str_field(block, "type") != Some("tool_use") {
+        for block in content {
+            if str_of(block, "type") != Some("tool_use") {
                 continue;
             }
-            let (Some(id), Some(name)) = (str_field(block, "id"), str_field(block, "name")) else {
+            let (Some(id), Some(name)) = (str_of(block, "id"), str_of(block, "name")) else {
                 continue;
             };
             let input = block.get("input").cloned().unwrap_or(Value::Null);
@@ -688,7 +438,7 @@ impl Turn {
                 }
                 continue;
             }
-            self.ensure_tool(id, name, input, ItemStatus::Running, ctx.cwd, out);
+            self.ensure_tool(id, name, input, ItemStatus::Running, out);
         }
     }
 
@@ -698,7 +448,6 @@ impl Turn {
         name: &str,
         input: Value,
         status: ItemStatus,
-        cwd: &Path,
         out: &mut Vec<DriverEvent>,
     ) {
         if self.plan_tools.contains(key) {
@@ -706,11 +455,11 @@ impl Turn {
         }
         if self.tools.contains_key(key) {
             if status == ItemStatus::Pending {
-                self.set_tool_status(key, status, cwd, out);
+                self.set_tool_status(key, status, out);
             }
             return;
         }
-        let creates = write_creates_file(name, &input, cwd);
+        let creates = write_creates_file(name, &input, &self.cwd);
         self.tools.insert(
             key.to_owned(),
             ToolTrack {
@@ -723,16 +472,10 @@ impl Turn {
             },
         );
         self.tool_order.push(key.to_owned());
-        self.emit_tool(key, status, None, cwd, true, out);
+        self.emit_tool(key, status, None, true, out);
     }
 
-    pub fn set_tool_status(
-        &mut self,
-        key: &str,
-        status: ItemStatus,
-        cwd: &Path,
-        out: &mut Vec<DriverEvent>,
-    ) {
+    pub fn set_tool_status(&mut self, key: &str, status: ItemStatus, out: &mut Vec<DriverEvent>) {
         let Some(track) = self.tools.get_mut(key) else {
             return;
         };
@@ -740,7 +483,7 @@ impl Turn {
             return;
         }
         track.status = status;
-        self.emit_tool(key, status, None, cwd, true, out);
+        self.emit_tool(key, status, None, true, out);
     }
 
     fn emit_tool(
@@ -748,7 +491,6 @@ impl Turn {
         key: &str,
         status: ItemStatus,
         outcome: Option<&ToolOutcome>,
-        cwd: &Path,
         urgent: bool,
         out: &mut Vec<DriverEvent>,
     ) {
@@ -758,7 +500,7 @@ impl Turn {
         let body = ToolView {
             name: &track.name,
             input: &track.input,
-            cwd,
+            cwd: &self.cwd,
             creates: track.creates,
             outcome,
             live: track.live.as_ref(),
@@ -773,13 +515,7 @@ impl Turn {
         });
     }
 
-    pub fn on_tail_chunk(
-        &mut self,
-        key: &str,
-        chunk: &str,
-        cwd: &Path,
-        out: &mut Vec<DriverEvent>,
-    ) {
+    pub fn on_tail_chunk(&mut self, key: &str, chunk: &str, out: &mut Vec<DriverEvent>) {
         let Some(track) = self.tools.get_mut(key) else {
             return;
         };
@@ -789,7 +525,7 @@ impl Turn {
             .push_str(chunk);
         let status = track.status;
         let mut events = Vec::new();
-        self.emit_tool(key, status, None, cwd, false, &mut events);
+        self.emit_tool(key, status, None, false, &mut events);
         if matches!(
             events.first(),
             Some(DriverEvent::Tool {
@@ -802,20 +538,20 @@ impl Turn {
     }
 
     pub fn tail_target(&self, frame: &Value) -> Option<TailRequest> {
-        if str_field(frame, "task_type") != Some("local_bash")
+        if str_of(frame, "task_type") != Some("local_bash")
             || frame.get("is_backgrounded").and_then(Value::as_bool) == Some(true)
         {
             return None;
         }
-        let tool_key = str_field(frame, "tool_use_id")?;
+        let tool_key = str_of(frame, "tool_use_id")?;
         let track = self.tools.get(tool_key)?;
         if normalized_tool_name(&track.name) != "bash" {
             return None;
         }
         Some(TailRequest {
             tool_key: tool_key.to_owned(),
-            session_id: str_field(frame, "session_id")?.to_owned(),
-            task_id: str_field(frame, "task_id")?.to_owned(),
+            session_id: str_of(frame, "session_id")?.to_owned(),
+            task_id: str_of(frame, "task_id")?.to_owned(),
         })
     }
 
@@ -835,14 +571,14 @@ impl Turn {
         };
         let results: Vec<&Value> = blocks
             .iter()
-            .filter(|b| str_field(b, "type") == Some("tool_result"))
+            .filter(|b| str_of(b, "type") == Some("tool_result"))
             .collect();
         let structured = (results.len() == 1)
             .then(|| frame.get("tool_use_result").cloned())
             .flatten();
-        let parent = str_field(frame, "parent_tool_use_id");
+        let parent = str_of(frame, "parent_tool_use_id");
         for result in results {
-            let Some(id) = str_field(result, "tool_use_id") else {
+            let Some(id) = str_of(result, "tool_use_id") else {
                 continue;
             };
             if parent == Some(id) || self.plan_tools.contains(id) {
@@ -871,7 +607,7 @@ impl Turn {
             if let Some(track) = self.tools.get_mut(id) {
                 track.status = status;
             }
-            self.emit_tool(id, status, Some(&outcome), ctx.cwd, true, out);
+            self.emit_tool(id, status, Some(&outcome), true, out);
             let Some(track) = self.tools.remove(id) else {
                 continue;
             };
@@ -920,18 +656,12 @@ impl Turn {
         {
             return;
         }
-        let key = str_field(frame, "uuid")
+        let key = str_of(frame, "uuid")
             .map_or_else(|| "compact".to_owned(), |uuid| format!("compact:{uuid}"));
         out.push(DriverEvent::Tool {
             key,
             status: ItemStatus::Completed,
-            body: ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Call,
-                tool: "context_compaction".into(),
-                target: None,
-                result: None,
-            },
+            body: ItemBody::compaction(),
             urgent: false,
         });
     }
@@ -939,7 +669,7 @@ impl Turn {
     pub fn on_rate_limit(&mut self, frame: &Value) {
         if frame
             .get("rate_limit_info")
-            .and_then(|i| str_field(i, "status"))
+            .and_then(|i| str_of(i, "status"))
             == Some("rejected")
         {
             self.rejected_rate_limit = true;
@@ -950,12 +680,12 @@ impl Turn {
         if self.pending_steers.is_empty() {
             return;
         }
-        if str_field(frame, "type") == Some("command_lifecycle") {
-            let Some(uuid) = str_field(frame, "command_uuid") else {
+        if str_of(frame, "type") == Some("command_lifecycle") {
+            let Some(uuid) = str_of(frame, "command_uuid") else {
                 return;
             };
             if matches!(
-                str_field(frame, "state"),
+                str_of(frame, "state"),
                 Some("started" | "cancelled" | "discarded" | "refused")
             ) {
                 self.pending_steers.remove(uuid);
@@ -967,8 +697,8 @@ impl Turn {
         }
     }
 
-    pub fn on_result(&mut self, frame: &Value, cwd: &Path, out: &mut Vec<DriverEvent>) -> bool {
-        let reason = str_field(frame, "terminal_reason");
+    pub fn on_result(&mut self, frame: &Value, out: &mut Vec<DriverEvent>) -> bool {
+        let reason = str_of(frame, "terminal_reason");
         let steering_abort = matches!(reason, Some("aborted_streaming" | "aborted_tools"));
         if !self.interrupted && self.steered && steering_abort {
             self.steered = false;
@@ -983,7 +713,7 @@ impl Turn {
             && matches!(reason, None | Some("api_error" | "blocking_limit"));
         let permission_denied = is_success(frame) && api_error_status(frame) == Some(403);
         let hint: Option<String> = if permission_denied {
-            str_field(frame, "result").map(str::to_owned)
+            str_of(frame, "result").map(str::to_owned)
         } else {
             self.auth_failure
                 .clone()
@@ -1012,12 +742,12 @@ impl Turn {
         {
             None
         } else {
-            str_field(frame, "result")
+            str_of(frame, "result")
         };
         if !self.emitted_text
             && let Some(text) = result_text.filter(|t| !t.is_empty())
         {
-            let key = str_field(frame, "uuid")
+            let key = str_of(frame, "uuid")
                 .map(str::to_owned)
                 .unwrap_or_else(|| "result".to_owned());
             self.emit_whole(&key, text, out);
@@ -1035,7 +765,7 @@ impl Turn {
                 };
                 let detail = failure
                     .filter(|f| !f.is_empty())
-                    .or_else(|| str_field(frame, "subtype").map(str::to_owned))
+                    .or_else(|| str_of(frame, "subtype").map(str::to_owned))
                     .unwrap_or_default();
                 (StopReason::Failed, Some((code, detail)))
             }
@@ -1045,12 +775,8 @@ impl Turn {
         if self.model.is_some() {
             usage.model_id.clone_from(&self.model);
         }
-        self.finish(stop, failure, usage, cwd, out);
+        self.finish(stop, failure, usage, out);
         true
-    }
-
-    pub fn open_tool_keys(&self) -> Vec<String> {
-        self.tool_order.clone()
     }
 
     pub fn finish(
@@ -1058,14 +784,13 @@ impl Turn {
         stop: StopReason,
         failure: Option<(SystemCode, String)>,
         usage: Usage,
-        cwd: &Path,
         out: &mut Vec<DriverEvent>,
     ) {
         for key in std::mem::take(&mut self.tool_order) {
             if let Some(track) = self.tools.get_mut(&key) {
                 track.status = ItemStatus::Cancelled;
             }
-            self.emit_tool(&key, ItemStatus::Cancelled, None, cwd, true, out);
+            self.emit_tool(&key, ItemStatus::Cancelled, None, true, out);
             self.tools.remove(&key);
         }
         let keys: Vec<String> = self
@@ -1092,93 +817,11 @@ impl Turn {
     }
 }
 
-fn claude_window(
-    kind: s1_protocol::model::LimitWindowKind,
-    window: &Value,
-) -> Option<s1_protocol::model::LimitWindow> {
-    let utilization = window.get("utilization")?.as_f64()?;
-    let resets_at = window
-        .get("resetsAt")
-        .and_then(Value::as_i64)
-        .map(|at| if at < 100_000_000_000 { at * 1000 } else { at });
-    Some(s1_protocol::model::LimitWindow {
-        kind,
-        used_percent: (utilization * 100.0).round().clamp(0.0, 100.0) as u8,
-        resets_at,
-    })
-}
-
-fn claude_window_kind(name: &str) -> Option<s1_protocol::model::LimitWindowKind> {
-    match name {
-        "five_hour" => Some(s1_protocol::model::LimitWindowKind::FiveHour),
-        "seven_day" => Some(s1_protocol::model::LimitWindowKind::Weekly),
-        _ => None,
-    }
-}
-
-pub fn usage_limits(
-    frame: &Value,
-    now: s1_protocol::model::Timestamp,
-) -> Option<s1_protocol::model::UsageLimits> {
-    let info = frame.get("rate_limit_info")?;
-    let mut windows: Vec<_> = info
-        .get("unifiedWindows")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, window)| claude_window(claude_window_kind(name)?, window))
-        .collect();
-    if windows.is_empty()
-        && let Some(kind) = str_field(info, "rateLimitType").and_then(claude_window_kind)
-        && let Some(window) = claude_window(kind, info)
-    {
-        windows.push(window);
-    }
-    if windows.is_empty() {
-        return None;
-    }
-    let mut limits = s1_protocol::model::UsageLimits {
-        plan: None,
-        windows: Vec::new(),
-        updated_at: now,
-    };
-    limits.merge(s1_protocol::model::UsageLimits {
-        plan: None,
-        windows,
-        updated_at: now,
-    });
-    Some(limits)
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn rate_limit_event_reports_unified_windows() {
-        use s1_protocol::model::{LimitWindow, LimitWindowKind};
-        let frame = json!({"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796490000,"rateLimitType":"seven_day","utilization":0.93,"unifiedWindows":{"seven_day":{"utilization":0.93,"resetsAt":1796490000,"status":"allowed_warning"},"five_hour":{"utilization":0.341,"resetsAt":1796400000},"seven_day_opus":{"utilization":0.5}}}});
-        let limits = usage_limits(&frame, 7).unwrap();
-        assert_eq!(
-            limits.windows,
-            vec![
-                LimitWindow {
-                    kind: LimitWindowKind::FiveHour,
-                    used_percent: 34,
-                    resets_at: Some(1_796_400_000_000)
-                },
-                LimitWindow {
-                    kind: LimitWindowKind::Weekly,
-                    used_percent: 93,
-                    resets_at: Some(1_796_490_000_000)
-                },
-            ]
-        );
-        let flat = json!({"rate_limit_info":{"rateLimitType":"five_hour","utilization":0.2,"resetsAt":10}});
-        assert_eq!(usage_limits(&flat, 7).unwrap().windows[0].used_percent, 20);
-        assert!(usage_limits(&json!({"rate_limit_info":{"status":"rejected"}}), 7).is_none());
-    }
-
     use super::*;
     use crate::subagent::Subagents;
+    use s1_protocol::item::ActionCode;
     use s1_provider::SubagentUpdate;
     use serde_json::json;
 
@@ -1194,17 +837,15 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             Self {
-                turn: Turn::new(Content::Text("prompt".into())),
+                turn: Turn::new(Content::Text("prompt".into()), Path::new(CWD)),
                 tasks: TaskState::default(),
-                subagents: Subagents::default(),
+                subagents: Subagents::new(Path::new(CWD)),
                 out: Vec::new(),
             }
         }
 
         fn feed(&mut self, frame: Value) -> bool {
-            let cwd = Path::new(CWD);
             let mut ctx = Ctx {
-                cwd,
                 tasks: &mut self.tasks,
                 signed_out: "signed out",
             };
@@ -1220,12 +861,11 @@ mod tests {
                 Some("system") if frame["subtype"] == "compact_boundary" => {
                     self.turn.on_compact_boundary(&frame, &mut out)
                 }
-                Some("result") => ended = self.turn.on_result(&frame, cwd, &mut out),
+                Some("result") => ended = self.turn.on_result(&frame, &mut out),
                 _ => {}
             }
-            self.subagents
-                .observe(&frame, Some(&self.turn), cwd, &mut out);
-            let out = self.subagents.close_before_turn_end(out, cwd);
+            self.subagents.observe(&frame, Some(&self.turn), &mut out);
+            let out = self.subagents.close_before_turn_end(out);
             self.out.extend(out);
             ended
         }
@@ -1333,13 +973,8 @@ mod tests {
         f.feed(stream(
             json!({"type": "message_start", "message": {"id": "b", "usage": {"input_tokens": 40}}}),
         ));
-        f.turn.finish(
-            StopReason::Cancelled,
-            None,
-            Usage::default(),
-            Path::new("/tmp"),
-            &mut f.out,
-        );
+        f.turn
+            .finish(StopReason::Cancelled, None, Usage::default(), &mut f.out);
         match f.take().last() {
             Some(DriverEvent::TurnEnded { usage, .. }) => {
                 assert_eq!(usage.context_tokens, Some(40));
@@ -1498,7 +1133,7 @@ mod tests {
         assert_eq!(events.len(), 5);
         assert!(f.turn.has_tool("toolu_agent"));
         assert!(!f.turn.has_tool("toolu_ls"));
-        assert_eq!(f.turn.open_tool_keys(), vec!["toolu_agent".to_owned()]);
+        assert_eq!(f.turn.tool_order, vec!["toolu_agent".to_owned()]);
 
         f.feed(agent_result("toolu_agent", false, json!({"status": "completed", "prompt": "List the crates.", "content": [{"type": "text", "text": "done"}]})));
         let (parent, child) = split(f.take());
@@ -1592,13 +1227,7 @@ mod tests {
             vec![DriverEvent::Tool {
                 key: "compact:cb1".into(),
                 status: ItemStatus::Completed,
-                body: ItemBody::Generic {
-                    viewed_image_path: None,
-                    action: ActionCode::Call,
-                    tool: "context_compaction".into(),
-                    target: None,
-                    result: None,
-                },
+                body: ItemBody::compaction(),
                 urgent: false,
             }]
         );
@@ -1674,19 +1303,18 @@ mod tests {
         );
         assert!(f.subagents.is_empty());
 
-        let mut subagents = Subagents::default();
-        let mut turn = Turn::new(Content::Text("p".into()));
+        let mut subagents = Subagents::new(Path::new(CWD));
+        let mut turn = Turn::new(Content::Text("p".into()), Path::new(CWD));
         let mut tasks = TaskState::default();
         let mut out = Vec::new();
         let mut ctx = Ctx {
-            cwd: Path::new(CWD),
             tasks: &mut tasks,
             signed_out: "",
         };
         turn.on_assistant(&explore_call(), &mut ctx, &mut out);
-        subagents.observe(&explore_call(), Some(&turn), Path::new(CWD), &mut out);
+        subagents.observe(&explore_call(), Some(&turn), &mut out);
         out.clear();
-        subagents.cancel_all(Path::new(CWD), &mut out);
+        subagents.cancel_all(&mut out);
         assert!(matches!(
             out.as_slice(),
             [DriverEvent::Subagent { update: SubagentUpdate::Event(inner), .. }] if matches!(**inner, DriverEvent::TurnEnded { stop: StopReason::Cancelled, .. })
@@ -1856,15 +1484,5 @@ mod tests {
         assert!(f.feed(
             json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok"})
         ));
-    }
-
-    #[test]
-    fn conversation_missing_is_detected() {
-        let frame = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["No conversation found with session ID: 7c1d"]});
-        assert_eq!(
-            conversation_missing(&frame).as_deref(),
-            Some("No conversation found with session ID: 7c1d")
-        );
-        assert!(conversation_missing(&json!({"type": "result", "subtype": "success"})).is_none());
     }
 }

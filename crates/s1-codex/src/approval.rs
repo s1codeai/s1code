@@ -4,9 +4,16 @@ use s1_protocol::item::ActionCode;
 use s1_protocol::permission::{Decision, PermissionMode, command_is_delete};
 use s1_protocol::shell::split_words;
 use s1_provider::ApprovalRequest;
-use serde_json::{Map, Value, json};
+use s1_provider::diff::relative;
+use s1_provider::json::{non_blank, owned_text_of, str_of};
+use s1_provider::question;
+use serde_json::{Value, json};
 
-use crate::diff::{ChangeKind, kinds_action, move_path, relative};
+use crate::diff::{ChangeKind, kinds_action, move_path};
+
+mod elicitation;
+
+use elicitation::{Elicit, elicitation_offers_session, elicitation_response};
 
 pub const COMMAND: &str = "item/commandExecution/requestApproval";
 pub const FILE_CHANGE: &str = "item/fileChange/requestApproval";
@@ -62,53 +69,6 @@ pub enum Plan {
         request_key: String,
         questions: Vec<s1_protocol::item::Question>,
     },
-}
-
-pub fn questions_of(params: &Value) -> Vec<s1_protocol::item::Question> {
-    let text = |value: &Value, key: &str| {
-        str_field(value, key)
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    params
-        .get("questions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            let id = text(entry, "id");
-            let question = text(entry, "question");
-            if id.is_empty() || question.is_empty() {
-                return None;
-            }
-            let options = entry
-                .get("options")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|option| {
-                    let label = text(option, "label");
-                    (!label.is_empty()).then(|| s1_protocol::item::QuestionOption {
-                        description: Some(text(option, "description"))
-                            .filter(|description| !description.is_empty())
-                            .unwrap_or_else(|| label.clone()),
-                        label,
-                    })
-                })
-                .collect();
-            Some(s1_protocol::item::Question {
-                id,
-                header: Some(text(entry, "header"))
-                    .filter(|header| !header.is_empty())
-                    .unwrap_or_else(|| format!("Question {}", index + 1)),
-                question,
-                options,
-                multi_select: false,
-            })
-        })
-        .collect()
 }
 
 pub fn question_response(answers: &std::collections::BTreeMap<String, Vec<String>>) -> Value {
@@ -192,17 +152,6 @@ fn internal() -> Plan {
     }
 }
 
-fn str_field<'a>(params: &'a Value, key: &str) -> Option<&'a str> {
-    params.get(key).and_then(Value::as_str)
-}
-
-fn trimmed(value: Option<&str>) -> Option<String> {
-    value
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 fn join_lines(lines: impl IntoIterator<Item = Option<String>>) -> Option<String> {
     let lines: Vec<String> = lines.into_iter().flatten().collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -229,8 +178,8 @@ pub fn plan(id: &Value, method: &str, params: &Value, ctx: &Context<'_>) -> Plan
 }
 
 fn modern_ids(params: &Value) -> Option<(&str, &str)> {
-    str_field(params, "threadId")?;
-    Some((str_field(params, "turnId")?, str_field(params, "itemId")?))
+    str_of(params, "threadId")?;
+    Some((str_of(params, "turnId")?, str_of(params, "itemId")?))
 }
 
 fn modern_turn<'a>(ctx: &'a Context<'_>, turn_id: &str) -> Option<ActiveTurn<'a>> {
@@ -286,7 +235,7 @@ fn command(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     if turn.mode == PermissionMode::FullAccess && network.is_none() && !amendments {
         return Plan::Reply(json!({ "decision": "accept" }));
     }
-    let command = trimmed(str_field(params, "command"));
+    let command = owned_text_of(params, "command");
     let network_line = network.map(|n| {
         format!(
             "network {} {}",
@@ -296,24 +245,23 @@ fn command(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
             n.get("host").and_then(Value::as_str).unwrap_or_default()
         )
     });
+    let action = command
+        .as_deref()
+        .map_or(ActionCode::Execute, command_action);
     let request = ApprovalRequest {
-        request_key: id_key(id),
         tool_key: Some(item_id.to_owned()),
-        action: command
-            .as_deref()
-            .map_or(ActionCode::Execute, command_action),
-        title: join_lines([network_line, trimmed(str_field(params, "reason"))]),
-        command: str_field(params, "command")
+        title: join_lines([network_line, owned_text_of(params, "reason")]),
+        command: str_of(params, "command")
             .filter(|c| !c.trim().is_empty())
             .map(display_command),
-        path: None,
-        cwd: trimmed(str_field(params, "cwd")),
+        cwd: owned_text_of(params, "cwd"),
         offers_session: params
             .get("availableDecisions")
             .and_then(Value::as_array)
             .is_none_or(|options| options.iter().any(|v| v == "acceptForSession")),
         session_covers_kind: true,
         always_ask: network.is_some() || amendments,
+        ..ApprovalRequest::new(id_key(id), action)
     };
     ask(pending(id, Kind::Command, params, Some(item_id)), request)
 }
@@ -340,7 +288,7 @@ fn file_change_prompt(changes: &[(String, Value)], grant_root: Option<&str>) -> 
             }
         })
         .collect();
-    if let Some(root) = trimmed(grant_root) {
+    if let Some(root) = grant_root.and_then(non_blank) {
         lines.push(format!("write {root}"));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -357,26 +305,23 @@ fn file_request(
         .iter()
         .map(|(_, kind)| ChangeKind::from_kind(kind))
         .collect();
-    let grant_root = str_field(params, "grantRoot");
+    let grant_root = str_of(params, "grantRoot");
     let first = changes
         .iter()
         .map(|(path, _)| path.as_str())
         .min()
         .or(grant_root.filter(|r| !r.trim().is_empty()));
     ApprovalRequest {
-        request_key: id_key(id),
         tool_key,
-        action: kinds_action(&kinds),
         title: join_lines([
             file_change_prompt(changes, grant_root),
-            trimmed(str_field(params, "reason")),
+            owned_text_of(params, "reason"),
         ]),
-        command: None,
         path: first.map(|p| relative(p, cwd)),
-        cwd: None,
         offers_session: true,
         session_covers_kind: true,
         always_ask: true,
+        ..ApprovalRequest::new(id_key(id), kinds_action(&kinds))
     }
 }
 
@@ -401,12 +346,12 @@ fn file_change(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
 
 fn fs_label(path: &Value) -> String {
     match path.get("type").and_then(Value::as_str) {
-        Some("path") => str_field(path, "path").unwrap_or_default().to_owned(),
-        Some("glob_pattern") => str_field(path, "pattern").unwrap_or_default().to_owned(),
+        Some("path") => str_of(path, "path").unwrap_or_default().to_owned(),
+        Some("glob_pattern") => str_of(path, "pattern").unwrap_or_default().to_owned(),
         _ => {
-            let special = path.get("value").cloned().unwrap_or(Value::Null);
-            let subpath = str_field(&special, "subpath").filter(|s| !s.is_empty());
-            match str_field(&special, "kind") {
+            let special = path.get("value").unwrap_or(&Value::Null);
+            let subpath = str_of(special, "subpath").filter(|s| !s.is_empty());
+            match str_of(special, "kind") {
                 Some("root") => "/ (entire filesystem)".into(),
                 Some("slash_tmp") => "/tmp".into(),
                 Some("tmpdir") => "temporary directory".into(),
@@ -416,7 +361,7 @@ fn fs_label(path: &Value) -> String {
                     None => "project roots".into(),
                 },
                 _ => {
-                    let parts: Vec<&str> = [str_field(&special, "path"), subpath]
+                    let parts: Vec<&str> = [str_of(special, "path"), subpath]
                         .into_iter()
                         .flatten()
                         .filter(|s| !s.is_empty())
@@ -461,9 +406,9 @@ fn permissions_prompt(permissions: &Value) -> Option<String> {
         .into_iter()
         .flatten()
     {
-        let access = str_field(entry, "access").unwrap_or_default();
-        let path = entry.get("path").cloned().unwrap_or(Value::Null);
-        add(format!("{access} {}", fs_label(&path)));
+        let access = str_of(entry, "access").unwrap_or_default();
+        let path = entry.get("path").unwrap_or(&Value::Null);
+        add(format!("{access} {}", fs_label(path)));
     }
     if permissions
         .get("network")
@@ -509,19 +454,15 @@ fn permissions(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
         return internal();
     }
     let request = ApprovalRequest {
-        request_key: id_key(id),
         tool_key: Some(item_id.to_owned()),
-        action: permissions_action(permissions),
         title: join_lines([
             permissions_prompt(permissions),
-            trimmed(str_field(params, "reason")),
+            owned_text_of(params, "reason"),
         ]),
-        command: None,
-        path: None,
-        cwd: trimmed(str_field(params, "cwd")),
+        cwd: owned_text_of(params, "cwd"),
         offers_session: true,
-        session_covers_kind: false,
         always_ask: true,
+        ..ApprovalRequest::new(id_key(id), permissions_action(permissions))
     };
     ask(
         pending(id, Kind::Permissions, params, Some(item_id)),
@@ -530,11 +471,11 @@ fn permissions(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
 }
 
 fn elicitation(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
-    let mode = str_field(params, "mode");
-    if str_field(params, "threadId").is_none()
-        || str_field(params, "serverName").is_none()
+    let mode = str_of(params, "mode");
+    if str_of(params, "threadId").is_none()
+        || str_of(params, "serverName").is_none()
         || !mode.is_some_and(|m| ELICITATION_MODES.contains(&m))
-        || str_field(params, "message").is_none()
+        || str_of(params, "message").is_none()
     {
         return invalid(ELICITATION);
     }
@@ -542,7 +483,7 @@ fn elicitation(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     if acceptance.get("action").and_then(Value::as_str) != Some("accept") {
         return Plan::Reply(json!({ "action": "cancel" }));
     }
-    let turn = match str_field(params, "turnId") {
+    let turn = match str_of(params, "turnId") {
         Some(turn_id) => modern_turn(ctx, turn_id),
         None => ctx.turn,
     };
@@ -553,16 +494,9 @@ fn elicitation(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
         return Plan::Reply(acceptance);
     }
     let request = ApprovalRequest {
-        request_key: id_key(id),
-        tool_key: None,
-        action: ActionCode::Call,
-        title: trimmed(str_field(params, "message")),
-        command: None,
-        path: None,
-        cwd: None,
+        title: owned_text_of(params, "message"),
         offers_session: elicitation_offers_session(params),
-        session_covers_kind: false,
-        always_ask: false,
+        ..ApprovalRequest::new(id_key(id), ActionCode::Call)
     };
     ask(pending(id, Kind::Elicitation, params, None), request)
 }
@@ -575,8 +509,8 @@ fn legacy_exec(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
             .collect()
     });
     let (Some(_), Some(call_id), Some(argv)) = (
-        str_field(params, "conversationId"),
-        str_field(params, "callId"),
+        str_of(params, "conversationId"),
+        str_of(params, "callId"),
         argv,
     ) else {
         return invalid(LEGACY_EXEC);
@@ -586,16 +520,14 @@ fn legacy_exec(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     }
     let joined = argv.join(" ");
     let request = ApprovalRequest {
-        request_key: id_key(id),
         tool_key: Some(call_id.to_owned()),
-        action: argv_action(&argv),
-        title: trimmed(str_field(params, "reason")),
+        title: owned_text_of(params, "reason"),
         command: (!joined.trim().is_empty()).then_some(joined),
-        path: None,
-        cwd: trimmed(str_field(params, "cwd")),
+        cwd: owned_text_of(params, "cwd"),
         offers_session: true,
         session_covers_kind: true,
         always_ask: true,
+        ..ApprovalRequest::new(id_key(id), argv_action(&argv))
     };
     ask(
         pending(id, Kind::LegacyExec, params, Some(call_id)),
@@ -605,8 +537,8 @@ fn legacy_exec(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
 
 fn legacy_patch(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     let (Some(_), Some(call_id), Some(file_changes)) = (
-        str_field(params, "conversationId"),
-        str_field(params, "callId"),
+        str_of(params, "conversationId"),
+        str_of(params, "callId"),
         params.get("fileChanges").and_then(Value::as_object),
     ) else {
         return invalid(LEGACY_PATCH);
@@ -631,11 +563,11 @@ fn user_input(id: &Value, params: &Value, ctx: &Context<'_>) -> Plan {
     if !valid {
         return invalid(USER_INPUT);
     }
-    let turn_id = str_field(params, "turnId").unwrap_or_default();
+    let turn_id = str_of(params, "turnId").unwrap_or_default();
     if modern_turn(ctx, turn_id).is_none() {
         return internal();
     }
-    let questions = questions_of(params);
+    let questions = question::parse(params, Some("id"), None);
     if questions.is_empty() {
         return Plan::Reply(json!({ "answers": {} }));
     }
@@ -684,246 +616,9 @@ pub fn response(pending: &Pending, decision: Decision) -> Value {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Elicit {
-    Accept,
-    AcceptForSession,
-    AcceptAlways,
-    Decline,
-}
-
-fn persistence(value: &str) -> Option<Elicit> {
-    let lower = value.to_lowercase();
-    if lower.contains("session") {
-        Some(Elicit::AcceptForSession)
-    } else if ["always", "permanent", "forever", "persistent"]
-        .iter()
-        .any(|w| lower.contains(w))
-    {
-        Some(Elicit::AcceptAlways)
-    } else {
-        None
-    }
-}
-
-fn is_nullable_str(value: Option<&Value>) -> bool {
-    value.is_none_or(|v| v.is_null() || v.is_string())
-}
-
-fn is_nullable_str_array(value: Option<&Value>) -> bool {
-    value.is_none_or(|v| {
-        v.is_null()
-            || v.as_array()
-                .is_some_and(|items| items.iter().all(Value::is_string))
-    })
-}
-
-fn is_form_field(field: &Value) -> bool {
-    let Some(map) = field.as_object() else {
-        return false;
-    };
-    ["type", "title", "description"]
-        .iter()
-        .all(|k| is_nullable_str(map.get(*k)))
-        && is_nullable_str_array(map.get("enum"))
-        && is_nullable_str_array(map.get("enumNames"))
-        && map.get("oneOf").is_none_or(|one_of| {
-            one_of.is_null()
-                || one_of.as_array().is_some_and(|options| {
-                    options.iter().all(|o| {
-                        o.get("const").is_some_and(Value::is_string)
-                            && is_nullable_str(o.get("title"))
-                    })
-                })
-        })
-}
-
-fn form(params: &Value) -> Option<&Map<String, Value>> {
-    if str_field(params, "mode") == Some("url") {
-        return None;
-    }
-    let schema = params.get("requestedSchema")?.as_object()?;
-    let properties_ok = schema.get("properties").is_none_or(|p| {
-        p.as_object()
-            .is_some_and(|fields| fields.values().all(is_form_field))
-    });
-    (properties_ok && is_nullable_str_array(schema.get("required"))).then_some(schema)
-}
-
-fn field_options(field: &Value) -> Vec<(String, Option<String>)> {
-    if let Some(one_of) = field.get("oneOf").and_then(Value::as_array) {
-        return one_of
-            .iter()
-            .filter_map(|o| {
-                Some((
-                    o.get("const")?.as_str()?.to_owned(),
-                    str_field(o, "title").map(str::to_owned),
-                ))
-            })
-            .collect();
-    }
-    let names = field.get("enumNames").and_then(Value::as_array);
-    field
-        .get("enum")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(i, v)| {
-            Some((
-                v.as_str()?.to_owned(),
-                names
-                    .and_then(|n| n.get(i))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            ))
-        })
-        .collect()
-}
-
-fn is_persistence_field(key: &str, field: &Value) -> bool {
-    persistence(key).is_some()
-        || key.to_lowercase() == "persist"
-        || persistence(str_field(field, "title").unwrap_or_default()).is_some()
-        || persistence(str_field(field, "description").unwrap_or_default()).is_some()
-}
-
-fn strip_separators(text: &str) -> &str {
-    text.trim_start_matches(|c: char| c == '_' || c == '-' || c.is_whitespace())
-}
-
-fn is_once_option(value: &str) -> bool {
-    let lower = value.trim().to_lowercase();
-    ["once", "accept", "approve", "allow"].iter().any(|head| {
-        let Some(rest) = lower.strip_prefix(head) else {
-            return false;
-        };
-        if rest.is_empty() {
-            return true;
-        }
-        let rest = strip_separators(rest);
-        if let Some(after) = rest.strip_prefix("once") {
-            return after.is_empty() || strip_separators(after) == "only";
-        }
-        rest.strip_prefix("this")
-            .is_some_and(|after| strip_separators(after) == "time")
-    })
-}
-
-fn properties(form: Option<&Map<String, Value>>) -> Vec<(&String, &Value)> {
-    form.and_then(|f| f.get("properties"))
-        .and_then(Value::as_object)
-        .map(|p| p.iter().collect())
-        .unwrap_or_default()
-}
-
-pub fn elicitation_response(params: &Value, decision: Elicit) -> Value {
-    if decision == Elicit::Decline {
-        return json!({ "action": "decline" });
-    }
-    if str_field(params, "mode") == Some("url") {
-        return json!({ "action": "cancel" });
-    }
-    let persist = match decision {
-        Elicit::AcceptForSession => Some("session"),
-        Elicit::AcceptAlways => Some("always"),
-        _ => None,
-    };
-    let form = form(params);
-    let mut content = Map::new();
-    for (key, field) in properties(form) {
-        let chosen = field_options(field)
-            .into_iter()
-            .find(|(value, _)| match persist {
-                Some(_) => persistence(value) == Some(decision),
-                None => is_once_option(value) && persistence(value).is_none(),
-            });
-        if let Some((value, _)) = chosen {
-            content.insert(key.clone(), json!(value));
-        } else if str_field(field, "type") == Some("boolean") && is_persistence_field(key, field) {
-            content.insert(key.clone(), json!(decision == Elicit::AcceptAlways));
-        } else if let Some(default) = field.get("default").filter(|d| !d.is_null()) {
-            content.insert(key.clone(), default.clone());
-        }
-    }
-    let required_missing = form
-        .and_then(|f| f.get("required"))
-        .and_then(Value::as_array)
-        .is_some_and(|required| {
-            required
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|key| !content.contains_key(key))
-        });
-    if required_missing {
-        return json!({ "action": "cancel" });
-    }
-    let mut response = Map::new();
-    response.insert("action".into(), json!("accept"));
-    if let Some(persist) = persist {
-        response.insert("_meta".into(), json!({ "persist": persist }));
-    }
-    if form.is_some() {
-        response.insert("content".into(), Value::Object(content));
-    }
-    Value::Object(response)
-}
-
-fn valid_meta(meta: &Value) -> Option<&Map<String, Value>> {
-    let map = meta.as_object()?;
-    let strings = [
-        "app",
-        "app_name",
-        "appName",
-        "connector_name",
-        "connectorName",
-    ];
-    let ok = strings.iter().all(|k| is_nullable_str(map.get(*k)))
-        && map
-            .get("allowPersistentApproval")
-            .is_none_or(|v| v.is_null() || v.is_boolean())
-        && map.get("persist").is_none_or(|v| {
-            v.is_null()
-                || v.is_string()
-                || v.as_array()
-                    .is_some_and(|items| items.iter().all(Value::is_string))
-        })
-        && ["target", "tool_params"].iter().all(|k| {
-            map.get(*k).is_none_or(|v| {
-                v.is_null()
-                    || v.as_object()
-                        .is_some_and(|inner| inner.values().all(|x| x.is_null() || x.is_string()))
-            })
-        });
-    ok.then_some(map)
-}
-
-pub fn elicitation_offers_session(params: &Value) -> bool {
-    let mut session = false;
-    if let Some(meta) = params.get("_meta").and_then(valid_meta) {
-        let values: Vec<&str> = match meta.get("persist") {
-            Some(Value::String(s)) => vec![s.as_str()],
-            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).collect(),
-            _ => Vec::new(),
-        };
-        session |= values
-            .iter()
-            .any(|v| persistence(v) == Some(Elicit::AcceptForSession));
-    }
-    for (_, field) in properties(form(params)) {
-        session |= field_options(field)
-            .iter()
-            .any(|(value, _)| persistence(value) == Some(Elicit::AcceptForSession));
-    }
-    session
-        && elicitation_response(params, Elicit::AcceptForSession)
-            .get("action")
-            .and_then(Value::as_str)
-            == Some("accept")
-}
-
 #[cfg(test)]
 mod tests {
+    use super::elicitation::is_once_option;
     use super::*;
     use std::collections::HashMap;
 

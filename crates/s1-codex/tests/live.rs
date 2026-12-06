@@ -1,0 +1,132 @@
+use std::path::Path;
+use std::time::Duration;
+
+use s1_codex::CodexProvider;
+use s1_protocol::event::StopReason;
+use s1_protocol::permission::Decision;
+use s1_provider::shell_env::{fix_path, inherited};
+use s1_provider::testing::next_within;
+use s1_provider::{
+    DriverCommand, DriverEvent, DriverHandle, LaunchCommand, Provider, SessionConfig,
+};
+
+const READY_WAIT: Duration = Duration::from_secs(60);
+const TURN_WAIT: Duration = Duration::from_secs(300);
+const PONG: &str = "Reply with exactly the word: pong. Do not run any commands.";
+
+fn live_config(thread_key: &str, cwd: &Path) -> SessionConfig {
+    SessionConfig {
+        env: fix_path(inherited()),
+        ..SessionConfig::new(thread_key, cwd, "codex")
+    }
+}
+
+async fn codex_turn(handle: &mut DriverHandle, text: &str) -> Vec<DriverEvent> {
+    handle.send(DriverCommand::prompt(text));
+    let mut seen = Vec::new();
+    loop {
+        let event = next_within(handle, TURN_WAIT).await;
+        eprintln!("{event:?}");
+        match &event {
+            DriverEvent::Approval(request) => {
+                handle.send(DriverCommand::Answer {
+                    request_key: request.request_key.clone(),
+                    decision: Decision::Deny,
+                });
+            }
+            DriverEvent::Exited { detail } => panic!("exited: {detail}"),
+            _ => {}
+        }
+        let end = matches!(event, DriverEvent::TurnEnded { .. });
+        seen.push(event);
+        if end {
+            return seen;
+        }
+    }
+}
+
+fn ended_normally(events: &[DriverEvent]) -> bool {
+    matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            ..
+        })
+    )
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_codex_turn_in_approval_required_mode() {
+    let provider = CodexProvider::new();
+    let status = provider
+        .probe(LaunchCommand {
+            program: "codex".into(),
+            args: Vec::new(),
+            env: fix_path(inherited()),
+        })
+        .await;
+    eprintln!("probe: {status:?}");
+    assert!(status.installed, "{status:?}");
+    assert_eq!(status.authenticated, Some(true), "{status:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = provider
+        .start(live_config("thr_live", dir.path()))
+        .await
+        .expect("start codex session");
+    let ready = next_within(&mut handle, READY_WAIT).await;
+    eprintln!("{ready:?}");
+    assert!(matches!(ready, DriverEvent::Ready { .. }));
+
+    let events = codex_turn(&mut handle, PONG).await;
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            DriverEvent::Text { delta, .. } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(ended_normally(&events), "{events:?}");
+    assert!(text.to_lowercase().contains("pong"), "{text}");
+    handle.send(DriverCommand::Shutdown);
+    provider.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn live_codex_compact_command_runs_native_compaction() {
+    let provider = CodexProvider::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut handle = provider
+        .start(live_config("thr_live_compact", dir.path()))
+        .await
+        .expect("start codex session");
+    let ready = next_within(&mut handle, READY_WAIT).await;
+    assert!(matches!(ready, DriverEvent::Ready { .. }));
+    codex_turn(&mut handle, PONG).await;
+    let events = codex_turn(&mut handle, "/compact").await;
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            DriverEvent::Tool { body, .. } if body.is_compaction()
+        )),
+        "no compaction row: {events:?}"
+    );
+    assert!(matches!(
+        events.last(),
+        Some(DriverEvent::TurnEnded {
+            stop: StopReason::EndTurn,
+            failure: None,
+            ..
+        })
+    ));
+    let after = codex_turn(
+        &mut handle,
+        "Reply with exactly the word: ping. Do not run any commands.",
+    )
+    .await;
+    assert!(ended_normally(&after));
+    handle.send(DriverCommand::Shutdown);
+    provider.shutdown().await;
+}

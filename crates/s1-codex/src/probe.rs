@@ -8,7 +8,9 @@ use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_ho
 use serde_json::{Value, json};
 use tokio::process::Command;
 
+use crate::catalog;
 use crate::rpc::{AppServer, RpcError, app_server_env};
+use crate::usage;
 use crate::wire;
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -94,7 +96,7 @@ async fn handshake(server: &AppServer) -> Result<(Option<String>, Value), RpcErr
     let user_agent = server.initialize(params).await?;
     let version = user_agent
         .as_deref()
-        .and_then(wire::version_from_user_agent);
+        .and_then(catalog::version_from_user_agent);
     let account = server.request("account/read", json!({})).await?;
     Ok((version, account))
 }
@@ -114,7 +116,7 @@ pub async fn workspace_catalog(command: &LaunchCommand, cwd: &Path) -> Option<Pr
     let response = listed.ok()?.ok()?;
     Some(ProviderCatalog {
         slash_commands: Vec::new(),
-        skills: wire::skill_infos(&response, &cwd),
+        skills: catalog::skill_infos(&response, &cwd),
     })
 }
 
@@ -137,7 +139,7 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         server
             .list_models()
             .await
-            .map(|list| wire::model_infos(&list))
+            .map(|list| catalog::model_infos(&list))
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -152,7 +154,7 @@ pub async fn probe(command: &LaunchCommand) -> ProviderStatus {
         .and_then(Result::ok)
         .and_then(|read| {
             read.get("rateLimits")
-                .and_then(|snapshot| wire::usage_limits(snapshot, s1_protocol::model::now_ms()))
+                .and_then(|snapshot| usage::usage_limits(snapshot, s1_protocol::model::now_ms()))
         })
     } else {
         None
@@ -197,7 +199,7 @@ async fn cli_version(env: &Env, program: &str) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    wire::cli_version(&String::from_utf8_lossy(&output.stdout))
+    catalog::cli_version(&String::from_utf8_lossy(&output.stdout))
 }
 
 async fn group_busy(pid: u32) -> bool {
@@ -225,7 +227,7 @@ async fn stop_after_startup_work(server: Arc<AppServer>) {
         }
     }
     server
-        .shutdown("Codex provider probe finished.", true)
+        .shutdown_quietly("Codex provider probe finished.")
         .await;
 }
 

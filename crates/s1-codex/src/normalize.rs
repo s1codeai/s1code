@@ -2,14 +2,20 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use s1_protocol::event::DeltaChannel;
-use s1_protocol::item::{ActionCode, ItemBody, ItemStatus, PlanEntry, PlanEntryStatus};
+use s1_protocol::item::{ActionCode, ItemBody, ItemStatus};
 use s1_provider::DriverEvent;
 use s1_provider::HeadTail;
+use s1_provider::json::{owned_text_of, str_of};
 use s1_provider::output::from_text;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::approval::{Lookup, display_command};
 use crate::diff::change_body;
+
+mod body;
+
+pub use body::user_text;
+use body::{item_status, other_body, plan_entries, subagent_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Stream {
@@ -30,6 +36,7 @@ pub fn reasoning_key(item_id: &str, stream: &str, index: u64) -> String {
     format!("{item_id}:{stream}:{index}")
 }
 
+#[derive(Default)]
 struct Command {
     command: String,
     cwd: Option<String>,
@@ -54,6 +61,25 @@ struct Tool {
     keys: Vec<String>,
 }
 
+impl Tool {
+    fn new(turn_id: &str, kind: Kind, keys: Vec<String>) -> Self {
+        Self {
+            turn_id: turn_id.to_owned(),
+            status: ItemStatus::Running,
+            pending: false,
+            kind,
+            keys,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approval {
+    Awaited,
+    Granted,
+    Dropped,
+}
+
 pub struct Items {
     cwd: PathBuf,
     tools: HashMap<String, Tool>,
@@ -66,217 +92,6 @@ pub struct Spawn {
     pub thread: String,
     pub title: Option<String>,
     pub model: Option<String>,
-}
-
-fn subagent_name(item: &Value) -> Option<String> {
-    str_of(item, "agentPath")
-        .and_then(|path| path.rsplit('/').next())
-        .and_then(|name| trimmed(Some(name)))
-        .map(|name| name.replace('_', " "))
-}
-
-pub fn user_text(item: &Value) -> Option<String> {
-    let text: Vec<&str> = item
-        .get("content")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|part| str_of(part, "type") == Some("text"))
-        .filter_map(|part| str_of(part, "text"))
-        .collect();
-    trimmed(Some(&text.join("\n")))
-}
-
-pub fn item_status(status: Option<&str>) -> ItemStatus {
-    match status {
-        Some("completed") => ItemStatus::Completed,
-        Some("failed") => ItemStatus::Failed,
-        Some("declined" | "interrupted") => ItemStatus::Cancelled,
-        _ => ItemStatus::Running,
-    }
-}
-
-fn plan_status(status: Option<&str>) -> PlanEntryStatus {
-    match status {
-        Some("completed") => PlanEntryStatus::Completed,
-        Some("inProgress") => PlanEntryStatus::InProgress,
-        _ => PlanEntryStatus::Pending,
-    }
-}
-
-fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
-fn trimmed(value: Option<&str>) -> Option<String> {
-    value
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
-pub fn plan_entries(params: &Value) -> Vec<PlanEntry> {
-    params
-        .get("plan")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(index, step)| PlanEntry {
-            content: trimmed(str_of(step, "step")).unwrap_or_else(|| format!("Step {}", index + 1)),
-            status: plan_status(str_of(step, "status")),
-        })
-        .collect()
-}
-
-fn web_search_target(item: &Value) -> Option<String> {
-    let action = item.get("action").filter(|a| !a.is_null());
-    let query = str_of(item, "query");
-    let candidates: Vec<Option<&str>> = match action.and_then(|a| str_of(a, "type")) {
-        Some("search") => {
-            let action = action.unwrap_or(&Value::Null);
-            let mut values: Vec<Option<&str>> = action
-                .get("queries")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(Value::as_str)
-                .collect();
-            values.push(str_of(action, "query"));
-            values.push(query);
-            values
-        }
-        Some("openPage") => vec![action.and_then(|a| str_of(a, "url")), query],
-        Some("findInPage") => vec![
-            action.and_then(|a| str_of(a, "pattern")),
-            action.and_then(|a| str_of(a, "url")),
-            query,
-        ],
-        _ => vec![query],
-    };
-    candidates.into_iter().find_map(trimmed)
-}
-
-fn mcp_result(item: &Value) -> Option<Value> {
-    let result = item.get("result").filter(|r| !r.is_null()).cloned();
-    match item.get("error").and_then(|e| str_of(e, "message")) {
-        None => result,
-        Some(message) => Some(match result {
-            Some(result) => json!({ "error": message, "result": result }),
-            None => json!({ "error": message }),
-        }),
-    }
-}
-
-fn dynamic_result(item: &Value) -> Option<Value> {
-    match item.get("contentItems").filter(|c| !c.is_null()) {
-        Some(content) => Some(content.clone()),
-        None => (item.get("success").and_then(Value::as_bool) == Some(false))
-            .then(|| json!({ "success": false })),
-    }
-}
-
-fn other_body(item: &Value) -> Option<(ItemBody, ItemStatus)> {
-    let kind = str_of(item, "type")?;
-    let status = item_status(str_of(item, "status"));
-    let body = match kind {
-        "mcpToolCall" | "dynamicToolCall" => {
-            let (server, result) = if kind == "mcpToolCall" {
-                (str_of(item, "server"), mcp_result(item))
-            } else {
-                (str_of(item, "namespace"), dynamic_result(item))
-            };
-            let tool = str_of(item, "tool").unwrap_or_default();
-            s1_provider::delegation::delegation_body(
-                server.unwrap_or_default(),
-                tool,
-                item.get("arguments").unwrap_or(&Value::Null),
-                result.as_ref(),
-            )
-            .unwrap_or_else(|| ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Call,
-                tool: tool.to_owned(),
-                target: trimmed(server),
-                result,
-            })
-        }
-        "collabAgentToolCall" => {
-            let tool = str_of(item, "tool")?;
-            let states = item.get("agentsStates").and_then(Value::as_object);
-            let (action, result) = if tool == "spawnAgent" {
-                let message = states.and_then(|states| {
-                    states
-                        .values()
-                        .find_map(|state| trimmed(str_of(state, "message")))
-                });
-                (ActionCode::Delegate, message.map(Value::String))
-            } else {
-                (
-                    ActionCode::Call,
-                    states
-                        .filter(|states| !states.is_empty())
-                        .cloned()
-                        .map(Value::Object),
-                )
-            };
-            ItemBody::Generic {
-                viewed_image_path: None,
-                action,
-                tool: tool.to_owned(),
-                target: trimmed(str_of(item, "prompt")),
-                result,
-            }
-        }
-        "plan" => ItemBody::ProposedPlan {
-            text: str_of(item, "text").unwrap_or_default().to_owned(),
-        },
-        "webSearch" => ItemBody::Generic {
-            viewed_image_path: None,
-            action: ActionCode::Search,
-            tool: "web_search".into(),
-            target: web_search_target(item),
-            result: {
-                let results = s1_protocol::item::WebResult::from_array(&item["results"]);
-                (!results.is_empty()).then(|| json!({"web_results": results}))
-            },
-        },
-        "imageView" => ItemBody::Generic {
-            viewed_image_path: trimmed(str_of(item, "path"))
-                .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some()),
-            action: ActionCode::Read,
-            tool: "view_image".into(),
-            target: trimmed(str_of(item, "path")),
-            result: None,
-        },
-        "imageGeneration" => {
-            let image_status = match str_of(item, "status") {
-                Some("completed") => ItemStatus::Completed,
-                Some("failed") => ItemStatus::Failed,
-                _ if item.get("failure").is_some_and(|f| !f.is_null()) => ItemStatus::Failed,
-                _ => ItemStatus::Running,
-            };
-            return Some((
-                ItemBody::Generic {
-                    viewed_image_path: None,
-                    action: ActionCode::Call,
-                    tool: "image_generation".into(),
-                    target: trimmed(str_of(item, "revisedPrompt")),
-                    result: str_of(item, "savedPath").map(|p| json!(p)),
-                },
-                image_status,
-            ));
-        }
-        "contextCompaction" => ItemBody::Generic {
-            viewed_image_path: None,
-            action: ActionCode::Call,
-            tool: "context_compaction".into(),
-            target: None,
-            result: None,
-        },
-        _ => return None,
-    };
-    Some((body, status))
 }
 
 impl Lookup for Items {
@@ -467,16 +282,9 @@ impl Items {
             Some("subAgentActivity") => self.subagent_item(turn_id, item, out),
             Some(_) => {
                 if let Some((body, status)) = other_body(item) {
-                    let tool = self
-                        .tools
-                        .entry(item_id.to_owned())
-                        .or_insert_with(|| Tool {
-                            turn_id: turn_id.to_owned(),
-                            status,
-                            pending: false,
-                            kind: Kind::Other(body.clone()),
-                            keys: vec![item_id.to_owned()],
-                        });
+                    let tool = self.tools.entry(item_id.to_owned()).or_insert_with(|| {
+                        Tool::new(turn_id, Kind::Other(body.clone()), vec![item_id.to_owned()])
+                    });
                     tool.status = if completed && status == ItemStatus::Running {
                         ItemStatus::Completed
                     } else {
@@ -497,10 +305,10 @@ impl Items {
         else {
             return Vec::new();
         };
-        let model = trimmed(str_of(item, "model"));
+        let model = owned_text_of(item, "model");
         match str_of(item, "type") {
             Some("subAgentActivity") if str_of(item, "kind") == Some("started") => {
-                trimmed(str_of(item, "agentThreadId"))
+                owned_text_of(item, "agentThreadId")
                     .map(|thread| Spawn {
                         key: format!("subagent:{thread}"),
                         thread,
@@ -549,7 +357,7 @@ impl Items {
         {
             return;
         }
-        let Some(text) = trimmed(str_of(item, "text")) else {
+        let Some(text) = owned_text_of(item, "text") else {
             return;
         };
         let key = format!("subagent:{thread}");
@@ -565,7 +373,7 @@ impl Items {
     }
 
     fn subagent_item(&mut self, turn_id: &str, item: &Value, out: &mut Vec<DriverEvent>) {
-        let Some(thread) = trimmed(str_of(item, "agentThreadId")) else {
+        let Some(thread) = owned_text_of(item, "agentThreadId") else {
             return;
         };
         let status = match str_of(item, "kind") {
@@ -575,18 +383,9 @@ impl Items {
         };
         let name = subagent_name(item);
         let key = format!("subagent:{thread}");
-        let tool = self.tools.entry(key.clone()).or_insert_with(|| Tool {
-            turn_id: turn_id.to_owned(),
-            status,
-            pending: false,
-            kind: Kind::Other(ItemBody::Generic {
-                viewed_image_path: None,
-                action: ActionCode::Delegate,
-                tool: "subAgent".into(),
-                target: None,
-                result: None,
-            }),
-            keys: vec![key.clone()],
+        let tool = self.tools.entry(key.clone()).or_insert_with(|| {
+            let body = ItemBody::generic(ActionCode::Delegate, "subAgent", None, None);
+            Tool::new(turn_id, Kind::Other(body), vec![key.clone()])
         });
         tool.status = status;
         if let Kind::Other(ItemBody::Generic { target, .. }) = &mut tool.kind
@@ -609,19 +408,12 @@ impl Items {
             .tools
             .entry(item_id.to_owned())
             .or_insert_with(|| Tool {
-                turn_id: turn_id.to_owned(),
-                status: ItemStatus::Running,
                 pending,
-                kind: Kind::Command(Box::new(Command {
-                    command: String::new(),
-                    cwd: None,
-                    exit_code: None,
-                    duration_ms: None,
-                    output: HeadTail::default(),
-                    final_output: None,
-                    process_id: None,
-                })),
-                keys: vec![item_id.to_owned()],
+                ..Tool::new(
+                    turn_id,
+                    Kind::Command(Box::default()),
+                    vec![item_id.to_owned()],
+                )
             });
         tool.status = item_status(str_of(item, "status"));
         if !turn_id.is_empty() {
@@ -631,7 +423,7 @@ impl Items {
             if let Some(text) = str_of(item, "command") {
                 command.command = text.to_owned();
             }
-            if let Some(cwd) = trimmed(str_of(item, "cwd")) {
+            if let Some(cwd) = owned_text_of(item, "cwd") {
                 command.cwd = Some(cwd);
             }
             command.exit_code = item
@@ -658,24 +450,13 @@ impl Items {
         else {
             return;
         };
-        let tool = self
-            .tools
-            .entry(item_id.to_owned())
-            .or_insert_with(|| Tool {
-                turn_id: turn_id.to_owned(),
-                status: ItemStatus::Running,
-                pending: false,
-                kind: Kind::Command(Box::new(Command {
-                    command: String::new(),
-                    cwd: None,
-                    exit_code: None,
-                    duration_ms: None,
-                    output: HeadTail::default(),
-                    final_output: None,
-                    process_id: None,
-                })),
-                keys: vec![item_id.to_owned()],
-            });
+        let tool = self.tools.entry(item_id.to_owned()).or_insert_with(|| {
+            Tool::new(
+                turn_id,
+                Kind::Command(Box::default()),
+                vec![item_id.to_owned()],
+            )
+        });
         if let Kind::Command(command) = &mut tool.kind {
             command.output.push_str(delta);
             self.emit(item_id, false, out);
@@ -699,11 +480,8 @@ impl Items {
             .tools
             .entry(item_id.to_owned())
             .or_insert_with(|| Tool {
-                turn_id: turn_id.to_owned(),
-                status: ItemStatus::Running,
                 pending,
-                kind: Kind::Files(Vec::new()),
-                keys: Vec::new(),
+                ..Tool::new(turn_id, Kind::Files(Vec::new()), Vec::new())
             });
         tool.status = item_status(str_of(item, "status"));
         let previous_keys = std::mem::take(&mut tool.keys);
@@ -786,13 +564,8 @@ impl Items {
         }
     }
 
-    pub fn set_pending(
-        &mut self,
-        item_id: &str,
-        pending: bool,
-        announce: bool,
-        out: &mut Vec<DriverEvent>,
-    ) {
+    pub fn set_approval(&mut self, item_id: &str, approval: Approval, out: &mut Vec<DriverEvent>) {
+        let pending = approval == Approval::Awaited;
         if pending {
             self.pending.insert(item_id.to_owned());
         } else {
@@ -805,7 +578,7 @@ impl Items {
             return;
         }
         tool.pending = pending;
-        if announce && tool.status == ItemStatus::Running {
+        if approval != Approval::Dropped && tool.status == ItemStatus::Running {
             self.emit(item_id, true, out);
         }
     }
@@ -844,7 +617,8 @@ fn file_keys(item_id: &str, count: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s1_protocol::item::CommandOutput;
+    use s1_protocol::item::{CommandOutput, PlanEntry, PlanEntryStatus};
+    use serde_json::json;
 
     fn run(items: &mut Items, method: &str, params: Value) -> Vec<DriverEvent> {
         let mut out = Vec::new();
@@ -1031,7 +805,7 @@ mod tests {
         );
         assert_eq!(items.running_processes("u"), vec!["44027".to_owned()]);
         let mut out = Vec::new();
-        items.set_pending("exec-1", true, true, &mut out);
+        items.set_approval("exec-1", Approval::Awaited, &mut out);
         assert!(matches!(
             out.as_slice(),
             [DriverEvent::Tool {
@@ -1040,7 +814,7 @@ mod tests {
             }]
         ));
         let mut out = Vec::new();
-        items.set_pending("exec-1", false, true, &mut out);
+        items.set_approval("exec-1", Approval::Granted, &mut out);
         assert!(matches!(
             out.as_slice(),
             [DriverEvent::Tool {

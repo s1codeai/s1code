@@ -14,6 +14,10 @@ impl EventSink {
         (Self(sender), events)
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.0.is_closed()
+    }
+
     pub fn emit(&self, event: DriverEvent) {
         let _ = self.0.send(event);
     }

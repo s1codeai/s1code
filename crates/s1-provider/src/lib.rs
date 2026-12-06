@@ -7,8 +7,10 @@ pub mod events;
 #[cfg(any(test, feature = "fake-agent"))]
 pub mod fake;
 pub mod http;
+pub mod json;
 pub mod output;
 pub mod process;
+pub mod question;
 pub mod registry;
 pub mod shell_env;
 pub mod stdio;

@@ -2524,7 +2524,6 @@ name = "s1-claude"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "command-fds",
  "getrandom 0.4.3",
  "nix 0.32.0",
  "s1-protocol",

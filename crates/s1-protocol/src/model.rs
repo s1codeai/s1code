@@ -493,7 +493,31 @@ pub struct UsageLimits {
     pub updated_at: Timestamp,
 }
 
+impl LimitWindow {
+    pub fn new(kind: LimitWindowKind, used_percent: f64, reset_epoch: Option<i64>) -> Self {
+        Self {
+            kind,
+            used_percent: used_percent.round().clamp(0.0, 100.0) as u8,
+            resets_at: reset_epoch.map(|at| if at < 100_000_000_000 { at * 1000 } else { at }),
+        }
+    }
+}
+
 impl UsageLimits {
+    pub fn from_windows(plan: Option<String>, windows: Vec<LimitWindow>, now: Timestamp) -> Self {
+        let mut limits = Self {
+            plan,
+            windows: Vec::new(),
+            updated_at: now,
+        };
+        limits.merge(Self {
+            plan: None,
+            windows,
+            updated_at: now,
+        });
+        limits
+    }
+
     pub fn merge(&mut self, incoming: UsageLimits) {
         for window in incoming.windows {
             match self.windows.iter_mut().find(|w| w.kind == window.kind) {

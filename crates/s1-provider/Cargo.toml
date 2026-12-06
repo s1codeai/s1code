@@ -9,7 +9,7 @@ fake-agent = []
 testing = []
 
 [dependencies]
-command-fds = { version = "0.3.3", features = ["tokio"] }
+command-fds.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["client"] }

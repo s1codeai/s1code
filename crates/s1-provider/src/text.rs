@@ -112,6 +112,24 @@ pub async fn run_cli(
     }
 }
 
+pub fn cli_failure(cli: &str, output: &CliOutput, reported: Option<String>) -> TextError {
+    let stderr = output.stderr.trim();
+    let detail = reported.unwrap_or_else(|| {
+        if stderr.is_empty() {
+            output.stdout.trim().to_owned()
+        } else {
+            stderr.to_owned()
+        }
+    });
+    let cli = capitalize(cli);
+    if detail.is_empty() {
+        let code = output.code.unwrap_or(-1);
+        TextError::new(format!("{cli} CLI command failed with code {code}."))
+    } else {
+        TextError::new(format!("{cli} CLI command failed: {detail}"))
+    }
+}
+
 pub fn capitalize(cli: &str) -> String {
     let mut chars = cli.chars();
     chars

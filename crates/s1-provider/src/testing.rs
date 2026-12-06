@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{BufReader, DuplexStream, ReadHalf, WriteHalf};
+use tokio::io::{AsyncReadExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
+use tokio::net::{UnixListener, UnixStream};
 
 use crate::driver::{DriverCommand, DriverEvent, DriverHandle};
 use crate::stdio::JsonLines;
@@ -108,4 +109,46 @@ pub async fn shutdown(mut handle: DriverHandle) {
     })
     .await;
     assert!(closed.is_ok(), "event channel closes after shutdown");
+}
+
+pub struct Lifelines(UnixListener);
+
+impl Lifelines {
+    pub fn bind(path: &Path) -> Self {
+        Self(UnixListener::bind(path).expect("lifeline socket binds"))
+    }
+
+    pub async fn next(&self) -> Lifeline {
+        let (stream, _) = tokio::time::timeout(WAIT, self.0.accept())
+            .await
+            .expect("process connects in time")
+            .expect("lifeline socket accepts");
+        Lifeline(stream)
+    }
+}
+
+pub struct Lifeline(UnixStream);
+
+impl Lifeline {
+    pub async fn pulse(&mut self) -> bool {
+        let mut byte = [0u8; 1];
+        let read = tokio::time::timeout(WAIT, self.0.read(&mut byte))
+            .await
+            .expect("lifeline activity in time")
+            .expect("lifeline stays readable");
+        read > 0
+    }
+
+    pub async fn until(&mut self, done: impl Fn() -> bool) {
+        while !done() {
+            assert!(
+                self.pulse().await,
+                "process exited before the condition held"
+            );
+        }
+    }
+
+    pub async fn ended(mut self) {
+        while self.pulse().await {}
+    }
 }

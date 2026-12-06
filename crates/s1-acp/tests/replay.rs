@@ -722,9 +722,9 @@ async fn advertised_compact_runs_unwrapped_and_reports_a_compaction_row() {
         match handle.events.recv().await.unwrap() {
             DriverEvent::Tool {
                 status: ItemStatus::Completed,
-                body: ItemBody::Generic { tool, .. },
+                body,
                 ..
-            } if tool == "context_compaction" => compacted = true,
+            } if body.is_compaction() => compacted = true,
             DriverEvent::TurnEnded { stop, usage, .. } => {
                 assert_eq!(stop, StopReason::EndTurn);
                 assert_eq!(usage.model_id.as_deref(), Some("m-1"));

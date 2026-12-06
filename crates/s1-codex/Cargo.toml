@@ -17,7 +17,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+s1-provider = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

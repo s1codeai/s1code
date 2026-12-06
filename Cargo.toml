@@ -31,6 +31,7 @@ s1-codex = { path = "crates/s1-codex" }
 s1-pi = { path = "crates/s1-pi" }
 s1-opencode = { path = "crates/s1-opencode" }
 nix = { version = "0.32.0", features = ["signal", "process", "user"] }
+command-fds = { version = "0.3.3", features = ["tokio"] }
 toml = "1.2.3"
 anyhow = "1.0.105"
 bytes = "1.12.2"

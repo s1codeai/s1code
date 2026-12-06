@@ -1,5 +1,6 @@
 use s1_protocol::context::ContextReport;
 use s1_protocol::event::Usage;
+use s1_protocol::model::{LimitWindow, LimitWindowKind, Timestamp, UsageLimits};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -146,6 +147,35 @@ impl TurnUsage {
     }
 }
 
+fn limit_window(window: &Value, fallback: LimitWindowKind) -> Option<LimitWindow> {
+    let used = window.get("usedPercent")?.as_f64()?;
+    let kind = match window.get("windowDurationMins").and_then(Value::as_u64) {
+        Some(minutes) if minutes <= 24 * 60 => LimitWindowKind::FiveHour,
+        Some(_) => LimitWindowKind::Weekly,
+        None => fallback,
+    };
+    let reset = window.get("resetsAt").and_then(Value::as_i64);
+    Some(LimitWindow::new(kind, used, reset))
+}
+
+pub fn usage_limits(snapshot: &Value, now: Timestamp) -> Option<UsageLimits> {
+    let windows: Vec<LimitWindow> = [
+        ("primary", LimitWindowKind::FiveHour),
+        ("secondary", LimitWindowKind::Weekly),
+    ]
+    .into_iter()
+    .filter_map(|(field, fallback)| limit_window(snapshot.get(field)?, fallback))
+    .collect();
+    let plan = snapshot
+        .get("planType")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if windows.is_empty() && plan.is_none() {
+        return None;
+    }
+    Some(UsageLimits::from_windows(plan, windows, now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,5 +254,40 @@ mod tests {
         );
         state.begin("t3", true);
         assert_eq!(state.complete(), Usage::default());
+    }
+
+    #[test]
+    fn rate_limit_snapshot_maps_windows_by_duration() {
+        let snapshot = json!({
+            "limitId": "codex", "planType": "plus",
+            "primary": { "usedPercent": 12.4, "windowDurationMins": 300, "resetsAt": 1_796_490_000 },
+            "secondary": { "usedPercent": 41.0, "windowDurationMins": 10080, "resetsAt": null },
+            "credits": null
+        });
+        let limits = usage_limits(&snapshot, 5).unwrap();
+        assert_eq!(limits.plan.as_deref(), Some("plus"));
+        assert_eq!(limits.updated_at, 5);
+        assert_eq!(
+            limits.windows,
+            vec![
+                LimitWindow {
+                    kind: LimitWindowKind::FiveHour,
+                    used_percent: 12,
+                    resets_at: Some(1_796_490_000_000)
+                },
+                LimitWindow {
+                    kind: LimitWindowKind::Weekly,
+                    used_percent: 41,
+                    resets_at: None
+                },
+            ]
+        );
+        assert!(
+            usage_limits(
+                &json!({ "primary": null, "secondary": null, "planType": null }),
+                5
+            )
+            .is_none()
+        );
     }
 }

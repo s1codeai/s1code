@@ -16,7 +16,7 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Client-daemon E2E | `./scripts/live-e2e.sh` | Connect, approval, daemon crash and restart recovery |
 | Screenshots | `./scripts/shots.sh settings` or `polish` | `LIVE_TESTS` captures in `app/shots/` |
 | Visual sweep | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales |
-| Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `s1-codex --test live_codex`); uses quota, never in CI |
+| Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `-p s1-codex`); uses quota, never in CI |
 | Rust CI | `cargo xtask ci` | `lint`, then `clippy --locked -D warnings` and `test --locked` for the workspace |
 | App CI | `cargo xtask check-app` | `s1-native` clippy, `nsh check`, `nsh build` with the warning gate, headless tests |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
