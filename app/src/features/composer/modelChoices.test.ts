@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { modelChoices } from "./modelChoices";
+import { modelChoices, modelMatchRank } from "./modelChoices";
 
 test("agy model families expose only native variant ids in their reasoning choices", () => {
   const model = (modelId: string, name: string) => ({ modelId, name, efforts: [], serviceTiers: [], hidden: false, custom: false });
@@ -13,4 +13,15 @@ test("agy model families expose only native variant ids in their reasoning choic
     { level: "low", modelId: "gemini-4-neon-low" },
     { level: "high", modelId: "gemini-4-neon-high" },
   ]);
+});
+
+test("cross-agent search ranks exact names and prefixes ahead of variant substring matches", () => {
+  const [choice] = modelChoices([
+    { modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+    { modelId: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)" },
+  ]);
+  expect(modelMatchRank(choice!, "gemini-4-neon-low")).toBe(3);
+  expect(modelMatchRank(choice!, "gemini 4")).toBe(2);
+  expect(modelMatchRank(choice!, "neon-low")).toBe(1);
+  expect(modelMatchRank(choice!, "codex")).toBe(0);
 });

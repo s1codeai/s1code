@@ -469,9 +469,6 @@ impl Launcher {
         config.env = effective.env;
         config.program = effective.program;
         config.args = effective.args;
-        if config.service_tier.is_none() {
-            config.service_tier = settings.agent_or_default(agent_id).service_tier;
-        }
         config.auto_compact = settings.agent_or_default(agent_id).auto_compact;
         Some(provider.start(config))
     }

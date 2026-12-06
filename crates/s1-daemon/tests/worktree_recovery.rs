@@ -144,6 +144,7 @@ async fn interrupted_checkout_is_reported_after_the_daemon_restarts() {
                 permission_mode: None,
                 model_id: None,
                 effort: None,
+                service_tier: None,
                 interaction_mode: None,
                 workspace_strategy: Some(WorkspaceStrategy::Worktree {
                     base_ref: "main".into(),

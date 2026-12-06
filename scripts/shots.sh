@@ -43,6 +43,39 @@ PYTHON
 }}
 EOF
 fi
+if [ "$file" = "app/visual/picker.test.tsx" ]; then
+  mkdir -p "$work/home"
+  cp "$root/crates/s1-codex/tests/support/fake_app_server.py" "$work/codex-fixture"
+  cat > "$work/claude-fixture" <<'PYTHON'
+#!/usr/bin/env python3
+import json
+import sys
+
+if "--version" in sys.argv:
+    print("2.1.332 (Claude Code)")
+    sys.exit()
+for line in sys.stdin:
+    request = json.loads(line)
+    if request.get("request", {}).get("subtype") != "initialize":
+        continue
+    models = [
+        {"value": name.lower(), "resolvedModel": "claude-" + name.lower(), "displayName": name,
+         "supportsEffort": name != "Haiku", "supportedEffortLevels": ["low", "medium", "high", "max"],
+         "supportsFastMode": name != "Haiku"}
+        for name in ["Opus", "Sonnet", "Haiku"]
+    ]
+    print(json.dumps({"type": "control_response", "response": {"subtype": "success",
+        "request_id": request["request_id"], "response": {
+            "account": {"email": "picker@example.invalid"}, "models": models}}}), flush=True)
+PYTHON
+  chmod +x "$work/claude-fixture" "$work/codex-fixture"
+  cat > "$work/home/settings.json" <<EOF
+{"providers_migrated":true,"provider_instances":{
+  "claude":{"driver":"claude","config":{"binary_path":"$work/claude-fixture","home_path":"$work/claude-home"}},
+  "codex":{"driver":"codex","config":{"binary_path":"$work/codex-fixture","home_path":"$work/codex-home"}}
+},"agents":[{"agent_id":"claude","default_model":"opus","service_tier":"fast"}]}
+EOF
+fi
 start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)

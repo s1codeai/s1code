@@ -7,21 +7,13 @@ import { IconButton } from "../../../ui/IconButton";
 import { Segmented } from "../../../ui/Segmented";
 import { Select, type SelectOption } from "../../../ui/Select";
 import { SettingCard, SettingGroup, SettingRow } from "../../../ui/Setting";
-import { Switch } from "../../../ui/Switch";
 import { SearchField, TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { persist } from "../../shell/feedback";
 import { forProvider } from "../providers/selection";
 import { saveSetting } from "../save";
-import { configuredModel, effortLabel, effortsFor, tierLabel, visibleModels } from "../common";
-
-const FAST = "fast";
-
-function tiers(agent: AgentView): { id: string; name: string }[] {
-  const seen = new Map<string, string>();
-  for (const model of agent.models) for (const tier of model.serviceTiers) if (!seen.has(tier.id)) seen.set(tier.id, tier.name);
-  return [...seen].map(([id, name]) => ({ id, name }));
-}
+import { favoriteIcon } from "../favoriteIcon";
+import { configuredModel, effortLabel, effortsFor, visibleModels } from "../common";
 
 function modelOptions(agent: AgentView, current: string): SelectOption[] {
   const list: SelectOption[] = [{ value: "", label: t("settings.model.agentDefault") }];
@@ -39,8 +31,6 @@ function modelRows(agent: AgentView) {
   return {
     default: forProvider(agent, settingText("settings.model.default", { aliases: ["settings.page.models"] })),
     effort: forProvider(agent, settingText("settings.model.effort")),
-    fast: forProvider(agent, settingText("settings.model.fast")),
-    speed: forProvider(agent, settingText("settings.model.speed")),
     list: forProvider(agent, settingText("settings.model.search", { aliases: ["settings.model.add", "settings.model.refresh", "settings.model.custom"] })),
   };
 }
@@ -62,7 +52,6 @@ export function providerModelRows(agent: AgentView) {
   return [
     entries.default,
     ...(effortsFor(agent, configuredModel(agent, agentSettings(agent.agentId).defaultModel)).length > 0 ? [entries.effort] : []),
-    ...(agent.kind === "claude" ? [entries.fast] : tiers(agent).length > 0 ? [entries.speed] : []),
     ...providerModelListRows(agent),
   ];
 }
@@ -74,11 +63,9 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
     modelTiers: { [props.model.modelId]: tier },
   }));
   const favorite = () => config().favoriteModels.includes(props.model.modelId);
-  const saveFavorite = () => {
-    const id = props.model.modelId;
-    const other = config().favoriteModels.filter((model) => model !== id);
-    persist(saveAgentSettings(props.agent.agentId, { favoriteModels: favorite() ? other : [...other, id] }));
-  };
+  const saveFavorite = () => persist(saveAgentSettings(props.agent.agentId, {
+    modelFavorite: { modelId: props.model.modelId, favorite: !favorite() },
+  }));
   const editing = signal(false);
   const rename = (name: string) => {
     editing.set(false);
@@ -91,7 +78,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
       saveAgentSettings(props.agent.agentId, {
         customModels: config().customModels.filter((id) => id !== props.model.modelId),
         modelTiers: { [props.model.modelId]: "main" },
-        favoriteModels: config().favoriteModels.filter((id) => id !== props.model.modelId),
+        modelFavorite: { modelId: props.model.modelId, favorite: false },
         modelOrder: config().modelOrder.filter((id) => id !== props.model.modelId),
       }),
     );
@@ -123,7 +110,7 @@ function ModelRow(props: { agent: AgentView; model: ModelView }) {
         </If>
       }
     >
-      <IconButton icon={favorite() ? "unpin" : "pin"} size={26} iconSize={14}
+      <IconButton icon={favoriteIcon(favorite())} size={26} iconSize={14}
         label={favorite() ? t("settings.provider.unfavorite") : t("settings.provider.favorite")}
         disabled={source() !== "live"} onPress={saveFavorite} />
       <If when={props.model.custom}>
@@ -198,13 +185,11 @@ export function ProviderModelList(props: { agent: AgentView }) {
   );
 }
 
-export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; children?: JSX.Element }) {
+export function ProviderDefaults(props: { agent: AgentView; children?: JSX.Element }) {
   const id = () => props.agent.agentId;
   const config = () => agentSettings(id());
   const currentModel = () => configuredModel(props.agent, config().defaultModel);
   const live = () => source() === "live";
-  const isClaude = () => props.agent.kind === "claude";
-  const tierList = () => tiers(props.agent);
   const entries = () => modelRows(props.agent);
   return (
     <>
@@ -228,32 +213,6 @@ export function ProviderDefaults(props: { agent: AgentView; basic?: boolean; chi
               disabled={!live()}
               options={effortOptions(props.agent, currentModel())}
               onChange={(value) => saveSetting(saveAgentSettings(id(), { defaultEffort: value }))}
-            />
-          </Row>
-        </If>
-        <If when={!props.basic && isClaude()}>
-          <Row entry={entries().fast} effect={t("settings.effect.nextTurn")}>
-            <Switch
-              testID={`agent-${id()}-fast`}
-              label={t("settings.model.fast")}
-              checked={config().serviceTier === FAST}
-              disabled={!live()}
-              onChange={(checked) => saveSetting(saveAgentSettings(id(), { serviceTier: checked ? FAST : "" }))}
-            />
-          </Row>
-        </If>
-        <If when={!props.basic && !isClaude() && tierList().length > 0}>
-          <Row entry={entries().speed} effect={t("settings.effect.nextTurn")}>
-            <Select
-              testID={`agent-${id()}-tier`}
-              label={t("settings.model.speed")}
-              value={config().serviceTier}
-              disabled={!live()}
-              options={[
-                { value: "", label: t("settings.model.standard") },
-                ...tierList().map((tier) => ({ value: tier.id, label: tierLabel(tier.id, tier.name) })),
-              ]}
-              onChange={(value) => saveSetting(saveAgentSettings(id(), { serviceTier: value }))}
             />
           </Row>
         </If>

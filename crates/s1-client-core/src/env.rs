@@ -213,6 +213,7 @@ mod tests {
             agent_id: "claude".into(),
             model_id: None,
             effort: None,
+            service_tier: None,
             permission_mode: PermissionMode::ApprovalRequired,
             interaction_mode: Default::default(),
             status: ThreadStatus::Idle,

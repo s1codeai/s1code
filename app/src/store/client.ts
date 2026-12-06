@@ -6,6 +6,7 @@ import {
   type AgentKind,
   type AgentSettingsView,
   type AgentView,
+  type ModelSelectionView,
   type AnswerView,
   type ApprovalView,
   type Connection,
@@ -57,6 +58,7 @@ export type {
   LimitWindowView,
   LimitsView,
   ModelView,
+  ModelSelectionView,
   OfflineReason,
   PermissionMode,
   PlanEntryView,
@@ -228,11 +230,35 @@ export function startNewThreadOnBranch(thread: ThreadView) {
 }
 
 const draftAgent = signal<string | null>(null);
+const draftRevision = signal(0);
+const carriedModel = signal<ModelSelectionView | undefined>(undefined);
+
+export function threadModel(thread: ThreadView): ModelSelectionView {
+  return { agentId: thread.agentId, modelId: thread.modelId ?? "", effort: thread.effort ?? "", serviceTier: thread.serviceTier ?? "" };
+}
+
+export function pickerSelection(agentId: string, modelId?: string, current?: ModelSelectionView): ModelSelectionView {
+  agentsSignal();
+  settingsSignal();
+  return Client.pickerSelection(agentId, modelId, current);
+}
+
+export function newThreadSelection(projectAgent?: string): ModelSelectionView | undefined {
+  agentsSignal();
+  settingsSignal();
+  return Client.newThreadSelection(projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
+}
+
+export const rememberModel = (selection: ModelSelectionView) => Client.rememberModel(LOCAL, selection);
 export const draftAgentId = () => draftAgent();
+export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);
 
 export function startNewThread(projectId?: string, providerId?: string) {
+  const thread = currentThread();
+  carriedModel.set(thread ? threadModel(thread) : undefined);
   draftAgent.set(providerId ?? null);
+  draftRevision.update((revision) => revision + 1);
   workspaceSeed.set(null);
   if (projectId) preferredProjectSignal.set(projectId);
   releaseThread();
@@ -305,7 +331,6 @@ export function agentSettings(agentId: string): AgentSettingsView {
       customModelNames: [],
       defaultModel: "",
       defaultEffort: "",
-      serviceTier: "",
       autoCompact: true,
     }
   );
@@ -318,9 +343,9 @@ export function updateSettings(patch: Record<string, unknown>): Promise<ActionRe
 export type ModelTier = "main" | "more" | "off";
 
 type AgentModelChange = Partial<Pick<AgentSettingsView,
-  "customModels" | "hiddenModels" | "moreModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
-  "defaultModel" | "defaultEffort" | "serviceTier" | "autoCompact"
->> & { modelTiers?: Record<string, ModelTier> };
+  "customModels" | "hiddenModels" | "moreModels" | "modelOrder" | "customModelNames" |
+  "defaultModel" | "defaultEffort" | "autoCompact"
+>> & { modelTiers?: Record<string, ModelTier>; modelFavorite?: { modelId: string; favorite: boolean } };
 
 export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
   return updateSettings({
@@ -330,12 +355,11 @@ export function saveAgentSettings(agentId: string, change: AgentModelChange): Pr
       hidden_models: change.hiddenModels,
       more_models: change.moreModels,
       model_tiers: change.modelTiers,
-      favorite_models: change.favoriteModels,
       model_order: change.modelOrder,
       custom_model_names: change.customModelNames && Object.fromEntries(change.customModelNames.map(({ modelId, name }) => [modelId, name])),
       default_model: change.defaultModel,
       default_effort: change.defaultEffort,
-      service_tier: change.serviceTier,
+      model_favorite: change.modelFavorite && { model_id: change.modelFavorite.modelId, favorite: change.modelFavorite.favorite },
       auto_compact: change.autoCompact,
     },
   });
@@ -448,19 +472,19 @@ export async function deleteThread(thread: ThreadView): Promise<ActionResult> {
   return result;
 }
 
-export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, model: string, effort: string) {
-  return Client.switchAgent(thread.envId, thread.threadId, agent.agentId, mode,
-    agent.capabilities.plan ? thread.interactionMode : "default", model, effort);
+export function switchAgent(thread: ThreadView, agent: AgentView, mode: PermissionMode, choice: ModelSelectionView) {
+  return Client.switchAgent(thread.envId, thread.threadId, mode,
+    agent.capabilities.plan ? thread.interactionMode : "default", choice);
 }
 
-export async function updateModelFor(envId: string, threadId: string, model: string, effort: string): Promise<ActionResult> {
-  return Client.updateThreadModel(envId, threadId, model, effort);
+export async function updateModelFor(envId: string, threadId: string, choice: ModelSelectionView): Promise<ActionResult> {
+  return Client.updateThreadModel(envId, threadId, choice);
 }
 
-export async function updateModel(model: string, effort: string): Promise<ActionResult> {
+export async function updateModel(choice: ModelSelectionView): Promise<ActionResult> {
   const selected = selection();
   if (!selected) return failed("unknownThread");
-  return updateModelFor(selected.envId, selected.threadId, model, effort);
+  return updateModelFor(selected.envId, selected.threadId, choice);
 }
 
 export function projectOf(thread: ThreadView | undefined): ProjectView | undefined {
@@ -637,12 +661,12 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
-export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string; plan: boolean; workspace?: WorkspaceRequest };
+export type ThreadChoice = { projectId: string; agentId: string; mode: PermissionMode; model: string; effort: string; serviceTier: string; plan: boolean; workspace?: WorkspaceRequest };
 
 export async function createThreadFromDraft(choice: ThreadChoice, text: string): Promise<ActionResult> {
   if (!text.trim()) return failed("emptyMessage");
-  const { projectId, agentId, mode, model, effort, plan, workspace } = choice;
-  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, title: titleFrom(text), initialMessage: text, workspace });
+  const { projectId, agentId, mode, model, effort, serviceTier, plan, workspace } = choice;
+  const created = await Client.createThreadWithOptions(LOCAL, projectId, agentId, { permissionMode: mode, interactionMode: plan ? "plan" : "default", model, effort, serviceTier, title: titleFrom(text), initialMessage: text, workspace });
   if (created.ok && created.id) preferredProjectSignal.set(projectId);
   return created;
 }

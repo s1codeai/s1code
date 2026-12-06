@@ -14,6 +14,7 @@ const sample =
 const agent = signal("fake");
 const model = signal("profile");
 const effort = signal("");
+const tier = signal("");
 const permission = signal<PermissionMode>("approvalRequired");
 
 function catalog(): AgentView[] {
@@ -52,15 +53,14 @@ mount(() => (
         <ModelPicker
           catalog={catalog()}
           testID="harness-menu"
-          agentId={agent()}
-          model={model()}
-          effort={effort()}
+          selection={{ agentId: agent(), modelId: model(), effort: effort(), serviceTier: tier() }}
           permission={permission()}
           permissionCeiling="autoAcceptEdits"
-          onChoose={(id, nextModel, nextEffort) => {
-            agent.set(id);
-            model.set(nextModel);
-            effort.set(nextEffort);
+          onChoose={(next) => {
+            agent.set(next.agentId);
+            model.set(next.modelId);
+            effort.set(next.effort);
+            tier.set(next.serviceTier);
           }}
           onPermission={(mode) => permission.set(mode)}
         />

@@ -50,6 +50,38 @@ pub struct ModelView {
     pub legacy: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ModelSelectionView {
+    pub agent_id: String,
+    pub model_id: String,
+    pub effort: String,
+    pub service_tier: String,
+}
+
+impl From<s1_protocol::model_selection::ModelSelection> for ModelSelectionView {
+    fn from(selection: s1_protocol::model_selection::ModelSelection) -> Self {
+        Self {
+            agent_id: selection.agent_id,
+            model_id: selection.model_id,
+            effort: selection.options.effort.unwrap_or_default(),
+            service_tier: selection.options.service_tier.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<ModelSelectionView> for s1_protocol::model_selection::ModelSelection {
+    fn from(selection: ModelSelectionView) -> Self {
+        Self {
+            agent_id: selection.agent_id,
+            model_id: selection.model_id,
+            options: s1_protocol::model_selection::ModelOptions {
+                effort: Some(selection.effort).filter(|value| !value.is_empty()),
+                service_tier: Some(selection.service_tier).filter(|value| !value.is_empty()),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct CapabilityView {
     pub permission_modes: Vec<PermissionMode>,
@@ -135,6 +167,7 @@ pub struct ThreadOptions {
     pub interaction_mode: crate::codes::InteractionMode,
     pub model: String,
     pub effort: String,
+    pub service_tier: Option<String>,
     pub title: String,
 }
 
@@ -226,7 +259,6 @@ pub struct AgentSettingsView {
     pub custom_model_names: Vec<CustomModelNameView>,
     pub default_model: String,
     pub default_effort: String,
-    pub service_tier: String,
     pub auto_compact: bool,
 }
 
@@ -312,6 +344,7 @@ pub struct ThreadView {
     pub agent_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub service_tier: Option<String>,
     pub permission_mode: PermissionMode,
     pub interaction_mode: crate::codes::InteractionMode,
     pub status: ThreadStatus,
@@ -706,7 +739,6 @@ fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
             .collect(),
         default_model: text(&a.default_model),
         default_effort: text(&a.default_effort),
-        service_tier: text(&a.service_tier),
         auto_compact: a.auto_compact,
     }
 }
@@ -788,6 +820,7 @@ pub fn thread(
         agent_id: t.agent_id.clone(),
         model_id: t.model_id.clone(),
         effort: t.effort.clone(),
+        service_tier: t.service_tier.clone(),
         permission_mode: t.permission_mode.into(),
         interaction_mode: t.interaction_mode.into(),
         status: status.into(),

@@ -4,6 +4,7 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 
+use super::tasks::thread_options;
 use super::{Context, DriverKind, agent_ready, driver_kind, effective_model, unavailable_reason};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
@@ -107,14 +108,7 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
         parent_thread_id: Some(thread.thread_id.clone()),
         inherited_provider_instance_id: Some(thread.agent_id.clone()),
         inherited_model: effective_model(cx.engine, &thread).filter(|model| !model.is_empty()),
-        inherited_options: thread
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: inherited_kind.effort_option().to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
+        inherited_options: thread_options(&thread, inherited_kind.effort_option()),
         runtime_mode: thread.permission_mode,
         interaction_mode: thread.interaction_mode,
         providers,
@@ -190,12 +184,8 @@ fn model_entry(model: &ModelInfo, kind: DriverKind) -> Model {
     if !model.service_tiers.is_empty() {
         options.push(ModelOption {
             id: "serviceTier",
-            values: model
-                .service_tiers
-                .iter()
-                .map(|tier| tier.id.clone())
-                .collect(),
-            default: None,
+            values: model.service_tier_ids().map(str::to_owned).collect(),
+            default: model.default_tier().map(str::to_owned),
         });
     }
     Model {

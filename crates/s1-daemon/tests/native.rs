@@ -224,6 +224,7 @@ async fn harness() -> Harness {
             permission_mode: Some(PermissionMode::ApprovalRequired),
             model_id: None,
             effort: None,
+            service_tier: None,
             interaction_mode: None,
         })
         .await
@@ -320,6 +321,7 @@ async fn changing_agents_opens_one_new_context_on_the_next_message() {
         permission_mode: None,
         model_id: None,
         effort: None,
+        service_tier: None,
         archived: None,
         interaction_mode: None,
         pinned: None,
