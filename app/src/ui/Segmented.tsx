@@ -12,6 +12,7 @@ export type SegmentedProps = {
   label: string;
   options: SegmentedOption[];
   testID?: string;
+  disabled?: boolean;
   tooltip?: JSX.Element;
   onChange: (value: string) => void;
 };
@@ -23,11 +24,12 @@ export function Segmented(props: SegmentedProps) {
         {(option) => (
           <BaseButton
             testID={option().testID}
+            disabled={props.disabled}
             selected={option().value === props.value}
             accessibilityLabel={option().label}
             hitSlop={isNarrow() ? 6 : 0}
             onPress={() => props.onChange(option().value)}
-            class="group h-[22px] cursor-pointer flex-row items-center justify-center gap-1 rounded-md border border-transparent px-2.5 transition-colors duration-100 selected:border-line-1 selected:bg-raised selected:shadow-sm focus-visible:ring-2 focus-visible:ring-focus"
+            class="group h-[22px] cursor-pointer flex-row items-center justify-center gap-1 rounded-md border border-transparent px-2.5 transition-colors duration-100 selected:border-line-1 selected:bg-raised selected:shadow-sm disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-focus"
             classList={{ "hover:bg-surface-2 active:bg-surface-3": option().value !== props.value }}
           >
             <If when={option().icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::acp_registry::AcpRegistryInstance;
 use crate::model::AgentKind;
 use crate::names::unit_name;
 use crate::permission::PermissionMode;
@@ -68,6 +69,8 @@ pub struct AgentSettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_models: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub favorite_models: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model_order: Vec<String>,
@@ -98,6 +101,7 @@ impl AgentSettings {
             launch_args: None,
             custom_models: Vec::new(),
             hidden_models: Vec::new(),
+            more_models: Vec::new(),
             favorite_models: Vec::new(),
             model_order: Vec::new(),
             custom_model_names: BTreeMap::new(),
@@ -161,6 +165,8 @@ pub struct ProviderInstance {
     pub environment: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub config: ProviderRuntimeConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_registry: Option<AcpRegistryInstance>,
 }
 
 impl ProviderInstance {
@@ -171,6 +177,7 @@ impl ProviderInstance {
             enabled: true,
             environment: BTreeMap::new(),
             config: ProviderRuntimeConfig::default(),
+            acp_registry: None,
         }
     }
 
@@ -237,6 +244,14 @@ impl ProviderRuntimeConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelTier {
+    Main,
+    More,
+    Off,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentModelPatch {
     pub agent_id: String,
@@ -244,6 +259,10 @@ pub struct AgentModelPatch {
     pub custom_models: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_tiers: BTreeMap<String, ModelTier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favorite_models: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,6 +287,21 @@ impl AgentModelPatch {
         if let Some(value) = self.hidden_models {
             agent.hidden_models = value;
         }
+        if let Some(value) = self.more_models {
+            agent.more_models = value;
+        }
+        for (id, tier) in self.model_tiers {
+            agent.hidden_models.retain(|model| model != &id);
+            agent.more_models.retain(|model| model != &id);
+            match tier {
+                ModelTier::Main => {}
+                ModelTier::More => agent.more_models.push(id),
+                ModelTier::Off => agent.hidden_models.push(id),
+            }
+        }
+        agent
+            .more_models
+            .retain(|id| !agent.hidden_models.contains(id));
         if let Some(value) = self.favorite_models {
             agent.favorite_models = value;
         }
@@ -438,6 +472,34 @@ pub struct SettingsUpdateParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_tier_patch_preserves_disjoint_preferences() {
+        let mut agent: AgentSettings = serde_json::from_str(
+            r#"{"agent_id":"codex","hidden_models":["older"],"model_order":["older","new"]}"#,
+        )
+        .unwrap();
+        assert!(agent.more_models.is_empty());
+        AgentModelPatch {
+            model_tiers: BTreeMap::from([
+                ("older".into(), ModelTier::More),
+                ("new".into(), ModelTier::Off),
+            ]),
+            ..AgentModelPatch::default()
+        }
+        .apply(&mut agent);
+        assert_eq!(agent.more_models, ["older"]);
+        assert_eq!(agent.hidden_models, ["new"]);
+        assert_eq!(agent.model_order, ["older", "new"]);
+        AgentModelPatch {
+            more_models: Some(vec!["older".into(), "new".into()]),
+            model_tiers: BTreeMap::from([("older".into(), ModelTier::Main)]),
+            ..AgentModelPatch::default()
+        }
+        .apply(&mut agent);
+        assert!(agent.more_models.is_empty());
+        assert_eq!(agent.hidden_models, ["new"]);
+    }
 
     #[test]
     fn missing_fields_fall_back_to_defaults() {

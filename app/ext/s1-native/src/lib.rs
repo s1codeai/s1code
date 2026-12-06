@@ -1,3 +1,4 @@
+mod acp_registry;
 mod action;
 mod client;
 mod codes;
@@ -19,6 +20,10 @@ mod worktree;
 
 use nsh_core::prelude::*;
 
+pub use acp_registry::{
+    RegistryAgentView, RegistryAvailability, RegistryCatalogView, RegistryDistribution,
+    RegistryFailure,
+};
 pub use client::Client;
 pub use codes::{
     ActionCode, AgentKind, AgentStatus, Connection, ContextKind, ContextResetReason,

@@ -120,6 +120,9 @@ async function pickPort() {
 }
 
 const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "mixed" };
+if (!persistent) {
+  env.S1_TEST_ACP_REGISTRY_EXECUTABLE = join(root, "crates/s1-daemon/tests/fixtures/acp-registry/agent.py");
+}
 let backend;
 
 async function buildDaemon() {

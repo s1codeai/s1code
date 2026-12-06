@@ -93,9 +93,84 @@ test("follow-up settings reset across clients and provider search focuses the ma
     await search.fill("check interval");
     await id("settings-result-settings.healthInterval").click();
     await expect(id("settings-row-settings.healthInterval")).toBeFocused();
-    await expect(id("settings-row-settings.healthInterval")).toContainText("Reschedules background checks immediately");
+    await expect(id("settings-row-settings.healthInterval")).toContainText("Check interval");
   } finally {
     resume.resolve();
     await other.close();
   }
+});
+
+test("a newly added provider checklist resumes from health after reconnect", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    socket = route.connectToServer();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  const resume = Promise.withResolvers<void>();
+  try {
+    await page.goto("/");
+    await id("nav-settings").click();
+    await id("settings-nav-providers").click();
+    await id("provider-add").click();
+    await id("provider-registry-custom").click();
+    await id("provider-wizard-name").getByRole("textbox").fill("ACP Reconnect");
+    await id("provider-wizard-binaryPath").getByRole("textbox").fill("/usr/bin/false");
+    await id("provider-wizard-create").click();
+    const checklist = id("provider-setup-check");
+    await expect(checklist).toContainText("Not found");
+
+    await page.route("**/s1-dev/ticket", async (route) => {
+      await resume.promise;
+      await route.continue();
+    });
+    const reconnecting = page.waitForRequest("**/s1-dev/ticket");
+    if (!socket) throw new Error("Expected a client connection to the daemon");
+    await socket.close();
+    await reconnecting;
+    await expect(checklist).toContainText("Checking install and sign-in…");
+    resume.resolve();
+    await expect(checklist).toContainText("Not found");
+    await id("provider-wizard-finish").click();
+    await expect(id("provider-detail-acp_reconnect")).toBeVisible();
+    await id("settings-back").click();
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = id("search-command").getByRole("textbox");
+    await search.fill("acp_reconnect");
+    await search.press("Enter");
+    await expect(id("provider-detail-acp_reconnect")).toBeVisible();
+  } finally {
+    resume.resolve();
+  }
+});
+
+test("an ACP Registry provider stays selected when the connection returns", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    socket = route.connectToServer();
+  });
+  await page.goto("/");
+  const id = (key: string) => page.getByTestId(key);
+  await id("nav-settings").click();
+  await id("settings-nav-providers").click();
+  await id("provider-add").click();
+  await id("provider-registry-search").locator("input").fill("cline");
+  await id("provider-registry-agent-cline").click();
+  await expect(id("provider-registry-confirmation")).toContainText("Install Cline?");
+  await id("provider-registry-install").click();
+  await expect(id("provider-wizard-name").locator("input")).toHaveValue("Cline");
+  await id("provider-wizard-create").click();
+  await expect(id("provider-setup-check")).toContainText("Found");
+
+  if (!socket) throw new Error("Expected the provider wizard to connect to the daemon");
+  const reconnected = page.waitForResponse("**/s1-dev/ticket");
+  await socket.close();
+  await reconnected;
+  await expect(id("provider-setup-check")).toContainText("Found");
+  await id("provider-wizard-finish").click();
+  await expect(id("provider-detail-acp_cline")).toBeVisible();
+
+  const search = id("settings-search").getByRole("textbox");
+  await search.fill("launch arguments");
+  await id("settings-result-settings.agent.launchArgs-acp_cline").click();
+  await expect(id("settings-row-settings.agent.launchArgs-acp_cline")).toBeFocused();
 });

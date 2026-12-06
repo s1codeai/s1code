@@ -413,6 +413,30 @@ status = "doing"
 note = "Capabilities 已声明权限档位、plan、插话、提问、附件类型、额度上报、rollback，PR 36 增加 compact 与 auto_compact 并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。"
 date = "2026-12-06"
 
+[items."M8.10"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：总览按状态分组，每行带启用开关与修复按钮，实例详情为独立页。"
+date = "2026-12-06"
+
+[items."M8.11"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：整页添加，首个实例直接创建，检查清单按实时健康识别已有登录；Fake 与隔离夹具验证，真实 dsh 经隔离 Daemon 跑通。"
+date = "2026-12-06"
+
+[items."M8.12"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：注册表搜索、确认安装与自定义命令；安装用录制目录与假安装器验证，真实安装未验证。"
+date = "2026-12-06"
+
+[items."M8.13"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/45"
+note = "PR 45：Main、More、Off 三档与选择器「更多模型」，「仅显示最新」沿用 T3 的 legacy 标记。"
+date = "2026-12-06"
+
 [items."M8.2"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
@@ -462,7 +486,7 @@ date = "2026-12-06"
 [items."M8.T23"]
 status = "done"
 pr = "https://github.com/s1codeai/s1code/pull/37"
-note = "agy 已用真实安装录制；dsh 尚未录制。"
+note = "agy 已用真实安装录制；dsh 尚未录制回放，2026-12-06 用真实 dsh 0.2.2-rc.5 经隔离 Daemon 跑通对话、写文件工具调用与审批。"
 date = "2026-12-06"
 
 [items."M9.10"]

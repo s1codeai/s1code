@@ -1,4 +1,4 @@
-import { effect, signal, View } from "nsh";
+import { effect, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { refreshProvider, type AgentKind } from "../../../store/client";
 import { providerLogin, terminalAttach, terminalClose, terminalResize, terminalWrite } from "../../../store/terminal";
@@ -9,7 +9,7 @@ import { report } from "../../shell/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 
-export function ProviderLogin(props: { id: string; kind: AgentKind; onRunning?: (running: boolean) => void }) {
+export function ProviderLogin(props: { id: string; kind: AgentKind; label?: string; autoStart?: boolean; onRunning?: (running: boolean) => void; onClose?: () => void }) {
   const active = signal("");
   const launching = signal(false);
   const exit = signal<number | null>(null);
@@ -38,10 +38,14 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; onRunning?: 
     }
   };
 
+  effect(() => {
+    if (props.autoStart && supportsLogin(props.kind)) untracked(() => void launch());
+  });
+
   return (
     <View class="gap-2">
       <If when={supportsLogin(props.kind)} else={<Txt tone="3">{props.kind === "dsh" ? t("settings.provider.deepSeekAuth") : t("settings.provider.externalAuth")}</Txt>}>
-        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" busy={launching()} label={t("settings.provider.signIn")} onPress={() => void launch()} /></View>}>
+        <If when={active()} else={<View class="flex-row"><Button icon="terminal" variant="outline" busy={launching()} label={props.label ?? t("settings.provider.signIn")} onPress={() => void launch()} /></View>}>
           {(id) => (
             <>
               <If when={props.kind === "pi"}>
@@ -56,7 +60,7 @@ export function ProviderLogin(props: { id: string; kind: AgentKind; onRunning?: 
                 <Txt size="small" tone="3">{t("terminal.exited", { code: String(exit()) })}</Txt>
               </If>
               <View class="flex-row">
-                <Button label={t("common.close")} onPress={() => { active.set(""); props.onRunning?.(false); }} />
+                <Button label={t("common.close")} onPress={() => { active.set(""); props.onRunning?.(false); props.onClose?.(); }} />
               </View>
             </>
           )}

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::acp_registry::{AcpRegistryCatalog, AcpRegistryPrepareParams, AcpRegistryResult};
 use crate::context::ThreadContext;
 use crate::event::TurnTrigger;
 use crate::ids::{ClientMsgId, ItemId, ProjectId, RequestId, ThreadId, TurnId};
@@ -399,6 +400,18 @@ op!(
     Empty
 );
 op!(AgentList, "agent.list", Empty, Vec<AgentInfo>);
+op!(
+    AcpRegistryList,
+    "acpRegistry.list",
+    Empty,
+    AcpRegistryResult<AcpRegistryCatalog>
+);
+op!(
+    AcpRegistryPrepare,
+    "acpRegistry.prepare",
+    AcpRegistryPrepareParams,
+    AcpRegistryResult<Empty>
+);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderRefreshParams {
     pub instance_id: String,

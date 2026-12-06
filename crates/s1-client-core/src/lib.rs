@@ -1,3 +1,4 @@
+pub mod acp_registry;
 pub mod change;
 pub mod draft;
 pub mod env;

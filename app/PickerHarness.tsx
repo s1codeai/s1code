@@ -23,12 +23,12 @@ function catalog(): AgentView[] {
   const models = ["low", "high"].map((level) => ({
     modelId: `gemini-4-neon-${level}`,
     name: `Gemini 4 Neon (${level === "low" ? "Low" : "High"})`,
-    efforts: [], effortNames: [], serviceTiers: [], isDefault: false, custom: false, hidden: false,
+    efforts: [], effortNames: [], serviceTiers: [], isDefault: false, custom: false, hidden: false, more: false, legacy: false,
   }));
   const acp = {
     ...fake, agentId: "acp-preview", name: "ACP", kind: "acp", efforts: [],
     models: [{
-      modelId: "acp-model", name: "ACP Model", isDefault: true, custom: false, hidden: false,
+      modelId: "acp-model", name: "ACP Model", isDefault: true, custom: false, hidden: false, more: false, legacy: false,
       defaultEffort: "default", serviceTiers: [], efforts: ["default", "off"],
       effortNames: [{ id: "default", name: "Default" }, { id: "off", name: "Disabled" }],
     }],

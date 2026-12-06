@@ -57,6 +57,7 @@ pub struct Engine {
     paths: Mutex<DaemonPaths>,
     health_interval_changed: tokio::sync::Notify,
     settings_updates: Mutex<()>,
+    acp_registry: crate::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage_logs::Scanner>>,
     usage_pricing: Arc<tokio::sync::Mutex<crate::usage_pricing::Pricing>>,
     terminals: Arc<crate::terminal::Terminals>,
@@ -84,6 +85,13 @@ impl Engine {
         let hub = Arc::new(Hub::new());
         let worktree_cleanup_requested = Arc::new(tokio::sync::Notify::new());
         let worktree_sizes = Arc::new(crate::worktree_cleanup::WorktreeSizes::default());
+        let registry_home = launcher.settings().path().and_then(Path::parent);
+        let acp_registry = crate::acp_registry::Registry::new(registry_home);
+        #[cfg(feature = "fake-agent")]
+        let acp_registry = match std::env::var_os("S1_TEST_ACP_REGISTRY_EXECUTABLE") {
+            Some(path) => acp_registry.with_fixture(PathBuf::from(path)),
+            None => acp_registry,
+        };
         Arc::new_cyclic(|engine| Self {
             shared: Shared {
                 engine: engine.clone(),
@@ -103,6 +111,7 @@ impl Engine {
             paths: Mutex::new(DaemonPaths::default()),
             health_interval_changed: tokio::sync::Notify::new(),
             settings_updates: Mutex::default(),
+            acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: Arc::default(),
             terminals: Arc::default(),
@@ -229,8 +238,7 @@ impl Engine {
             let engine = self.clone();
             let ids = change.relaunch.clone();
             tokio::spawn(async move {
-                engine.shared.launcher.refresh_only(Some(ids)).await;
-                engine.publish_agents();
+                engine.run_provider_checks(Some(ids)).await;
             });
         }
     }
@@ -411,9 +419,15 @@ impl Engine {
         self.shared.launcher.agents()
     }
 
-    pub async fn refresh_agents(&self) -> bool {
-        self.shared.launcher.refresh().await;
+    async fn run_provider_checks(&self, ids: Option<Vec<String>>) {
+        let probes = self.launcher().refresh_only(ids);
         self.publish_agents();
+        probes.await;
+        self.publish_agents();
+    }
+
+    pub async fn refresh_agents(&self) -> bool {
+        self.run_provider_checks(None).await;
         self.agents()
             .iter()
             .all(|a| a.status != AgentStatus::Checking)
@@ -661,7 +675,22 @@ impl Engine {
     }
 
     pub async fn handle(self: &Arc<Self>, request: &Request) -> Result<Value, RpcError> {
+        use s1_protocol::ops::{AcpRegistryList, AcpRegistryPrepare};
+        use s1_protocol::settings::ProviderInstanceMutation;
+
         match request.op.as_str() {
+            AcpRegistryList::NAME => {
+                request.params::<AcpRegistryList>()?;
+                to_value(Ok(self.acp_registry.list(self.launcher().env()).await))
+            }
+            AcpRegistryPrepare::NAME => {
+                let params = request.params::<AcpRegistryPrepare>()?;
+                let result = self
+                    .acp_registry
+                    .prepare(params, self.launcher().env())
+                    .await;
+                to_value(Ok(result.map(|()| Empty {})))
+            }
             Hello::NAME => to_value(self.hello(request.params::<Hello>()?)),
             AgentList::NAME => to_value(Ok(self.agents())),
             AgentRefresh::NAME => {
@@ -677,10 +706,8 @@ impl Engine {
                         .with("agent_id", params.instance_id));
                 }
                 self.launcher().forget_catalogs();
-                self.launcher()
-                    .refresh_only(Some(vec![params.instance_id]))
+                self.run_provider_checks(Some(vec![params.instance_id]))
                     .await;
-                self.publish_agents();
                 to_value(Ok(self.agents()))
             }
             AgentWorkspaceCatalog::NAME => {
@@ -708,7 +735,23 @@ impl Engine {
             }
             SettingsGet::NAME => to_value(Ok(self.settings())),
             SettingsUpdate::NAME => {
-                let params = request.params::<SettingsUpdate>()?;
+                let mut params = request.params::<SettingsUpdate>()?;
+                if let Some(
+                    ProviderInstanceMutation::Create { instance, .. }
+                    | ProviderInstanceMutation::Upsert { instance, .. },
+                ) = &mut params.provider_instance_mutation
+                    && let Some(registry) = &mut instance.acp_registry
+                {
+                    registry.launch = Some(
+                        self.acp_registry
+                            .prepared(&registry.target)
+                            .await
+                            .ok_or_else(|| {
+                                RpcError::new(ErrorCode::InvalidParams)
+                                    .with("field", "acp_registry")
+                            })?,
+                    );
+                }
                 let _update = self
                     .settings_updates
                     .lock()

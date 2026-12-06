@@ -64,7 +64,7 @@ function items(): CommandItem[] {
   const providers = agents().map((agent) => ({
     id: `provider:${agent.agentId}`,
     label: agent.name,
-    keywords: [agent.kind, t("settings.page.providers")],
+    keywords: [agent.agentId, agent.kind, t("settings.page.providers")],
     group: t("settings.page.providers"),
   }));
   const actions = [

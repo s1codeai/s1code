@@ -33,8 +33,14 @@ export function modelName(agent: AgentView | undefined, modelId: string): string
   return agent?.models.find((model) => model.modelId === modelId)?.name ?? modelId;
 }
 
-export function visibleModels(agent: AgentView | undefined): ModelView[] {
-  return (agent?.models ?? []).filter((model) => !model.hidden);
+export function visibleModels(agent: AgentView | undefined, includeMore = true): ModelView[] {
+  return (agent?.models ?? []).filter((model) => !model.hidden && (includeMore || !model.more));
+}
+
+export function configuredModel(agent: AgentView, saved: string): string {
+  if (saved && agent.models.some((model) => model.modelId === saved)) return saved;
+  const visible = visibleModels(agent);
+  return visible.find((model) => model.isDefault)?.modelId ?? visible[0]?.modelId ?? "";
 }
 
 export function effortsFor(agent: AgentView | undefined, modelId: string): string[] {

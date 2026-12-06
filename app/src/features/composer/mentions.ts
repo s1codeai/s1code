@@ -5,7 +5,7 @@ export type MentionAgent = {
   name: string;
   kind: string;
   enabled: boolean;
-  models: { modelId: string; name: string; hidden: boolean; efforts?: string[]; isDefault?: boolean }[];
+  models: { modelId: string; name: string; hidden: boolean; more?: boolean; efforts?: string[]; isDefault?: boolean }[];
 };
 
 export type MentionThread = { threadId: string; title: string; workspace?: string };
@@ -38,7 +38,7 @@ export function modelSuggestions(agents: MentionAgent[], query: string): Suggest
   for (const agent of agents) {
     if (!agent.enabled) continue;
     const agentWords = words(`${agent.name} ${agent.kind} ${agent.agentId}`);
-    const visible = agent.models.filter((model) => !model.hidden);
+    const visible = agent.models.filter((model) => !model.hidden && (wanted.length > 0 || !model.more));
     for (const choice of modelChoices(visible)) {
       const model = { ...choice, modelId: defaultVariant(choice, visible) };
       const haystack = words(model.name === model.modelId ? model.name : `${model.name} ${model.modelId}`).concat(agentWords);

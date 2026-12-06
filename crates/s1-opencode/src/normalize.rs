@@ -43,10 +43,70 @@ pub fn parse_models(body: &Value) -> Vec<ModelInfo> {
                 .unwrap_or_default();
             Some(ModelInfo {
                 efforts,
+                legacy: older_model(entry, list),
                 ..ModelInfo::new(&model_id, name)
             })
         })
         .collect()
+}
+
+fn release_line(id: &str) -> String {
+    let mut line = String::new();
+    let id = id.to_ascii_lowercase();
+    for token in id.split(['-', '_']) {
+        let size = token
+            .strip_suffix(['b', 'm'])
+            .is_some_and(|prefix| prefix.parse::<f64>().is_ok());
+        if size {
+            line.push_str(token);
+        } else {
+            line.extend(token.chars().filter(|c| !c.is_ascii_digit() && *c != '.'));
+        }
+    }
+    line
+}
+
+fn released_at(entry: &Value) -> Option<i64> {
+    entry["time"]["released"]
+        .as_i64()
+        .or_else(|| entry["released"].as_i64())
+}
+
+fn base_price(entry: &Value) -> Option<(f64, f64)> {
+    let cost = entry["cost"]
+        .as_array()?
+        .iter()
+        .find(|cost| cost["tier"].is_null())?;
+    Some((cost["input"].as_f64()?, cost["output"].as_f64()?))
+}
+
+fn deprecated(entry: &Value) -> bool {
+    entry["deprecated"].as_bool() == Some(true) || entry["status"].as_str() == Some("deprecated")
+}
+
+fn older_model(entry: &Value, list: &[Value]) -> bool {
+    if deprecated(entry) {
+        return true;
+    }
+    let (Some(family), Some(released), Some(id)) = (
+        entry["family"].as_str().filter(|family| !family.is_empty()),
+        released_at(entry),
+        entry["id"].as_str(),
+    ) else {
+        return false;
+    };
+    let line = release_line(id);
+    let price = base_price(entry);
+    list.iter().any(|other| {
+        other["providerID"] == entry["providerID"]
+            && other["family"].as_str() == Some(family)
+            && !deprecated(other)
+            && released_at(other).is_some_and(|date| date > released)
+            && (other["id"]
+                .as_str()
+                .is_some_and(|id| release_line(id) == line)
+                || price.is_some_and(|price| base_price(other) == Some(price)))
+    })
 }
 
 pub fn classify_tool(name: &str, input: &Value) -> ActionCode {
@@ -194,4 +254,46 @@ pub fn parse_permission(data: &Value) -> Option<ApprovalRequest> {
         session_covers_kind: false,
         always_ask: true,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_line_deprecation_and_base_price_mark_legacy_models() {
+        let release = |provider, id, released, price, status| {
+            json!({
+                "providerID": provider,
+                "id": id,
+                "family": "gemini",
+                "time": { "released": released },
+                "cost": [{ "input": price, "output": price * 2 }],
+                "status": status,
+            })
+        };
+        let models = parse_models(&json!([
+            release("google", "gemini-3-flash", 1, 4, "active"),
+            release("google", "gemini-4-carbon", 2, 5, "active"),
+            release("google", "gemini-4-hydrogen", 3, 8, "active"),
+            release("google", "gemini-4-flash", 4, 5, "active"),
+            release("other", "gemini-3-flash", 1, 4, "active"),
+            release("other", "gemini-2-pro", 1, 4, "deprecated"),
+            release("other", "local-8B", 2, 5, "active"),
+            release("other", "local-70B", 3, 6, "active"),
+        ]));
+        let legacy = models
+            .iter()
+            .filter(|model| model.legacy)
+            .map(|model| model.model_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            legacy,
+            [
+                "google/gemini-3-flash",
+                "google/gemini-4-carbon",
+                "other/gemini-2-pro"
+            ]
+        );
+    }
 }

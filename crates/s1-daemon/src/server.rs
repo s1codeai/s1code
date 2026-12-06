@@ -188,6 +188,8 @@ impl Session {
             | GitStatusRefresh::NAME
             | TerminalOpen::NAME
             | ProviderLogin::NAME
+            | s1_protocol::ops::AcpRegistryList::NAME
+            | s1_protocol::ops::AcpRegistryPrepare::NAME
             | s1_protocol::ops::AgentRefresh::NAME
             | s1_protocol::ops::ProviderRefresh::NAME
             | s1_protocol::ops::ThreadProvision::NAME
