@@ -1,7 +1,8 @@
 revision = 9
 title = "Git 管理追平 T3"
 date = "2026-12-06"
-state = "draft"
+state = "adopted"
+seal = "fnv1a64:99914c511ec65d8b"
 parent = 8
 summary = "开发者 2026-12-06 决定 Git 管理完全对齐 T3 `9d4413a` 并优先于其他路线图工作：新增关键路径里程碑 M16「Git 管理追平 T3」（第 2–5 周），覆盖状态契约、HEAD 监听、后台 fetch 与自动 pull、分支选择器、进度流、组合动作、`git init`、克隆、新建与发布仓库、用 PR 开线程、子模块、稀疏与快速检出、GitHub App 登录；M6 砍掉清单中 T3 有的项移入 M16，T3 没有的（stash、hunk 暂存、合并与变基界面）继续不做。M7 加回 PR 栈并顺延一周，`M7.1` 作为 M16 的前置提前；M3a、M4a、M4b、M10 各顺延一周，G3、G4、G5 随之顺延。新增 `[[blocks]]` 把近期未完成的工作切成 14 个可整块并行开发的单元，接受少量代码冲突，合并时解决。"
 window_start = "2026-12-01"
