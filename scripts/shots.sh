@@ -33,7 +33,20 @@ start_daemon
 case "$file" in
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
-    seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle" ;;
+    seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
+    if [ "$file" = "app/visual/settings.test.tsx" ]; then
+      stop_daemons
+      python3 - "$work/home/settings.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text())
+settings["provider_instances"]["fake"] = {"driver": "fake", "enabled": False}
+path.write_text(json.dumps(settings))
+PYTHON
+      start_daemon
+    fi ;;
   app/visual/worktree-setup.test.tsx)
     SEED_GIT=1 seed sandbox "setup"
     mkdir -p "$work/sandbox/.git/hooks"

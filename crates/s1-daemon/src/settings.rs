@@ -138,7 +138,7 @@ impl SettingsStore {
         if let Some(maintenance) = &params.maintenance
             && maintenance
                 .health_check_minutes
-                .is_some_and(|m| m == 0 || m > MAX_HEALTH_MINUTES)
+                .is_some_and(|m| m > MAX_HEALTH_MINUTES)
         {
             return Err(invalid("health_check_minutes"));
         }
@@ -172,6 +172,22 @@ impl SettingsStore {
                 instance.take_legacy_runtime(&mut agent);
             }
             next.upsert(agent);
+        }
+        if let Some(patch) = params.agent_model_patch {
+            if !next.provider_instances.contains_key(&patch.agent_id)
+                && !known_agent(&patch.agent_id)
+            {
+                return Err(
+                    RpcError::new(ErrorCode::AgentNotFound).with("agent_id", patch.agent_id)
+                );
+            }
+            let mut agent = next
+                .agent(&patch.agent_id)
+                .cloned()
+                .unwrap_or_else(|| AgentSettings::new(&patch.agent_id));
+            patch.apply(&mut agent);
+            validate_agent(&agent)?;
+            next.upsert(normalize(agent));
         }
         if let Some(maintenance) = params.maintenance {
             next.maintenance = maintenance;
@@ -316,6 +332,27 @@ fn mutate_provider(
             instance_id,
             instance,
         } => (instance_id.trim().to_owned(), instance),
+        ProviderInstanceMutation::Patch {
+            instance_id,
+            driver,
+            patch,
+        } => {
+            let id = instance_id.trim().to_owned();
+            let mut instance = if let Some(instance) = settings.provider_instances.get(&id) {
+                if instance.driver != driver {
+                    return Err(invalid("driver"));
+                }
+                instance.clone()
+            } else if known_default(&id) && driver.as_str() == id {
+                let mut instance = ProviderInstance::new(driver);
+                instance.take_legacy_runtime(&mut settings.agent_or_default(&id));
+                instance
+            } else {
+                return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", id));
+            };
+            patch.apply(&mut instance);
+            (id, instance)
+        }
         ProviderInstanceMutation::Remove { instance_id } => {
             if settings.provider_instances.remove(&instance_id).is_none() {
                 return Err(invalid("instance_id"));
@@ -561,17 +598,17 @@ mod tests {
         let mut model = AgentSettings::new("claude");
         model.custom_models = vec!["has space".into()];
         assert_eq!(update(model).unwrap_err().code, ErrorCode::InvalidParams);
-        let zero = store.update(
+        let too_long = store.update(
             SettingsUpdateParams {
                 maintenance: Some(Maintenance {
                     keep_awake: false,
-                    health_check_minutes: Some(0),
+                    health_check_minutes: Some(MAX_HEALTH_MINUTES + 1),
                 }),
                 ..SettingsUpdateParams::default()
             },
             known,
         );
-        assert_eq!(zero.unwrap_err().code, ErrorCode::InvalidParams);
+        assert_eq!(too_long.unwrap_err().code, ErrorCode::InvalidParams);
         assert_eq!(store.get(), Settings::default());
     }
 

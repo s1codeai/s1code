@@ -26,6 +26,7 @@ const GROUP_WATCH_SCRIPT: &str = concat!(
     "read -r _ <&4 || exit 1\n",
     "exec 4<&-\n",
     "{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 1; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\n",
+    "command -v -- \"$1\" >/dev/null || exit 127\n",
     "exec \"$@\" 3<&-",
 );
 

@@ -40,7 +40,7 @@ pub struct ThreadPatch {
 }
 
 pub enum Action {
-    UpdateSettings(SettingsUpdateParams),
+    UpdateSettings(Box<SettingsUpdateParams>),
     RefreshAgents,
     RefreshProvider(String),
     RestartDaemon,

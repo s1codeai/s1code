@@ -2,7 +2,8 @@ import type { ItemKind, ItemView, TurnView } from "../../store/client";
 
 export function isProviderFailure(item: ItemView): boolean {
   return item.kind === "system" &&
-    (item.systemCode === "agentError" || item.systemCode === "agentExited" || item.systemCode === "agentAuthRequired");
+    (item.systemCode === "agentError" || item.systemCode === "agentExited" || item.systemCode === "agentAuthRequired" ||
+      item.systemCode === "agentDisabled" || item.systemCode === "agentNotFound" || item.systemCode === "agentNotInstalled");
 }
 
 export type Gap = 0 | 4 | 8 | 12 | 16 | 24 | 32;

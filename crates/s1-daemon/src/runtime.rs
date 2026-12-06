@@ -574,9 +574,6 @@ impl Runtime {
     }
 
     async fn ensure_conn(&mut self) -> Result<(), (RpcError, SystemCode)> {
-        if self.conn.is_some() {
-            return Ok(());
-        }
         let thread = self
             .store()
             .thread(&self.thread_id)
@@ -597,17 +594,22 @@ impl Runtime {
         } else if let Ok(project) = self.store().project(&thread.project_id) {
             self.cwd = PathBuf::from(project.workspace_root);
         }
+        let Some(spec) = self.shared.launcher.spec(&thread.agent_id) else {
+            return Err((
+                RpcError::new(ErrorCode::AgentNotFound).with("agent_id", thread.agent_id),
+                SystemCode::AgentNotFound,
+            ));
+        };
         if !self.shared.launcher.is_enabled(&thread.agent_id) {
             return Err((
-                RpcError::new(ErrorCode::AgentDisabled).with("agent_id", thread.agent_id.clone()),
-                SystemCode::AgentError,
+                RpcError::new(ErrorCode::AgentDisabled).with("agent_id", thread.agent_id),
+                SystemCode::AgentDisabled,
             ));
         }
-        let mount = self
-            .shared
-            .launcher
-            .spec(&thread.agent_id)
-            .and_then(|spec| self.shared.mcp.mount(&thread, spec.kind));
+        if self.conn.is_some() {
+            return Ok(());
+        }
+        let mount = self.shared.mcp.mount(&thread, spec.kind);
         let (mcp, instructions) = match mount {
             Some(mount) => (Some(mount.server), mount.instructions),
             None => (None, Vec::new()),
@@ -634,12 +636,18 @@ impl Runtime {
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
                 RpcError::new(ErrorCode::AgentNotFound).with("agent_id", thread.agent_id.clone()),
-                SystemCode::AgentError,
+                SystemCode::AgentNotFound,
             ));
         };
         let handle = start.await.map_err(|e| {
             let (code, system) = match &e {
-                StartError::NotInstalled(_) => (ErrorCode::AgentNotFound, SystemCode::AgentError),
+                StartError::NotInstalled(_) => {
+                    return (
+                        RpcError::new(ErrorCode::AgentNotFound)
+                            .with("agent_id", thread.agent_id.clone()),
+                        SystemCode::AgentNotInstalled,
+                    );
+                }
                 StartError::AuthRequired(_) => {
                     (ErrorCode::AgentAuthRequired, SystemCode::AgentAuthRequired)
                 }

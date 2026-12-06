@@ -194,3 +194,16 @@ test("system failures disclose persisted detail in both locales", () => {
     });
   }
 });
+
+
+test("provider availability failures point to provider settings in both locales", () => {
+  for (const [code, en, zh] of [
+    ["agentDisabled", "This provider is disabled. Enable it in Settings › Providers.", "此提供方已停用。请在设置 › 智能体提供方中启用。"],
+    ["agentNotFound", "This provider is no longer configured. Add it again in Settings › Providers.", "此提供方已移除。请在设置 › 智能体提供方中重新添加。"],
+    ["agentNotInstalled", "This provider is not installed. Check its executable in Settings › Providers.", "此提供方尚未安装。请在设置 › 智能体提供方中检查可执行路径。"],
+  ] as const) {
+    const item = { kind: "system", systemCode: code } as ItemView;
+    withLocale("en", () => expect(describeItem(item, undefined).verb).toBe(en));
+    withLocale("zh-CN", () => expect(describeItem(item, undefined).verb).toBe(zh));
+  }
+});

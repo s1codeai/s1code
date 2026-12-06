@@ -1025,7 +1025,25 @@ pub fn item(i: &Item) -> ItemView {
         }
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
         ItemBody::System { code, params } => {
-            view.system_code = Some((*code).into());
+            view.system_code = Some(
+                match (
+                    code,
+                    params.get("error").and_then(serde_json::Value::as_str),
+                ) {
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_disabled")) => {
+                        SystemCode::AgentDisabled
+                    }
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found"))
+                        if params.contains_key("detail") =>
+                    {
+                        SystemCode::AgentNotInstalled
+                    }
+                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found")) => {
+                        SystemCode::AgentNotFound
+                    }
+                    _ => (*code).into(),
+                },
+            );
             view.system_detail = params
                 .get("detail")
                 .and_then(serde_json::Value::as_str)

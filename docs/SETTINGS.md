@@ -49,9 +49,9 @@
 | 独立主目录 | Codex 共享原 `CODEX_HOME` 中的会话和配置；独立目录保存自己的 `auth.json`、认证锁与模型缓存 |
 | 环境变量 | 实例配置覆盖登录 shell 环境，变量名须合法 |
 | 状态 | 显示安装检查与认证状态；驱动上报的套餐和账号信息在详情中展示 |
-| 检查间隔 | 修改后按新周期重新安排后台检查 |
+| 检查间隔 | 修改后按新周期重新安排后台检查。选择「关闭」（`0`）停止定期检查，启动检查、配置变更触发的检查和手动检查仍可用 |
 
-添加流程先选驱动，再填显示名称与 ID、配置运行环境、完成认证。支持登录命令的驱动使用内嵌终端。DeepSeek Harness 使用环境变量或 `DSH_HOME` 中的认证配置，通用 ACP 的认证由所选 CLI 管理。
+添加流程先选驱动，再填显示名称与 ID、配置运行环境、完成认证。向导从显示名称建议 ID，默认名称沿用驱动 ID，发生冲突时添加数字后缀。支持登录命令的驱动使用内嵌终端。DeepSeek Harness 使用环境变量或 `DSH_HOME` 中的认证配置，通用 ACP 的认证由所选 CLI 管理。
 
 运行环境改变后，Daemon 立即重新探测。空闲对话断开驱动，下一轮通过原会话恢复；运行中的对话等本轮结束后断开。移除自定义实例保留历史对话；重新添加相同实例 ID 后可尝试用原账号与配置恢复。首次升级时，原 `agents.toml` 的自定义驱动、名称、路径和环境变量迁入设置文件。旧设置中的运行选项覆盖 `agents.toml`，原模型偏好和对话 ID 保留。
 
@@ -108,7 +108,7 @@ s1code、Daemon、协议与各提供方的版本；Copy diagnostics 把版本、
 
 操作在 `crates/s1-protocol/src/ops.rs`，`settings_changed` 事件在 `event.rs`，`Settings` 结构与默认值在 `settings.rs`。语义规则：
 
-- `settings.update` 的 `provider_instance_mutation` 支持 `create`、`upsert`、`remove`，以稳定的实例 ID 寻址。内置实例的 ID 等于驱动名，未覆盖的默认配置由 Daemon 提供。
+- `settings.update` 的 `provider_instance_mutation` 支持 `create`、`upsert`、`patch`、`remove`，以稳定的实例 ID 寻址。客户端分别提交提供方字段补丁和模型字段补丁（`agent_model_patch`），Daemon 按写入顺序合入当前设置。内置实例的 ID 等于驱动名，未覆盖的默认配置由 Daemon 提供。
 - 校验失败返回 `invalid_params`（带 `field`）或 `agent_not_found`。
 - 设置变化经环境流的 `settings_changed` 广播给所有客户端，环境快照里也带 `settings`。
 - 更新参数里的空字符串表示清除：对话的 `model_id`、`effort`，工作区的默认提供方。

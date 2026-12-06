@@ -294,57 +294,56 @@ export function agentSettings(agentId: string): AgentSettingsView {
   );
 }
 
-function wireAgent(agent: AgentSettingsView) {
-  return {
-    agent_id: agent.agentId,
-    enabled: agent.enabled,
-    binary_path: agent.binaryPath,
-    home_dir: agent.homeDir,
-    launch_args: agent.launchArgs,
-    env: Object.fromEntries(agent.env.filter((pair) => pair.key.trim()).map((pair) => [pair.key.trim(), pair.value])),
-    custom_models: agent.customModels,
-    hidden_models: agent.hiddenModels,
-    favorite_models: agent.favoriteModels,
-    model_order: agent.modelOrder,
-    custom_model_names: Object.fromEntries(agent.customModelNames.map(({ modelId, name }) => [modelId, name])),
-    default_model: agent.defaultModel,
-    default_effort: agent.defaultEffort,
-    service_tier: agent.serviceTier,
-  };
-}
-
 function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
   return Client.updateSettings(LOCAL, JSON.stringify(patch));
 }
 
-export function saveAgentSettings(agentId: string, change: Partial<AgentSettingsView>): Promise<ActionResult> {
-  return updateSettings({ agents: [wireAgent({ ...agentSettings(agentId), ...change, agentId })] });
+type AgentModelChange = Partial<Pick<AgentSettingsView,
+  "customModels" | "hiddenModels" | "favoriteModels" | "modelOrder" | "customModelNames" |
+  "defaultModel" | "defaultEffort" | "serviceTier"
+>>;
+
+export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
+  return updateSettings({
+    agent_model_patch: {
+      agent_id: agentId,
+      custom_models: change.customModels,
+      hidden_models: change.hiddenModels,
+      favorite_models: change.favoriteModels,
+      model_order: change.modelOrder,
+      custom_model_names: change.customModelNames && Object.fromEntries(change.customModelNames.map(({ modelId, name }) => [modelId, name])),
+      default_model: change.defaultModel,
+      default_effort: change.defaultEffort,
+      service_tier: change.serviceTier,
+    },
+  });
 }
 
+type ProviderChange = Partial<Pick<AgentSettingsView,
+  "displayName" | "enabled" | "env" | "binaryPath" | "homeDir" | "launchArgs" | "shadowHomePath"
+>>;
+
 export function saveProvider(
-  operation: "create" | "upsert",
+  operation: "create" | "patch",
   instanceId: string,
   driver: AgentKind,
-  fields: Partial<AgentSettingsView>,
+  fields: ProviderChange,
 ): Promise<ActionResult> {
-  const current = { ...agentSettings(instanceId), ...fields };
-  return updateSettings({
-    provider_instance_mutation: {
-      operation,
-      instance_id: instanceId,
-      instance: {
-        driver,
-        display_name: current.displayName,
-        enabled: current.enabled,
-        environment: Object.fromEntries(current.env.map(({ key, value }) => [key, value])),
-        config: {
-          binary_path: current.binaryPath,
-          home_path: current.homeDir,
-          launch_args: current.launchArgs,
-          shadow_home_path: current.shadowHomePath,
-        },
-      },
+  const patch = {
+    display_name: fields.displayName,
+    enabled: fields.enabled,
+    environment: fields.env && Object.fromEntries(fields.env.map(({ key, value }) => [key, value])),
+    config: {
+      binary_path: fields.binaryPath,
+      home_path: fields.homeDir,
+      launch_args: fields.launchArgs,
+      shadow_home_path: fields.shadowHomePath,
     },
+  };
+  return updateSettings({
+    provider_instance_mutation: operation === "create"
+      ? { operation, instance_id: instanceId, instance: { driver, ...patch } }
+      : { operation, instance_id: instanceId, driver, patch },
   });
 }
 
