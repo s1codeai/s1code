@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+
 use nsh_core::prelude::*;
-use s1_protocol::context::ContextRecord;
+use s1_protocol::attachment::Attachment;
+use s1_protocol::context::{ContextRecord, MessageContext};
+use s1_protocol::ids::ClientMsgId;
 use s1_protocol::item::{
-    CommandOutput, DiffHunk, Item, ItemBody, Location, PlanEntry, Question, QuestionOption,
-    WebResult,
+    CommandOutput, DelegatedFrom, DiffHunk, Item, ItemBody, Location, PlanEntry, Question,
+    QuestionOption, WebResult,
 };
 
 use crate::bridge::{Bridge, view_from};
@@ -197,28 +201,8 @@ pub struct ItemUpdate {
     pub text: String,
 }
 
-fn output(view: &mut ItemView, output: &CommandOutput) {
-    view.output_head = output.head.clone();
-    view.output_tail = output.tail.clone();
-    view.omitted_bytes = output.omitted_bytes as f64;
-}
-
 pub fn item(i: &Item) -> ItemView {
-    let mut view = ItemView {
-        item_id: i.item_id.to_string(),
-        turn_id: i.turn_id.to_string(),
-        kind: ItemKind::from(&i.body),
-        action: i.body.action().map(ActionCode::from),
-        status: i.status.into(),
-        viewed_image: (i.status == s1_protocol::item::ItemStatus::Completed)
-            .then_some(i.body.viewed_image_path())
-            .flatten()
-            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
-            .map(str::to_owned),
-        created_at: i.created_at as f64,
-        updated_at: i.updated_at as f64,
-        ..ItemView::default()
-    };
+    let mut view = shared_fields(i);
     match &i.body {
         ItemBody::UserMsg {
             text,
@@ -226,47 +210,20 @@ pub fn item(i: &Item) -> ItemView {
             client_msg_id,
             attachments,
             context,
-        } => {
-            if let Some(context) = context {
-                view.selection_context = context
-                    .records
-                    .iter()
-                    .map(SelectionContextView::from)
-                    .collect();
-                for (record, offset) in context.reference_offsets(text) {
-                    if let Some(view) = view
-                        .selection_context
-                        .iter_mut()
-                        .find(|view| view.context_id == record.context_id())
-                    {
-                        view.offsets.push(offset);
-                    }
-                }
-            }
-            view.text = text.clone();
-            view.attachments = attachments
-                .iter()
-                .map(|a| AttachmentView {
-                    kind: a.kind.as_str().to_owned(),
-                    name: a.name.clone(),
-                    mime_type: a.mime_type.clone(),
-                    size_bytes: a.size_bytes as f64,
-                })
-                .collect();
-            view.delegated_by = delegated_from.as_ref().map(|d| d.agent_id.clone());
-            view.wake = client_msg_id
-                .as_ref()
-                .is_some_and(|id| id.as_str().starts_with("s1-wake:"));
-        }
-        ItemBody::AgentMsg { text } => view.text = text.clone(),
+        } => user_message(
+            &mut view,
+            text,
+            delegated_from.as_ref(),
+            client_msg_id.as_ref(),
+            attachments,
+            context.as_ref(),
+        ),
+        ItemBody::AgentMsg { text } | ItemBody::ProposedPlan { text } => view.text = text.clone(),
         ItemBody::Thought { text, duration_ms } => {
             view.text = text.clone();
             view.duration_ms = duration_ms.map(|d| d as f64);
         }
-        ItemBody::Plan { entries } => {
-            view.entries = entries.clone().bridge();
-        }
-        ItemBody::ProposedPlan { text } => view.text = text.clone(),
+        ItemBody::Plan { entries } => view.entries = entries.clone().bridge(),
         ItemBody::Question {
             request_id,
             questions,
@@ -274,14 +231,7 @@ pub fn item(i: &Item) -> ItemView {
         } => {
             view.request_id = request_id.to_string();
             view.questions = questions.clone().bridge();
-            view.answers = answers
-                .iter()
-                .flatten()
-                .map(|(question_id, values)| AnswerView {
-                    question_id: question_id.clone(),
-                    values: values.clone(),
-                })
-                .collect();
+            view.answers = answer_views(answers.as_ref());
         }
         ItemBody::ReadSearch {
             target,
@@ -291,14 +241,9 @@ pub fn item(i: &Item) -> ItemView {
             files,
             preview,
             ..
-        } => {
-            view.target = target.clone();
-            view.locations = locations.clone().bridge();
-            view.lines = *lines;
-            view.matches = *matches;
-            view.files = *files;
-            view.preview = preview.clone().unwrap_or_default();
-        }
+        } => read_search(
+            &mut view, target, locations, *lines, *matches, *files, preview,
+        ),
         ItemBody::EditDiff {
             path,
             new_path,
@@ -306,27 +251,18 @@ pub fn item(i: &Item) -> ItemView {
             removed,
             hunks,
             ..
-        } => {
-            view.path = path.clone();
-            view.target = path.clone();
-            view.new_path = new_path.clone();
-            view.added = *added;
-            view.removed = *removed;
-            view.hunks = hunks.clone().bridge();
-        }
+        } => edit_diff(&mut view, path, new_path.as_ref(), *added, *removed, hunks),
         ItemBody::ExecCommand {
             command,
             cwd,
             exit_code,
             duration_ms,
-            output: out,
+            output,
         } => {
-            view.command = command.clone();
-            view.target = command.clone();
             view.cwd = cwd.clone();
             view.exit_code = *exit_code;
             view.duration_ms = duration_ms.map(|d| d as f64);
-            output(&mut view, out);
+            command_output(&mut view, command, output);
         }
         ItemBody::Delegation {
             child_thread_id,
@@ -347,51 +283,176 @@ pub fn item(i: &Item) -> ItemView {
             target,
             result,
             ..
-        } => {
-            if let Some(result) = result {
-                view.web_results = WebResult::from_array(&result["web_results"]).bridge();
-                if view.web_results.is_empty() {
-                    view.preview = generic_preview(result);
-                }
-                view.images = result_images(result);
-            }
-            view.web_search = s1_protocol::item::is_web_search_tool(tool);
-            if view.web_search && view.action == Some(ActionCode::Fetch) {
-                view.action = Some(ActionCode::Search);
-            }
-            view.tool = tool.clone();
-            view.target = target.clone().unwrap_or_else(|| tool.clone());
-        }
+        } => generic_tool(&mut view, tool, target.as_ref(), result.as_ref()),
         ItemBody::ContextReset { reason } => view.reset_reason = Some((*reason).into()),
         ItemBody::System { code, params } => {
-            view.system_code = Some(
-                match (
-                    code,
-                    params.get("error").and_then(serde_json::Value::as_str),
-                ) {
-                    (s1_protocol::item::SystemCode::AgentError, Some("agent_disabled")) => {
-                        SystemCode::AgentDisabled
-                    }
-                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found"))
-                        if params.contains_key("detail") =>
-                    {
-                        SystemCode::AgentNotInstalled
-                    }
-                    (s1_protocol::item::SystemCode::AgentError, Some("agent_not_found")) => {
-                        SystemCode::AgentNotFound
-                    }
-                    _ => (*code).into(),
-                },
-            );
-            view.system_detail = params
-                .get("detail")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|detail| !detail.is_empty())
-                .map(str::to_owned);
+            view.system_code = Some(system_code(*code, params));
+            view.system_detail = system_detail(params);
         }
     }
     view
+}
+
+fn shared_fields(i: &Item) -> ItemView {
+    ItemView {
+        item_id: i.item_id.to_string(),
+        turn_id: i.turn_id.to_string(),
+        kind: ItemKind::from(&i.body),
+        action: i.body.action().map(ActionCode::from),
+        status: i.status.into(),
+        viewed_image: (i.status == s1_protocol::item::ItemStatus::Completed)
+            .then_some(i.body.viewed_image_path())
+            .flatten()
+            .filter(|path| s1_protocol::attachment::workspace_image_mime(path).is_some())
+            .map(str::to_owned),
+        created_at: i.created_at as f64,
+        updated_at: i.updated_at as f64,
+        ..ItemView::default()
+    }
+}
+
+fn user_message(
+    view: &mut ItemView,
+    text: &str,
+    delegated_from: Option<&DelegatedFrom>,
+    client_msg_id: Option<&ClientMsgId>,
+    attachments: &[Attachment],
+    context: Option<&MessageContext>,
+) {
+    view.text = text.to_owned();
+    view.selection_context = selection_contexts(context, text);
+    view.attachments = attachments.iter().map(attachment).collect();
+    view.delegated_by = delegated_from.map(|d| d.agent_id.clone());
+    view.wake = client_msg_id.is_some_and(|id| id.as_str().starts_with("s1-wake:"));
+}
+
+fn selection_contexts(context: Option<&MessageContext>, text: &str) -> Vec<SelectionContextView> {
+    let Some(context) = context else {
+        return Vec::new();
+    };
+    let mut views: Vec<_> = context
+        .records
+        .iter()
+        .map(SelectionContextView::from)
+        .collect();
+    for (record, offset) in context.reference_offsets(text) {
+        if let Some(view) = views
+            .iter_mut()
+            .find(|view| view.context_id == record.context_id())
+        {
+            view.offsets.push(offset);
+        }
+    }
+    views
+}
+
+fn attachment(attachment: &Attachment) -> AttachmentView {
+    AttachmentView {
+        kind: attachment.kind.as_str().to_owned(),
+        name: attachment.name.clone(),
+        mime_type: attachment.mime_type.clone(),
+        size_bytes: attachment.size_bytes as f64,
+    }
+}
+
+fn read_search(
+    view: &mut ItemView,
+    target: &str,
+    locations: &[Location],
+    lines: Option<u32>,
+    matches: Option<u32>,
+    files: Option<u32>,
+    preview: &Option<String>,
+) {
+    view.target = target.to_owned();
+    view.locations = locations.to_vec().bridge();
+    view.lines = lines;
+    view.matches = matches;
+    view.files = files;
+    view.preview = preview.clone().unwrap_or_default();
+}
+
+fn edit_diff(
+    view: &mut ItemView,
+    path: &str,
+    new_path: Option<&String>,
+    added: u32,
+    removed: u32,
+    hunks: &[DiffHunk],
+) {
+    view.path = path.to_owned();
+    view.target = path.to_owned();
+    view.new_path = new_path.cloned();
+    view.added = added;
+    view.removed = removed;
+    view.hunks = hunks.to_vec().bridge();
+}
+
+fn command_output(view: &mut ItemView, command: &str, output: &CommandOutput) {
+    view.command = command.to_owned();
+    view.target = command.to_owned();
+    view.output_head = output.head.clone();
+    view.output_tail = output.tail.clone();
+    view.omitted_bytes = output.omitted_bytes as f64;
+}
+
+fn answer_views(answers: Option<&BTreeMap<String, Vec<String>>>) -> Vec<AnswerView> {
+    answers
+        .into_iter()
+        .flatten()
+        .map(|(question_id, values)| AnswerView {
+            question_id: question_id.clone(),
+            values: values.clone(),
+        })
+        .collect()
+}
+
+fn generic_tool(
+    view: &mut ItemView,
+    tool: &str,
+    target: Option<&String>,
+    result: Option<&serde_json::Value>,
+) {
+    if let Some(result) = result {
+        view.web_results = WebResult::from_array(&result["web_results"]).bridge();
+        if view.web_results.is_empty() {
+            view.preview = generic_preview(result);
+        }
+        view.images = result_images(result);
+    }
+    view.web_search = s1_protocol::item::is_web_search_tool(tool);
+    if view.web_search && view.action == Some(ActionCode::Fetch) {
+        view.action = Some(ActionCode::Search);
+    }
+    view.tool = tool.to_owned();
+    view.target = target.cloned().unwrap_or_else(|| tool.to_owned());
+}
+
+fn system_code(
+    code: s1_protocol::item::SystemCode,
+    params: &serde_json::Map<String, serde_json::Value>,
+) -> SystemCode {
+    use s1_protocol::item::SystemCode::AgentError;
+    match (
+        code,
+        params.get("error").and_then(serde_json::Value::as_str),
+    ) {
+        (AgentError, Some("agent_disabled")) => SystemCode::AgentDisabled,
+        (AgentError, Some("agent_not_found")) if params.contains_key("detail") => {
+            SystemCode::AgentNotInstalled
+        }
+        (AgentError, Some("agent_not_found")) => SystemCode::AgentNotFound,
+        _ => code.into(),
+    }
+}
+
+fn system_detail(params: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    params
+        .get("detail")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|detail| !detail.is_empty())
+        .map(str::to_owned)
 }
 
 fn result_images(result: &serde_json::Value) -> Vec<ImageView> {
