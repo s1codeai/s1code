@@ -62,7 +62,16 @@
       "chart-1": "#3b74e0",
       "chart-2": "#e0703a",
       "chart-3": "#4aa58a",
-      "chart-4": "#d9a32b"
+      "chart-4": "#d9a32b",
+      "usage-agent-claude": "#c26749",
+      "usage-agent-codex": "#202126",
+      "usage-agent-gemini": "#4d67bd",
+      "usage-agent-other": "#347a75",
+      "usage-heat-0": "#dde2e7",
+      "usage-heat-1": "#9be9a8",
+      "usage-heat-2": "#40c463",
+      "usage-heat-3": "#30a14e",
+      "usage-heat-4": "#216e39"
     },
     "dark": {
       "ink": "rgb(238 238 240)",
@@ -114,7 +123,16 @@
       "chart-1": "#6f9cf0",
       "chart-2": "#ea8a5c",
       "chart-3": "#6cc0a5",
-      "chart-4": "#e3b553"
+      "chart-4": "#e3b553",
+      "usage-agent-claude": "#e68d70",
+      "usage-agent-codex": "#f3f5f8",
+      "usage-agent-gemini": "#90a8ff",
+      "usage-agent-other": "#65c2b6",
+      "usage-heat-0": "#161b22",
+      "usage-heat-1": "#0e4429",
+      "usage-heat-2": "#006d32",
+      "usage-heat-3": "#26a641",
+      "usage-heat-4": "#39d353"
     }
   }
 }

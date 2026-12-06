@@ -2,12 +2,12 @@ import { View, type JSX } from "nsh";
 import { isNarrow } from "./layout";
 import { Txt } from "./Txt";
 
-export function SettingsHeader(props: { title: string; description?: string }) {
+export function SettingsHeader(props: { title?: string; description?: string }) {
   return (
     <View class="gap-0.5 px-2 pb-1">
-      <Txt size="heading" weight="medium">
-        {props.title}
-      </Txt>
+      <If when={props.title}>
+        {(title) => <Txt size="heading" weight="medium">{title()}</Txt>}
+      </If>
       <If when={props.description}>{(text) => <Txt tone="3">{text()}</Txt>}</If>
     </View>
   );

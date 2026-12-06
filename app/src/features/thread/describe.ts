@@ -233,6 +233,9 @@ export function describeItem(item: ItemView, approval: ApprovalView | undefined,
           mark: "s1",
         };
       }
+      if (item.tool === "context_compaction") {
+        return { verb: live ? t("step.compacting") : t("step.compacted"), trailer: outcome, trailerTone: outcomeTone, live, expandable: false };
+      }
       const call = (item.action ?? "call") === "call" && item.tool.length > 0;
       const target = item.target && item.target !== item.tool ? workspacePath(item.target) : undefined;
       return {

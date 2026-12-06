@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::model::{
-    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderCatalog, Timestamp, now_ms,
+    AgentInfo, AgentKind, AgentStatus, ModelInfo, ProviderCatalog, Timestamp, UsageLimits, now_ms,
 };
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_provider::{
@@ -19,6 +19,7 @@ use crate::settings::SettingsStore;
 pub type Start = BoxFuture<Result<DriverHandle, StartError>>;
 
 type Statuses = Arc<Mutex<HashMap<String, (ProviderStatus, Timestamp)>>>;
+type Limits = Arc<Mutex<HashMap<String, UsageLimits>>>;
 
 const CATALOG_TTL: Duration = Duration::from_secs(5 * 60);
 const CATALOG_RETRY: Duration = Duration::from_secs(10);
@@ -48,6 +49,7 @@ pub struct Launcher {
     instances: HashMap<String, Arc<dyn Provider>>,
     providers: HashMap<AgentKind, Arc<dyn Provider>>,
     statuses: Statuses,
+    limits: Limits,
     catalogs: Catalogs,
     settings: Arc<SettingsStore>,
 }
@@ -58,6 +60,15 @@ fn home_var(kind: AgentKind) -> Option<&'static str> {
         AgentKind::Codex => Some("CODEX_HOME"),
         AgentKind::Agy | AgentKind::Fake => None,
     }
+}
+
+fn merge_limits(limits: &Limits, agent_id: &str, fresh: UsageLimits) -> bool {
+    let mut map = limits.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(agent_id.to_owned()).or_default();
+    let before = entry.clone();
+    entry.merge(fresh);
+    let windows_changed = entry.windows != before.windows || entry.plan != before.plan;
+    windows_changed || before.updated_at == 0
 }
 
 fn merge_models(
@@ -110,6 +121,7 @@ impl Launcher {
             instances: HashMap::new(),
             providers: HashMap::new(),
             statuses: Arc::default(),
+            limits: Arc::default(),
             catalogs: Arc::default(),
             settings: Arc::new(SettingsStore::in_memory(Settings::default())),
         }
@@ -192,6 +204,7 @@ impl Launcher {
         if config.service_tier.is_none() {
             config.service_tier = settings.service_tier.clone();
         }
+        config.auto_compact = settings.auto_compact;
         Some(provider.start(config))
     }
 
@@ -245,6 +258,10 @@ impl Launcher {
             .remove(agent_id);
     }
 
+    pub fn record_limits(&self, agent_id: &str, fresh: UsageLimits) -> bool {
+        merge_limits(&self.limits, agent_id, fresh)
+    }
+
     pub fn agents(&self) -> Vec<AgentInfo> {
         let statuses = self
             .statuses
@@ -252,6 +269,11 @@ impl Launcher {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let settings = self.settings.get();
+        let limits = self
+            .limits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         self.registry
             .specs()
             .iter()
@@ -288,6 +310,7 @@ impl Launcher {
                     command: Some(self.effective(spec, &agent).program),
                     efforts,
                     checked_at: entry.map(|(_, at)| *at),
+                    limits: limits.get(&spec.id).cloned(),
                 }
             })
             .collect()
@@ -317,6 +340,7 @@ impl Launcher {
             })
             .collect();
         let statuses = self.statuses.clone();
+        let limits = self.limits.clone();
         Box::pin(async move {
             let mut handles = Vec::new();
             for (id, probe) in probes {
@@ -324,9 +348,12 @@ impl Launcher {
             }
             let mut changed = false;
             for (id, handle) in handles {
-                let Ok(status) = handle.await else {
+                let Ok(mut status) = handle.await else {
                     continue;
                 };
+                if let Some(fresh) = status.limits.take() {
+                    changed |= merge_limits(&limits, &id, fresh);
+                }
                 tracing::info!(
                     agent = %id,
                     installed = status.installed,
@@ -420,6 +447,7 @@ mod tests {
                     ModelInfo::new("opus", "Opus"),
                     ModelInfo::new("haiku", "Haiku"),
                 ],
+                limits: None,
             },
             calls.clone(),
         ))

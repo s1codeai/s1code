@@ -142,10 +142,13 @@ pub fn apply_sdk_environment(env: &mut Env) {
     }
 }
 
-pub fn session_environment(base: &Env, resume: bool) -> Env {
+pub fn session_environment(base: &Env, resume: bool, auto_compact: bool) -> Env {
     let mut env = claude_environment(base);
     if resume && !env.contains_key("MCP_CONNECTION_NONBLOCKING") {
         env.insert("MCP_CONNECTION_NONBLOCKING".into(), "0".into());
+    }
+    if !auto_compact && !env.contains_key("DISABLE_AUTO_COMPACT") {
+        env.insert("DISABLE_AUTO_COMPACT".into(), "1".into());
     }
     apply_sdk_environment(&mut env);
     env
@@ -629,7 +632,7 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect();
-        let env = session_environment(&base, false);
+        let env = session_environment(&base, false, true);
         assert_eq!(env["CLAUDE_CODE_ENTRYPOINT"], "s1code");
         assert_eq!(env["CLAUDE_AGENT_SDK_VERSION"], "0.3.321");
         assert_eq!(env["CLAUDE_CODE_SDK_READS_SESSION_STATE"], "1");
@@ -641,17 +644,26 @@ mod tests {
             "NODE_OPTIONS",
             "DEBUG",
             "MCP_CONNECTION_NONBLOCKING",
+            "DISABLE_AUTO_COMPACT",
         ] {
             assert!(!env.contains_key(gone), "{gone}");
         }
-        let resumed = session_environment(&base, true);
+        let resumed = session_environment(&base, true, true);
         assert_eq!(resumed["MCP_CONNECTION_NONBLOCKING"], "0");
         let mut preset = base.clone();
         preset.insert("MCP_CONNECTION_NONBLOCKING".into(), "1".into());
         preset.insert("DEBUG_CLAUDE_AGENT_SDK".into(), "true".into());
-        let kept = session_environment(&preset, true);
+        let kept = session_environment(&preset, true, true);
         assert_eq!(kept["MCP_CONNECTION_NONBLOCKING"], "1");
         assert_eq!(kept["DEBUG"], "1");
+        let manual = session_environment(&base, false, false);
+        assert_eq!(manual["DISABLE_AUTO_COMPACT"], "1");
+        let mut chosen = base.clone();
+        chosen.insert("DISABLE_AUTO_COMPACT".into(), "0".into());
+        assert_eq!(
+            session_environment(&chosen, false, false)["DISABLE_AUTO_COMPACT"],
+            "0"
+        );
     }
 
     #[test]

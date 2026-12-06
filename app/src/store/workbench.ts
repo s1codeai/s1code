@@ -11,6 +11,7 @@ import {
   type GitRefsView,
   type GitSummaryView,
   type RollbackView,
+  type UsageSummaryView,
   type WorkspaceCatalogView,
   type WorkspaceEntriesView,
   type WorkspaceSearchView,
@@ -123,6 +124,10 @@ export async function forkThread(parentThreadId: string, title?: string, envId: 
 
 export async function rollbackCheckpoint(threadId: string, turnId: string, restoreFiles: boolean, envId: string = LOCAL): Promise<RollbackView> {
   return Client.rollbackCheckpoint(envId, threadId, turnId, restoreFiles);
+}
+
+export async function usageSummary(since: number, bucketStarts: number[], historyStarts: number[]): Promise<UsageSummaryView> {
+  return Client.usageSummary(LOCAL, since, historyStarts[0] ?? null, bucketStarts, historyStarts);
 }
 
 export async function threadContext(threadId: string, envId: string = LOCAL): Promise<ContextReportView> {

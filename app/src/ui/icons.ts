@@ -55,6 +55,7 @@ import tool from "../../assets/icons/tool.svg";
 import trash from "../../assets/icons/trash.svg";
 import unarchive from "../../assets/icons/unarchive.svg";
 import unpin from "../../assets/icons/unpin.svg";
+import usage from "../../assets/icons/usage.svg";
 import web from "../../assets/icons/web.svg";
 import workbench from "../../assets/icons/workbench.svg";
 import workspaceAdd from "../../assets/icons/workspace-add.svg";
@@ -124,6 +125,7 @@ export const icons = {
   trash,
   unarchive,
   unpin,
+  usage,
   web,
   workbench,
   "workspace-add": workspaceAdd,

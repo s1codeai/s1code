@@ -13,6 +13,7 @@ import { agentName, workspaceName } from "../shell/names";
 import {
   detailsOpen,
   focusWorktreeSettings,
+  openUsageSettings,
   openSideChat,
   searchOpen,
   setSearchOpen,
@@ -23,6 +24,8 @@ import {
   workbenchOpen,
 } from "../shell/state";
 import { launch, launcherBlocked, launcherEntries, type LauncherKind } from "../workbench/actions";
+import { compactReady, compactSupported, compactThread } from "../workbench/compact";
+import { reportAsync } from "../shell/feedback";
 
 
 const query = signal("");
@@ -68,6 +71,7 @@ function items(): CommandItem[] {
     { id: "action:new", label: t("nav.newChat"), group: t("search.actions"), shortcut: "mod+n", disabled: source() === "pending" },
     { id: "action:open", label: t("sidebar.openWorkspace"), group: t("search.actions"), disabled: !live },
     { id: "action:settings", label: t("nav.settings"), group: t("search.actions") },
+    { id: "action:usage", label: t("usage.open"), group: t("search.actions") },
     { id: "action:worktrees", label: t("settings.worktree.manage"), group: t("search.actions") },
     ...(currentThreadId() === null
       ? []
@@ -75,6 +79,9 @@ function items(): CommandItem[] {
           { id: "action:workbench", label: workbenchOpen() ? t("workbench.hide") : t("workbench.show"), group: t("search.workbench"), shortcut: "mod+alt+b" },
           { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group: t("search.workbench"), shortcut: "mod+shift+b" },
           { id: "action:maximize", label: t("workbench.maximize"), group: t("search.workbench"), shortcut: "mod+alt+e" },
+          ...(active && compactSupported(active) ? [{
+            id: "action:compact", label: t("context.compact"), group: t("search.workbench"), disabled: !compactReady(active),
+          }] : []),
           ...launcherEntries.map((entry) => ({
             id: `action:launch-${entry.kind}`,
             label: entry.label(),
@@ -93,6 +100,8 @@ function iconOf(id: string): IconName {
   if (id === "action:workbench") return "workbench";
   if (id === "action:details") return "details";
   if (id === "action:maximize") return "maximize";
+  if (id === "action:compact") return "collapse-all";
+  if (id === "action:usage") return "usage";
   if (id.startsWith("action:launch-")) return launcherEntries.find((entry) => `action:launch-${entry.kind}` === id)?.icon ?? "workbench";
   if (id === "action:new") return "new-chat";
   if (id === "action:open") return "workspace-add";
@@ -117,6 +126,7 @@ function run(id: string) {
   else if (id === "action:new") startNewThread();
   else if (id === "action:open") pickProject();
   else if (id === "action:settings") setSettingsOpen(true);
+  else if (id === "action:usage") openUsageSettings("tokens");
   else if (id === "action:worktrees") focusWorktreeSettings();
   else if (id === "action:worktree-settings") {
     const path = currentThread()?.worktreePath;
@@ -129,6 +139,10 @@ function run(id: string) {
   else if (id === "action:workbench") toggleWorkbench();
   else if (id === "action:details") toggleDetails();
   else if (id === "action:maximize") toggleWorkbenchMaximized();
+  else if (id === "action:compact") {
+    const active = currentThread();
+    if (active) reportAsync(compactThread(active));
+  }
   else if (id.startsWith("action:launch-")) launch(id.slice("action:launch-".length) as LauncherKind);
 }
 

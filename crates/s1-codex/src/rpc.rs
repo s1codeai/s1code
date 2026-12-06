@@ -480,12 +480,19 @@ impl AppServer {
                     }
                 }
             }
-            thread_id.and_then(|t| state.route(&t))
+            if thread_id.is_none() && method == wire::RATE_LIMITS_UPDATED {
+                state.routes.values().cloned().collect()
+            } else {
+                thread_id
+                    .and_then(|t| state.route(&t))
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            }
         };
-        if let Some(route) = route {
+        for route in route {
             let _ = route.send(Input::Notification {
                 method: method.to_owned(),
-                params,
+                params: params.clone(),
             });
         }
     }

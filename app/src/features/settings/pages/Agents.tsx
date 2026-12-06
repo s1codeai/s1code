@@ -212,6 +212,17 @@ function AgentCard(props: { agent: AgentView }) {
             onCommit={(value) => persist(saveAgentSettings(id(), { launchArgs: value }))}
           />
         </SettingRow>
+        <If when={props.agent.capabilities.autoCompact}>
+          <SettingRow title={t("context.autoCompact")} description={t("settings.agent.autoCompactHint")}>
+            <Switch
+              testID={`agent-${id()}-auto-compact`}
+              label={t("context.autoCompact")}
+              checked={config().autoCompact}
+              disabled={!live()}
+              onChange={(checked) => persist(saveAgentSettings(id(), { autoCompact: checked }))}
+            />
+          </SettingRow>
+        </If>
         <SettingBlock>
           <Txt>{t("settings.agent.env")}</Txt>
           <Txt size="small" tone="3">

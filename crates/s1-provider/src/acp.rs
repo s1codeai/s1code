@@ -28,6 +28,7 @@ impl Provider for AgyProvider {
                 PermissionMode::AutoAcceptEdits,
                 PermissionMode::Auto,
             ],
+            compact: true,
             ..Capabilities::default()
         }
     }
@@ -81,6 +82,35 @@ impl Provider for AgyProvider {
             });
             Ok(DriverHandle { commands, events })
         })
+    }
+}
+
+fn is_compact_command(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case("/compact")
+}
+
+fn command_names(update: &Value) -> HashSet<String> {
+    update["availableCommands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|command| command["name"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn compaction_row(session: &str, request: u64) -> DriverEvent {
+    DriverEvent::Tool {
+        key: format!("compact:{session}:{request}"),
+        status: ItemStatus::Completed,
+        body: ItemBody::Generic {
+            viewed_image_path: None,
+            action: ActionCode::Call,
+            tool: "context_compaction".into(),
+            target: None,
+            result: None,
+        },
+        urgent: false,
     }
 }
 
@@ -220,6 +250,8 @@ impl Peer {
         let mut mode = config.mode;
         let mut model = config.model;
         let mut prompt = None;
+        let mut compacting = false;
+        let mut slash_commands: HashSet<String> = HashSet::new();
         let mut mode_changes = HashSet::new();
         let mut approvals: HashMap<String, (Value, Value)> = HashMap::new();
         let mut tools = HashMap::new();
@@ -254,14 +286,18 @@ impl Peer {
                                 json!({"sessionId":session,"modeId":native_mode(mode)?}),
                             )
                             .await?;
-                            if let Some(id) = model.as_ref().or(default_model.as_ref()) {
+                            let turn_model = model.as_ref().or(default_model.as_ref());
+                            if let Some(id) = turn_model {
                                 self.call(
                                     "session/set_model",
                                     json!({"sessionId":session,"modelId":id}),
                                 )
                                 .await?;
                             }
-                            prompt = Some(self.request("session/prompt", json!({"sessionId":session,"prompt":[{"type":"text","text":text}]})).await?);
+                            compacting =
+                                is_compact_command(&text) && slash_commands.contains("compact");
+                            let id = self.request("session/prompt", json!({"sessionId":session,"prompt":[{"type":"text","text":text}]})).await?;
+                            prompt = Some((id, turn_model.cloned()));
                         }
                         Some(DriverCommand::SetMode(next)) => {
                             mode = next;
@@ -317,6 +353,13 @@ impl Peer {
                                 let _ = tx.send(DriverEvent::Context(report));
                             }
                         }
+                        Some("session/update")
+                            if params["sessionId"] == session
+                                && params["update"]["sessionUpdate"]
+                                    == "available_commands_update" =>
+                        {
+                            slash_commands = command_names(&params["update"]);
+                        }
                         Some("session/update") if params["sessionId"] == session => {
                             emit_update(&params["update"], tx, &mut tools, &mut subagents)
                         }
@@ -340,7 +383,10 @@ impl Peer {
                                 return Err(io::Error::other(error.to_string()));
                             }
                         }
-                        None if prompt.is_some() && frame["id"].as_u64() == prompt => {
+                        None if prompt
+                            .as_ref()
+                            .is_some_and(|(id, _)| frame["id"].as_u64() == Some(*id)) =>
+                        {
                             let failure = frame.get("error").map(|error| {
                                 (s1_protocol::item::SystemCode::AgentError, error.to_string())
                             });
@@ -353,16 +399,24 @@ impl Peer {
                                 _ => StopReason::Failed,
                             };
                             subagents.finish(stop, &tools, tx);
-                            let usage = meter.turn(&frame["result"]["usage"]);
+                            let usage = Usage {
+                                model_id: prompt.take().and_then(|(_, model)| model),
+                                ..meter.turn(&frame["result"]["usage"])
+                            };
                             if let Some(report) = meter.report() {
                                 let _ = tx.send(DriverEvent::Context(report));
+                            }
+                            if std::mem::take(&mut compacting) && stop == StopReason::EndTurn {
+                                let _ = tx.send(compaction_row(
+                                    session,
+                                    frame["id"].as_u64().unwrap_or_default(),
+                                ));
                             }
                             let _ = tx.send(DriverEvent::TurnEnded {
                                 stop,
                                 failure,
                                 usage,
                             });
-                            prompt = None;
                             approvals.clear();
                             tools.clear();
                         }
@@ -405,6 +459,7 @@ impl Meter {
             output_tokens: output,
             context_tokens: self.gauge.map(|(used, _)| used).filter(|used| *used > 0),
             context_window: self.gauge.map(|(_, size)| size).filter(|size| *size > 0),
+            ..Usage::default()
         }
     }
 
@@ -1035,6 +1090,21 @@ fn tool_body(update: &Value, id: &str) -> ItemBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advertised_compact_command_is_recognised() {
+        let update = json!({"sessionUpdate": "available_commands_update", "availableCommands": [{"name": "goal"}, {"name": "compact", "description": "Compact the conversation now"}]});
+        let names = command_names(&update);
+        assert!(names.contains("compact") && names.contains("goal"));
+        assert!(command_names(&json!({})).is_empty());
+        assert!(is_compact_command(" /Compact "));
+        assert!(!is_compact_command("/compact now"));
+        assert!(matches!(
+            compaction_row("s", 7),
+            DriverEvent::Tool { key, status: ItemStatus::Completed, body: ItemBody::Generic { tool, .. }, .. }
+                if key == "compact:s:7" && tool == "context_compaction"
+        ));
+    }
 
     #[test]
     fn web_search_uses_search_and_keeps_fetch_and_local_search_distinct() {

@@ -23,9 +23,10 @@ pub use event::{EnvEvent, PermissionOutcome, ThreadEvent};
 pub use ids::{ClientMsgId, ItemId, ProjectId, RequestId, TaskId, ThreadId, TurnId};
 pub use item::{ActionCode, Item, ItemBody, ItemStatus};
 pub use model::{
-    AgentInfo, AgentKind, AgentStatus, ModelInfo, PendingPermission, ProjectKind, ProjectSummary,
-    ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand, SlashCommandInput,
-    ThreadStatus, ThreadSummary, Timestamp, WorkspaceCatalog, WorkspaceCatalogParams, now_ms,
+    AgentInfo, AgentKind, AgentStatus, LimitWindow, LimitWindowKind, ModelInfo, PendingPermission,
+    ProjectKind, ProjectSummary, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope,
+    SlashCommand, SlashCommandInput, ThreadStatus, ThreadSummary, Timestamp, UsageLimits,
+    WorkspaceCatalog, WorkspaceCatalogParams, now_ms,
 };
 pub use permission::{Decision, PermissionMode, SessionScope, Verdict};
 pub use rpc::{ClientMessage, EventFrame, Op, Request, Response, ServerMessage, StreamId};

@@ -44,8 +44,12 @@ import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
+const DETAILS_TOP = 44;
+const DETAILS_BOTTOM = 12;
+
 function Main() {
   const width = signal(0);
+  const height = signal(0);
   const gutter = () => readingGutter(width());
   return (
     <View
@@ -53,6 +57,7 @@ function Main() {
       class="relative h-full min-w-0 flex-1 flex-col bg-background"
       onLayout={({ bounds }) => {
         width.set(bounds.size.width);
+        height.set(bounds.size.height);
       }}
     >
       <If when={currentThreadId() !== null} else={<NewThread gutter={gutter()} />}>
@@ -69,7 +74,7 @@ function Main() {
         </View>
         <If when={detailsOpen()}>
           <View class="absolute right-3 top-11 z-10">
-            <DetailsCard />
+            <DetailsCard maxHeight={height() - DETAILS_TOP - DETAILS_BOTTOM} />
           </View>
         </If>
       </If>

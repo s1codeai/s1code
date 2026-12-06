@@ -114,14 +114,20 @@ test("the narrow drawer keeps every thread action on its row menu", async () => 
   }
 });
 
-test("the title shows a static environment icon and the footer opens its details", async () => {
+test("the title shows a static environment icon and the details card opens the environment menu", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "details-card": "0" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
   expect(app.shows("id:thread-env")).toBe(true);
+  expect(app.shows("id:env-menu")).toBe(false);
   expect(app.texts()).not.toContain("This Mac");
   expect(app.accessibility("id:thread-env")?.role).toBe("image");
-  await app.press("id:env-menu");
-  await app.waitFor("text:This Mac");
+  await app.press("id:toggle-details");
+  await app.waitFor("id:details-location >> text:This Mac");
+  expect(app.shows("id:details-location >> text:sandbox")).toBe(true);
+  await app.press("id:details-location");
+  await app.waitFor("text:Run on");
+  expect(app.shows("id:details-location-reveal")).toBe(true);
+  expect(app.shows("id:details-location-copy")).toBe(true);
 });
 
 test("the window chrome is translated", async () => {

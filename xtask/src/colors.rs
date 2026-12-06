@@ -34,12 +34,14 @@ pub enum Rule {
     FeatureStyleColor,
     ProseOutsideMarkdown,
     KeycapOutsideKbd,
+    UsagePaletteOutsideCharts,
 }
 
 impl Rule {
     fn id(self) -> &'static str {
         match self {
             Self::KeycapOutsideKbd => "keycap-outside-kbd",
+            Self::UsagePaletteOutsideCharts => "usage-palette-outside-charts",
             Self::RawColor => "color-literal",
             Self::FeatureTextColor => "feature-text-color",
             Self::FeatureStyleColor => "feature-style-color",
@@ -51,6 +53,9 @@ impl Rule {
         match self {
             Self::KeycapOutsideKbd => {
                 "Render shortcuts with Kbd so punctuation and modifier glyphs share the correct optical center"
+            }
+            Self::UsagePaletteOutsideCharts => {
+                "Use the usage chart palette through the chart and legend components in app/src/ui/UsageCharts.tsx"
             }
             Self::RawColor => {
                 "Colors exist only as tokens in app/theme.json: add a token there for both light and dark and use it by name inside app/src/ui"
@@ -73,6 +78,7 @@ pub struct Scope {
     pub feature: bool,
     pub markdown: bool,
     pub kbd: bool,
+    pub usage_charts: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -147,6 +153,17 @@ impl Scanner<'_> {
         }
         for (at, word) in words(text) {
             let at = start + at;
+            let name = if self.tokens.contains(word) {
+                word
+            } else {
+                color_of(word).map_or(word, |color| color.name)
+            };
+            if !self.scope.usage_charts
+                && (name.starts_with("usage-agent-") || name.starts_with("usage-heat-"))
+                && self.tokens.contains(name)
+            {
+                self.push(at, Rule::UsagePaletteOutsideCharts, word);
+            }
             let Some(color) = color_of(word) else {
                 continue;
             };
@@ -284,6 +301,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
             feature: shown.starts_with("app/src/features/"),
             markdown: shown == MARKDOWN,
             kbd: shown == "app/src/ui/Kbd.tsx",
+            usage_charts: shown == "app/src/ui/UsageCharts.tsx",
         };
         match scan(&source, kind, scope, &tokens) {
             Ok(found) => problems.extend(found.into_iter().map(|finding| {
@@ -314,23 +332,35 @@ mod tests {
         feature: true,
         markdown: false,
         kbd: false,
+        usage_charts: false,
     };
     const UI: Scope = Scope {
         feature: false,
         markdown: false,
         kbd: false,
+        usage_charts: false,
     };
     const MARKDOWN: Scope = Scope {
         feature: false,
         markdown: true,
         kbd: false,
+        usage_charts: false,
     };
 
     fn tokens() -> BTreeSet<String> {
-        ["fg-1", "fg-3", "prose", "warning", "surface-2", "ink"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
+        [
+            "fg-1",
+            "fg-3",
+            "prose",
+            "warning",
+            "surface-2",
+            "ink",
+            "usage-agent-claude",
+            "usage-heat-1",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
     }
 
     fn rules(source: &str, scope: Scope) -> Vec<(Rule, String)> {
@@ -484,6 +514,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!((found[0].line, found[0].col), (2, 19));
+    }
+
+    #[test]
+    fn usage_palette_is_scoped_to_chart_primitives() {
+        let source = r#"<View class="fill-usage-agent-claude/32" style={{ backgroundColor: token("usage-heat-1") }} />"#;
+        assert_eq!(rules(source, UI).len(), 2);
+        assert!(
+            rules(
+                source,
+                Scope {
+                    usage_charts: true,
+                    ..UI
+                }
+            )
+            .is_empty()
+        );
     }
 
     #[test]

@@ -37,6 +37,7 @@ export function Button(props: ButtonProps) {
       onPress={props.onPress}
       class="group flex-row items-center justify-center gap-1.5 rounded-full transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
+        "cursor-pointer": props.disabled !== true,
         "h-7 shrink-0": !props.wrap,
         "min-h-7 min-w-0 max-w-full shrink py-1 text-center": props.wrap === true,
         "bg-ink px-3.5 hover:opacity-90 active:opacity-75": variant() === "solid",

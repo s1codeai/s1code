@@ -256,6 +256,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         plan: None,
         cwd: PathBuf::new(),
         reload_pending: false,
+        output_window: None,
         interrupting: false,
         rejected: Vec::new(),
         subagents: HashMap::new(),
@@ -269,6 +270,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
 }
 
 struct Conn {
+    agent_id: String,
     steer: bool,
     commands: mpsc::UnboundedSender<DriverCommand>,
     events: mpsc::UnboundedReceiver<DriverEvent>,
@@ -313,6 +315,7 @@ struct Runtime {
     plan: Option<(ItemId, Vec<PlanEntry>)>,
     cwd: PathBuf,
     reload_pending: bool,
+    output_window: Option<(Instant, Instant)>,
     interrupting: bool,
     rejected: Vec<(String, Vec<SavedAttachment>)>,
     subagents: HashMap<String, ThreadId>,
@@ -521,6 +524,7 @@ impl Runtime {
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
+        self.output_window = None;
         drop(checkout);
         if !wake
             && let Some(branch) = crate::branch_generation::rename_first_branch(
@@ -631,6 +635,7 @@ impl Runtime {
             mcp,
             instructions,
             interaction_mode: thread.interaction_mode,
+            auto_compact: true,
         };
         let Some(start) = self.shared.launcher.start(&thread.agent_id, config) else {
             return Err((
@@ -654,6 +659,7 @@ impl Runtime {
             )
         })?;
         self.conn = Some(Conn {
+            agent_id: thread.agent_id.clone(),
             steer: self
                 .shared
                 .launcher
@@ -849,6 +855,15 @@ impl Runtime {
                     Err(error) => tracing::warn!(%error, "failed to record context usage"),
                 }
             }
+            DriverEvent::Limits(limits) => {
+                if let Some(conn) = &self.conn
+                    && self.shared.launcher.record_limits(&conn.agent_id, limits)
+                {
+                    self.shared.hub.publish_env(&EnvEvent::AgentsChanged {
+                        agents: self.shared.launcher.agents(),
+                    });
+                }
+            }
             DriverEvent::GitStatus(status) => {
                 match self
                     .store()
@@ -903,6 +918,11 @@ impl Runtime {
                 delta,
             } => {
                 if self.turn.is_some() {
+                    if !delta.is_empty() {
+                        let now = Instant::now();
+                        let first = self.output_window.map_or(now, |(first, _)| first);
+                        self.output_window = Some((first, now));
+                    }
                     self.stream_text(channel, delta, Some(key));
                 }
             }
@@ -1515,7 +1535,20 @@ impl Runtime {
         }
     }
 
-    fn end_turn(&mut self, stop: StopReason, failure: Option<(SystemCode, String)>, usage: Usage) {
+    fn end_turn(
+        &mut self,
+        stop: StopReason,
+        failure: Option<(SystemCode, String)>,
+        mut usage: Usage,
+    ) {
+        if usage.stream_ms.is_none() {
+            usage.stream_ms = self
+                .output_window
+                .take()
+                .map(|(first, last)| last.duration_since(first).as_millis() as u64)
+                .filter(|ms| *ms > 0);
+        }
+        self.output_window = None;
         self.end_stream();
         self.flush();
         let Some(turn) = self.turn_id() else {
@@ -1531,7 +1564,7 @@ impl Runtime {
 
     fn finish_turn(&mut self, turn: &TurnId, stop: StopReason, usage: Usage) {
         let at = now_ms();
-        if let Err(err) = self.store().end_turn(turn, stop, usage, at) {
+        if let Err(err) = self.store().end_turn(turn, stop, usage.clone(), at) {
             tracing::error!(thread = %self.thread_id, "turn end save failed: {err}");
         }
         self.capture_checkpoint(turn);
@@ -1888,6 +1921,7 @@ impl Runtime {
                 | DriverEvent::SteerRejected { .. }
                 | DriverEvent::BackgroundTasks(_)
                 | DriverEvent::GitStatus(_)
+                | DriverEvent::Limits(_)
                 | DriverEvent::Subagent { .. } => {}
                 event => {
                     self.begin_mirror();
@@ -1916,6 +1950,7 @@ impl Runtime {
             at,
         });
         self.turn = Some(turn_id);
+        self.output_window = None;
         self.mirroring = true;
         self.last_message = None;
         self.set_status(ThreadStatus::Running);

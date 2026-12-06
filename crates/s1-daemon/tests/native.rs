@@ -150,6 +150,7 @@ fn fake_driver(log: Log) -> DriverHandle {
                             output_tokens: Some(5),
                             context_tokens: Some(8),
                             context_window: Some(1000),
+                            ..Usage::default()
                         },
                     });
                 }

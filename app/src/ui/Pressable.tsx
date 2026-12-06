@@ -1,4 +1,4 @@
-import { type JSX } from "nsh";
+import { type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 
 export type PressableProps = {
@@ -11,6 +11,7 @@ export type PressableProps = {
   highlightSelected?: boolean;
   tooltip?: JSX.Element;
   testID?: string;
+  buttonRef?: (button: ViewRef) => void;
   onPress: () => void;
 };
 
@@ -19,6 +20,7 @@ export function Pressable(props: PressableProps) {
   return (
     <BaseButton
       testID={props.testID}
+      ref={(button) => props.buttonRef?.(button)}
       accessibilityLabel={props.label}
       selected={props.selected}
       disabled={props.disabled}
@@ -26,6 +28,7 @@ export function Pressable(props: PressableProps) {
       onPress={props.onPress}
       class="group focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
       classList={{
+        "cursor-pointer": props.disabled !== true,
         "self-start max-w-full rounded-sm": props.shape === undefined || props.shape === "line",
         "rounded-sm": props.shape === "inline",
         "h-full min-w-0 flex-1 flex-row items-center gap-1 rounded-sm": props.shape === "fill",

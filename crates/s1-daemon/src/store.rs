@@ -130,6 +130,8 @@ pub struct RecoveryReport {
     pub failed_delegations: usize,
 }
 
+pub const MIN_SPEED_STREAM_MS: i64 = 1_000;
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -456,6 +458,62 @@ impl Store {
         self.thread(id)
     }
 
+    pub fn usage_buckets(
+        &self,
+        since: Timestamp,
+    ) -> StoreResult<Vec<s1_protocol::ops::UsageBucket>> {
+        let mut summary = crate::usage_logs::Summary::new(since, None);
+        self.add_usage(since, |at, agent, model, _, usage| {
+            let estimate = crate::usage_pricing::Estimate {
+                cost: usage.reported_cost_nanos,
+                cache_savings: None,
+            };
+            summary.add(at, &agent, model.as_deref(), &usage, estimate, false);
+        })?;
+        Ok(summary.finish().buckets)
+    }
+
+    pub(crate) fn add_usage(
+        &self,
+        since: Timestamp,
+        mut add: impl FnMut(Timestamp, String, Option<String>, String, Usage),
+    ) -> StoreResult<()> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT t.started_at, COALESCE(t.agent_id, th.agent_id), t.model_id,
+                t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens,
+                t.cache_write_1h_tokens, t.stream_ms, t.cost_nanos, t.thread_id
+             FROM turns t JOIN threads th ON th.thread_id = t.thread_id
+             WHERE t.started_at >= ?1 AND t.ended_at IS NOT NULL
+               AND (t.input_tokens IS NOT NULL OR t.output_tokens IS NOT NULL OR t.cost_nanos IS NOT NULL)",
+        )?;
+        let mut rows = stmt.query([since])?;
+        while let Some(row) = rows.next()? {
+            let number = |i| -> rusqlite::Result<Option<u64>> {
+                Ok(row
+                    .get::<_, Option<i64>>(i)?
+                    .and_then(|v| u64::try_from(v).ok()))
+            };
+            add(
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(10)?,
+                Usage {
+                    input_tokens: number(3)?,
+                    output_tokens: number(4)?,
+                    cache_read_tokens: number(5)?,
+                    cache_write_tokens: number(6)?,
+                    cache_write_1h_tokens: number(7)?,
+                    stream_ms: number(8)?,
+                    reported_cost_nanos: number(9)?,
+                    ..Usage::default()
+                },
+            );
+        }
+        Ok(())
+    }
+
     pub fn context_report(&self, id: &ThreadId) -> StoreResult<Option<ContextReport>> {
         let text: Option<String> = self
             .lock()
@@ -778,8 +836,9 @@ impl Store {
         at: Timestamp,
     ) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id)
-             VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2))",
+            "INSERT INTO turns (turn_id, thread_id, trigger, started_at, agent_id, model_id)
+             VALUES (?1, ?2, ?3, ?4, (SELECT agent_id FROM threads WHERE thread_id = ?2),
+                     (SELECT model_id FROM threads WHERE thread_id = ?2))",
             params![turn.as_str(), thread.as_str(), trigger.as_str(), at],
         )?;
         Ok(())
@@ -822,9 +881,22 @@ impl Store {
         usage: Usage,
         at: Timestamp,
     ) -> StoreResult<()> {
-        self.lock().execute(
+        let conn = self.lock();
+        let selected_model = conn
+            .query_row(
+                "SELECT model_id FROM turns WHERE turn_id = ?1",
+                [turn.as_str()],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        let model = usage.model_id.as_deref().or(selected_model.as_deref());
+        let cost = usage.reported_cost_nanos;
+        conn.execute(
             "UPDATE turns SET stop_reason = ?2, input_tokens = ?3, output_tokens = ?4, ended_at = ?5,
-                context_tokens = ?6, context_window = ?7
+                context_tokens = ?6, context_window = ?7, stream_ms = ?8, model_id = ?9,
+                cache_read_tokens = ?10, cache_write_tokens = ?11, cache_write_1h_tokens = ?12,
+                cost_nanos = ?13
              WHERE turn_id = ?1",
             params![
                 turn.as_str(),
@@ -833,7 +905,13 @@ impl Store {
                 usage.output_tokens.map(|v| v as i64),
                 at,
                 usage.context_tokens.map(|v| v as i64),
-                usage.context_window.map(|v| v as i64)
+                usage.context_window.map(|v| v as i64),
+                usage.stream_ms.map(|v| v as i64),
+                model,
+                usage.cache_read_tokens.map(|v| v as i64),
+                usage.cache_write_tokens.map(|v| v as i64),
+                usage.cache_write_1h_tokens.map(|v| v as i64),
+                cost.and_then(|v| i64::try_from(v).ok()),
             ],
         )?;
         Ok(())
@@ -879,6 +957,7 @@ impl Store {
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT t.turn_id, t.trigger, t.started_at, t.ended_at, t.context_tokens, t.context_window,
+                t.output_tokens, t.stream_ms,
                 (SELECT c.files_json FROM checkpoints c
                  WHERE c.thread_id = t.thread_id AND c.turn_id = t.turn_id AND c.status = 'ready')
              FROM turns t
@@ -895,7 +974,9 @@ impl Store {
                         r.get::<_, Option<i64>>(3)?,
                         r.get::<_, Option<i64>>(4)?,
                         r.get::<_, Option<i64>>(5)?,
-                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, Option<i64>>(6)?,
+                        r.get::<_, Option<i64>>(7)?,
+                        r.get::<_, Option<String>>(8)?,
                     ))
                 })
                 .optional()?;
@@ -906,6 +987,8 @@ impl Store {
                 ended_at,
                 context_tokens,
                 context_window,
+                output_tokens,
+                stream_ms,
                 files,
             )) = row
             {
@@ -916,6 +999,8 @@ impl Store {
                     ended_at,
                     context_tokens: context_tokens.map(|v| v.max(0) as u64),
                     context_window: context_window.map(|v| v.max(0) as u64),
+                    output_tokens: output_tokens.map(|v| v.max(0) as u64),
+                    stream_ms: stream_ms.map(|v| v.max(0) as u64),
                     checkpoint_files: files.map(|json| serde_json::from_str(&json)).transpose()?,
                 });
             }
@@ -1536,15 +1621,73 @@ mod tests {
             output_tokens: Some(400),
             context_tokens: Some(21_000),
             context_window: Some(200_000),
+            stream_ms: Some(8_000),
+            model_id: Some("gpt-5.4".into()),
+            cache_read_tokens: Some(20_000),
+            cache_write_tokens: Some(0),
+            ..Usage::default()
         };
         store
             .end_turn(&turn, StopReason::EndTurn, usage, 4)
             .unwrap();
         let turns = store.turns_for(&thread.thread_id, &[item]).unwrap();
         assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].output_tokens, Some(400));
+        assert_eq!(turns[0].stream_ms, Some(8_000));
+        let buckets = store.usage_buckets(0).unwrap();
+        assert_eq!(buckets.len(), 1);
+        assert_eq!(
+            (
+                buckets[0].turns,
+                buckets[0].input_tokens,
+                buckets[0].output_tokens
+            ),
+            (1, 30_000, 400)
+        );
+        assert_eq!(
+            (buckets[0].stream_ms, buckets[0].stream_tokens),
+            (8_000, 400)
+        );
+        assert_eq!(buckets[0].model_id.as_deref(), Some("gpt-5.4"));
+        assert_eq!(buckets[0].cost_nanos, None);
+        assert_eq!(buckets[0].priced_turns, 0);
+        assert!(store.usage_buckets(10).unwrap().is_empty());
         assert_eq!(turns[0].context_tokens, Some(21_000));
         assert_eq!(turns[0].context_window, Some(200_000));
         assert_eq!(turns[0].ended_at, Some(4));
+    }
+
+    #[test]
+    fn usage_keeps_reported_cost_and_the_identity_at_turn_start() {
+        let (store, thread) = setup();
+        let mut update = patch(&thread);
+        update.model_id = Some("claude-opus-5-5".into());
+        store.update_thread(&update, 2).unwrap();
+        let turn = TurnId::new();
+        store
+            .start_turn(&thread.thread_id, &turn, TurnTrigger::User, 3)
+            .unwrap();
+        update.model_id = Some("claude-sonnet-5-5".into());
+        store.update_thread(&update, 4).unwrap();
+        store
+            .end_turn(
+                &turn,
+                StopReason::EndTurn,
+                Usage {
+                    input_tokens: Some(1_000),
+                    output_tokens: Some(2_000),
+                    cache_read_tokens: Some(0),
+                    cache_write_tokens: Some(0),
+                    reported_cost_nanos: Some(15_000_000),
+                    ..Default::default()
+                },
+                5,
+            )
+            .unwrap();
+        let bucket = &store.usage_buckets(0).unwrap()[0];
+        assert_eq!(bucket.model_id.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(bucket.cost_nanos, Some(15_000_000));
+        assert_eq!(bucket.priced_turns, 1);
     }
 
     #[test]

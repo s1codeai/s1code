@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-pub const SCHEMA_VERSION: i64 = 20;
+pub const SCHEMA_VERSION: i64 = 23;
 
 const SCHEMA_V2: &str = "ALTER TABLE threads ADD COLUMN effort TEXT;";
 
@@ -416,6 +416,36 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
             ALTER TABLE worktree_claims ADD COLUMN rename_to TEXT;",
         )?;
         tx.pragma_update(None, "user_version", 20)?;
+        tx.commit()?;
+    }
+    if version < 21 {
+        let tx = conn.transaction()?;
+        tx.execute_batch("ALTER TABLE turns ADD COLUMN stream_ms INTEGER;")?;
+        tx.pragma_update(None, "user_version", 21)?;
+        tx.commit()?;
+    }
+    if version < 22 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE turns ADD COLUMN model_id TEXT;
+             ALTER TABLE turns ADD COLUMN cache_read_tokens INTEGER;
+             ALTER TABLE turns ADD COLUMN cache_write_tokens INTEGER;
+             ALTER TABLE turns ADD COLUMN cache_write_1h_tokens INTEGER;
+             ALTER TABLE turns ADD COLUMN cost_nanos INTEGER;",
+        )?;
+        tx.pragma_update(None, "user_version", 22)?;
+        tx.commit()?;
+    }
+    if version < 23 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "UPDATE turns SET cost_nanos = NULL WHERE cost_nanos IS NOT NULL;
+             UPDATE turns AS t SET cost_nanos = json_extract(e.payload_json, '$.usage.reported_cost_nanos')
+               FROM thread_events AS e WHERE e.event_type = 'turn_ended'
+                 AND e.thread_id = t.thread_id AND json_extract(e.payload_json, '$.turn_id') = t.turn_id
+                 AND json_type(e.payload_json, '$.usage.reported_cost_nanos') = 'integer';",
+        )?;
+        tx.pragma_update(None, "user_version", 23)?;
         tx.commit()?;
     }
     conn.pragma_query_value(None, "user_version", |r| r.get(0))

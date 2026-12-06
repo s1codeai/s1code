@@ -8,6 +8,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Menu, MenuIconTrigger, MenuItem } from "../../ui/Menu";
 import { Popover } from "../../ui/Popover";
 import { RichEditor, focus, insertContent } from "../../ui/RichEditor";
+import { composerInset } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { modelName } from "../settings/common";
 import { prefs } from "../settings/prefs";
@@ -78,6 +79,9 @@ export function ComposerBar(props: {
   busy?: boolean;
   disabled: boolean;
   autoFocus?: boolean;
+  accessory?: JSX.Element;
+  controlsBelow?: boolean;
+  controlsID?: string;
   roomy?: boolean;
   insertion?: { id: number; text: string };
   onChange: (text: string) => void;
@@ -197,6 +201,9 @@ export function ComposerBar(props: {
           : { name: "plan", detail: t("composer.cmd.plan"), token: "", atStartOnly: true });
       }
       if (props.onClear) builtins.push({ name: "clear", detail: t("composer.cmd.clear"), token: "", atStartOnly: true });
+      if (props.threadId && agents().find((agent) => agent.agentId === props.agentId)?.capabilities.compact) {
+        builtins.push({ name: "compact", detail: t("composer.cmd.compact"), token: "/compact", atStartOnly: true });
+      }
       if (props.sideCommand) {
         builtins.push({ name: "side", detail: t("composer.cmd.side"), token: "/side", atStartOnly: true });
         builtins.push({ name: "btw", detail: t("composer.cmd.btw"), token: "/btw", atStartOnly: true });
@@ -311,9 +318,12 @@ export function ComposerBar(props: {
               onPress={() => props.plan?.onChange(false)}
             />
           </If>
-          <View class="min-w-0 shrink">
-            {props.picker(pickerOpen)}
-          </View>
+          <If when={!props.controlsBelow}>
+            {props.accessory}
+            <View class="min-w-0 shrink">
+              {props.picker(pickerOpen)}
+            </View>
+          </If>
           <SendButton
             busy={props.busy === true}
             disabled={props.disabled}
@@ -324,6 +334,14 @@ export function ComposerBar(props: {
           />
         </View>
       </Frame>
+      <If when={props.controlsBelow}>
+        <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
+          <View class="min-w-0 shrink">
+            {props.picker(pickerOpen)}
+          </View>
+          {props.accessory}
+        </View>
+      </If>
     </View>
   );
 }

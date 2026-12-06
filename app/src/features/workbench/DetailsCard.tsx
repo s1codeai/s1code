@@ -1,17 +1,21 @@
-import { gitStatusDetail } from "../composer/EnvBar";
-import { locale, signal, View, type JSX } from "nsh";
+import { locale, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { allThreads, approvals, currentThread, environmentOf, rootOf, type ThreadView } from "../../store/client";
+import { agentSettings, allThreads, approvals, currentThread, environmentOf, projectOf, rootOf, saveAgentSettings, type ThreadView } from "../../store/client";
 import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor } from "./editors";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
-import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { Button } from "../../ui/Button";
+import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
+import { Switch } from "../../ui/Switch";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { DiffCounts } from "../thread/FileList";
-import { copyText } from "../shell/feedback";
+import { connectionDetail, gitStatusDetail } from "../shell/connection";
+import { EnvIndicator } from "../shell/EnvIndicator";
+import { copyText, persist, report, reveal } from "../shell/feedback";
+import { shortPath, workspaceName } from "../shell/names";
 import {
   contextExpanded,
   detailsRowVisible,
@@ -30,6 +34,7 @@ import { summaryOf } from "./git";
 import { requestDiffScope } from "./DiffPanel";
 import { Crew } from "./AgentCrew";
 import { GitActions } from "./GitActions";
+import { agentOf, compactReady, compactSupported, compactThread } from "./compact";
 
 function Row(props: {
   icon: IconName;
@@ -66,12 +71,55 @@ function Row(props: {
 }
 
 function LocationRow(props: { thread: ThreadView }) {
-  const root = () => rootOf(props.thread) ?? "";
-  const label = () => (environmentOf(props.thread.envId)?.kind === "local" ? t("details.thisMac") : props.thread.envId);
+  const root = () => rootOf(props.thread);
+  const env = () => environmentOf(props.thread.envId);
+  const label = () => (env()?.kind === "local" ? t("details.thisMac") : props.thread.envId);
+  const online = () => env()?.connection === "online";
+  const trigger = (
+    <View testID="details-location" class="h-8 w-full flex-row items-center gap-2.5 rounded-md px-2.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-2">
+      <EnvIndicator envId={props.thread.envId} />
+      <Txt tone="2" hoverTone="1" lines={1} grow>
+        {label()}
+      </Txt>
+      <If
+        when={online()}
+        else={
+          <Txt testID="connection-detail" size="small" tone="warning" lines={1}>
+            {connectionDetail(env())}
+          </Txt>
+        }
+      >
+        <Txt testID="details-workspace" size="small" tone="3" lines={1}>
+          {workspaceName(projectOf(props.thread))}
+        </Txt>
+      </If>
+      <Icon name="chevron-down" size={12} tone="4" />
+    </View>
+  );
   return (
-    <ContextMenu trigger={<Row icon="laptop" label={label()} tooltip={root()} testID="details-location" />}>
-      <MenuItem label={t("files.copyPath")} disabled={!root()} onSelect={() => copyText(root())} />
-    </ContextMenu>
+    <Menu label={t("envbar.runOn")} align="end" testID="details-location-menu" trigger={trigger}>
+      <MenuNote text={t("envbar.runOn")} />
+      <MenuItem
+        checkable
+        checked
+        leading={<EnvIndicator envId={props.thread.envId} />}
+        label={label()}
+        description={connectionDetail(env())}
+      />
+      <If when={props.thread.gitStatus}>
+        {(git) => <MenuNote text={t("envbar.gitStatus", { branch: git().branch || t("envbar.detached"), status: gitStatusDetail(git()) })} />}
+      </If>
+      <If when={root()}>
+        {(path) => (
+          <>
+            <MenuSeparator />
+            <MenuNote text={shortPath(path())} />
+            <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
+            <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
+          </>
+        )}
+      </If>
+    </Menu>
   );
 }
 
@@ -361,6 +409,65 @@ function ContextBreakdown(props: { report: ContextReportView }) {
   );
 }
 
+function CompactControls(props: { thread: ThreadView }) {
+  const sending = signal(false);
+  const agent = () => agentOf(props.thread);
+  const name = () => agent()?.name ?? props.thread.agentId;
+  const auto = () => agentSettings(props.thread.agentId).autoCompact;
+  const press = async () => {
+    if (sending()) return;
+    sending.set(true);
+    try {
+      const result = await compactThread(props.thread);
+      if (!result.ok) report(result);
+    } finally {
+      sending.set(false);
+    }
+  };
+  return (
+    <View class="w-full pb-1" testID="context-compact">
+      <If when={compactSupported(props.thread)}>
+        <View class="min-h-9 w-full flex-row items-center gap-2.5 px-2.5 py-1">
+          <View class="min-w-0 flex-1">
+            <Txt tone="2" lines={1}>
+              {t("context.compact")}
+            </Txt>
+            <Txt size="small" tone="4">
+              {props.thread.busy ? t("context.compactBusy") : t("context.compactHint")}
+            </Txt>
+          </View>
+          <Button
+            testID="context-compact-now"
+            label={t("context.compactNow")}
+            variant="outline"
+            busy={sending()}
+            disabled={sending() || !compactReady(props.thread)}
+            onPress={() => void press()}
+          />
+        </View>
+      </If>
+      <View class="min-h-9 w-full flex-row items-center gap-2.5 px-2.5 py-1">
+        <View class="min-w-0 flex-1">
+          <Txt tone="2" lines={1}>
+            {t("context.autoCompact")}
+          </Txt>
+          <Txt size="small" tone="4">
+            {agent()?.capabilities.autoCompact ? t("context.autoCompactHint", { agent: name() }) : t("context.autoCompactManaged", { agent: name() })}
+          </Txt>
+        </View>
+        <If when={agent()?.capabilities.autoCompact}>
+          <Switch
+            testID="context-auto-compact"
+            label={t("context.autoCompact")}
+            checked={auto()}
+            onChange={(checked) => persist(saveAgentSettings(props.thread.agentId, { autoCompact: checked }))}
+          />
+        </If>
+      </View>
+    </View>
+  );
+}
+
 function ContextRow(props: { thread: ThreadView }) {
   const gauge = () => contextOf(props.thread);
   return (
@@ -368,7 +475,7 @@ function ContextRow(props: { thread: ThreadView }) {
       {(value) => {
         const share = () => Math.min(1, value().used / value().window);
         const report = () => value().report;
-        const canExpand = () => (report()?.slices.length ?? 0) > 0;
+        const canExpand = () => (report()?.slices.length ?? 0) > 0 || agentOf(props.thread) !== undefined;
         const open = () => canExpand() && contextExpanded();
         return (
           <View class="w-full" testID="details-context">
@@ -390,7 +497,17 @@ function ContextRow(props: { thread: ThreadView }) {
                 </If>
               </View>
             </Pressable>
-            <If when={open() ? report() : null}>{(full) => <ContextBreakdown report={full()} />}</If>
+            <If when={open()}>
+              <CompactControls thread={props.thread} />
+              <If when={report()?.slices.length ? report() : null}>
+                {(full) => (
+                  <>
+                    <View class="mx-2.5 mb-2 h-px bg-line-1" />
+                    <ContextBreakdown report={full()} />
+                  </>
+                )}
+              </If>
+            </If>
           </View>
         );
       }}
@@ -439,37 +556,39 @@ function RowsMenu() {
   );
 }
 
-export function DetailsCard() {
+export function DetailsCard(props: { maxHeight: number }) {
   return (
     <If when={currentThread()}>
       {(thread) => (
         <ContextMenu
           trigger={
-            <View testID="details-card" class="w-[296px] rounded-(--radius-dock) border border-line-1 bg-raised p-1.5 shadow-lg">
-              <If when={detailsRowVisible("location")}>
-                <LocationRow thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("editor")}>
-                <EditorRow thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("branch") || detailsRowVisible("changes")}>
-                <View class="mx-1 my-1 h-px bg-line-1" />
-              </If>
-              <If when={detailsRowVisible("branch")}>
-                <BranchRow thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("changes")}>
-                <ChangesRow thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("git")}>
-                <GitActions thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("subagents")}>
-                <SubagentsRow thread={thread()} />
-              </If>
-              <If when={detailsRowVisible("context")}>
-                <ContextRow thread={thread()} />
-              </If>
+            <View testID="details-card" class="w-[296px] overflow-hidden rounded-(--radius-dock) border border-line-1 bg-raised shadow-lg" style={{ maxHeight: Math.max(120, props.maxHeight) }}>
+              <Scroll testID="details-scroll" class="min-h-0 shrink" contentClass="p-1.5">
+                <If when={detailsRowVisible("location")}>
+                  <LocationRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("editor")}>
+                  <EditorRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("branch") || detailsRowVisible("changes")}>
+                  <View class="mx-1 my-1 h-px bg-line-1" />
+                </If>
+                <If when={detailsRowVisible("branch")}>
+                  <BranchRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("changes")}>
+                  <ChangesRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("git")}>
+                  <GitActions thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("subagents")}>
+                  <SubagentsRow thread={thread()} />
+                </If>
+                <If when={detailsRowVisible("context")}>
+                  <ContextRow thread={thread()} />
+                </If>
+              </Scroll>
             </View>
           }
         >

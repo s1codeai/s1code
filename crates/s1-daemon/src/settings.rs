@@ -103,6 +103,17 @@ impl SettingsStore {
         let mut guard = self.current.write().unwrap_or_else(|e| e.into_inner());
         let before = guard.clone();
         let mut next = before.clone();
+        for (model, price) in params.usage_price_overrides {
+            let model = model.trim();
+            if model.is_empty() || model.len() > 512 || model.chars().any(char::is_control) {
+                return Err(invalid("usage_price_overrides"));
+            }
+            if let Some(price) = price {
+                next.usage_price_overrides.insert(model.to_owned(), price);
+            } else {
+                next.usage_price_overrides.remove(model);
+            }
+        }
         if let Some(defaults) = params.defaults {
             next.defaults = defaults;
         }

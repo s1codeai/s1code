@@ -309,3 +309,9 @@ name = "web"
 meaning = "网页搜索"
 family = "action"
 micro = false
+
+[[icon]]
+name = "usage"
+meaning = "用量统计"
+family = "navigation"
+micro = false

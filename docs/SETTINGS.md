@@ -46,12 +46,13 @@
 | Executable | 路径输入（失焦或回车保存） | Daemon | 覆盖 `agents.toml` 的 `command`，`~` 展开；探测与正式启动用同一个 |
 | Config directory | 路径输入 | Daemon | Claude 设 `CLAUDE_CONFIG_DIR`，Codex 设 `CODEX_HOME` |
 | Launch arguments | 文本输入 | Daemon | 按 shell 规则拆成 argv：Claude 追加在命令行末尾，Codex 追加在 `app-server -c thread_unload_delay_secs=0` 之后；引号不配对时拒绝保存 |
+| Auto-compact | 开关（只对能关闭自动压缩的 Agent 出现，目前是 Claude） | Daemon | 关闭时 Claude 启动带 `DISABLE_AUTO_COMPACT=1`（用户在环境变量里自设的值优先）；也可在详情卡上下文区切换，属于启动配置 |
 | Environment variables | 键值列表，可增删 | Daemon | 叠在登录 shell 环境与 `agents.toml` 的 `env` 之上，同名覆盖；键名须是合法的变量名 |
 | Status | 提示 + Check now | — | 就绪时显示上次检查时间；未登录提示 `claude /login` 或 `codex login`；未安装提示安装或填路径 |
 | Check interval | 下拉：1 / 5 / 15 / 30 / 60 分钟 | Daemon | 后台探测周期，改后立即按新间隔重排 |
 | Check all agents | 按钮 | — | `agent.refresh`，等探测完返回 |
 
-启动配置（启用、可执行文件、配置目录、启动参数、环境变量）变化后：Daemon 清掉该 Agent 的探测结果（显示检查中）并立即重新探测；空闲的对话马上断开驱动，下一条消息用新配置启动并以原会话恢复（Claude `--resume`，Codex `thread/resume`）；正在运行的对话在这一轮结束后断开。Codex 的共享 `app-server` 在启动配置变化且没有忙碌会话时换新进程。
+启动配置（启用、可执行文件、配置目录、启动参数、环境变量、自动压缩）变化后：Daemon 清掉该 Agent 的探测结果（显示检查中）并立即重新探测；空闲的对话马上断开驱动，下一条消息用新配置启动并以原会话恢复（Claude `--resume`，Codex `thread/resume`）；正在运行的对话在这一轮结束后断开。Codex 的共享 `app-server` 在启动配置变化且没有忙碌会话时换新进程。
 
 ### 3.3 Models
 
@@ -69,6 +70,22 @@
 模型目录：Claude 从探测阶段已发送的 `initialize` 响应的 `models` 中列出 CLI 别名（`opus`、`fable`、`sonnet`、`haiku`，随最新版本更新），直接使用 CLI 上报的显示名（`Opus 5.5`，品牌由 provider 徽标表达），并附带各模型支持的强度与快速模式；探测失败时回退为不带版本的裸别名。Codex 在探测时调用 `model/list`，获取显示名、支持的强度、默认强度与服务层级。
 
 速度与快速模式是 Agent 级设置，改动对所有对话的下一轮生效。
+
+### 3.3.1 Usage
+
+在「Agent」下方，也可从 `⌘K` 的「打开用量」进入。
+
+| 区块 | 内容 | 来源 |
+| :--- | :--- | :--- |
+| 用量统计 | 周期为 24 小时、7 天、30 天或 90 天。总 token 含未缓存输入、缓存读取、缓存写入及输出。趋势可按 Agent 或模型查看 token 与等效 API 费用，24 小时按本地小时作图，其余周期按本地日期作图。客户端传入本地分桶边界，Daemon 按原始时间戳归桶，包含夏令时变更。会话数按周期内有用量的会话去重 | Claude Code、Codex、`agy` 读取本机会话，包含 s1code 之外的用量。通用 ACP 在 s1code 内报告的用量也可计入 |
+| 缓存与输出速度 | 命中率是缓存读取 token 除以全部输入 token。缓存读取节省以适用的未缓存输入单价与缓存读取单价之差估算，缺价条目标记为部分统计。模型输出速度以输出 token 总数除以对应的流式计时总长 | 速度仅取 s1code 记录中流式间隔至少一秒的回复 |
+| 用量热力图 | 显示含当前周在内的 53 周每日 token 或有价记录的费用，按本地日期分桶。窄屏显示最近能完整容纳的周 | Daemon 在同一轮扫描返回趋势、去重会话数及历史日桶 |
+| 自定义价格 | 按实际模型 ID 设置每百万 token 的美元价格，可编辑或移除。新输入和输出必填，缓存读取和写入留空时沿用输入费率，明确填零则免费 | Daemon 设置。保存后重新计算当前周期及历史用量 |
+| 套餐额度 | 仅列出已启用且报告限额窗口的 Agent。有窗口时显示用量与可得的重置时间 | Claude 读取对话中的 `rate_limit_event`。Codex 探测时调用 `account/rateLimits/read`，会话中合并 `account/rateLimits/updated` |
+
+Claude Code 和 Codex 的日志扫描缓存保存在 Daemon 数据目录中。重启后沿用已解析的用量记录和文件偏移。文件轮换、截断或缓存格式升级时重扫。
+
+Daemon 从 [LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) 取得公开费率并缓存上一次成功结果。请求只获取公共价目文件。自定义费率优先，其次采用会话记录提供的费用，最后按模型费率估算新输入、缓存读取、缓存写入和输出。推理已包含在 Agent 报告的输出中。总额标星时只包含能计价的记录，缺少价格时显示「—」。订阅计费以 Agent 为准。Fake Agent 不参与统计。
 
 ### 3.4 Chat
 

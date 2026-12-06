@@ -49,6 +49,9 @@ export type {
   ImageView,
   ItemKind,
   ItemView,
+  LimitWindowKind,
+  LimitWindowView,
+  LimitsView,
   ModelView,
   OfflineReason,
   PermissionMode,
@@ -62,6 +65,9 @@ export type {
   ThreadView,
   Transport,
   TurnView,
+  UsageBucketView,
+  UsageDayView,
+  UsageSummaryView,
   WorkspaceRequest,
   WorktreeOptionsView,
 } from "s1-native";
@@ -284,6 +290,7 @@ export function agentSettings(agentId: string): AgentSettingsView {
       defaultModel: "",
       defaultEffort: "",
       serviceTier: "",
+      autoCompact: true,
     }
   );
 }
@@ -301,10 +308,11 @@ function wireAgent(agent: AgentSettingsView) {
     default_model: agent.defaultModel,
     default_effort: agent.defaultEffort,
     service_tier: agent.serviceTier,
+    auto_compact: agent.autoCompact,
   };
 }
 
-function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
+export function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
   return Client.updateSettings(LOCAL, JSON.stringify(patch));
 }
 

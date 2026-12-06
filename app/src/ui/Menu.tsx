@@ -63,7 +63,7 @@ export function Menu(props: MenuProps) {
         </BaseMenu>
       }
     >
-      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class="rounded-full">
+      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class="cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-focus">
         {props.trigger}
       </BaseButton>
       <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
