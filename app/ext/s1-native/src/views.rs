@@ -148,6 +148,19 @@ pub struct AgentView {
     pub efforts: Vec<String>,
     pub models: Vec<ModelView>,
     pub checked_at: Option<f64>,
+    pub health: Option<ProviderHealthView>,
+    pub removable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProviderHealthView {
+    pub state: crate::codes::ProviderState,
+    pub installed: bool,
+    pub auth_status: crate::codes::ProviderAuthStatus,
+    pub auth_type: String,
+    pub auth_label: String,
+    pub email: String,
+    pub message: Option<crate::codes::ProviderStatusMessage>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -159,6 +172,8 @@ pub struct EnvVarView {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct AgentSettingsView {
     pub agent_id: String,
+    pub display_name: String,
+    pub shadow_home_path: String,
     pub enabled: bool,
     pub binary_path: String,
     pub home_dir: String,
@@ -166,9 +181,18 @@ pub struct AgentSettingsView {
     pub env: Vec<EnvVarView>,
     pub custom_models: Vec<String>,
     pub hidden_models: Vec<String>,
+    pub favorite_models: Vec<String>,
+    pub model_order: Vec<String>,
+    pub custom_model_names: Vec<CustomModelNameView>,
     pub default_model: String,
     pub default_effort: String,
     pub service_tier: String,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct CustomModelNameView {
+    pub model_id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -564,6 +588,16 @@ pub fn agent(a: &AgentInfo) -> AgentView {
         efforts: a.efforts.clone(),
         models: a.models.iter().map(model).collect(),
         checked_at: a.checked_at.map(|at| at as f64),
+        removable: a.removable,
+        health: a.health.as_ref().map(|health| ProviderHealthView {
+            state: health.state.into(),
+            installed: health.installed,
+            auth_status: health.auth.status.into(),
+            auth_type: text(&health.auth.kind),
+            auth_label: text(&health.auth.label),
+            email: text(&health.auth.email),
+            message: health.message.map(Into::into),
+        }),
     }
 }
 
@@ -571,9 +605,14 @@ fn text(value: &Option<String>) -> String {
     value.clone().unwrap_or_default()
 }
 
-fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
+fn agent_settings(a: &AgentSettings, settings: &Settings) -> AgentSettingsView {
+    let provider = settings.provider_instances.get(&a.agent_id);
     AgentSettingsView {
         agent_id: a.agent_id.clone(),
+        display_name: provider.map(|p| text(&p.display_name)).unwrap_or_default(),
+        shadow_home_path: provider
+            .map(|p| text(&p.config.shadow_home_path))
+            .unwrap_or_default(),
         enabled: a.enabled,
         binary_path: text(&a.binary_path),
         home_dir: text(&a.home_dir),
@@ -588,6 +627,16 @@ fn agent_settings(a: &AgentSettings) -> AgentSettingsView {
             .collect(),
         custom_models: a.custom_models.clone(),
         hidden_models: a.hidden_models.clone(),
+        favorite_models: a.favorite_models.clone(),
+        model_order: a.model_order.clone(),
+        custom_model_names: a
+            .custom_model_names
+            .iter()
+            .map(|(model_id, name)| CustomModelNameView {
+                model_id: model_id.clone(),
+                name: name.clone(),
+            })
+            .collect(),
         default_model: text(&a.default_model),
         default_effort: text(&a.default_effort),
         service_tier: text(&a.service_tier),
@@ -606,7 +655,18 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
-        agents: s.agents.iter().map(agent_settings).collect(),
+        agents: s
+            .agents
+            .iter()
+            .map(|agent| agent.agent_id.as_str())
+            .chain(
+                s.provider_instances
+                    .keys()
+                    .filter(|id| s.agent(id).is_none())
+                    .map(String::as_str),
+            )
+            .map(|id| agent_settings(&s.agent_or_default(id), s))
+            .collect(),
     }
 }
 

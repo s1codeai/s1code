@@ -322,6 +322,54 @@ mod tests {
     }
 
     #[test]
+    fn provider_settings_survive_snapshot_and_ignore_stale_updates() {
+        use s1_protocol::model::AgentKind;
+        use s1_protocol::settings::ProviderInstance;
+
+        let mut settings = Settings::default();
+        let mut provider = ProviderInstance::new(AgentKind::Codex);
+        provider.display_name = Some("Work".into());
+        settings
+            .provider_instances
+            .insert("codex-work".into(), provider);
+        let mut env = EnvState::from_snapshot(EnvSnapshot {
+            settings,
+            env_seq: 4,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+        });
+        assert_eq!(
+            env.settings().provider_instances["codex-work"]
+                .display_name
+                .as_deref(),
+            Some("Work")
+        );
+        assert!(
+            !env.apply(
+                3,
+                EnvEvent::SettingsChanged {
+                    settings: Settings::default()
+                }
+            )
+            .settings
+        );
+        assert!(
+            env.apply(
+                5,
+                EnvEvent::SettingsChanged {
+                    settings: Settings::default()
+                }
+            )
+            .settings
+        );
+        assert!(env.settings().provider_instances.is_empty());
+    }
+
+    #[test]
     fn worktree_options_use_listed_refs_and_the_latest_available_checkout() {
         use s1_protocol::settings::{ThreadEnvMode, WorktreeLaunchSettings};
         use s1_protocol::workbench::{GitRef, GitRefs, ProjectWorktreeRefs};

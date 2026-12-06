@@ -10,7 +10,7 @@ use s1_protocol::model::{
     ModelInfo, ProviderCatalog, ProviderSkill, ServiceTier, SkillScope, SlashCommand,
     SlashCommandInput,
 };
-use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
+use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -427,6 +427,38 @@ pub fn account_authenticated(account: Option<&Value>) -> bool {
         || non_empty(account, "subscriptionType").is_some()
 }
 
+fn account_metadata(account: Option<&Value>, custom_endpoint: bool) -> ProviderAccount {
+    let account = account.unwrap_or(&Value::Null);
+    let email = non_empty(account, "email");
+    let (kind, label) = if custom_endpoint {
+        (Some("customEndpoint".into()), None)
+    } else if account["apiProvider"] == "bedrock" {
+        (Some("bedrock".into()), Some("Amazon Bedrock".into()))
+    } else if non_empty(account, "apiKeySource").is_some_and(|source| source != "none") {
+        (Some("apiKey".into()), Some("Claude API Key".into()))
+    } else if let Some(plan) = non_empty(account, "subscriptionType") {
+        let normalized = plan.to_ascii_lowercase().replace([' ', '_', '-'], "");
+        let product = match normalized.as_str() {
+            "claudemaxsubscription" | "claudemax5xsubscription" | "max" | "maxplan" | "max5" => {
+                "Max"
+            }
+            "claudemax20xsubscription" | "max20" => "Ultra",
+            "claudeenterprisesubscription" | "enterprise" => "Enterprise",
+            "claudeteamsubscription" | "team" => "Team",
+            "claudeprosubscription" | "pro" => "Pro",
+            "claudefreesubscription" | "free" => "Free",
+            _ => plan.as_str(),
+        };
+        (
+            Some(plan.clone()),
+            Some(format!("Claude {product} Subscription")),
+        )
+    } else {
+        (None, None)
+    };
+    ProviderAccount { kind, label, email }
+}
+
 pub fn custom_endpoint_host(base_url: Option<&str>) -> Option<String> {
     let url = base_url?.trim();
     let lower = url.to_ascii_lowercase();
@@ -489,9 +521,25 @@ pub async fn check_status(launch: &LaunchCommand) -> ProviderStatus {
         custom_endpoint_host(env.get("ANTHROPIC_BASE_URL").map(String::as_str)).is_some();
     let authenticated = custom_endpoint || account_authenticated(account.as_ref());
     ProviderStatus {
-        account: Default::default(),
+        account: account_metadata(account.as_ref(), custom_endpoint),
         version,
-        authenticated: Some(authenticated),
+        authenticated: if authenticated
+            && !custom_endpoint
+            && account.as_ref().is_none_or(|account| {
+                [
+                    "apiProvider",
+                    "email",
+                    "subscriptionType",
+                    "apiKeySource",
+                    "tokenSource",
+                ]
+                .iter()
+                .all(|key| non_empty(account, key).is_none_or(|v| v == "none" || v == "firstParty"))
+            }) {
+            None
+        } else {
+            Some(authenticated)
+        },
         models,
         ..installed
     }

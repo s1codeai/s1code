@@ -29,8 +29,7 @@ pub(crate) async fn refresh_thread(
         && thread.worktree_path.is_none()
         && shared
             .launcher
-            .registry()
-            .get(&thread.agent_id)
+            .spec(&thread.agent_id)
             .is_some_and(|spec| spec.kind == s1_protocol::model::AgentKind::Fake)
     {
         return Ok(thread.git_status);

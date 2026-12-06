@@ -274,6 +274,29 @@ impl AgentKind {
     pub fn as_str(self) -> &'static str {
         unit_name(&self)
     }
+
+    pub fn home_variable(self) -> Option<&'static str> {
+        match self {
+            Self::Claude => Some("CLAUDE_CONFIG_DIR"),
+            Self::Codex => Some("CODEX_HOME"),
+            Self::Dsh => Some("DSH_HOME"),
+            Self::Pi => Some("PI_CODING_AGENT_DIR"),
+            _ => None,
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Acp => "Custom ACP agent",
+            Self::Agy => "Gemini",
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Dsh => "DeepSeek Harness",
+            Self::Fake => "Fake Agent",
+            Self::Opencode => "OpenCode",
+            Self::Pi => "pi",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,6 +351,54 @@ impl Capabilities {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderState {
+    Ready,
+    Warning,
+    Error,
+    Disabled,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderAuthStatus {
+    Authenticated,
+    Unauthenticated,
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderAuth {
+    pub status: ProviderAuthStatus,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderStatusMessage {
+    CliMissing,
+    SignInRequired,
+    SignInUnchecked,
+    CheckIncomplete,
+    ShadowHomeInvalid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderHealth {
+    pub state: ProviderState,
+    pub installed: bool,
+    pub auth: ProviderAuth,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<ProviderStatusMessage>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentInfo {
     #[serde(default = "Capabilities::native")]
@@ -349,6 +420,10 @@ pub struct AgentInfo {
     pub efforts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checked_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<ProviderHealth>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removable: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -38,6 +38,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
     };
     let output = Command::new(&command.program)
         .args(args)
+        .args(&command.args)
         .env_clear()
         .envs(&command.env)
         .stdin(Stdio::null())
@@ -52,7 +53,7 @@ async fn probe_models_command(command: LaunchCommand, args: &[String]) -> Provid
             },
             installed: true,
             version,
-            authenticated: Some(output.status.success()),
+            authenticated: None,
             models: String::from_utf8_lossy(&output.stdout)
                 .lines()
                 .filter_map(|line| {

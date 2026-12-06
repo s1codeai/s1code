@@ -3,6 +3,7 @@ import { batch, signal, untracked, type Signal } from "nsh";
 import {
   Client,
   type ActionResult,
+  type AgentKind,
   type AgentSettingsView,
   type AgentView,
   type AnswerView,
@@ -274,6 +275,8 @@ export function agentSettings(agentId: string): AgentSettingsView {
   return (
     settingsSignal().agents.find((agent) => agent.agentId === agentId) ?? {
       agentId,
+      displayName: "",
+      shadowHomePath: "",
       enabled: true,
       binaryPath: "",
       homeDir: "",
@@ -281,6 +284,9 @@ export function agentSettings(agentId: string): AgentSettingsView {
       env: [],
       customModels: [],
       hiddenModels: [],
+      favoriteModels: [],
+      modelOrder: [],
+      customModelNames: [],
       defaultModel: "",
       defaultEffort: "",
       serviceTier: "",
@@ -298,6 +304,9 @@ function wireAgent(agent: AgentSettingsView) {
     env: Object.fromEntries(agent.env.filter((pair) => pair.key.trim()).map((pair) => [pair.key.trim(), pair.value])),
     custom_models: agent.customModels,
     hidden_models: agent.hiddenModels,
+    favorite_models: agent.favoriteModels,
+    model_order: agent.modelOrder,
+    custom_model_names: Object.fromEntries(agent.customModelNames.map(({ modelId, name }) => [modelId, name])),
     default_model: agent.defaultModel,
     default_effort: agent.defaultEffort,
     service_tier: agent.serviceTier,
@@ -311,6 +320,39 @@ function updateSettings(patch: Record<string, unknown>): Promise<ActionResult> {
 export function saveAgentSettings(agentId: string, change: Partial<AgentSettingsView>): Promise<ActionResult> {
   return updateSettings({ agents: [wireAgent({ ...agentSettings(agentId), ...change, agentId })] });
 }
+
+export function saveProvider(
+  operation: "create" | "upsert",
+  instanceId: string,
+  driver: AgentKind,
+  fields: Partial<AgentSettingsView>,
+): Promise<ActionResult> {
+  const current = { ...agentSettings(instanceId), ...fields };
+  return updateSettings({
+    provider_instance_mutation: {
+      operation,
+      instance_id: instanceId,
+      instance: {
+        driver,
+        display_name: current.displayName,
+        enabled: current.enabled,
+        environment: Object.fromEntries(current.env.map(({ key, value }) => [key, value])),
+        config: {
+          binary_path: current.binaryPath,
+          home_path: current.homeDir,
+          launch_args: current.launchArgs,
+          shadow_home_path: current.shadowHomePath,
+        },
+      },
+    },
+  });
+}
+
+export function removeProvider(instanceId: string): Promise<ActionResult> {
+  return updateSettings({ provider_instance_mutation: { operation: "remove", instance_id: instanceId } });
+}
+
+export const refreshProvider = (instanceId: string) => Client.refreshProvider(LOCAL, instanceId);
 
 export type ChatDefaultsChange = { agentId?: string; permission?: PermissionMode; followUp?: FollowUp };
 

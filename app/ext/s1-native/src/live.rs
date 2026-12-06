@@ -137,7 +137,7 @@ fn apply(generation: u64, batch: Vec<Update>) -> Option<(FrameChange, bool)> {
                     live.link = link;
                     continue;
                 }
-                Update::Snapshot(snapshot) => live.store.reset_env(snapshot),
+                Update::Snapshot(snapshot) => live.store.reset_env(*snapshot),
                 Update::Event(frame) => {
                     crate::terminal::on_frame(&frame);
                     live.store.apply_frame(&frame)

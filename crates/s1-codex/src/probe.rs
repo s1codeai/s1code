@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use s1_protocol::model::ProviderCatalog;
-use s1_provider::{Env, LaunchCommand, ProviderStatus, expand_home};
+use s1_provider::{Env, LaunchCommand, ProviderAccount, ProviderStatus, expand_home};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -31,6 +31,43 @@ pub fn probe_env(env: &Env) -> Env {
     env
 }
 
+fn account_metadata(account: &Value) -> ProviderAccount {
+    let kind = account.get("type").and_then(Value::as_str);
+    let label = match kind {
+        Some("apiKey") => Some("OpenAI API Key"),
+        Some("amazonBedrock") => Some("Amazon Bedrock"),
+        Some("gcp") => Some("Google Cloud Vertex AI"),
+        Some("chatgpt") => match account.get("planType").and_then(Value::as_str) {
+            Some("free") => Some("ChatGPT Free Subscription"),
+            Some("go") => Some("ChatGPT Go Subscription"),
+            Some("plus") => Some("ChatGPT Plus Subscription"),
+            Some("pro") => Some("ChatGPT Pro 200 Subscription"),
+            Some("prolite") => Some("ChatGPT Pro 100 Subscription"),
+            Some("promax") => Some("ChatGPT Pro 500 Subscription"),
+            Some("self_serve_business_prolite") => Some("ChatGPT Business Premium Subscription"),
+            Some("team" | "self_serve_business_usage_based" | "business") => {
+                Some("ChatGPT Business Subscription")
+            }
+            Some(
+                "ent26" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" | "enterprise",
+            ) => Some("ChatGPT Enterprise Subscription"),
+            Some("edu" | "edu_plus" | "edu_pro") => Some("ChatGPT Edu Subscription"),
+            Some("unknown") => Some("ChatGPT Subscription"),
+            _ => None,
+        },
+        _ => None,
+    };
+    ProviderAccount {
+        kind: kind.map(str::to_owned),
+        label: label.map(str::to_owned),
+        email: account
+            .get("email")
+            .and_then(Value::as_str)
+            .filter(|_| kind == Some("chatgpt"))
+            .map(str::to_owned),
+    }
+}
+
 pub fn status_from_account(version: Option<String>, account: &Value) -> ProviderStatus {
     let signed_in = account.get("account").is_some_and(|a| !a.is_null());
     let requires_auth = account.get("requiresOpenaiAuth").and_then(Value::as_bool) == Some(true);
@@ -42,7 +79,7 @@ pub fn status_from_account(version: Option<String>, account: &Value) -> Provider
         None
     };
     ProviderStatus {
-        account: Default::default(),
+        account: account_metadata(&account["account"]),
         installed: true,
         version,
         authenticated,
@@ -184,7 +221,11 @@ mod tests {
         assert_eq!(
             ready,
             ProviderStatus {
-                account: Default::default(),
+                account: ProviderAccount {
+                    kind: Some("chatgpt".into()),
+                    label: Some("ChatGPT Plus Subscription".into()),
+                    email: Some("a@b".into()),
+                },
                 installed: true,
                 version: Some("0.172.0".into()),
                 authenticated: Some(true),

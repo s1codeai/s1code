@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const shots = "shots/settings";
+const shots = "app/shots/settings";
 
 async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Promise<boolean> {
   try {
@@ -10,6 +10,28 @@ async function capture(app: Awaited<ReturnType<typeof open>>, name: string): Pro
     console.log(`[settings] screenshot ${name} failed: ${String(error)}`);
     return false;
   }
+}
+
+for (const locale of ["en", "zh-CN"]) {
+  test(`provider settings in light and dark in ${locale}`, async () => {
+    const app = await open("../App.tsx", { width: 1200, height: 860, storage: { locale } });
+    await app.waitFor("id:sidebar", { timeout: 20000 });
+    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-providers");
+    await app.waitFor("id:provider-row-codex");
+    await app.press("id:provider-row-codex");
+    await app.waitFor("id:provider-detail-codex >> id:provider-codex-shadowHomePath");
+    await app.waitFor(locale === "en" ? "text:Authenticated · ChatGPT Plus Subscription" : "text:已认证 · ChatGPT Plus Subscription");
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`${shots}-providers-${locale}-${theme}.png`);
+    }
+    await app.press("id:provider-add");
+    await app.press("id:provider-driver-codex");
+    await app.press("id:provider-wizard-next");
+    await app.waitFor("id:provider-wizard-shadowHomePath");
+    await app.screenshot(`${shots}-provider-wizard-${locale}.png`);
+  }, 90000);
 }
 
 test("live settings pages", async () => {
@@ -25,18 +47,12 @@ test("live settings pages", async () => {
   await capture(app, "02-general-select-open");
   await app.press("id:setting-locale-en");
   await app.wait(5000);
-  for (const page of ["agents", "models", "chat", "workspaces", "archived", "shortcuts", "environment", "about"]) {
+  for (const page of ["providers", "chat", "workspaces", "archived", "shortcuts", "environment", "about"]) {
     await app.press(`id:settings-nav-${page}`);
     await app.wait(500);
     await capture(app, `03-${page}`);
   }
   await app.setColorScheme("dark");
-  await app.press("id:settings-nav-models");
-  await app.wait(400);
-  await capture(app, "04-models-dark");
-  await app.press("id:settings-nav-agents");
-  await app.wait(400);
-  await capture(app, "05-agents-dark");
   await app.setColorScheme("light");
   await app.press("id:settings-back");
   await app.wait(400);

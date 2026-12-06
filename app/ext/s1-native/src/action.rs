@@ -42,6 +42,7 @@ pub struct ThreadPatch {
 pub enum Action {
     UpdateSettings(SettingsUpdateParams),
     RefreshAgents,
+    RefreshProvider(String),
     RestartDaemon,
     CreateProject {
         workspace_root: String,
@@ -133,6 +134,14 @@ pub async fn perform(session: Session, action: Action) -> ActionResult {
     match action {
         Action::UpdateSettings(params) => done(session.request::<SettingsUpdate>(&params).await),
         Action::RefreshAgents => done(session.request::<AgentRefresh>(&Empty {}).await),
+        Action::RefreshProvider(instance_id) => {
+            use s1_protocol::ops::{ProviderRefresh, ProviderRefreshParams};
+            done(
+                session
+                    .request::<ProviderRefresh>(&ProviderRefreshParams { instance_id })
+                    .await,
+            )
+        }
         Action::RestartDaemon => restart_daemon(session).await,
         Action::CreateProject { workspace_root } => create_project(session, workspace_root).await,
         Action::EnsureScratchProject => {

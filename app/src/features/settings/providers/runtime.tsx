@@ -1,0 +1,71 @@
+import { View } from "nsh";
+import { t } from "nsh/i18n";
+import type { AgentKind, AgentSettingsView } from "../../../store/client";
+import { TextField } from "../../../ui/TextField";
+import { Txt } from "../../../ui/Txt";
+
+export const drivers = ["claude", "codex", "agy", "dsh", "pi", "opencode", "acp"] as const;
+
+export function driverName(kind: AgentKind): string {
+  switch (kind) {
+    case "claude": return "Claude Code";
+    case "codex": return "Codex";
+    case "agy": return "Gemini";
+    case "dsh": return "DeepSeek Harness";
+    case "pi": return "pi";
+    case "opencode": return "OpenCode";
+    case "acp": return t("settings.provider.customAcp");
+    case "fake": return "Fake Agent";
+  }
+}
+
+const homes: Partial<Record<AgentKind, [string, string]>> = {
+  claude: ["CLAUDE_CONFIG_DIR", "~/.claude"],
+  codex: ["CODEX_HOME", "~/.codex"],
+  dsh: ["DSH_HOME", "~/.dsh"],
+  pi: ["PI_CODING_AGENT_DIR", "~/.pi/agent"],
+};
+
+export function RuntimeFields(props: {
+  kind: AgentKind;
+  config: RuntimeValues;
+  onChange: (field: keyof RuntimeValues, value: string) => void;
+  draft?: boolean;
+  disabled?: boolean;
+  id: string;
+}) {
+  const field = (key: keyof RuntimeValues, label: string, placeholder: string, hint?: string) => (
+    <View class="gap-1.5">
+      <Txt>{label}</Txt>
+      <If when={hint}>{(detail) => <Txt size="small" tone="3">{detail()}</Txt>}</If>
+      <View class="flex-row">
+        <TextField
+          mono
+          width="full"
+          label={label}
+          placeholder={placeholder}
+          value={props.config[key]}
+          disabled={props.disabled}
+          testID={`${props.id}-${key}`}
+          onCommit={props.draft ? undefined : (value) => props.onChange(key, value)}
+          onEdit={props.draft ? (value) => props.onChange(key, value) : undefined}
+        />
+      </View>
+    </View>
+  );
+  return (
+    <View class="gap-3">
+      {field("binaryPath", props.kind === "acp" ? t("settings.provider.command") : t("settings.agent.executable"), props.kind === "acp" ? "" : props.kind)}
+      <If when={homes[props.kind]}>
+        {(home) => field("homeDir", t("settings.provider.home", { variable: home()[0] }), home()[1])}
+      </If>
+      <If when={props.kind === "codex"}>
+        {field("shadowHomePath", t("settings.provider.shadowHome"), "~/.codex-s1/work", t("settings.provider.shadowHomeHint"))}
+      </If>
+      {field("launchArgs", t("settings.agent.launchArgs"), props.kind === "codex" ? "-c model_verbosity=low" : "", t("settings.agent.launchArgsHint"))}
+    </View>
+  );
+}
+
+export type RuntimeValues = Pick<AgentSettingsView, "binaryPath" | "homeDir" | "shadowHomePath" | "launchArgs">;
+export const emptyRuntime: RuntimeValues = { binaryPath: "", homeDir: "", shadowHomePath: "", launchArgs: "" };

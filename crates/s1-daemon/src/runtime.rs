@@ -606,8 +606,7 @@ impl Runtime {
         let mount = self
             .shared
             .launcher
-            .registry()
-            .get(&thread.agent_id)
+            .spec(&thread.agent_id)
             .and_then(|spec| self.shared.mcp.mount(&thread, spec.kind));
         let (mcp, instructions) = match mount {
             Some(mount) => (Some(mount.server), mount.instructions),
