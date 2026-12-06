@@ -17,8 +17,8 @@ Run the narrowest command that covers the change. Commits and pushes run no full
 | Screenshots | `./scripts/shots.sh settings` or `polish` | `LIVE_TESTS` captures in `app/shots/` |
 | Visual sweep | `cargo xtask test-app app/visual/walk.test.tsx --target macos` | 3 widths × 2 themes × 2 locales |
 | Real provider smoke | `cargo test -p s1-claude --test live -- --ignored` | One message to the logged-in CLI (also `-p s1-codex`); uses quota, never in CI |
-| Rust CI | `cargo xtask ci` | `lint`, then `clippy --locked -D warnings` and `test --locked` for the workspace |
-| App CI | `cargo xtask check-app` | `s1-native` clippy, `nsh check`, `nsh build` with the warning gate, headless tests |
+| Rust CI | `cargo xtask ci` | `lint`, then production clippy, `clippy --locked -D warnings` for all targets, and `test --locked` for the workspace |
+| App CI | `cargo xtask check-app` | `s1-native` clippy (all targets, then production), `nsh check`, `nsh build` with the warning gate, headless tests |
 | Native window | `./scripts/native.sh <port>` | Window, focus, shortcuts, IME. Only when the developer asks |
 | Local release | `./scripts/package-macos.sh` | Ad hoc signed `target/macos/s1code.app`. Only when the developer asks |
 
@@ -40,6 +40,8 @@ Every diagnostic names its rule and the fix, so this table only says where each 
 | `check-docs` | Docs in the wrong language for their reader; a repository path that does not exist | `xtask/src/{doc_lang,doc_paths}.rs` |
 | `roadmap check` | Stale generated roadmap, edits to a sealed revision | `xtask/src/roadmap/` |
 | `check-icons` | Icon format, margins, registry sync, unused icons, stale generated files | `xtask/src/icons/`, [ICONS.md](./ICONS.md) |
+
+Production clippy is a second pass over library and binary targets only, so tests stay free to use `unwrap()` and long scenarios. Its lints are `PRODUCTION_LINTS` in `xtask/src/ci.rs`: no function over 100 lines, no `unwrap()`, and no `_` arm that stands for a single enum variant. Run it alone with `cargo clippy --workspace --lib --bins -- -D clippy::too_many_lines -D clippy::unwrap_used -D clippy::match_wildcard_for_single_variants`.
 
 Generated files are never edited by hand:
 

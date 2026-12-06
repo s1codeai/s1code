@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
 use fancy_regex::Regex;
@@ -53,6 +54,7 @@ const HOMES: &[Home] = &[
             "crates/s1-claude",
             "crates/s1-client-core",
             "crates/s1-codex",
+            "crates/s1-daemon",
             "crates/s1-opencode",
             "crates/s1-pi",
             "crates/s1-protocol",
@@ -61,7 +63,7 @@ const HOMES: &[Home] = &[
         ],
         extensions: RUST,
         code: Code::Tests,
-        homes: &[],
+        homes: &["crates/s1-daemon/tests/mcp.rs"],
         fix: "wait for the event, channel, or paused-clock advance the test depends on instead of sleeping",
     },
     Home {
@@ -120,11 +122,19 @@ const HOMES: &[Home] = &[
     },
 ];
 
+static TEST_MODULE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"#\[cfg\(test\)\]\s*(pub(\([a-z]+\))?\s+)?mod\b").expect("test module pattern")
+});
+
 fn test_start(path: &str, text: &str) -> Option<usize> {
     if path.contains("/tests/") {
         return Some(0);
     }
-    text.find("#[cfg(test)]")
+    TEST_MODULE
+        .find(text)
+        .ok()
+        .flatten()
+        .map(|found| found.start())
 }
 
 fn violations(home: &Home, pattern: &Regex, path: &str, text: &str) -> Vec<String> {
@@ -231,6 +241,8 @@ mod tests {
         assert_eq!(found(Code::Tests, "src/a.rs", text).len(), 1);
         assert_eq!(found(Code::Tests, "crates/x/tests/a.rs", text).len(), 2);
         assert!(found(Code::Tests, "src/a.rs", "fn a() { sleep(1); }\n").is_empty());
+        let gated_item = "#[cfg(test)]\nconst A: u8 = 1;\nfn a() { sleep(1); }\n";
+        assert!(found(Code::Tests, "src/a.rs", gated_item).is_empty());
     }
 
     #[test]
