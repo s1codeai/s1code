@@ -461,7 +461,7 @@ impl Settings {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remember_model: Option<crate::model_selection::ModelSelection>,
+    pub remember_model: Option<crate::model_selection::ModelMemoryUpdate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub usage_price_overrides: BTreeMap<String, Option<UsagePrice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

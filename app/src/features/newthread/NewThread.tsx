@@ -315,9 +315,11 @@ function Compose() {
     }
   };
   const choose = (selection: ModelSelectionView) => {
+    const previous = chosenModel();
+    const optionsOnly = previous?.agentId === selection.agentId && previous.modelId === selection.modelId;
     modelChoice.set({ revision: newDraftRevision(), selection });
     clearDraftAgent();
-    reportAsync(rememberModel(selection));
+    reportAsync(rememberModel(selection, optionsOnly));
   };
   return (
     <View class="relative w-full gap-2">

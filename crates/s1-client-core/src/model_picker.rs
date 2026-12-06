@@ -201,20 +201,49 @@ mod tests {
                 service_tier: Some("fast".into()),
             },
         );
-        settings.model_memory.remember(sonnet.clone());
+        settings.model_memory.remember(sonnet.clone(), false);
         let codex_pick = picker_selection(&settings, &codex, Some("gpt"), Some(&sonnet));
         assert_eq!(codex_pick.options.effort.as_deref(), Some("low"));
         assert_eq!(codex_pick.options.service_tier, None);
-        settings.model_memory.remember(codex_pick.clone());
+        settings.model_memory.remember(codex_pick.clone(), false);
         let browsed = picker_selection(&settings, &claude, None, Some(&codex_pick));
         assert_eq!(browsed, sonnet);
         let opus = picker_selection(&settings, &claude, Some("opus"), Some(&sonnet));
         assert_eq!(opus.options.effort.as_deref(), Some("low"));
         assert_eq!(opus.options.service_tier.as_deref(), Some("default"));
-        settings.model_memory.remember(opus.clone());
+        settings.model_memory.remember(opus.clone(), false);
         assert_eq!(
             picker_selection(&settings, &claude, Some("sonnet"), Some(&opus)),
             sonnet
+        );
+    }
+
+    #[test]
+    fn changing_options_on_an_older_model_keeps_the_last_model_selection() {
+        let claude = agent(
+            "claude",
+            "Claude",
+            vec![
+                model("opus", &["low", "high"], Some("low"), true),
+                model("sonnet", &["low", "high"], Some("low"), true),
+            ],
+        );
+        let mut settings = Settings::default();
+        let sonnet = picker_selection(&settings, &claude, Some("sonnet"), None);
+        settings.model_memory.remember(sonnet.clone(), false);
+        let opus = selection(
+            &claude,
+            "opus".into(),
+            ModelOptions {
+                effort: Some("high".into()),
+                service_tier: Some("fast".into()),
+            },
+        );
+        settings.model_memory.remember(opus.clone(), true);
+        assert_eq!(picker_selection(&settings, &claude, None, None), sonnet);
+        assert_eq!(
+            picker_selection(&settings, &claude, Some("opus"), None),
+            opus
         );
     }
 
@@ -227,7 +256,7 @@ mod tests {
         );
         let mut settings = Settings::default();
         let mut own = picker_selection(&settings, &claude, Some("opus"), None);
-        settings.model_memory.remember(own.clone());
+        settings.model_memory.remember(own.clone(), false);
         own.options.effort = Some("high".into());
         own.options.service_tier = Some("fast".into());
         assert_eq!(
@@ -261,7 +290,7 @@ mod tests {
             new_thread_selection(&settings, &agents, None, None, None),
             Some(codex_choice.clone())
         );
-        settings.model_memory.remember(claude_choice.clone());
+        settings.model_memory.remember(claude_choice.clone(), false);
         assert_eq!(
             new_thread_selection(&settings, &agents, None, None, None),
             Some(claude_choice.clone())
@@ -310,11 +339,14 @@ mod tests {
             vec![model("gpt", &["medium"], Some("medium"), false)],
         );
         let mut settings = Settings::default();
-        settings.model_memory.remember(ModelSelection {
-            agent_id: "codex".into(),
-            model_id: "retired".into(),
-            options: ModelOptions::default(),
-        });
+        settings.model_memory.remember(
+            ModelSelection {
+                agent_id: "codex".into(),
+                model_id: "retired".into(),
+                options: ModelOptions::default(),
+            },
+            false,
+        );
         settings.model_memory.options_by_model_by_agent.insert(
             "codex".into(),
             BTreeMap::from([(

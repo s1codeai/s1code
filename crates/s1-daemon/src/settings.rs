@@ -186,7 +186,8 @@ impl SettingsStore {
             mutate_provider(&mut next, mutation, &known_agent)?;
         }
         let known = |id: &str| next.provider_instances.contains_key(id) || known_agent(id);
-        if let Some(selection) = params.remember_model {
+        if let Some(update) = params.remember_model {
+            let selection = update.selection;
             if !known(&selection.agent_id) {
                 return Err(
                     RpcError::new(ErrorCode::AgentNotFound).with("agent_id", selection.agent_id)
@@ -195,7 +196,7 @@ impl SettingsStore {
             if selection.model_id.len() > 512 || selection.model_id.chars().any(char::is_control) {
                 return Err(invalid("model_id"));
             }
-            next.model_memory.remember(selection);
+            next.model_memory.remember(selection, update.options_only);
         }
         if let Some(defaults) = params.defaults {
             if let Some(id) = &defaults.agent_id

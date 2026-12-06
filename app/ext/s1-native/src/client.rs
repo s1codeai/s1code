@@ -182,9 +182,16 @@ impl Client {
         .flatten()
     }
 
-    pub async fn remember_model(env_id: String, selection: ModelSelectionView) -> ActionResult {
+    pub async fn remember_model(
+        env_id: String,
+        selection: ModelSelectionView,
+        options_only: bool,
+    ) -> ActionResult {
         let params = SettingsUpdateParams {
-            remember_model: Some(selection.into()),
+            remember_model: Some(s1_protocol::model_selection::ModelMemoryUpdate {
+                selection: selection.into(),
+                options_only,
+            }),
             ..SettingsUpdateParams::default()
         };
         run(&env_id, Ok(Action::UpdateSettings(Box::new(params)))).await

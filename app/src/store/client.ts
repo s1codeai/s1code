@@ -249,7 +249,7 @@ export function newThreadSelection(projectAgent?: string): ModelSelectionView | 
   return Client.newThreadSelection(projectAgent, draftAgent() ?? undefined, carriedModel()) ?? undefined;
 }
 
-export const rememberModel = (selection: ModelSelectionView) => Client.rememberModel(LOCAL, selection);
+export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolean) => Client.rememberModel(LOCAL, selection, optionsOnly);
 export const draftAgentId = () => draftAgent();
 export const newDraftRevision = () => draftRevision();
 export const clearDraftAgent = () => draftAgent.set(null);

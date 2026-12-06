@@ -67,6 +67,14 @@ impl From<&ThreadSummary> for ModelSelection {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelMemoryUpdate {
+    #[serde(flatten)]
+    pub selection: ModelSelection,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub options_only: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModelMemory {
@@ -76,10 +84,15 @@ pub struct ModelMemory {
 }
 
 impl ModelMemory {
-    pub fn remember(&mut self, selection: ModelSelection) {
+    pub fn remember(&mut self, selection: ModelSelection, options_only: bool) {
         self.active_agent = Some(selection.agent_id.clone());
-        self.last_model_by_agent
-            .insert(selection.agent_id.clone(), selection.model_id.clone());
+        let last_model = self
+            .last_model_by_agent
+            .entry(selection.agent_id.clone())
+            .or_insert_with(|| selection.model_id.clone());
+        if !options_only {
+            last_model.clone_from(&selection.model_id);
+        }
         self.options_by_model_by_agent
             .entry(selection.agent_id)
             .or_default()

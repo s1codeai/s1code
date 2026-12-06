@@ -16,7 +16,7 @@ use s1_protocol::event::ThreadEvent;
 use s1_protocol::ids::{ClientMsgId, ItemId, ThreadId};
 use s1_protocol::item::{Item, ItemBody, SystemCode};
 use s1_protocol::model::{AgentKind, Capabilities, ServiceTier, ThreadStatus};
-use s1_protocol::model_selection::{ModelOptions, ModelSelection};
+use s1_protocol::model_selection::{ModelMemoryUpdate, ModelOptions, ModelSelection};
 use s1_protocol::ops::{
     MessageSend, MessageSendParams, ProjectCreate, ProjectCreateParams, SettingsUpdate,
     ThreadCreate, ThreadCreateParams, ThreadHistory, ThreadHistoryParams, ThreadUpdate,
@@ -351,13 +351,16 @@ async fn model_memory_and_independent_thread_tiers_survive_reconnect() {
         client
             .handle
             .request::<SettingsUpdate>(&SettingsUpdateParams {
-                remember_model: Some(ModelSelection {
-                    agent_id: "fake".into(),
-                    model_id: "profile".into(),
-                    options: ModelOptions {
-                        service_tier: Some(tier.into()),
-                        ..Default::default()
+                remember_model: Some(ModelMemoryUpdate {
+                    selection: ModelSelection {
+                        agent_id: "fake".into(),
+                        model_id: "profile".into(),
+                        options: ModelOptions {
+                            service_tier: Some(tier.into()),
+                            ..Default::default()
+                        },
                     },
+                    options_only: false,
                 }),
                 ..Default::default()
             })

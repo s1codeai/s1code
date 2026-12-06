@@ -1,4 +1,4 @@
-use s1_protocol::model_selection::ModelSelection;
+use s1_protocol::model_selection::{ModelMemoryUpdate, ModelSelection};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -752,13 +752,18 @@ impl Engine {
                             })?,
                     );
                 }
-                if let Some(selection) = params.remember_model.take() {
+                if let Some(update) = &mut params.remember_model {
                     let agent = self
                         .agents()
                         .into_iter()
-                        .find(|agent| agent.agent_id == selection.agent_id)
+                        .find(|agent| agent.agent_id == update.selection.agent_id)
                         .ok_or_else(|| RpcError::new(ErrorCode::AgentNotFound))?;
-                    params.remember_model = Some(selection.normalized(&agent));
+                    update.selection.options = update.selection.options.clone().normalized(
+                        agent
+                            .models
+                            .iter()
+                            .find(|model| model.model_id == update.selection.model_id),
+                    );
                 }
                 let memory_only = params.remember_model.is_some()
                     && params
@@ -1320,13 +1325,18 @@ impl Engine {
             }
             ThreadUpdate::NAME => {
                 let params = request.params::<ThreadUpdate>()?;
-                let thread = self.update_thread(&params).await?;
-                if params.model_id.is_some()
+                let remembers = params.model_id.is_some()
                     || params.effort.is_some()
                     || params.service_tier.is_some()
-                    || params.agent_id.is_some()
-                {
-                    self.remember_thread_selection(&thread);
+                    || params.agent_id.is_some();
+                let before = remembers
+                    .then(|| self.store().thread(&params.thread_id))
+                    .transpose()?;
+                let thread = self.update_thread(&params).await?;
+                if let Some(before) = before {
+                    let options_only =
+                        before.agent_id == thread.agent_id && before.model_id == thread.model_id;
+                    self.remember_thread_selection(&thread, options_only);
                 }
                 to_value(Ok(thread))
             }
@@ -1412,7 +1422,7 @@ impl Engine {
             .map(|_| tier)
     }
 
-    fn remember_thread_selection(&self, thread: &ThreadSummary) {
+    fn remember_thread_selection(&self, thread: &ThreadSummary, options_only: bool) {
         let Some(agent) = self
             .agents()
             .into_iter()
@@ -1425,7 +1435,10 @@ impl Engine {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let params = s1_protocol::settings::SettingsUpdateParams {
-            remember_model: Some(ModelSelection::from(thread).normalized(&agent)),
+            remember_model: Some(ModelMemoryUpdate {
+                selection: ModelSelection::from(thread).normalized(&agent),
+                options_only,
+            }),
             ..Default::default()
         };
         match self
