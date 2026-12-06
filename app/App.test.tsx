@@ -739,6 +739,7 @@ test("the provider wizard configures Codex and creates and removes a custom ACP 
   await app.press("id:setting-health-interval-5");
   await app.waitFor("id:setting-health-interval >> text:5 min");
   await app.press("id:provider-add");
+  await app.waitFor("id:provider-driver-codex");
   await app.keyboard.press("escape");
   await app.waitFor("id:provider-wizard", { state: "gone" });
   expect(app.shows("id:settings-page-providers")).toBe(true);
