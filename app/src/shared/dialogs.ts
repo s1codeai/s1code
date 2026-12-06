@@ -1,0 +1,67 @@
+import { signal } from "nsh";
+
+export type SettingsPage =
+  | "general"
+  | "providers"
+  | "chat"
+  | "workspaces"
+  | "archived"
+  | "usage"
+  | "shortcuts"
+  | "environment"
+  | "about";
+
+const drawer = signal(false);
+const searchDialog = signal(false);
+const settingsDialog = signal(false);
+const settingsSection = signal<SettingsPage>("general");
+
+export const drawerOpen = () => drawer();
+export const setDrawerOpen = (open: boolean) => drawer.set(open);
+export const searchOpen = () => searchDialog();
+export const setSearchOpen = (open: boolean) => searchDialog.set(open);
+export const settingsOpen = () => settingsDialog();
+
+const usageFocus = signal<"limits" | "tokens" | null>(null);
+
+export const usageSettingsFocus = () => usageFocus();
+
+export function openUsageSettings(section: "limits" | "tokens") {
+  openSettings("usage");
+  usageFocus.set(section);
+}
+
+const worktreeFocus = signal<string | true | null>(null);
+
+export const showWorktreeSettingsFirst = () => worktreeFocus() !== null;
+
+export const focusedWorktree = () => {
+  const focused = worktreeFocus();
+  return typeof focused === "string" ? focused : null;
+};
+
+export const setSettingsOpen = (open: boolean) => {
+  if (!open) {
+    worktreeFocus.set(null);
+    usageFocus.set(null);
+  }
+  settingsDialog.set(open);
+};
+
+export function focusWorktreeSettings(path?: string) {
+  openSettings("workspaces");
+  worktreeFocus.set(path ?? true);
+}
+
+export const settingsPage = () => settingsSection();
+
+export function openSettings(page?: SettingsPage) {
+  usageFocus.set(null);
+  if (page) settingsSection.set(page);
+  settingsDialog.set(true);
+}
+
+export function setSettingsPage(page: SettingsPage) {
+  usageFocus.set(null);
+  settingsSection.set(page);
+}

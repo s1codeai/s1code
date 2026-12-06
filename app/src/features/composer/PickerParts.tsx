@@ -1,8 +1,8 @@
 import { View, type JSX } from "nsh";
-import { Icon } from "./Icon";
-import { Kbd } from "./Kbd";
-import { Pressable } from "./Pressable";
-import { Txt } from "./Txt";
+import { Icon } from "../../ui/Icon";
+import { Kbd } from "../../ui/Kbd";
+import { Pressable } from "../../ui/Pressable";
+import { Txt } from "../../ui/Txt";
 
 export type RailTileProps = {
   showName?: boolean;

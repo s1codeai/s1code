@@ -1,4 +1,5 @@
-import { setColorScheme, signal, Storage } from "nsh";
+import { setColorScheme, signal } from "nsh";
+import { readStored, writeStored } from "../lib/persisted";
 
 export type ThemeChoice = "light" | "dark" | "system";
 
@@ -14,10 +15,10 @@ function apply(next: ThemeChoice) {
 
 export function chooseTheme(next: ThemeChoice) {
   apply(next);
-  Storage.setItem(storageKey, next).catch((error) => console.log(`[s1] theme save failed ${String(error)}`));
+  writeStored(storageKey, next).catch((error) => console.log(`[s1] theme save failed ${String(error)}`));
 }
 
 export async function restoreTheme() {
-  const saved = await Storage.getItem(storageKey).catch(() => null);
+  const saved = await readStored(storageKey);
   if (saved === "light" || saved === "dark" || saved === "system") apply(saved);
 }

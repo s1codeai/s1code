@@ -1,33 +1,25 @@
 import { t } from "nsh/i18n";
 import type { IconName } from "../../ui/icons";
-import {
-  allThreads,
-  composerDrafts,
-  cancelRunFor,
-  currentThread,
-  deleteThread,
-  sendMessageTo,
-  type ThreadView,
-} from "../../store/client";
-import { terminalClose, terminalList, terminalSupported } from "../../store/terminal";
+import { allThreads } from "../../store/session";
+import { composerDrafts, cancelRun, deleteThread, sendMessage } from "../../store/threads";
+import { currentThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
+import { terminalClose, terminalList } from "../../store/terminal";
 import { forkThread } from "../../store/workbench";
-import { askChoice, askConfirm } from "../shell/confirm";
-import { report } from "../shell/feedback";
+import { askChoice, askConfirm } from "../../shared/confirm";
+import { report } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
-  appendDraftContext,
   closeWorkbenchPane,
-  draftOf,
-  setDraft,
   forgetPane,
   openSideChat,
   openTerminalPane,
   openWorkbench,
-  requestDraftFocus,
   recentlyFocusedChats,
   toggleActiveKind,
   type WorkbenchPane,
-} from "../shell/state";
+} from "../../shared/panes";
+import { appendDraftContext, draftOf, setDraft, requestDraftFocus } from "../../shared/drafts";
 import { openTerminal } from "./TerminalPanel";
 import { sideScope } from "../thread/scope";
 import type { SelectionRecord } from "./selection";
@@ -51,7 +43,6 @@ export function launcherBlocked(kind: LauncherKind): string | null {
   const thread = currentThread();
   if (!thread) return t("workbench.launcher.noThread");
   if (kind === "pr") return t("workbench.launcher.prLater");
-  if (kind === "terminal" && !terminalSupported()) return t("workbench.launcher.terminalUnsupported");
   if (kind === "side") {
     if (isSideChat(thread)) return t("workbench.launcher.sideInSide");
     if (!thread.hasActivity) return t("workbench.launcher.sideNeedsMessage");
@@ -88,7 +79,7 @@ export async function newSideChat(question?: string): Promise<boolean> {
   if (!threadId) return false;
   openSideChat(threadId, thread.envId, thread.threadId);
   if (text) {
-    const sent = await sendMessageTo(thread.envId, threadId, text, false, context);
+    const sent = await sendMessage(thread.envId, threadId, text, false, context);
     if (!sent.ok) {
       report(sent);
       return false;
@@ -156,7 +147,7 @@ export async function closePane(pane: WorkbenchPane) {
         secondary: t("sideChat.keepRunning"),
       });
       if (choice === "cancel") return;
-      if (choice === "accept") void cancelRunFor(thread.envId, thread.threadId);
+      if (choice === "accept") void cancelRun(thread.envId, thread.threadId);
     }
   }
   closeWorkbenchPane(pane.id);

@@ -1,6 +1,6 @@
 import { View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentView, LimitsView } from "../../store/client";
+import type { AgentView, LimitsView } from "../../store/types";
 import { LevelBar } from "../../ui/ContextBar";
 import { Icon } from "../../ui/Icon";
 import { Pressable } from "../../ui/Pressable";

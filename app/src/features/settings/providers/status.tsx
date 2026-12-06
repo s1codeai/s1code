@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentView } from "../../../store/client";
+import type { AgentView } from "../../../store/types";
 import { Glyph, type GlyphKind } from "../../../ui/Glyph";
 import { Txt } from "../../../ui/Txt";
 import { statusGlyph, statusText } from "../common";

@@ -1,7 +1,8 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
-import { agents, saveChatDefaults, saveWorktreeLaunch, settings, source } from "../../../store/client";
+import { agents, settings, source } from "../../../store/session";
+import { saveChatDefaults, saveWorktreeLaunch } from "../../../store/settings";
 import { Segmented } from "../../../ui/Segmented";
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingsHeader } from "../../../ui/Setting";

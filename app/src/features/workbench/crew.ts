@@ -1,4 +1,4 @@
-import type { ThreadView } from "../../store/client";
+import type { ThreadView } from "../../store/types";
 
 export type CrewState = "running" | "waiting" | "failed" | "done" | "stopped" | "idle";
 

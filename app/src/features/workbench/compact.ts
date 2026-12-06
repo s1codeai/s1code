@@ -1,4 +1,6 @@
-import { agents, sendMessageTo, source, type ActionResult, type AgentView, type ThreadView } from "../../store/client";
+import { agents, source } from "../../store/session";
+import { sendMessage } from "../../store/threads";
+import type { ActionResult, AgentView, ThreadView } from "../../store/types";
 
 export const COMPACT_COMMAND = "/compact";
 
@@ -15,5 +17,5 @@ export function compactReady(thread: ThreadView): boolean {
 }
 
 export function compactThread(thread: ThreadView): Promise<ActionResult> {
-  return sendMessageTo(thread.envId, thread.threadId, COMPACT_COMMAND);
+  return sendMessage(thread.envId, thread.threadId, COMPACT_COMMAND);
 }

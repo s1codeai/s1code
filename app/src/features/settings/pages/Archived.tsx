@@ -2,12 +2,14 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText } from "../rows";
 import { formatStamp } from "../../../i18n/format";
-import { archivedThreads, projectOf, restoreThread, source, type ThreadView } from "../../../store/client";
+import { archivedThreads, projectOf, source } from "../../../store/session";
+import { restoreThread } from "../../../store/threads";
+import type { ThreadView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { SettingCard, SettingsHeader } from "../../../ui/Setting";
-import { persist } from "../../shell/feedback";
-import { workspaceName } from "../../shell/names";
+import { persist } from "../../../shared/feedback";
+import { workspaceName } from "../../../shared/names";
 import { deleteWithConfirm } from "../../sidebar/actions";
 import { prefs } from "../prefs";
 

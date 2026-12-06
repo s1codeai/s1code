@@ -1,18 +1,11 @@
 import { Notifications } from "nsh";
 import { t } from "nsh/i18n";
 import { prefs } from "../settings/prefs";
-import {
-  approvals,
-  onApprovalsChanged,
-  onThreadsChanged,
-  openThread,
-  threads,
-  type ApprovalView,
-  type ThreadStatus,
-  type ThreadView,
-} from "../../store/client";
+import { approvals, onApprovalsChanged, onThreadsChanged, threads } from "../../store/session";
+import { openThread } from "../../store/selection";
+import type { ApprovalView, ThreadStatus, ThreadView } from "../../store/types";
 import { approvalSubject } from "../composer/approvalText";
-import { agentName } from "./names";
+import { agentName } from "../../shared/names";
 
 const prefix = "approval:";
 const donePrefix = "done:";

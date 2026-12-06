@@ -1,11 +1,12 @@
 import { computed, keymap, Scroll, signal, type Signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { agentSettings, saveAgentSettings, type AgentView, type ModelView, type PermissionMode } from "../../store/client";
+import { agentSettings, saveAgentSettings } from "../../store/settings";
+import type { AgentView, ModelView, PermissionMode } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
 import { Icon } from "../../ui/Icon";
 import { isNarrow } from "../../ui/layout";
 import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/Menu";
-import { PickerHeader, PickerNote, PickerRow, RailTile } from "../../ui/PickerParts";
+import { PickerHeader, PickerNote, PickerRow, RailTile } from "./PickerParts";
 import { Pressable } from "../../ui/Pressable";
 import { Popover } from "../../ui/Popover";
 import { Segmented } from "../../ui/Segmented";
@@ -13,7 +14,7 @@ import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { configuredModel, effortLabel, effortsFor, modelName, tierLabel, visibleModels } from "../settings/common";
-import { persist } from "../shell/feedback";
+import { persist } from "../../shared/feedback";
 import { familyName, modelChoices, type ModelChoice } from "./modelChoices";
 import { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -28,6 +29,7 @@ export type ModelPickerProps = {
   agentLockReason?: string;
   switchingContext?: boolean;
   testID: string;
+  agentTestID: string;
   onChoose: (agentId: string, model: string, effort: string) => void;
   onPermission: (mode: PermissionMode) => void;
 };
@@ -232,14 +234,15 @@ function PickerBody(props: ModelPickerProps) {
   };
   const pick = (choice: ModelChoice) => {
     const current = effort();
-    if (choice.variants.length) {
-      const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0]!;
+    const variant = choice.variants.find((entry) => entry.level === current) ?? choice.variants[0];
+    if (variant) {
       commit(variant.modelId, "");
       return;
     }
     const supported = effortsFor(agent(), choice.modelId);
     const fallback = agent()?.models.find((entry) => entry.modelId === choice.modelId)?.defaultEffort ?? "";
-    commit(choice.modelId, !supported.length ? "" : current === "" || supported.includes(current) ? current : fallback);
+    const kept = current === "" || supported.includes(current) ? current : fallback;
+    commit(choice.modelId, supported.length ? kept : "");
   };
   const levels = () => {
     const choice = chosen();
@@ -285,7 +288,7 @@ function PickerBody(props: ModelPickerProps) {
   return (
     <View class="flex-col" classList={{ "w-[616px] h-[372px]": !isNarrow(), "w-[340px] h-[440px]": isNarrow() }}>
       <View class="min-h-0 flex-1 flex-row">
-        <Rail catalog={props.catalog} prefix={props.testID.replace(/-menu$/, "")} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
+        <Rail catalog={props.catalog} prefix={props.agentTestID} focus={focus()} current={props.agentId} lockReason={props.agentLockReason} switchingContext={props.switchingContext} onFocus={focusAgent} />
         <View class="min-w-0 flex-1 flex-col pt-2">
           <View class="mx-3">
             <SearchField

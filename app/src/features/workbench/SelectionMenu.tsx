@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { currentThread } from "../../store/client";
+import { currentThread } from "../../store/selection";
 import { MenuItem } from "../../ui/Menu";
 import { addToChat, addToSideChat, isSideChat, launcherBlocked } from "./actions";
 import type { SelectionRecord } from "./selection";

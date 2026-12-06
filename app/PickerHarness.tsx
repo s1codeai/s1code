@@ -4,7 +4,9 @@ import { t } from "nsh/i18n";
 import { ModelPicker } from "./src/features/composer/ModelPicker";
 import { messageParts } from "./src/features/thread/Bubble";
 import { restoreLocale } from "./src/i18n/locale";
-import { agents, boot, type AgentView, type PermissionMode } from "./src/store/client";
+import { agents } from "./src/store/session";
+import { boot } from "./src/store/selection";
+import type { AgentView, PermissionMode } from "./src/store/types";
 import { restoreTheme } from "./src/ui/appearance";
 import { MessageText } from "./src/ui/MessageText";
 
@@ -52,6 +54,7 @@ mount(() => (
         <ModelPicker
           catalog={catalog()}
           testID="harness-menu"
+          agentTestID="harness"
           agentId={agent()}
           model={model()}
           effort={effort()}

@@ -1,6 +1,8 @@
-import { cleanup, Overlay, signal, View, type JSX, type ViewRef } from "nsh";
+import { Overlay, signal, View, type JSX, type ViewRef } from "nsh";
+import { pending } from "../lib/timers";
+import { focusRing, raised } from "./styles";
 
-export function HoverCard(props: {
+export function InteractiveHoverCard(props: {
   label: string;
   testID?: string;
   cardID?: string;
@@ -10,23 +12,22 @@ export function HoverCard(props: {
   const open = signal(false);
   let anchor: ViewRef | undefined;
   let first: ViewRef | undefined;
-  let focusFrame: number | undefined;
   let openedWithKeyboard = false;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let focusWithin = false;
   let hovered = false;
+  const focusFrame = pending();
+  const closeTimer = pending();
 
   function showWithKeyboard() {
-    clearTimeout(closeTimer);
+    closeTimer.cancel();
     openedWithKeyboard = true;
     open.set(true);
-    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
-    focusFrame = requestAnimationFrame(() => first?.focus());
+    focusFrame.frame(() => first?.focus());
   }
 
   function close() {
-    clearTimeout(closeTimer);
-    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
+    closeTimer.cancel();
+    focusFrame.cancel();
     hovered = false;
     openedWithKeyboard = false;
     open.set(false);
@@ -39,14 +40,13 @@ export function HoverCard(props: {
   }
 
   function maybeClose() {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => {
+    closeTimer.after(160, () => {
       if (!focusWithin && !hovered) close();
-    }, 160);
+    });
   }
 
   function hold() {
-    clearTimeout(closeTimer);
+    closeTimer.cancel();
     hovered = true;
   }
 
@@ -60,11 +60,6 @@ export function HoverCard(props: {
     maybeClose();
   }
 
-  cleanup(() => {
-    clearTimeout(closeTimer);
-    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
-  });
-
   return (
     <View
       onFocusIn={() => { focusWithin = true; }}
@@ -76,7 +71,7 @@ export function HoverCard(props: {
         accessibilityLabel={props.label}
         role="button"
         accessibilityState={{ expanded: open(), hasPopup: true }}
-        class="cursor-pointer rounded-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
+        class={`cursor-pointer rounded-full transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${focusRing}`}
         onPress={(event) => { if (event.clickCount === 0) showWithKeyboard(); }}
         onMouseEnter={enter}
         onMouseLeave={leave}
@@ -98,7 +93,7 @@ export function HoverCard(props: {
           }}
           onMouseEnter={hold}
           onMouseLeave={leave}
-          class="rounded-xl border border-line-1 bg-raised shadow-lg"
+          class={`rounded-xl ${raised} shadow-lg`}
           testID={props.cardID}
         >
           {props.children(activate, (button) => { first = button; })}

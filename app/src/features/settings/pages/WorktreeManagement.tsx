@@ -1,12 +1,29 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, storageSize, tn } from "../../../i18n/format";
-import { environmentOf, LOCAL, openThread, settings, source } from "../../../store/client";
+import { environmentOf, LOCAL, settings, source } from "../../../store/session";
+import { openThread } from "../../../store/selection";
 import {
-  clearWorktreeCaches, managedWorktrees, previewBulkWorktrees, removeBulkWorktrees, removeWorktree, runWorktreeCleanup, saveWorktreeCleanup, worktreeCleanupReport,
-  type ManagedWorktreeView, type WorktreeBulkEntryView, type WorktreeRemovalView, type WorktreeCacheReportView, type WorktreeCleanupCause, type WorktreeCleanupReportView,
-  type WorktreeKeepWhen, type WorktreeListView, type WorktreeRemovalOutcome,
+  clearWorktreeCaches,
+  managedWorktrees,
+  previewBulkWorktrees,
+  removeBulkWorktrees,
+  removeWorktree,
+  runWorktreeCleanup,
+  saveWorktreeCleanup,
+  worktreeCleanupReport,
 } from "../../../store/worktrees";
+import type {
+  ManagedWorktreeView,
+  WorktreeBulkEntryView,
+  WorktreeRemovalView,
+  WorktreeCacheReportView,
+  WorktreeCleanupCause,
+  WorktreeCleanupReportView,
+  WorktreeKeepWhen,
+  WorktreeListView,
+  WorktreeRemovalOutcome,
+} from "../../../store/types";
 import { Dialog } from "../../../ui/Dialog";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -17,10 +34,10 @@ import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { showToast } from "../../../ui/Toast";
-import { askConfirm } from "../../shell/confirm";
-import { persist, reveal } from "../../shell/feedback";
-import { focusedWorktree, setSettingsOpen } from "../../shell/state";
-import { shortRef } from "../../shell/names";
+import { askConfirm } from "../../../shared/confirm";
+import { persist, reveal } from "../../../shared/feedback";
+import { focusedWorktree, setSettingsOpen } from "../../../shared/dialogs";
+import { shortRef } from "../../../shared/names";
 
 import { protectionText } from "../worktreeProtection";
 

@@ -1,11 +1,12 @@
 import { effect, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { refreshProvider, type AgentKind } from "../../../store/client";
-import { providerLogin, terminalAttach, terminalClose, terminalResize, terminalWrite } from "../../../store/terminal";
+import { refreshProvider, providerLogin } from "../../../store/settings";
+import type { AgentKind } from "../../../store/types";
+import { terminalAttach, terminalClose, terminalResize, terminalWrite } from "../../../store/terminal";
 import { Button } from "../../../ui/Button";
 import { Terminal, type TerminalRef } from "../../../ui/Terminal";
 import { Txt } from "../../../ui/Txt";
-import { report } from "../../shell/feedback";
+import { report } from "../../../shared/feedback";
 
 export const supportsLogin = (kind: AgentKind) => kind !== "acp" && kind !== "dsh" && kind !== "fake";
 

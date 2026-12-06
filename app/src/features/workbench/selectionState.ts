@@ -1,6 +1,6 @@
 import { effect, signal, untracked } from "nsh";
-import { currentThreadId } from "../../store/client";
-import { activeWorkbenchPane } from "../shell/state";
+import { currentThreadId } from "../../store/selection";
+import { activeWorkbenchPane } from "../../shared/panes";
 
 import type { SelectionRecord } from "./selection";
 

@@ -1,5 +1,7 @@
-import { effect, keymap, signal, untracked, View } from "nsh";
+import { keymap, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
+import { shortcuts } from "../../shared/shortcuts";
 import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutter } from "../../ui/layout";
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
@@ -14,31 +16,24 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId, source, startNewThread, unwatchSubagent, watchSubagent } from "../../store/client";
-import { ConfirmHost } from "./confirm";
+import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { source } from "../../store/session";
+import { ConfirmHost } from "../../shared/confirm";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
-import { goBack, goForward, recordPlace, toggleSidebar } from "./navigation";
+import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
   activeWorkbenchPane,
-  detailsOpen,
-  drawerOpen,
-  openSettings,
   reopenClosedPane,
   restoreWorkbenchForThread,
-  setDrawerOpen,
-  setWorkbenchWidth,
-  settingsOpen,
-  toggleDetails,
   toggleWorkbench,
   toggleWorkbenchMaximized,
   toggleWorkbenchPane,
   workbenchIsMaximized,
-  workbenchMaxWidth,
-  workbenchMinWidth,
   workbenchOpen,
-  workbenchWidthValue,
-} from "./state";
+} from "../../shared/panes";
+import { detailsOpen, setWorkbenchWidth, toggleDetails, workbenchMaxWidth, workbenchMinWidth, workbenchWidthValue } from "../../shared/layout";
+import { drawerOpen, openSettings, setDrawerOpen, settingsOpen } from "../../shared/dialogs";
 import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../workbench/actions";
 import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
@@ -84,69 +79,45 @@ function Main() {
 }
 
 export function Shell() {
-  effect(recordPlace);
+  trackPlace();
   trackGit();
   trackContext();
-  effect(() => restoreWorkbenchForThread(currentThreadId()));
-  effect(() => {
-    const target = activeSideChat();
-    untracked(() => {
-      if (target) watchSubagent(target.threadId, target.envId);
-      else unwatchSubagent();
-    });
+  watch(currentThreadId, restoreWorkbenchForThread);
+  watch(activeSideChat, (target) => {
+    if (target) watchSubagent(target.threadId, target.envId);
+    else unwatchSubagent();
   });
+  const inThread = (run: () => void) => () => {
+    if (currentThreadId() !== null && !settingsOpen()) run();
+  };
   keymap.bind({
-    "mod+[": goBack,
-    "mod+]": goForward,
-    "mod+b": toggleSidebar,
-    "mod+k": toggleSearch,
-    "mod+n": () => {
+    [shortcuts.back]: goBack,
+    [shortcuts.forward]: goForward,
+    [shortcuts.toggleSidebar]: toggleSidebar,
+    [shortcuts.search]: toggleSearch,
+    [shortcuts.newChat]: () => {
       if (source() === "pending") return;
       setDrawerOpen(false);
       closeSettings();
       startNewThread();
     },
-    "mod+,": () => {
+    [shortcuts.settings]: () => {
       setDrawerOpen(false);
       openSettings();
     },
-    "mod+alt+b": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleWorkbench();
-    },
-    "mod+shift+b": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleDetails();
-    },
-    "mod+alt+e": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleWorkbenchMaximized();
-    },
-    "mod+shift+d": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleWorkbenchPane("changes");
-    },
-    "mod+shift+f": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleWorkbenchPane("files");
-    },
-    "mod+j": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      toggleLauncherKind("terminal");
-    },
-    "mod+shift+s": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      newSideChatFromSelection();
-    },
-    "mod+w": () => {
+    [shortcuts.workbench]: inThread(toggleWorkbench),
+    [shortcuts.details]: inThread(toggleDetails),
+    [shortcuts.maximize]: inThread(toggleWorkbenchMaximized),
+    [shortcuts.changes]: inThread(() => toggleWorkbenchPane("changes")),
+    [shortcuts.files]: inThread(() => toggleWorkbenchPane("files")),
+    [shortcuts.terminal]: inThread(() => toggleLauncherKind("terminal")),
+    [shortcuts.sideChat]: inThread(newSideChatFromSelection),
+    [shortcuts.closePane]: () => {
       const pane = activeWorkbenchPane();
       if (settingsOpen() || !pane) return;
       void closePane(pane);
     },
-    "mod+shift+t": () => {
-      if (currentThreadId() === null || settingsOpen()) return;
-      reopenClosedPane();
-    },
+    [shortcuts.reopenPane]: inThread(reopenClosedPane),
   });
   return (
     <View

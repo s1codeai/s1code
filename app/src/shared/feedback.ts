@@ -1,7 +1,8 @@
 import { Clipboard } from "nsh";
 import { t } from "nsh/i18n";
-import { revealPath, type ActionResult, type FailureCode } from "../../store/client";
-import { showToast } from "../../ui/Toast";
+import { revealPath } from "../store/threads";
+import type { ActionResult, FailureCode } from "../store/types";
+import { showToast } from "../ui/Toast";
 import { failureText } from "./failures";
 
 export type FailureWording = (code: FailureCode | null | undefined) => string;
@@ -10,8 +11,8 @@ export function report(result: ActionResult, wording: FailureWording = failureTe
   if (!result.ok) showToast(() => wording(result.code));
 }
 
-export function reportAsync(pending: Promise<ActionResult>, wording: FailureWording = failureText) {
-  pending.then((result) => report(result, wording)).catch(() => showToast(() => failureText(null)));
+export function reportAsync(pending: Promise<ActionResult>, wording: FailureWording = failureText): Promise<void> {
+  return pending.then((result) => report(result, wording)).catch(() => showToast(() => failureText(null)));
 }
 
 function settingFailure(code: FailureCode | null | undefined): string {

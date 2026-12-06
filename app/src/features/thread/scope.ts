@@ -1,40 +1,7 @@
 import { context } from "nsh";
-import {
-  answerQuestion,
-  answerQuestionFor,
-  cancelRun,
-  cancelRunFor,
-  currentEnvId,
-  currentItemIds,
-  currentThread,
-  currentThreadId,
-  currentTurns,
-  implementPlan,
-  implementPlanFor,
-  item,
-  itemForRowLayout,
-  loadOlder,
-  loadOlderSubagent,
-  sendMessage,
-  sendMessageTo,
-  subagentEnvId,
-  subagentItem,
-  subagentItemForRowLayout,
-  subagentItemIds,
-  subagentThread,
-  subagentThreadId,
-  subagentTurns,
-  updateModel,
-  updateModelFor,
-  updatePermission,
-  updatePermissionFor,
-  type ActionResult,
-  type AnswerView,
-  type ItemView,
-  type PermissionMode,
-  type ThreadView,
-  type TurnView,
-} from "../../store/client";
+import { mainFeed, sideFeed, type ThreadFeed, type ThreadRef } from "../../store/feed";
+import { answerQuestion, cancelRun, implementPlan, sendMessage, updateModel, updatePermission } from "../../store/threads";
+import type { ActionResult, AnswerView, ItemView, PermissionMode, ThreadView, TurnView } from "../../store/types";
 
 export type ThreadScope = {
   role: "main" | "side";
@@ -54,68 +21,37 @@ export type ThreadScope = {
   loadOlder: () => Promise<void>;
 };
 
-export const mainScope: ThreadScope = {
-  role: "main",
-  threadId: currentThreadId,
-  envId: currentEnvId,
-  thread: currentThread,
-  itemIds: currentItemIds,
-  turns: currentTurns,
-  item,
-  itemForRowLayout,
-  sendMessage,
-  cancelRun,
-  updateModel,
-  updatePermission,
-  implementPlan,
-  answerQuestion,
-  loadOlder,
-};
+const missing = (): Promise<ActionResult> => Promise.resolve({ ok: false, code: "unknownThread" });
 
-function missing(): Promise<ActionResult> {
-  return Promise.resolve({ ok: false, code: "unknownThread" });
+function scopeOf(role: ThreadScope["role"], feed: ThreadFeed): ThreadScope {
+  const withThread = <A extends unknown[]>(run: (thread: ThreadRef, ...args: A) => Promise<ActionResult>) => (...args: A) => {
+    const selected = feed.selection();
+    return selected ? run(selected, ...args) : missing();
+  };
+  return {
+    role,
+    threadId: feed.threadId,
+    envId: feed.envId,
+    thread: feed.thread,
+    itemIds: feed.itemIds,
+    turns: feed.turns,
+    item: feed.item,
+    itemForRowLayout: feed.itemForRowLayout,
+    sendMessage: withThread(({ envId, threadId }, text: string, freshContext?: boolean) => sendMessage(envId, threadId, text, freshContext)),
+    cancelRun: withThread(({ envId, threadId }) => cancelRun(envId, threadId)),
+    updateModel: withThread(({ envId, threadId }, model: string, effort: string) => updateModel(envId, threadId, model, effort)),
+    updatePermission: withThread(({ envId, threadId }, mode: PermissionMode) => updatePermission(envId, threadId, mode)),
+    implementPlan(text) {
+      const thread = feed.thread();
+      return thread ? implementPlan(thread, text) : missing();
+    },
+    answerQuestion: withThread(({ envId, threadId }, requestId: string, answers: AnswerView[]) => answerQuestion(envId, threadId, requestId, answers)),
+    loadOlder: feed.loadOlder,
+  };
 }
 
-export const sideScope: ThreadScope = {
-  role: "side",
-  threadId: subagentThreadId,
-  envId: subagentEnvId,
-  thread: subagentThread,
-  itemIds: subagentItemIds,
-  turns: subagentTurns,
-  item: subagentItem,
-  itemForRowLayout: subagentItemForRowLayout,
-  sendMessage: (text, freshContext) => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? sendMessageTo(envId, threadId, text, freshContext) : missing();
-  },
-  cancelRun: () => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? cancelRunFor(envId, threadId) : missing();
-  },
-  updateModel: (model, effort) => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? updateModelFor(envId, threadId, model, effort) : missing();
-  },
-  updatePermission: (mode) => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? updatePermissionFor(envId, threadId, mode) : missing();
-  },
-  implementPlan: (text) => {
-    const thread = subagentThread();
-    return thread ? implementPlanFor(thread, text) : missing();
-  },
-  answerQuestion: (requestId, answers) => {
-    const envId = subagentEnvId();
-    const threadId = subagentThreadId();
-    return envId && threadId ? answerQuestionFor(envId, threadId, requestId, answers) : missing();
-  },
-  loadOlder: loadOlderSubagent,
-};
+export const mainScope = scopeOf("main", mainFeed);
+export const sideScope = scopeOf("side", sideFeed);
 
 export const ThreadScopeContext = context<ThreadScope>(mainScope);
 

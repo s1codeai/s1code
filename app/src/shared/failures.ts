@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { FailureCode } from "../../store/client";
+import type { FailureCode } from "../store/types";
 
 const generic = () => t("failure.generic");
 const permissionNotPending = () => t("failure.permissionNotPending");

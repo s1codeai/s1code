@@ -1,9 +1,9 @@
 import { signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
-import { Icon } from "../../ui/Icon";
-import { Txt } from "../../ui/Txt";
+import { Button } from "../ui/Button";
+import { Dialog } from "../ui/Dialog";
+import { Icon } from "../ui/Icon";
+import { Txt } from "../ui/Txt";
 
 export type ConfirmRequest = {
   title: string;

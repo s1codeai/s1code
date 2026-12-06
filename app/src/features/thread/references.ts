@@ -1,12 +1,12 @@
 import { t } from "nsh/i18n";
 import { joinParts } from "../../i18n/format";
-import { agents, allThreads, projectOf } from "../../store/client";
+import { projectOf, agentOf, threadOf } from "../../store/session";
 import type { MentionHint } from "../../ui/Mention";
 import { familyName } from "../composer/modelChoices";
-import { agentName, workspaceName } from "../shell/names";
+import { agentName, workspaceName } from "../../shared/names";
 
 export function modelReference(agentId: string, modelId: string): { label: string; agentKind: string; hint: MentionHint } | undefined {
-  const agent = agents().find((candidate) => candidate.agentId === agentId);
+  const agent = agentOf(agentId);
   const model = agent?.models.find((candidate) => candidate.modelId === modelId);
   if (!agent || !model) return undefined;
   const label = familyName(agent.models, model.modelId) ?? model.name;
@@ -14,7 +14,7 @@ export function modelReference(agentId: string, modelId: string): { label: strin
 }
 
 export function threadHint(threadId: string, fallback: string): MentionHint {
-  const thread = allThreads().find((candidate) => candidate.threadId === threadId);
+  const thread = threadOf(threadId);
   if (!thread) return { label: fallback || t("link.chat"), detail: t("link.openChat") };
   const project = projectOf(thread);
   return {

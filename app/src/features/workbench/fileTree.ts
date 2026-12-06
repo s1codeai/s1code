@@ -1,4 +1,4 @@
-import type { GitFileStatus, WorkspaceEntryView } from "../../store/workbench";
+import type { GitFileStatus, WorkspaceEntryView } from "../../store/types";
 
 export type DirState = {
   entries: WorkspaceEntryView[] | null;

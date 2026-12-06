@@ -2344,10 +2344,6 @@ workbench.launcher.prLater:
   en: "Arrives with the GitHub integration"
   zh-CN: "随 GitHub 集成提供"
 
-workbench.launcher.terminalUnsupported:
-  en: "Terminals need the desktop app"
-  zh-CN: "终端需要桌面应用"
-
 workbench.launcher.sideInSide:
   en: "Side chats can't start another side chat"
   zh-CN: "侧聊里不能再开侧聊"

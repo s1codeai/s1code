@@ -1,12 +1,13 @@
 import { Clipboard, effect, platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { MenuItem as NativeMenuItem } from "nsh/desktop";
-import { terminalAttach, terminalOpen, terminalResize, terminalWrite, type TerminalView } from "../../store/terminal";
+import { terminalAttach, terminalOpen, terminalResize, terminalWrite } from "../../store/terminal";
+import type { TerminalView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../ui/Menu";
 import { Terminal, type TerminalRef } from "../../ui/Terminal";
 import { Txt } from "../../ui/Txt";
-import { copyText, report } from "../shell/feedback";
+import { copyText, report } from "../../shared/feedback";
 import { SelectionMenu, selectionActions } from "./SelectionMenu";
 import { terminalRecord, type SelectionRecord } from "./selection";
 import { trackSelection } from "./selectionState";

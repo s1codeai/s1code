@@ -1,33 +1,11 @@
-import { Client, type ActionResult, type TerminalListView, type TerminalView } from "s1-native";
-import { LOCAL, onLocalConnectionChanged } from "./client";
+import { Client } from "s1-native";
+import { LOCAL, onLocalConnectionChanged } from "./session";
 
-export type { TerminalListView, TerminalView } from "s1-native";
-
-export function terminalSupported(): boolean {
-  return true;
-}
-
-export async function terminalOpen(threadId: string, cols: number, rows: number, envId: string = LOCAL): Promise<TerminalView> {
-  return Client.terminalOpen(envId, threadId, cols, rows);
-}
-
-export const providerLogin = (instanceId: string) => Client.providerLogin(LOCAL, instanceId);
-
-export async function terminalList(threadId: string, envId: string = LOCAL): Promise<TerminalListView> {
-  return Client.terminalList(envId, threadId);
-}
-
-export async function terminalWrite(id: string, data: string, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalWrite(envId, id, data);
-}
-
-export async function terminalResize(id: string, cols: number, rows: number, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalResize(envId, id, cols, rows);
-}
-
-export async function terminalClose(id: string, envId: string = LOCAL): Promise<ActionResult> {
-  return Client.terminalClose(envId, id);
-}
+export const terminalOpen = (threadId: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalOpen(envId, threadId, cols, rows);
+export const terminalList = (threadId: string, envId: string = LOCAL) => Client.terminalList(envId, threadId);
+export const terminalWrite = (id: string, data: string, envId: string = LOCAL) => Client.terminalWrite(envId, id, data);
+export const terminalResize = (id: string, cols: number, rows: number, envId: string = LOCAL) => Client.terminalResize(envId, id, cols, rows);
+export const terminalClose = (id: string, envId: string = LOCAL) => Client.terminalClose(envId, id);
 
 export function terminalAttach(
   id: string,

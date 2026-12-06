@@ -2,8 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 test("Worktrees lists linked checkouts and reports why cleanup keeps them", async () => {
   const app = await open("../App.tsx", { width: 1280, height: 920, storage: { locale: "en" } });
-  await app.waitFor("id:git-status", { timeout: 20000 });
-  await app.waitFor("id:sidebar-low-disk");
+  await app.waitFor("id:sidebar-low-disk", { timeout: 20000 });
   await app.screenshot("app/shots/worktree-low-disk-en.png");
   await app.press("id:nav-new");
   await app.waitFor("text:Current checkout");

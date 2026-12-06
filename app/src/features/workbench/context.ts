@@ -1,6 +1,7 @@
 import { effect, signal, untracked } from "nsh";
-import { currentThread, currentTurns, type ThreadView, type TurnView } from "../../store/client";
-import { threadContext, type ContextKind, type ContextReportView, type ContextSliceView } from "../../store/workbench";
+import { currentThread, currentTurns } from "../../store/selection";
+import type { ThreadView, TurnView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
+import { threadContext } from "../../store/workbench";
 
 export type ContextTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 export type ContextSection = "used" | "reserve" | "deferred";

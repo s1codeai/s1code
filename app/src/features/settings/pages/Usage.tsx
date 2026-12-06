@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { agents, localEnvironment, settings, type AgentView, type UsageSummaryView } from "../../../store/client";
+import { agents, localEnvironment, settings } from "../../../store/session";
+import type { AgentView, UsageSummaryView } from "../../../store/types";
 import { usageSummary } from "../../../store/workbench";
 import { LevelBar } from "../../../ui/ContextBar";
 import { AgentLogo } from "../../../ui/AgentLogo";
@@ -10,7 +11,7 @@ import { isNarrow } from "../../../ui/layout";
 import { Select } from "../../../ui/Select";
 import { StackedBar, UsageDot, UsageShare, type UsageHue } from "../../../ui/UsageCharts";
 import { Txt } from "../../../ui/Txt";
-import { usageSettingsFocus } from "../../shell/state";
+import { usageSettingsFocus } from "../../../shared/dialogs";
 import { settingText, Target } from "../rows";
 import { LimitMeters } from "../../usage/UsageCard";
 import { UsagePrices } from "../../usage/UsagePrices";

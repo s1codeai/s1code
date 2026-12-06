@@ -1,10 +1,12 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { approvals, approvalsFor, currentThread, descendantsOf, type ThreadView } from "../../store/client";
+import { approvals, approvalsFor, descendantsOf } from "../../store/session";
+import { currentThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
 import { composerOverhang } from "../../ui/layout";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { activeSideChat, openSideChat } from "../shell/state";
+import { activeSideChat, openSideChat } from "../../shared/panes";
 import { isSideChat } from "./actions";
 
 type Waiting = { thread: ThreadView; question: boolean };

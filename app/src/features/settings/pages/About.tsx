@@ -1,13 +1,13 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, Target } from "../rows";
-import { agents, appVersion } from "../../../store/client";
+import { agents, appVersion } from "../../../store/session";
 import { AppMark } from "../../../ui/AppMark";
 import { Button } from "../../../ui/Button";
 import { SettingCard, SettingGroup, SettingHeroRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { providerSummary } from "../providers/status";
-import { copyText } from "../../shell/feedback";
+import { copyText } from "../../../shared/feedback";
 import { currentDaemonInfo } from "./Environment";
 
 function Value(props: { text: string }) {

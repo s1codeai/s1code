@@ -35,7 +35,7 @@ test("a Git workspace shows status and can launch from a ref or reuse a worktree
 
 test("the workspace and base selectors fit a compact window in zh-CN", async () => {
   const app = await open("../App.tsx", { width: 860, height: 760, storage: { locale: "zh-CN" } });
-  await app.waitFor("id:git-status", { timeout: 20000 });
+  await app.waitFor("id:thread-title", { timeout: 20000 });
   await app.press("id:nav-new");
   await app.waitFor("text:当前检出");
   await app.press("id:new-worktree-mode");

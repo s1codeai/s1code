@@ -1,4 +1,4 @@
-import type { ItemKind, ItemView, TurnView } from "../../store/client";
+import type { ItemKind, ItemView, TurnView } from "../../store/types";
 
 export function isProviderFailure(item: ItemView): boolean {
   return item.kind === "system" &&

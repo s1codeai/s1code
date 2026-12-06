@@ -1,9 +1,8 @@
 import { effect, openUrl, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
-import {
-  acpRegistrySearch, acpRegistryPrepare, localEnvironment, providerUsesRegistryAgent,
-  type RegistryAgentView, type RegistryCatalogView, type RegistryFailure,
-} from "../../../../store/client";
+import { acpRegistrySearch, acpRegistryPrepare, providerUsesRegistryAgent } from "../../../../store/settings";
+import { localEnvironment } from "../../../../store/session";
+import type { RegistryAgentView, RegistryCatalogView, RegistryFailure } from "../../../../store/types";
 import { Button } from "../../../../ui/Button";
 import { IconButton } from "../../../../ui/IconButton";
 import { SearchField } from "../../../../ui/TextField";

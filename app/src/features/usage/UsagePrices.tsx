@@ -1,6 +1,7 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { settings, updateSettings } from "../../store/client";
+import { settings } from "../../store/session";
+import { updateSettings } from "../../store/settings";
 import { Button } from "../../ui/Button";
 import { SettingBlock, SettingGroup, SettingRow } from "../../ui/Setting";
 import { TextField } from "../../ui/TextField";

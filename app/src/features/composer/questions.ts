@@ -1,4 +1,4 @@
-import type { ItemView } from "../../store/client";
+import type { ItemView } from "../../store/types";
 
 export type Draft = { selected: string[]; custom: string };
 

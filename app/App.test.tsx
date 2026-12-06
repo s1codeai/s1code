@@ -15,8 +15,6 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).toContain("fix parser");
   expect(texts).toContain("1 file changed");
   expect(texts).toContain("src/parser.rs");
-  expect(app.shows("id:env-menu")).toBe(false);
-  expect(app.shows("id:status-line")).toBe(false);
   expect(app.shows("id:context-ring")).toBe(true);
   const ring = app.layout("id:context-ring")!;
   const sendButton = app.layout("id:send")!;
@@ -29,11 +27,8 @@ test("a completed fake turn ends with a collapsed turn, the answer and its files
   expect(texts).not.toContain("Allow once");
   expect(texts).not.toContain("Explored");
   expect(app.shows("id:approval-dock")).toBe(false);
-  expect(app.shows("id:nav-approvals")).toBe(false);
-  expect(app.shows("id:chip-changes")).toBe(false);
   expect(app.shows("id:toggle-details")).toBe(true);
   expect(app.shows("id:toggle-workbench")).toBe(true);
-  expect(app.shows("id:toggle-changes")).toBe(false);
   expect(missingKeys(texts)).toEqual([]);
 });
 
@@ -252,7 +247,6 @@ test("dragging the sidebar edge resizes it, keeps the width, and moves its windo
 test("the sidebar omits cross-thread approval inbox and the workbench resizes and maximizes", async () => {
   const app = await open("./App.tsx", { ...wide, storage: { "workbench-width": "520" } });
   await app.waitFor("text:Worked for", { timeout: 10000 });
-  expect(app.shows("id:nav-inbox")).toBe(false);
   await app.keyboard.press("mod+shift+d");
   await app.waitFor("id:workbench");
   await app.waitUntil(() => app.layout("id:workbench-pane")?.width === 520);
@@ -507,8 +501,6 @@ test("a parent folds its subagents from the leading chevron without opening and 
   await app.press("id:sidebar >> text:Sandbox approvals");
   await app.waitFor("id:side-chat");
   await app.waitFor("id:side-composer");
-  expect(app.shows("id:side-status-line")).toBe(false);
-  expect(app.shows("id:status-line")).toBe(false);
   expect(missingKeys(app.texts())).toEqual([]);
 });
 

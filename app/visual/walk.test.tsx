@@ -67,7 +67,7 @@ test("wide english, light and dark", async () => {
   await app.setColorScheme("dark");
   await app.wait(400);
   await capture(app, "03-wide-dark-en-expanded");
-  await app.press("id:chip-changes");
+  await app.keyboard.press("mod+shift+d");
   await app.wait(400);
   await capture(app, "04-wide-dark-en-workbench");
 }, 120000);
@@ -111,7 +111,7 @@ test("compact and narrow", async () => {
   const app = await settle(open("../App.tsx", { ...compact, storage: {} }));
   await app.waitFor("text:Worked for", { timeout: 10000 });
   if (!(await capture(app, "12-compact-light-en"))) return;
-  await app.press("id:chip-changes");
+  await app.keyboard.press("mod+shift+d");
   await app.wait(300);
   await capture(app, "13-compact-light-en-workbench");
   const phone = await settle(open("../App.tsx", { ...narrow, storage: {} }));

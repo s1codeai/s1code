@@ -1,8 +1,13 @@
 import { t } from "nsh/i18n";
-import { agents, isScratch, type EnvironmentKind, type EnvironmentView, type ProjectView } from "../../store/client";
+import { agentOf, isScratch } from "../store/session";
+import type { EnvironmentKind, EnvironmentView, ProjectView, ThreadView } from "../store/types";
 
 export function agentName(agentId: string): string {
-  return agents().find((agent) => agent.agentId === agentId)?.name ?? agentId;
+  return agentOf(agentId)?.name ?? agentId;
+}
+
+export function threadTitle(thread: ThreadView): string {
+  return thread.title || t("thread.untitled");
 }
 
 const environmentNames: Record<EnvironmentKind, () => string> = {

@@ -1,7 +1,9 @@
 import { effect, signal, Storage, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentItemIds, currentThread, currentTurns, item, rootOf, type ItemView, type ThreadView } from "../../store/client";
-import { gitCommits, gitDiff, gitRefs, type DiffScope as GitScope, type GitCommitView, type GitDiffFileView, type GitDiffRequest, type GitRefsView } from "../../store/workbench";
+import { currentItemIds, currentThread, currentTurns, item } from "../../store/selection";
+import { rootOf } from "../../store/session";
+import type { ItemView, ThreadView, DiffScope as GitScope, GitCommitView, GitDiffFileView, GitDiffOptions, GitRefsView } from "../../store/types";
+import { gitCommits, gitDiff, gitRefs } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { Kbd } from "../../ui/Kbd";
 import { DiffCounts } from "../thread/FileList";
@@ -11,8 +13,8 @@ import { PatchView, type DiffFile, type DiffLineRange, type DiffViewRef } from "
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { copyText } from "../shell/feedback";
-import { openFileInWorkbench, selectedFile } from "../shell/state";
+import { copyText } from "../../shared/feedback";
+import { openFileInWorkbench, selectedFile } from "../../shared/panes";
 import { gitRevision, refreshGit } from "./git";
 import { turnPatch, turnsWithEdits, type PatchEdit } from "./patch";
 import { PanelBar } from "../../ui/PanelBar";
@@ -104,7 +106,7 @@ function fromHunks(): boolean {
   return chosen === null || currentTurns().find((turn) => turn.turnId === chosen)?.checkpointFiles == null;
 }
 
-function request(thread: ThreadView, path?: string): GitDiffRequest {
+function request(thread: ThreadView, path?: string): GitDiffOptions {
   return {
     scope: scope() as GitScope,
     base: scope() === "base" ? baseFor(thread) : undefined,

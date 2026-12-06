@@ -1,7 +1,17 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../../i18n/format";
-import { agentSettings, agents, localEnvironment, refreshAgents, refreshProvider, removeProvider, saveAgentSettings, saveMaintenance, saveProvider, settings, type AgentSettingsView, type AgentView } from "../../../store/client";
+import {
+  agentSettings,
+  refreshAgents,
+  refreshProvider,
+  removeProvider,
+  saveAgentSettings,
+  saveMaintenance,
+  saveProvider,
+} from "../../../store/settings";
+import { agents, localEnvironment, settings } from "../../../store/session";
+import type { AgentSettingsView, AgentView } from "../../../store/types";
 import { AgentLogo } from "../../../ui/AgentLogo";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
@@ -12,8 +22,8 @@ import { SettingBlock, SettingCard, SettingGroup, SettingRow } from "../../../ui
 import { Switch } from "../../../ui/Switch";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
-import { askConfirm } from "../../shell/confirm";
-import { persist, report } from "../../shell/feedback";
+import { askConfirm } from "../../../shared/confirm";
+import { persist, report } from "../../../shared/feedback";
 import { configuredModel, effortLabel, modelName } from "../common";
 import { targetRow } from "../navigation";
 import { Row, settingText, Target, type SettingEntry } from "../rows";

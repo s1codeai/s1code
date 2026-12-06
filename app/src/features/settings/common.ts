@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { AgentStatus, AgentView, ModelView } from "../../store/client";
+import type { AgentStatus, AgentView, ModelView } from "../../store/types";
 
 export function effortLabel(effort: string): string {
   switch (effort) {

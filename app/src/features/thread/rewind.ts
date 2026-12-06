@@ -1,44 +1,38 @@
 import { signal } from "nsh";
+import { toggled } from "../../lib/collections";
 import { t } from "nsh/i18n";
-import { agents, type ThreadView } from "../../store/client";
-import { rollbackCheckpoint, type RollbackView } from "../../store/workbench";
+import { agentOf } from "../../store/session";
+import type { RollbackReason, RollbackView, ThreadView } from "../../store/types";
+import { rollbackCheckpoint } from "../../store/workbench";
 import { showToast } from "../../ui/Toast";
-import { askChoice } from "../shell/confirm";
-import { failureText } from "../shell/failures";
-import { draftsChanged } from "../shell/state";
+import { askChoice } from "../../shared/confirm";
+import { failureText } from "../../shared/failures";
+import { draftsChanged } from "../../shared/drafts";
 
 const rewinding = signal<ReadonlySet<string>>(new Set());
 
 export const isRewinding = (threadId: string) => rewinding().has(threadId);
 
 export function canRewind(thread: ThreadView | undefined): boolean {
-  return thread !== undefined && agents().find((agent) => agent.agentId === thread.agentId)?.capabilities.rollback === true;
+  return thread !== undefined && agentOf(thread.agentId)?.capabilities.rollback === true;
 }
+
+const reasonTexts: Record<RollbackReason, () => string> = {
+  rollbackTargetInvalid: () => t("rewind.failure.target"),
+  activeProviderChanged: () => t("rewind.failure.agentChanged"),
+  providerTurnUnavailable: () => t("rewind.failure.turnUnavailable"),
+  sharedWorkspace: () => t("rewind.failure.sharedWorkspace"),
+  unexpectedFailure: () => t("rewind.failure.unexpected"),
+};
 
 export function rewindFailure(view: RollbackView): string {
   if (view.backup) return t("rewind.failure.stranded", { backup: view.backup });
-  switch (view.reason) {
-    case "rollbackTargetInvalid":
-      return t("rewind.failure.target");
-    case "activeProviderChanged":
-      return t("rewind.failure.agentChanged");
-    case "providerTurnUnavailable":
-      return t("rewind.failure.turnUnavailable");
-    case "sharedWorkspace":
-      return t("rewind.failure.sharedWorkspace");
-    case "unexpectedFailure":
-      return t("rewind.failure.unexpected");
-  }
+  if (view.reason) return reasonTexts[view.reason]();
   return view.error === "threadBusy" ? t("rewind.busy") : failureText(view.error);
 }
 
 function mark(threadId: string, active: boolean) {
-  rewinding.update((current) => {
-    const next = new Set(current);
-    if (active) next.add(threadId);
-    else next.delete(threadId);
-    return next;
-  });
+  rewinding.update((current) => toggled(current, threadId, active));
 }
 
 export async function rewindTo(thread: ThreadView, turnId: string, preview: string): Promise<boolean> {

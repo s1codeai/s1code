@@ -4,6 +4,7 @@ import { IconButton } from "./IconButton";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
 import { Txt } from "./Txt";
+import { raised } from "./styles";
 
 export type DialogProps = {
   open: boolean;
@@ -46,7 +47,7 @@ export function Dialog(props: DialogProps) {
           accessibilityLabel={props.title}
           onOpen={props.onOpen}
           onOpenChange={(event) => props.onOpenChange(event.open)}
-          class="m-auto w-[400px] max-w-[92%] max-h-[85%] overflow-hidden rounded-(--radius-files) border border-line-1 bg-raised shadow-sm"
+          class={`m-auto w-[400px] max-w-[92%] max-h-[85%] overflow-hidden rounded-(--radius-files) ${raised} shadow-sm`}
           backdropClass="bg-scrim"
         >
           <Content {...props} />

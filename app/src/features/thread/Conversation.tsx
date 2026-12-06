@@ -1,10 +1,11 @@
 import { computed, effect, List, signal, untracked, View, type ListRef } from "nsh";
 import { t } from "nsh/i18n";
-import { EdgeFade } from "../../ui/EdgeFade";
+import { EdgeFade } from "./EdgeFade";
 import { FloatingIconButton } from "../../ui/IconButton";
 import { columnWidth, isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
-import { isExpanded, lastToggled } from "../shell/state";
+import { watch } from "../../lib/reactive";
+import { isExpanded, lastToggled } from "./expanded";
 import { AgentText } from "./AgentText";
 import { Bubble } from "./Bubble";
 import { WorktreeSetup } from "./WorktreeSetup";
@@ -30,7 +31,7 @@ function rowBody(scope: ThreadScope, kind: Row["kind"], row: () => Row) {
   };
   switch (kind) {
     case "worktreeSetup":
-      return <WorktreeSetup scope={scope} />;
+      return <WorktreeSetup />;
     case "bubble":
       return <Bubble itemId={as<"bubble">().itemId} />;
     case "worked":
@@ -129,9 +130,8 @@ export function Conversation(props: { gutter: number }) {
     });
   });
   const seen = untracked(() => lastToggled()?.serial ?? 0);
-  effect(() => {
-    const toggle = lastToggled();
-    if (!toggle || toggle.serial <= seen || toggle.threadId !== untracked(scope.threadId)) return;
+  watch(lastToggled, (toggle) => {
+    if (!toggle || toggle.serial <= seen || toggle.threadId !== scope.threadId()) return;
     const kept = reading;
     pinned = false;
     settling = true;

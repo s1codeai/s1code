@@ -1,7 +1,7 @@
 import { locale } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import type { LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/client";
+import type { LimitWindowKind, LimitsView, TurnView, UsageBucketView, UsageDayView } from "../../store/types";
 
 export type Speed = { last: number; average: number; tokens: number; seconds: number };
 

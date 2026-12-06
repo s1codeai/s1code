@@ -2,16 +2,9 @@ import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, type SettingEntry } from "../rows";
 import { formatDuration } from "../../../i18n/format";
-import {
-  daemonInfo,
-  localEnvironment,
-  onLocalConnectionChanged,
-  restartDaemon,
-  saveMaintenance,
-  settings,
-  source,
-  type DaemonInfoView,
-} from "../../../store/client";
+import { daemonInfo, restartDaemon, saveMaintenance } from "../../../store/settings";
+import { localEnvironment, onLocalConnectionChanged, settings, source } from "../../../store/session";
+import type { DaemonInfoView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Glyph } from "../../../ui/Glyph";
 import { IconButton } from "../../../ui/IconButton";
@@ -19,8 +12,8 @@ import { SettingBlock, SettingCard, SettingGroup, SettingsHeader } from "../../.
 import { Switch } from "../../../ui/Switch";
 import { Txt } from "../../../ui/Txt";
 import { saveSetting } from "../save";
-import { copyText, persist, reveal } from "../../shell/feedback";
-import { shortPath } from "../../shell/names";
+import { copyText, persist, reveal } from "../../../shared/feedback";
+import { shortPath } from "../../../shared/names";
 
 const info = signal<DaemonInfoView | null>(null);
 const restarting = signal(false);

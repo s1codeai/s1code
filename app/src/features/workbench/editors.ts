@@ -1,8 +1,8 @@
 import { signal, Storage } from "nsh";
 import { t } from "nsh/i18n";
-import type { ThreadView } from "../../store/client";
-import { editorList, editorOpen, type EditorKind, type EditorView } from "../../store/workbench";
-import { report } from "../shell/feedback";
+import type { ThreadView, EditorKind, EditorView } from "../../store/types";
+import { editorList, editorOpen } from "../../store/workbench";
+import { report } from "../../shared/feedback";
 
 const preferredKey = "preferred-editor";
 const list = signal<EditorView[] | null>(null);

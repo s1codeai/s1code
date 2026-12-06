@@ -1,7 +1,10 @@
 import { locale, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { tn } from "../../i18n/format";
-import { agentSettings, allThreads, approvals, currentThread, environmentOf, projectOf, rootOf, saveAgentSettings, type ThreadView } from "../../store/client";
+import { agentSettings, saveAgentSettings } from "../../store/settings";
+import { allThreads, approvals, environmentOf, projectOf, rootOf } from "../../store/session";
+import { currentThread } from "../../store/selection";
+import type { ThreadView, ContextKind, ContextReportView, ContextSliceView } from "../../store/types";
 import { editorChoices, editorLabel, loadEditors, openInEditor, preferredEditor } from "./editors";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
@@ -12,21 +15,19 @@ import { Switch } from "../../ui/Switch";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
 import { DiffCounts } from "../thread/FileList";
-import { connectionDetail } from "../shell/connection";
-import { EnvIndicator } from "../shell/EnvIndicator";
-import { copyText, persist, report, reveal } from "../shell/feedback";
-import { shortPath, workspaceName } from "../shell/names";
+import { connectionDetail } from "../../shared/connection";
+import { EnvIndicator } from "../../shared/EnvIndicator";
+import { copyText, persist, report, reveal } from "../../shared/feedback";
+import { shortPath, workspaceName } from "../../shared/names";
 import {
   contextExpanded,
   detailsRowVisible,
-  openSideChat,
-  openWorkbench,
   resetDetailsRows,
   setDetailsRowVisible,
   toggleContextExpanded,
   type DetailsRow,
-} from "../shell/state";
-import type { ContextKind, ContextReportView, ContextSliceView } from "../../store/workbench";
+} from "../../shared/layout";
+import { openSideChat, openWorkbench } from "../../shared/panes";
 import { MeterBar, StackedBar, Swatch } from "../../ui/ContextBar";
 import { contextOf, orderedSlices, sectionOf, toneOf, type ContextSection } from "./context";
 import { isSideChat } from "./actions";

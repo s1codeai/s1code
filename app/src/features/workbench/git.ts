@@ -1,6 +1,7 @@
 import { effect, signal, untracked } from "nsh";
-import { currentThread, type ThreadView } from "../../store/client";
-import { gitSummary, type GitSummaryView } from "../../store/workbench";
+import { currentThread } from "../../store/selection";
+import type { ThreadView, GitSummaryView } from "../../store/types";
+import { gitSummary } from "../../store/workbench";
 
 const summaries = signal<Map<string, GitSummaryView>>(new Map());
 const revisions = signal(0);

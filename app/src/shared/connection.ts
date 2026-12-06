@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import type { Connection, EnvironmentView, OfflineReason, Transport } from "../../store/client";
+import type { Connection, EnvironmentView, OfflineReason, Transport } from "../store/types";
 
 const transportNames: Record<Transport, () => string> = {
   local: () => t("transport.local"),

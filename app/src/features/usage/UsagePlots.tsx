@@ -1,6 +1,6 @@
 import { computed, locale, View } from "nsh";
 import { t } from "nsh/i18n";
-import type { UsageBucketView, UsageDayView } from "../../store/client";
+import type { UsageBucketView, UsageDayView } from "../../store/types";
 import { Segmented } from "../../ui/Segmented";
 import { Txt } from "../../ui/Txt";
 import { AreaTrend, CalendarGrid, type CalendarTick, type TrendSeries } from "../../ui/UsageCharts";

@@ -1,16 +1,19 @@
 import { computed, reduceMotion, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatAge, formatDuration, joinParts, tn } from "../../i18n/format";
-import { agents, allThreads, approvals, type ThreadView } from "../../store/client";
+import { agents, allThreads, approvals } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { AgentLogo } from "../../ui/AgentLogo";
-import { Icon, type Tone } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
+import type { Tone } from "../../ui/styles";
 import { HoverCard } from "../../ui/Menu";
 import { Pressable } from "../../ui/Pressable";
 import { Tip } from "../../ui/Tip";
 import { breath, Txt } from "../../ui/Txt";
 import { modelName } from "../settings/common";
-import { agentName } from "../shell/names";
-import { crewExpanded, openSideChat, toggleCrewExpanded } from "../shell/state";
+import { agentName } from "../../shared/names";
+import { crewExpanded, toggleCrewExpanded } from "../../shared/layout";
+import { openSideChat } from "../../shared/panes";
 import { resultPreview } from "../thread/preview";
 import { crewCounts, crewDuration, crewRows, crewState, type CrewRow, type CrewState } from "./crew";
 

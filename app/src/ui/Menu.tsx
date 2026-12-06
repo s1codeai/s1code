@@ -12,6 +12,7 @@ import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
+import { boxSize, classes, focusRing, raised } from "./styles";
 import { Tip } from "./Tip";
 import { Txt } from "./Txt";
 
@@ -47,7 +48,7 @@ export function Menu(props: MenuProps) {
           align={props.align ?? "start"}
           placement={props.placement ?? "bottom"}
           trigger={props.trigger}
-          popupClass="rounded-(--radius-menu) border border-line-1 bg-raised p-[5px] shadow-lg transition-all duration-100"
+          popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-all duration-100`}
           popupStartingClass="opacity-0 -translate-y-1"
           popupEndingClass="opacity-0"
           backdropClass="bg-scrim"
@@ -64,7 +65,7 @@ export function Menu(props: MenuProps) {
         </BaseMenu>
       }
     >
-      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class="cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-focus">
+      <BaseButton testID={props.testID} accessibilityLabel={props.label} hitSlop={props.hitSlop} onPress={() => changeOpen(true)} class={`cursor-pointer rounded-full ${focusRing}`}>
         {props.trigger}
       </BaseButton>
       <Sheet open={open()} label={props.label} onOpenChange={changeOpen}>
@@ -79,7 +80,6 @@ export function Menu(props: MenuProps) {
 export type ContextMenuProps = {
   trigger: JSX.Element;
   open?: boolean;
-  disabled?: boolean;
   children: JSX.Element;
   onOpenChange?: (open: boolean) => void;
 };
@@ -88,11 +88,10 @@ export function ContextMenu(props: ContextMenuProps) {
   return (
     <BaseContextMenu
       open={props.open}
-      disabled={props.disabled}
       offset={2}
       trigger={props.trigger}
       onOpenChange={(event) => props.onOpenChange?.(event.open)}
-      popupClass="rounded-(--radius-menu) border border-line-1 bg-raised p-[5px] shadow-lg transition-opacity duration-100"
+      popupClass={`rounded-(--radius-menu) ${raised} p-[5px] shadow-lg transition-opacity duration-100`}
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"
       backdropClass="bg-scrim"
@@ -124,8 +123,8 @@ export function HoverCard(props: HoverCardProps) {
       trigger={props.trigger}
       popupClass={
         props.compact
-          ? "rounded-lg border border-line-1 bg-raised px-2.5 py-2 shadow-md transition-opacity duration-75"
-          : "rounded-(--radius-menu) border border-line-1 bg-raised px-3 py-2.5 shadow-lg transition-opacity duration-100"
+          ? `rounded-lg ${raised} px-2.5 py-2 shadow-md transition-opacity duration-75`
+          : `rounded-(--radius-menu) ${raised} px-3 py-2.5 shadow-lg transition-opacity duration-100`
       }
       popupStartingClass="opacity-0"
       popupEndingClass="opacity-0"
@@ -137,9 +136,11 @@ export function HoverCard(props: HoverCardProps) {
   );
 }
 
+type MenuTriggerVariant = "picker" | "control" | "inline";
+
 export type MenuTriggerProps = {
   label?: string;
-  variant?: "pill" | "picker" | "control" | "inline";
+  variant: MenuTriggerVariant;
   icon?: IconName;
   leading?: JSX.Element;
   trailing?: JSX.Element;
@@ -150,80 +151,84 @@ export type MenuTriggerProps = {
   testID?: string;
 };
 
+const triggerLooks: Record<MenuTriggerVariant, { frame: string; clipped: boolean; quiet: boolean }> = {
+  picker: {
+    frame: "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    clipped: true,
+    quiet: false,
+  },
+  control: { frame: "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2", clipped: false, quiet: true },
+  inline: {
+    frame: "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3",
+    clipped: true,
+    quiet: true,
+  },
+};
+
 export function MenuTrigger(props: MenuTriggerProps) {
-  const variant = () => props.variant ?? "pill";
-  const clipped = () => variant() === "picker" || variant() === "inline";
+  const look = () => triggerLooks[props.variant];
+  const warning = () => props.detailTone === "warning";
   return (
     <View
       testID={props.testID}
-      accessibilityLabel={variant() === "picker" ? props.label : undefined}
-      class="group flex-row items-center"
-      classList={{
-        "h-[26px] shrink-0 gap-1.5 rounded-full px-2 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "pill",
-        "h-6 max-w-[240px] shrink gap-1 rounded-full pl-2 pr-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "picker",
-        "h-7 gap-1.5 rounded-full px-2.5 hover:bg-surface-2 aria-expanded:bg-surface-2": variant() === "control",
-        "-mx-1.5 h-6 min-w-0 shrink gap-1 rounded-md px-1.5 transition-colors duration-100 hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "inline",
-      }}
+      accessibilityLabel={props.variant === "picker" ? props.label : undefined}
+      class={`group flex-row items-center ${look().frame}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={14} tone="3" hoverTone="1" />}</If>
       {props.leading}
       <If when={props.label}>
-        <If
-          when={clipped()}
-          else={
-            <Txt size={variant() === "control" ? "small" : "ui"} tone={variant() === "control" ? "3" : "2"} hoverTone="1">
-              {props.label}
-            </Txt>
-          }
+        <Txt
+          size={look().quiet ? "small" : "ui"}
+          tone={look().quiet ? "3" : "2"}
+          lines={look().clipped ? 1 : undefined}
+          shrink={look().clipped}
+          hoverTone={look().clipped ? undefined : "1"}
         >
-          <Txt size={variant() === "inline" ? "small" : "ui"} tone={variant() === "inline" ? "3" : "2"} lines={1} shrink>
-            {props.label}
-          </Txt>
-        </If>
+          {props.label}
+        </Txt>
       </If>
       {props.trailing}
       <If when={props.detail}>
         {(detail) => (
-          <Txt size={props.detailTone === "warning" ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={props.detailTone === "warning" ? 1 : undefined} testID={props.detailTestID}>
+          <Txt size={warning() ? "small" : "ui"} tone={props.detailTone ?? "3"} lines={warning() ? 1 : undefined} testID={props.detailTestID}>
             {detail()}
           </Txt>
         )}
       </If>
       <If when={props.detailIcon}>{(name) => <Icon name={name()} size={14} tone="3" />}</If>
-      <Icon name="chevron-down" size={12} tone={clipped() ? "3" : "4"} hoverTone={variant() === "pill" ? "2" : undefined} />
+      <Icon name="chevron-down" size={12} tone={look().clipped ? "3" : "4"} />
     </View>
   );
 }
+
+type MenuIconTriggerVariant = "plain" | "row" | "round";
 
 export type MenuIconTriggerProps = {
   icon: IconName;
   size?: 24 | 26 | 28;
   iconSize?: 14 | 16;
-  variant?: "plain" | "row" | "round";
+  variant?: MenuIconTriggerVariant;
   active?: boolean;
   label?: string;
   description?: string;
   testID?: string;
 };
 
+const iconTriggerLooks: Record<MenuIconTriggerVariant, string> = {
+  plain: "rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-3",
+  row: "rounded-(--radius-row) hover:bg-surface-3 aria-expanded:bg-surface-3",
+  round: "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4",
+};
+
 export function MenuIconTrigger(props: MenuIconTriggerProps) {
   const variant = () => props.variant ?? "plain";
-  const size = () => props.size ?? 28;
   return (
     <View
       testID={props.testID}
       accessibilityLabel={props.label}
       accessibilityDescription={props.description}
-      class="group shrink-0 items-center justify-center"
-      classList={{
-        "size-7": size() === 28,
-        "size-[26px]": size() === 26,
-        "size-6": size() === 24,
-        "rounded-(--radius-row) hover:bg-surface-2 aria-expanded:bg-surface-3": variant() === "plain",
-        "bg-surface-2": variant() === "plain" && props.active === true,
-        "rounded-(--radius-row) hover:bg-surface-3 aria-expanded:bg-surface-3": variant() === "row",
-        "rounded-full bg-surface-3 transition-colors duration-100 hover:bg-surface-4 aria-expanded:bg-surface-4": variant() === "round",
-      }}
+      class={classes("group shrink-0 items-center justify-center", boxSize[props.size ?? 28], iconTriggerLooks[variant()])}
+      classList={{ "bg-surface-2": variant() === "plain" && props.active === true }}
     >
       <Icon
         name={props.icon}
@@ -318,7 +323,7 @@ export function MenuItem(props: MenuItemProps) {
           props.onSelect?.();
           presentation.close();
         }}
-        class="min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"
+        class={`min-h-11 flex-row items-center gap-2 rounded-(--radius-row) px-[9px] py-2 active:bg-surface-2 ${focusRing} disabled:opacity-40`}
       >
         <Lead {...props} />
         <ItemBody {...props} />

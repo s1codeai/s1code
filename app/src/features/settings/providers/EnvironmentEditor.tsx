@@ -1,10 +1,10 @@
 import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentSettingsView } from "../../../store/client";
+import type { AgentSettingsView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { IconButton } from "../../../ui/IconButton";
 import { TextField } from "../../../ui/TextField";
-import { report } from "../../shell/feedback";
+import { report } from "../../../shared/feedback";
 
 type Variables = AgentSettingsView["env"];
 

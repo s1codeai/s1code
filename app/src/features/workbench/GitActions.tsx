@@ -1,10 +1,8 @@
 import { effect, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { rootOf, type ThreadView } from "../../store/client";
-import {
-  gitActionInfo, gitCommit, gitCommitMessage, gitDiff, gitPull, gitPush,
-  type GitActionInfoView, type GitActionView, type GitDiffFileView, type GitQuickAction,
-} from "../../store/workbench";
+import { rootOf } from "../../store/session";
+import type { ThreadView, GitActionInfoView, GitActionView, GitDiffFileView, GitQuickAction } from "../../store/types";
+import { gitActionInfo, gitCommit, gitCommitMessage, gitDiff, gitPull, gitPush } from "../../store/workbench";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Input } from "../../ui/Input";
@@ -13,11 +11,11 @@ import type { IconName } from "../../ui/icons";
 import { SplitRow } from "./SplitRow";
 import { Checkbox } from "../../ui/Checkbox";
 import { Txt } from "../../ui/Txt";
-import { askConfirm } from "../shell/confirm";
-import { failureText } from "../shell/failures";
+import { askConfirm } from "../../shared/confirm";
+import { failureText } from "../../shared/failures";
 import { showToast } from "../../ui/Toast";
 import { refreshGit } from "./git";
-import { shortPath, shortRef } from "../shell/names";
+import { shortPath, shortRef } from "../../shared/names";
 
 function errorText(result: GitActionView): string {
   switch (result.reason) {

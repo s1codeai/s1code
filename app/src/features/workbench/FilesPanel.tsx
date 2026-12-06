@@ -1,7 +1,9 @@
 import { effect, Scroll, signal, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, rootOf, type ThreadView } from "../../store/client";
-import { workspaceEntries, workspaceSearch, type WorkspaceEntryView, type SearchHitView } from "../../store/workbench";
+import { currentThread } from "../../store/selection";
+import { rootOf } from "../../store/session";
+import type { ThreadView, WorkspaceEntryView, SearchHitView } from "../../store/types";
+import { workspaceEntries, workspaceSearch } from "../../store/workbench";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { ContextMenu, MenuItem, MenuSeparator } from "../../ui/Menu";
@@ -10,17 +12,9 @@ import { Pressable } from "../../ui/Pressable";
 import { SearchField } from "../../ui/TextField";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { copyText } from "../shell/feedback";
-import {
-  canFileBack,
-  canFileForward,
-  fileGoBack,
-  fileGoForward,
-  fileTreeOpen,
-  openFileInWorkbench,
-  recentFiles,
-  setFileTreeOpen,
-} from "../shell/state";
+import { copyText } from "../../shared/feedback";
+import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench, recentFiles } from "../../shared/panes";
+import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
 import { SelectionMenu } from "./SelectionMenu";
 import { mentionRecord } from "./selection";
 import { openInEditor } from "./editors";

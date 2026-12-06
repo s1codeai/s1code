@@ -1,12 +1,15 @@
-import { createMotion, effect, Image, Scroll, signal, View } from "nsh";
+import { createMotion, Image, resource, Scroll, View } from "nsh";
 import { t } from "nsh/i18n";
 import { formatDuration } from "../../i18n/format";
-import { approvals, environmentOf, rootOf, toolOutputImageRead, workspaceImageRead, type ContextResetReason, type ItemView } from "../../store/client";
+import { approvals, isOnline, rootOf } from "../../store/session";
+import { toolOutputImageRead, workspaceImageRead } from "../../store/threads";
+import type { ContextResetReason, ItemKind, ItemView, PlanEntryStatus } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Pressable } from "../../ui/Pressable";
 import { Txt } from "../../ui/Txt";
-import { isExpanded, openFileInWorkbench, toggleExpanded } from "../shell/state";
+import { isExpanded, toggleExpanded } from "./expanded";
+import { openFileInWorkbench } from "../../shared/panes";
 import { answerSummary } from "../composer/questions";
 import { describeItem, exploredSummary } from "./describe";
 import { CodeText, CommandOutput, prettyStructured, ToolDetail } from "./ToolDetail";
@@ -17,22 +20,38 @@ import { externalWebLink, openLink } from "./open";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 import { StepLine } from "./StepLine";
 
-function stepIcon(value: ItemView): IconName {
-  switch (value.kind) {
-    case "execCommand": return "terminal";
-    case "editDiff": return "diff";
-    case "readSearch": return value.action === "search" ? "search" : value.action === "list" ? "folder" : "file";
-    case "plan": return "plan";
-    case "thought":
-    case "question":
-    case "userMsg": return "chat";
-    case "system": return "alert-circle";
-    default:
-      if (value.action === "search") return value.webSearch ? "web" : "search";
-      if (value.action === "fetch") return "cloud";
-      return value.action === "read" ? "file" : "tool";
-  }
+function readIcon(value: ItemView): IconName {
+  if (value.action === "search") return "search";
+  return value.action === "list" ? "folder" : "file";
 }
+
+function toolIcon(value: ItemView): IconName {
+  if (value.action === "search") return value.webSearch ? "web" : "search";
+  if (value.action === "fetch") return "cloud";
+  return value.action === "read" ? "file" : "tool";
+}
+
+const stepIcons: Record<ItemKind, (value: ItemView) => IconName> = {
+  execCommand: () => "terminal",
+  editDiff: () => "diff",
+  readSearch: readIcon,
+  plan: () => "plan",
+  thought: () => "chat",
+  question: () => "chat",
+  userMsg: () => "chat",
+  system: () => "alert-circle",
+  agentMsg: toolIcon,
+  proposedPlan: toolIcon,
+  contextReset: toolIcon,
+  delegation: toolIcon,
+  generic: toolIcon,
+};
+
+const planIcons: Record<PlanEntryStatus, IconName> = {
+  completed: "check-circle",
+  inProgress: "loader",
+  pending: "pending",
+};
 
 function approvalFor(value: ItemView) {
   return approvals().find((approval) => approval.itemId === value.itemId);
@@ -45,7 +64,7 @@ function PlanList(props: { value: ItemView }) {
         {(entry) => (
           <View class="flex-row items-center gap-2">
             <Icon
-              name={entry().status === "completed" ? "check-circle" : entry().status === "inProgress" ? "loader" : "pending"}
+              name={planIcons[entry().status]}
               size={14}
               tone={entry().status === "pending" ? "4" : "2"}
             />
@@ -93,21 +112,20 @@ type ImageSource = { path: string } | { itemId: string; index: number; updatedAt
 
 function OutputImage(props: { source: ImageSource; label: string; description?: string; testID: string; thumbnail?: boolean }) {
   const scope = ThreadScopeContext();
-  const src = signal<string | null | undefined>(undefined);
-  effect(() => {
-    const source = props.source;
-    const threadId = scope.threadId();
-    const envId = scope.envId();
-    if (!threadId || !envId || environmentOf(envId)?.connection !== "online") return;
-    let active = true;
-    src.set(undefined);
-    const image = "path" in source
-      ? workspaceImageRead(envId, threadId, source.path)
-      : toolOutputImageRead(envId, threadId, source.itemId, source.index);
-    image.then(image => { if (active) src.set(image ?? null); })
-      .catch(() => { if (active) src.set(null); });
-    return () => { active = false; };
-  });
+  const image = resource(
+    () => {
+      const threadId = scope.threadId();
+      const envId = scope.envId();
+      return threadId && envId && isOnline(envId) ? { source: props.source, threadId, envId } : null;
+    },
+    ({ source, threadId, envId }) => {
+      const read = "path" in source
+        ? workspaceImageRead(envId, threadId, source.path)
+        : toolOutputImageRead(envId, threadId, source.itemId, source.index);
+      return read.then((found) => found ?? null, () => null);
+    },
+  );
+  const src = () => (image.loading() ? undefined : image());
 
   return (
     <View
@@ -275,7 +293,7 @@ export function ItemStep(props: { itemId: string; nested: boolean }) {
             </If>
             <StepLine
               testID={scopedTestId(scope, `step-${props.itemId}`)}
-              icon={stepIcon(current())}
+              icon={stepIcons[current().kind](current())}
               text={text()}
               revealObject
               open={open() && text().expandable}

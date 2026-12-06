@@ -1,7 +1,7 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { environmentOf, LOCAL } from "../../store/client";
-import { Icon } from "../../ui/Icon";
+import { environmentOf, LOCAL } from "../store/session";
+import { Icon } from "../ui/Icon";
 
 export function EnvIndicator(props: { envId: string; testID?: string }) {
   const local = () => props.envId === LOCAL;

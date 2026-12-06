@@ -1,23 +1,16 @@
 import { View } from "nsh";
-import { rootOf } from "../../store/client";
+import { rootOf } from "../../store/session";
 import { Markdown, type MarkdownTag } from "../../ui/Markdown";
 import { Mention } from "../../ui/Mention";
 import { fileTarget, LINK_TAG, tagInternalLinks, threadTarget } from "./links";
 import { Footer } from "./Footer";
 import { openLink } from "./open";
+import { safeDecode } from "./paths";
 import { fileHint, threadHint } from "./references";
 import { scopedTestId, ThreadScopeContext } from "./scope";
 
-function decoded(value: string | undefined): string {
-  try {
-    return decodeURIComponent(value ?? "");
-  } catch {
-    return value ?? "";
-  }
-}
-
 export function LinkReference(props: { node: MarkdownTag; root: string | undefined; size?: "body" | "small" }) {
-  const url = () => decoded(props.node.attributes?.href);
+  const url = () => safeDecode(props.node.attributes?.href ?? "");
   const label = () => props.node.text ?? "";
   const thread = () => threadTarget(url());
   const file = () => (thread() ? null : fileTarget(url(), props.root));

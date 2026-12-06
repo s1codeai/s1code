@@ -1,7 +1,11 @@
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
+import { clamp } from "../../lib/collections";
+import { flag, json, persisted, readStored, writeStored, type Codec } from "../../lib/persisted";
 import { isCompact } from "../../ui/layout";
-import { approvalsFor, currentThreadId, type ThreadStatus, type ThreadView } from "../../store/client";
-import { draftOf } from "../shell/state";
+import { approvalsFor } from "../../store/session";
+import { currentThreadId } from "../../store/selection";
+import type { ThreadStatus, ThreadView } from "../../store/types";
+import { draftOf } from "../../shared/drafts";
 
 export type Grouping = "workspace" | "none";
 export type Ordering = "updated" | "created";
@@ -10,7 +14,7 @@ export type RowState = "attention" | "error" | "unread" | "working" | "draft" | 
 
 export const rowStates: RowState[] = ["attention", "error", "unread", "working", "draft", "done"];
 
-export type SidebarView = {
+type SidebarView = {
   grouping: Grouping;
   ordering: Ordering;
   show: ShowCount;
@@ -20,72 +24,63 @@ export type SidebarView = {
 
 type Seen = { since: number; threads: Record<string, number> };
 
-const viewKey = "sidebar.view";
 const seenKey = "sidebar.seen";
-const collapsedKey = "sidebar.collapsed";
-const foldedKey = "sidebar.folded";
-const widthKey = "sidebar.width";
 
 export const SIDEBAR_MIN_WIDTH = 240;
 export const SIDEBAR_MAX_WIDTH = 480;
 
-export const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
+const defaultView: SidebarView = { grouping: "workspace", ordering: "updated", show: "five", hidden: [], archived: false };
 
-const viewState = signal<SidebarView>(defaultView);
+const clampWidth = (width: number) => Math.round(clamp(width, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH));
+
+const widthCodec: Codec<number | null> = {
+  parse: (raw) => (raw && Number.isFinite(Number(raw)) ? clampWidth(Number(raw)) : undefined),
+  format: String,
+};
+
+function viewFrom(data: unknown): SidebarView {
+  const saved: Partial<Record<keyof SidebarView, unknown>> = typeof data === "object" && data !== null ? data : {};
+  const hidden = Array.isArray(saved.hidden) ? saved.hidden : [];
+  return {
+    grouping: saved.grouping === "none" ? "none" : "workspace",
+    ordering: saved.ordering === "created" ? "created" : "updated",
+    show: saved.show === "ten" || saved.show === "all" ? saved.show : "five",
+    hidden: hidden.filter((entry): entry is RowState => rowStates.some((state) => state === entry)),
+    archived: saved.archived === true,
+  };
+}
+
+function foldedFrom(data: unknown): string[] {
+  return Array.isArray(data) ? data.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+const viewState = persisted("sidebar.view", defaultView, json(viewFrom, defaultView));
 const seenState = signal<Seen>({ since: Date.now(), threads: {} });
-const collapsedState = signal(false);
-const foldedState = signal<string[]>([]);
-const widthState = signal<number | null>(null);
+const collapsedState = persisted("sidebar.collapsed", false, flag);
+const foldedState = persisted<string[]>("sidebar.folded", [], json(foldedFrom, []));
+const widthState = persisted<number | null>("sidebar.width", null, widthCodec);
 let seenLoaded = false;
 
 export const sidebarView = () => viewState();
 export const sidebarCollapsed = () => collapsedState();
 export const sidebarWidth = () => widthState() ?? (isCompact() ? SIDEBAR_MIN_WIDTH : 260);
 
-function clampWidth(width: number): number {
-  return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, width)));
-}
-
-export function setSidebarWidth(width: number) {
-  const next = clampWidth(width);
-  widthState.set(next);
-  Storage.setItem(widthKey, String(next)).catch(() => {});
-}
-
-export function setSidebarCollapsed(collapsed: boolean) {
-  collapsedState.set(collapsed);
-  Storage.setItem(collapsedKey, collapsed ? "1" : "0").catch(() => {});
-}
+export const setSidebarWidth = (width: number) => widthState.set(clampWidth(width));
+export const setSidebarCollapsed = (collapsed: boolean) => collapsedState.set(collapsed);
 
 export const isFolded = (threadId: string) => foldedState().includes(threadId);
 
 export function toggleFolded(threadId: string) {
   foldedState.update((current) => (current.includes(threadId) ? current.filter((id) => id !== threadId) : [...current, threadId]));
-  Storage.setItem(foldedKey, JSON.stringify(foldedState())).catch(() => {});
-}
-
-function parseFolded(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const data: unknown = JSON.parse(raw);
-    return Array.isArray(data) ? data.filter((entry): entry is string => typeof entry === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveView() {
-  Storage.setItem(viewKey, JSON.stringify(viewState())).catch(() => {});
 }
 
 function saveSeen() {
   if (!seenLoaded) return;
-  Storage.setItem(seenKey, JSON.stringify(seenState())).catch(() => {});
+  writeStored(seenKey, JSON.stringify(seenState())).catch(() => {});
 }
 
 export function setSidebarView(change: Partial<SidebarView>) {
   viewState.update((current) => ({ ...current, ...change }));
-  saveView();
 }
 
 export function resetFilters() {
@@ -102,38 +97,15 @@ export function toggleHidden(state: RowState) {
   setSidebarView({ hidden: hidden.includes(state) ? hidden.filter((entry) => entry !== state) : [...hidden, state] });
 }
 
-export function visibleLimit(): number {
-  switch (viewState().show) {
-    case "ten":
-      return 10;
-    case "all":
-      return Number.POSITIVE_INFINITY;
-    default:
-      return 5;
-  }
-}
+const limits: Record<ShowCount, number> = { five: 5, ten: 10, all: Number.POSITIVE_INFINITY };
 
-function parseView(raw: string | null): SidebarView {
-  if (!raw) return defaultView;
-  try {
-    const data = JSON.parse(raw) as Partial<SidebarView>;
-    return {
-      grouping: data.grouping === "none" ? "none" : "workspace",
-      ordering: data.ordering === "created" ? "created" : "updated",
-      show: data.show === "ten" || data.show === "all" ? data.show : "five",
-      hidden: Array.isArray(data.hidden) ? data.hidden.filter((entry): entry is RowState => rowStates.includes(entry as RowState)) : [],
-      archived: data.archived === true,
-    };
-  } catch {
-    return defaultView;
-  }
-}
+export const visibleLimit = () => limits[viewState().show];
 
 function parseSeen(raw: string | null): Seen {
   const fresh = { since: Date.now(), threads: {} };
   if (!raw) return fresh;
   try {
-    const data = JSON.parse(raw) as Partial<Seen>;
+    const data: Partial<Seen> = JSON.parse(raw);
     if (typeof data.since !== "number" || !data.threads || typeof data.threads !== "object") return fresh;
     return { since: data.since, threads: data.threads };
   } catch {
@@ -141,20 +113,8 @@ function parseSeen(raw: string | null): Seen {
   }
 }
 
-export async function restoreSidebar() {
-  const [view, seen, collapsed, folded, width] = await Promise.all([
-    Storage.getItem(viewKey).catch(() => null),
-    Storage.getItem(seenKey).catch(() => null),
-    Storage.getItem(collapsedKey).catch(() => null),
-    Storage.getItem(foldedKey).catch(() => null),
-    Storage.getItem(widthKey).catch(() => null),
-  ]);
-  viewState.set(parseView(view));
-  collapsedState.set(collapsed === "1");
-  const savedWidth = Number(width);
-  if (width && Number.isFinite(savedWidth)) widthState.set(clampWidth(savedWidth));
-  foldedState.set(parseFolded(folded));
-  const restored = parseSeen(seen);
+export async function restoreSeen() {
+  const restored = parseSeen(await readStored(seenKey));
   seenState.update((current) => ({ since: restored.since, threads: { ...restored.threads, ...current.threads } }));
   seenLoaded = true;
   saveSeen();

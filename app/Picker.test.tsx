@@ -16,7 +16,6 @@ test("the picker applies each model and reasoning choice in place and stays open
   const app = await open("./PickerHarness.tsx", { ...wide, storage: {} });
   await app.waitFor("id:harness-menu-logo");
   await app.press("id:harness-menu");
-  expect(app.shows("id:picker-plan")).toBe(false);
   await app.press("id:harness-agy-preview");
   expect(app.shows("id:harness-menu >> text:profile")).toBe(true);
   await app.press("id:model-gemini-4-neon-low");

@@ -1,4 +1,5 @@
 import { View } from "nsh";
+import { clamp } from "../lib/collections";
 
 export type BarTone = "chart1" | "chart2" | "chart3" | "chart4" | "muted" | "buffer" | "free";
 
@@ -37,7 +38,7 @@ export function StackedBar(props: { segments: BarSegment[]; testID?: string }) {
 }
 
 export function MeterBar(props: { share: number; testID?: string }) {
-  const share = () => Math.max(0, Math.min(1, props.share));
+  const share = () => clamp(props.share, 0, 1);
   return (
     <View testID={props.testID} class="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-surface-3">
       <View
@@ -50,7 +51,7 @@ export function MeterBar(props: { share: number; testID?: string }) {
 }
 
 export function LevelBar(props: { share: number; status?: boolean; testID?: string }) {
-  const share = () => Math.max(0, Math.min(1, props.share));
+  const share = () => clamp(props.share, 0, 1);
   return (
     <View testID={props.testID} class="h-1 w-full overflow-hidden rounded-full bg-surface-3">
       <View

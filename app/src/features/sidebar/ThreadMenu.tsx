@@ -1,35 +1,37 @@
 import { t } from "nsh/i18n";
-import { LOCAL, source, startNewThreadOnBranch, type ThreadView } from "../../store/client";
+import { LOCAL, isLive } from "../../store/session";
+import { startNewThreadOnBranch } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "./worktree";
-import { copyText } from "../shell/feedback";
-import { focusWorktreeSettings, startRename, type RenamePlace } from "../shell/state";
-import { deleteWithConfirm, threadKey, toggleArchive, togglePin } from "./actions";
+import { copyText } from "../../shared/feedback";
+import { focusWorktreeSettings } from "../../shared/dialogs";
+import { startRename, type RenamePlace } from "../../shared/rename";
+import { archiveAction, deleteWithConfirm, pinAction, threadKey } from "./actions";
 import { isFolded, isUnread, markSeen, markUnread, toggleFolded } from "./view";
 
 export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; foldable?: boolean }) {
-  const live = () => source() === "live";
   return (
     <>
       <MenuItem
         testID="thread-menu-pin"
-        icon={props.thread.pinned ? "unpin" : "pin"}
-        label={props.thread.pinned ? t("thread.unpin") : t("thread.pin")}
-        disabled={!live()}
-        onSelect={() => togglePin(props.thread)}
+        icon={pinAction(props.thread).icon}
+        label={pinAction(props.thread).label}
+        disabled={!isLive()}
+        onSelect={() => pinAction(props.thread).run()}
       />
-      <MenuItem testID="thread-menu-rename" icon="rename" label={t("more.rename")} disabled={!live()} onSelect={() => startRename(threadKey(props.thread), props.renameIn)} />
+      <MenuItem testID="thread-menu-rename" icon="rename" label={t("more.rename")} disabled={!isLive()} onSelect={() => startRename(threadKey(props.thread), props.renameIn)} />
       <MenuItem
         testID="thread-menu-unread"
         icon="bell"
         label={isUnread(props.thread) ? t("thread.markRead") : t("thread.markUnread")}
         onSelect={() => (isUnread(props.thread) ? markSeen(props.thread) : markUnread(props.thread))}
       />
-      <If when={live() && !props.thread.archived && (props.thread.gitStatus?.branch ?? props.thread.branch)}>
+      <If when={isLive() && !props.thread.archived && (props.thread.gitStatus?.branch ?? props.thread.branch)}>
         <MenuItem testID="thread-menu-new-on-branch" icon="branch" label={t("new.worktree.newOnBranch")}
           onSelect={() => startNewThreadOnBranch(props.thread)} />
       </If>
-      <If when={live() && hasLocalCheckout(props.thread)}>
+      <If when={isLive() && hasLocalCheckout(props.thread)}>
         <MenuItem testID="thread-menu-move-worktree" icon="branch" label={t("worktree.move")}
           disabled={!canMoveToWorktree(props.thread)} onSelect={() => void moveThreadToWorktree(props.thread)} />
       </If>
@@ -53,22 +55,21 @@ export function ThreadMenu(props: { thread: ThreadView; renameIn: RenamePlace; f
 }
 
 export function ThreadRemoveItems(props: { thread: ThreadView }) {
-  const live = () => source() === "live";
   return (
     <>
       <MenuItem
         testID="thread-menu-archive"
-        icon={props.thread.archived ? "unarchive" : "archive"}
-        label={props.thread.archived ? t("thread.unarchive") : t("more.archive")}
-        disabled={!live()}
-        onSelect={() => toggleArchive(props.thread)}
+        icon={archiveAction(props.thread).icon}
+        label={archiveAction(props.thread).label}
+        disabled={!isLive()}
+        onSelect={() => archiveAction(props.thread).run()}
       />
       <MenuItem
         testID="thread-menu-delete"
         icon="trash"
         destructive
         label={t("thread.delete")}
-        disabled={!live()}
+        disabled={!isLive()}
         onSelect={() => void deleteWithConfirm(props.thread)}
       />
     </>

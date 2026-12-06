@@ -1,21 +1,27 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { currentThread, source, type ThreadView } from "../../store/client";
+import { currentThread } from "../../store/selection";
+import { isLive } from "../../store/session";
+import type { ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
 import { isNarrow } from "../../ui/layout";
 import { ContextMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { TitleLabel } from "../../ui/TitleBar";
 import { MainTitleBar } from "../shell/Chrome";
-import { EnvIndicator } from "../shell/EnvIndicator";
-import { detailsOpen, isRenaming, startRename, toggleDetails, toggleWorkbench, workbenchOpen } from "../shell/state";
+import { EnvIndicator } from "../../shared/EnvIndicator";
+import { detailsOpen, toggleDetails } from "../../shared/layout";
+import { isRenaming, startRename } from "../../shared/rename";
+import { toggleWorkbench, workbenchOpen } from "../../shared/panes";
 import { finishThreadRename, threadKey } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
+import { threadTitle } from "../../shared/names";
+import { shortcuts } from "../../shared/shortcuts";
 
 function titleText(): string {
   const thread = currentThread();
   if (!thread) return t("thread.none");
-  return thread.title || t("thread.untitled");
+  return threadTitle(thread);
 }
 
 function ThreadTitle(props: { thread: ThreadView }) {
@@ -27,7 +33,7 @@ function ThreadTitle(props: { thread: ThreadView }) {
       editing={editing()}
       editLabel={t("more.rename")}
       onDoublePress={() => {
-        if (source() === "live") startRename(threadKey(props.thread), "title");
+        if (isLive()) startRename(threadKey(props.thread), "title");
       }}
       onEditDone={(value) => finishThreadRename(props.thread, value)}
     />
@@ -56,7 +62,7 @@ export function Topbar() {
       <IconButton
         icon="details"
         label={detailsOpen() ? t("details.hide") : t("details.show")}
-        tooltip={<Tip label={detailsOpen() ? t("details.hide") : t("details.show")} shortcut="mod+shift+b" placement="bottom" />}
+        tooltip={<Tip label={detailsOpen() ? t("details.hide") : t("details.show")} shortcut={shortcuts.details} placement="bottom" />}
         selected={detailsOpen()}
         onPress={toggleDetails}
         testID="toggle-details"
@@ -65,7 +71,7 @@ export function Topbar() {
         <IconButton
           icon="workbench"
           label={t("workbench.show")}
-          tooltip={<Tip label={t("workbench.show")} shortcut="mod+alt+b" placement="bottom" />}
+          tooltip={<Tip label={t("workbench.show")} shortcut={shortcuts.workbench} placement="bottom" />}
           onPress={toggleWorkbench}
           testID="toggle-workbench"
         />

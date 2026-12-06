@@ -7,14 +7,18 @@ import { isNarrow } from "../../ui/layout";
 import { Tip } from "../../ui/Tip";
 import { sidebarCollapsed } from "../sidebar/view";
 import { canBack, canForward, goBack, goForward, toggleSidebar } from "./navigation";
+import { shortcuts } from "../../shared/shortcuts";
 
 function SidebarToggle(props: { testID: string }) {
-  const label = () => (isNarrow() ? t("top.openSidebar") : sidebarCollapsed() ? t("chrome.showSidebar") : t("chrome.hideSidebar"));
+  const label = () => {
+    if (isNarrow()) return t("top.openSidebar");
+    return sidebarCollapsed() ? t("chrome.showSidebar") : t("chrome.hideSidebar");
+  };
   return (
     <IconButton
       icon="sidebar"
       label={label()}
-      tooltip={<Tip label={label()} shortcut="mod+b" placement="bottom" />}
+      tooltip={<Tip label={label()} shortcut={shortcuts.toggleSidebar} placement="bottom" />}
       onPress={toggleSidebar}
       testID={props.testID}
     />
@@ -28,7 +32,7 @@ export function WindowControls() {
       <IconButton
         icon="chevron-left"
         label={t("chrome.back")}
-        tooltip={<Tip label={t("chrome.back")} shortcut="mod+[" placement="bottom" />}
+        tooltip={<Tip label={t("chrome.back")} shortcut={shortcuts.back} placement="bottom" />}
         disabled={!canBack()}
         onPress={goBack}
         testID="nav-back"
@@ -36,7 +40,7 @@ export function WindowControls() {
       <IconButton
         icon="chevron-right"
         label={t("chrome.forward")}
-        tooltip={<Tip label={t("chrome.forward")} shortcut="mod+]" placement="bottom" />}
+        tooltip={<Tip label={t("chrome.forward")} shortcut={shortcuts.forward} placement="bottom" />}
         disabled={!canForward()}
         onPress={goForward}
         testID="nav-forward"

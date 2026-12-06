@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import type { AgentKind, AgentSettingsView } from "../../../store/client";
+import type { AgentKind, AgentSettingsView } from "../../../store/types";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { settingText, Target, type SettingEntry } from "../rows";

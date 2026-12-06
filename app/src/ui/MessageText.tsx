@@ -1,6 +1,6 @@
 import type { JSX } from "nsh";
 import { TextView, type TextViewDocument, type TextViewInline } from "nsh/base";
-import { isCompact } from "./layout";
+import { bodyText } from "./styles";
 import { Mention, type MentionHint, type MentionKind } from "./Mention";
 
 export type MessagePart =
@@ -17,7 +17,7 @@ function textRuns(text: string): TextViewInline[] {
   return out;
 }
 
-export function messageDocument(parts: MessagePart[]): TextViewDocument {
+function messageDocument(parts: MessagePart[]): TextViewDocument {
   const content: TextViewInline[] = parts.flatMap((part, index): TextViewInline[] =>
     part.kind === "text" ? textRuns(part.text) : [{ type: "custom", name: "mention", attributes: { index: String(index) }, text: part.copyText }],
   );
@@ -34,8 +34,7 @@ export function MessageText(props: { parts: MessagePart[]; testID?: string }) {
       testID={props.testID}
       selectable
       document={messageDocument(props.parts)}
-      class="text-fg-1"
-      classList={{ "text-[15px] leading-6": !isCompact(), "text-[14px] leading-[22px]": isCompact() }}
+      class={`text-fg-1 ${bodyText()}`}
       classes={{ paragraph: "text-fg-1" }}
       renderCustom={(node) => (
         <If when={mention(node.attributes?.index)}>

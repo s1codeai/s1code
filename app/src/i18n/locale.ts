@@ -1,4 +1,5 @@
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
+import { readStored, writeStored } from "../lib/persisted";
 import { setLocale, t } from "nsh/i18n";
 
 export function translate(key: string, options: Parameters<typeof t>[1]) {
@@ -19,11 +20,11 @@ function apply(next: LocaleChoice) {
 
 export function chooseLocale(next: LocaleChoice) {
   apply(next);
-  Storage.setItem(storageKey, next).catch((error) => console.log(`[s1] locale save failed ${String(error)}`));
+  writeStored(storageKey, next).catch((error) => console.log(`[s1] locale save failed ${String(error)}`));
 }
 
 export async function restoreLocale() {
   apply("en");
-  const saved = await Storage.getItem(storageKey).catch(() => null);
+  const saved = await readStored(storageKey);
   if (saved === "en" || saved === "zh-CN" || saved === "system") apply(saved);
 }

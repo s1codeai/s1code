@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import type { ItemView } from "../../store/client";
+import type { ItemView } from "../../store/types";
 import { answerSummary, answerValues, pendingQuestion } from "./questions";
 
 function question(status: string, answers: ItemView["answers"] = []): ItemView {

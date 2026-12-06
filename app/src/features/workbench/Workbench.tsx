@@ -1,6 +1,8 @@
 import { keymap, Scroll, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { allThreads, approvals, currentThread, openThread, rootOf, type ThreadView } from "../../store/client";
+import { allThreads, approvals, rootOf } from "../../store/session";
+import { currentThread, openThread } from "../../store/selection";
+import type { ThreadView } from "../../store/types";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
@@ -13,7 +15,7 @@ import { Tip } from "../../ui/Tip";
 import { TitleBar } from "../../ui/TitleBar";
 import { Txt } from "../../ui/Txt";
 import { Composer } from "../composer/Composer";
-import { copyText } from "../shell/feedback";
+import { copyText } from "../../shared/feedback";
 import {
   activeWorkbenchPane,
   canReopenPane,
@@ -30,7 +32,7 @@ import {
   workbenchIsMaximized,
   workbenchPanes,
   type WorkbenchPane,
-} from "../shell/state";
+} from "../../shared/panes";
 import { Conversation } from "../thread/Conversation";
 import { sideScope, ThreadScopeContext } from "../thread/scope";
 import { closePane, isSideChat, launch, launcherBlocked, launcherEntries, bringToMainChat, sideChatAnswer } from "./actions";
