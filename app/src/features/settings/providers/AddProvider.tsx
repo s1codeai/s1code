@@ -14,8 +14,8 @@ import { driverName, drivers, emptyRuntime, RuntimeFields, type RuntimeValues } 
 import { ProviderStatus } from "./status";
 
 type Stage = "driver" | "identity" | "runtime" | "authentication";
-type Draft = { id: string; name: string; runtime: RuntimeValues; env: AgentSettingsView["env"] };
-const emptyDraft: Draft = { id: "", name: "", runtime: emptyRuntime, env: [] };
+type Draft = { idOverride: string | null; name: string; runtime: RuntimeValues; env: AgentSettingsView["env"] };
+const emptyDraft: Draft = { idOverride: null, name: "", runtime: emptyRuntime, env: [] };
 
 export function AddProvider(props: { close: () => void; created: (id: string) => void }) {
   const stage = signal<Stage>("driver");
@@ -27,34 +27,40 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
   const authenticating = signal(false);
   const close = () => { if (!saving()) props.close(); };
   keymap.bind("escape", close);
-  const current = () => agents().find((agent) => agent.agentId === draft().id);
-  const authenticated = () => current()?.health?.authStatus === "authenticated";
   const taken = (value: string) => drivers.some((driver) => driver === value && driver !== "acp") || agents().some(({ agentId }) => agentId === value);
-  const validId = () => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(draft().id.trim()) && !taken(draft().id.trim());
-  const suggestedId = (driver: AgentKind) => {
-    if (!taken(driver)) return driver;
-    let index = 2;
-    while (taken(`${driver}-${index}`)) index++;
-    return `${driver}-${index}`;
+  const suggestedId = () => {
+    const driver = kind();
+    const name = draft().name;
+    const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48);
+    const base = slug && name !== driverName(driver) ? `${driver}_${slug}` : driver;
+    if (!taken(base)) return base;
+    for (let index = 2; ; index++) {
+      const suffix = `_${index}`;
+      const candidate = `${base.slice(0, 64 - suffix.length)}${suffix}`;
+      if (!taken(candidate)) return candidate;
+    }
   };
+  const instanceId = () => draft().idOverride ?? suggestedId();
+  const current = () => agents().find((agent) => agent.agentId === instanceId());
+  const authenticated = () => current()?.health?.authStatus === "authenticated";
+  const validId = () => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(instanceId()) && !taken(instanceId());
   const select = (driver: AgentKind) => {
     kind.set(driver);
-    if (!drafts()[driver]) updateDraft({ id: suggestedId(driver) });
     stage.set("identity");
   };
   const save = async () => {
     if (saving() || !validId()) return;
     saving.set(true);
     try {
-      const { id, name, runtime, env } = draft();
-      const instanceId = id.trim();
-      const result = await saveProvider("create", instanceId, kind(), { ...runtime, displayName: name, env });
+      const { name, runtime, env } = draft();
+      const id = instanceId();
+      const result = await saveProvider("create", id, kind(), { ...runtime, displayName: name, env });
       if (!result.ok) {
         report(result);
         return;
       }
-      updateDraft({ id: instanceId });
-      props.created(instanceId);
+      updateDraft({ idOverride: id });
+      props.created(id);
       stage.set("authentication");
     } finally {
       saving.set(false);
@@ -107,9 +113,9 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
         </View>
         <Txt>{t("settings.provider.instanceId")}</Txt>
         <View class="flex-row">
-          <TextField mono width="full" label={t("settings.provider.instanceId")} placeholder={kind()} value={draft().id} onEdit={(id) => updateDraft({ id })} testID="provider-wizard-id" />
+          <TextField mono width="full" label={t("settings.provider.instanceId")} placeholder={kind()} value={instanceId()} onEdit={(idOverride) => updateDraft({ idOverride })} testID="provider-wizard-id" />
         </View>
-        <Txt size="small" tone="3">{taken(draft().id.trim()) ? t("settings.provider.idTaken") : t("settings.provider.idHint")}</Txt>
+        <Txt size="small" tone="3">{taken(instanceId()) ? t("settings.provider.idTaken") : t("settings.provider.idHint")}</Txt>
       </If>
       <If when={stage() === "runtime"}>
         <RuntimeFields draft kind={kind()} config={draft().runtime} id="provider-wizard"
@@ -119,7 +125,7 @@ export function AddProvider(props: { close: () => void; created: (id: string) =>
       </If>
       <If when={stage() === "authentication"}>
         <If when={current()}>{(agent) => <ProviderStatus agent={agent()} detail />}</If>
-        <ProviderLogin id={draft().id} kind={kind()} onRunning={authenticating.set} />
+        <ProviderLogin id={instanceId()} kind={kind()} onRunning={authenticating.set} />
       </If>
     </Dialog>
   );

@@ -26,8 +26,13 @@ for (const locale of ["en", "zh-CN"]) {
       await app.setColorScheme(theme);
       await app.screenshot(`${shots}-providers-${locale}-${theme}.png`);
     }
+    await app.press("id:setting-health-interval");
+    await app.screenshot(`${shots}-health-menu-${locale}.png`);
+    await app.keyboard.press("escape");
     await app.press("id:provider-add");
     await app.press("id:provider-driver-codex");
+    await app.type("id:provider-wizard-name", "Codex Work!");
+    await app.screenshot(`${shots}-provider-identity-${locale}.png`);
     await app.press("id:provider-wizard-next");
     await app.waitFor("id:provider-wizard-shadowHomePath");
     await app.screenshot(`${shots}-provider-wizard-${locale}.png`);

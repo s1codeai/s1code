@@ -300,6 +300,93 @@ async fn settings_round_trip_and_shape_new_threads() {
     assert_eq!(bad.code, ErrorCode::AgentNotFound);
 }
 
+#[tokio::test(start_paused = true)]
+async fn off_suspends_periodic_health_checks_until_reenabled() {
+    use s1_protocol::settings::Maintenance;
+
+    let mut h = harness(Duration::ZERO).await;
+    let interval = |minutes| SettingsUpdateParams {
+        maintenance: Some(Maintenance {
+            health_check_minutes: Some(minutes),
+            ..Maintenance::default()
+        }),
+        ..SettingsUpdateParams::default()
+    };
+    update(&h, interval(1)).await;
+    h.client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    h.engine.spawn_agent_refresh();
+    let agents_changed = |e: &EnvEvent| matches!(e, EnvEvent::AgentsChanged { .. });
+    env_event(&mut h.events, agents_changed).await;
+
+    update(&h, interval(0)).await;
+    env_event(&mut h.events, agents_changed).await;
+    let seq = h.engine.hub().env_seq();
+    tokio::time::advance(Duration::from_secs(120)).await;
+    let settings = h.client.request::<SettingsGet>(&Empty {}).await.unwrap();
+    assert_eq!(settings.maintenance.health_check_minutes(), 0);
+    assert_eq!(h.engine.hub().env_seq(), seq);
+
+    h.client.request::<AgentRefresh>(&Empty {}).await.unwrap();
+    env_event(&mut h.events, agents_changed).await;
+
+    update(&h, interval(1)).await;
+    env_event(&mut h.events, agents_changed).await;
+    tokio::time::advance(Duration::from_secs(60)).await;
+    env_event(&mut h.events, agents_changed).await;
+}
+
+#[tokio::test]
+async fn model_edit_does_not_restore_stale_provider_runtime() {
+    use s1_protocol::model::AgentKind;
+    use s1_protocol::settings::{
+        AgentModelPatch, ProviderInstance, ProviderInstanceMutation, ProviderInstancePatch,
+    };
+
+    let h = harness(Duration::ZERO).await;
+    let id = "codex-work";
+    let mut instance = ProviderInstance::new(AgentKind::Codex);
+    instance.enabled = false;
+    update(
+        &h,
+        SettingsUpdateParams {
+            provider_instance_mutation: Some(ProviderInstanceMutation::Create {
+                instance_id: id.into(),
+                instance,
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    let model_edit = SettingsUpdateParams {
+        agent_model_patch: Some(AgentModelPatch {
+            agent_id: id.into(),
+            custom_models: Some(vec!["work-model".into()]),
+            ..AgentModelPatch::default()
+        }),
+        ..SettingsUpdateParams::default()
+    };
+
+    update(
+        &h,
+        SettingsUpdateParams {
+            provider_instance_mutation: Some(ProviderInstanceMutation::Patch {
+                instance_id: id.into(),
+                driver: AgentKind::Codex,
+                patch: ProviderInstancePatch {
+                    enabled: Some(true),
+                    ..ProviderInstancePatch::default()
+                },
+            }),
+            ..SettingsUpdateParams::default()
+        },
+    )
+    .await;
+    update(&h, model_edit).await;
+    let agent = h.engine.settings().agent_or_default(id);
+    assert!(agent.enabled);
+    assert_eq!(agent.custom_models, ["work-model"]);
+}
+
 #[tokio::test]
 async fn disabled_agent_is_reported_and_refused() {
     let mut h = harness(Duration::ZERO).await;

@@ -1375,6 +1375,10 @@ settings.healthInterval:
   en: "Check interval"
   zh-CN: "检查间隔"
 
+settings.healthIntervalOff:
+  en: "Off"
+  zh-CN: "关闭"
+
 settings.healthIntervalHint:
   en: "How often s1code re-checks installs and sign-in"
   zh-CN: "多久重新检查一次安装与登录状态"

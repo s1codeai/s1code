@@ -55,7 +55,8 @@ pub struct Engine {
     name: String,
     started_at: Timestamp,
     paths: Mutex<DaemonPaths>,
-    refresh_now: tokio::sync::Notify,
+    health_interval_changed: tokio::sync::Notify,
+    settings_updates: Mutex<()>,
     terminals: Arc<crate::terminal::Terminals>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) manual_worktree_cleanup:
@@ -98,7 +99,8 @@ impl Engine {
             name: name.to_owned(),
             started_at: now_ms(),
             paths: Mutex::new(DaemonPaths::default()),
-            refresh_now: tokio::sync::Notify::new(),
+            health_interval_changed: tokio::sync::Notify::new(),
+            settings_updates: Mutex::default(),
             terminals: Arc::default(),
             worktree_cleanup_requested,
             manual_worktree_cleanup: Mutex::default(),
@@ -193,7 +195,7 @@ impl Engine {
         });
     }
 
-    async fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+    fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
         self.hub().publish_env(&EnvEvent::SettingsChanged {
             settings: change.settings.clone(),
         });
@@ -217,7 +219,7 @@ impl Engine {
             self.request_worktree_cleanup();
         }
         if change.maintenance {
-            self.refresh_now.notify_one();
+            self.health_interval_changed.notify_one();
         }
         if !change.relaunch.is_empty() {
             let engine = self.clone();
@@ -416,17 +418,24 @@ impl Engine {
     pub fn spawn_agent_refresh(self: &Arc<Self>) {
         let engine = self.clone();
         tokio::spawn(async move {
+            let mut settled = engine.refresh_agents().await;
             loop {
-                let settled = engine.refresh_agents().await;
                 let minutes = engine.settings().maintenance.health_check_minutes();
+                if minutes == 0 {
+                    engine.health_interval_changed.notified().await;
+                    continue;
+                }
                 let delay = if settled {
                     std::time::Duration::from_secs(u64::from(minutes) * 60)
                 } else {
                     AGENT_RECHECK_DELAY
                 };
                 tokio::select! {
-                    _ = tokio::time::sleep(delay) => {}
-                    _ = engine.refresh_now.notified() => {}
+                    biased;
+                    _ = engine.health_interval_changed.notified() => {}
+                    _ = tokio::time::sleep(delay) => {
+                        settled = engine.refresh_agents().await;
+                    }
                 }
             }
         });
@@ -696,13 +705,17 @@ impl Engine {
             SettingsGet::NAME => to_value(Ok(self.settings())),
             SettingsUpdate::NAME => {
                 let params = request.params::<SettingsUpdate>()?;
+                let _update = self
+                    .settings_updates
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 let change = self
                     .shared
                     .launcher
                     .settings()
                     .update(params, |id| self.launcher().registry().get(id).is_some())?;
                 let settings = change.settings.clone();
-                self.apply_settings_change(change).await;
+                self.apply_settings_change(change);
                 to_value(Ok(settings))
             }
             DaemonInfoGet::NAME => to_value(Ok(self.daemon_info())),

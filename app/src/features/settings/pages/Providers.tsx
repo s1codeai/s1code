@@ -51,7 +51,7 @@ function ProviderRow(props: { agent: AgentView; selected: boolean }) {
         label={t("settings.agent.enabled", { agent: props.agent.name })}
         checked={props.agent.enabled}
         disabled={!live()}
-        onChange={(enabled) => persist(saveProvider("upsert", props.agent.agentId, props.agent.kind, { enabled }))}
+        onChange={(enabled) => persist(saveProvider("patch", props.agent.agentId, props.agent.kind, { enabled }))}
       />
     </View>
   );
@@ -60,7 +60,7 @@ function ProviderRow(props: { agent: AgentView; selected: boolean }) {
 function Detail(props: { agent: AgentView }) {
   const config = () => agentSettings(props.agent.agentId);
   const checking = signal(false);
-  const save = (change: Partial<AgentSettingsView>) => persist(saveProvider("upsert", props.agent.agentId, props.agent.kind, change));
+  const save = (change: Partial<AgentSettingsView>) => persist(saveProvider("patch", props.agent.agentId, props.agent.kind, change));
   const check = () => {
     checking.set(true);
     persist(refreshProvider(props.agent.agentId).finally(() => checking.set(false)));
@@ -173,7 +173,7 @@ export function ProvidersPage() {
             label={t("settings.healthInterval")}
             value={String(settings().healthCheckMinutes)}
             disabled={!live()}
-            options={[1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: t("settings.minutes", { n }) }))}
+            options={[0, 1, 5, 15, 30, 60].map((n) => ({ value: String(n), label: n === 0 ? t("settings.healthIntervalOff") : t("settings.minutes", { n }) }))}
             onChange={(value) => persist(saveMaintenance({ healthCheckMinutes: Number(value) }))}
           />
         </SettingRow>

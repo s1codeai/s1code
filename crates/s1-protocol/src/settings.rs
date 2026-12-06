@@ -46,9 +46,7 @@ pub struct Maintenance {
 
 impl Maintenance {
     pub fn health_check_minutes(&self) -> u32 {
-        self.health_check_minutes
-            .filter(|m| *m > 0)
-            .unwrap_or(HEALTH_CHECK_MINUTES)
+        self.health_check_minutes.unwrap_or(HEALTH_CHECK_MINUTES)
     }
 }
 
@@ -185,6 +183,102 @@ impl ProviderInstance {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderInstancePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ProviderRuntimeConfig>,
+}
+
+impl ProviderInstancePatch {
+    pub fn apply(self, instance: &mut ProviderInstance) {
+        if let Some(value) = self.display_name {
+            instance.display_name = Some(value);
+        }
+        if let Some(value) = self.enabled {
+            instance.enabled = value;
+        }
+        if let Some(value) = self.environment {
+            instance.environment = value;
+        }
+        if let Some(config) = self.config {
+            instance.config.apply(config);
+        }
+    }
+}
+
+impl ProviderRuntimeConfig {
+    fn apply(&mut self, config: Self) {
+        if let Some(value) = config.binary_path {
+            self.binary_path = Some(value);
+        }
+        if let Some(value) = config.home_path {
+            self.home_path = Some(value);
+        }
+        if let Some(value) = config.shadow_home_path {
+            self.shadow_home_path = Some(value);
+        }
+        if let Some(value) = config.launch_args {
+            self.launch_args = Some(value);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentModelPatch {
+    pub agent_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorite_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_order: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_model_names: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<String>,
+}
+
+impl AgentModelPatch {
+    pub fn apply(self, agent: &mut AgentSettings) {
+        if let Some(value) = self.custom_models {
+            agent.custom_models = value;
+        }
+        if let Some(value) = self.hidden_models {
+            agent.hidden_models = value;
+        }
+        if let Some(value) = self.favorite_models {
+            agent.favorite_models = value;
+        }
+        if let Some(value) = self.model_order {
+            agent.model_order = value;
+        }
+        if let Some(value) = self.custom_model_names {
+            agent.custom_model_names = value;
+        }
+        if let Some(value) = self.default_model {
+            agent.default_model = Some(value);
+        }
+        if let Some(value) = self.default_effort {
+            agent.default_effort = Some(value);
+        }
+        if let Some(value) = self.service_tier {
+            agent.service_tier = Some(value);
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum ProviderInstanceMutation {
@@ -195,6 +289,11 @@ pub enum ProviderInstanceMutation {
     Upsert {
         instance_id: String,
         instance: ProviderInstance,
+    },
+    Patch {
+        instance_id: String,
+        driver: AgentKind,
+        patch: ProviderInstancePatch,
     },
     Remove {
         instance_id: String,
@@ -295,6 +394,8 @@ pub struct SettingsUpdateParams {
     pub defaults: Option<ChatDefaults>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<AgentSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model_patch: Option<AgentModelPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_instance_mutation: Option<ProviderInstanceMutation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
