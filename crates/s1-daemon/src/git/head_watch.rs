@@ -355,7 +355,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 observations.changed().await.unwrap();
-                if let Some(head) = observations.borrow_and_update().clone() {
+                if let Some((head, _)) = observations.borrow_and_update().clone() {
                     return head;
                 }
             }
