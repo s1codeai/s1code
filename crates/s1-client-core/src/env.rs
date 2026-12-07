@@ -153,6 +153,7 @@ impl EnvState {
                 self.projects.insert(project.project_id.clone(), project);
                 change.projects = true;
             }
+            EnvEvent::ProjectClonesChanged { .. } => {}
             EnvEvent::ProjectRemoved { project_id } => {
                 self.projects.remove(&project_id);
                 self.threads.retain(|_, t| t.project_id != project_id);
@@ -343,6 +344,7 @@ mod tests {
             .insert("codex-work".into(), provider);
         let mut env = EnvState::from_snapshot(EnvSnapshot {
             settings,
+            project_clones: vec![],
             env_seq: 4,
             projects: vec![],
             threads: vec![],

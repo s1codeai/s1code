@@ -1,7 +1,8 @@
 use std::num::NonZeroU32;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
+use crate::settings::deserialize_nullable_update;
 use crate::{ProjectId, ThreadId};
 
 pub mod tools;
@@ -171,7 +172,7 @@ pub struct ThreadPullRequestWatch {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_nullable"
+        deserialize_with = "deserialize_nullable_update"
     )]
     pub merge_queue_removal_id: Option<Option<String>>,
     pub wakes: u32,
@@ -180,19 +181,13 @@ pub struct ThreadPullRequestWatch {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "optional_nullable"
+        deserialize_with = "deserialize_nullable_update"
     )]
     pub checks_awaited_since: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checks_pending: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<PullRequestWatchHold>,
-}
-
-fn optional_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::deserialize(deserializer).map(Some)
 }
 
 crate::string_enum! {

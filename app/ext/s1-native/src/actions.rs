@@ -92,6 +92,7 @@ pub async fn rename_project(env_id: &str, project_id: String, name: String) -> R
         project_id: ProjectId::from_raw(project_id),
         name: Some(name),
         default_agent_id: None,
+        worktree_sparse_patterns_path: None,
     };
     rpc::call::<ProjectUpdate>(env_id, &params).await?;
     Ok(())

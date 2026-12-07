@@ -229,6 +229,7 @@ impl ThreadState {
             } => self.apply_permission(permission, outcome.as_ref()),
             ThreadEvent::QueuedMessageRemoved { item_id } => self.remove_queued_message(&item_id),
             ThreadEvent::RolledBack { turn_ids } => self.roll_back(&turn_ids),
+            ThreadEvent::GitActionProgress { .. } => ThreadChange::default(),
             ThreadEvent::Checkpoint { checkpoint } => self.apply_checkpoint(checkpoint),
             ThreadEvent::UserMsg { item }
             | ThreadEvent::AgentMsg { item }

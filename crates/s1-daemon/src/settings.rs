@@ -203,6 +203,26 @@ fn apply(
     params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
+    for (provided, field) in [
+        (
+            params.source_control_writing_style.is_some(),
+            "source_control_writing_style",
+        ),
+        (
+            params.source_control_writer_model_selection.is_some(),
+            "source_control_writer_model_selection",
+        ),
+        (
+            params.add_project_base_directory.is_some(),
+            "add_project_base_directory",
+        ),
+        (params.ghq_clone_layout.is_some(), "ghq_clone_layout"),
+        (params.worktree_submodules.is_some(), "worktree_submodules"),
+    ] {
+        if provided {
+            return Err(invalid(field));
+        }
+    }
     apply_price_overrides(next, params.usage_price_overrides)?;
     if let Some(mutation) = params.provider_instance_mutation {
         mutate_provider(next, mutation, known_agent)?;

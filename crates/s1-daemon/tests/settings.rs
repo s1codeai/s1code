@@ -613,6 +613,7 @@ async fn delete_thread_and_manage_projects() {
             project_id: h.project.project_id.clone(),
             name: Some(" renamed ".into()),
             default_agent_id: Some("fake".into()),
+            worktree_sparse_patterns_path: None,
         })
         .await
         .unwrap();
@@ -624,6 +625,7 @@ async fn delete_thread_and_manage_projects() {
             project_id: h.project.project_id.clone(),
             name: None,
             default_agent_id: Some("ghost".into()),
+            worktree_sparse_patterns_path: None,
         })
         .await
         .unwrap_err();
