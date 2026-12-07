@@ -1,4 +1,53 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { expect } from "@playwright/test";
+
+export type Peer = {
+  command: (...args: string[]) => string;
+  invitation: () => URL;
+  stop: () => Promise<void>;
+};
+
+export async function startPeer(): Promise<Peer> {
+  const home = mkdtempSync("/tmp/s1-paired-");
+  const socket = join(home, "d.sock");
+  const binary = resolve("../../target/debug/s1-daemon");
+  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0" };
+  mkdirSync(join(home, "web"));
+  writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
+  const peer = spawn(binary, ["--socket", socket, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const exited = once(peer, "exit");
+  const stop = async () => {
+    peer.kill("SIGTERM");
+    await exited;
+    rmSync(home, { recursive: true, force: true });
+  };
+  try {
+    await new Promise<void>((ready, fail) => {
+      let startup = "";
+      const receive = (chunk: Buffer) => {
+        startup = (startup + chunk.toString()).slice(-4096);
+        if (startup.includes("remote origin listening")) ready();
+      };
+      peer.stdout.on("data", receive);
+      peer.stderr.on("data", receive);
+      peer.once("error", fail);
+      peer.once("exit", () => fail(new Error("Fixture daemon stopped before listening")));
+    });
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  const command = (...args: string[]) => execFileSync(binary, ["--socket", socket, ...args], { env, encoding: "utf8" });
+  const invitation = () => {
+    const line = command("pair").split("\n").find((entry) => entry.startsWith("Pairing URL: "));
+    expect(line).toBeDefined();
+    return new URL(line!.slice("Pairing URL: ".length));
+  };
+  return { command, invitation, stop };
+}
 
 export type Reply<T = Record<string, unknown>> = { ok: boolean; result?: T; error?: { code: string } };
 

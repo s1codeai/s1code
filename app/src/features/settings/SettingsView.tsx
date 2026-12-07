@@ -17,6 +17,7 @@ import { ArchivedPage, archivedRows } from "./pages/Archived";
 import { ChatPage, chatRows } from "./pages/Chat";
 import { loadDaemonInfo } from "./daemon";
 import { EnvironmentPage, environmentRows } from "./pages/Environment";
+import { SharingPage, sharingRows } from "./pages/Sharing";
 import { GeneralPage, generalRows } from "./pages/General";
 import { ProvidersPage, providersRows } from "./pages/Providers";
 import { ShortcutsPage, shortcutsRows } from "./pages/Shortcuts";
@@ -54,6 +55,7 @@ const sections: Section[] = [
   { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
   { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
   { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },
+  { page: "sharing", icon: "shield", label: settingText("settings.page.sharing").label, rows: sharingRows, view: () => <SharingPage /> },
   { page: "about", icon: "info", label: settingText("settings.page.about").label, rows: aboutRows, view: () => <AboutPage /> },
 ];
 

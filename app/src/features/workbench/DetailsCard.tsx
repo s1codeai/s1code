@@ -3,7 +3,7 @@ import { t } from "nsh/i18n";
 import { environmentOf, isOnline, LOCAL, projectOf, rootOf } from "../../store/session";
 import { currentThread } from "../../store/selection";
 import type { ThreadView } from "../../store/types";
-import { editorChoices, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditor } from "./editors";
+import { canOpenEditor, editorChoicesFor, editorLabel, loadEditors, openInEditor, opensLocally, preferredEditorFor } from "./editors";
 import { Icon } from "../../ui/Icon";
 import { ContextMenu, Menu, MenuItem, MenuNote, MenuSeparator } from "../../ui/Menu";
 import { Txt } from "../../ui/Txt";
@@ -73,7 +73,7 @@ function EnvironmentRow(props: { thread: ThreadView }) {
 
 function EditorRow(props: { thread: ThreadView }) {
   void loadEditors();
-  const current = () => preferredEditor();
+  const current = () => preferredEditorFor(props.thread);
   return (
     <If when={current()}>
       {(editor) => (
@@ -85,7 +85,7 @@ function EditorRow(props: { thread: ThreadView }) {
           menuTestID="details-editor-menu"
           onPress={() => openInEditor(props.thread, editor().kind)}
         >
-          <Each of={editorChoices()} key={(candidate) => candidate.kind}>
+          <Each of={editorChoicesFor(props.thread)} key={(candidate) => candidate.kind}>
             {(candidate) => (
               <MenuItem
                 label={editorLabel(candidate().kind)}
@@ -245,7 +245,7 @@ export function DetailsCard(props: { maxHeight: number }) {
                 <If when={detailsRowVisible("location")}>
                   <EnvironmentRow thread={thread()} />
                 </If>
-                <If when={detailsRowVisible("editor") && opensLocally(thread())}>
+                <If when={detailsRowVisible("editor") && canOpenEditor(thread())}>
                   <EditorRow thread={thread()} />
                 </If>
                 <If when={detailsRowVisible("branch") || detailsRowVisible("changes")}>

@@ -1523,7 +1523,7 @@ settings.page.chat:
   zh-CN: "对话"
 
 settings.page.environment:
-  en: "Environment"
+  en: "Environments"
   zh-CN: "环境"
 
 settings.page.general:
@@ -4867,8 +4867,8 @@ remote.none:
   zh-CN: "没有远程环境"
 
 remote.noneHint:
-  en: "Run s1-daemon pair on another machine, then add it here with the link it prints."
-  zh-CN: "在另一台机器上运行 s1-daemon pair，再用它输出的链接在这里添加。"
+  en: "Create a pairing link on the other machine in Settings › Sharing & access, then add it here."
+  zh-CN: "在另一台机器的 设置 › 共享与访问 中创建配对链接，再在这里添加。"
 
 remote.forget.title:
   en: "Remove environment?"
@@ -4903,16 +4903,16 @@ remote.pair.connect:
   zh-CN: "连接"
 
 remote.pair.link:
-  en: "Pairing link"
-  zh-CN: "配对链接"
+  en: "Pairing link or address"
+  zh-CN: "配对链接或地址"
 
 remote.pair.linkPlaceholder:
-  en: "https://host/pair#token=…"
-  zh-CN: "https://host/pair#token=…"
+  en: "https://host/pair#token=… or host:port"
+  zh-CN: "https://host/pair#token=… 或 host:port"
 
 remote.pair.linkHint:
-  en: "Run s1-daemon pair on the other machine and paste the link it prints. Links expire after 5 minutes."
-  zh-CN: "在另一台机器上运行 s1-daemon pair，粘贴它输出的链接。链接 5 分钟后失效。"
+  en: "Paste a link from Settings › Sharing & access or s1-daemon pair on the other machine, or type its address and pairing code. Links expire after 5 minutes."
+  zh-CN: "粘贴另一台机器在 设置 › 共享与访问 或 s1-daemon pair 中生成的链接，或输入它的地址与配对码。链接 5 分钟后失效。"
 
 remote.pair.deviceName:
   en: "Device name"
@@ -4949,3 +4949,395 @@ details.runsOn:
 details.environmentSettings:
   en: "Environment settings"
   zh-CN: "环境设置"
+
+editor.noRemoteEditor:
+  en: "No installed editor can open remote folders over SSH"
+  zh-CN: "没有已安装的编辑器能通过 SSH 打开远程文件夹"
+
+editor.noSsh:
+  en: "Set an SSH host for this environment in Settings › Environments to open it in an editor"
+  zh-CN: "请先在 设置 › 环境 中为该环境填写 SSH 主机，才能在编辑器中打开"
+
+remote.advertisedAs:
+  en: "Advertised as %{name}"
+  zh-CN: "对方名称：%{name}"
+
+remote.copyDiagnostics:
+  en: "Copy diagnostics"
+  zh-CN: "复制诊断信息"
+
+remote.diag.hop:
+  en: "failed at %{hop}"
+  zh-CN: "卡在%{hop}"
+
+remote.diag.retryIn:
+  en: "next try in %{duration}"
+  zh-CN: "%{duration}后重试"
+
+remote.diag.step:
+  en: "· %{step}"
+  zh-CN: "· %{step}"
+
+remote.diagnosis:
+  en: "Diagnosis"
+  zh-CN: "诊断"
+
+remote.hideDetails:
+  en: "Hide details"
+  zh-CN: "收起详情"
+
+remote.showDetails:
+  en: "Show details"
+  zh-CN: "展开详情"
+
+remote.hop.discovery:
+  en: "finding the environment"
+  zh-CN: "查找环境"
+
+remote.hop.hello:
+  en: "handshake"
+  zh-CN: "握手"
+
+remote.hop.live:
+  en: "live connection"
+  zh-CN: "实时连接"
+
+remote.hop.snapshot:
+  en: "loading data"
+  zh-CN: "加载数据"
+
+remote.hop.socket:
+  en: "opening the connection"
+  zh-CN: "建立连接"
+
+remote.hop.storage:
+  en: "saving credentials"
+  zh-CN: "保存凭据"
+
+remote.hop.ticket:
+  en: "signing in"
+  zh-CN: "登录"
+
+remote.more:
+  en: "More"
+  zh-CN: "更多"
+
+remote.off:
+  en: "Switched off"
+  zh-CN: "已关闭"
+
+remote.pair.code:
+  en: "Pairing code"
+  zh-CN: "配对码"
+
+remote.pair.codePlaceholder:
+  en: "ABCD2345EFGH"
+  zh-CN: "ABCD2345EFGH"
+
+remote.rename:
+  en: "Rename"
+  zh-CN: "重命名"
+
+remote.resetName:
+  en: "Use its own name"
+  zh-CN: "使用对方名称"
+
+remote.route.add:
+  en: "Add route"
+  zh-CN: "添加路由"
+
+remote.route.added:
+  en: "Added a route to %{name}"
+  zh-CN: "已为 %{name} 添加路由"
+
+remote.route.confirmTitle:
+  en: "Add this address?"
+  zh-CN: "添加这个地址？"
+
+remote.route.hint:
+  en: "Pair the same machine again over another address, such as its Tailscale name. It joins this environment instead of adding a second one."
+  zh-CN: "用另一个地址（例如它的 Tailscale 名称）再次配对同一台机器。它会并入这个环境，而不是新增一台。"
+
+remote.route.inUse:
+  en: "In use"
+  zh-CN: "使用中"
+
+remote.route.lastHint:
+  en: "An environment needs at least one route"
+  zh-CN: "环境至少要保留一条路由"
+
+remote.route.learned:
+  en: "Learned from the host"
+  zh-CN: "由宿主机提供"
+
+remote.route.learnedHint:
+  en: "The host advertises this route"
+  zh-CN: "这条路由由宿主机自动提供"
+
+remote.route.menu:
+  en: "Route actions"
+  zh-CN: "路由操作"
+
+remote.route.moveDown:
+  en: "Move down"
+  zh-CN: "下移"
+
+remote.route.moveUp:
+  en: "Move up"
+  zh-CN: "上移"
+
+remote.route.remove:
+  en: "Remove route"
+  zh-CN: "移除路由"
+
+remote.route.removeBody:
+  en: "%{name} stops trying this address."
+  zh-CN: "%{name} 将不再尝试这个地址。"
+
+remote.route.removeTitle:
+  en: "Remove route?"
+  zh-CN: "移除路由？"
+
+remote.route.signInRefused:
+  en: "Sign-in refused; pair again over this address"
+  zh-CN: "登录被拒绝，请通过这个地址重新配对"
+
+remote.route.title:
+  en: "Add a route to %{name}"
+  zh-CN: "为 %{name} 添加路由"
+
+remote.routes:
+  en: "Routes"
+  zh-CN: "路由"
+
+remote.ssh.hint:
+  en: "Editors open remote folders over SSH. Enter an SSH host or alias from your SSH config."
+  zh-CN: "编辑器通过 SSH 打开远程文件夹。填写 SSH 主机或 SSH 配置中的别名。"
+
+remote.ssh.hintAdvertised:
+  en: "Editors open remote folders over SSH. Leave empty to use %{host}."
+  zh-CN: "编辑器通过 SSH 打开远程文件夹。留空则使用 %{host}。"
+
+remote.ssh.placeholder:
+  en: "user@host or SSH alias"
+  zh-CN: "user@host 或 SSH 别名"
+
+remote.ssh.title:
+  en: "SSH host for editors"
+  zh-CN: "编辑器使用的 SSH 主机"
+
+remote.step.checkClock:
+  en: "Check that both machines have the correct time"
+  zh-CN: "检查两台机器的时间是否准确"
+
+remote.step.checkHost:
+  en: "Make sure the other machine is on and s1-daemon is running"
+  zh-CN: "确认另一台机器已开机且 s1-daemon 正在运行"
+
+remote.step.checkNetwork:
+  en: "Check this device’s network or Tailscale connection"
+  zh-CN: "检查本设备的网络或 Tailscale 连接"
+
+remote.step.checkPermissions:
+  en: "Ask the host to grant this device access again"
+  zh-CN: "请宿主机重新授予本设备访问权限"
+
+remote.step.checkStorage:
+  en: "Check that this device can save data"
+  zh-CN: "检查本设备能否保存数据"
+
+remote.step.pairAgain:
+  en: "Pair this device again"
+  zh-CN: "重新配对本设备"
+
+remote.step.retry:
+  en: "Try again"
+  zh-CN: "重试"
+
+remote.step.updateClient:
+  en: "Update s1code on this device or the host"
+  zh-CN: "更新本设备或宿主机上的 s1code"
+
+remote.switchOff:
+  en: "Switch off"
+  zh-CN: "关闭"
+
+remote.switchOn:
+  en: "Switch on"
+  zh-CN: "开启"
+
+remote.version:
+  en: "s1-daemon %{version}"
+  zh-CN: "s1-daemon %{version}"
+
+settings.page.sharing:
+  en: "Sharing & access"
+  zh-CN: "共享与访问"
+
+sharing.hint:
+  en: "Let other devices connect to an environment, and decide who keeps access."
+  zh-CN: "让其他设备连接到一个环境，并管理谁可以继续访问。"
+
+sharing.environment:
+  en: "Environment"
+  zh-CN: "环境"
+
+sharing.endpoints:
+  en: "Addresses"
+  zh-CN: "地址"
+
+sharing.endpoint.ready:
+  en: "Reachable from other devices"
+  zh-CN: "其他设备可以访问"
+
+sharing.endpoint.httpsPending:
+  en: "Tailscale HTTPS is still being set up"
+  zh-CN: "Tailscale HTTPS 仍在准备中"
+
+sharing.endpoint.loopback:
+  en: "This machine only"
+  zh-CN: "仅限本机"
+
+sharing.tailscale:
+  en: "Tailscale HTTPS"
+  zh-CN: "Tailscale HTTPS"
+
+sharing.tailscaleHint:
+  en: "Serve this environment on your tailnet with tailscale serve."
+  zh-CN: "用 tailscale serve 在你的 tailnet 中提供这个环境。"
+
+sharing.links:
+  en: "Pairing links"
+  zh-CN: "配对链接"
+
+sharing.link:
+  en: "Pairing link"
+  zh-CN: "配对链接"
+
+sharing.create:
+  en: "Create link"
+  zh-CN: "创建链接"
+
+sharing.label:
+  en: "Label"
+  zh-CN: "备注"
+
+sharing.labelPlaceholder:
+  en: "Optional label, such as Laptop"
+  zh-CN: "可选备注，例如：笔记本"
+
+sharing.access:
+  en: "Access"
+  zh-CN: "权限"
+
+sharing.access.standard:
+  en: "Standard"
+  zh-CN: "标准"
+
+sharing.access.standardHint:
+  en: "Run threads, approve, use the terminal and change settings"
+  zh-CN: "运行对话、审批、使用终端与修改设置"
+
+sharing.access.readOnly:
+  en: "Read only"
+  zh-CN: "只读"
+
+sharing.access.readOnlyHint:
+  en: "View threads without changing anything"
+  zh-CN: "只能查看对话，不能做任何修改"
+
+sharing.expiresIn:
+  en: "Expires in %{duration}. Each link works once."
+  zh-CN: "%{duration}后失效，每个链接只能使用一次。"
+
+sharing.issued:
+  en: "Link created. Each link works once."
+  zh-CN: "链接已创建，每个链接只能使用一次。"
+
+sharing.copyLink:
+  en: "Copy link"
+  zh-CN: "复制链接"
+
+sharing.copyCode:
+  en: "Copy code"
+  zh-CN: "复制配对码"
+
+sharing.showQr:
+  en: "Show QR code"
+  zh-CN: "显示二维码"
+
+sharing.hideQr:
+  en: "Hide QR code"
+  zh-CN: "隐藏二维码"
+
+sharing.qrLabel:
+  en: "QR code that opens the pairing link on another device"
+  zh-CN: "在其他设备上打开配对链接的二维码"
+
+sharing.cliHint:
+  en: "To expose this environment on the network, run s1-daemon pair on the host."
+  zh-CN: "如需在网络上开放这个环境，请在宿主机上运行 s1-daemon pair。"
+
+sharing.linkMeta:
+  en: "Expires in %{expires} · %{scopes} permissions"
+  zh-CN: "%{expires}后失效 · %{scopes} 项权限"
+
+sharing.clients:
+  en: "Authorized devices"
+  zh-CN: "已授权设备"
+
+sharing.thisDevice:
+  en: "%{name} (this device)"
+  zh-CN: "%{name}（本设备）"
+
+sharing.clientMeta:
+  en: "Paired %{paired} · %{seen} · %{scopes} permissions"
+  zh-CN: "配对于%{paired} · %{seen} · %{scopes} 项权限"
+
+sharing.connected:
+  en: "Connected now"
+  zh-CN: "当前在线"
+
+sharing.lastSeen:
+  en: "Last seen %{age}"
+  zh-CN: "最近在线：%{age}"
+
+sharing.revoke:
+  en: "Revoke"
+  zh-CN: "撤销"
+
+sharing.revoked:
+  en: "Revoked"
+  zh-CN: "已撤销"
+
+sharing.revokeOthers:
+  en: "Revoke others"
+  zh-CN: "撤销其他设备"
+
+sharing.revokeTitle:
+  en: "Revoke this device?"
+  zh-CN: "撤销该设备？"
+
+sharing.revokeBody:
+  en: "It disconnects now and must pair again to reconnect."
+  zh-CN: "它会立即断开，之后必须重新配对才能连接。"
+
+sharing.revokeCurrentBody:
+  en: "This is the device you are using. It disconnects now and must pair again."
+  zh-CN: "这是你正在使用的设备，它会立即断开，之后必须重新配对。"
+
+sharing.noClients:
+  en: "No devices yet"
+  zh-CN: "还没有设备"
+
+sharing.noClientsHint:
+  en: "Devices appear here after they pair with a link."
+  zh-CN: "设备用链接配对后会显示在这里。"
+
+sharing.loading:
+  en: "Loading…"
+  zh-CN: "正在加载…"
+
+sharing.noAccessHint:
+  en: "Manage access for this environment from the host itself, or from a device that was granted access management."
+  zh-CN: "请在宿主机本身，或在被授予了访问管理权限的设备上管理这个环境的访问。"

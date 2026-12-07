@@ -12,7 +12,7 @@ export function threadTitle(thread: Pick<ThreadView, "title">): string {
 
 const environmentNames: Record<EnvironmentKind, (env: EnvironmentView | undefined) => string> = {
   local: () => t("env.local"),
-  remote: (env) => env?.label || env?.envId || t("env.remote"),
+  remote: (env) => env?.alias || env?.label || env?.advertisedLabel || t("env.remote"),
 };
 
 export function environmentName(env: EnvironmentView | undefined, envId?: string): string {

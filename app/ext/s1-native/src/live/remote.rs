@@ -225,39 +225,18 @@ pub async fn reconcile(force: bool) -> ActionResult {
     result.map_or_else(ActionResult::ok, ActionResult::failed)
 }
 
-pub fn listen_pairing(listener: Callback<PairingPreview>, sys: System) -> Stop {
-    super::configure(sys.clone());
-    let (abort, cancel) = futures::future::AbortHandle::new_pair();
-    let task = async move {
-        let mut startup = if cfg!(target_arch = "wasm32") {
-            sys.app_url.get()
-        } else {
-            None
-        };
-        loop {
-            let raw = match startup.take() {
-                Some(initial) => initial,
-                None => nsh_core::element::next_url_scheme_open().await,
-            };
-            let Some((invite, clean)) = remote::incoming_pairing(&raw) else {
-                continue;
-            };
-            if let Some(clean) = clean
-                && nsh_core::element::set_app_url(clean).is_err()
-            {
-                listener.post(PairingPreview {
-                    code: Some(FailureCode::InvalidPairingLink),
-                    ..Default::default()
-                });
-                continue;
-            }
-            listener.post(preview(invite, None, None).await);
-        }
-    };
-    spawn(async move {
-        let _ = futures::future::Abortable::new(task, cancel).await;
-    });
-    Stop::new(move || abort.abort())
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct IncomingPairing {
+    pub preview: PairingPreview,
+    pub clean_url: Option<String>,
+}
+
+pub async fn open_incoming(raw: String) -> Option<IncomingPairing> {
+    let (invite, clean_url) = remote::incoming_pairing(&raw)?;
+    Some(IncomingPairing {
+        preview: preview(invite, None, None).await,
+        clean_url,
+    })
 }
 
 pub async fn preview(

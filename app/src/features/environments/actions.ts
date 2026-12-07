@@ -1,19 +1,118 @@
-import { signal } from "nsh";
+import { platform, signal, UrlScheme } from "nsh";
 import { t } from "nsh/i18n";
 import { askConfirm } from "../../shared/confirm";
-import { report, reportAsync } from "../../shared/feedback";
+import { copyText, report, reportAsync } from "../../shared/feedback";
 import { environmentName } from "../../shared/names";
-import { forgetEnvironment, retryEnvironment } from "../../store/environments";
-import type { EnvironmentView } from "../../store/types";
+import { endRename, renamed } from "../../shared/rename";
+import {
+  forgetEnvironment,
+  openPairingUrl,
+  removeEnvironmentRoute,
+  renameEnvironment,
+  reorderEnvironmentRoutes,
+  retryEnvironment,
+  setEnvironmentEnabled,
+  setEnvironmentSshAlias,
+} from "../../store/environments";
+import type { EnvironmentView, PairingPreview, RouteView } from "../../store/types";
 
-export const pairDialogOpen = signal(false);
+export type PairRequest = {
+  route?: { envId: string; name: string };
+  preview?: PairingPreview;
+};
+
+export const pairRequest = signal<PairRequest | null>(null);
 
 export function openPairDialog() {
-  pairDialogOpen.set(true);
+  pairRequest.set({});
+}
+
+export function openAddRoute(env: EnvironmentView) {
+  pairRequest.set({ route: { envId: env.envId, name: environmentName(env) } });
+}
+
+async function receivePairingUrl(raw: string) {
+  const incoming = await openPairingUrl(raw);
+  if (!incoming) return;
+  if (incoming.cleanUrl) UrlScheme.setUrl(incoming.cleanUrl);
+  pairRequest.set({ preview: incoming.preview });
+}
+
+export function receivePairingLinks(): () => void {
+  const page = platform.os === "web" ? UrlScheme.url() : null;
+  if (page) void receivePairingUrl(page);
+  return UrlScheme.on("open", (open) => void receivePairingUrl(open.url));
+}
+
+export const renameKey = (env: EnvironmentView) => `env:${env.envId}`;
+
+export function finishRename(env: EnvironmentView, draft: string | null) {
+  endRename();
+  if (draft === null) return;
+  const next = renamed(draft, env.alias ?? env.advertisedLabel);
+  if (next !== null) reportAsync(renameEnvironment(env.envId, next === env.advertisedLabel ? "" : next));
+}
+
+export function resetName(env: EnvironmentView) {
+  reportAsync(renameEnvironment(env.envId, ""));
 }
 
 export function retry(env: EnvironmentView) {
   report(retryEnvironment(env.envId));
+}
+
+export function toggleEnabled(env: EnvironmentView) {
+  reportAsync(setEnvironmentEnabled(env.envId, !env.enabled));
+}
+
+export function saveSshAlias(env: EnvironmentView, alias: string) {
+  reportAsync(setEnvironmentSshAlias(env.envId, alias));
+}
+
+export function moveRoute(env: EnvironmentView, route: RouteView, offset: -1 | 1) {
+  const ids = env.routes.map((entry) => entry.id);
+  const from = ids.indexOf(route.id);
+  const to = from + offset;
+  if (from < 0 || to < 0 || to >= ids.length) return;
+  ids.splice(from, 1);
+  ids.splice(to, 0, route.id);
+  reportAsync(reorderEnvironmentRoutes(env.envId, ids));
+}
+
+export async function removeRoute(env: EnvironmentView, route: RouteView) {
+  const accepted = await askConfirm({
+    title: t("remote.route.removeTitle"),
+    target: { icon: "cloud", name: route.origin },
+    body: t("remote.route.removeBody", { name: environmentName(env) }),
+    action: t("remote.route.remove"),
+    destructive: true,
+  });
+  if (accepted) reportAsync(removeEnvironmentRoute(env.envId, route.id));
+}
+
+export function copyDiagnostics(env: EnvironmentView) {
+  copyText(JSON.stringify({
+    environment: env.envId,
+    name: environmentName(env),
+    serverVersion: env.serverVersion ?? null,
+    enabled: env.enabled,
+    connection: env.connection,
+    phase: env.phase,
+    attempt: env.attempt,
+    failure: env.failure ?? null,
+    error: env.error ?? null,
+    rejection: env.rejection ?? null,
+    restoreError: env.restoreError ?? null,
+    diagnosis: env.diagnosis ?? null,
+    routes: env.routes.map((route) => ({
+      origin: route.origin,
+      network: route.network,
+      inUse: route.inUse,
+      learned: route.learned,
+      signInRefused: route.signInRefused,
+      lastOutcome: route.lastOutcome ?? null,
+    })),
+  }, null, 2));
 }
 
 export async function forget(env: EnvironmentView) {

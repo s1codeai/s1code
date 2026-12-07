@@ -17,7 +17,7 @@ import { copyText } from "../../shared/feedback";
 import { fileTreeOpen, setFileTreeOpen } from "../../shared/layout";
 import { canFileBack, canFileForward, fileGoBack, fileGoForward, openFileInWorkbench, recentFiles } from "../../shared/panes";
 import { baseName } from "../thread/paths";
-import { openInEditor, opensLocally } from "./editors";
+import { canOpenEditor, openInEditor, opensLocally } from "./editors";
 import { flattenTree, gitLetter } from "./fileTree";
 import { collapseAll, dirs, homeSearch, loadFile, openSet, refreshFiles, revealFile, toggleDir, treeSearch, treeSearchOpen, type Search } from "./files";
 import { FileActions, FileBody, FileCrumbs } from "./FileView";
@@ -31,9 +31,13 @@ function FileMenu(props: { thread: ThreadView; path: string; dir: boolean }) {
       <If when={!props.dir}>
         <MenuItem label={t("files.open")} onSelect={() => openFileInWorkbench(props.path, undefined, true)} />
       </If>
-      <If when={opensLocally(props.thread)}>
+      <If when={canOpenEditor(props.thread)}>
         <MenuItem label={t("files.openInEditor")} onSelect={() => openInEditor(props.thread, undefined, props.path)} />
+      </If>
+      <If when={opensLocally(props.thread)}>
         <MenuItem label={t("files.revealInFinder")} onSelect={() => openInEditor(props.thread, "finder", props.path)} />
+      </If>
+      <If when={canOpenEditor(props.thread)}>
         <MenuSeparator />
       </If>
       <MenuItem label={t("files.copyPath")} onSelect={() => copyText(absolutePath(props.thread, props.path))} />

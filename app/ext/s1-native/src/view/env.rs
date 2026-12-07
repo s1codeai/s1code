@@ -692,30 +692,6 @@ pub fn daemon_info(d: &DaemonInfo) -> DaemonInfoView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use s1_protocol::ErrorCode;
-
-    use super::*;
-
-    #[test]
-    fn links_map_to_connection_reason_and_rejection() {
-        let online = environment("local", &Link::Online);
-        assert_eq!(online.connection, Connection::Online);
-        assert_eq!((online.error, online.rejection), (None, None));
-        let connecting = environment("local", &Link::Connecting);
-        assert_eq!(connecting.connection, Connection::Connecting);
-        let missing = environment("local", &Link::Offline(Offline::DaemonMissing));
-        assert_eq!(missing.connection, Connection::Offline);
-        assert_eq!(missing.error, Some(OfflineReason::DaemonMissing));
-        assert_eq!(missing.rejection, None);
-        let rejected = Link::Offline(Offline::Rejected(ErrorCode::ProtocolMismatch));
-        let rejected = environment("local", &rejected);
-        assert_eq!(rejected.error, Some(OfflineReason::Rejected));
-        assert_eq!(rejected.rejection, Some(FailureCode::ProtocolMismatch));
-    }
-}
-
 fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
     use s1_client_core::net::remote::Failure;
     match f {
@@ -740,5 +716,29 @@ fn failure_view(f: s1_client_core::net::remote::Failure) -> RemoteFailure {
         Failure::NotLinked => RemoteFailure::NotLinked,
         Failure::TunnelPending => RemoteFailure::TunnelPending,
         Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_protocol::ErrorCode;
+
+    use super::*;
+
+    #[test]
+    fn links_map_to_connection_reason_and_rejection() {
+        let online = environment("local", &Link::Online);
+        assert_eq!(online.connection, Connection::Online);
+        assert_eq!((online.error, online.rejection), (None, None));
+        let connecting = environment("local", &Link::Connecting);
+        assert_eq!(connecting.connection, Connection::Connecting);
+        let missing = environment("local", &Link::Offline(Offline::DaemonMissing));
+        assert_eq!(missing.connection, Connection::Offline);
+        assert_eq!(missing.error, Some(OfflineReason::DaemonMissing));
+        assert_eq!(missing.rejection, None);
+        let rejected = Link::Offline(Offline::Rejected(ErrorCode::ProtocolMismatch));
+        let rejected = environment("local", &rejected);
+        assert_eq!(rejected.error, Some(OfflineReason::Rejected));
+        assert_eq!(rejected.rejection, Some(FailureCode::ProtocolMismatch));
     }
 }

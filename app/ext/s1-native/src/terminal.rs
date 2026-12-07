@@ -330,6 +330,25 @@ pub async fn close(env_id: &str, terminal_id: String) -> ActionResult {
     done_without_detail(rpc::call::<TerminalClose>(env_id, &params).await)
 }
 
+pub fn reattach(env_id: &str) {
+    let ids = TERMINALS.with_borrow(|t| {
+        t.entries
+            .keys()
+            .filter(|(env, _)| env == env_id)
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    for (env, id) in ids {
+        spawn(async move {
+            attach(&env, id).await;
+        });
+    }
+}
+
+pub fn forget(env_id: &str) {
+    TERMINALS.with_borrow_mut(|t| t.entries.retain(|(env, _), _| env != env_id));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,23 +379,4 @@ mod tests {
         assert_eq!(tail(Some(9), &replay), None);
         assert_eq!(tail(Some(5), &attachment(4, "abé", true)), None);
     }
-}
-
-pub fn reattach(env_id: &str) {
-    let ids = TERMINALS.with_borrow(|t| {
-        t.entries
-            .keys()
-            .filter(|(env, _)| env == env_id)
-            .cloned()
-            .collect::<Vec<_>>()
-    });
-    for (env, id) in ids {
-        spawn(async move {
-            attach(&env, id).await;
-        });
-    }
-}
-
-pub fn forget(env_id: &str) {
-    TERMINALS.with_borrow_mut(|t| t.entries.retain(|(env, _), _| env != env_id));
 }

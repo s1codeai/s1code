@@ -11,7 +11,7 @@ import { PanelNote } from "../../ui/PanelBar";
 import { Txt } from "../../ui/Txt";
 import { copyText } from "../../shared/feedback";
 import { fileLineTarget } from "../../shared/panes";
-import { openInEditor, opensLocally } from "./editors";
+import { canOpenEditor, openInEditor, opensLocally } from "./editors";
 import { fileWrap, isMarkdown, markdownRendered, type FileDoc } from "./files";
 import { formatBytes } from "./fileTree";
 import { SelectionMenu } from "./SelectionMenu";
@@ -77,7 +77,7 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
         <MenuItem label={t("files.copyRelativePath")} onSelect={() => copyText(props.path)} />
         <MenuSeparator />
         <SelectionMenu record={() => props.doc.selection() ?? mentionRecord(props.path)} testID="file" />
-        <If when={opensLocally(currentThread())}>
+        <If when={canOpenEditor(currentThread())}>
           <MenuItem
             label={t("files.openInEditor")}
             testID="file-open-editor"
@@ -86,6 +86,8 @@ export function FileActions(props: { path: string; doc: FileDoc }) {
               if (thread) openInEditor(thread, undefined, props.path);
             }}
           />
+        </If>
+        <If when={opensLocally(currentThread())}>
           <MenuItem
             label={t("files.revealInFinder")}
             onSelect={() => {

@@ -1,4 +1,5 @@
 import { t } from "nsh/i18n";
+import { failureText } from "./failures";
 import type { Connection, EnvironmentView, OfflineReason, RemoteFailure, RouteNetwork, RouteView, Transport } from "../store/types";
 
 export const networkNames: Record<RouteNetwork, () => string> = {
@@ -56,6 +57,8 @@ const remoteFailureTexts: Record<RemoteFailure, () => string> = {
   unknown: () => t("connection.offline"),
 };
 
+export const failureDetail = (cause: RemoteFailure) => remoteFailureTexts[cause]();
+
 const failureLine = (env: EnvironmentView) => {
   if (env.failure) return remoteFailureTexts[env.failure]();
   return env.error ? offlineTexts[env.error](env) : t("connection.offline");
@@ -71,5 +74,8 @@ const connectionDetails: Record<Connection, (env: EnvironmentView) => string> = 
 };
 
 export function connectionDetail(env: EnvironmentView | undefined): string {
-  return env ? connectionDetails[env.connection](env) : t("transport.local");
+  if (!env) return t("transport.local");
+  if (env.kind === "remote" && !env.enabled) return t("remote.off");
+  if (env.restoreError && env.connection !== "online") return failureText(env.restoreError);
+  return connectionDetails[env.connection](env);
 }

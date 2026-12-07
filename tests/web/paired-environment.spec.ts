@@ -1,35 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { startPeer } from "./daemon";
 
 test("pairing through the dialog adds a remote environment that restores after reload and disconnects when revoked", async ({ page }) => {
-  const home = mkdtempSync("/tmp/s1-paired-");
-  const socket = join(home, "d.sock");
-  const binary = resolve("../../target/debug/s1-daemon");
-  const env = { ...process.env, S1_HOME: home, S1_SOCKET: socket, S1_FAKE_AGENT: "1", S1_LOG: "info", S1_REMOTE_BIND: "127.0.0.1:0" };
-  mkdirSync(join(home, "web"));
-  writeFileSync(join(home, "web/index.html"), "<!doctype html><title>s1code fixture</title>");
-  const peer = spawn(binary, ["--socket", socket, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
-  const exited = once(peer, "exit");
-  const command = (...args: string[]) => execFileSync(binary, ["--socket", socket, ...args], { env, encoding: "utf8" });
-
+  const peer = await startPeer();
+  const command = peer.command;
   try {
-    await new Promise<void>((ready, fail) => {
-      let startup = "";
-      const receive = (chunk: Buffer) => {
-        startup = (startup + chunk.toString()).slice(-4096);
-        if (startup.includes("remote origin listening")) ready();
-      };
-      peer.stdout.on("data", receive);
-      peer.stderr.on("data", receive);
-      peer.once("error", fail);
-      peer.once("exit", () => fail(new Error("Fixture daemon stopped before listening")));
-    });
-    const line = command("pair").split("\n").find(line => line.startsWith("Pairing URL: "));
-    expect(line).toBeDefined();
-    const invitation = new URL(line!.slice("Pairing URL: ".length));
+    const invitation = peer.invitation();
 
     const landing = await page.context().newPage();
     await landing.goto(invitation.href);
@@ -49,6 +25,8 @@ test("pairing through the dialog adds a remote environment that restores after r
     const link = dialog.getByTestId("pair-link").locator("input");
     await expect(link).toBeFocused();
     await link.fill("not a link");
+    await expect(dialog.getByTestId("pair-continue")).toBeDisabled();
+    await dialog.getByTestId("pair-code").locator("input").fill("ABCD2345EFGH");
     await dialog.getByTestId("pair-continue").click();
     await expect(dialog.getByTestId("pair-error")).toHaveText("That is not a valid pairing link");
 
@@ -115,8 +93,6 @@ test("pairing through the dialog adds a remote environment that restores after r
     command("devices", "revoke", device!.split("\t")[0]);
     await closed;
   } finally {
-    peer.kill("SIGTERM");
-    await exited;
-    rmSync(home, { recursive: true, force: true });
+    await peer.stop();
   }
 });

@@ -21,7 +21,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::live::browser_host::BrowserRequest;
-use crate::live::remote::PairingPreview;
+use crate::live::remote::{IncomingPairing, PairingPreview};
 use crate::rpc::{self, project_ref, thread_ref};
 use crate::state::{LOCAL, known};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
@@ -67,11 +67,9 @@ impl Client {
         live::configure(sys);
         live::remote::preview(raw_link, None, None).await
     }
-    pub fn on_pairing_preview(
-        #[args(preview)] listener: Callback<PairingPreview>,
-        sys: System,
-    ) -> Stop {
-        live::remote::listen_pairing(listener, sys)
+    pub async fn open_pairing_url(raw: String, sys: System) -> Option<IncomingPairing> {
+        live::configure(sys);
+        live::remote::open_incoming(raw).await
     }
     pub async fn preview_pairing(
         address_or_link: String,

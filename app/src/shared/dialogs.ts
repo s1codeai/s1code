@@ -9,6 +9,7 @@ export type SettingsPage =
   | "usage"
   | "shortcuts"
   | "environment"
+  | "sharing"
   | "about";
 
 const drawer = signal(false);

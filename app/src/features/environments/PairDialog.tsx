@@ -1,5 +1,6 @@
 import { platform, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { watch } from "../../lib/reactive";
 import { failureText } from "../../shared/failures";
 import { cancelPairing, confirmPairing, previewPairing } from "../../store/environments";
 import type { PairingPreview } from "../../store/types";
@@ -9,24 +10,42 @@ import { Icon } from "../../ui/Icon";
 import { TextField } from "../../ui/TextField";
 import { Txt } from "../../ui/Txt";
 import { showToast } from "../../ui/Toast";
-import { pairDialogOpen } from "./actions";
+import { pairRequest, receivePairingLinks } from "./actions";
 
 type Preview = PairingPreview & { attemptId: string };
 
 const defaultDeviceName = () => (platform.os === "web" ? t("remote.pair.webDevice") : t("remote.pair.appDevice"));
+const looksLikeLink = (value: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim()) && value.includes("#");
 
 export function PairDialogHost() {
-  const link = signal("");
+  const address = signal("");
+  const code = signal("");
   const deviceName = signal("");
   const preview = signal<Preview | null>(null);
   const error = signal<string | null>(null);
   const busy = signal(false);
+  const route = () => pairRequest()?.route;
   const reset = () => {
-    link.set("");
+    address.set("");
+    code.set("");
     deviceName.set("");
     preview.set(null);
     error.set(null);
   };
+  const show = (found: PairingPreview) => {
+    if (found.code || !found.attemptId) {
+      preview.set(null);
+      error.set(failureText(found.code));
+      return;
+    }
+    preview.set({ ...found, attemptId: found.attemptId });
+    deviceName.set(defaultDeviceName());
+    error.set(null);
+  };
+  watch(() => true, receivePairingLinks);
+  watch(() => pairRequest()?.preview, (incoming) => {
+    if (incoming) show(incoming);
+  });
   const abandon = () => {
     const attempt = preview();
     if (attempt) cancelPairing(attempt.attemptId);
@@ -35,7 +54,7 @@ export function PairDialogHost() {
   const close = () => {
     if (busy()) return;
     abandon();
-    pairDialogOpen.set(false);
+    pairRequest.set(null);
     reset();
   };
   const run = async (step: () => Promise<void>) => {
@@ -49,37 +68,44 @@ export function PairDialogHost() {
       busy.set(false);
     }
   };
+  const needsCode = () => !looksLikeLink(address());
+  const canInspect = () => address().trim() !== "" && (!needsCode() || code().trim() !== "");
   const inspect = () => run(async () => {
-    const found = await previewPairing(link());
-    if (found.code || !found.attemptId) {
-      error.set(failureText(found.code));
-      return;
-    }
-    preview.set({ ...found, attemptId: found.attemptId });
-    deviceName.set(defaultDeviceName());
+    show(await previewPairing(address(), needsCode() ? code() : undefined, route()?.envId));
   });
   const connect = (attempt: Preview) => run(async () => {
     const result = await confirmPairing(attempt.attemptId, deviceName() || defaultDeviceName());
     if (!result.ok) {
+      if (result.code === "pairingExpired") preview.set(null);
       error.set(failureText(result.code));
       return;
     }
     const name = attempt.label ?? attempt.origin ?? "";
+    const added = route();
     preview.set(null);
     busy.set(false);
     close();
-    showToast(() => t("remote.pair.connected", { name }));
+    showToast(() => (added ? t("remote.route.added", { name }) : t("remote.pair.connected", { name })));
   });
   const back = () => {
     if (busy()) return;
     abandon();
     error.set(null);
   };
+  const hint = () => {
+    if (preview()) return t("remote.pair.deviceHint");
+    return route() ? t("remote.route.hint") : t("remote.pair.linkHint");
+  };
+  const title = () => {
+    if (preview()) return route() ? t("remote.route.confirmTitle") : t("remote.pair.confirmTitle");
+    const target = route();
+    return target ? t("remote.route.title", { name: target.name }) : t("remote.pair.title");
+  };
   return (
     <Dialog
       testID="pair-dialog"
-      open={pairDialogOpen()}
-      title={preview() ? t("remote.pair.confirmTitle") : t("remote.pair.title")}
+      open={pairRequest() !== null}
+      title={title()}
       closeLabel={t("common.close")}
       onOpen={() => {}}
       onOpenChange={(open) => {
@@ -95,7 +121,7 @@ export function PairDialogHost() {
                 variant="solid"
                 label={t("remote.pair.continue")}
                 busy={busy()}
-                disabled={busy() || link().trim() === ""}
+                disabled={busy() || !canInspect()}
                 onPress={() => void inspect()}
                 testID="pair-continue"
               />
@@ -107,7 +133,7 @@ export function PairDialogHost() {
               <Button label={t("remote.pair.back")} disabled={busy()} onPress={back} testID="pair-back" />
               <Button
                 variant="solid"
-                label={t("remote.pair.connect")}
+                label={route() ? t("remote.route.add") : t("remote.pair.connect")}
                 busy={busy()}
                 disabled={busy()}
                 onPress={() => void connect(attempt())}
@@ -122,21 +148,43 @@ export function PairDialogHost() {
         <If
           when={preview()}
           else={
-            <TextField
-              testID="pair-link"
-              label={t("remote.pair.link")}
-              placeholder={t("remote.pair.linkPlaceholder")}
-              value={link()}
-              mono
-              width="full"
-              autoFocus
-              submitOnly
-              onEdit={(value) => {
-                link.set(value);
-                error.set(null);
-              }}
-              onCommit={() => void inspect()}
-            />
+            <>
+              <TextField
+                testID="pair-link"
+                label={t("remote.pair.link")}
+                placeholder={t("remote.pair.linkPlaceholder")}
+                value={address()}
+                mono
+                width="full"
+                autoFocus
+                submitOnly
+                onEdit={(value) => {
+                  address.set(value);
+                  error.set(null);
+                }}
+                onCommit={() => {
+                  if (canInspect()) void inspect();
+                }}
+              />
+              <If when={needsCode() && address().trim() !== ""}>
+                <TextField
+                  testID="pair-code"
+                  label={t("remote.pair.code")}
+                  placeholder={t("remote.pair.codePlaceholder")}
+                  value={code()}
+                  mono
+                  width="full"
+                  submitOnly
+                  onEdit={(value) => {
+                    code.set(value);
+                    error.set(null);
+                  }}
+                  onCommit={() => {
+                    if (canInspect()) void inspect();
+                  }}
+                />
+              </If>
+            </>
           }
         >
           {(attempt) => (
@@ -165,7 +213,9 @@ export function PairDialogHost() {
         </If>
         <If
           when={error()}
-          else={<Txt size="small" tone="3">{preview() ? t("remote.pair.deviceHint") : t("remote.pair.linkHint")}</Txt>}
+          else={
+            <Txt size="small" tone="3">{hint()}</Txt>
+          }
         >
           {(message) => <Txt testID="pair-error" size="small" tone="destructive">{message()}</Txt>}
         </If>
