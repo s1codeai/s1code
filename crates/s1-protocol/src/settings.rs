@@ -387,6 +387,8 @@ pub struct Settings {
     pub worktree_cleanup: crate::worktree::WorktreeCleanupRules,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_worktrees_directories: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_app_client_id: Option<String>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

@@ -144,6 +144,8 @@ pub struct GitStatus {
     pub is_default_ref: bool,
     #[serde(default)]
     pub ahead_of_default: u32,
+    #[serde(default)]
+    pub pr: Option<Box<crate::pull_request::GitStatusPullRequest>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

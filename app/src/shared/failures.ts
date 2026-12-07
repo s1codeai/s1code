@@ -34,6 +34,7 @@ const texts: Record<FailureCode, () => string> = {
   protocolMismatch: generic,
   handshakeRequired: generic,
   unknownOp: generic,
+  operationUnsupported: generic,
   alreadyExists: generic,
   internal: generic,
   homeUnknown: generic,

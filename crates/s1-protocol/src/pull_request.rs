@@ -1,0 +1,340 @@
+use std::num::NonZeroU32;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::{ProjectId, ThreadId};
+
+pub mod tools;
+
+crate::string_enum! {
+    pub enum PullRequestState { Open => "open", Closed => "closed", Merged => "merged" }
+}
+
+crate::string_enum! {
+    pub enum PullRequestChecksState { Passing => "passing", Failing => "failing", Pending => "pending" }
+}
+
+crate::string_enum! {
+    pub enum PullRequestMergeability {
+        Mergeable => "mergeable", Conflicting => "conflicting", Unknown => "unknown",
+    }
+}
+
+crate::string_enum! {
+    pub enum PullRequestReviewDecision {
+        Approved => "approved", ChangesRequested => "changes-requested", ReviewRequired => "review-required",
+    }
+}
+
+crate::string_enum! {
+    pub enum PullRequestMergeMethod {
+        Merge => "merge", Squash => "squash", Rebase => "rebase", FastForward => "fast-forward",
+    }
+}
+
+crate::string_enum! {
+    pub enum PullRequestWatchUntil { Checks => "checks", Merged => "merged" }
+}
+
+crate::string_enum! {
+    pub enum PullRequestCheckStatus {
+        Pending => "pending", ActionRequired => "action-required", Success => "success",
+        Failure => "failure", Skipped => "skipped", Neutral => "neutral", Cancelled => "cancelled",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCheck {
+    pub name: String,
+    pub status: PullRequestCheckStatus,
+    pub description: Option<String>,
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<bool>,
+}
+
+crate::string_enum! {
+    pub enum ThreadPullRequestLinkSource {
+        Manual => "manual", Created => "created", Agent => "agent", Stack => "stack",
+        StackDismissed => "stack-dismissed",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStatusPullRequest {
+    pub number: NonZeroU32,
+    pub title: String,
+    pub url: String,
+    pub base_ref: String,
+    pub head_ref: String,
+    pub state: PullRequestState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_draft: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ThreadPullRequestKey {
+    pub host: String,
+    pub repository: String,
+    pub number: NonZeroU32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestIdentity {
+    #[serde(flatten)]
+    pub key: ThreadPullRequestKey,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestActor {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_bot: Option<bool>,
+    pub login: String,
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadPullRequestSnapshot {
+    pub state: PullRequestState,
+    pub title: String,
+    pub head_branch: String,
+    pub base_branch: String,
+    pub is_draft: bool,
+    pub updated_at: Option<String>,
+    pub synced_at: String,
+    pub author: Option<PullRequestActor>,
+    pub closed_at: Option<String>,
+    pub merged_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deletions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed_files: Option<u32>,
+    pub review_decision: Option<PullRequestReviewDecision>,
+    pub checks_state: Option<PullRequestChecksState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mergeability: Option<PullRequestMergeability>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rebase_required: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadPullRequestLink {
+    #[serde(flatten)]
+    pub identity: PullRequestIdentity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_web_url: Option<String>,
+    pub source: ThreadPullRequestLinkSource,
+    pub linked_at: String,
+    pub snapshot: Option<ThreadPullRequestSnapshot>,
+    pub stack: Option<ThreadPullRequestStack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<ThreadPullRequestWatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_watch: Option<ThreadPullRequestWatch>,
+}
+
+crate::string_enum! {
+    pub enum PullRequestWatchBaseline { All => "all", Checks => "checks" }
+}
+
+crate::string_enum! {
+    pub enum PullRequestWatchHold { Merged => "merged" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadPullRequestWatch {
+    pub started_at: String,
+    pub head_sha: Option<String>,
+    pub failed_checks: Vec<String>,
+    pub passed: bool,
+    #[serde(default)]
+    pub passed_checks: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owed_checks: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_approval: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_announced: Option<bool>,
+    pub remarks_through: String,
+    pub remark_ids: Vec<String>,
+    pub conflicting: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rebase_required: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_nullable"
+    )]
+    pub merge_queue_removal_id: Option<Option<String>>,
+    pub wakes: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_baseline: Option<PullRequestWatchBaseline>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_nullable"
+    )]
+    pub checks_awaited_since: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks_pending: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<PullRequestWatchHold>,
+}
+
+fn optional_nullable<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+crate::string_enum! {
+    pub enum ThreadPullRequestStackKind { Native => "native" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadPullRequestStack {
+    pub kind: ThreadPullRequestStackKind,
+    #[serde(flatten)]
+    pub stack: PullRequestStack,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestStack {
+    pub id: String,
+    pub number: NonZeroU32,
+    pub url: String,
+    pub base: String,
+    pub layers: Vec<PullRequestStackLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestStackLayer {
+    pub number: NonZeroU32,
+    pub head_branch: String,
+    pub state: PullRequestState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_draft: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_sha: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestRef {
+    pub project_id: ProjectId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_account_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_stale: Option<bool>,
+    pub repository: String,
+    pub number: NonZeroU32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestStackHead {
+    pub number: NonZeroU32,
+    pub head_sha: String,
+}
+
+crate::string_enum! {
+    pub enum PullRequestAction {
+        Merge => "merge", Ready => "ready", Draft => "draft", Close => "close", Reopen => "reopen",
+        DeleteBranch => "delete-branch", UpdateBranch => "update-branch",
+        EnableAutoMerge => "enable-auto-merge", DisableAutoMerge => "disable-auto-merge",
+        Revert => "revert", ApproveWorkflows => "approve-workflows",
+    }
+}
+
+crate::string_enum! {
+    pub enum PullRequestUpdateMethod { Merge => "merge", Rebase => "rebase" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestActionInput {
+    #[serde(flatten)]
+    pub reference: PullRequestRef,
+    pub action: PullRequestAction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack_number: Option<NonZeroU32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_stack_heads: Option<Vec<PullRequestStackHead>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_head_sha: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_method: Option<PullRequestMergeMethod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_method: Option<PullRequestUpdateMethod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_with_summary: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitPullRequestRefInput {
+    pub cwd: String,
+    pub reference: String,
+}
+
+crate::string_enum! {
+    pub enum GitPreparePullRequestThreadMode { Local => "local", Worktree => "worktree" }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPreparePullRequestThreadInput {
+    #[serde(flatten)]
+    pub target: GitPullRequestRefInput,
+    pub mode: GitPreparePullRequestThreadMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitResolvedPullRequest {
+    pub number: NonZeroU32,
+    pub title: String,
+    pub url: String,
+    pub base_branch: String,
+    pub head_branch: String,
+    pub state: PullRequestState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitResolvePullRequestResult {
+    pub pull_request: GitResolvedPullRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPreparePullRequestThreadResult {
+    pub pull_request: GitResolvedPullRequest,
+    pub branch: String,
+    pub worktree_path: Option<String>,
+    #[serde(default = "on_pull_request_head")]
+    pub is_on_pull_request_head: bool,
+}
+
+fn on_pull_request_head() -> bool {
+    true
+}

@@ -347,6 +347,7 @@ impl Git {
             has_primary_remote,
             is_default_ref,
             ahead_of_default,
+            pr: None,
         }))
     }
 

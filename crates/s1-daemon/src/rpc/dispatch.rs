@@ -16,6 +16,11 @@ use s1_protocol::ops::{
     WorktreeBulkRemove, WorktreeCleanup, WorktreeClearCaches, WorktreeList, WorktreeRefresh,
     WorktreeRemove, WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::ops::{
+    GitPreparePullRequestThread, GitResolvePullRequest, PullRequestStackGet,
+    SourceControlAppAccessGet, SourceControlDiscover, SourceControlSignInCancel,
+    SourceControlSignInStart, SourceControlSignInWait,
+};
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
 use serde_json::Value;
@@ -60,16 +65,23 @@ fn done(result: Result<(), RpcError>) -> Result<Empty, RpcError> {
     result.map(|()| Empty {})
 }
 
+fn unsupported<O: Op>(request: &Request) -> Result<Value, RpcError> {
+    request.params::<O>()?;
+    Err(RpcError::new(ErrorCode::OperationUnsupported).with("op", O::NAME))
+}
+
 macro_rules! routes {
     (
         without_params { $($bare:ident => $bare_handler:expr,)+ }
         inline { $($inline:ident => $inline_handler:expr,)+ }
         blocking { $($blocking:ident => $blocking_handler:expr,)+ }
         detached { $($detached:ident => $detached_handler:expr,)+ }
+        unsupported { $($unsupported:ident,)+ }
     ) => {
         #[cfg(test)]
         const ROUTED: &[&str] = &[
             $($bare::NAME,)+ $($inline::NAME,)+ $($blocking::NAME,)+ $($detached::NAME,)+
+            $($unsupported::NAME,)+
         ];
 
         const DETACHED: &[&str] = &[$($detached::NAME,)+];
@@ -90,6 +102,7 @@ macro_rules! routes {
                 $($detached::NAME => {
                     run::<$detached, _, _>(engine, request, $detached_handler).await
                 })+
+                $($unsupported::NAME => unsupported::<$unsupported>(request),)+
                 other => Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
             }
         }
@@ -180,6 +193,16 @@ routes! {
         WorktreeBulkRemove => |e, p| e.remove_previewed_worktrees(p),
         WorktreeClearCaches => |e, p| e.clear_worktree_caches(p),
         WorktreeCleanup => |e, _| e.run_manual_worktree_cleanup(),
+    }
+    unsupported {
+        SourceControlDiscover,
+        SourceControlSignInStart,
+        SourceControlSignInWait,
+        SourceControlSignInCancel,
+        SourceControlAppAccessGet,
+        GitResolvePullRequest,
+        GitPreparePullRequestThread,
+        PullRequestStackGet,
     }
 }
 
