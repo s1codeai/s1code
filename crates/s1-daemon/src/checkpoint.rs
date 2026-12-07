@@ -31,7 +31,22 @@ fn owns(ordinal: u32, owner: Option<&TurnId>, found: Option<&str>) -> bool {
 }
 
 pub fn checkpoint_ref(thread: &ThreadId, ordinal: u32) -> String {
-    format!("{REF_PREFIX}/{}/ordinal/{ordinal}", thread.as_str())
+    format!("{}{ordinal}", ordinal_prefix(thread))
+}
+
+fn ordinal_prefix(thread: &ThreadId) -> String {
+    format!("{REF_PREFIX}/{}/ordinal/", thread.as_str())
+}
+
+async fn ordinal_refs(
+    cwd: &Path,
+    thread: &ThreadId,
+) -> Result<Option<Vec<String>>, CheckpointError> {
+    match git::refs_under(cwd, &ordinal_prefix(thread)).await {
+        Ok(refs) => Ok(Some(refs)),
+        Err(CheckpointError::NotARepository) => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 pub struct Checkpoints {
@@ -83,6 +98,15 @@ struct Captured {
     files: Vec<CheckpointFile>,
 }
 
+impl Captured {
+    fn empty(status: CheckpointStatus) -> Self {
+        Self {
+            status,
+            files: Vec::new(),
+        }
+    }
+}
+
 impl Checkpoints {
     pub fn with_hub(hub: Arc<crate::rpc::hub::Hub>) -> Self {
         Self {
@@ -105,13 +129,12 @@ impl Checkpoints {
         lock.lock_owned().await
     }
 
-    fn note_timeout(&self, cwd: &Path, timed_out: bool) {
-        let mut timeouts = self.timeouts.locked();
-        if timed_out {
-            *timeouts.entry(cwd.to_path_buf()).or_default() += 1;
-        } else {
-            timeouts.remove(cwd);
-        }
+    fn note_timeout(&self, cwd: &Path) {
+        *self.timeouts.locked().entry(cwd.to_path_buf()).or_default() += 1;
+    }
+
+    fn clear_timeouts(&self, cwd: &Path) {
+        self.timeouts.locked().remove(cwd);
     }
 
     fn baseline_blocked(&self, cwd: &Path) -> bool {
@@ -119,6 +142,10 @@ impl Checkpoints {
             .locked()
             .get(cwd)
             .is_some_and(|count| *count >= BASELINE_TIMEOUT_LIMIT)
+    }
+
+    fn take_pending(&self, thread: &ThreadId) -> Option<Pending> {
+        self.pending.locked().remove(thread)
     }
 
     fn record(&self, store: &Store, checkpoint: Checkpoint) {
@@ -140,8 +167,7 @@ impl Checkpoints {
     }
 
     pub async fn settle(&self, thread: &ThreadId) {
-        let pending = self.pending.locked().remove(thread);
-        if let Some((_, capture)) = pending {
+        if let Some((_, capture)) = self.take_pending(thread) {
             let _ = capture.await;
         }
     }
@@ -219,22 +245,23 @@ impl Checkpoints {
     }
 
     pub async fn forget_after(&self, cwd: &Path, thread: &ThreadId, ordinal: u32) {
-        let prefix = format!("{REF_PREFIX}/{}/ordinal/", thread.as_str());
-        let stale: Vec<String> = match git::refs_under(cwd, &prefix).await {
-            Ok(refs) => refs
-                .into_iter()
-                .filter(|name| {
-                    name.strip_prefix(&prefix)
-                        .and_then(|n| n.parse::<u32>().ok())
-                        .is_some_and(|n| n > ordinal)
-                })
-                .collect(),
-            Err(CheckpointError::NotARepository) => return,
+        let refs = match ordinal_refs(cwd, thread).await {
+            Ok(Some(refs)) => refs,
+            Ok(None) => return,
             Err(err) => {
                 tracing::warn!(thread = %thread, "checkpoint refs could not be listed: {err}");
                 return;
             }
         };
+        let prefix = ordinal_prefix(thread);
+        let stale: Vec<String> = refs
+            .into_iter()
+            .filter(|name| {
+                name.strip_prefix(&prefix)
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .is_some_and(|n| n > ordinal)
+            })
+            .collect();
         if let Err(err) = git::delete_refs(cwd, &stale).await {
             tracing::warn!(thread = %thread, "rolled back checkpoint refs were not removed: {err}");
         }
@@ -271,8 +298,7 @@ impl Checkpoints {
     }
 
     async fn forget_thread(&self, cwd: &Path, thread: &ThreadId) -> bool {
-        let pending = self.pending.locked().remove(thread);
-        if let Some((_, capture)) = pending {
+        if let Some((_, capture)) = self.take_pending(thread) {
             capture.abort();
             let _ = capture.await;
         }
@@ -280,10 +306,9 @@ impl Checkpoints {
             return true;
         }
         let _guard = self.lock(cwd).await;
-        let prefix = format!("{REF_PREFIX}/{}/ordinal/", thread.as_str());
-        let refs = match git::refs_under(cwd, &prefix).await {
-            Ok(refs) => refs,
-            Err(CheckpointError::NotARepository) => return true,
+        let refs = match ordinal_refs(cwd, thread).await {
+            Ok(Some(refs)) => refs,
+            Ok(None) => return true,
             Err(err) => {
                 tracing::warn!(thread = %thread, "checkpoint refs could not be listed: {err}");
                 return false;
@@ -326,8 +351,7 @@ impl Checkpoints {
 
     pub async fn baseline(&self, store: &Store, thread: &ThreadId, cwd: &Path, ordinal: u32) {
         let deadline = tokio::time::Instant::now() + BASELINE_BUDGET;
-        let previous = self.pending.locked().remove(thread);
-        if let Some((turns, mut previous)) = previous
+        if let Some((turns, mut previous)) = self.take_pending(thread)
             && tokio::time::timeout_at(deadline, &mut previous)
                 .await
                 .is_err()
@@ -383,7 +407,7 @@ impl Checkpoints {
             );
         };
         if tokio::time::timeout_at(deadline, work).await.is_err() {
-            self.note_timeout(cwd, true);
+            self.note_timeout(cwd);
             tracing::warn!(thread = %thread, "checkpoint baseline ran out of time");
         }
     }
@@ -493,22 +517,20 @@ impl Checkpoints {
         .await
         {
             Ok(range) => {
-                self.note_timeout(cwd, false);
+                self.clear_timeouts(cwd);
                 range
             }
             Err(CheckpointError::NotARepository) => {
-                return Captured {
-                    status: CheckpointStatus::Missing,
-                    files: Vec::new(),
-                };
+                return Captured::empty(CheckpointStatus::Missing);
             }
             Err(err) => {
-                self.note_timeout(cwd, err.timed_out());
+                if err.timed_out() {
+                    self.note_timeout(cwd);
+                } else {
+                    self.clear_timeouts(cwd);
+                }
                 tracing::warn!(thread = %thread, ordinal, "checkpoint capture failed: {err}");
-                return Captured {
-                    status: CheckpointStatus::Error,
-                    files: Vec::new(),
-                };
+                return Captured::empty(CheckpointStatus::Error);
             }
         };
         let files = match (&range.from, previous) {

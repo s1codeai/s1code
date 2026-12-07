@@ -8,9 +8,11 @@ use s1_protocol::task::{BackgroundKind, CompletionDelivery, InteractionMode};
 use serde::{Deserialize, Serialize};
 
 use super::status::Status;
-use super::{Context, effective_model};
+use super::{
+    Context, effective_model, is_open_question, last_finished_run, pending_permissions_for,
+};
 use crate::engine::Engine;
-use crate::mcp::args::{Limit, Text};
+use crate::mcp::args::{Limit, Text, page};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::roster::Roster;
 use crate::mcp::thread_link;
@@ -105,7 +107,7 @@ impl ThreadFacts {
     }
 
     fn active(&self) -> bool {
-        self.runs.last().is_some_and(|run| run.ended_at.is_none())
+        self.runs.last().is_some_and(RunRow::is_active)
     }
 
     fn pending_background(&self) -> Vec<PendingBackgroundTask> {
@@ -211,10 +213,9 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
     threads.sort_by_key(|t| Reverse(t.updated_at));
     let total = threads.len();
     let limit = Limit::or(args.limit, DEFAULT_LIST_LIMIT);
-    let page = threads
+    let (threads, next_cursor) = page(threads, args.cursor, limit);
+    let items = threads
         .iter()
-        .skip(args.cursor)
-        .take(limit)
         .map(|thread| {
             Ok(list_item(
                 thread,
@@ -223,12 +224,11 @@ pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ThreadList> {
             ))
         })
         .collect::<ToolResult<Vec<_>>>()?;
-    let end = args.cursor + page.len();
     Ok(ThreadList {
         project_id: project,
         current_thread_id: Some(cx.scope.thread_id.clone()),
-        threads: page,
-        next_cursor: (end < total).then_some(end),
+        threads: items,
+        next_cursor,
         total,
     })
 }
@@ -463,7 +463,7 @@ fn detail(
             .runs
             .iter()
             .rev()
-            .find(|run| run.ended_at.is_none())
+            .find(|run| run.is_active())
             .map(|run| run.turn_id.clone()),
         title_regeneration: None,
         branch: thread.branch.clone(),
@@ -502,18 +502,10 @@ pub fn read(cx: &Context<'_>, args: ReadArgs) -> ToolResult<ThreadRead> {
         model: effective_model(cx.engine, &thread).unwrap_or_default(),
         roster: cx.engine.mcp().rosters.get(&thread.thread_id),
     };
-    let pending_requests = cx
-        .store()
-        .pending_permissions()?
-        .iter()
-        .filter(|p| p.thread_id == thread.thread_id)
-        .count()
+    let pending_requests = pending_permissions_for(cx.store(), &thread.thread_id)?.len()
         + timeline
             .iter()
-            .filter(|item| {
-                matches!(item.body, ItemBody::Question { .. })
-                    && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
-            })
+            .filter(|item| is_open_question(item))
             .count();
     let run_limit = Limit::or(args.run_limit, DEFAULT_RUN_LIMIT);
     let recent_runs: Vec<Run> = facts
@@ -602,13 +594,8 @@ fn acknowledge_child_result(
         .items
         .iter()
         .any(|item| item.text.as_deref().is_some_and(|t| !t.is_empty()));
-    let Some(result_turn) = cx
-        .store()
-        .runs(&thread.thread_id)?
-        .into_iter()
-        .rev()
-        .find(|run| run.ended_at.is_some())
-        .map(|run| run.turn_id)
+    let Some(result_turn) =
+        last_finished_run(cx.store(), &thread.thread_id)?.map(|run| run.turn_id)
     else {
         return Ok(());
     };

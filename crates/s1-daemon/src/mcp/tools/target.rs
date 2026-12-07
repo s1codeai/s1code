@@ -1,10 +1,10 @@
 use s1_protocol::ids::ProjectId;
-use s1_protocol::model::{Actor, AgentInfo, CreationSource, ThreadSummary};
+use s1_protocol::model::{Actor, AgentInfo, CreationSource, ModelInfo, ThreadSummary};
 use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 
-use super::{Context, agent_ready, driver_kind, effective_model, unavailable_reason};
+use super::{Context, DriverKind, agent_ready, driver_kind, effective_model, unavailable_reason};
 use crate::engine::Engine;
 use crate::mcp::args::{Name, Options};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
@@ -245,16 +245,42 @@ pub(super) fn resolve_options(
 ) -> Vec<ProviderOption> {
     match &target.options {
         Some(Options(options)) => options.clone(),
-        None if agent.agent_id == parent.agent_id => parent
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: driver_kind(agent).effort_option().to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
+        None if agent.agent_id == parent.agent_id => {
+            effort_options(driver_kind(agent).effort_option(), parent.effort.as_deref())
+        }
         None => Vec::new(),
     }
+}
+
+pub(super) fn effort_options(option_id: &str, effort: Option<&str>) -> Vec<ProviderOption> {
+    effort
+        .map(|effort| ProviderOption {
+            id: option_id.to_owned(),
+            value: effort.into(),
+        })
+        .into_iter()
+        .collect()
+}
+
+pub(super) fn model_options(
+    model: &ModelInfo,
+    kind: DriverKind,
+) -> Vec<(&'static str, Vec<String>)> {
+    let mut options = Vec::new();
+    if !model.efforts.is_empty() {
+        options.push((kind.effort_option(), model.efforts.clone()));
+    }
+    if !model.service_tiers.is_empty() {
+        options.push((
+            "serviceTier",
+            model
+                .service_tiers
+                .iter()
+                .map(|tier| tier.id.clone())
+                .collect(),
+        ));
+    }
+    options
 }
 
 pub(super) fn effort_of(options: &[ProviderOption]) -> Option<String> {
@@ -321,24 +347,8 @@ fn option_problems(agent: &AgentInfo, model: &str, options: &[ProviderOption]) -
         .models
         .iter()
         .find(|candidate| candidate.model_id == model);
-    let effort_id = driver_kind(agent).effort_option();
-    let supported: Vec<(&str, Vec<String>)> = info
-        .map(|info| {
-            let mut supported = Vec::new();
-            if !info.efforts.is_empty() {
-                supported.push((effort_id, info.efforts.clone()));
-            }
-            if !info.service_tiers.is_empty() {
-                supported.push((
-                    "serviceTier",
-                    info.service_tiers
-                        .iter()
-                        .map(|tier| tier.id.clone())
-                        .collect(),
-                ));
-            }
-            supported
-        })
+    let supported = info
+        .map(|info| model_options(info, driver_kind(agent)))
         .unwrap_or_default();
     let mut seen = Vec::new();
     let mut problems = Vec::new();
@@ -435,14 +445,7 @@ pub(super) fn inherited_selection(cx: &Context<'_>, caller: &ThreadSummary) -> M
     ModelSelection {
         instance_id: caller.agent_id.clone(),
         model: effective_model(cx.engine, caller).unwrap_or_default(),
-        options: caller
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: effort_id.to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
+        options: effort_options(effort_id, caller.effort.as_deref()),
     }
 }
 

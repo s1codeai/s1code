@@ -98,7 +98,7 @@ impl Drop for TempIndex {
 }
 
 fn text(output: &GitOutput) -> String {
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    output.stdout_text().trim().to_owned()
 }
 
 fn oid(output: &GitOutput, command: &'static str) -> Result<String, CheckpointError> {
@@ -154,11 +154,7 @@ async fn resolve(cwd: &Path) -> Result<Repository, CheckpointError> {
         if not_a_repository(&output.stderr) {
             return Err(CheckpointError::NotARepository);
         }
-        return Err(GitProcessError::Exit {
-            code: output.code,
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        }
-        .into());
+        return Err(output.into_exit_error().into());
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let lines: Vec<&str> = stdout.split('\n').collect();
@@ -234,11 +230,7 @@ pub async fn resolve_ref(cwd: &Path, reference: &str) -> Result<Option<Snapshot>
             }))
         }
         1 if !has_fatal(&output.stderr) => Ok(None),
-        code => Err(GitProcessError::Exit {
-            code,
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        }
-        .into()),
+        _ => Err(output.into_exit_error().into()),
     }
 }
 
@@ -400,11 +392,17 @@ async fn commit_tree(
     oid(&output, "commit-tree")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IndexBasis {
+    Prepared,
+    UserIndex,
+}
+
 async fn snapshot(
     cwd: &Path,
     reference: &str,
     turn: Option<&str>,
-    exact: bool,
+    basis: IndexBasis,
 ) -> Result<Snapshot, CheckpointError> {
     let repo = resolve(cwd).await?;
     let keep: fn(&[u8]) -> bool = if sparse(cwd).await? {
@@ -431,7 +429,7 @@ async fn snapshot(
         });
     }
     let index = TempIndex::new(&repo.common_dir);
-    if exact && tokio::fs::try_exists(&repo.index).await? {
+    if basis == IndexBasis::UserIndex && tokio::fs::try_exists(&repo.index).await? {
         tokio::fs::copy(&repo.index, &index.0).await?;
         keep_racy_time(&repo.index, &index).await;
     } else {
@@ -509,11 +507,7 @@ pub async fn capture(
     previous: Option<&str>,
     turn: Option<&str>,
 ) -> Result<Range, CheckpointError> {
-    let to = snapshot(cwd, reference, turn, false).await?;
-    GitCommand::new(cwd)
-        .args(["update-ref", reference, &to.commit])
-        .run()
-        .await?;
+    let to = write_ref(cwd, reference, turn, IndexBasis::Prepared).await?;
     let from = match previous {
         Some(previous) => resolve_ref(cwd, previous).await?,
         None => None,
@@ -522,12 +516,22 @@ pub async fn capture(
 }
 
 pub async fn backup(cwd: &Path, reference: &str) -> Result<(), CheckpointError> {
-    let to = snapshot(cwd, reference, None, true).await?;
+    write_ref(cwd, reference, None, IndexBasis::UserIndex).await?;
+    Ok(())
+}
+
+async fn write_ref(
+    cwd: &Path,
+    reference: &str,
+    turn: Option<&str>,
+    basis: IndexBasis,
+) -> Result<Snapshot, CheckpointError> {
+    let written = snapshot(cwd, reference, turn, basis).await?;
     GitCommand::new(cwd)
-        .args(["update-ref", reference, &to.commit])
+        .args(["update-ref", reference, &written.commit])
         .run()
         .await?;
-    Ok(())
+    Ok(written)
 }
 
 const CLEAN_PASSES: usize = 4;
@@ -703,48 +707,16 @@ pub async fn changed_files(
     Ok(parse_numstat(&output.stdout))
 }
 
-fn count(value: &str) -> Option<u32> {
-    if value == "-" {
-        Some(0)
-    } else {
-        value.parse().ok()
-    }
-}
-
 pub fn parse_numstat(stdout: &[u8]) -> Vec<CheckpointFile> {
-    let records: Vec<String> = stdout
-        .split(|byte| *byte == 0)
-        .map(|record| String::from_utf8_lossy(record).into_owned())
+    let mut files: Vec<CheckpointFile> = crate::git::porcelain::parse_numstat(stdout)
+        .into_iter()
+        .filter(|stat| !stat.path.is_empty())
+        .map(|stat| CheckpointFile {
+            path: stat.path,
+            additions: stat.additions,
+            deletions: stat.deletions,
+        })
         .collect();
-    let mut files = Vec::new();
-    let mut index = 0;
-    while index < records.len() {
-        let record = &records[index];
-        index += 1;
-        let mut fields = record.splitn(3, '\t');
-        let (Some(additions), Some(deletions), Some(path)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let (Some(additions), Some(deletions)) = (count(additions), count(deletions)) else {
-            continue;
-        };
-        let path = if path.is_empty() {
-            let renamed = records.get(index + 1).cloned().unwrap_or_default();
-            index += 2;
-            renamed
-        } else {
-            path.to_owned()
-        };
-        if !path.is_empty() {
-            files.push(CheckpointFile {
-                path,
-                additions,
-                deletions,
-            });
-        }
-    }
     files.sort_by(|left, right| left.path.cmp(&right.path));
     files
 }

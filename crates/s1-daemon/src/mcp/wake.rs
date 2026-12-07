@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use s1_protocol::event::{EnvEvent, StopReason};
+use s1_protocol::event::StopReason;
 use s1_protocol::ids::{ClientMsgId, RequestId, ThreadId};
 use s1_protocol::item::{DelegationStatus, ItemBody};
 use s1_protocol::model::now_ms;
@@ -8,7 +8,7 @@ use s1_protocol::task::CompletionDelivery;
 
 use super::notices::Notice;
 use crate::engine::Engine;
-use crate::store::{DelegatedTask, StoreResult, TaskUpdate};
+use crate::store::{DelegatedTask, QueuedMessage, StoreResult, TaskUpdate};
 
 pub const WAKE_CLIENT_PREFIX: &str = "s1-wake:";
 const INLINE_RESULT_BYTES: usize = 16_000;
@@ -50,14 +50,15 @@ fn settled_status(stop: StopReason) -> DelegationStatus {
     }
 }
 
+pub fn is_wake(entry: &QueuedMessage) -> bool {
+    entry
+        .client_msg_id
+        .as_ref()
+        .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
+}
+
 fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String>> {
-    let Some(turn) = engine
-        .store()
-        .runs(child)?
-        .into_iter()
-        .rev()
-        .find(|run| run.ended_at.is_some())
-        .map(|run| run.turn_id)
+    let Some(turn) = super::tools::last_finished_run(engine.store(), child)?.map(|run| run.turn_id)
     else {
         return Ok(None);
     };
@@ -76,9 +77,7 @@ fn final_message(engine: &Engine, child: &ThreadId) -> StoreResult<Option<String
 
 pub(super) fn publish_result(engine: &Engine, child: &ThreadId) -> StoreResult<()> {
     let thread = engine.store().thread(child)?;
-    engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread),
-    });
+    engine.hub().thread_upserted(&thread);
     Ok(())
 }
 
@@ -148,6 +147,7 @@ async fn on_question(
         now_ms(),
     )?;
     engine.wake(&task.parent_thread_id);
+    engine.notices().status_changed();
     Ok(())
 }
 
@@ -248,6 +248,7 @@ pub async fn deliver(engine: &Engine, parent: &ThreadId) -> StoreResult<()> {
         )?;
     }
     engine.wake(parent);
+    engine.notices().status_changed();
     Ok(())
 }
 

@@ -1,5 +1,11 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Patches {
+    Skip,
+    Include,
+}
+
 pub(super) struct Untracked {
     pub(super) file: GitDiffFile,
     pub(super) patch: Option<String>,
@@ -47,7 +53,8 @@ fn assemble(
     out
 }
 
-fn untracked_file(root: &Path, path: String, with_patch: bool) -> Option<Untracked> {
+fn untracked_file(root: &Path, path: String, patches: Patches) -> Option<Untracked> {
+    let with_patch = patches == Patches::Include;
     let full = root.join(&path);
     let meta = std::fs::symlink_metadata(&full).ok()?;
     if meta.is_dir() {
@@ -253,44 +260,6 @@ fn parse_name_status(out: &[u8]) -> Vec<NameStatus> {
     list
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct NumStat {
-    pub(super) path: String,
-    pub(super) additions: u32,
-    pub(super) deletions: u32,
-    pub(super) binary: bool,
-}
-
-pub(super) fn parse_numstat(out: &[u8]) -> Vec<NumStat> {
-    let mut parts = out.split(|byte| *byte == 0).map(lossy);
-    let mut list = Vec::new();
-    while let Some(record) = parts.next() {
-        let mut fields = record.splitn(3, '\t');
-        let (Some(added), Some(deleted), Some(path)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let path = if path.is_empty() {
-            let _old = parts.next();
-            match parts.next() {
-                Some(new) => new,
-                None => break,
-            }
-        } else {
-            path.to_owned()
-        };
-        let binary = added == "-" && deleted == "-";
-        list.push(NumStat {
-            path,
-            additions: added.parse().unwrap_or(0),
-            deletions: deleted.parse().unwrap_or(0),
-            binary,
-        });
-    }
-    list
-}
-
 fn merge_stats(statuses: &[NameStatus], numstats: &[NumStat]) -> Vec<GitDiffFile> {
     let counts: HashMap<&str, &NumStat> = numstats.iter().map(|n| (n.path.as_str(), n)).collect();
     statuses
@@ -315,7 +284,7 @@ impl Git {
         &self,
         range: &[String],
         ignore_whitespace: bool,
-        with_patch: bool,
+        patches: Patches,
         only: Option<&str>,
     ) -> Result<(Vec<GitDiffFile>, HashMap<String, String>, bool), RpcError> {
         let mut base: Vec<&str> = vec![
@@ -340,7 +309,7 @@ impl Git {
         let numstat = self.listing(&with(&["--numstat", "-z"]), 0).await?;
         let statuses = self.listing(&with(&["--name-status", "-z"]), 0).await?;
         let mut files = merge_stats(&parse_name_status(&statuses), &parse_numstat(&numstat));
-        if !with_patch {
+        if patches == Patches::Skip {
             return Ok((files, HashMap::new(), false));
         }
         let mut patch_args = with(&[]);
@@ -381,14 +350,14 @@ impl Git {
             .collect()
     }
 
-    pub(super) async fn untracked(&self, with_patch: bool) -> Result<Vec<Untracked>, RpcError> {
+    pub(super) async fn untracked(&self, patches: Patches) -> Result<Vec<Untracked>, RpcError> {
         let listed = self
             .listing(&["ls-files", "--others", "--exclude-standard", "-z"], 0)
             .await?;
         Ok(self
             .untracked_paths(&listed)
             .into_iter()
-            .filter_map(|path| untracked_file(&self.root, path, with_patch))
+            .filter_map(|path| untracked_file(&self.root, path, patches))
             .collect())
     }
 
@@ -397,9 +366,7 @@ impl Git {
         params: &GitDiffParams,
         checkpoints: Option<(String, String)>,
     ) -> Result<GitDiff, RpcError> {
-        if !self.is_repo().await {
-            return Err(RpcError::new(ErrorCode::NotARepository));
-        }
+        self.require_repo().await?;
         let (range, base_ref, include_untracked) = match params.scope {
             DiffScope::Base => {
                 let base = match params.base.clone() {
@@ -442,12 +409,12 @@ impl Git {
             .tracked(
                 &range,
                 params.ignore_whitespace,
-                true,
+                Patches::Include,
                 params.path.as_deref(),
             )
             .await?;
         if include_untracked {
-            for mut untracked in self.untracked(true).await? {
+            for mut untracked in self.untracked(Patches::Include).await? {
                 if let Some(patch) = untracked.patch {
                     patches.insert(header_for(&untracked.file), patch);
                 }
@@ -464,17 +431,6 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn numstat_handles_renames_and_binary() {
-        let out = b"3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t0\t\0old name.txt\0new name.txt\0";
-        let parsed = parse_numstat(out);
-        assert_eq!(parsed.len(), 3);
-        assert_eq!(parsed[0].additions, 3);
-        assert_eq!(parsed[0].deletions, 1);
-        assert!(parsed[1].binary);
-        assert_eq!(parsed[2].path, "new name.txt");
-    }
 
     #[test]
     fn name_status_maps_letters_to_codes() {

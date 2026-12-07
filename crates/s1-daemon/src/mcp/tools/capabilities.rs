@@ -4,12 +4,13 @@ use s1_protocol::permission::PermissionMode;
 use s1_protocol::task::{InteractionMode, ProviderOption};
 use serde::{Deserialize, Serialize};
 
+use super::launch::MAX_BATCH_THREADS;
+use super::target::{effort_options, model_options};
 use super::{Context, DriverKind, agent_ready, driver_kind, effective_model, unavailable_reason};
 use crate::mcp::args::Text;
 use crate::mcp::error::{ToolResult, ensure_local};
 
 const LISTED_MODEL_LIMIT: usize = 8;
-const MAX_BATCH_THREADS: usize = 20;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -107,14 +108,7 @@ pub fn run(cx: &Context<'_>, args: Args) -> ToolResult<Capabilities> {
         parent_thread_id: Some(thread.thread_id.clone()),
         inherited_provider_instance_id: Some(thread.agent_id.clone()),
         inherited_model: effective_model(cx.engine, &thread).filter(|model| !model.is_empty()),
-        inherited_options: thread
-            .effort
-            .iter()
-            .map(|effort| ProviderOption {
-                id: inherited_kind.effort_option().to_owned(),
-                value: effort.as_str().into(),
-            })
-            .collect(),
+        inherited_options: effort_options(inherited_kind.effort_option(), thread.effort.as_deref()),
         runtime_mode: thread.permission_mode,
         interaction_mode: thread.interaction_mode,
         providers,
@@ -179,25 +173,19 @@ fn provider(agent: &AgentInfo, terms: &[String]) -> Provider {
 }
 
 fn model_entry(model: &ModelInfo, kind: DriverKind) -> Model {
-    let mut options = Vec::new();
-    if !model.efforts.is_empty() {
-        options.push(ModelOption {
-            id: kind.effort_option(),
-            values: model.efforts.clone(),
-            default: model.default_effort.clone(),
-        });
-    }
-    if !model.service_tiers.is_empty() {
-        options.push(ModelOption {
-            id: "serviceTier",
-            values: model
-                .service_tiers
-                .iter()
-                .map(|tier| tier.id.clone())
-                .collect(),
-            default: None,
-        });
-    }
+    let effort_id = kind.effort_option();
+    let options = model_options(model, kind)
+        .into_iter()
+        .map(|(id, values)| ModelOption {
+            id,
+            values,
+            default: if id == effort_id {
+                model.default_effort.clone()
+            } else {
+                None
+            },
+        })
+        .collect();
     Model {
         id: model.model_id.clone(),
         label: (!model.name.is_empty() && model.name != model.model_id).then(|| model.name.clone()),

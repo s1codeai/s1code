@@ -1,4 +1,3 @@
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, ProjectId, ThreadId, TurnId};
 use s1_protocol::model::{Actor, AgentInfo, CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
@@ -22,10 +21,10 @@ use crate::mcp::args::{Name, RequestKey, Text};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::thread_link;
 use crate::store::{NewMessage, NewThread};
-use crate::worktree::{PreparedWorkspace, WorkspaceError};
+use crate::worktree::{PlacementError, PreparedWorkspace, WorkspaceError};
 use s1_protocol::attachment::Attachment;
 
-const MAX_BATCH_THREADS: usize = 20;
+pub(super) const MAX_BATCH_THREADS: usize = 20;
 const BATCH_TITLE_CHARS: usize = 80;
 
 #[derive(Debug, Deserialize)]
@@ -176,9 +175,7 @@ fn worktree_problem(
             "The repository needs an initial commit before it can create a worktree.".into()
         }
         WorkspaceError::Create(err) => {
-            return ToolError::new(
-                FailureCode::OrchestrationError,
-                format!("Workspace preparation failed during worktree creation: {err}"),
+            return ToolError::refused(format!("Workspace preparation failed during worktree creation: {err}"),
             );
         }
         WorkspaceError::Setup(_)
@@ -250,16 +247,18 @@ pub async fn launch(cx: &Context<'_>, mut args: LaunchArgs) -> ToolResult<Launch
         creation_source: CreationSource::Mcp,
     };
     let (thread, prepared) = create_launched_thread(cx, &project, &strategy, new).await?;
-    let claimed = claim_launch_attachments(cx, &thread, prepared, &args.attachments).await?;
+    let (claimed, prepared) =
+        claim_launch_attachments(cx, &thread, prepared, &args.attachments).await?;
     let seed = if message.trim().is_empty() {
         args.title.as_str()
     } else {
         message.as_str()
     };
-    let thread = place_launched_thread(cx, &project, thread, seed).await?;
-    cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
+    let thread = cx
+        .engine
+        .settle_thread_in(&project, thread, prepared, seed)
+        .await
+        .map_err(|err| ToolError::refused(err.to_string()))?;
     if args.generate_title {
         start_title_generation(cx, &thread, &message, &claimed);
     }
@@ -412,13 +411,11 @@ async fn create_launched_thread(
             .map_err(problem)?;
         return Ok((thread, None));
     }
-    let prepared = cx
-        .engine
-        .prepare_workspace(project, strategy)
-        .await
-        .map_err(problem)?;
-    let thread = prepared.record(cx.engine, new, now_ms())?;
-    Ok((thread, Some(prepared)))
+    match cx.engine.create_thread_in(project, strategy, new).await {
+        Ok((thread, prepared)) => Ok((thread, Some(prepared))),
+        Err(PlacementError::Prepare(error)) => Err(problem(error)),
+        Err(PlacementError::Record(error)) => Err(error.into()),
+    }
 }
 
 async fn claim_launch_attachments(
@@ -426,36 +423,17 @@ async fn claim_launch_attachments(
     thread: &ThreadSummary,
     prepared: Option<PreparedWorkspace>,
     attachments: &AttachmentList,
-) -> ToolResult<Vec<Attachment>> {
-    let claimed = match claim_pending(cx, &thread.thread_id, attachments.as_slice()) {
-        Ok(claimed) => claimed,
+) -> ToolResult<(Vec<Attachment>, Option<PreparedWorkspace>)> {
+    match claim_pending(cx, &thread.thread_id, attachments.as_slice()) {
+        Ok(claimed) => Ok((claimed, prepared)),
         Err(err) => {
             if let Some(prepared) = prepared {
                 discard(cx, &thread.thread_id);
                 prepared.rollback(cx.engine).await;
             }
-            return Err(err);
+            Err(err)
         }
-    };
-    if let Some(prepared) = prepared {
-        prepared.release(cx.engine).await;
     }
-    Ok(claimed)
-}
-
-async fn place_launched_thread(
-    cx: &Context<'_>,
-    project: &ProjectSummary,
-    thread: ThreadSummary,
-    seed: &str,
-) -> ToolResult<ThreadSummary> {
-    if !project.is_scratch() {
-        return Ok(thread);
-    }
-    cx.engine
-        .place_in_scratch(project, &thread.thread_id, seed)
-        .await
-        .map_err(|err| ToolError::refused(err.to_string()))
 }
 
 fn start_title_generation(
@@ -543,20 +521,7 @@ fn batch_title(parent: &ThreadSummary, request: &CreateThreadRequest, index: usi
         .title
         .as_deref()
         .and_then(first_line_title)
-        .or_else(|| {
-            request
-                .prompt
-                .as_deref()
-                .and_then(|prompt| {
-                    prompt
-                        .trim()
-                        .split(['\r', '\n', '\u{2028}', '\u{2029}'])
-                        .next()
-                })
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-        });
+        .or_else(|| request.prompt.as_deref().and_then(first_line_title));
     match detail {
         Some(detail) => truncate_utf16(&detail, BATCH_TITLE_CHARS, BATCH_TITLE_CHARS - 3),
         None => format!("{} thread {}", parent.title, index + 1),
@@ -623,19 +588,8 @@ fn create_one(
     let thread = cx.store().create_thread(new, now_ms()).map_err(|err| {
         ToolError::refused(format!("Unable to create thread {}: {err}", index + 1))
     })?;
-    let thread = match &parent.worktree_path {
-        Some(path) => cx
-            .store()
-            .set_worktree(&thread.thread_id, path, parent.branch.as_deref())?,
-        None => {
-            cx.store()
-                .set_branch(&thread.thread_id, parent.branch.as_deref())?;
-            cx.store().thread(&thread.thread_id)?
-        }
-    };
-    cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
+    let thread = cx.store().inherit_checkout(&thread.thread_id, parent)?;
+    cx.engine.hub().thread_upserted(&thread);
     let run_id = match &request.prompt {
         Some(prompt) => start_batch_prompt(cx, parent, &thread, prompt, index, command)?,
         None => None,

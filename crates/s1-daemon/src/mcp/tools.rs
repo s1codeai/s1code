@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use rmcp::model::JsonObject;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::item::DelegatedFrom;
-use s1_protocol::model::{AgentInfo, ThreadSummary, now_ms};
+use s1_protocol::item::{DelegatedFrom, Item, ItemBody, ItemStatus};
+use s1_protocol::model::{AgentInfo, PendingPermission, ThreadSummary, now_ms};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -173,10 +173,31 @@ pub fn delegated_from(sender: &ThreadSummary) -> DelegatedFrom {
 }
 
 pub fn active_run(store: &Store, thread: &ThreadId) -> StoreResult<Option<RunRow>> {
+    Ok(store.runs(thread)?.pop().filter(RunRow::is_active))
+}
+
+pub fn last_finished_run(store: &Store, thread: &ThreadId) -> StoreResult<Option<RunRow>> {
     Ok(store
         .runs(thread)?
-        .pop()
-        .filter(|run| run.ended_at.is_none()))
+        .into_iter()
+        .rev()
+        .find(|run| !run.is_active()))
+}
+
+pub fn pending_permissions_for(
+    store: &Store,
+    thread: &ThreadId,
+) -> StoreResult<Vec<PendingPermission>> {
+    Ok(store
+        .pending_permissions()?
+        .into_iter()
+        .filter(|permission| permission.thread_id == *thread)
+        .collect())
+}
+
+pub fn is_open_question(item: &Item) -> bool {
+    matches!(item.body, ItemBody::Question { .. })
+        && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
 }
 
 pub fn parse_thread_link(text: &str) -> Option<ThreadId> {
@@ -247,8 +268,7 @@ fn decode<T: DeserializeOwned>(args: JsonObject) -> Result<T, CallError> {
 
 fn encode<T: Serialize>(result: ToolResult<T>) -> Result<Value, CallError> {
     let value = result?;
-    serde_json::to_value(value)
-        .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()).into())
+    serde_json::to_value(value).map_err(|err| ToolError::refused(err.to_string()).into())
 }
 
 s1_protocol::string_enum! {

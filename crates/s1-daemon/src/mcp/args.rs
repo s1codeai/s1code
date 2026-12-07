@@ -90,6 +90,33 @@ impl<'de, const MAX: usize> Deserialize<'de> for Limit<MAX> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrictLimit<const MAX: usize>(usize);
+
+impl<const MAX: usize> StrictLimit<MAX> {
+    pub fn or(limit: Option<Self>, default: usize) -> usize {
+        limit.map_or(default, |limit| limit.0)
+    }
+}
+
+impl<'de, const MAX: usize> Deserialize<'de> for StrictLimit<MAX> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match usize::try_from(u64::deserialize(deserializer)?) {
+            Ok(value) if (1..=MAX).contains(&value) => Ok(Self(value)),
+            _ => Err(D::Error::custom(format!(
+                "expected a limit between 1 and {MAX}"
+            ))),
+        }
+    }
+}
+
+pub fn page<T>(items: Vec<T>, cursor: usize, limit: usize) -> (Vec<T>, Option<usize>) {
+    let total = items.len();
+    let page: Vec<T> = items.into_iter().skip(cursor).take(limit).collect();
+    let end = cursor + page.len();
+    (page, (end < total).then_some(end))
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options(pub Vec<ProviderOption>);
 

@@ -17,6 +17,9 @@ use s1_protocol::task::{CompletionDelivery, CompletionWake};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::{broadcast, watch};
+
+const EVENT_WAIT: Duration = Duration::from_secs(10);
 
 struct Harness {
     engine: Arc<Engine>,
@@ -217,14 +220,58 @@ fn tool_output(result: &Value) -> Value {
     }
 }
 
-async fn wait_until(mut check: impl FnMut() -> bool) {
-    for _ in 0..400 {
-        if check() {
-            return;
+async fn until_published<T: Clone>(
+    events: &mut broadcast::Receiver<T>,
+    mut reached: impl FnMut() -> bool,
+) {
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !reached() {
+            if let Err(broadcast::error::RecvError::Closed) = events.recv().await {
+                panic!("the event channel closed");
+            }
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("condition not reached");
+    })
+    .await
+    .expect("no published event reached the condition");
+}
+
+async fn until_noticed(changes: &mut watch::Receiver<u64>, mut reached: impl FnMut() -> bool) {
+    tokio::time::timeout(EVENT_WAIT, async {
+        while !reached() {
+            changes.changed().await.expect("the notice channel closed");
+        }
+    })
+    .await
+    .expect("no status change reached the condition");
+}
+
+async fn until_active_run(
+    h: &Harness,
+    frames: &mut broadcast::Receiver<s1_protocol::rpc::EventFrame>,
+    thread: &s1_protocol::ids::ThreadId,
+) {
+    let store = h.engine.store().clone();
+    until_published(frames, || {
+        store
+            .runs(thread)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_none())
+    })
+    .await;
+}
+
+async fn until_run_ended(h: &Harness, thread: &s1_protocol::ids::ThreadId) {
+    let mut frames = h.engine.hub().subscribe_thread(thread);
+    let store = h.engine.store().clone();
+    until_published(&mut frames, || {
+        store
+            .runs(thread)
+            .unwrap()
+            .last()
+            .is_some_and(|run| run.ended_at.is_some())
+    })
+    .await;
 }
 
 async fn paced_harness(pace: Duration, mode: PermissionMode) -> Harness {
@@ -266,6 +313,7 @@ async fn start_parent_turn(h: &Harness) {
 }
 
 async fn start_parent_turn_as(h: &Harness, client_msg_id: &str) {
+    let mut frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     h.engine
         .store()
         .enqueue_message(
@@ -276,16 +324,7 @@ async fn start_parent_turn_as(h: &Harness, client_msg_id: &str) {
         )
         .unwrap();
     h.engine.wake(&h.thread.thread_id);
-    let store = h.engine.store().clone();
-    let id = h.thread.thread_id.clone();
-    wait_until(|| {
-        store
-            .runs(&id)
-            .unwrap()
-            .last()
-            .is_some_and(|r| r.ended_at.is_none())
-    })
-    .await;
+    until_active_run(h, &mut frames, &h.thread.thread_id).await;
 }
 
 async fn call(h: &Harness, token: &str, name: &str, arguments: Value) -> Value {
@@ -306,6 +345,7 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     let token = token(&h);
 
     let mut events = h.engine.hub().subscribe_env();
+    let mut parent_frames = h.engine.hub().subscribe_thread(&h.thread.thread_id);
     let started = call(
         &h,
         &token,
@@ -333,7 +373,7 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
 
     let store = h.engine.store().clone();
     let task_key = TaskId::from_raw(task_id.clone());
-    wait_until(|| {
+    until_published(&mut parent_frames, || {
         store
             .task(&task_key)
             .unwrap()
@@ -361,7 +401,7 @@ async fn delegated_task_runs_in_a_child_thread_and_wakes_the_parent_like_t3() {
     );
 
     let parent = h.thread.thread_id.clone();
-    wait_until(|| {
+    until_published(&mut parent_frames, || {
         store.timeline(&parent).unwrap().iter().any(|item| {
             matches!(&item.body, s1_protocol::item::ItemBody::UserMsg { text, .. } if text.starts_with(&format!("Delegated task {task_id}")))
         })
@@ -380,6 +420,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     let h = paced_harness(Duration::from_millis(400), PermissionMode::FullAccess).await;
     start_parent_turn(&h).await;
     let token = token(&h);
+    let mut changes = h.engine.notices().subscribe();
     let started = call(
         &h,
         &token,
@@ -392,7 +433,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     let child = s1_protocol::ids::ThreadId::from_raw(child_id.clone());
     let store = h.engine.store().clone();
     let parent = h.thread.thread_id.clone();
-    wait_until(|| {
+    until_noticed(&mut changes, || {
         store.queued(&parent).unwrap().iter().any(|entry| {
             entry
                 .client_msg_id
@@ -459,6 +500,8 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     );
     assert_eq!(question["questions"][0]["header"], "Question");
 
+    let mut parent_frames = h.engine.hub().subscribe_thread(&parent);
+    let mut environment = h.engine.hub().subscribe_env();
     let answered = call(
         &h,
         &token,
@@ -472,7 +515,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     )
     .await;
     assert!(answered["sequence"].is_u64(), "{answered}");
-    wait_until(|| {
+    until_published(&mut parent_frames, || {
         !store.queued(&parent).unwrap().iter().any(|entry| {
             entry
                 .client_msg_id
@@ -495,7 +538,7 @@ async fn delegated_questions_wake_the_parent_and_answer_through_pending_request(
     );
 
     let task_key = TaskId::from_raw(task_id.clone());
-    wait_until(|| {
+    until_published(&mut environment, || {
         store
             .task(&task_key)
             .unwrap()
@@ -677,6 +720,7 @@ async fn attachments_upload_launch_and_resend_like_t3() {
     )
     .await;
     let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
+    let mut child_frames = h.engine.hub().subscribe_thread(&child);
     let store = h.engine.store().clone();
     let sent = |thread: &s1_protocol::ids::ThreadId| {
         store
@@ -690,7 +734,7 @@ async fn attachments_upload_launch_and_resend_like_t3() {
             .flatten()
             .collect::<Vec<_>>()
     };
-    wait_until(|| !sent(&child).is_empty()).await;
+    until_published(&mut child_frames, || !sent(&child).is_empty()).await;
     let claimed = sent(&child)[0].clone();
     assert!(
         claimed
@@ -726,7 +770,7 @@ async fn attachments_upload_launch_and_resend_like_t3() {
     )
     .await;
     assert!(resent["messageId"].is_string(), "{resent}");
-    wait_until(|| sent(&child).len() == 3).await;
+    until_published(&mut child_frames, || sent(&child).len() == 3).await;
     let again = sent(&child);
     assert_eq!(again[1], claimed);
     assert_ne!(again[2].id, claimed.id);
@@ -772,6 +816,7 @@ async fn titles_regenerate_in_the_background_like_t3() {
     let token = token(&h);
     let store = h.engine.store().clone();
     let parent = h.thread.thread_id.clone();
+    let mut environment = h.engine.hub().subscribe_env();
 
     let updated = call(
         &h,
@@ -784,7 +829,10 @@ async fn titles_regenerate_in_the_background_like_t3() {
     let command = updated["commandId"].as_str().unwrap();
     assert_eq!(updated["titleRegeneration"]["requestId"], command);
     assert!(updated["titleRegeneration"]["startedAt"].is_string());
-    wait_until(|| store.thread(&parent).unwrap().title == "Regenerated Title").await;
+    until_published(&mut environment, || {
+        store.thread(&parent).unwrap().title == "Regenerated Title"
+    })
+    .await;
     let read = call(
         &h,
         &token,
@@ -802,7 +850,10 @@ async fn titles_regenerate_in_the_background_like_t3() {
     )
     .await;
     let child = s1_protocol::ids::ThreadId::from_raw(launched["threadId"].as_str().unwrap());
-    wait_until(|| store.thread(&child).unwrap().title == "Generated Title").await;
+    until_published(&mut environment, || {
+        store.thread(&child).unwrap().title == "Generated Title"
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -890,25 +941,13 @@ fn token_for(h: &Harness, thread: &ThreadSummary) -> String {
         .1
 }
 
-async fn wait_for_active_run(h: &Harness, thread: &ThreadSummary) {
-    let store = h.engine.store().clone();
-    let id = thread.thread_id.clone();
-    wait_until(|| {
-        store
-            .runs(&id)
-            .unwrap()
-            .last()
-            .is_some_and(|run| run.ended_at.is_none())
-    })
-    .await;
-}
-
 #[tokio::test]
 async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     let h = paced_harness(Duration::from_millis(300), PermissionMode::FullAccess).await;
     start_parent_turn(&h).await;
     let token = token(&h);
     let other = sibling(&h);
+    let mut other_frames = h.engine.hub().subscribe_thread(&other.thread_id);
 
     let sent = call(
         &h,
@@ -941,7 +980,7 @@ async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     .await;
     assert_eq!(replay["runId"], run_id.as_str());
 
-    wait_for_active_run(&h, &other).await;
+    until_active_run(&h, &mut other_frames, &other.thread_id).await;
     let other_token = token_for(&h, &other);
     let wrong = call(
         &h,
@@ -978,16 +1017,7 @@ async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     assert_eq!(waited["timedOut"], false);
     assert_eq!(waited["output"], json!({ "ok": true }));
 
-    let parent = h.thread.clone();
-    let store = h.engine.store().clone();
-    wait_until(|| {
-        store
-            .runs(&parent.thread_id)
-            .unwrap()
-            .last()
-            .is_some_and(|run| run.ended_at.is_some())
-    })
-    .await;
+    until_run_ended(&h, &h.thread.thread_id).await;
     start_parent_turn_as(&h, "second").await;
     let first = call(
         &h,
@@ -997,7 +1027,7 @@ async fn thread_tools_send_wait_queue_and_collect_output_like_t3() {
     )
     .await;
     assert_eq!(first["delivery"], "started", "{first}");
-    wait_for_active_run(&h, &other).await;
+    until_active_run(&h, &mut other_frames, &other.thread_id).await;
     let queued_a = call(
         &h,
         &token,
@@ -1367,16 +1397,7 @@ async fn thread_management_tools_follow_t3() {
     .await;
     assert_eq!(short["result"]["isError"], true);
 
-    let parent = h.thread.clone();
-    let store = h.engine.store().clone();
-    wait_until(|| {
-        store
-            .runs(&parent.thread_id)
-            .unwrap()
-            .last()
-            .is_some_and(|run| run.ended_at.is_some())
-    })
-    .await;
+    until_run_ended(&h, &h.thread.thread_id).await;
     start_parent_turn_as(&h, "again").await;
     let forked = call(
         &h,

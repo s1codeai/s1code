@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ClientMsgId, RequestId, TaskId, ThreadId, TurnId};
 use s1_protocol::item::{ActionCode, DelegationStatus};
 use s1_protocol::model::{ProjectSummary, ThreadStatus, ThreadSummary, Timestamp, now_ms};
@@ -14,9 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::target::{Inheritable, Target, resolve_child};
 use super::text::{first_line_title, subagent_title};
-use super::{Context, active_run, delegated_from};
+use super::{Context, active_run, delegated_from, pending_permissions_for};
 use crate::engine::Engine;
-use crate::git::worktree;
+use crate::git::repo;
 use crate::mcp::args::{Prompt, RequestKey, Title, json_or_text, wait_budget};
 use crate::mcp::delegation::stop_task;
 use crate::mcp::error::{FailureCode, ToolError, ToolResult};
@@ -144,7 +143,7 @@ async fn child_worktree_strategy(
         .worktree_path
         .as_ref()
         .map_or_else(|| root.clone(), PathBuf::from);
-    let base = worktree::head(&parent_cwd)
+    let base = repo::head(&parent_cwd)
         .await
         .map_err(|_| ToolError::invalid("Unable to resolve the parent checkout commit."))?;
     Ok(s1_protocol::ops::WorkspaceStrategy::Worktree {
@@ -200,9 +199,7 @@ pub async fn delegate(cx: &Context<'_>, args: DelegateArgs) -> ToolResult<TaskVi
         (isolation == Isolation::Shared || project.is_scratch()).then_some(reservation);
     let new = child.new_thread(&parent, title.clone());
     let thread = create_child_thread(cx, &parent, &project, isolation, new, at).await?;
-    cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
+    cx.engine.hub().thread_upserted(&thread);
     let task = DelegatedTask {
         task_id: task_id_for(&thread.thread_id),
         parent_thread_id: parent.thread_id.clone(),
@@ -280,7 +277,7 @@ async fn create_child_thread(
         return task
             .await
             .map_err(|error| ToolError::invalid(error.to_string()))?
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()));
+            .map_err(|err| ToolError::refused(err.to_string()));
     }
     let workspace = match parent
         .worktree_path
@@ -311,19 +308,20 @@ async fn await_settled(
     task_id: &TaskId,
     timeout: Duration,
 ) -> ToolResult<TaskView> {
-    let mut changes = engine.notices().subscribe();
     let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        changes.borrow_and_update();
-        let task = load(engine, task_id)?;
-        let current = view(engine, &task, false)?;
-        if current.status.is_terminal() || current.status == DelegationStatus::Waiting {
-            return Ok(respond(engine, &task)?);
-        }
-        match tokio::time::timeout_at(deadline, changes.changed()).await {
-            Ok(Ok(())) => continue,
-            Ok(Err(_)) | Err(_) => break,
-        }
+    let settled = engine
+        .notices()
+        .settle(deadline, || {
+            let task = load(engine, task_id)?;
+            let current = view(engine, &task)?;
+            if current.status.is_terminal() || current.status == DelegationStatus::Waiting {
+                return Ok(Some(respond(engine, &task)?));
+            }
+            Ok::<_, ToolError>(None)
+        })
+        .await?;
+    if let Some(settled) = settled {
+        return Ok(settled);
     }
     engine
         .store()
@@ -332,7 +330,7 @@ async fn await_settled(
     if task.status.is_terminal() {
         wake::deliver(engine, &task.parent_thread_id).await?;
     }
-    Ok(view(engine, &load(engine, task_id)?, true)?)
+    Ok(timed_out_view(engine, &load(engine, task_id)?)?)
 }
 
 fn live_status(engine: &Engine, task: &DelegatedTask) -> StoreResult<DelegationStatus> {
@@ -353,7 +351,14 @@ fn live_status(engine: &Engine, task: &DelegatedTask) -> StoreResult<DelegationS
     })
 }
 
-fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreResult<TaskView> {
+fn timed_out_view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
+    Ok(TaskView {
+        wait_timed_out: true,
+        ..view(engine, task)?
+    })
+}
+
+fn view(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
     let status = live_status(engine, task)?;
     let terminal = status.is_terminal();
     let child = task.child_thread_id.as_ref();
@@ -371,11 +376,9 @@ fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreRes
     };
     let child_run_id = runs.last().map(|run| run.turn_id.clone());
     let pending_approval = match child {
-        Some(child) => engine
-            .store()
-            .pending_permissions()?
+        Some(child) => pending_permissions_for(engine.store(), child)?
             .into_iter()
-            .find(|permission| permission.thread_id == *child)
+            .next()
             .map(|permission| PendingApproval {
                 request_id: permission.request_id,
                 kind: permission.action,
@@ -403,7 +406,7 @@ fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreRes
         latest_terminal_run_id: runs
             .iter()
             .rev()
-            .find(|run| run.ended_at.is_some())
+            .find(|run| !run.is_active())
             .map(|run| run.turn_id.clone()),
         latest_terminal_status: terminal.then_some(status),
         latest_terminal_summary: summary.clone(),
@@ -417,14 +420,14 @@ fn view(engine: &Engine, task: &DelegatedTask, wait_timed_out: bool) -> StoreRes
         has_pending_question: child
             .is_some_and(|child| super::queue::has_pending_question(engine, child)),
         pending_approval,
-        wait_timed_out,
+        wait_timed_out: false,
         next: (!terminal && task.completion_wake == CompletionWake::Always)
             .then_some(RUNNING_TASK_NEXT),
     })
 }
 
 fn respond(engine: &Engine, task: &DelegatedTask) -> StoreResult<TaskView> {
-    let result = view(engine, task, false)?;
+    let result = view(engine, task)?;
     let claimable = !matches!(
         task.completion_delivery,
         Some(CompletionDelivery::Delivered | CompletionDelivery::Disposed)

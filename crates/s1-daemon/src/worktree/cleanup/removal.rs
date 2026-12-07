@@ -44,7 +44,7 @@ async fn erase_checkout(
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
-    worktree::remove_registration(Path::new(&project.workspace_root), &path.to_string_lossy())
+    registration::remove_registration(Path::new(&project.workspace_root), &path.to_string_lossy())
         .await
         .map(|_| ())
         .map_err(|error| error.to_string())
@@ -121,7 +121,7 @@ impl Engine {
         let Some(owner) = self.store().worktree_provision(path)? else {
             return Ok(false);
         };
-        let Ok(common) = worktree::common_dir(Path::new(&project.workspace_root)).await else {
+        let Ok(common) = repo::common_dir(Path::new(&project.workspace_root)).await else {
             return Ok(false);
         };
         Ok(registration(path, &common, &owner.identity).is_some())
@@ -166,11 +166,7 @@ impl Engine {
         let candidate = self.owned_worktree(path)?;
         let mut result = kept(path, Some(&candidate), RemovalIncomplete);
         let still_exists = exists_or_inaccessible(path);
-        if is_symlink(path)
-            || still_exists
-                && !path
-                    .read_dir()
-                    .is_ok_and(|mut entries| entries.next().is_none())
+        if !available_target(path)
             || !candidate.removal_incomplete
             || !self.is_managed_checkout(path)
         {
@@ -180,26 +176,24 @@ impl Engine {
             return Ok(result);
         };
         let root = Path::new(&project.workspace_root);
-        let Ok(common) = worktree::common_dir(root).await else {
+        let Ok(common) = repo::common_dir(root).await else {
             return Ok(result);
         };
         let _repo = self.checkout_lock(&common).lock_owned().await;
-        let Ok(listing) = worktree::git(root, &["worktree", "list", "--porcelain", "-z"]).await
-        else {
+        let Ok(entries) = registration::registered(root).await else {
             return Ok(result);
         };
-        let registered = listing
-            .split('\0')
-            .filter_map(|field| field.strip_prefix("worktree "))
-            .any(|entry| real_location(Path::new(entry)).as_deref() == Some(path));
+        let registered = entries
+            .iter()
+            .any(|entry| real_location(&entry.path).as_deref() == Some(path));
         if registered {
-            let Some(admin) = worktree::stale_admin_directory(path, &common) else {
+            let Some(admin) = registration::stale_admin_directory(path, &common) else {
                 return Ok(result);
             };
             if self
                 .store()
                 .worktree_provision(path)?
-                .is_none_or(|owner| !worktree::has_provision(&admin, &owner.identity))
+                .is_none_or(|owner| !registration::has_provision(&admin, &owner.identity))
             {
                 return Ok(result);
             }
@@ -208,7 +202,8 @@ impl Engine {
             return Ok(result);
         }
         if registered
-            && let Err(error) = worktree::remove_registration(root, &path.to_string_lossy()).await
+            && let Err(error) =
+                registration::remove_registration(root, &path.to_string_lossy()).await
         {
             result.outcome = WorktreeRemovalOutcome::Failed;
             result.detail = Some(error.to_string());
@@ -232,9 +227,7 @@ impl Engine {
         }
         aliases.push(path.to_string_lossy().into_owned());
         for thread in self.store().worktree_removed(&aliases)? {
-            self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                thread: Box::new(thread),
-            });
+            self.hub().thread_upserted(&thread);
         }
         self.worktree_sizes.invalidate(path);
         Ok(())
@@ -319,11 +312,7 @@ impl Engine {
         if is_symlink(requested) {
             return refuse(kept(requested, None, WorktreeProtection::Symlink));
         }
-        match self
-            .managed_worktree_roots()
-            .iter()
-            .find_map(|root| managed_location(requested, root))
-        {
+        match self.managed_checkout(requested) {
             Some(path) => Ok(path),
             None => refuse(kept(requested, None, WorktreeProtection::OutsideManaged)),
         }
@@ -423,8 +412,8 @@ impl Engine {
         if let Some(reason) = self.cache_checkout_protection(path, &latest).await? {
             return refuse(inspected_removal(path, &latest, &second.inspection, reason));
         }
-        let branch = worktree::current_branch(path).await;
-        let head = worktree::head(path).await.ok();
+        let branch = repo::current_branch(path).await;
+        let head = repo::head(path).await.ok();
         let registration = self
             .store()
             .worktree_provision(path)?
@@ -433,14 +422,11 @@ impl Engine {
             || branch != second.inspection.worktree.branch
             || head.as_ref() != Some(&identity.head)
             || registration.as_ref() != Some(&identity.registration)
-            || exists_or_inaccessible(&identity.registration.admin.join("locked"))
+            || registration::is_locked(&identity.registration.admin)
         {
             return refuse(second.removal(path, ChangedSinceCheck));
         }
-        let mut keep = second.settings.worktree_cleanup.clone();
-        if intent.non_force() && keep.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
-            keep.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
-        }
+        let keep = intent.keep_rules(&second.settings.worktree_cleanup);
         if inspect_repositories(path).await.is_some()
             || inspect_files(path, &keep).await.is_some()
             || operation_in_progress(&identity.registration.admin)

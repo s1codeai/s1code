@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use s1_protocol::RpcError;
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::GitStatus;
 
 use crate::runtime::Shared;
 
-use super::{Git, branch_name, worktree};
+use super::{Git, branch_name, repo};
+use crate::worktree::registration;
 
 pub(crate) async fn refresh_thread(
     shared: &Shared,
@@ -36,18 +36,18 @@ pub(crate) async fn refresh_thread(
     }
     let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
     let members = if thread.worktree_path.is_some() {
-        let common = worktree::common_dir(Path::new(&project.workspace_root))
+        let common = repo::common_dir(Path::new(&project.workspace_root))
             .await
             .ok();
         let admin = common
             .as_deref()
-            .and_then(|common| worktree::admin_directory(&root, common));
+            .and_then(|common| registration::admin_directory(&root, common));
         let provision = shared.store.worktree_provision(&root)?;
         if root != Path::new(&project.workspace_root)
             && !admin.is_some_and(|admin| {
                 provision
                     .as_ref()
-                    .is_none_or(|owner| worktree::has_provision(&admin, &owner.identity))
+                    .is_none_or(|owner| registration::has_provision(&admin, &owner.identity))
             })
         {
             return Ok(None);
@@ -72,7 +72,7 @@ pub(crate) async fn refresh_thread(
         let branch = if member.worktree_path.is_some()
             && let (Some(recorded), Some(live)) = (recorded, live_branch)
             && recorded != live
-            && worktree::has_commit(&root, &format!("refs/heads/{recorded}")).await
+            && repo::has_commit(&root, &format!("refs/heads/{recorded}")).await
         {
             Some(recorded)
         } else {
@@ -85,9 +85,7 @@ pub(crate) async fn refresh_thread(
             branch,
             status.as_ref(),
         )? {
-            shared.hub.publish_env(&EnvEvent::ThreadUpserted {
-                thread: Box::new(updated),
-            });
+            shared.hub.thread_upserted(&updated);
         }
     }
     Ok(status)

@@ -23,7 +23,7 @@ impl Engine {
             let Some(provision) = self.store().worktree_provision(&path)? else {
                 continue;
             };
-            let Ok(common) = worktree::common_dir(Path::new(&project.workspace_root)).await else {
+            let Ok(common) = repo::common_dir(Path::new(&project.workspace_root)).await else {
                 continue;
             };
             if registration(&path, &common, &provision.identity).is_none() {

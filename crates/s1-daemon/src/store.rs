@@ -136,6 +136,12 @@ pub struct RunRow {
     pub output: Option<serde_json::Value>,
 }
 
+impl RunRow {
+    pub fn is_active(&self) -> bool {
+        self.ended_at.is_none()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecoveryReport {
     pub interrupted_threads: Vec<ThreadId>,

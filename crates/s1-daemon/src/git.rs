@@ -1,10 +1,11 @@
 pub(crate) mod actions;
 pub(crate) mod branch_name;
 mod diff;
-mod porcelain;
+pub(crate) mod porcelain;
 pub mod process;
+pub(crate) mod repo;
+pub(crate) mod text_generation;
 pub(crate) mod thread_status;
-pub(crate) mod worktree;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -17,6 +18,7 @@ use s1_protocol::workbench::{
 };
 use s1_protocol::{ErrorCode, RpcError};
 
+use crate::worktree::registration;
 use diff::*;
 use porcelain::*;
 use process::{GitCommand, GitOutput};
@@ -49,6 +51,12 @@ impl DefaultBranch {
             None => format!("refs/heads/{}", self.name),
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoteLookup {
+    LocalRefs,
+    AskRemote,
 }
 
 pub(crate) enum DefaultBranchUnavailable {
@@ -134,6 +142,18 @@ impl Git {
             .is_some_and(|out| out == "true")
     }
 
+    async fn require_repo(&self) -> Result<(), RpcError> {
+        if self.is_repo().await {
+            Ok(())
+        } else {
+            Err(RpcError::new(ErrorCode::NotARepository))
+        }
+    }
+
+    async fn config(&self, key: &str) -> Option<String> {
+        self.line(&["config", "--get", key]).await
+    }
+
     async fn head(&self) -> Option<String> {
         self.line(&["rev-parse", "--verify", "-q", "HEAD^{commit}"])
             .await
@@ -158,7 +178,11 @@ impl Git {
             .unwrap_or_default()
     }
 
-    pub(crate) async fn remote_default(&self, remote: &str, query_remote: bool) -> Option<String> {
+    pub(crate) async fn remote_default(
+        &self,
+        remote: &str,
+        lookup: RemoteLookup,
+    ) -> Option<String> {
         let prefix = format!("refs/remotes/{remote}/");
         let symbolic = format!("{prefix}HEAD");
         if let Some(reference) = self.line(&["symbolic-ref", "--quiet", &symbolic]).await
@@ -168,14 +192,12 @@ impl Git {
         {
             return Some(branch.to_owned());
         }
-        if !query_remote {
+        if lookup == RemoteLookup::LocalRefs {
             return None;
         }
         let output = self
             .command(&["ls-remote", "--symref", "--", remote, "HEAD"])
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GCM_INTERACTIVE", "never")
-            .env("GIT_ASKPASS", "")
+            .without_credential_prompts()
             .env("SSH_ASKPASS_REQUIRE", "never")
             .timeout(Duration::from_secs(5))
             .run()
@@ -192,29 +214,29 @@ impl Git {
 
     pub(crate) async fn default_branch(
         &self,
-        query_remote: bool,
+        lookup: RemoteLookup,
     ) -> Result<DefaultBranch, DefaultBranchUnavailable> {
-        let remotes = worktree::remotes(&self.root).await;
+        let remotes = repo::remotes(&self.root).await;
         let primary = remotes
             .iter()
             .find(|remote| remote.as_str() == "origin")
             .or_else(|| (remotes.len() == 1).then(|| &remotes[0]));
         if let Some(remote) = primary {
-            if let Some(branch) = self.remote_default(remote, query_remote).await {
+            if let Some(branch) = self.remote_default(remote, lookup).await {
                 return Ok(DefaultBranch {
                     name: branch,
                     remote: Some(remote.clone()),
                 });
             }
-            if query_remote {
+            if lookup == RemoteLookup::AskRemote {
                 return Err(DefaultBranchUnavailable::RemoteHead);
             }
         } else if !remotes.is_empty() {
             return Err(DefaultBranchUnavailable::AmbiguousRemote);
         }
 
-        let local = worktree::local_branches(&self.root).await;
-        if let Some(configured) = self.line(&["config", "--get", "init.defaultBranch"]).await
+        let local = repo::local_branches(&self.root).await;
+        if let Some(configured) = self.config("init.defaultBranch").await
             && local.contains(&configured)
         {
             return Ok(DefaultBranch {
@@ -242,7 +264,7 @@ impl Git {
     }
 
     pub async fn default_base(&self) -> Option<String> {
-        let base = self.default_branch(false).await.ok()?;
+        let base = self.default_branch(RemoteLookup::LocalRefs).await.ok()?;
         Some(match base.remote {
             Some(remote) => format!("{remote}/{}", base.name),
             None => base.name,
@@ -290,8 +312,8 @@ impl Git {
             )
             .await?;
         let branch = parse_branch(&status);
-        let has_primary_remote = !worktree::remotes(&self.root).await.is_empty();
-        let default = self.default_branch(false).await.ok();
+        let has_primary_remote = !repo::remotes(&self.root).await.is_empty();
+        let default = self.default_branch(RemoteLookup::LocalRefs).await.ok();
         let is_default_ref = branch.head.as_deref().is_some_and(|head| match &default {
             Some(default) => default.name == head,
             None => matches!(head, "main" | "master"),
@@ -346,19 +368,19 @@ impl Git {
             .await?;
         let branch = parse_branch(&status);
         let untracked: Vec<GitDiffFile> = self
-            .untracked(false)
+            .untracked(Patches::Skip)
             .await?
             .into_iter()
             .map(|u| u.file)
             .collect();
         let head = self.head_or_empty().await?;
-        let (tracked, ..) = self.tracked(&[head], false, false, None).await?;
+        let (tracked, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
         let uncommitted = stat(tracked.iter().chain(&untracked));
         let base_ref = self.default_base().await;
         let against_base = match &base_ref {
             Some(base) => {
                 let from = self.merge_base(base).await?;
-                let (tracked, ..) = self.tracked(&[from], false, false, None).await?;
+                let (tracked, ..) = self.tracked(&[from], false, Patches::Skip, None).await?;
                 stat(tracked.iter().chain(&untracked))
             }
             None => DiffStat::default(),
@@ -385,9 +407,9 @@ impl Git {
         };
         let (current_branch, worktree_paths, remotes, default) = tokio::join!(
             self.line(&["symbolic-ref", "--quiet", "--short", "HEAD"]),
-            worktree::worktree_paths(&self.root),
-            worktree::remotes(&self.root),
-            self.default_branch(false),
+            registration::worktree_paths(&self.root),
+            repo::remotes(&self.root),
+            self.default_branch(RemoteLookup::LocalRefs),
         );
         Ok(s1_protocol::workbench::ProjectWorktreeRefs {
             repository: true,
@@ -405,9 +427,7 @@ impl Git {
     }
 
     pub async fn refs(&self) -> Result<GitRefs, RpcError> {
-        if !self.is_repo().await {
-            return Err(RpcError::new(ErrorCode::NotARepository));
-        }
+        self.require_repo().await?;
         let listed = self
             .listing(
                 &[
@@ -426,9 +446,7 @@ impl Git {
     }
 
     pub async fn commits(&self, base: Option<&str>) -> Result<Vec<GitCommit>, RpcError> {
-        if !self.is_repo().await {
-            return Err(RpcError::new(ErrorCode::NotARepository));
-        }
+        self.require_repo().await?;
         let base = match base {
             Some(base) => Some(base.to_owned()),
             None => self.default_base().await,

@@ -153,9 +153,58 @@ pub(super) fn parse_log(out: &str) -> Vec<GitCommit> {
         .collect()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NumStat {
+    pub(crate) path: String,
+    pub(crate) additions: u32,
+    pub(crate) deletions: u32,
+    pub(crate) binary: bool,
+}
+
+pub(crate) fn parse_numstat(out: &[u8]) -> Vec<NumStat> {
+    let mut parts = out.split(|byte| *byte == 0).map(lossy);
+    let mut list = Vec::new();
+    while let Some(record) = parts.next() {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let path = if path.is_empty() {
+            let _old = parts.next();
+            match parts.next() {
+                Some(new) => new,
+                None => break,
+            }
+        } else {
+            path.to_owned()
+        };
+        let binary = added == "-" && deleted == "-";
+        list.push(NumStat {
+            path,
+            additions: added.parse().unwrap_or(0),
+            deletions: deleted.parse().unwrap_or(0),
+            binary,
+        });
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numstat_handles_renames_and_binary() {
+        let out = b"3\t1\tsrc/a.rs\0-\t-\timg.png\x000\t0\t\0old name.txt\0new name.txt\0";
+        let parsed = parse_numstat(out);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].additions, 3);
+        assert_eq!(parsed[0].deletions, 1);
+        assert!(parsed[1].binary);
+        assert_eq!(parsed[2].path, "new name.txt");
+    }
 
     #[test]
     fn branch_header_reads_upstream_and_divergence() {

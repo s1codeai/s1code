@@ -10,11 +10,12 @@ use s1_protocol::ids::ThreadId;
 use s1_protocol::item::{Item, ItemBody};
 use s1_protocol::model::Timestamp;
 use s1_protocol::ops::ThreadUpdateParams;
-use s1_provider::{TextError, TextRequest};
+use s1_provider::TextError;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::engine::Engine;
+use crate::git::text_generation::TextGenerator;
 use crate::mcp::time::IsoTime;
 use crate::sync::LockExt;
 
@@ -622,10 +623,7 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
     if context.message.is_empty() && context.attachments.is_empty() {
         return Outcome::Failed("This thread has no messages to title yet.".into());
     }
-    let Some((provider, effective)) = engine.launcher().text_generator(&thread.agent_id) else {
-        return Outcome::Failed("Title generation failed.".into());
-    };
-    let Some(model) = provider.text_model() else {
+    let Some(generator) = TextGenerator::for_agent(engine.launcher(), &thread.agent_id) else {
         return Outcome::Failed("Title generation failed.".into());
     };
     let cwd = thread
@@ -634,16 +632,8 @@ async fn generate(engine: &Engine, thread_id: &ThreadId, kind: &Kind) -> Outcome
         .map(PathBuf::from)
         .filter(|path| path.exists())
         .unwrap_or_else(|| PathBuf::from(&project.workspace_root));
-    let request = TextRequest {
-        program: effective.program,
-        env: effective.env,
-        cwd,
-        prompt: prompt(kind, Some(&project.name), &context),
-        schema: schema(),
-        model: model.to_owned(),
-        effort: None,
-    };
-    let generated = match provider.generate(request).await {
+    let request = generator.generate(cwd, prompt(kind, Some(&project.name), &context), schema());
+    let generated = match request.await {
         Ok(value) => value,
         Err(error) => return Outcome::Failed(failure_message(&error)),
     };

@@ -1,15 +1,15 @@
-use std::io::ErrorKind;
+use crate::worktree::directory::available_target;
 use std::path::{Path, PathBuf};
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::worktree::WorktreeRecovery;
 use s1_protocol::{ErrorCode, RpcError};
 
 use crate::engine::Engine;
-use crate::git::worktree::{self, Worktree};
+use crate::git::repo;
 use crate::store::worktree::WorktreeProvision;
+use crate::worktree::registration::{self, Worktree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RestoreRequest {
@@ -30,16 +30,6 @@ pub(crate) fn unavailable(path: &str, status: WorktreeRecovery) -> RpcError {
         .with("status", serde_json::to_value(status).unwrap_or_default())
 }
 
-fn available_target(path: &Path) -> bool {
-    match path.symlink_metadata() {
-        Ok(metadata) if metadata.is_dir() => path
-            .read_dir()
-            .is_ok_and(|mut entries| entries.next().is_none()),
-        Err(error) => error.kind() == ErrorKind::NotFound,
-        _ => false,
-    }
-}
-
 async fn plan(
     repository: &Path,
     path: &Path,
@@ -53,34 +43,21 @@ async fn plan(
         return Err(Failed);
     }
     let reference = format!("refs/heads/{branch}");
-    let listing = worktree::git(repository, &["worktree", "list", "--porcelain", "-z"])
+    let entries = registration::registered(repository)
         .await
         .map_err(|_| Failed)?;
     let mut stale_registration = false;
-    for record in listing.split("\0\0") {
-        let mut fields = record.split('\0');
-        let Some(other) = fields
-            .next()
-            .and_then(|line| line.strip_prefix("worktree "))
-        else {
-            continue;
-        };
-        let mut on_branch = false;
-        let mut prunable = false;
-        for field in fields {
-            on_branch |= field.strip_prefix("branch ") == Some(&reference);
-            prunable |= field.starts_with("prunable ");
-        }
-        if crate::worktree::directory::real_location(Path::new(other)).as_deref() == Some(path) {
-            if !prunable {
+    for entry in entries {
+        if crate::worktree::directory::real_location(&entry.path).as_deref() == Some(path) {
+            if !entry.prunable {
                 return Err(Failed);
             }
             stale_registration = true;
-        } else if on_branch {
+        } else if entry.branch.as_deref() == Some(reference.as_str()) {
             return Err(BranchInUse);
         }
     }
-    if let Ok(oid) = worktree::resolve_commit(repository, &reference).await {
+    if let Ok(oid) = repo::resolve_commit(repository, &reference).await {
         return Ok(RestorePlan {
             branch: branch.to_owned(),
             oid,
@@ -89,15 +66,15 @@ async fn plan(
         });
     }
     let oid = if let Some(published) = provision.published_ref
-        && let Ok(oid) = worktree::resolve_commit(repository, &published).await
+        && let Ok(oid) = repo::resolve_commit(repository, &published).await
     {
         oid
     } else {
-        let remotes = worktree::remotes(repository).await;
+        let remotes = repo::remotes(repository).await;
         let mut published = None;
         for remote in remotes {
             let candidate = format!("refs/remotes/{remote}/{branch}");
-            if let Ok(oid) = worktree::resolve_commit(repository, &candidate).await {
+            if let Ok(oid) = repo::resolve_commit(repository, &candidate).await {
                 if published.as_ref().is_some_and(|prior| *prior != oid) {
                     return Err(Failed);
                 }
@@ -106,7 +83,7 @@ async fn plan(
         }
         match published {
             Some(oid) => oid,
-            None => worktree::resolve_commit(repository, &base)
+            None => repo::resolve_commit(repository, &base)
                 .await
                 .map_err(|_| Failed)?,
         }
@@ -130,9 +107,7 @@ impl Engine {
             if status.is_none() {
                 self.wake(&thread.thread_id);
             }
-            self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                thread: Box::new(thread),
-            });
+            self.hub().thread_upserted(&thread);
         }
         Ok(())
     }
@@ -178,15 +153,15 @@ impl Engine {
         {
             return Ok(Some(Err(WorktreeRecovery::Failed)));
         }
-        if provision.is_none() && path == repository && worktree::is_repository(path).await {
+        if provision.is_none() && path == repository && repo::is_repository(path).await {
             return Ok(None);
         }
         if path.join(".git").is_file()
-            && let Ok(common) = worktree::common_dir(repository).await
-            && let Some(admin) = worktree::admin_directory(path, &common)
+            && let Ok(common) = repo::common_dir(repository).await
+            && let Some(admin) = registration::admin_directory(path, &common)
             && provision
                 .as_ref()
-                .is_none_or(|persisted| worktree::has_provision(&admin, &persisted.identity))
+                .is_none_or(|persisted| registration::has_provision(&admin, &persisted.identity))
         {
             return Ok(None);
         }
@@ -259,7 +234,7 @@ impl Engine {
         }
         let project = self.store().project(&thread.project_id)?;
         let repository = Path::new(&project.workspace_root);
-        let common = worktree::common_dir(repository).await.ok();
+        let common = repo::common_dir(repository).await.ok();
         let _repo = match &common {
             Some(common) => Some(self.checkout_lock(common).lock_owned().await),
             None => None,
@@ -298,25 +273,25 @@ impl Engine {
         self.publish_worktree_recovery(path, Some(WorktreeRecovery::Restoring))?;
         let result = async {
             if plan.stale_registration {
-                let common = worktree::common_dir(repository).await?;
-                worktree::clear_stale_registration(&tree.path, &common)?;
+                let common = repo::common_dir(repository).await?;
+                registration::clear_stale_registration(&tree.path, &common)?;
             }
             self.store()
                 .claim_worktree(repository, &tree, &preserved_base, &plan.oid)
-                .map_err(|error| worktree::GitError::Failed(error.to_string()))?;
+                .map_err(|error| repo::GitError::Failed(error.to_string()))?;
             let added = if plan.create_branch {
-                worktree::add(repository, &tree, &plan.oid, None).await
+                registration::add(repository, &tree, &plan.oid, None).await
             } else {
-                worktree::add_registered(repository, &tree).await
+                registration::add_registered(repository, &tree).await
             };
             if let Err(error) = added {
                 self.store()
                     .mark_worktree_claim_interrupted(&tree, true)
-                    .map_err(|error| worktree::GitError::Failed(error.to_string()))?;
+                    .map_err(|error| repo::GitError::Failed(error.to_string()))?;
                 return Err(error);
             }
             if !self.release_worktree_claim(repository, &tree).await {
-                return Err(worktree::GitError::Failed(
+                return Err(repo::GitError::Failed(
                     "worktree ownership could not be finalized".into(),
                 ));
             }

@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::text::output_request_problem;
-use super::{Context, active_run};
-use crate::mcp::args::{Limit, nullable};
-use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
-use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use super::{Context, active_run, is_open_question};
+use crate::mcp::args::{Limit, nullable, page};
+use crate::mcp::error::{ToolError, ToolResult, ensure_local};
+use crate::mcp::wake::{WAKE_CLIENT_PREFIX, is_wake};
 use crate::store::{QueuedMessage, TaskUpdate};
 
 const LIST_TEXT_CHARS: usize = 1_000;
@@ -79,13 +79,6 @@ fn entry_view(entry: &QueuedMessage, max_chars: usize) -> QueueEntry {
     }
 }
 
-fn is_automatic(entry: &QueuedMessage) -> bool {
-    entry
-        .client_msg_id
-        .as_ref()
-        .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
-}
-
 fn target_thread(cx: &Context<'_>, thread_id: Option<&ThreadId>) -> ToolResult<ThreadSummary> {
     let id = thread_id.unwrap_or(&cx.scope.thread_id);
     cx.thread(id, "The thread was not found.")
@@ -126,16 +119,13 @@ fn list_queue(cx: &Context<'_>, args: QueueArgs) -> ToolResult<QueueResult> {
     let thread = target_thread(cx, args.thread_id.as_ref())?;
     let entries = cx.store().queued(&thread.thread_id)?;
     let limit = Limit::or(args.limit, DEFAULT_LIST_LIMIT);
-    let items: Vec<QueueEntry> = entries
-        .iter()
-        .skip(args.cursor)
-        .take(limit)
-        .map(|entry| entry_view(entry, LIST_TEXT_CHARS))
-        .collect();
-    let end = args.cursor + limit;
+    let (entries, next_cursor) = page(entries, args.cursor, limit);
     Ok(QueueResult::List {
-        items,
-        next_cursor: (end < entries.len()).then_some(end),
+        items: entries
+            .iter()
+            .map(|entry| entry_view(entry, LIST_TEXT_CHARS))
+            .collect(),
+        next_cursor,
     })
 }
 
@@ -203,7 +193,7 @@ fn edit_queued(
             queued.run
         )));
     }
-    if is_automatic(entry) {
+    if is_wake(entry) {
         return Err(ToolError::refused(
             "Automatic completion deliveries cannot be edited.",
         ));
@@ -228,7 +218,7 @@ fn cancel_queued(cx: &Context<'_>, queued: &Writable) -> ToolResult<QueueResult>
         &entry.thread_id,
         crate::store::QueueMutation::Remove(&entry.queue_id),
     )?;
-    if is_automatic(entry) {
+    if is_wake(entry) {
         dispose_wake(cx, entry)?;
     }
     written(cx, &queued.thread.thread_id)
@@ -241,7 +231,7 @@ fn reorder_queued(
 ) -> ToolResult<QueueResult> {
     let before = required(before, "beforeRunId")?;
     let entry = queued.queued_entry()?;
-    if is_automatic(entry) {
+    if is_wake(entry) {
         return Err(ToolError::refused(
             "Automatic completion deliveries cannot be reordered.",
         ));
@@ -258,7 +248,7 @@ fn reorder_queued(
         ),
         None => None,
     };
-    if before_entry.is_some_and(is_automatic) {
+    if before_entry.is_some_and(is_wake) {
         return Err(ToolError::refused(
             "Queued messages cannot be reordered ahead of automatic completion delivery.",
         ));
@@ -310,7 +300,7 @@ fn promote_queued(
 }
 
 fn steer_problem(entry: &QueuedMessage) -> Option<&'static str> {
-    if is_automatic(entry) {
+    if is_wake(entry) {
         return Some("Automatic completion deliveries cannot be promoted to Steer.");
     }
     if entry.fresh_context {
@@ -457,12 +447,9 @@ fn answer_values(value: &Value) -> Option<Vec<String>> {
 }
 
 pub fn has_pending_question(cx: &crate::engine::Engine, thread: &ThreadId) -> bool {
-    cx.store().timeline(thread).is_ok_and(|items| {
-        items.iter().any(|item| {
-            matches!(item.body, ItemBody::Question { .. })
-                && matches!(item.status, ItemStatus::Pending | ItemStatus::Running)
-        })
-    })
+    cx.store()
+        .timeline(thread)
+        .is_ok_and(|items| items.iter().any(is_open_question))
 }
 
 pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<PendingResult> {
@@ -479,18 +466,14 @@ pub async fn pending_request(cx: &Context<'_>, args: PendingArgs) -> ToolResult<
             if !questions.iter().any(|question| question.id == id) {
                 continue;
             }
-            let values = answer_values(&value).ok_or_else(|| {
-                ToolError::new(
-                    FailureCode::OrchestrationError,
-                    "The operation could not be completed.",
-                )
-            })?;
+            let values = answer_values(&value)
+                .ok_or_else(|| ToolError::refused("The operation could not be completed."))?;
             decoded.insert(id, values);
         }
         cx.engine
             .answer_question(&thread.thread_id, request_id, decoded)
             .await
-            .map_err(|err| ToolError::new(FailureCode::OrchestrationError, err.to_string()))?;
+            .map_err(|err| ToolError::refused(err.to_string()))?;
         return Ok(PendingResult::Responded {
             sequence: cx.store().thread(&thread.thread_id)?.last_seq,
         });

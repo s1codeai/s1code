@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::OptionalExtension;
 
-use crate::git::worktree::Worktree;
 use crate::sync::LockExt;
+use crate::worktree::registration::Worktree;
 use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::WorkspaceStrategy;

@@ -443,7 +443,7 @@ fn observe(
     let mut settled = status.is_terminal() && !owes_output;
     let mut result_run = None;
     if settled && args.until_delegated_work_settled {
-        let working = !queued.is_empty() || runs.iter().any(|run| run.ended_at.is_none());
+        let working = !queued.is_empty() || runs.iter().any(RunRow::is_active);
         let children_pending = engine
             .store()
             .tasks_for_parent(thread_id)?
@@ -487,24 +487,29 @@ pub async fn wait(cx: &Context<'_>, args: WaitArgs) -> ToolResult<WaitResult> {
         &format!("Thread {} was not found.", args.thread_id),
     )?;
     let timeout = wait_budget(args.timeout_ms);
-    let mut changes = cx.engine.notices().subscribe();
     let deadline = tokio::time::Instant::now() + timeout;
-    changes.borrow_and_update();
-    let first = observe(cx.engine, &target.thread_id, args.run_id.as_ref(), &args)?;
-    let selected = first.run_id.clone();
-    let mut observed = first;
-    while !observed.settled {
-        match tokio::time::timeout_at(deadline, changes.changed()).await {
-            Ok(Ok(())) => {
-                changes.borrow_and_update();
-                observed = observe(cx.engine, &target.thread_id, selected.as_ref(), &args)?;
-            }
-            Ok(Err(_)) | Err(_) => break,
-        }
-    }
-    if !observed.settled {
-        observed = observe(cx.engine, &target.thread_id, selected.as_ref(), &args)?;
-    }
+    let mut selected: Option<Option<TurnId>> = None;
+    let settled = cx
+        .engine
+        .notices()
+        .settle(deadline, || {
+            let run = selected
+                .as_ref()
+                .map_or(args.run_id.as_ref(), Option::as_ref);
+            let observed = observe(cx.engine, &target.thread_id, run, &args)?;
+            selected.get_or_insert_with(|| observed.run_id.clone());
+            Ok::<_, ToolError>(observed.settled.then_some(observed))
+        })
+        .await?;
+    let observed = match settled {
+        Some(observed) => observed,
+        None => observe(
+            cx.engine,
+            &target.thread_id,
+            selected.flatten().as_ref(),
+            &args,
+        )?,
+    };
     let timed_out = !observed.settled;
     let next =
         (timed_out && observed.status != Status::Waiting && wakes_caller(cx, &target.thread_id)?)
@@ -597,7 +602,7 @@ pub fn interrupt(cx: &Context<'_>, args: InterruptArgs) -> ToolResult<InterruptR
             ),
         ));
     };
-    if run.ended_at.is_some() {
+    if !run.is_active() {
         return Ok(InterruptResult {
             thread_id: target.thread_id.clone(),
             run_id: Some(run_id),
@@ -643,7 +648,7 @@ fn rejection(problem: &str, detail: Option<String>) -> ToolError {
 pub fn submit_output(cx: &Context<'_>, args: SubmitArgs) -> ToolResult<SubmitResult> {
     let caller = cx.live_caller()?;
     let runs = cx.store().runs(&caller.thread_id)?;
-    let active = runs.last().filter(|run| run.ended_at.is_none());
+    let active = runs.last().filter(|run| run.is_active());
     let asked = runs.iter().rev().find(|run| run.output_schema.is_some());
     let owed = asked.filter(|run| {
         Status::of_run(run) == Status::Completed

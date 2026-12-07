@@ -3,7 +3,7 @@ use s1_protocol::model::{ProjectKind, ProjectSummary};
 use serde::{Deserialize, Serialize};
 
 use super::Context;
-use crate::mcp::args::Limit;
+use crate::mcp::args::{Limit, page};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
 
@@ -71,17 +71,11 @@ pub struct ProjectList {
 pub fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<ProjectList> {
     ensure_local(args.environment_id.as_deref())?;
     let projects = cx.store().projects()?;
-    let total = projects.len();
-    let page: Vec<Project> = projects
-        .into_iter()
-        .skip(args.cursor)
-        .take(Limit::or(args.limit, DEFAULT_LIMIT))
-        .map(Project::from)
-        .collect();
-    let end = args.cursor + page.len();
+    let limit = Limit::or(args.limit, DEFAULT_LIMIT);
+    let (projects, next_cursor) = page(projects, args.cursor, limit);
     Ok(ProjectList {
-        projects: page,
-        next_cursor: (end < total).then_some(end),
+        projects: projects.into_iter().map(Project::from).collect(),
+        next_cursor,
     })
 }
 

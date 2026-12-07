@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::event::EnvEvent;
-use s1_protocol::ids::ProjectId;
+use s1_protocol::ids::{ProjectId, ThreadId};
 use s1_protocol::model::{CreationSource, ProjectSummary, ThreadSummary, now_ms};
 use s1_protocol::settings::Settings;
 use s1_protocol::worktree::{
@@ -26,10 +26,13 @@ use s1_protocol::{ErrorCode, RpcError};
 use sha2::{Digest, Sha256};
 
 use crate::engine::Engine;
-use crate::git::{process::GitCommand, worktree};
+use crate::git::{RemoteLookup, process::GitCommand, repo};
 use crate::store::worktree::DeletedWorktree;
 use crate::sync::LockExt;
-use crate::worktree::directory::{managed_location, real_location, resolve};
+use crate::worktree::directory::{
+    available_target, exists_or_inaccessible, managed_location, real_location, resolve,
+};
+use crate::worktree::registration;
 
 mod budget;
 mod caches;
@@ -41,6 +44,7 @@ mod removal;
 use budget::*;
 use caches::*;
 use candidates::is_managed;
+pub(crate) use candidates::is_managed_checkout_in;
 use disk::*;
 use inspect::*;
 
@@ -67,6 +71,44 @@ struct Candidate {
     removal_incomplete: bool,
 }
 
+impl Candidate {
+    fn thread_ids(&self) -> impl Iterator<Item = &ThreadId> {
+        self.members
+            .iter()
+            .map(|thread| &thread.thread_id)
+            .chain(self.deleted.iter().map(|thread| &thread.thread_id))
+    }
+}
+
+impl Engine {
+    fn has_running_member(&self, candidate: &Candidate) -> Result<bool, RpcError> {
+        for thread in &candidate.members {
+            if thread.worktree_setup.is_some()
+                || thread.status.is_busy()
+                || self.store().queue_len(&thread.thread_id)? > 0
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn has_open_terminal(&self, thread: &ThreadId) -> bool {
+        self.terminals()
+            .list(thread)
+            .iter()
+            .any(|terminal| terminal.exited.is_none())
+    }
+
+    fn contains_project(&self, path: &Path) -> Result<bool, RpcError> {
+        Ok(self
+            .store()
+            .projects()?
+            .iter()
+            .any(|project| path_key(Path::new(&project.workspace_root)).starts_with(path)))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct BulkSelection<'a> {
     project: &'a ProjectId,
@@ -84,6 +126,14 @@ enum RemovalIntent<'a> {
 impl RemovalIntent<'_> {
     fn non_force(self) -> bool {
         matches!(self, Self::Manual | Self::Bulk(_))
+    }
+
+    fn keep_rules(self, rules: &WorktreeCleanupRules) -> WorktreeCleanupRules {
+        let mut rules = rules.clone();
+        if self.non_force() && rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
+            rules.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
+        }
+        rules
     }
 
     fn cause(
@@ -211,8 +261,8 @@ struct Registration {
 }
 
 fn registration(path: &Path, common: &Path, owner: &str) -> Option<Registration> {
-    let admin = worktree::admin_directory(path, common)?;
-    if !worktree::has_provision(&admin, owner) {
+    let admin = registration::admin_directory(path, common)?;
+    if !registration::has_provision(&admin, owner) {
         return None;
     }
     let admin_metadata = std::fs::symlink_metadata(&admin).ok()?;
@@ -322,10 +372,6 @@ fn operation_in_progress(admin: &Path) -> bool {
     ]
     .iter()
     .any(|state| exists_or_inaccessible(&admin.join(state)))
-}
-
-fn exists_or_inaccessible(path: &Path) -> bool {
-    !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
 impl Engine {
@@ -449,7 +495,7 @@ impl Engine {
             {
                 continue;
             }
-            let physical = worktree::linked_branch_hint(path);
+            let physical = registration::linked_branch_hint(path);
             if thread.worktree_removed && physical.is_some()
                 || !thread.worktree_removed && !path.is_dir()
             {

@@ -4,21 +4,11 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::git::process::{GitCommand, GitProcessError};
+use crate::git::process::GitCommand;
+use crate::git::repo::{GitError, common_dir, current_branch, git, git_with_deadline, head};
+use crate::worktree::directory::exists_or_inaccessible;
 
 const BRANCH_PREFIX_MAX_BYTES: usize = 23;
-
-#[derive(Debug, thiserror::Error)]
-pub enum GitError {
-    #[error(transparent)]
-    Process(GitProcessError),
-    #[error("{0}")]
-    Failed(String),
-}
-
-pub async fn git(cwd: &Path, args: &[&str]) -> Result<String, GitError> {
-    git_with_deadline(cwd, args, None).await
-}
 
 pub(crate) async fn remove_registration(cwd: &Path, path: &str) -> Result<String, GitError> {
     let args = [
@@ -30,42 +20,6 @@ pub(crate) async fn remove_registration(cwd: &Path, path: &str) -> Result<String
         path,
     ];
     git_with_deadline(cwd, &args, Some(std::time::Duration::from_secs(5 * 60))).await
-}
-
-async fn git_with_deadline(
-    cwd: &Path,
-    args: &[&str],
-    timeout: Option<std::time::Duration>,
-) -> Result<String, GitError> {
-    let mut command = GitCommand::new(cwd).args(args);
-    if let Some(timeout) = timeout {
-        command = command.timeout(timeout);
-    }
-    let output = command
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .env("GIT_ASKPASS", "")
-        .run()
-        .await
-        .map_err(|err| match err {
-            GitProcessError::Exit { stderr, .. } => GitError::Failed(stderr),
-            other @ (GitProcessError::Cancelled
-            | GitProcessError::NotInstalled
-            | GitProcessError::MissingCwd
-            | GitProcessError::Spawn(_)
-            | GitProcessError::Stdin(_)
-            | GitProcessError::Read(_)
-            | GitProcessError::Timeout(_)
-            | GitProcessError::MissingExitCode) => GitError::Process(other),
-        })?;
-    if output.stdout_truncated {
-        return Err(GitError::Failed("Git output was truncated".into()));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-}
-
-async fn succeeds(cwd: &Path, args: &[&str]) -> bool {
-    git(cwd, args).await.is_ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,159 +39,51 @@ impl Worktree {
     }
 }
 
-pub async fn head(cwd: &Path) -> Result<String, GitError> {
-    git(cwd, &["rev-parse", "HEAD"]).await
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Registered {
+    pub(crate) path: PathBuf,
+    pub(crate) branch: Option<String>,
+    pub(crate) lock: Option<String>,
+    pub(crate) prunable: bool,
 }
 
-pub async fn is_repository(cwd: &Path) -> bool {
-    succeeds(cwd, &["rev-parse", "--show-toplevel"]).await
+pub(crate) async fn registered(cwd: &Path) -> Result<Vec<Registered>, GitError> {
+    let listing = git(cwd, &["worktree", "list", "--porcelain", "-z"]).await?;
+    Ok(parse_registered(&listing))
 }
 
-pub async fn current_branch(cwd: &Path) -> Option<String> {
-    git(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        .await
-        .ok()
-        .filter(|branch| !branch.is_empty())
-}
-
-pub async fn common_dir(cwd: &Path) -> Result<PathBuf, GitError> {
-    git(
-        cwd,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .await
-    .map(PathBuf::from)
-}
-
-pub async fn resolve_commit(cwd: &Path, reference: &str) -> Result<String, GitError> {
-    let target = format!("{reference}^{{commit}}");
-    git(
-        cwd,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--end-of-options",
-            &target,
-        ],
-    )
-    .await
-}
-
-pub async fn has_commit(cwd: &Path, reference: &str) -> bool {
-    resolve_commit(cwd, reference).await.is_ok()
-}
-
-pub async fn local_branches(cwd: &Path) -> Vec<String> {
-    git(
-        cwd,
-        &[
-            "branch",
-            "--list",
-            "--no-column",
-            "--format=%(refname:lstrip=2)",
-        ],
-    )
-    .await
-    .map(|out| out.lines().map(str::to_owned).collect())
-    .unwrap_or_default()
+fn parse_registered(listing: &str) -> Vec<Registered> {
+    listing
+        .split("\0\0")
+        .filter_map(|record| {
+            let mut fields = record.split('\0');
+            let path = fields.next()?.strip_prefix("worktree ")?;
+            let mut entry = Registered {
+                path: PathBuf::from(path),
+                branch: None,
+                lock: None,
+                prunable: false,
+            };
+            for field in fields {
+                if let Some(branch) = field.strip_prefix("branch ") {
+                    entry.branch = Some(branch.to_owned());
+                } else if field == "locked" {
+                    entry.lock = Some(String::new());
+                } else if let Some(reason) = field.strip_prefix("locked ") {
+                    entry.lock = Some(reason.to_owned());
+                }
+                entry.prunable |= field.starts_with("prunable");
+            }
+            Some(entry)
+        })
+        .collect()
 }
 
 pub async fn worktree_paths(cwd: &Path) -> Vec<PathBuf> {
-    git(cwd, &["worktree", "list", "--porcelain", "-z"])
+    registered(cwd)
         .await
-        .map(|out| {
-            out.split('\0')
-                .filter_map(|line| line.strip_prefix("worktree "))
-                .map(PathBuf::from)
-                .collect()
-        })
+        .map(|entries| entries.into_iter().map(|entry| entry.path).collect())
         .unwrap_or_default()
-}
-
-pub async fn remotes(cwd: &Path) -> Vec<String> {
-    git(cwd, &["remote"])
-        .await
-        .map(|out| out.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
-}
-
-fn plain_branch(name: &str) -> bool {
-    name != "HEAD"
-        && !name.starts_with('-')
-        && !name.contains("..")
-        && !name.contains("@{")
-        && !name.chars().any(|c| {
-            c <= ' ' || c == '\x7f' || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
-        })
-}
-
-pub async fn remote_base(cwd: &Path, base_ref: &str) -> Option<(String, String)> {
-    let known = remotes(cwd).await;
-    let local_name = base_ref.strip_prefix("refs/heads/").unwrap_or(base_ref);
-    let local = format!("refs/heads/{local_name}");
-    let has_local = !base_ref.starts_with("refs/remotes/")
-        && succeeds(cwd, &["show-ref", "--verify", "--quiet", &local]).await;
-    let upstream = if has_local {
-        git(
-            cwd,
-            &[
-                "for-each-ref",
-                "--format=%(upstream:remotename)\t%(upstream:remoteref)",
-                &local,
-            ],
-        )
-        .await
-        .ok()
-        .and_then(|line| {
-            let (remote, merge) = line.split_once('\t')?;
-            let branch = merge.strip_prefix("refs/heads/")?;
-            (remote != "." && !remote.is_empty()).then(|| (remote.to_owned(), branch.to_owned()))
-        })
-    } else {
-        None
-    };
-    let parsed = || {
-        if has_local || base_ref.starts_with("refs/heads/") {
-            return None;
-        }
-        let name = base_ref.strip_prefix("refs/remotes/").unwrap_or(base_ref);
-        known
-            .iter()
-            .filter_map(|remote| {
-                name.strip_prefix(&format!("{remote}/"))
-                    .map(|branch| (remote.clone(), branch.to_owned()))
-            })
-            .max_by_key(|(remote, _)| remote.len())
-    };
-    let preferred = || {
-        if base_ref.starts_with("refs/remotes/") {
-            return None;
-        }
-        known
-            .iter()
-            .find(|remote| remote.as_str() == "origin")
-            .or_else(|| (known.len() == 1).then(|| &known[0]))
-            .map(|remote| (remote.clone(), local_name.to_owned()))
-    };
-    let (remote, branch) = upstream.or_else(parsed).or_else(preferred)?;
-    (known.contains(&remote) && plain_branch(&branch)).then_some((remote, branch))
-}
-
-pub async fn fetch_remote_base(
-    cwd: &Path,
-    remote: &str,
-    branch: &str,
-) -> Result<(String, String), GitError> {
-    let tracking = format!("refs/remotes/{remote}/{branch}");
-    let refspec = format!("+refs/heads/{branch}:{tracking}");
-    git(
-        cwd,
-        &["fetch", "--quiet", "--no-tags", "--", remote, &refspec],
-    )
-    .await?;
-    let sha = resolve_commit(cwd, &tracking).await?;
-    Ok((sha, tracking))
 }
 
 fn branch_prefix(branch: &str) -> String {
@@ -287,8 +133,8 @@ pub async fn add(
     checkout_branch(repository, worktree, track).await
 }
 
-pub(crate) fn setup_ref(tree: &Worktree) -> String {
-    format!("refs/s1code/setup/{}", tree.lock_reason)
+pub(crate) fn setup_ref(identity: &str) -> String {
+    format!("refs/s1code/setup/{identity}")
 }
 
 pub(crate) async fn create_claimed_branch(
@@ -298,7 +144,7 @@ pub(crate) async fn create_claimed_branch(
 ) -> Result<(), GitError> {
     let reference = format!("refs/heads/{}", tree.branch);
     git(repository, &["check-ref-format", "--branch", &tree.branch]).await?;
-    let marker = setup_ref(tree);
+    let marker = setup_ref(&tree.lock_reason);
     let transaction =
         format!("start\ncreate {reference} {oid}\ncreate {marker} {oid}\nprepare\ncommit\n");
     GitCommand::new(repository)
@@ -362,21 +208,14 @@ pub(crate) async fn add_registered(repository: &Path, worktree: &Worktree) -> Re
 }
 
 async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
-    let Ok(list) = git(repository, &["worktree", "list", "--porcelain", "-z"]).await else {
+    let Ok(entries) = registered(repository).await else {
         return false;
     };
     let want = std::fs::canonicalize(&worktree.path).unwrap_or_else(|_| worktree.path.clone());
-    let lock = format!("locked {}", worktree.lock_reason);
-    list.split("\0\0").any(|entry| {
-        let mut fields = entry.split('\0');
-        fields
-            .next()
-            .and_then(|path| path.strip_prefix("worktree "))
-            .is_some_and(|path| {
-                let path = Path::new(path);
-                path == worktree.path || std::fs::canonicalize(path).is_ok_and(|path| path == want)
-            })
-            && fields.any(|field| field == lock)
+    entries.iter().any(|entry| {
+        (entry.path == worktree.path
+            || std::fs::canonicalize(&entry.path).is_ok_and(|path| path == want))
+            && entry.lock.as_deref() == Some(worktree.lock_reason.as_str())
     })
 }
 
@@ -417,8 +256,7 @@ pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBu
         return None;
     }
     let gitfile = path.join(".git");
-    if !matches!(gitfile.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-    {
+    if exists_or_inaccessible(&gitfile) {
         return None;
     }
     let mut matching = None;
@@ -446,11 +284,14 @@ pub(crate) fn stale_admin_directory(path: &Path, common: &Path) -> Option<PathBu
         }
     }
     let admin = matching?;
-    if !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-    {
+    if is_locked(&admin) {
         return None;
     }
     Some(admin)
+}
+
+pub(crate) fn is_locked(admin: &Path) -> bool {
+    exists_or_inaccessible(&admin.join("locked"))
 }
 
 pub(crate) fn clear_stale_registration(path: &Path, common: &Path) -> Result<(), GitError> {
@@ -512,9 +353,7 @@ pub(crate) async fn rollback(repository: &Path, worktree: &Worktree, oid: &str) 
         let Some(admin) = admin_directory(&worktree.path, &common) else {
             return false;
         };
-        if !has_provision(&admin, &worktree.lock_reason)
-            || !matches!(admin.join("locked").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-        {
+        if !has_provision(&admin, &worktree.lock_reason) || is_locked(&admin) {
             return false;
         }
     }
@@ -544,6 +383,7 @@ pub async fn unlock(repository: &Path, worktree: &Worktree) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::git::repo::{has_commit, local_branches, remote_base};
 
     pub async fn repository(dir: &Path) -> PathBuf {
         let repo = dir.join("repo");
@@ -594,6 +434,34 @@ pub(crate) mod tests {
         assert!(has_commit(&repo, "main").await);
         assert!(!has_commit(&repo, "nope").await);
         assert_eq!(remote_base(&repo, "main").await, None);
+    }
+
+    #[test]
+    fn registered_entries_read_branch_lock_and_prunable() {
+        let listing = "worktree /r\0HEAD a\0branch refs/heads/main\0\0worktree /w\0HEAD b\0branch refs/heads/s1code/x\0locked s1code-create-1\0\0worktree /gone\0HEAD c\0detached\0locked\0prunable gitdir file points to non-existent location\0\0";
+        assert_eq!(
+            parse_registered(listing),
+            [
+                Registered {
+                    path: PathBuf::from("/r"),
+                    branch: Some("refs/heads/main".into()),
+                    lock: None,
+                    prunable: false,
+                },
+                Registered {
+                    path: PathBuf::from("/w"),
+                    branch: Some("refs/heads/s1code/x".into()),
+                    lock: Some("s1code-create-1".into()),
+                    prunable: false,
+                },
+                Registered {
+                    path: PathBuf::from("/gone"),
+                    branch: None,
+                    lock: Some(String::new()),
+                    prunable: true,
+                },
+            ]
+        );
     }
 
     #[test]

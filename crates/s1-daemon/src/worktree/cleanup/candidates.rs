@@ -6,6 +6,12 @@ pub(super) fn is_managed(roots: &BTreeSet<PathBuf>, path: &Path) -> bool {
         .any(|root| managed_location(path, root).is_some())
 }
 
+pub(crate) fn is_managed_checkout_in(roots: &BTreeSet<PathBuf>, path: &Path) -> bool {
+    roots
+        .iter()
+        .any(|root| managed_location(path, root).as_deref() == Some(path))
+}
+
 async fn add_registered_checkouts(
     roots: &BTreeSet<PathBuf>,
     projects: &[ProjectSummary],
@@ -13,7 +19,7 @@ async fn add_registered_checkouts(
 ) {
     for project in projects.iter().filter(|project| !project.is_scratch()) {
         let root = Path::new(&project.workspace_root);
-        for path in worktree::worktree_paths(root).await {
+        for path in registration::worktree_paths(root).await {
             if is_managed(roots, &path) {
                 candidates.entry(path_key(&path)).or_default().project = Some(project.clone());
             }
@@ -65,9 +71,13 @@ impl Engine {
     }
 
     pub(crate) fn is_managed_checkout(&self, path: &Path) -> bool {
+        is_managed_checkout_in(&self.managed_worktree_roots(), path)
+    }
+
+    pub(super) fn managed_checkout(&self, path: &Path) -> Option<PathBuf> {
         self.managed_worktree_roots()
             .iter()
-            .any(|root| managed_location(path, root).as_deref() == Some(path))
+            .find_map(|root| managed_location(path, root))
     }
 
     pub(super) async fn worktree_candidates(

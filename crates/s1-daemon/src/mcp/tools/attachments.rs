@@ -12,7 +12,7 @@ use super::status::Status;
 use super::{active_run, delegated_from};
 use crate::attachments::{self, ClaimError, Upload, is_pending};
 use crate::mcp::args::Text;
-use crate::mcp::error::{FailureCode, ToolError, ToolResult};
+use crate::mcp::error::{ToolError, ToolResult};
 use crate::store::NewMessage;
 
 const MAX_MESSAGE_CHARS: usize = 120_000;
@@ -209,7 +209,7 @@ impl AttachmentList {
 }
 
 pub fn claim_error(error: ClaimError) -> ToolError {
-    ToolError::new(FailureCode::OrchestrationError, error.to_string())
+    ToolError::refused(error.to_string())
 }
 
 pub fn claim_pending(
@@ -218,7 +218,7 @@ pub fn claim_pending(
     attachments: &[Attachment],
 ) -> ToolResult<Vec<Attachment>> {
     if let Some(problem) = limit_error(attachments) {
-        return Err(ToolError::new(FailureCode::OrchestrationError, problem));
+        return Err(ToolError::refused(problem));
     }
     attachments::claim(&cx.engine.mcp().attachments.dir(), thread, attachments).map_err(claim_error)
 }
@@ -326,7 +326,7 @@ pub async fn send_attachments(cx: &Context<'_>, args: SendArgs) -> ToolResult<Se
     }
     let (mut resolved, pending) = resolve(cx, &target, args.attachments.as_slice())?;
     if let Some(problem) = limit_error(&resolved) {
-        return Err(ToolError::new(FailureCode::OrchestrationError, problem));
+        return Err(ToolError::refused(problem));
     }
     let caps = cx
         .engine

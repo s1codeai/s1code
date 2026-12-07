@@ -1,4 +1,3 @@
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::{Actor, CreationSource, ThreadSummary, now_ms};
 use s1_protocol::task::{TransferKind, TransferStatus};
@@ -182,16 +181,7 @@ fn fork(
         },
         at,
     )?;
-    let target = match &source.worktree_path {
-        Some(path) => cx
-            .store()
-            .set_worktree(&target.thread_id, path, source.branch.as_deref())?,
-        None => {
-            cx.store()
-                .set_branch(&target.thread_id, source.branch.as_deref())?;
-            cx.store().thread(&target.thread_id)?
-        }
-    };
+    let target = cx.store().inherit_checkout(&target.thread_id, source)?;
     cx.store().insert_transfer(&ContextTransfer::pending(
         TransferKind::Fork,
         &source.thread_id,
@@ -200,9 +190,7 @@ fn fork(
         Actor::Agent,
         at,
     ))?;
-    cx.engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(target.clone()),
-    });
+    cx.engine.hub().thread_upserted(&target);
     Ok(TransferResult::Created {
         sequence: target.last_seq,
         target_thread_id: target.thread_id,

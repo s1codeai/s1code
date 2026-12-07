@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::ThreadSummary;
 use s1_protocol::worktree::{ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBaseRef};
@@ -8,7 +7,7 @@ use s1_protocol::{ErrorCode, RpcError};
 
 use super::prepare::{MoveOrigin, nonempty};
 use crate::engine::Engine;
-use crate::git::worktree;
+use crate::git::repo;
 
 impl Engine {
     fn local_handoff_thread(&self, id: &ThreadId) -> Result<ThreadSummary, RpcError> {
@@ -40,7 +39,7 @@ impl Engine {
         self.assert_checkout_idle(root, exempt).await?;
         let base_ref = match params.base_ref {
             Some(base) => nonempty(&base, "baseRef")?.to_owned(),
-            None => worktree::current_branch(root).await.ok_or_else(|| {
+            None => repo::current_branch(root).await.ok_or_else(|| {
                 RpcError::new(ErrorCode::InvalidParams).with("reason", "detached_head")
             })?,
         };
@@ -83,9 +82,7 @@ impl Engine {
         self.release_worktree_claim(root, &tree).await;
         drop(reservation);
         self.reload(id);
-        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(updated),
-        });
+        self.hub().thread_upserted(&updated);
         let _ = crate::git::thread_status::refresh_thread(self.runtime_shared(), id).await;
         Ok(ThreadMovedToWorktree {
             worktree_path: path,

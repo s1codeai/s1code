@@ -1,11 +1,10 @@
 use std::path::Path;
 
 use s1_protocol::RpcError;
-use s1_protocol::event::EnvEvent;
 
 use crate::engine::Engine;
-use crate::git::worktree::{self, Worktree};
-use crate::worktree::directory;
+use crate::git::repo;
+use crate::worktree::registration::{self, Worktree};
 
 impl Engine {
     pub(super) fn finish_worktree_claim(&self, tree: &Worktree) {
@@ -15,12 +14,12 @@ impl Engine {
     }
 
     pub(crate) async fn release_worktree_claim(&self, repository: &Path, tree: &Worktree) -> bool {
-        if worktree::mark_provision(repository, tree).await {
+        if registration::mark_provision(repository, tree).await {
             if let Err(error) = self.store().record_worktree_provision(tree) {
                 tracing::warn!(%error, path = %tree.path.display(), "failed to persist worktree ownership");
                 return false;
             }
-            if !worktree::unlock(repository, tree).await {
+            if !registration::unlock(repository, tree).await {
                 return false;
             }
         } else {
@@ -30,15 +29,17 @@ impl Engine {
                 .ok()
                 .flatten()
                 .is_some_and(|record| record.identity == tree.lock_reason);
-            let admin = if let Ok(common) = worktree::common_dir(repository).await {
-                worktree::admin_directory(&tree.path, &common)
+            let admin = if let Ok(common) = repo::common_dir(repository).await {
+                registration::admin_directory(&tree.path, &common)
             } else {
                 None
             };
-            if !completed || !admin.is_some_and(|admin| {
-                worktree::has_provision(&admin, &tree.lock_reason)
-                    && matches!(std::fs::symlink_metadata(admin.join("locked")), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-            }) {
+            if !completed
+                || !admin.is_some_and(|admin| {
+                    registration::has_provision(&admin, &tree.lock_reason)
+                        && !registration::is_locked(&admin)
+                })
+            {
                 return false;
             }
         }
@@ -57,7 +58,7 @@ impl Engine {
             crate::worktree::cleanup::inspect_repositories(&tree.path)
                 .await
                 .is_none()
-                && worktree::rollback(repository, tree, &oid).await
+                && registration::rollback(repository, tree, &oid).await
         } else {
             false
         };
@@ -90,11 +91,10 @@ impl Engine {
             }
             if associated
                 && tree.path.join(".git").is_file()
-                && worktree::current_branch(&tree.path).await.is_some()
+                && repo::current_branch(&tree.path).await.is_some()
             {
-                if roots.iter().any(|root| {
-                    directory::managed_location(&tree.path, root).as_ref() == Some(&tree.path)
-                }) && !self.release_worktree_claim(&claim.repository, tree).await
+                if crate::worktree::cleanup::is_managed_checkout_in(&roots, &tree.path)
+                    && !self.release_worktree_claim(&claim.repository, tree).await
                 {
                     self.store()
                         .mark_worktree_claim_interrupted(tree, claim.rollback_failed)?;
@@ -108,9 +108,7 @@ impl Engine {
                         &path,
                         Some(s1_protocol::worktree::WorktreeRecovery::Failed),
                     )? {
-                        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-                            thread: Box::new(thread),
-                        });
+                        self.hub().thread_upserted(&thread);
                     }
                 }
             }

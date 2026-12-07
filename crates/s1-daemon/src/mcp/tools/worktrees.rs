@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 
 use s1_protocol::ids::{ClientMsgId, ThreadId};
 use s1_protocol::model::ThreadSummary;
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use super::{Context, delegated_from};
-use crate::git::worktree;
-use crate::mcp::args::{Name, Prompt};
+use crate::git::repo;
+use crate::mcp::args::{Name, Prompt, StrictLimit, page};
 use crate::mcp::error::{FailureCode, ToolError, ToolResult, ensure_local};
 use crate::mcp::registry::Capability;
 use crate::store::NewMessage;
+use crate::worktree::registration;
 
 const DEFAULT_LIST_LIMIT: usize = 100;
 
@@ -86,17 +86,7 @@ pub enum RefKind {
     Remote,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct ListLimit(usize);
-
-impl<'de> Deserialize<'de> for ListLimit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match u64::deserialize(deserializer)? {
-            value @ 1..=200 => Ok(Self(value as usize)),
-            _ => Err(D::Error::custom("expected a limit between 1 and 200")),
-        }
-    }
-}
+pub type ListLimit = StrictLimit<200>;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,21 +131,14 @@ pub struct RefList {
 }
 
 async fn branch_worktrees(cwd: &Path, common: &Path) -> HashMap<String, String> {
-    let porcelain = worktree::git(cwd, &["worktree", "list", "--porcelain"])
+    registration::registered(cwd)
         .await
-        .unwrap_or_default();
-    porcelain
-        .split("\n\n")
-        .filter_map(|record| {
-            let path = record
-                .lines()
-                .find_map(|line| line.strip_prefix("worktree "))?;
-            let branch = record
-                .lines()
-                .find_map(|line| line.strip_prefix("branch refs/heads/"))?;
-            let prunable = record.lines().any(|line| line.starts_with("prunable"));
-            (!prunable && Path::new(path) != common && Path::new(path).exists())
-                .then(|| (branch.to_owned(), path.to_owned()))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entry| {
+            let branch = entry.branch.as_deref()?.strip_prefix("refs/heads/")?;
+            (!entry.prunable && entry.path != common && entry.path.exists())
+                .then(|| (branch.to_owned(), entry.path.to_string_lossy().into_owned()))
         })
         .collect()
 }
@@ -163,7 +146,7 @@ async fn branch_worktrees(cwd: &Path, common: &Path) -> HashMap<String, String> 
 async fn default_branch(cwd: &Path, remotes: &[String]) -> (Option<String>, Option<String>) {
     let lookup = |remote: String| async move {
         let reference = format!("refs/remotes/{remote}/HEAD");
-        worktree::git(
+        repo::git(
             cwd,
             &[
                 "rev-parse",
@@ -214,7 +197,7 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
     let id = cx.own_or(args.thread_id.as_ref());
     let thread = cx.thread(&id, "The thread was not found.")?;
     let cwd = listing_cwd(cx, &thread)?;
-    if !cwd.exists() || !worktree::is_repository(&cwd).await {
+    if !cwd.exists() || !repo::is_repository(&cwd).await {
         return Ok(RefList {
             is_at_repository_root: None,
             refs: Vec::new(),
@@ -229,9 +212,8 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
     let local = mark_current(&cwd, &repo, local).await;
     let refs = visible_refs(&args, local, remote);
     let total = refs.len();
-    let limit = args.limit.map_or(DEFAULT_LIST_LIMIT, |limit| limit.0);
-    let page: Vec<VcsRef> = refs.into_iter().skip(args.cursor).take(limit).collect();
-    let end = args.cursor + page.len();
+    let limit = ListLimit::or(args.limit, DEFAULT_LIST_LIMIT);
+    let (page, next_cursor) = page(refs, args.cursor, limit);
     let at_root = match (&repo.toplevel, std::fs::canonicalize(&cwd)) {
         (Some(root), Ok(real)) => Some(real.as_path() == Path::new(root)),
         _ => None,
@@ -241,7 +223,7 @@ pub async fn list(cx: &Context<'_>, args: ListArgs) -> ToolResult<RefList> {
         refs: page,
         is_repo: true,
         has_primary_remote: !repo.remotes.is_empty(),
-        next_cursor: (end < total).then_some(end),
+        next_cursor,
         total_count: total,
     })
 }
@@ -269,13 +251,13 @@ struct Repository {
 
 impl Repository {
     async fn read(cwd: &Path) -> Self {
-        let common = worktree::common_dir(cwd)
+        let common = repo::common_dir(cwd)
             .await
             .unwrap_or_else(|_| cwd.join(".git"));
-        let toplevel = worktree::git(cwd, &["rev-parse", "--show-toplevel"])
+        let toplevel = repo::toplevel(cwd)
             .await
-            .ok();
-        let remotes = worktree::remotes(cwd).await;
+            .map(|path| path.to_string_lossy().into_owned());
+        let remotes = repo::remotes(cwd).await;
         let worktrees = branch_worktrees(cwd, &common).await;
         let (default, default_remote) = default_branch(cwd, &remotes).await;
         Self {
@@ -320,7 +302,7 @@ impl Repository {
 }
 
 async fn branch_refs(cwd: &Path, repo: &Repository) -> (Vec<VcsRef>, Vec<VcsRef>) {
-    let listing = worktree::git(
+    let listing = repo::git(
         cwd,
         &[
             "for-each-ref",
@@ -362,10 +344,10 @@ fn newest_first(mut refs: Vec<(i64, VcsRef)>) -> Vec<VcsRef> {
 }
 
 async fn mark_current(cwd: &Path, repo: &Repository, mut local: Vec<VcsRef>) -> Vec<VcsRef> {
-    let current = worktree::current_branch(cwd).await;
+    let current = repo::current_branch(cwd).await;
     if let Some(current) = &current
         && !local.iter().any(|entry| entry.name == *current)
-        && worktree::git(
+        && repo::git(
             cwd,
             &[
                 "show-ref",
@@ -454,10 +436,17 @@ pub enum HandoffRetention {
     KeepAfterThreadDeletion,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    Queued,
+    Started,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Continuation {
-    Scheduled { delivery: &'static str },
+    Scheduled { delivery: Delivery },
     Failed { code: s1_protocol::ErrorCode },
     Skipped,
 }
@@ -487,7 +476,7 @@ pub async fn handoff(cx: &Context<'_>, args: HandoffArgs) -> ToolResult<HandoffR
     refuse_existing_branch(&root, &branch).await?;
     let base_ref = match args.base_ref {
         Some(base) => base.into_string(),
-        None => worktree::current_branch(&root).await.ok_or_else(|| {
+        None => repo::current_branch(&root).await.ok_or_else(|| {
             ToolError::worktree(
                 FailureCode::InvalidRequest,
                 "Could not determine the current branch of the project workspace (detached HEAD?). Pass baseRef explicitly.",
@@ -545,7 +534,7 @@ async fn handoff_root(cx: &Context<'_>, id: &ThreadId) -> ToolResult<PathBuf> {
         ));
     }
     let root = project_root(cx, &thread)?;
-    if !worktree::is_repository(&root).await {
+    if !repo::is_repository(&root).await {
         return Err(ToolError::worktree(
             FailureCode::InvalidRequest,
             format!(
@@ -558,7 +547,7 @@ async fn handoff_root(cx: &Context<'_>, id: &ThreadId) -> ToolResult<PathBuf> {
 }
 
 async fn refuse_existing_branch(root: &Path, branch: &str) -> ToolResult<()> {
-    if !worktree::local_branches(root)
+    if !repo::local_branches(root)
         .await
         .iter()
         .any(|name| name == branch)
@@ -566,8 +555,8 @@ async fn refuse_existing_branch(root: &Path, branch: &str) -> ToolResult<()> {
         return Ok(());
     }
     let mut checked_out = None;
-    for path in worktree::worktree_paths(root).await {
-        if worktree::current_branch(&path).await.as_deref() == Some(branch) {
+    for path in registration::worktree_paths(root).await {
+        if repo::current_branch(&path).await.as_deref() == Some(branch) {
             checked_out = Some(path);
             break;
         }
@@ -597,7 +586,11 @@ fn continue_in_worktree(cx: &Context<'_>, caller: &ThreadSummary, prompt: &str) 
     );
     match accepted {
         Ok(accepted) => Continuation::Scheduled {
-            delivery: if accepted.queued { "queued" } else { "started" },
+            delivery: if accepted.queued {
+                Delivery::Queued
+            } else {
+                Delivery::Started
+            },
         },
         Err(error) => Continuation::Failed { code: error.code },
     }
@@ -619,10 +612,14 @@ fn retention(cx: &Context<'_>) -> (HandoffRetention, &'static str) {
 
 fn continuation_note(continuation: &Continuation) -> &'static str {
     match continuation {
-        Continuation::Scheduled { delivery: "queued" } => {
+        Continuation::Scheduled {
+            delivery: Delivery::Queued,
+        } => {
             "The continuation is queued. It can start in the new worktree after the current turn settles."
         }
-        Continuation::Scheduled { .. } => "The continuation was accepted in the new worktree.",
+        Continuation::Scheduled {
+            delivery: Delivery::Started,
+        } => "The continuation was accepted in the new worktree.",
         Continuation::Failed { .. } => {
             "The handoff was saved, but the continuation could not be queued. Send the next message to continue in the new worktree."
         }
@@ -650,11 +647,17 @@ mod tests {
 
     #[test]
     fn handoff_results_serialize_like_t3() {
-        let continuation =
-            serde_json::to_value(Continuation::Scheduled { delivery: "queued" }).unwrap();
+        let continuation = serde_json::to_value(Continuation::Scheduled {
+            delivery: Delivery::Queued,
+        })
+        .unwrap();
         assert_eq!(
             continuation,
             serde_json::json!({ "status": "scheduled", "delivery": "queued" })
+        );
+        assert_eq!(
+            serde_json::to_value(Delivery::Started).unwrap(),
+            serde_json::json!("started")
         );
         assert_eq!(
             serde_json::to_value(HandoffRetention::DeleteWithThread).unwrap(),

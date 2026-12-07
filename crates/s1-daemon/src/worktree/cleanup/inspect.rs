@@ -53,7 +53,7 @@ async fn is_unmerged(root: &Path, head: &str, base: &str) -> Option<bool> {
 pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
     let path = path.to_owned();
-    match tokio::task::spawn_blocking(move || scan_checkout(&path, false)).await {
+    match tokio::task::spawn_blocking(move || scan_checkout(&path, ScanMode::DetectNested)).await {
         Ok(Ok(scan)) => scan.nested.then_some(NestedRepository),
         Ok(Err(reason)) => Some(reason),
         Err(_) => Some(InspectionFailed),
@@ -132,25 +132,10 @@ impl Engine {
         if candidate.members.len() > 1 && lineage_owner(&candidate.members).is_none() {
             return Ok(Some(Shared));
         }
-        for thread in &candidate.members {
-            if thread.worktree_setup.is_some()
-                || thread.status.is_busy()
-                || self.store().queue_len(&thread.thread_id)? > 0
-            {
-                return Ok(Some(Running));
-            }
+        if self.has_running_member(candidate)? {
+            return Ok(Some(Running));
         }
-        let open = candidate
-            .members
-            .iter()
-            .map(|thread| &thread.thread_id)
-            .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
-            .any(|id| {
-                self.terminals()
-                    .list(id)
-                    .iter()
-                    .any(|terminal| terminal.exited.is_none())
-            });
+        let open = candidate.thread_ids().any(|id| self.has_open_terminal(id));
         Ok(open.then_some(TerminalOpen))
     }
 
@@ -190,10 +175,10 @@ impl Engine {
         }
         let project = self.location_check(path, candidate)?;
         let root = Path::new(&project.workspace_root);
-        let Ok(common) = worktree::common_dir(root).await else {
+        let Ok(common) = repo::common_dir(root).await else {
             return stop(WorktreeProtection::NotLinked);
         };
-        let Some(admin) = worktree::admin_directory(path, &common) else {
+        let Some(admin) = registration::admin_directory(path, &common) else {
             return stop(WorktreeProtection::NotLinked);
         };
         self.read_checkout_status(path, &mut inspection.worktree)
@@ -311,15 +296,10 @@ impl Engine {
         {
             return stop(reason);
         }
-        if self
-            .store()
-            .projects()?
-            .iter()
-            .any(|project| path_key(Path::new(&project.workspace_root)).starts_with(path))
-        {
+        if self.contains_project(path)? {
             return stop(ContainsProject);
         }
-        if exists_or_inaccessible(&admin.join("locked")) {
+        if registration::is_locked(admin) {
             return stop(Locked);
         }
         if operation_in_progress(admin) {
@@ -334,20 +314,24 @@ impl Engine {
         root: &Path,
         entry: &mut ManagedWorktree,
     ) -> Result<(String, String), Halt<WorktreeProtection>> {
-        let Ok(head) = worktree::head(path).await else {
+        let Ok(head) = repo::head(path).await else {
             return stop(WorktreeProtection::InspectionFailed);
         };
-        let Ok(default) = self.git_at(root).default_branch(true).await else {
+        let Ok(default) = self
+            .git_at(root)
+            .default_branch(RemoteLookup::AskRemote)
+            .await
+        else {
             return stop(WorktreeProtection::DefaultBranchUnknown);
         };
         let reference = default.reference();
         entry.checked_base_ref = Some(reference.clone());
         let base = if let Some(remote) = &default.remote {
-            worktree::fetch_remote_base(root, remote, &default.name)
+            repo::fetch_remote_base(root, remote, &default.name)
                 .await
                 .map(|(oid, _)| oid)
         } else {
-            worktree::resolve_commit(root, &reference).await
+            repo::resolve_commit(root, &reference).await
         };
         let Ok(base) = base else {
             return stop(WorktreeProtection::DefaultBranchUnknown);
@@ -360,7 +344,7 @@ impl Engine {
         path: &Path,
         candidate: &Candidate,
         intent: RemovalIntent<'_>,
-        mut rules: WorktreeCleanupRules,
+        rules: WorktreeCleanupRules,
         inspection: &Inspection,
     ) -> Result<(), Halt<WorktreeProtection>> {
         use WorktreeProtection::*;
@@ -370,17 +354,11 @@ impl Engine {
         {
             return stop(NoRule);
         }
-        if intent.non_force() && rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
-            rules.worktree_keep_when = WorktreeKeepWhen::UncommittedChanges;
-        }
-        if let Some(reason) = inspect_files(path, &rules).await {
+        if let Some(reason) = inspect_files(path, &intent.keep_rules(&rules)).await {
             return stop(reason);
         }
         if candidate
-            .members
-            .iter()
-            .map(|thread| &thread.thread_id)
-            .chain(candidate.deleted.iter().map(|thread| &thread.thread_id))
+            .thread_ids()
             .any(|id| self.mcp().rosters.get(id).is_some())
         {
             return stop(SessionOpen);

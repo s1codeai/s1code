@@ -2,7 +2,6 @@ use crate::titles::{self, TitleRegeneration};
 use std::sync::Arc;
 use std::time::Duration;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ThreadId, TurnId};
 use s1_protocol::model::{Organization, SettledOverride, ThreadSummary, Timestamp, now_ms};
 use s1_protocol::ops::ThreadUpdateParams;
@@ -17,12 +16,12 @@ use super::target::{
     ModelSelection, ModelSelectionArg, effort_of, inherited_selection, validate_selection,
 };
 use super::text::first_line_title;
-use super::{Context, active_run, effective_model};
+use super::{Context, active_run, effective_model, last_finished_run, pending_permissions_for};
 use crate::engine::Engine;
 use crate::mcp::args::{RequestKey, Text};
 use crate::mcp::error::{ToolError, ToolResult, ensure_local};
 use crate::mcp::time::IsoTime;
-use crate::mcp::wake::WAKE_CLIENT_PREFIX;
+use crate::mcp::wake::is_wake;
 use crate::store::UpdatedAt;
 
 const SETTLE_AFTER_RUN_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -32,12 +31,6 @@ fn sequence_of(engine: &Engine, thread: &ThreadSummary) -> u64 {
         .store()
         .thread(&thread.thread_id)
         .map_or(thread.last_seq, |fresh| fresh.last_seq)
-}
-
-fn publish(engine: &Engine, thread: &ThreadSummary) {
-    engine.hub().publish_env(&EnvEvent::ThreadUpserted {
-        thread: Box::new(thread.clone()),
-    });
 }
 
 s1_protocol::string_enum! {
@@ -200,20 +193,15 @@ pub enum OrganizeResult {
 }
 
 fn has_pending_approval(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(engine
-        .store()
-        .pending_permissions()?
-        .iter()
-        .any(|permission| permission.thread_id == *thread))
+    Ok(!pending_permissions_for(engine.store(), thread)?.is_empty())
 }
 
 fn has_queued_user_message(engine: &Engine, thread: &ThreadId) -> ToolResult<bool> {
-    Ok(engine.store().queued(thread)?.iter().any(|entry| {
-        !entry
-            .client_msg_id
-            .as_ref()
-            .is_some_and(|id| id.as_str().starts_with(WAKE_CLIENT_PREFIX))
-    }))
+    Ok(engine
+        .store()
+        .queued(thread)?
+        .iter()
+        .any(|entry| !is_wake(entry)))
 }
 
 fn settle_blocker(engine: &Engine, thread: &ThreadSummary) -> ToolResult<Option<String>> {
@@ -332,7 +320,7 @@ pub async fn organize(cx: &Context<'_>, args: OrganizeArgs) -> ToolResult<Organi
     let thread = cx
         .store()
         .set_organization(&id, &organization, updated_at, now_ms())?;
-    publish(cx.engine, &thread);
+    cx.engine.hub().thread_upserted(&thread);
     if args.action == OrganizeAction::Settle {
         cx.engine.request_worktree_cleanup();
     }
@@ -496,12 +484,7 @@ fn mark_unread(
     now: Timestamp,
 ) -> ToolResult<UpdatedAt> {
     let id = &target.thread_id;
-    let completed = engine
-        .store()
-        .runs(id)?
-        .into_iter()
-        .rev()
-        .find_map(|run| run.ended_at);
+    let completed = last_finished_run(engine.store(), id)?.and_then(|run| run.ended_at);
     let Some(completed) = completed else {
         return Err(ToolError::refused(format!(
             "Thread {id} has no completed run to mark unread."
@@ -572,21 +555,13 @@ fn spawn_settle_after_run(
     requested_at: Timestamp,
 ) {
     tokio::spawn(async move {
-        let mut changes = engine.notices().subscribe();
         let deadline = tokio::time::Instant::now() + SETTLE_AFTER_RUN_WAIT;
-        loop {
-            changes.borrow_and_update();
-            match settle_when_done(&engine, &thread, &run, requested_at) {
-                Ok(Some(())) | Err(_) => return,
-                Ok(None) => {}
-            }
-            if !matches!(
-                tokio::time::timeout_at(deadline, changes.changed()).await,
-                Ok(Ok(()))
-            ) {
-                return;
-            }
-        }
+        let _ = engine
+            .notices()
+            .settle(deadline, || {
+                settle_when_done(&engine, &thread, &run, requested_at)
+            })
+            .await;
     });
 }
 
@@ -601,7 +576,7 @@ fn settle_when_done(
         return Ok(Some(()));
     };
     let finished = &runs[position];
-    if finished.ended_at.is_none() {
+    if finished.is_active() {
         return Ok(None);
     }
     if Status::of_run(finished) != Status::Completed
@@ -619,7 +594,7 @@ fn settle_when_done(
         engine
             .store()
             .set_organization(thread, &organization, UpdatedAt::Bump, now_ms())?;
-    publish(engine, &updated);
+    engine.hub().thread_upserted(&updated);
     engine.request_worktree_cleanup();
     Ok(Some(()))
 }

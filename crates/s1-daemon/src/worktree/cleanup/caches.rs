@@ -29,7 +29,7 @@ impl Engine {
         let Some(owner) = self.store().worktree_provision(path)? else {
             return Ok(Some(External));
         };
-        let common = worktree::common_dir(Path::new(&project.workspace_root))
+        let common = repo::common_dir(Path::new(&project.workspace_root))
             .await
             .ok();
         let Some(registration) = common
@@ -38,40 +38,20 @@ impl Engine {
         else {
             return Ok(Some(NotLinked));
         };
-        if exists_or_inaccessible(&registration.admin.join("locked")) {
+        if registration::is_locked(&registration.admin) {
             return Ok(Some(Locked));
         }
-        if self
-            .store()
-            .projects()?
-            .iter()
-            .any(|project| path_key(Path::new(&project.workspace_root)).starts_with(path))
-        {
+        if self.contains_project(path)? {
             return Ok(Some(ContainsProject));
         }
-        for member in &candidate.members {
-            if member.worktree_setup.is_some()
-                || member.status.is_busy()
-                || self.store().queue_len(&member.thread_id)? != 0
-            {
-                return Ok(Some(Running));
-            }
+        if self.has_running_member(candidate)? {
+            return Ok(Some(Running));
         }
-        let members = candidate
-            .members
-            .iter()
-            .map(|thread| &thread.thread_id)
-            .chain(candidate.deleted.iter().map(|thread| &thread.thread_id));
-        for id in members {
+        for id in candidate.thread_ids() {
             if self.mcp().rosters.get(id).is_some() {
                 return Ok(Some(SessionOpen));
             }
-            if self
-                .terminals()
-                .list(id)
-                .iter()
-                .any(|terminal| terminal.exited.is_none())
-            {
+            if self.has_open_terminal(id) {
                 return Ok(Some(TerminalOpen));
             }
         }
@@ -83,60 +63,68 @@ impl Engine {
         requested: &Path,
         authorization: CacheAuthorization<'_>,
     ) -> Result<WorktreeCacheEntry, RpcError> {
-        use WorktreeProtection::*;
         let path = path_key(requested);
-        let candidate = self.owned_worktree(&path)?;
         let mut entry = WorktreeCacheEntry {
             path: path.display().to_string(),
             recovered_bytes: 0,
             reason: None,
             detail: None,
         };
+        match self.clear_checkout_caches(&path, authorization).await {
+            Ok((bytes, failure)) => {
+                entry.recovered_bytes = bytes;
+                entry.reason = failure;
+            }
+            Err(Halt::Stop(reason)) => entry.reason = Some(reason),
+            Err(Halt::Failed(error)) => return Err(error),
+        }
+        Ok(entry)
+    }
+
+    async fn clear_checkout_caches(
+        &self,
+        path: &Path,
+        authorization: CacheAuthorization<'_>,
+    ) -> Result<(u64, Option<WorktreeProtection>), Halt<WorktreeProtection>> {
+        use WorktreeProtection::*;
+        let candidate = self.owned_worktree(path)?;
         if candidate.removal_incomplete {
-            entry.reason = Some(RemovalIncomplete);
-            return Ok(entry);
+            return stop(RemovalIncomplete);
         }
         if !authorization.matches(&candidate, &self.settings().worktree_cleanup) {
-            entry.reason = Some(ChangedSinceCheck);
-            return Ok(entry);
+            return stop(ChangedSinceCheck);
         }
-        if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
-            entry.reason = Some(reason);
-            return Ok(entry);
+        if let Some(reason) = self.cache_checkout_protection(path, &candidate).await? {
+            return stop(reason);
         }
-        let root = path.clone();
-        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+        let root = path.to_path_buf();
+        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, ScanMode::Measure))
             .await
             .ok()
             .and_then(Result::ok);
         let folders = if let Some(scan) = scan {
-            ignored_caches(&path, scan.caches).await
+            ignored_caches(path, scan.caches).await
         } else {
             None
         };
         let Some(folders) = folders else {
-            entry.reason = Some(InspectionFailed);
-            return Ok(entry);
+            return stop(InspectionFailed);
         };
-        let _checkout = self.checkout_lock(&path).lock_owned().await;
-        let candidate = self.owned_worktree(&path)?;
+        let _checkout = self.checkout_lock(path).lock_owned().await;
+        let candidate = self.owned_worktree(path)?;
         if candidate.removal_incomplete {
-            entry.reason = Some(RemovalIncomplete);
-            return Ok(entry);
+            return stop(RemovalIncomplete);
         }
-        if let Some(reason) = self.cache_checkout_protection(&path, &candidate).await? {
-            entry.reason = Some(reason);
-            return Ok(entry);
+        if let Some(reason) = self.cache_checkout_protection(path, &candidate).await? {
+            return stop(reason);
         }
         if !authorization.matches(&candidate, &self.settings().worktree_cleanup) {
-            entry.reason = Some(ChangedSinceCheck);
-            return Ok(entry);
+            return stop(ChangedSinceCheck);
         }
-        let Some(folders) = ignored_caches(&path, folders).await else {
-            entry.reason = Some(InspectionFailed);
-            return Ok(entry);
+        let Some(folders) = ignored_caches(path, folders).await else {
+            return stop(InspectionFailed);
         };
-        let root = path.clone();
+        let root = path.to_path_buf();
         let removed = tokio::task::spawn_blocking(
             move || -> Result<(u64, Option<WorktreeProtection>), WorktreeProtection> {
                 let fd = nix::fcntl::open(root.as_path(), DIRECTORY_FLAGS, Mode::empty())
@@ -154,14 +142,8 @@ impl Engine {
         .await
         .ok()
         .and_then(Result::ok);
-        if let Some((bytes, failure)) = removed {
-            entry.recovered_bytes = bytes;
-            entry.reason = failure;
-        } else {
-            entry.reason = Some(InspectionFailed);
-        }
-        self.worktree_sizes.invalidate(&path);
-        Ok(entry)
+        self.worktree_sizes.invalidate(path);
+        removed.ok_or(Halt::Stop(InspectionFailed))
     }
 
     pub(crate) async fn clear_worktree_caches(

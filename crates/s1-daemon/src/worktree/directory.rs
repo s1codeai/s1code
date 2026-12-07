@@ -40,6 +40,20 @@ fn normalize(path: &Path) -> PathBuf {
     normalized
 }
 
+pub(crate) fn exists_or_inaccessible(path: &Path) -> bool {
+    !matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == ErrorKind::NotFound)
+}
+
+pub(crate) fn available_target(path: &Path) -> bool {
+    match path.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => path
+            .read_dir()
+            .is_ok_and(|mut entries| entries.next().is_none()),
+        Err(error) => error.kind() == ErrorKind::NotFound,
+        _ => false,
+    }
+}
+
 pub(crate) fn real_location(path: &Path) -> Option<PathBuf> {
     let mut ancestor = path;
     let mut missing = Vec::new();

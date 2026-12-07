@@ -1,4 +1,5 @@
 use super::*;
+use nix::sys::stat::FileStat;
 
 #[derive(Default)]
 pub(crate) struct WorktreeSizes(Mutex<SizeCache>);
@@ -47,7 +48,7 @@ impl WorktreeSizes {
         };
         let path = path.to_owned();
         let root = path.clone();
-        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, true))
+        let scan = tokio::task::spawn_blocking(move || scan_checkout(&root, ScanMode::Measure))
             .await
             .ok()
             .and_then(Result::ok);
@@ -104,15 +105,49 @@ pub(super) struct CacheDirectory {
     pub(super) identity: (nix::libc::dev_t, nix::libc::ino_t),
 }
 
+fn allocated(stat: &FileStat) -> u64 {
+    (stat.st_blocks.max(0) as u64).saturating_mul(512)
+}
+
+fn is_directory(stat: &FileStat) -> bool {
+    stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
+}
+
+#[derive(Default)]
+struct BareMarkers(u8);
+
+impl BareMarkers {
+    fn note(&mut self, name: &[u8]) {
+        if name.eq_ignore_ascii_case(b"HEAD") {
+            self.0 |= 1;
+        } else if name.eq_ignore_ascii_case(b"objects") {
+            self.0 |= 2;
+        } else if name.eq_ignore_ascii_case(b"refs") {
+            self.0 |= 4;
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.0 == 7
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ScanMode {
+    DetectNested,
+    Measure,
+}
+
 fn scan_directory(
     fd: &std::os::fd::OwnedFd,
     relative: &Path,
     root_device: nix::libc::dev_t,
     depth: usize,
     remaining: &mut usize,
-    measure: bool,
+    mode: ScanMode,
 ) -> Result<CheckoutScan, WorktreeProtection> {
     use WorktreeProtection::InspectionFailed;
+    let measure = mode == ScanMode::Measure;
     if depth > 256 {
         return Err(InspectionFailed);
     }
@@ -122,9 +157,9 @@ fn scan_directory(
     }
     let mut result = CheckoutScan::default();
     if measure {
-        result.bytes = (metadata.st_blocks.max(0) as u64).saturating_mul(512);
+        result.bytes = allocated(&metadata);
     }
-    let mut bare_markers = 0;
+    let mut bare_markers = BareMarkers::default();
     let mut local_nested = false;
     let mut dir = Dir::from_fd(fd.try_clone().map_err(|_| InspectionFailed)?)
         .map_err(|_| InspectionFailed)?;
@@ -138,14 +173,9 @@ fn scan_directory(
         *remaining = remaining.checked_sub(1).ok_or(InspectionFailed)?;
         if bytes.eq_ignore_ascii_case(b".git") {
             local_nested |= depth != 0;
-        } else if bytes.eq_ignore_ascii_case(b"HEAD") {
-            bare_markers |= 1;
-        } else if bytes.eq_ignore_ascii_case(b"objects") {
-            bare_markers |= 2;
-        } else if bytes.eq_ignore_ascii_case(b"refs") {
-            bare_markers |= 4;
         }
-        local_nested |= bare_markers == 7;
+        bare_markers.note(bytes);
+        local_nested |= bare_markers.complete();
         if !measure && local_nested {
             result.nested = true;
             return Ok(result);
@@ -158,10 +188,9 @@ fn scan_directory(
         } else {
             None
         };
-        let directory = metadata.as_ref().map_or_else(
-            || entry.file_type() == Some(Type::Directory),
-            |stat| stat.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits(),
-        );
+        let directory = metadata
+            .as_ref()
+            .map_or_else(|| entry.file_type() == Some(Type::Directory), is_directory);
         if directory {
             let child =
                 openat(fd, name, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
@@ -172,7 +201,7 @@ fn scan_directory(
                 root_device,
                 depth + 1,
                 remaining,
-                measure,
+                mode,
             )?;
             result.nested |= child_scan.nested;
             if !measure && result.nested {
@@ -196,9 +225,7 @@ fn scan_directory(
             }
             result.caches.append(&mut child_scan.caches);
         } else if let Some(metadata) = metadata.filter(|_| measure) {
-            result.bytes = result
-                .bytes
-                .saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+            result.bytes = result.bytes.saturating_add(allocated(&metadata));
         }
     }
     if local_nested {
@@ -210,13 +237,13 @@ fn scan_directory(
 
 pub(super) fn scan_checkout(
     path: &Path,
-    measure: bool,
+    mode: ScanMode,
 ) -> Result<CheckoutScan, WorktreeProtection> {
     use WorktreeProtection::InspectionFailed;
     let fd =
         nix::fcntl::open(path, DIRECTORY_FLAGS, Mode::empty()).map_err(|_| InspectionFailed)?;
     let device = fstat(&fd).map_err(|_| InspectionFailed)?.st_dev;
-    scan_directory(&fd, Path::new(""), device, 0, &mut 1_000_000, measure)
+    scan_directory(&fd, Path::new(""), device, 0, &mut 1_000_000, mode)
 }
 
 pub(super) async fn ignored_caches(
@@ -305,7 +332,7 @@ pub(super) fn remove_cache_directory(
         let metadata = fstat(&parent).map_err(|_| InspectionFailed)?;
         let mut contents = Dir::from_fd(parent.try_clone().map_err(|_| InspectionFailed)?)
             .map_err(|_| InspectionFailed)?;
-        let mut bare_markers = 0;
+        let mut bare_markers = BareMarkers::default();
         for (index, entry) in contents.iter().enumerate() {
             if index > 1_000_000 {
                 return Err(InspectionFailed);
@@ -315,17 +342,9 @@ pub(super) fn remove_cache_directory(
             if name.eq_ignore_ascii_case(b".git") {
                 return Err(NestedRepository);
             }
-            if name.eq_ignore_ascii_case(b"HEAD") {
-                bare_markers |= 1;
-            }
-            if name.eq_ignore_ascii_case(b"objects") {
-                bare_markers |= 2;
-            }
-            if name.eq_ignore_ascii_case(b"refs") {
-                bare_markers |= 4;
-            }
+            bare_markers.note(name);
         }
-        if bare_markers == 7 {
+        if bare_markers.complete() {
             return Err(NestedRepository);
         }
         if metadata.st_dev != folder.identity.0 {
@@ -345,7 +364,7 @@ pub(super) fn remove_cache_directory(
         folder.identity.0,
         1,
         &mut 1_000_000,
-        false,
+        ScanMode::DetectNested,
     )?;
     if current.nested {
         return Err(NestedRepository);
@@ -356,7 +375,7 @@ pub(super) fn remove_cache_directory(
         return Err(InspectionFailed);
     }
     unlinkat(&parent, name, UnlinkatFlags::RemoveDir).map_err(|_| InspectionFailed)?;
-    *recovered = recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+    *recovered = recovered.saturating_add(allocated(&metadata));
     Ok(())
 }
 
@@ -395,7 +414,7 @@ fn unlink_contents(
         if metadata.st_dev != device || name.to_bytes().eq_ignore_ascii_case(b".git") {
             return Err(Errno::EXDEV);
         }
-        if metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits() {
+        if is_directory(&metadata) {
             let child = openat(directory, name, DIRECTORY_FLAGS, Mode::empty())?;
             let opened = fstat(&child)?;
             if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino) {
@@ -406,11 +425,8 @@ fn unlink_contents(
         } else {
             unlinkat(directory, name, UnlinkatFlags::NoRemoveDir)?;
         }
-        if metadata.st_nlink == 1
-            || metadata.st_mode & SFlag::S_IFMT.bits() == SFlag::S_IFDIR.bits()
-        {
-            *recovered =
-                recovered.saturating_add((metadata.st_blocks.max(0) as u64).saturating_mul(512));
+        if metadata.st_nlink == 1 || is_directory(&metadata) {
+            *recovered = recovered.saturating_add(allocated(&metadata));
         }
     }
     Ok(())

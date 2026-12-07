@@ -350,23 +350,9 @@ impl Engine {
             new,
             strategy,
         } = plan;
-        let prepared = self.prepare_workspace(&project, &strategy).await?;
-        let thread = match prepared.record(self, new, now_ms()) {
-            Ok(thread) => thread,
-            Err(err) => {
-                prepared.rollback(self).await;
-                return Err(err.into());
-            }
-        };
-        prepared.release(self).await;
-        let thread = if project.is_scratch() {
-            let seed = thread.title.clone();
-            self.place_in_scratch(&project, &thread.thread_id, &seed)
-                .await?
-        } else {
-            thread
-        };
-        self.hub().thread_upserted(&thread);
-        Ok(thread)
+        let (thread, prepared) = self.create_thread_in(&project, &strategy, new).await?;
+        let seed = thread.title.clone();
+        self.settle_thread_in(&project, thread, Some(prepared), &seed)
+            .await
     }
 }

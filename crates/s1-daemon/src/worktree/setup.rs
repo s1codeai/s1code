@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::ThreadId;
 use s1_protocol::model::{ThreadSummary, now_ms};
 use s1_protocol::ops::WorkspaceStrategy;
@@ -13,10 +12,11 @@ use tokio::task::JoinHandle;
 use super::prepare::{WorkspaceError, nonempty};
 use crate::engine::Engine;
 use crate::git::branch_name;
-use crate::git::worktree::{self, Worktree};
+use crate::git::repo;
 use crate::store::worktree::SetupCheckout;
 use crate::store::{BranchName, NewThread, StoreError};
 use crate::sync::LockExt;
+use crate::worktree::registration::{self, Worktree};
 
 type SetupTask = JoinHandle<Result<ThreadSummary, WorkspaceError>>;
 
@@ -29,9 +29,7 @@ pub(crate) enum SetupResume {
 impl Engine {
     pub(crate) fn publish_setup(&self, id: &ThreadId) -> Result<ThreadSummary, StoreError> {
         let thread = self.store().thread(id)?;
-        self.hub().publish_env(&EnvEvent::ThreadUpserted {
-            thread: Box::new(thread.clone()),
-        });
+        self.hub().thread_upserted(&thread);
         Ok(thread)
     }
 
@@ -95,8 +93,15 @@ impl Engine {
         };
         let failure = match result {
             Ok(tree) if !cancelled && self.release_worktree_claim(root, &tree).await => {
-                if let Err(error) =
-                    worktree::git(root, &["update-ref", "-d", &worktree::setup_ref(&tree)]).await
+                if let Err(error) = repo::git(
+                    root,
+                    &[
+                        "update-ref",
+                        "-d",
+                        &registration::setup_ref(&tree.lock_reason),
+                    ],
+                )
+                .await
                 {
                     tracing::warn!(%error, thread = %id, "could not clear setup ownership ref");
                 }
@@ -175,11 +180,7 @@ impl Engine {
         mut token: watch::Receiver<bool>,
     ) -> Result<(), WorkspaceError> {
         let agent = self.store().thread(id)?.agent_id;
-        if !self
-            .launcher()
-            .text_generator(&agent)
-            .is_some_and(|(provider, _)| provider.text_model().is_some())
-        {
+        if !crate::git::text_generation::can_generate(self.launcher(), &agent) {
             return Ok(());
         }
         {
@@ -191,30 +192,22 @@ impl Engine {
                 .set_setup(id, Some(WorktreeSetup::Naming), SetupCheckout::Kept)?;
             self.publish_setup(id)?;
         }
-        let names = message
-            .attachments
-            .iter()
-            .map(|item| item.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let names = message.attachments.iter().map(|item| item.name.as_str());
         let suggested = tokio::select! {
-            name = crate::worktree::branch_naming::suggest(self.runtime_shared(), &agent, &tree.path, &message.text, &names) => name,
+            name = crate::worktree::branch_naming::suggest(self.runtime_shared(), &agent, &tree.path, &message.text, names) => name,
             _ = token.wait_for(|cancel| *cancel) => None,
         };
         let Some(suggested) = suggested else {
             self.store().note_setup_naming_failure(id)?;
             return Ok(());
         };
-        let common = worktree::common_dir(root)
+        let common = repo::common_dir(root)
             .await
             .map_err(WorkspaceError::Create)?;
         let _repo = self.checkout_lock(&common).lock_owned().await;
-        let existing = worktree::local_branches(root).await;
-        if let Some(name) =
-            branch_name::resolve_available(&branch_name::desired(&suggested), &existing)
-        {
+        if let Some(name) = branch_name::available(root, &suggested).await {
             self.store().plan_setup_rename(tree, &name)?;
-            if worktree::git(&tree.path, &["branch", "-m", "--", &tree.branch, &name])
+            if repo::git(&tree.path, &["branch", "-m", "--", &tree.branch, &name])
                 .await
                 .is_ok()
             {
@@ -252,7 +245,7 @@ impl Engine {
         let Some(oid) = claim.branch_oid.as_deref() else {
             return Ok(SetupCheckout::Kept);
         };
-        let Ok(common) = worktree::common_dir(&claim.repository).await else {
+        let Ok(common) = repo::common_dir(&claim.repository).await else {
             return Ok(SetupCheckout::Kept);
         };
         let _guard = self.checkout_lock(&common).lock_owned().await;
@@ -265,7 +258,7 @@ impl Engine {
             return Ok(SetupCheckout::Kept);
         }
         if let Some(name) = claim.rename_to.as_ref()
-            && worktree::current_branch(path).await.as_ref() == Some(name)
+            && repo::current_branch(path).await.as_ref() == Some(name)
         {
             claim.tree.branch = name.clone();
         }
@@ -273,39 +266,36 @@ impl Engine {
             && (crate::worktree::cleanup::inspect_repositories(path)
                 .await
                 .is_some()
-                || !worktree::rollback(&claim.repository, &claim.tree, oid).await)
+                || !registration::rollback(&claim.repository, &claim.tree, oid).await)
         {
             return Ok(SetupCheckout::Kept);
         }
-        let marker = worktree::setup_ref(&claim.tree);
-        if worktree::resolve_commit(&claim.repository, &marker)
+        let marker = registration::setup_ref(&claim.tree.lock_reason);
+        if repo::resolve_commit(&claim.repository, &marker)
             .await
             .as_deref()
             .ok()
             == Some(oid)
         {
             let reference = format!("refs/heads/{}", claim.tree.branch);
-            let listing = worktree::git(
-                &claim.repository,
-                &["worktree", "list", "--porcelain", "-z"],
-            )
-            .await
-            .map_err(RpcError::internal)?;
-            if listing
-                .split('\0')
-                .any(|field| field.strip_prefix("branch ") == Some(&reference))
+            let entries = registration::registered(&claim.repository)
+                .await
+                .map_err(RpcError::internal)?;
+            if entries
+                .iter()
+                .any(|entry| entry.branch.as_deref() == Some(reference.as_str()))
             {
                 return Ok(SetupCheckout::Kept);
             }
-            if worktree::has_commit(&claim.repository, &reference).await
-                && worktree::git(&claim.repository, &["update-ref", "-d", &reference, oid])
+            if repo::has_commit(&claim.repository, &reference).await
+                && repo::git(&claim.repository, &["update-ref", "-d", &reference, oid])
                     .await
                     .is_err()
             {
                 return Ok(SetupCheckout::Kept);
             }
         }
-        worktree::git(&claim.repository, &["update-ref", "-d", &marker])
+        repo::git(&claim.repository, &["update-ref", "-d", &marker])
             .await
             .map_err(RpcError::internal)?;
         self.store().detach_setup_checkout(id, &claim.tree)?;
@@ -369,9 +359,9 @@ impl Engine {
                 let project = self.store().project(&thread.project_id)?;
                 let root = Path::new(&project.workspace_root);
                 if let Some(owner) = self.store().worktree_provision(path)?
-                    && let Ok(common) = worktree::common_dir(root).await
-                    && worktree::admin_directory(path, &common)
-                        .is_some_and(|admin| worktree::has_provision(&admin, &owner.identity))
+                    && let Ok(common) = repo::common_dir(root).await
+                    && registration::admin_directory(path, &common)
+                        .is_some_and(|admin| registration::has_provision(&admin, &owner.identity))
                 {
                     let claim = self.store().worktree_claims()?.into_iter().find(|claim| {
                         claim.tree.lock_reason == owner.identity && claim.tree.path == path
@@ -381,16 +371,10 @@ impl Engine {
                         None => true,
                     };
                     if finished {
-                        worktree::git(
-                            root,
-                            &[
-                                "update-ref",
-                                "-d",
-                                &format!("refs/s1code/setup/{}", owner.identity),
-                            ],
-                        )
-                        .await
-                        .map_err(RpcError::internal)?;
+                        let marker = registration::setup_ref(&owner.identity);
+                        repo::git(root, &["update-ref", "-d", &marker])
+                            .await
+                            .map_err(RpcError::internal)?;
                     }
                 }
             }
