@@ -1,7 +1,7 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
 use s1_protocol::{
-    acp_registry, checkpoint, context, git_action, item, model, permission, settings,
+    acp_registry, checkpoint, context, git_action, item, model, permission, pull_request, settings,
     source_control, task, workbench, worktree,
 };
 
@@ -48,6 +48,14 @@ mirror!(
         Authenticated,
         Unauthenticated,
         Unknown,
+    }
+);
+
+mirror!(
+    PullRequestState = pull_request::PullRequestState {
+        Open,
+        Closed,
+        Merged
     }
 );
 

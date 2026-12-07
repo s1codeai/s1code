@@ -93,6 +93,29 @@ fn lossy(bytes: &[u8]) -> String {
 }
 
 impl Git {
+    pub(crate) async fn github_repository(
+        &self,
+    ) -> Option<crate::forge::pull_requests::Repository> {
+        let remotes = self.line(&["remote", "-v"]).await?;
+        let fetch = |line: &str| {
+            let (remote, entry) = line.split_once('\t')?;
+            let url = entry.strip_suffix(" (fetch)")?;
+            Some((
+                remote.to_owned(),
+                crate::forge::pull_requests::Repository::from_remote(url)?,
+            ))
+        };
+        remotes
+            .lines()
+            .filter_map(fetch)
+            .min_by_key(|(name, _)| match name.as_str() {
+                "origin" => 0,
+                "upstream" => 1,
+                _ => 2,
+            })
+            .map(|(_, repo)| repo)
+    }
+
     pub fn new(root: &Path, path_env: Option<&str>) -> Self {
         Self {
             root: root.to_path_buf(),
