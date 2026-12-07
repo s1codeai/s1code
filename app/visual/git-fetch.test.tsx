@@ -14,6 +14,9 @@ for (const locale of ["en", "zh-CN"]) {
     const field = "id:setting-git-fetch-interval";
     await app.waitFor(field);
     await app.waitUntil(() => app.value(field) === "30");
-    await app.screenshot(`app/shots/git-fetch-after-${locale}.png`);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/git-fetch-after-${locale}-${theme}.png`);
+    }
   });
 }

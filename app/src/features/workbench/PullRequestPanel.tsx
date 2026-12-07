@@ -1,12 +1,13 @@
 import { computed, lifecycle, openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { persisted } from "../../lib/persisted";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
 import { copyText } from "../../shared/feedback";
 import { openPullRequest } from "../../shared/panes";
 import { isOnline } from "../../store/session";
-import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest } from "../../store/threads";
+import { loadPullRequestPanel, loadPullRequestStack, markPullRequestReady, mergePullRequest, preferredMergeMethod } from "../../store/threads";
 import type { PullRequestCheckStatus, PullRequestMergeMethod, PullRequestPanelTab, PullRequestPanelView, PullRequestView, StackPinView, ThreadView } from "../../store/types";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
@@ -46,9 +47,13 @@ const checkLabel: Record<PullRequestCheckStatus, () => string> = {
 type Target = { thread: ThreadView; pr: PullRequestView };
 type MergeTarget = { method: PullRequestMergeMethod; head: string; pin?: StackPinView };
 
-function preferredMergeMethod(methods: PullRequestMergeMethod[]) {
-  return methods.find((value) => value === "squash") ?? methods[0];
-}
+const lastSelectedMethod = persisted<PullRequestMergeMethod>("pull-request-merge-method", "merge", {
+  parse: (value) => {
+    if (value === "merge" || value === "squash" || value === "rebase" || value === "fastForward") return value;
+    return undefined;
+  },
+  format: (value) => value,
+});
 
 function openWeb(url: string) {
   if (/^https?:\/\//i.test(url)) void openUrl(url);
@@ -94,6 +99,7 @@ function usePullRequestAction(props: Target, refresh: () => void) {
 }
 
 function MergeButton(props: {
+  thread: ThreadView;
   panel: PullRequestPanelView;
   busy: boolean;
   enabled: boolean;
@@ -103,7 +109,7 @@ function MergeButton(props: {
   const method = signal<PullRequestMergeMethod | null>(null);
   const confirm = signal<MergeTarget | null>(null);
   const methods = () => props.pin ? props.panel.mergeMethods.filter((value) => value !== "fastForward") : props.panel.mergeMethods;
-  const selection = () => methods().find((value) => value === method()) ?? preferredMergeMethod(methods());
+  const selection = () => preferredMergeMethod(props.thread, methods(), method(), lastSelectedMethod());
   const armed = () => confirm()?.head === props.panel.headSha && confirm()?.method === selection()
     && JSON.stringify(confirm()?.pin) === JSON.stringify(props.pin);
   const label = () => {
@@ -130,7 +136,7 @@ function MergeButton(props: {
         <Each of={methods()}>
           {(entry) => (
             <MenuItem label={mergeLabel[entry()]()} checked={selection() === entry()} checkable
-              onSelect={() => { method.set(entry()); confirm.set(null); }} />
+              onSelect={() => { method.set(entry()); lastSelectedMethod.set(entry()); confirm.set(null); }} />
           )}
         </Each>
       </Menu>
@@ -323,7 +329,7 @@ export function PullRequestPanel(props: Target) {
                 onPress={() => void action.run("ready")} />
             </If>
             <If when={canMerge(panel()) && (stack()?.kind !== "native" || mergePin())}>
-              <MergeButton panel={panel()} pin={mergePin()} enabled={action.writable() && canSubmitMerge() && !rebasing()} busy={action.run.busy()}
+              <MergeButton thread={props.thread} panel={panel()} pin={mergePin()} enabled={action.writable() && canSubmitMerge() && !rebasing()} busy={action.run.busy()}
                 onMerge={(target) => void action.run(target)} />
             </If>
           </View>
@@ -340,7 +346,7 @@ export function PullRequestDetailsRow(props: Target) {
   const confirmed = signal<MergeTarget | null>(null);
   const mergeTarget = () => {
     const current = panel();
-    const method = current && preferredMergeMethod(current.mergeMethods);
+    const method = current && preferredMergeMethod(props.thread, current.mergeMethods, null, lastSelectedMethod());
     return method && current?.headSha ? { head: current.headSha, method } : null;
   };
   const armed = () => confirmed()?.head === mergeTarget()?.head && confirmed()?.method === mergeTarget()?.method && confirmed() !== null;

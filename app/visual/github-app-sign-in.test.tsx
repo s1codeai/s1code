@@ -6,15 +6,20 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:sidebar", { timeout: 20000 });
     await app.press("id:nav-settings");
     await app.press("id:settings-nav-source-control");
+    await app.press("id:settings-source-control-github");
     await app.waitFor("id:github-app-sign-in");
     await app.screenshot(`app/shots/github-app-home-${locale}.png`);
     await app.press("id:github-app-sign-in");
     await app.waitFor("id:github-app-device-prompt");
-    expect(app.texts().includes("TEST-4321")).toBe(true);
+    await app.waitFor("id:github-app-device-code");
+    expect(app.shows("label:TEST-4321")).toBe(true);
     expect(app.texts().includes("s1-private-device-code")).toBe(false);
-    await app.screenshot(`app/shots/github-app-device-${locale}.png`);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/github-app-device-${locale}-${theme}.png`);
+    }
     await app.press("id:github-app-cancel");
     await app.waitFor("id:github-app-sign-in");
-    expect(app.texts().includes("TEST-4321")).toBe(false);
+    await app.waitFor("id:github-app-device-code", { state: "gone" });
   }, 30000);
 }

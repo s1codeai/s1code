@@ -15,7 +15,10 @@ for (const locale of ["en", "zh-CN"]) {
     await app.press(`id:search-dialog >> text:${label}`);
     await app.waitFor(prefix);
     await app.waitUntil(() => app.value(prefix) === "s1code");
-    await app.screenshot(`app/shots/git-branch-naming-after-${locale}.png`);
+    for (const theme of ["light", "dark"] as const) {
+      await app.setColorScheme(theme);
+      await app.screenshot(`app/shots/git-branch-naming-after-${locale}-${theme}.png`);
+    }
     await app.press(mode);
     await app.press("id:setting-branch-naming-mode-custom");
     await app.waitFor("id:setting-branch-name-instructions");

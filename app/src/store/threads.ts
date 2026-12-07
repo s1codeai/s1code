@@ -1,7 +1,7 @@
 import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
-import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
+import { agentOf, LOCAL, NO_WORKSPACE, settings } from "./session";
 import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestCheckoutMode, PullRequestMergeMethod, PullRequestPanelTab, PullRequestView, StackPinView, ThreadIssueView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
@@ -49,6 +49,11 @@ export const loadPullRequestStack = (thread: ThreadRef, pr: PullRequestView) =>
   Client.pullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr));
 export const rebasePullRequestStack = (thread: ThreadRef, pr: PullRequestView, pin: StackPinView) =>
   Client.rebasePullRequestStack(thread.envId, thread.threadId, pullRequestKey(pr), pin);
+export function preferredMergeMethod(thread: ThreadView, allowed: PullRequestMergeMethod[], current: PullRequestMergeMethod | null, lastSelected: PullRequestMergeMethod) {
+  settings();
+  return Client.preferredPullRequestMergeMethod(thread.envId, thread.projectId, allowed, current, lastSelected);
+}
+
 export const mergePullRequest = (thread: ThreadRef, pr: PullRequestView, method: PullRequestMergeMethod, head: string, pin?: StackPinView) =>
   Client.mergePullRequest(thread.envId, thread.threadId, pullRequestKey(pr), method, head, pin);
 export const markPullRequestReady = (thread: ThreadRef, pr: PullRequestView) =>

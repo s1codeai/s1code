@@ -17,7 +17,7 @@ import { DriverTiles, driverMissing, firstInstance, type BuiltIn } from "./Drive
 import { EnvironmentEditor } from "./EnvironmentEditor";
 import { supportsLogin } from "./Login";
 import { ProviderBreadcrumb } from "./ProviderBreadcrumb";
-import { ProviderDisclosure } from "./ProviderDisclosure";
+import { SettingDisclosure } from "../SettingDisclosure";
 import { AcpRegistrySection } from "./registry/AcpRegistrySection";
 import { configHomes, driverName, drivers, RuntimeFields } from "./runtime";
 import { SetupCheck, type Created } from "./SetupCheck";
@@ -185,7 +185,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
             <If when={error()}>{(text) => <Txt size="small" tone="destructive">{text()}</Txt>}</If>
           </View>
           <SettingCard>
-          <ProviderDisclosure title={t("settings.provider.advanced")}
+          <SettingDisclosure title={t("settings.provider.advanced")}
             reveal={kind() === "acp" && !registry()} testID="provider-advanced">
             <SettingBlock>
               <View class="gap-3">
@@ -196,7 +196,7 @@ export function AddProvider(props: { inline?: boolean; begin: () => void; close:
                 <EnvironmentEditor values={draft().env} disabled={saving()} save={(env) => updateDraft({ env })} />
               </View>
             </SettingBlock>
-          </ProviderDisclosure>
+          </SettingDisclosure>
           </SettingCard>
           <View class="flex-row justify-end gap-2">
             <Button label={t("settings.back")} disabled={saving()} onPress={() => stage.set("choose")} testID="provider-wizard-back" />

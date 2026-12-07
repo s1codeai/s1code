@@ -116,7 +116,7 @@ test("global search opens the Git fetch interval setting and saves changes", asy
     await id("nav-search").click();
     await id("search-command").getByRole("textbox").fill("Git fetch interval");
     await id("search-dialog").getByText("Git fetch interval", { exact: true }).click();
-    await expect(id("settings-page-environment")).toBeVisible();
+    await expect(id("settings-page-source-control")).toBeVisible();
   };
   await page.goto("/");
   await openFetchSetting();
@@ -131,6 +131,60 @@ test("global search opens the Git fetch interval setting and saves changes", asy
   await input.fill("30");
   await input.press("Enter");
   await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+});
+
+test("repository defaults override and inherit across a reload", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const select = (key: string) => id(key).filter({ visible: true }).last();
+  const method = select("setting-default-merge-method");
+  const scope = select("setting-repository-scope");
+  const credits = select("setting-project-remove-agent-credits");
+  const openSettings = async () => {
+    await id("nav-settings").click();
+    await id("settings-nav-source-control").click();
+    await expect(method).toBeVisible();
+  };
+  try {
+    await page.goto("/");
+    await openSettings();
+    await expect(method).toContainText("Last selected");
+    await method.click();
+    await id("setting-default-merge-method-squash").click();
+    await expect(method).toContainText("Squash and merge");
+    await id("setting-remove-agent-credits").click();
+    await scope.click();
+    await id(`setting-repository-scope-${project.project_id}`).click();
+    await expect(method).toContainText("Use default (Squash and merge)");
+    await expect(credits).toContainText("Use default (On)");
+    await method.click();
+    await id("setting-default-merge-method-lastSelected").click();
+    await expect(method).toHaveText("Last selected");
+    await credits.click();
+    await id("setting-project-remove-agent-credits-off").click();
+    await expect(credits).toHaveText("Off");
+    await page.reload();
+    await openSettings();
+    await scope.click();
+    await id(`setting-repository-scope-${project.project_id}`).click();
+    await expect(method).toHaveText("Last selected");
+    await expect(credits).toHaveText("Off");
+    await method.click();
+    await id("setting-default-merge-method-inherit").click();
+    await credits.click();
+    await id("setting-project-remove-agent-credits-inherit").click();
+    await expect(method).toContainText("Use default (Squash and merge)");
+    await expect(credits).toContainText("Use default (On)");
+  } finally {
+    for (const projectId of [undefined, project.project_id]) {
+      expect((await call(origin, "settings.update", {
+        repository_defaults: { project_id: projectId, default_merge_method: null, remove_agent_credits_on_merge: null },
+      })).ok).toBe(true);
+    }
+  }
 });
 
 test("source control loads and rescans through the Web connection", async ({ page }) => {
@@ -148,6 +202,7 @@ test("source control loads and rescans through the Web connection", async ({ pag
   await first;
   await expect(id("settings-source-control-git")).toBeVisible();
   await expect(id("settings-source-control-github")).toBeVisible();
+  await id("settings-source-control-github").click();
   await expect(id("github-app-sign-in")).toBeVisible();
   const rescan = discoveryRequest();
   await id("settings-source-control-scan").click();
@@ -208,7 +263,7 @@ test("commit writing is reachable from the palette and preserves custom instruct
   await id("nav-search").click();
   const search = id("search-command").getByRole("textbox");
   await search.fill("commit writing");
-  const sourceControl = id("search-dialog").getByText("Source Control", { exact: true });
+  const sourceControl = id("search-dialog").getByText("Commit, pull request, and branch writing", { exact: true });
   await expect(sourceControl).toHaveCount(1);
   await sourceControl.click();
   await expect(id("settings-source-control-git")).toBeVisible();

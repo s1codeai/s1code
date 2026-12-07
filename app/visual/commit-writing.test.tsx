@@ -17,6 +17,7 @@ for (const locale of ["en", "zh-CN"]) {
     const instructions = "Summarize the user-visible change.";
     await app.waitFor("id:setting-commit-custom-instructions");
     await app.type("id:setting-commit-custom-instructions", instructions);
+    await app.press("id:settings-writing-advanced");
     await app.press("id:setting-commit-text-model");
     await app.waitFor("id:model-import-stream");
     await app.press("id:model-import-stream");
