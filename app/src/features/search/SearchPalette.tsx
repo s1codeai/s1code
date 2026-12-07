@@ -133,7 +133,7 @@ function appCommands(): PaletteCommand[] {
     { id: "action:browse-prs", label: t("forge.pullRequests"), group, icon: "pull-request", run: () => openForgePage("pullRequests") },
     { id: "action:browse-issues", label: t("forge.issues"), group, icon: "info", run: () => openForgePage("issues") },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
-    ...[diffSettingsPage, ...diffSettingsRows()].map((entry): PaletteCommand => ({
+    ...(query().trim() ? [diffSettingsPage, ...diffSettingsRows()] : []).map((entry): PaletteCommand => ({
       id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
       keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
       run: () => {

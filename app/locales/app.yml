@@ -5695,8 +5695,8 @@ settings.sourceControl.loginHint:
   zh-CN: "运行 gh auth login 登录 GitHub CLI。"
 
 pr.manage:
-  en: "Pull Requests"
-  zh-CN: "拉取请求"
+  en: "Manage linked pull requests"
+  zh-CN: "管理关联拉取请求"
 
 pr.chipCount:
   en: "%{count} PRs"
