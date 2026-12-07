@@ -1,5 +1,6 @@
 mod credentials;
 mod discovery;
+pub(crate) mod issues;
 mod limits;
 pub(crate) mod pull_requests;
 mod repositories;
@@ -105,6 +106,8 @@ pub enum Error {
     RateLimited { retry_at: Timestamp },
     #[error("GitHub request or response is invalid")]
     Invalid,
+    #[error("GitHub issue statuses are unavailable")]
+    IssueStatusesUnavailable,
     #[error("GitHub could not be reached")]
     Unreachable,
 }
@@ -119,7 +122,7 @@ impl Error {
             Self::Forbidden => SourceControlFailureReason::Forbidden,
             Self::NotFound => SourceControlFailureReason::NotFound,
             Self::RateLimited { .. } => SourceControlFailureReason::RateLimited,
-            Self::Invalid => SourceControlFailureReason::Invalid,
+            Self::Invalid | Self::IssueStatusesUnavailable => SourceControlFailureReason::Invalid,
             Self::Unreachable => SourceControlFailureReason::Unreachable,
         }
     }
@@ -127,7 +130,7 @@ impl Error {
     pub(crate) fn rpc(self, operation: &'static str) -> s1_protocol::RpcError {
         use s1_protocol::ErrorCode;
         let code = match self {
-            Self::Invalid => ErrorCode::InvalidParams,
+            Self::Invalid | Self::IssueStatusesUnavailable => ErrorCode::InvalidParams,
             Self::NotFound => ErrorCode::NotFound,
             Self::CliMissing
             | Self::CliUnauthenticated
@@ -511,6 +514,9 @@ fn check_response(status: StatusCode, errors: &[GraphQlError]) -> Result<(), Err
     }
     if status.is_server_error() {
         return Err(Error::Unreachable);
+    }
+    if !errors.is_empty() && errors.iter().all(issues::status_field_refused) {
+        return Err(Error::IssueStatusesUnavailable);
     }
     if !status.is_success() && status != StatusCode::NOT_MODIFIED || !errors.is_empty() {
         return Err(Error::Invalid);

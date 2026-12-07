@@ -23,7 +23,8 @@ use s1_protocol::ops::{
     PullRequestPanelStackGet, PullRequestStackGet, PullRequestStackRebase,
     SourceControlAppAccessGet, SourceControlDiscover, SourceControlLookupRepository,
     SourceControlPublishRepository, SourceControlSignInCancel, SourceControlSignInStart,
-    SourceControlSignInWait, ThreadLinkPullRequest, ThreadUnlinkPullRequest,
+    SourceControlSignInWait, ThreadIssueGet, ThreadIssueSetState, ThreadLinkIssue,
+    ThreadLinkPullRequest, ThreadUnlinkIssue, ThreadUnlinkPullRequest,
 };
 use s1_protocol::rpc::{Op, Request};
 use s1_protocol::{ErrorCode, RpcError};
@@ -171,6 +172,10 @@ routes! {
         ToolOutputImageRead => |e: &Engine, p| e.read_tool_output_image(&p),
     }
     detached {
+        ThreadLinkIssue => |e, p| async move { done(e.link_thread_issue(p).await.map_err(RpcError::from)) },
+        ThreadUnlinkIssue => |e, p| async move { done(e.unlink_issue(&p.thread_id, &p.key).map(|_| ()).map_err(RpcError::from)) },
+        ThreadIssueGet => |e, p| async move { e.thread_issue_detail(p).await.map_err(RpcError::from) },
+        ThreadIssueSetState => |e, p| async move { done(e.set_thread_issue_state(p).await.map_err(RpcError::from)) },
         GitResolvePullRequest => |e, p| e.resolve_pull_request(p),
         GitPreparePullRequestThread => |e, p| e.prepare_pull_request_thread(p),
         ProjectCreateNew => |e, p| e.create_named_project(p),

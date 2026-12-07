@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import shlex
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -42,10 +43,11 @@ def issue():
     return {
         "id": "I_2", "number": 2, "title": "Investigate the parser regression",
         "body": "The sandbox parser accepts an empty key.", "url": f"{WEB}/issues/2",
-        "state": "OPEN", "createdAt": "2026-07-01T00:00:00Z",
+        "state": "OPEN", "stateReason": None, "createdAt": "2026-07-01T00:00:00Z",
         "updatedAt": "2026-07-01T00:00:00Z", "closedAt": None,
         "author": actor(), "assignees": connection(), "labels": connection(),
-        "comments": connection(), "closedByPullRequestsReferences": connection(),
+        "comments": connection(), "closedByPullRequestsReferences": connection(), "timelineItems": connection(),
+        "viewerCanClose": True, "viewerCanReopen": True, "viewerCanSetStatus": True,
     }
 
 
@@ -226,8 +228,31 @@ class Repository:
         if operation in {"PullRequestsByHead", "PullRequestHeads"}:
             matching = pull and pull["headRefName"] == variables.get("head", pull["headRefName"])
             return {"repository": {"pullRequests": connection([pull] if matching else [])}}
-        if operation in {"IssueLinkMetadata", "IssueDetail"}:
-            return {"repository": {"issue": issue() if variables.get("number", 2) == 2 else None}}
+        if operation == "IssueParentRepository":
+            parent = self.values.get("issue_parent")
+            return {"repository": {"parent": {"nameWithOwner": parent} if parent else None}}
+        if operation in {"IssueSearch", "IssueSearchWithStatus"}:
+            return {"search": self.search_issues(variables)}
+        if operation in {"IssueLinkMetadata", "IssueNodeId", "IssueDetail", "IssueDetailWithStatus", "IssueStatuses", "IssueCollections"}:
+            value = self.get_issue(variables.get("number", 2))
+            repository = {"issue": value}
+            if operation in {"IssueDetailWithStatus", "IssueStatuses"}:
+                repository["planningStatuses"] = connection(self.values.get("issue_statuses", []))
+            elif value is not None:
+                repository["issue"] = {
+                    key: field for key, field in value.items() if key not in {"status", "viewerCanSetStatus"}
+                }
+            return {"repository": repository}
+        if operation == "SetIssueStatus":
+            status = next((candidate for candidate in self.values.get("issue_statuses", [])
+                           if candidate["id"] == variables.get("statusId")), None)
+            if status is None:
+                raise FixtureError(422, "Issue status not found")
+            issue_id = variables.get("issueId", "")
+            value = self.require_issue(int(issue_id.split("_")[-1]))
+            self.move_issue(value, status["category"]["state"], status["category"].get("stateReason"))
+            value["status"] = status
+            return {"setIssueStatus": {"clientMutationId": None}}
         if operation == "MergePullRequest":
             mutation = variables.get("input", {})
             if not isinstance(mutation, dict):
@@ -307,6 +332,70 @@ class Repository:
                 matching.append(stack | {"pull_requests": layers})
         return matching
 
+    def get_issue(self, number):
+        return self.values.get("issues", {}).get(str(number), issue() if number == 2 else None)
+
+    def require_issue(self, number):
+        value = self.get_issue(number)
+        if value is None:
+            raise FixtureError(404, "Issue not found")
+        self.values.setdefault("issues", {})[str(number)] = value
+        return value
+
+    def search_issues(self, variables):
+        terms = shlex.split(variables["q"])
+        state = next((term[3:].upper() for term in terms[2:] if term in {"is:open", "is:closed"}), None)
+        words = [term.casefold() for term in terms[terms.index("sort:updated-desc") + 1:]]
+        by_number = {"2": issue()} | self.values.get("issues", {})
+        issues = [value for value in by_number.values()
+                  if (state is None or value["state"] == state)
+                  and all(word in (value["title"] + " " + value["body"]).casefold() for word in words)]
+        issues.sort(key=lambda value: value["updatedAt"], reverse=True)
+        start = int(variables["cursor"] or 0)
+        end = min(start + variables["rows"], len(issues))
+        return connection([{"__typename": "Issue", **item} for item in issues[start:end]]) | {
+            "pageInfo": {"hasNextPage": end < len(issues), "endCursor": str(end)},
+        }
+
+    def move_issue(self, value, state, reason):
+        value.update(state=state, stateReason=reason, updatedAt=now(),
+                     closedAt=now() if state == "CLOSED" else None)
+
+    def issues_rest(self, method, path, body):
+        if method == "POST" and path == f"{API}/issues":
+            values = self.values.setdefault("issues", {})
+            number = max(map(int, ["2", *values])) + 1
+            at = now()
+            value = issue() | {
+                "id": f"I_{number}", "number": number, "url": f"{WEB}/issues/{number}",
+                "title": body["title"], "body": body["body"], "createdAt": at, "updatedAt": at,
+                "labels": connection([{"name": name} for name in body["labels"]]),
+                "assignees": connection([actor(login) for login in body["assignees"]]),
+            }
+            values[str(number)] = value
+            return 201, value | {"html_url": value["url"], "url": f"https://api.github.com{API}/issues/{number}"}
+        parts = path.removeprefix(f"{API}/issues/").split("/")
+        if not parts[0].isdecimal():
+            raise FixtureError(404, "Issue not found")
+        number = int(parts[0])
+        if method == "GET" and len(parts) == 1 and (value := self.get_issue(number)) is not None:
+            return 200, value | {"html_url": value["url"]}
+        if method == "PATCH" and len(parts) == 1:
+            value = self.require_issue(number)
+            state = body["state"].upper()
+            reason = body.get("state_reason", "reopened" if state == "OPEN" else "completed").upper()
+            self.move_issue(value, state, reason)
+            value.pop("status", None)
+            return 200, value
+        if method == "POST" and parts[1:] == ["comments"]:
+            value = self.require_issue(number)
+            comments = value["comments"]["nodes"]
+            comment = {"id": f"IC_{len(comments) + 1}", "author": actor(),
+                       "body": body["body"], "createdAt": now()}
+            value["comments"] = connection(comments + [comment])
+            return 201, comment
+        raise FixtureError(404, "Issue not found")
+
     def merge_stack(self, number, body):
         stacks = self.stacks_for(number)
         if not stacks:
@@ -385,13 +474,8 @@ class Repository:
                 "state": review["state"], "submitted_at": review["submittedAt"],
                 "html_url": review["url"], "user": {"login": review["author"]["login"]},
             }
-        if method == "GET" and path == f"{API}/issues/2":
-            value = issue()
-            return 200, {
-                "node_id": value["id"], "number": value["number"], "title": value["title"],
-                "body": value["body"], "html_url": value["url"], "state": "open",
-                "user": {"login": LOGIN}, "labels": [], "assignees": [],
-            }
+        if path == f"{API}/issues" or path.startswith(f"{API}/issues/"):
+            return self.issues_rest(method, path, body)
         return self.actions(method, path)
 
     def actions(self, method, path):

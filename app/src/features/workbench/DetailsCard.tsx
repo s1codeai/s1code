@@ -20,6 +20,7 @@ import { Crew, SideChats } from "./AgentCrew";
 import { ContextRow } from "./ContextRow";
 import { GitActions } from "./GitActions";
 import { PullRequestDetailsRow } from "./PullRequestPanel";
+import { IssueDetailsRow } from "../thread/Issues";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
 import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
@@ -220,13 +221,14 @@ const rowLabels: Record<DetailsRow, () => string> = {
   editor: () => t("details.row.editor"),
   branch: () => t("details.row.branch"),
   pr: () => t("workbench.pr"),
+  issues: () => t("issue.issues"),
   changes: () => t("details.row.changes"),
   git: () => t("git.action.label"),
   subagents: () => t("details.row.subagents"),
   context: () => t("details.row.context"),
 };
 
-const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "changes", "git", "subagents", "context"];
+const ROWS: DetailsRow[] = ["location", "editor", "branch", "pr", "issues", "changes", "git", "subagents", "context"];
 
 function RowsMenu() {
   return (
@@ -270,6 +272,11 @@ export function DetailsCard(props: { maxHeight: number }) {
                 </If>
                 <If when={detailsRowVisible("pr") ? thread().pullRequests[0] : null}>
                   {(pr) => <PullRequestDetailsRow thread={thread()} pr={pr()} />}
+                </If>
+                <If when={detailsRowVisible("issues")}>
+                  <Each of={thread().issues} key={(link) => link.url}>
+                    {(link) => <IssueDetailsRow thread={thread()} issue={link()} />}
+                  </Each>
                 </If>
                 <If when={detailsRowVisible("changes")}>
                   <ChangesRow thread={thread()} />

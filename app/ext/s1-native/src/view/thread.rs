@@ -15,6 +15,7 @@ use crate::codes::{
     ActionCode, CreationSource, DelegationStatus, InteractionMode, PendingRequestKind,
     PermissionMode, PullRequestState, ThreadStatus, WorktreeRecovery, WorktreeSetup,
 };
+use crate::issues::ThreadIssueView;
 use crate::workbench::GitRefView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -207,6 +208,7 @@ pub struct ThreadView {
     pub branch_drift: Option<BranchDriftView>,
     pub git_status: Option<GitStatusView>,
     pub pull_requests: Vec<PullRequestView>,
+    pub issues: Vec<ThreadIssueView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
     pub archived: bool,
@@ -308,6 +310,7 @@ pub fn thread(
             .map(Into::into)
             .collect(),
         context_updated_at: t.context_updated_at.bridge(),
+        issues: t.issues.iter().cloned().map(Into::into).collect(),
         pending_request: t
             .pending_request
             .as_ref()

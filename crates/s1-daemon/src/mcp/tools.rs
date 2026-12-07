@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod background;
 pub mod capabilities;
+mod issues;
 pub mod launch;
 pub mod manage;
 pub mod messaging;
@@ -77,10 +78,32 @@ s1_protocol::string_enum! {
         UnwatchPullRequest => "unwatch_pull_request",
         CiLogs => "ci_logs",
         CiRerun => "ci_rerun",
+        ListIssues => "list_issues",
+        ReadIssue => "read_issue",
+        CreateIssue => "create_issue",
+        CommentOnIssue => "comment_on_issue",
+        SetIssueState => "set_issue_state",
+        LinkIssue => "link_issue",
+        UnlinkIssue => "unlink_issue",
+        ListThreadIssues => "list_thread_issues",
     }
 }
 
 impl ToolName {
+    pub fn issue(self) -> bool {
+        matches!(
+            self,
+            Self::ListIssues
+                | Self::ReadIssue
+                | Self::CreateIssue
+                | Self::CommentOnIssue
+                | Self::SetIssueState
+                | Self::LinkIssue
+                | Self::UnlinkIssue
+                | Self::ListThreadIssues
+        )
+    }
+
     pub fn pull_request(self) -> bool {
         matches!(
             self,
@@ -325,6 +348,14 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::UnwatchPullRequest => encode(pull_requests::unwatch(cx, decode(args)?).await),
         ToolName::CiLogs => encode(pull_requests::ci_logs(cx, decode(args)?).await),
         ToolName::CiRerun => encode(pull_requests::ci_rerun(cx, decode(args)?).await),
+        ToolName::ListIssues => encode(issues::list(cx, decode(args)?).await),
+        ToolName::ReadIssue => encode(issues::read(cx, decode(args)?).await),
+        ToolName::CreateIssue => encode(issues::create(cx, decode(args)?).await),
+        ToolName::CommentOnIssue => encode(issues::comment(cx, decode(args)?).await),
+        ToolName::SetIssueState => encode(issues::set_state(cx, decode(args)?).await),
+        ToolName::LinkIssue => encode(issues::link(cx, decode(args)?).await),
+        ToolName::UnlinkIssue => encode(issues::unlink(cx, decode(args)?).await),
+        ToolName::ListThreadIssues => encode(issues::list_thread(cx, decode(args)?)),
     }
 }
 

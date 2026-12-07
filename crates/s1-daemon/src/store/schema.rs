@@ -298,6 +298,7 @@ const MIGRATIONS: &[(i64, Step)] = &[
              UPDATE threads SET local_checkout_branch = branch WHERE worktree_path IS NULL;")),
     (26, Step::Run(add_pull_request_columns)),
     (27, Step::Sql("ALTER TABLE projects ADD COLUMN worktree_sparse_patterns_path TEXT;")),
+    (28, Step::Sql("ALTER TABLE threads ADD COLUMN issues TEXT;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {

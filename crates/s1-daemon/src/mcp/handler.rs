@@ -49,7 +49,7 @@ impl ServerHandler for Handler {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let scope = self.pull_request_scope(scope_of(&context)?).await;
+        let scope = self.github_scope(scope_of(&context)?).await;
         Ok(ListToolsResult::with_all_items(catalog::visible(&scope)))
     }
 
@@ -60,7 +60,7 @@ impl ServerHandler for Handler {
     ) -> Result<CallToolResponse, McpError> {
         let scope = scope_of(&context)?;
         let scope = match tools::ToolName::parse(&request.name) {
-            Some(tool) if tool.pull_request() => self.pull_request_scope(scope).await,
+            Some(tool) if tool.pull_request() || tool.issue() => self.github_scope(scope).await,
             _ => scope,
         };
         let (Some(tool), Some(definition)) = (
@@ -109,7 +109,7 @@ impl ServerHandler for Handler {
 }
 
 impl Handler {
-    async fn pull_request_scope(&self, mut scope: Scope) -> Scope {
+    async fn github_scope(&self, mut scope: Scope) -> Scope {
         if self
             .engine
             .github_repository(&scope.thread_id)
@@ -117,6 +117,7 @@ impl Handler {
             .is_some()
         {
             scope.capabilities.insert(Capability::PullRequests);
+            scope.capabilities.insert(Capability::Issues);
         }
         scope
     }

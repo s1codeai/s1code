@@ -25,6 +25,9 @@ pub fn definitions() -> &'static [Tool] {
 }
 
 fn visible_to(name: &str, scope: &Scope) -> bool {
+    if ToolName::parse(name).is_some_and(ToolName::issue) {
+        return scope.has(Capability::Issues);
+    }
     match name {
         "s1_background_wait" => scope.has(Capability::BackgroundWait),
         "link_pull_request"
@@ -256,5 +259,19 @@ mod tests {
                 .count(),
             15
         );
+    }
+
+    #[test]
+    fn issue_tools_require_the_issue_capability() {
+        let issues = scope(&[Capability::Issues]);
+        let plain = scope(&[Capability::PullRequests]);
+        let mounted: Vec<_> = visible(&issues)
+            .into_iter()
+            .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::issue))
+            .collect();
+        assert_eq!(mounted.len(), 8);
+        for tool in mounted {
+            assert!(resolve(&tool.name, &plain).is_none());
+        }
     }
 }

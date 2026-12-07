@@ -302,6 +302,7 @@ mod tests {
             local_checkout_branch: None,
             git_status: None,
             pull_requests: Vec::new(),
+            issues: Vec::new(),
             context_updated_at: None,
             pending_request: None,
             archived: false,

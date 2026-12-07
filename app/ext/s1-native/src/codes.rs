@@ -1,10 +1,10 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
-use s1_protocol::pull_request::panel;
 use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
 };
+use s1_protocol::{issue, pull_request::panel};
 
 use crate::bridge::Bridge;
 
@@ -72,6 +72,8 @@ mirror!(
 );
 
 mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, Derived });
+
+mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
 
 mirror!(
     PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
