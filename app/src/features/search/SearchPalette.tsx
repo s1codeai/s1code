@@ -24,6 +24,7 @@ import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
+import { showPullRequests } from "../thread/PullRequests";
 import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
@@ -153,6 +154,10 @@ function workbenchCommands(active: ThreadView | undefined): PaletteCommand[] {
     { id: "action:details", label: detailsOpen() ? t("details.hide") : t("details.show"), group, shortcut: shortcuts.details, icon: "details", run: toggleDetails },
     { id: "action:maximize", label: t("workbench.maximize"), group, shortcut: shortcuts.maximize, icon: "maximize", run: toggleWorkbenchMaximized },
     ...(active && compactSupported(active) ? [compact] : []),
+    ...(active && isLive() && !active.archived ? [{
+      id: "action:pull-requests", label: t("pr.manage"), group, icon: "pull-request" as const,
+      run: () => showPullRequests(active),
+    }] : []),
     ...launcherEntries.map((entry): PaletteCommand => ({
       id: `action:launch-${entry.kind}`,
       label: entry.label(),

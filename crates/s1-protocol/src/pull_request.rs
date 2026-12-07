@@ -85,6 +85,19 @@ pub struct ThreadPullRequestKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadLinkPullRequestParams {
+    pub thread_id: ThreadId,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadUnlinkPullRequestParams {
+    pub thread_id: ThreadId,
+    #[serde(flatten)]
+    pub key: ThreadPullRequestKey,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestIdentity {
     #[serde(flatten)]
     pub key: ThreadPullRequestKey,
@@ -140,6 +153,82 @@ pub struct ThreadPullRequestLink {
     pub watch: Option<ThreadPullRequestWatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_watch: Option<ThreadPullRequestWatch>,
+}
+
+impl ThreadPullRequestKey {
+    pub fn matches(&self, other: &Self) -> bool {
+        self.number == other.number
+            && self.host.eq_ignore_ascii_case(&other.host)
+            && self.repository.eq_ignore_ascii_case(&other.repository)
+    }
+}
+
+impl GitStatusPullRequest {
+    pub fn branch_link(&self) -> Option<ThreadPullRequestLink> {
+        let (host, path) = self.url.strip_prefix("https://")?.split_once('/')?;
+        let (repository, number) = path.rsplit_once("/pull/")?;
+        if number.parse::<NonZeroU32>().ok()? != self.number {
+            return None;
+        }
+        let at = self.updated_at.clone().unwrap_or_default();
+        Some(ThreadPullRequestLink {
+            identity: PullRequestIdentity {
+                key: ThreadPullRequestKey {
+                    host: host.to_owned(),
+                    repository: repository.to_owned(),
+                    number: self.number,
+                },
+                url: self.url.clone(),
+            },
+            repository_web_url: None,
+            source: ThreadPullRequestLinkSource::Created,
+            linked_at: at.clone(),
+            snapshot: Some(ThreadPullRequestSnapshot {
+                state: self.state,
+                title: self.title.clone(),
+                head_branch: self.head_ref.clone(),
+                base_branch: self.base_ref.clone(),
+                is_draft: self.is_draft.unwrap_or_default(),
+                updated_at: self.updated_at.clone(),
+                synced_at: at,
+                closed_at: None,
+                merged_at: None,
+                author: None,
+                additions: None,
+                deletions: None,
+                changed_files: None,
+                review_decision: None,
+                checks_state: None,
+                mergeability: None,
+                rebase_required: None,
+            }),
+            stack: None,
+            watch: None,
+            ended_watch: None,
+        })
+    }
+}
+
+pub fn visible_pull_requests(thread: &crate::model::ThreadSummary) -> Vec<ThreadPullRequestLink> {
+    let mut links: Vec<_> = thread
+        .pull_requests
+        .iter()
+        .filter(|link| link.source != ThreadPullRequestLinkSource::StackDismissed)
+        .cloned()
+        .collect();
+    if let Some(branch) = thread
+        .git_status
+        .as_ref()
+        .and_then(|status| status.pr.as_deref())
+        .and_then(GitStatusPullRequest::branch_link)
+        && !thread
+            .pull_requests
+            .iter()
+            .any(|link| link.identity.key.matches(&branch.identity.key))
+    {
+        links.insert(0, branch);
+    }
+    links
 }
 
 crate::string_enum! {

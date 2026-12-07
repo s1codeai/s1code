@@ -17,6 +17,27 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [ "$file" = "app/visual/pr-links.test.tsx" ]; then
+  cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
+  python3 - "$root/scripts/fake-github.py" "$work/github.json" <<'PYTHON'
+import json
+import runpy
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[2])
+state = json.loads(path.read_text())
+repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
+repository.create({"head": "main", "base": "alternate", "title": "Repair parser"})
+path.write_text(json.dumps(state))
+PYTHON
+  mkfifo "$work/github-ready"
+  python3 "$root/scripts/fake-github.py" "$work/github.json" >"$work/github-ready" &
+  github_pid=$!
+  trap 'kill "$github_pid" 2>/dev/null || true; wait "$github_pid" 2>/dev/null || true; cleanup' EXIT
+  read -r S1_FAKE_GITHUB_URL <"$work/github-ready"
+  export S1_FAKE_GITHUB_URL
+fi
 case "$file" in
   app/App.test.tsx|app/visual/settings.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
@@ -83,6 +104,9 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/pr-links.test.tsx)
+    SEED_GIT=1 seed sandbox "fix parser"
+    git -C "$work/sandbox" remote add origin https://github.com/s1-test/demo.git ;;
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"

@@ -1,0 +1,266 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use s1_protocol::pull_request::tools::{
+    PullRequestNumbersByRepository, ReadPullRequestInput, UnlinkedPullRequests,
+};
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, PullRequestIdentity, PullRequestState, ThreadPullRequestKey,
+    ThreadPullRequestLink, ThreadPullRequestLinkSource, visible_pull_requests,
+};
+use s1_protocol::{ErrorCode, RpcError, ThreadId};
+use tokio::time::Instant;
+
+use crate::engine::Engine;
+use crate::forge::{
+    Error,
+    pull_requests::{Repository, parse_identity, timestamp},
+};
+use crate::git::Git;
+use crate::sync::LockExt;
+
+const LOOKUP_TTL: Duration = Duration::from_secs(30);
+type CacheKey = (String, String, String);
+type CacheValue = (Instant, Result<Option<GitStatusPullRequest>, Error>);
+type CacheEntry = Arc<tokio::sync::Mutex<Option<CacheValue>>>;
+
+#[derive(Default)]
+pub(crate) struct BranchCache(Mutex<HashMap<CacheKey, CacheEntry>>);
+
+impl Engine {
+    pub(crate) async fn github_repository(&self, thread: &ThreadId) -> Option<Repository> {
+        let root = self.runtime_shared().checkout_path(thread).ok()?;
+        let path = self.launcher().env().get("PATH").map(String::as_str);
+        Git::new(&root, path).github_repository().await
+    }
+
+    pub(crate) async fn branch_pull_request(
+        &self,
+        repo: &Repository,
+        branch: &str,
+    ) -> Result<Option<GitStatusPullRequest>, Error> {
+        let key = (
+            repo.host.as_str().to_owned(),
+            repo.name_with_owner(),
+            branch.to_owned(),
+        );
+        let entry = {
+            let mut cache = self.pull_requests.0.locked();
+            cache.retain(|_, slot| {
+                Arc::strong_count(slot) > 1
+                    || slot.try_lock().map_or(true, |value| {
+                        value
+                            .as_ref()
+                            .is_some_and(|(sampled, _)| sampled.elapsed() < LOOKUP_TTL)
+                    })
+            });
+            cache.entry(key).or_default().clone()
+        };
+        let mut value = entry.lock().await;
+        if let Some((sampled, status)) = value.as_ref()
+            && sampled.elapsed() < LOOKUP_TTL
+        {
+            return status.clone();
+        }
+        let result = self.forge().branch_pull_request(repo, branch).await;
+        *value = Some((Instant::now(), result.clone()));
+        result
+    }
+
+    pub(crate) fn link_pull_requests(
+        self: &Arc<Self>,
+        thread: &ThreadId,
+        identities: &[PullRequestIdentity],
+        source: ThreadPullRequestLinkSource,
+    ) -> Result<Vec<bool>, RpcError> {
+        let linked_at = timestamp(self.clock().now_ms());
+        let (results, updated) = self
+            .store()
+            .update_pull_requests(thread, |summary| {
+                identities
+                    .iter()
+                    .map(|identity| {
+                        if summary.pull_requests.iter().any(|link| {
+                            link.identity.key.matches(&identity.key)
+                                && link.source != ThreadPullRequestLinkSource::StackDismissed
+                        }) {
+                            return true;
+                        }
+                        let snapshot = summary
+                            .git_status
+                            .as_ref()
+                            .and_then(|status| status.pr.as_deref())
+                            .and_then(GitStatusPullRequest::branch_link)
+                            .filter(|link| link.identity.key.matches(&identity.key))
+                            .and_then(|link| link.snapshot);
+                        summary
+                            .pull_requests
+                            .retain(|link| !link.identity.key.matches(&identity.key));
+                        summary.pull_requests.push(ThreadPullRequestLink {
+                            identity: identity.clone(),
+                            linked_at: linked_at.clone(),
+                            source,
+                            snapshot,
+                            repository_web_url: None,
+                            stack: None,
+                            watch: None,
+                            ended_watch: None,
+                        });
+                        false
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .map_err(RpcError::internal)?;
+        if let Some(updated) = updated {
+            self.hub().thread_upserted(&updated);
+            self.refresh_linked_pull_requests(
+                thread.clone(),
+                linked_at,
+                identities
+                    .iter()
+                    .zip(&results)
+                    .filter_map(|(identity, already_linked)| {
+                        (!already_linked).then_some(identity.key.clone())
+                    })
+                    .collect(),
+            );
+        }
+        Ok(results)
+    }
+
+    fn refresh_linked_pull_requests(
+        self: &Arc<Self>,
+        thread: ThreadId,
+        linked_at: String,
+        keys: Vec<ThreadPullRequestKey>,
+    ) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            for key in keys {
+                let Some(repo) = Repository::new(&key.host, &key.repository) else {
+                    continue;
+                };
+                let input = ReadPullRequestInput {
+                    target: Default::default(),
+                    include: None,
+                    include_resolved: None,
+                    cursor: None,
+                };
+                match engine.forge().pull_request(&repo, key.number, &input).await {
+                    Ok(pull) => {
+                        let updated = engine.store().update_pull_requests(&thread, |summary| {
+                            if let Some(link) = summary.pull_requests.iter_mut().find(|link| {
+                                link.identity.key.matches(&key)
+                                    && link.linked_at == linked_at
+                                    && link.source != ThreadPullRequestLinkSource::StackDismissed
+                            }) {
+                                link.snapshot = Some(pull.snapshot);
+                            }
+                        });
+                        match updated {
+                            Ok(((), Some(thread))) => engine.hub().thread_upserted(&thread),
+                            Ok(((), None)) => {}
+                            Err(error) => {
+                                tracing::warn!(thread_id = %thread, %error, "could not record pull request status")
+                            }
+                        };
+                    }
+                    Err(error) => {
+                        tracing::debug!(thread_id = %thread, reason = %error.reason(), "could not refresh pull request status")
+                    }
+                }
+            }
+        });
+    }
+
+    pub(crate) fn unlink_pull_request(
+        &self,
+        thread: &ThreadId,
+        key: &ThreadPullRequestKey,
+    ) -> Result<bool, RpcError> {
+        let (removed, updated) = self
+            .store()
+            .update_pull_requests(thread, |summary| {
+                let Some(link) = visible_pull_requests(summary)
+                    .into_iter()
+                    .find(|link| link.identity.key.matches(key))
+                else {
+                    return false;
+                };
+                dismiss(summary, link);
+                true
+            })
+            .map_err(RpcError::internal)?;
+        if let Some(updated) = updated {
+            self.hub().thread_upserted(&updated);
+        }
+        Ok(removed)
+    }
+
+    pub(crate) fn unlink_pull_requests(
+        &self,
+        thread: &ThreadId,
+        states: &[PullRequestState],
+    ) -> Result<(Vec<UnlinkedPullRequests>, u32, u32), RpcError> {
+        let (result, updated) = self
+            .store()
+            .update_pull_requests(thread, |summary| {
+                let links = visible_pull_requests(summary);
+                let total = links.len() as u32;
+                let mut count = 0;
+                let mut groups: Vec<UnlinkedPullRequests> = Vec::new();
+                for link in links {
+                    let Some(snapshot) = link.snapshot.as_ref() else {
+                        continue;
+                    };
+                    let state = snapshot.state;
+                    if !states.contains(&state) {
+                        continue;
+                    }
+                    let key = &link.identity.key;
+                    if let Some(group) = groups.iter_mut().find(|group| {
+                        group.state == state
+                            && group.repository.host.eq_ignore_ascii_case(&key.host)
+                            && group
+                                .repository
+                                .repository
+                                .eq_ignore_ascii_case(&key.repository)
+                    }) {
+                        group.repository.numbers.push(key.number);
+                    } else {
+                        groups.push(UnlinkedPullRequests {
+                            repository: PullRequestNumbersByRepository {
+                                host: key.host.clone(),
+                                repository: key.repository.clone(),
+                                numbers: vec![key.number],
+                            },
+                            state,
+                        });
+                    }
+                    count += 1;
+                    dismiss(summary, link);
+                }
+                (groups, count, total - count)
+            })
+            .map_err(RpcError::internal)?;
+        if let Some(updated) = updated {
+            self.hub().thread_upserted(&updated);
+        }
+        Ok(result)
+    }
+}
+
+fn dismiss(summary: &mut s1_protocol::model::ThreadSummary, mut link: ThreadPullRequestLink) {
+    summary
+        .pull_requests
+        .retain(|existing| !existing.identity.key.matches(&link.identity.key));
+    link.source = ThreadPullRequestLinkSource::StackDismissed;
+    link.watch = None;
+    summary.pull_requests.push(link);
+}
+
+pub(crate) fn parse_link(value: &str) -> Result<PullRequestIdentity, RpcError> {
+    parse_identity(value)
+        .ok_or_else(|| RpcError::new(ErrorCode::InvalidParams).with("field", "url"))
+}

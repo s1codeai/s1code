@@ -2,7 +2,7 @@ import { Client } from "s1-native";
 import { currentEnvId, currentThreadId, openThread, preferredProject, setPreferredProject, startNewThread } from "./selection";
 import { EFFORT_LEVELS, modelOf } from "./models";
 import { agentOf, LOCAL, NO_WORKSPACE } from "./session";
-import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
+import type { ActionResult, AgentView, AnswerView, ApprovalView, Decision, ModelSelectionView, PermissionMode, ProjectView, PullRequestView, ThreadRef, ThreadView, WorkspaceRequest } from "./types";
 
 export const composerDrafts = {
   restore: (json: string) => Client.draftsRestore(json),
@@ -25,6 +25,9 @@ export const projectWorktreeOptions = (project: ProjectView) => Client.projectWo
 export const restoreThread = (thread: ThreadView) => Client.setArchived(thread.envId, thread.threadId, false);
 export const setPinned = (thread: ThreadView, pinned: boolean) => Client.setPinned(thread.envId, thread.threadId, pinned);
 export const renameThread = (thread: ThreadView, title: string) => Client.renameThread(thread.envId, thread.threadId, title);
+export const linkPullRequest = (thread: ThreadRef, url: string) => Client.linkPullRequest(thread.envId, thread.threadId, url);
+export const unlinkPullRequest = (thread: ThreadRef, pr: PullRequestView) =>
+  Client.unlinkPullRequest(thread.envId, thread.threadId, pr.host, pr.repository, pr.number);
 export const setThreadPlan = (thread: ThreadView, plan: boolean) =>
   Client.setInteractionMode(thread.envId, thread.threadId, plan ? "plan" : "default");
 

@@ -17,6 +17,7 @@ import { finishThreadRename } from "../sidebar/actions";
 import { ThreadMenu } from "../sidebar/ThreadMenu";
 import { threadTitle } from "../../shared/names";
 import { shortcuts } from "../../shared/shortcuts";
+import { PullRequestChip } from "./PullRequests";
 
 function titleText(): string {
   const thread = currentThread();
@@ -55,6 +56,7 @@ export function Topbar() {
           <>
             <ThreadTitle thread={thread()} />
             <EnvIndicator testID="thread-env" envId={thread().envId} />
+            <PullRequestChip thread={thread()} />
           </>
         )}
       </If>

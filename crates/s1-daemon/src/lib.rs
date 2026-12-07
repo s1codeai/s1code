@@ -9,6 +9,7 @@ pub mod forge;
 pub mod git;
 mod http;
 pub mod mcp;
+mod pull_requests;
 pub mod rpc;
 pub mod runtime;
 pub mod scratch;

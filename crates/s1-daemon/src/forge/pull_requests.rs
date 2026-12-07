@@ -1,0 +1,798 @@
+use std::collections::BTreeSet;
+use std::num::NonZeroU32;
+
+use reqwest::Url;
+use s1_protocol::pull_request::tools::{
+    PullRequestCheckCounts, PullRequestCommentKind, PullRequestReadSection, ReadPullRequestComment,
+    ReadPullRequestConversation, ReadPullRequestConversationComment, ReadPullRequestDiff,
+    ReadPullRequestInput, ReadPullRequestResult, ReadPullRequestReviewThread,
+};
+use s1_protocol::pull_request::{
+    GitStatusPullRequest, PullRequestActor, PullRequestCheck, PullRequestCheckStatus,
+    PullRequestChecksState, PullRequestIdentity, PullRequestMergeability,
+    PullRequestReviewDecision, PullRequestState, ThreadPullRequestKey, ThreadPullRequestSnapshot,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
+
+const BRANCH_QUERY: &str =
+    "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 20, headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { number title url state isDraft baseRefName headRefName updatedAt }
+    }
+  }
+}";
+const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!, $number: Int!,
+    $headRef: String!, $threads: Boolean!, $comments: Boolean!,
+    $reviews: Boolean!, $afterThreads: String, $afterComments: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number title url body state isDraft baseRefName headRefName headRefOid updatedAt closedAt mergedAt
+      author { login avatarUrl ... on User { name } }
+      additions deletions changedFiles mergeable reviewDecision autoMergeRequest { mergeMethod }
+      baseRef { compare(headRef: $headRef) { behindBy } }
+      reviewThreads(first: 100, after: $afterThreads) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id path line isResolved isOutdated
+          comments(first: 20) @include(if: $threads) {
+            pageInfo { hasNextPage }
+            nodes { id body createdAt author { login } }
+          }
+        }
+      }
+      comments(first: 100, after: $afterComments) @include(if: $comments) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id body createdAt author { login } }
+      }
+      reviews(first: 100) @include(if: $reviews) {
+        nodes { id body submittedAt state author { login } }
+      }
+      commits(last: 1) {
+        nodes { commit { statusCheckRollup { contexts(first: 100) {
+          pageInfo { hasNextPage }
+          nodes { __typename
+            ... on CheckRun { name status conclusion detailsUrl }
+            ... on StatusContext { context state targetUrl description }
+          }
+        } } } }
+      }
+    }
+  }
+}";
+
+#[derive(Clone)]
+pub(crate) struct Repository {
+    pub host: GitHubHost,
+    pub owner: String,
+    pub name: String,
+}
+
+fn valid_segment(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && !matches!(value, "." | "..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+impl Repository {
+    pub fn new(host: &str, repository: &str) -> Option<Self> {
+        let host = GitHubHost::parse(host).ok()?;
+        let (owner, name) = repository.split_once('/')?;
+        let name = name.strip_suffix(".git").unwrap_or(name);
+        (valid_segment(owner) && valid_segment(name)).then(|| Self {
+            host,
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+        })
+    }
+
+    pub fn from_remote(remote: &str) -> Option<Self> {
+        let repo = if remote.contains("://") {
+            let url = Url::parse(remote).ok()?;
+            if !matches!(url.scheme(), "https" | "http" | "ssh" | "git") {
+                return None;
+            }
+            Self::new(url.host_str()?, url.path().trim_matches('/'))?
+        } else {
+            let (host, path) = remote.split_once(':')?;
+            let (_, host) = host.rsplit_once('@')?;
+            Self::new(host, path.trim_matches('/'))?
+        };
+        recognizes_github(&repo.host).then_some(repo)
+    }
+
+    pub fn name_with_owner(&self) -> String {
+        format!("{}/{}", self.owner, self.name)
+    }
+
+    pub fn identity(&self, number: NonZeroU32) -> PullRequestIdentity {
+        let host = self.host.as_str().to_owned();
+        let repository = self.name_with_owner();
+        let url = format!("https://{host}/{repository}/pull/{number}");
+        PullRequestIdentity {
+            key: ThreadPullRequestKey {
+                host,
+                repository,
+                number,
+            },
+            url,
+        }
+    }
+}
+
+fn recognizes_github(host: &GitHubHost) -> bool {
+    host.cloud() || host.as_str().split('.').any(|label| label == "github")
+}
+
+pub(crate) fn parse_identity(value: &str) -> Option<PullRequestIdentity> {
+    let url = Url::parse(value.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let mut segments = url.path_segments()?;
+    let owner = segments.next()?;
+    let name = segments.next()?;
+    if segments.next()? != "pull" {
+        return None;
+    }
+    let number = segments.next()?.parse().ok()?;
+    let repo = Repository::new(url.host_str()?, &format!("{owner}/{name}"))?;
+    recognizes_github(&repo.host).then_some(repo.identity(number))
+}
+
+pub(crate) fn custom_identity(
+    url: &str,
+    repository: &Repository,
+    number: NonZeroU32,
+) -> Option<PullRequestIdentity> {
+    let parsed = Url::parse(url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || parsed.host_str()? != repository.host.as_str()
+    {
+        return None;
+    }
+    let mut identity = repository.identity(number);
+    identity.url = parsed.into();
+    Some(identity)
+}
+
+pub(crate) fn same_key(a: &ThreadPullRequestKey, b: &ThreadPullRequestKey) -> bool {
+    a.matches(b)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum State {
+    Open,
+    Closed,
+    Merged,
+}
+
+impl From<State> for PullRequestState {
+    fn from(state: State) -> Self {
+        match state {
+            State::Open => Self::Open,
+            State::Closed => Self::Closed,
+            State::Merged => Self::Merged,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Node {
+    number: NonZeroU32,
+    title: String,
+    url: String,
+    state: State,
+    is_draft: bool,
+    base_ref_name: String,
+    head_ref_name: String,
+    updated_at: Option<String>,
+    body: Option<String>,
+    author: Option<Actor>,
+    head_ref_oid: Option<String>,
+    mergeable: Option<String>,
+    review_decision: Option<String>,
+    additions: Option<u32>,
+    deletions: Option<u32>,
+    changed_files: Option<u32>,
+    closed_at: Option<String>,
+    merged_at: Option<String>,
+    auto_merge_request: Option<serde_json::Value>,
+    base_ref: Option<BaseRef>,
+    commits: Option<Nodes<Commit>>,
+    comments: Option<Nodes<Comment>>,
+    reviews: Option<Nodes<Comment>>,
+    review_threads: Option<Nodes<ReviewThread>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Nodes<T> {
+    nodes: Vec<T>,
+    page_info: Option<Page>,
+}
+
+impl<T> Nodes<T> {
+    fn has_more(&self) -> bool {
+        self.page_info
+            .as_ref()
+            .is_some_and(|page| page.has_next_page)
+    }
+
+    fn cursor(&self) -> Option<String> {
+        self.page_info
+            .as_ref()
+            .filter(|page| page.has_next_page)?
+            .end_cursor
+            .clone()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BranchAnswer {
+    repository: Option<BranchRepo>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BranchRepo {
+    pull_requests: Nodes<Node>,
+}
+
+#[derive(Deserialize)]
+struct DetailAnswer {
+    repository: Option<DetailRepo>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DetailRepo {
+    pull_request: Option<Node>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ActivityCursor {
+    threads: Option<String>,
+    comments: Option<String>,
+}
+
+impl ActivityCursor {
+    fn read(cursor: Option<&str>) -> Result<Option<Self>, Error> {
+        match cursor {
+            None => Ok(None),
+            Some(value) if value.starts_with("diff:") => Ok(None),
+            Some(value) => {
+                let payload = value.strip_prefix("conversation:").ok_or(Error::Invalid)?;
+                serde_json::from_str(payload)
+                    .map(Some)
+                    .map_err(|_| Error::Invalid)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Actor {
+    login: String,
+    name: Option<String>,
+    avatar_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BaseRef {
+    compare: Option<Comparison>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Comparison {
+    behind_by: u32,
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    commit: CommitChecks,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommitChecks {
+    status_check_rollup: Option<Rollup>,
+}
+#[derive(Deserialize)]
+struct Rollup {
+    contexts: Nodes<Check>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "__typename", rename_all_fields = "camelCase")]
+enum Check {
+    CheckRun {
+        name: String,
+        status: String,
+        conclusion: Option<String>,
+        details_url: Option<String>,
+    },
+    StatusContext {
+        context: String,
+        state: String,
+        target_url: Option<String>,
+        description: Option<String>,
+    },
+}
+
+impl From<Check> for PullRequestCheck {
+    fn from(value: Check) -> Self {
+        let (name, status, url, description) = match value {
+            Check::CheckRun {
+                name,
+                status,
+                conclusion,
+                details_url,
+            } => (name, conclusion.unwrap_or(status), details_url, None),
+            Check::StatusContext {
+                context,
+                state,
+                target_url,
+                description,
+            } => (context, state, target_url, description),
+        };
+        let status = match status.as_str() {
+            "SUCCESS" => PullRequestCheckStatus::Success,
+            "FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE" | "STALE" => {
+                PullRequestCheckStatus::Failure
+            }
+            "ACTION_REQUIRED" => PullRequestCheckStatus::ActionRequired,
+            "SKIPPED" => PullRequestCheckStatus::Skipped,
+            "NEUTRAL" => PullRequestCheckStatus::Neutral,
+            "CANCELLED" => PullRequestCheckStatus::Cancelled,
+            _ => PullRequestCheckStatus::Pending,
+        };
+        Self {
+            name,
+            status,
+            url,
+            description,
+            required: None,
+            placeholder: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Comment {
+    id: String,
+    body: String,
+    author: Option<Actor>,
+    created_at: Option<String>,
+    submitted_at: Option<String>,
+    state: Option<String>,
+}
+
+impl Comment {
+    fn read(self) -> ReadPullRequestComment {
+        ReadPullRequestComment {
+            author: self.author.map(|actor| actor.login),
+            body: self.body,
+            created_at: self.created_at.or(self.submitted_at).unwrap_or_default(),
+        }
+    }
+
+    fn conversation(self, kind: PullRequestCommentKind) -> ReadPullRequestConversationComment {
+        let id = self.id.clone();
+        let review_state = self.state.clone();
+        ReadPullRequestConversationComment {
+            comment: self.read(),
+            id,
+            kind,
+            path: None,
+            review_state,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewThread {
+    id: String,
+    path: String,
+    line: Option<NonZeroU32>,
+    is_resolved: bool,
+    is_outdated: bool,
+    comments: Option<Nodes<Comment>>,
+}
+
+impl From<ReviewThread> for ReadPullRequestReviewThread {
+    fn from(value: ReviewThread) -> Self {
+        let more_comments = value.comments.as_ref().is_some_and(Nodes::has_more);
+        let comments = value
+            .comments
+            .into_iter()
+            .flat_map(|items| items.nodes)
+            .map(Comment::read)
+            .collect();
+        Self {
+            id: value.id,
+            path: value.path,
+            line: value.line,
+            is_resolved: value.is_resolved,
+            is_outdated: value.is_outdated,
+            comments,
+            more_comments,
+        }
+    }
+}
+
+pub(crate) struct PullRequest {
+    pub status: GitStatusPullRequest,
+    pub snapshot: ThreadPullRequestSnapshot,
+    node: Node,
+}
+
+fn read_status(node: &Node) -> PullRequestState {
+    match node.state {
+        State::Open => PullRequestState::Open,
+        State::Closed => PullRequestState::Closed,
+        State::Merged => PullRequestState::Merged,
+    }
+}
+
+impl Node {
+    fn checks(&mut self) -> (Vec<PullRequestCheck>, bool) {
+        let contexts = self
+            .commits
+            .take()
+            .and_then(|commits| commits.nodes.into_iter().last())
+            .and_then(|last| last.commit.status_check_rollup)
+            .map(|rollup| rollup.contexts);
+        let truncated = contexts.as_ref().is_some_and(Nodes::has_more);
+        let runs = contexts
+            .into_iter()
+            .flat_map(|items| items.nodes)
+            .map(Into::into)
+            .collect();
+        (runs, truncated)
+    }
+
+    fn mergeability(&self) -> Option<PullRequestMergeability> {
+        match self.mergeable.as_deref() {
+            Some("MERGEABLE") => Some(PullRequestMergeability::Mergeable),
+            Some("CONFLICTING") => Some(PullRequestMergeability::Conflicting),
+            Some("UNKNOWN") => Some(PullRequestMergeability::Unknown),
+            _ => None,
+        }
+    }
+
+    fn status(&self, repo: &Repository) -> GitStatusPullRequest {
+        GitStatusPullRequest {
+            number: self.number,
+            title: self.title.clone(),
+            url: parse_identity(&self.url)
+                .filter(|url| same_key(&url.key, &repo.identity(self.number).key))
+                .map_or_else(|| repo.identity(self.number).url, |url| url.url),
+            base_ref: self.base_ref_name.clone(),
+            head_ref: self.head_ref_name.clone(),
+            state: read_status(self),
+            is_draft: Some(self.is_draft),
+            updated_at: self.updated_at.clone(),
+        }
+    }
+
+    fn detail(self, repo: &Repository, observed_at: String) -> PullRequest {
+        let status = self.status(repo);
+        let snapshot = ThreadPullRequestSnapshot {
+            state: status.state,
+            title: self.title.clone(),
+            head_branch: self.head_ref_name.clone(),
+            base_branch: self.base_ref_name.clone(),
+            is_draft: self.is_draft,
+            updated_at: self.updated_at.clone(),
+            synced_at: observed_at,
+            author: self.author.as_ref().map(|actor| PullRequestActor {
+                is_bot: None,
+                login: actor.login.clone(),
+                name: actor.name.clone(),
+                avatar_url: actor.avatar_url.clone(),
+            }),
+            closed_at: self.closed_at.clone(),
+            merged_at: self.merged_at.clone(),
+            additions: self.additions,
+            deletions: self.deletions,
+            changed_files: self.changed_files,
+            review_decision: match self.review_decision.as_deref() {
+                Some("APPROVED") => Some(PullRequestReviewDecision::Approved),
+                Some("CHANGES_REQUESTED") => Some(PullRequestReviewDecision::ChangesRequested),
+                Some("REVIEW_REQUIRED") => Some(PullRequestReviewDecision::ReviewRequired),
+                _ => None,
+            },
+            checks_state: None::<PullRequestChecksState>,
+            mergeability: self.mergeability(),
+            rebase_required: None,
+        };
+        PullRequest {
+            status,
+            snapshot,
+            node: self,
+        }
+    }
+}
+
+pub(crate) fn timestamp(millis: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000)
+        .ok()
+        .and_then(|date| {
+            date.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned())
+}
+
+impl Forge {
+    pub(crate) async fn branch_pull_request(
+        &self,
+        repo: &Repository,
+        branch: &str,
+    ) -> Result<Option<GitStatusPullRequest>, Error> {
+        let answer: BranchAnswer = self
+            .graphql(
+                &repo.host,
+                Priority::Background,
+                &GraphQlRequest {
+                    query: BRANCH_QUERY,
+                    operation_name: "PullRequestsByHead",
+                    variables: json!({"owner": repo.owner, "name": repo.name, "head": branch}),
+                },
+            )
+            .await?;
+        let Some(repository) = answer.repository else {
+            return Ok(None);
+        };
+        let mut nodes = repository
+            .pull_requests
+            .nodes
+            .into_iter()
+            .filter(|node| node.head_ref_name == branch);
+        let first = nodes.next();
+        let selected = match first {
+            Some(node) if matches!(node.state, State::Open) => Some(node),
+            node => nodes
+                .find(|node| matches!(node.state, State::Open))
+                .or(node),
+        };
+        Ok(selected.map(|node| node.status(repo)))
+    }
+
+    pub(crate) async fn pull_request(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        input: &ReadPullRequestInput,
+    ) -> Result<PullRequest, Error> {
+        let cursor = ActivityCursor::read(input.cursor.as_deref())?;
+        let sections = input.include.as_deref().unwrap_or_default();
+        let threads = sections.contains(&PullRequestReadSection::Threads)
+            && cursor
+                .as_ref()
+                .is_none_or(|cursor| cursor.threads.is_some());
+        let comments = sections.contains(&PullRequestReadSection::Comments)
+            && cursor
+                .as_ref()
+                .is_none_or(|cursor| cursor.comments.is_some());
+        let answer: DetailAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
+            query: CORE_QUERY, operation_name: "PullRequestCore",
+            variables: json!({
+                "owner": repo.owner, "name": repo.name, "number": number,
+                "headRef": format!("refs/pull/{number}/head"),
+                "threads": threads, "comments": comments, "reviews": comments && cursor.is_none(),
+                "afterThreads": cursor.as_ref().and_then(|cursor| cursor.threads.as_deref()),
+                "afterComments": cursor.as_ref().and_then(|cursor| cursor.comments.as_deref()),
+            }),
+        }).await?;
+        let node = answer
+            .repository
+            .and_then(|repo| repo.pull_request)
+            .filter(|node| node.number == number)
+            .ok_or(Error::NotFound)?;
+        Ok(node.detail(repo, timestamp(self.clock.now_ms())))
+    }
+
+    pub(crate) async fn read_pull_request(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        input: &ReadPullRequestInput,
+    ) -> Result<ReadPullRequestResult, Error> {
+        let sections: BTreeSet<_> = input
+            .include
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|section| section.as_str())
+            .collect();
+        let mut detail = self.pull_request(repo, number, input).await?;
+        let diff = if sections.contains("diff") {
+            let number = number.to_string();
+            let bytes = self
+                .rest_with_accept(
+                    &repo.host,
+                    RestRequest::get(&["repos", &repo.owner, &repo.name, "pulls", &number]),
+                    "application/vnd.github.diff",
+                )
+                .await?;
+            Some(diff_page(bytes, input.cursor.as_deref())?)
+        } else {
+            None
+        };
+        let body = sections
+            .contains("body")
+            .then(|| detail.node.body.take().unwrap_or_default());
+        let unresolved_threads = detail.node.review_threads.as_ref().map_or(0, |threads| {
+            u32::try_from(
+                threads
+                    .nodes
+                    .iter()
+                    .filter(|thread| !thread.is_resolved)
+                    .count(),
+            )
+            .unwrap_or(u32::MAX)
+        });
+        let unresolved_threads_truncated = detail
+            .node
+            .review_threads
+            .as_ref()
+            .is_some_and(Nodes::has_more);
+        let (runs, incomplete) = detail.node.checks();
+        let checks = check_counts(&runs, incomplete);
+        let conversation = conversation(
+            &mut detail.node,
+            &sections,
+            input.include_resolved.unwrap_or(false),
+            ActivityCursor::read(input.cursor.as_deref())?.as_ref(),
+        )?;
+        Ok(ReadPullRequestResult {
+            identity: repo.identity(number),
+            title: detail.status.title,
+            state: detail.status.state,
+            is_draft: detail.snapshot.is_draft,
+            visibility: None,
+            author: detail.node.author.map(|author| author.login),
+            head_branch: detail.status.head_ref,
+            base_branch: detail.status.base_ref,
+            head_sha: detail.node.head_ref_oid,
+            mergeability: detail
+                .snapshot
+                .mergeability
+                .unwrap_or(PullRequestMergeability::Unknown),
+            behind_by: detail
+                .node
+                .base_ref
+                .and_then(|base| base.compare)
+                .map(|compare| compare.behind_by),
+            auto_merge_enabled: Some(detail.node.auto_merge_request.is_some()),
+            checks,
+            unresolved_threads,
+            unresolved_threads_truncated: unresolved_threads_truncated.then_some(true),
+            body,
+            check_runs: sections.contains("checks").then_some(runs),
+            conversation,
+            diff,
+        })
+    }
+}
+
+fn diff_page(bytes: Vec<u8>, cursor: Option<&str>) -> Result<ReadPullRequestDiff, Error> {
+    let patch = String::from_utf8(bytes).map_err(|_| Error::Invalid)?;
+    let start = cursor
+        .and_then(|cursor| cursor.strip_prefix("diff:"))
+        .map(|offset| offset.parse::<usize>().map_err(|_| Error::Invalid))
+        .transpose()?
+        .unwrap_or_default();
+    if !patch.is_char_boundary(start) {
+        return Err(Error::Invalid);
+    }
+    let end = patch.floor_char_boundary((start + 32_000).min(patch.len()));
+    let truncated = end < patch.len();
+    Ok(ReadPullRequestDiff {
+        patch: patch[start..end].to_owned(),
+        truncated,
+        next_cursor: truncated.then(|| format!("diff:{end}")),
+    })
+}
+
+fn check_counts(checks: &[PullRequestCheck], incomplete: bool) -> PullRequestCheckCounts {
+    let mut counts = PullRequestCheckCounts {
+        passed: 0,
+        pending: 0,
+        failed: Vec::new(),
+        incomplete: incomplete.then_some(true),
+    };
+    for check in checks {
+        match check.status {
+            PullRequestCheckStatus::Success
+            | PullRequestCheckStatus::Skipped
+            | PullRequestCheckStatus::Neutral => counts.passed += 1,
+            PullRequestCheckStatus::Pending | PullRequestCheckStatus::ActionRequired => {
+                counts.pending += 1
+            }
+            PullRequestCheckStatus::Failure | PullRequestCheckStatus::Cancelled => {
+                counts.failed.push(check.name.clone())
+            }
+        }
+    }
+    counts
+}
+
+fn conversation(
+    node: &mut Node,
+    sections: &BTreeSet<&str>,
+    include_resolved: bool,
+    cursor: Option<&ActivityCursor>,
+) -> Result<Option<ReadPullRequestConversation>, Error> {
+    if !sections.contains("threads") && !sections.contains("comments") {
+        return Ok(None);
+    }
+    let threads = (sections.contains("threads")
+        && cursor.is_none_or(|cursor| cursor.threads.is_some()))
+    .then(|| node.review_threads.take())
+    .flatten();
+    let comments = (sections.contains("comments")
+        && cursor.is_none_or(|cursor| cursor.comments.is_some()))
+    .then(|| node.comments.take())
+    .flatten();
+    let next = ActivityCursor {
+        threads: threads.as_ref().and_then(Nodes::cursor),
+        comments: comments.as_ref().and_then(Nodes::cursor),
+    };
+    let next_cursor = (next.threads.is_some() || next.comments.is_some())
+        .then(|| serde_json::to_string(&next).map(|json| format!("conversation:{json}")))
+        .transpose()
+        .map_err(|_| Error::Invalid)?;
+    let review_threads = sections.contains("threads").then(|| {
+        threads
+            .into_iter()
+            .flat_map(|page| page.nodes)
+            .filter(|thread| include_resolved || !thread.is_resolved)
+            .map(Into::into)
+            .collect()
+    });
+    let comments = sections.contains("comments").then(|| {
+        comments
+            .into_iter()
+            .flat_map(|page| page.nodes)
+            .map(|comment| comment.conversation(PullRequestCommentKind::IssueComment))
+            .chain(
+                node.reviews
+                    .take()
+                    .into_iter()
+                    .flat_map(|page| page.nodes)
+                    .map(|review| review.conversation(PullRequestCommentKind::Review)),
+            )
+            .collect()
+    });
+    Ok(Some(ReadPullRequestConversation {
+        review_threads,
+        comments,
+        truncated: next_cursor.is_some(),
+        next_cursor,
+    }))
+}
