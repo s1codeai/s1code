@@ -2,6 +2,7 @@ mod action_progress;
 pub(crate) mod actions;
 pub(crate) mod branch_name;
 mod diff;
+pub(crate) mod head_watch;
 pub(crate) mod porcelain;
 pub mod process;
 pub(crate) mod repo;
@@ -368,6 +369,7 @@ impl Git {
             ahead_of_default,
             working_tree: Some(working_tree?),
             branch_changes,
+            refs_revision: None,
         }))
     }
 

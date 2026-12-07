@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「路线图条目指向当前路径」**（已采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 78/149，进行中 3。
+**窗口内总进度**：🔄 进行中 · 已完成 79/149，进行中 3。
 
 ### 执行顺序
 
@@ -90,7 +90,7 @@
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 1 周（12-01 → 12-07） | M5 | ✅ 已完成 · 已完成 15/15 |
-| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 3/21 |
+| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 4/21 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | ⬜ 未开始 · 已完成 0/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ⬜ 未开始 · 已完成 0/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | ⬜ 未开始 · 已完成 0/7 |
@@ -122,7 +122,6 @@
 
 | 状态 | 条目 | 任务 | 块 |
 | :--- | :--- | :--- | :--- |
-| ⬜ 未开始 | `M16.2` | HEAD 监听与分支即时更新 | `B1` |
 | ⬜ 未开始 | `M7.H1` | 假 GitHub 与 `/pr` 系列场景 | `B6` |
 | ⬜ 未开始 | `M16.6` | 分支列表、切换与新建 | `B2` |
 | ⬜ 未开始 | `M16.7` | 分支选择器 | `B2` |
@@ -132,6 +131,7 @@
 | ⬜ 未开始 | `M3a.H1` | 双 Daemon 测试架与 `/remote` 场景 | `B9` |
 | ⬜ 未开始 | `M16.5` | `git.pull` 结果体 | `B1` |
 | ⬜ 未开始 | `M16.4` | 自动 pull | `B1` |
+| ⬜ 未开始 | `M16.10` | `git init` 入口 | `B3` |
 
 ### 并行开发块
 
@@ -139,7 +139,7 @@
 
 | 块 | 进度 | 前置 | 条目 | 范围 |
 | :--- | :--- | :--- | :--- | :--- |
-| `B1` 状态与远端同步 | ⬜ 未开始 · 已完成 0/4 | `B0` | `M16.2` `M16.3` `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
+| `B1` 状态与远端同步 | 🔄 进行中 · 已完成 1/4 | `B0` | ~~`M16.2`~~ `M16.3` `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
 | `B2` 分支管理 | ⬜ 未开始 · 已完成 0/3 | `B0` | `M16.6` `M16.7` `M16.16` | 分支列表、切换、新建与分支选择器，以及分支命名模式。 |
 | `B3` 提交动作管线 | 🔄 进行中 · 已完成 1/4 | `B0` | ~~`M16.8`~~ `M16.9` `M16.10` `M16.11` | Daemon 侧组合动作、hook 输出进度流、`git init` 与提交写作风格，集中在 `git/actions.rs` 与提交弹层。 |
 | `B4` Worktree 检出选项 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.17` `M16.18` `M16.19` | 子模块、稀疏检出与快速检出，集中在 worktree 准备流程；快速检出先做评估。 |
@@ -316,7 +316,7 @@ flowchart LR
 
 ### M16：Git 管理追平 T3
 
-**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 3/21
+**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 4/21
 
 **目标。** s1code 的 Git 管理能力与 T3 `9d4413a` 对齐（限于 GitHub，保留 token 不落盘等既定偏离）：T3 有的仓库、分支、远端与 GitHub 仓库管理能力全部具备，日常 Git 操作无需回到终端或 T3。
 
@@ -326,7 +326,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | ✅ 已完成 | `M16.H1` | **Fake 沙盒 Git 场景**：沙盒增加 `git-switch`（在 main 与 alternate 间切换）、`git-remote-advance`（从另一个克隆往裸远端推一个提交）与 `git-init-plain`（沙盒旁的非仓库目录）三个场景，各场景在 `/help` 可见；fetch 鉴权失败与克隆停顿的故障注入随 `M16.3`、`M16.12` 加入<br>[PR](https://github.com/s1codeai/s1code/pull/42) | S | s1-provider、D 测试 |
 | ✅ 已完成 | `M16.1` | **状态契约补全**：照 T3 `readStatusPoll`：`GitStatus` 增加 `has_primary_remote`、`is_default_ref`、`ahead_of_default`，无 upstream 时 `ahead` 按默认分支基准计数；`git.action.info` 改由同一份状态派生，去掉两套来源。工作区增删行数与 `branch_changes` 随 `M16.8`，`refs_revision` 随 `M16.3`，`pr` 字段随 `M7.2`<br>[PR](https://github.com/s1codeai/s1code/pull/42) | M | P、D、C、N、A |
-| ⬜ 未开始 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify` | M | D |
+| ✅ 已完成 | `M16.2` | **HEAD 监听与分支即时更新**：照 T3 `VcsStatusBroadcaster`：监听有订阅者的检出目录里的 `.git/HEAD`（监听目录以应对改名替换，reftable 仓库监听 `tables.list`），事件后先发布分支再排队完整状态；非仓库目录等待 `.git` 出现；复用 `ThreadUpserted` 下发，不新增流；新增依赖 `notify`<br>[PR](https://github.com/s1codeai/s1code/pull/53) | M | D |
 | ⬜ 未开始 | `M16.3` | **后台自动 fetch**：照 T3 `automaticGitFetchInterval`：每个 git common dir 与远端一个轮询器，只在有可见订阅时运行；默认 30 秒，失败按 30 秒到 15 分钟指数退避，0 为关闭；轮次结束的刷新不受后台 fetch 关闭或退避影响；同一检出的远端读写串行；设置页可调间隔，`⌘K` 可搜到 | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.4` | **自动 pull**：照 T3 `maybeAutoPull` 与 `defaultAutoPull`：有 upstream、领先为 0、落后大于 0、在默认分支、无工作区改动时 `--ff-only` 快进；全局默认加项目级覆盖，入口在设置 › 工作区与项目右键菜单 | S | P、D、A |
 | ⬜ 未开始 | `M16.5` | **`git.pull` 结果体**：照 T3 `vcs.pull`：返回 `{ status: pulled \| skipped_up_to_date, ref_name, upstream_ref }`，提示文案照 T3「Pulled / Already up to date / Updated X from Y」 | S | P、D、N、A |

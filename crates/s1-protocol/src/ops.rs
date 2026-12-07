@@ -31,8 +31,9 @@ use crate::workbench::{
     EditorInfo, EditorOpenParams, GitActionInfo, GitCommit, GitCommitMessage,
     GitCommitMessageParams, GitCommitParams, GitCommitResult, GitCommitsParams, GitDiff,
     GitDiffParams, GitPushParams, GitPushResult, GitRefs, GitSummary, ProjectWorktreeRefs,
-    ThreadForkParams, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearch,
-    WorkspaceSearchParams,
+    ThreadForkParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult,
+    VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceEntries, WorkspaceEntriesParams,
+    WorkspaceSearch, WorkspaceSearchParams,
 };
 use crate::worktree::{
     ThreadDeleted, ThreadMoveToWorktreeParams, ThreadMovedToWorktree, WorktreeBulkEntry,
@@ -476,6 +477,9 @@ op_table! {
     GitCommitMessageGenerate = "git.commit.message": GitCommitMessageParams => GitCommitMessage;
     GitPull = "git.pull": ThreadRef => Empty;
     GitPush = "git.push": GitPushParams => GitPushResult;
+    VcsListRefs = "vcs.listRefs": VcsListRefsParams => VcsListRefsResult;
+    VcsSwitchRef = "vcs.switchRef": VcsSwitchRefParams => VcsSwitchRefResult;
+    VcsCreateRef = "vcs.createRef": VcsCreateRefParams => VcsCreateRefResult;
     GitRunStackedAction = "git.runStackedAction": GitRunStackedActionParams => GitRunStackedActionResult;
     VcsInit = "vcs.init": VcsInitParams => Empty;
 
@@ -556,6 +560,25 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), NAMES.len());
+    }
+
+    #[test]
+    fn git_status_accepts_snapshots_before_refs_revisions() {
+        let mut status: GitStatus = serde_json::from_value(serde_json::json!({
+            "branch": "main", "dirty_files": 0
+        }))
+        .unwrap();
+        assert!(status.refs_revision.is_none());
+        assert!(
+            serde_json::to_value(&status)
+                .unwrap()
+                .get("refs_revision")
+                .is_none()
+        );
+        status.refs_revision = Some(24);
+        let value = serde_json::to_value(&status).unwrap();
+        assert_eq!(value["refs_revision"], 24);
+        assert_eq!(serde_json::from_value::<GitStatus>(value).unwrap(), status);
     }
 
     #[test]
