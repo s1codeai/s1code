@@ -216,8 +216,7 @@ impl Forge {
             Some(body) => request.json(body),
             None => request,
         };
-        self.send(host, resource, input.priority, request, |bytes| Ok(bytes))
-            .await
+        self.send(host, resource, input.priority, request, Ok).await
     }
 
     pub async fn graphql<T: DeserializeOwned, V: Serialize>(
