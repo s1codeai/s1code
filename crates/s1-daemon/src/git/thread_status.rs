@@ -1,13 +1,184 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use s1_protocol::RpcError;
 use s1_protocol::ids::ThreadId;
-use s1_protocol::model::GitStatus;
+use s1_protocol::model::{GitStatus, ProjectSummary, ThreadSummary};
 
-use crate::runtime::Shared;
+use super::{Git, branch_name, git_failed, repo};
+use crate::runtime::{Shared, checkout_of};
+use crate::worktree::{directory::real_location, registration};
 
-use super::{Git, branch_name, repo};
-use crate::worktree::registration;
+#[derive(Clone)]
+pub(super) enum CheckoutHead {
+    NoRepository,
+    Repository(Option<String>),
+}
+
+pub(super) fn watch_root(thread: &ThreadSummary, project: &ProjectSummary) -> Option<PathBuf> {
+    if thread.worktree_removed || thread.worktree_setup.is_some() || project.is_scratch() {
+        return None;
+    }
+    real_location(&checkout_of(thread, &project.workspace_root))
+}
+
+fn uses_fake_status(shared: &Shared, thread: &ThreadSummary) -> bool {
+    thread.worktree_path.is_none()
+        && shared
+            .launcher
+            .spec(&thread.agent_id)
+            .is_some_and(|spec| spec.kind == s1_protocol::model::AgentKind::Fake)
+}
+
+async fn registered_checkout(
+    shared: &Shared,
+    root: &Path,
+    project_root: &Path,
+) -> Result<bool, RpcError> {
+    if root == project_root {
+        return Ok(true);
+    }
+    let common = repo::common_dir(project_root).await.ok();
+    let admin = common
+        .as_deref()
+        .and_then(|common| registration::admin_directory(root, common));
+    let provision = shared.store.worktree_provision(root)?;
+    Ok(admin.is_some_and(|admin| {
+        provision
+            .as_ref()
+            .is_none_or(|owner| registration::has_provision(&admin, &owner.identity))
+    }))
+}
+
+async fn watched_members(shared: &Shared, root: &Path) -> Result<Vec<ThreadSummary>, RpcError> {
+    let projects: HashMap<_, _> = shared
+        .store
+        .projects()?
+        .into_iter()
+        .map(|project| (project.project_id.clone(), project))
+        .collect();
+    let mut members = Vec::new();
+    let mut registered = HashMap::new();
+    for thread in shared.store.threads()? {
+        let Some(project) = projects.get(&thread.project_id) else {
+            continue;
+        };
+        if watch_root(&thread, project).as_deref() != Some(root) {
+            continue;
+        }
+        if let Some(path) = thread.worktree_path.as_deref() {
+            let path = Path::new(path);
+            let key = (project.project_id.clone(), path.to_path_buf());
+            let valid = match registered.get(&key) {
+                Some(valid) => *valid,
+                None => {
+                    let valid =
+                        registered_checkout(shared, path, Path::new(&project.workspace_root))
+                            .await?;
+                    registered.insert(key, valid);
+                    valid
+                }
+            };
+            if !valid {
+                continue;
+            }
+        }
+        members.push(thread);
+    }
+    Ok(members)
+}
+
+async fn checked_out_branch(git: &Git) -> Result<Option<String>, RpcError> {
+    let args = ["symbolic-ref", "--quiet", "HEAD"];
+    let output = git
+        .run(&args, git.command(&args).allow_non_zero_exit())
+        .await?;
+    match output.code {
+        0 => output
+            .stdout_text()
+            .trim_end_matches('\n')
+            .strip_prefix("refs/heads/")
+            .map(|branch| Some(branch.to_owned()))
+            .ok_or_else(|| git_failed(&args)),
+        1 => Ok(None),
+        _ => Err(git_failed(&args)),
+    }
+}
+
+pub(super) async fn publish_checkout_branch(
+    shared: &Shared,
+    root: &Path,
+    git: &Git,
+) -> Result<CheckoutHead, RpcError> {
+    let members = watched_members(shared, root).await?;
+    let _reservation = shared.checkout_lock(root).lock_owned().await;
+    let branch = checked_out_branch(git).await?;
+    for member in members {
+        let mut status = member.git_status.clone().unwrap_or_default();
+        if status.branch != branch {
+            status = GitStatus {
+                branch: branch.clone(),
+                dirty_files: status.dirty_files,
+                has_primary_remote: status.has_primary_remote,
+                refs_revision: status.refs_revision,
+                ..GitStatus::default()
+            };
+        }
+        record(
+            shared,
+            &member,
+            branch.as_deref().or(member.branch.as_deref()),
+            Some(&status),
+        )?;
+    }
+    Ok(CheckoutHead::Repository(branch))
+}
+
+pub(super) async fn refresh_checkout(
+    shared: &Shared,
+    root: &Path,
+    git: &Git,
+    observed: &CheckoutHead,
+) -> Result<(), RpcError> {
+    let status = git.live_status().await?;
+    let members = watched_members(shared, root).await?;
+    let _reservation = shared.checkout_lock(root).lock_owned().await;
+    let current = match (observed, &status) {
+        (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
+            checked_out_branch(git).await? == *branch
+        }
+        (CheckoutHead::NoRepository, None) => !git.is_repo().await,
+        (CheckoutHead::Repository(_), Some(_) | None) | (CheckoutHead::NoRepository, Some(_)) => {
+            false
+        }
+    };
+    if current {
+        for member in members {
+            if status.is_some() || !uses_fake_status(shared, &member) {
+                record(shared, &member, member.branch.as_deref(), status.as_ref())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn record(
+    shared: &Shared,
+    thread: &ThreadSummary,
+    branch: Option<&str>,
+    status: Option<&GitStatus>,
+) -> Result<(), RpcError> {
+    if let Some(updated) = shared.store.record_git_status(
+        &thread.thread_id,
+        thread.worktree_path.as_deref(),
+        thread.branch.as_deref(),
+        branch,
+        status,
+    )? {
+        shared.hub.thread_upserted(&updated);
+    }
+    Ok(())
+}
 
 pub(crate) async fn refresh_thread(
     shared: &Shared,
@@ -24,32 +195,10 @@ pub(crate) async fn refresh_thread(
         .unwrap_or(&project.workspace_root);
     let root = PathBuf::from(path);
     let env_path = shared.launcher.env().get("PATH").map(String::as_str);
-    let status = Git::new(&root, env_path).live_status().await?;
-    if status.is_none()
-        && thread.worktree_path.is_none()
-        && shared
-            .launcher
-            .spec(&thread.agent_id)
-            .is_some_and(|spec| spec.kind == s1_protocol::model::AgentKind::Fake)
-    {
-        return Ok(thread.git_status);
-    }
-    let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
+    let git = Git::new(&root, env_path);
+    let fake_status = uses_fake_status(shared, &thread);
     let members = if thread.worktree_path.is_some() {
-        let common = repo::common_dir(Path::new(&project.workspace_root))
-            .await
-            .ok();
-        let admin = common
-            .as_deref()
-            .and_then(|common| registration::admin_directory(&root, common));
-        let provision = shared.store.worktree_provision(&root)?;
-        if root != Path::new(&project.workspace_root)
-            && !admin.is_some_and(|admin| {
-                provision
-                    .as_ref()
-                    .is_none_or(|owner| registration::has_provision(&admin, &owner.identity))
-            })
-        {
+        if !registered_checkout(shared, &root, Path::new(&project.workspace_root)).await? {
             return Ok(None);
         }
         shared
@@ -67,7 +216,13 @@ pub(crate) async fn refresh_thread(
     } else {
         vec![thread]
     };
-    for member in members {
+    let status = git.live_status().await?;
+    if status.is_none() && fake_status {
+        return Ok(shared.store.thread(id)?.git_status);
+    }
+    let live_branch = status.as_ref().and_then(|status| status.branch.as_deref());
+    let mut updates = Vec::new();
+    for member in &members {
         let recorded = member.branch.as_deref();
         let branch = if member.worktree_path.is_some()
             && let (Some(recorded), Some(live)) = (recorded, live_branch)
@@ -78,15 +233,15 @@ pub(crate) async fn refresh_thread(
         } else {
             resolved_branch(recorded, live_branch)
         };
-        if let Some(updated) = shared.store.record_git_status(
-            &member.thread_id,
-            member.worktree_path.as_deref(),
-            recorded,
-            branch,
-            status.as_ref(),
-        )? {
-            shared.hub.thread_upserted(&updated);
-        }
+        updates.push((member, branch));
+    }
+    if let Some(status) = &status
+        && checked_out_branch(&git).await? != status.branch
+    {
+        return Ok(shared.store.thread(id)?.git_status);
+    }
+    for (member, branch) in updates {
+        record(shared, member, branch, status.as_ref())?;
     }
     Ok(status)
 }

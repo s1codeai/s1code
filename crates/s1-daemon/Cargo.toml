@@ -58,6 +58,7 @@ jsonschema.workspace = true
 unicode-normalization.workspace = true
 portable-pty.workspace = true
 nix = { workspace = true, features = ["dir"] }
+notify = "8.2"
 memchr = "2"
 tempfile.workspace = true
 

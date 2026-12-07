@@ -300,14 +300,16 @@ impl Client {
         }
         let out = self.out.clone();
         let thread_id = thread.thread_id.clone();
-        let task = tokio::spawn(forward_thread(
-            store,
-            thread_id.clone(),
-            live,
-            cursor,
-            replay,
-            out,
-        ));
+        let shared = self.engine.runtime_shared().clone();
+        let id = thread_id.clone();
+        let task = tokio::spawn(async move {
+            let forwarding = forward_thread(store, id.clone(), live, cursor, replay, out);
+            tokio::pin!(forwarding);
+            tokio::select! {
+                () = &mut forwarding => {}
+                () = crate::git::head_watch::watch_thread(&shared, &id) => forwarding.await,
+            }
+        });
         self.track(StreamId::Thread(thread_id), task);
     }
 }

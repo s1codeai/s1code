@@ -8,16 +8,22 @@ use s1_daemon::engine::Engine;
 use s1_daemon::rpc::server::handle_connection;
 use s1_daemon::store::Store;
 use s1_protocol::ErrorCode;
+use s1_protocol::event::EnvEvent;
+use s1_protocol::model::ThreadSummary;
 use s1_protocol::ops::{
-    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, GitCommitsList, GitDiffGet, GitRefsList,
-    GitSummaryGet, ProjectCreate, ProjectCreateParams, ThreadCreate, ThreadCreateParams, ThreadRef,
-    WorkspaceEntriesList, WorkspaceSearchQuery,
+    AgentWorkspaceCatalog, EditorList, EditorOpen, Empty, EnvSubscribe, GitCommitsList, GitDiffGet,
+    GitRefsList, GitSummaryGet, ProjectCreate, ProjectCreateParams, SettingsUpdate, ThreadCreate,
+    ThreadCreateParams, ThreadMoveToWorktree, ThreadRef, ThreadSubscribe, ThreadSubscribeParams,
+    ThreadUnsubscribe, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
+use s1_protocol::rpc::EventFrame;
+use s1_protocol::settings::SettingsUpdateParams;
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
     GitFileStatus, WorkspaceEntries, WorkspaceEntriesParams, WorkspaceSearchKind,
     WorkspaceSearchParams, WorkspaceSearchRoot,
 };
+use s1_protocol::worktree::ThreadMoveToWorktreeParams;
 use s1_protocol::{ProjectSummary, SkillScope, ThreadId, WorkspaceCatalogParams};
 use s1_transport::Connection;
 
@@ -25,6 +31,7 @@ mod common;
 
 struct Harness {
     client: DaemonClient,
+    events: tokio::sync::mpsc::UnboundedReceiver<EventFrame>,
     project: ProjectSummary,
     thread: ThreadId,
     dir: tempfile::TempDir,
@@ -81,7 +88,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
     let engine = Engine::new(store, common::fake_launcher(Duration::ZERO), "test");
     let (client_io, server_io) = tokio::io::duplex(1 << 20);
     tokio::spawn(handle_connection(engine, Connection::new(server_io)));
-    let (client, _events) = DaemonClient::over(Connection::new(client_io));
+    let (client, events) = DaemonClient::over(Connection::new(client_io));
     client.hello("workbench").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     init(dir.path());
@@ -109,6 +116,7 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
         .unwrap();
     Harness {
         client,
+        events,
         project,
         thread: thread.thread_id,
         dir,
@@ -116,6 +124,47 @@ async fn setup(init: impl FnOnce(&Path)) -> Harness {
 }
 
 impl Harness {
+    async fn subscribe(&self) {
+        self.client
+            .request::<EnvSubscribe>(&Empty {})
+            .await
+            .unwrap();
+        self.client
+            .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                thread_id: self.thread.clone(),
+                after_seq: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn branch_update(&mut self, branch: Option<&str>) -> ThreadSummary {
+        self.thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .map(|status| status.branch.as_deref())
+                == Some(branch)
+        })
+        .await
+    }
+
+    async fn thread_update(&mut self, ready: impl Fn(&ThreadSummary) -> bool) -> ThreadSummary {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = self.events.recv().await.unwrap();
+                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+                    && thread.thread_id == self.thread
+                    && ready(&thread)
+                {
+                    return *thread;
+                }
+            }
+        })
+        .await
+        .expect("Git branch update")
+    }
+
     fn thread_ref(&self) -> ThreadRef {
         ThreadRef {
             thread_id: self.thread.clone(),
@@ -161,6 +210,87 @@ impl Harness {
             .map(|hit| hit.path)
             .collect()
     }
+}
+
+#[tokio::test]
+async fn subscribed_checkout_publishes_external_branch_switches() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    git(h.dir.path(), &["switch", "main"]);
+    let branch = h.branch_update(Some("main")).await;
+    assert_eq!(branch.branch.as_deref(), Some("main"));
+    assert!(!branch.git_status.unwrap().is_default_ref);
+    h.thread_update(|thread| {
+        thread
+            .git_status
+            .as_ref()
+            .is_some_and(|status| status.branch.as_deref() == Some("main") && status.is_default_ref)
+    })
+    .await;
+    git(h.dir.path(), &["switch", "feat"]);
+    assert_eq!(
+        h.branch_update(Some("feat")).await.branch.as_deref(),
+        Some("feat")
+    );
+    git(h.dir.path(), &["switch", "--detach"]);
+    assert_eq!(h.branch_update(None).await.branch.as_deref(), Some("feat"));
+}
+
+#[tokio::test]
+async fn resubscribing_refreshes_a_checkout_after_an_external_switch() {
+    let mut h = setup(repo).await;
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    h.client
+        .request::<ThreadUnsubscribe>(&h.thread_ref())
+        .await
+        .unwrap();
+    git(h.dir.path(), &["switch", "main"]);
+    h.subscribe().await;
+    assert_eq!(
+        h.branch_update(Some("main")).await.branch.as_deref(),
+        Some("main")
+    );
+}
+
+#[tokio::test]
+async fn subscribed_checkout_follows_thread_into_a_linked_worktree() {
+    let mut h = setup(repo).await;
+    let worktrees = tempfile::tempdir().unwrap();
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            worktrees_directory: Some(worktrees.path().display().to_string()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    h.subscribe().await;
+    h.branch_update(Some("feat")).await;
+    let moved = h
+        .client
+        .request::<ThreadMoveToWorktree>(&ThreadMoveToWorktreeParams {
+            thread_id: h.thread.clone(),
+            branch: Some("topic".into()),
+            base_ref: Some("main".into()),
+            start_from_origin: Some(false),
+        })
+        .await
+        .unwrap();
+    let checkout = Path::new(&moved.worktree_path);
+    h.branch_update(Some("topic")).await;
+    git(checkout, &["switch", "--create", "external"]);
+    let updated = h.branch_update(Some("external")).await;
+    assert_eq!(updated.branch.as_deref(), Some("external"));
+    assert_eq!(
+        updated.worktree_path.as_deref(),
+        Some(moved.worktree_path.as_str())
+    );
+    git(checkout, &["switch", "topic"]);
+    assert_eq!(
+        h.branch_update(Some("topic")).await.branch.as_deref(),
+        Some("topic")
+    );
 }
 
 fn paths(diff: &GitDiff) -> Vec<&str> {
