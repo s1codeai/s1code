@@ -61,7 +61,7 @@ test("follow-up settings reset across clients and provider search focuses the ma
     await id("setting-follow-up").filter({ visible: true }).last().click();
     await id("setting-follow-up-steer").click();
     await expect(otherFollowUp).toContainText("Steer");
-    await expect(id("toast").filter({ hasText: "Setting saved" })).toBeVisible();
+    await expect(id("toast")).toBeHidden();
     await other.route("**/s1-dev/ticket", async (route) => {
       await resume.promise;
       await route.continue();
