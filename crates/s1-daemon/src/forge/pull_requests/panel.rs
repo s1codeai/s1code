@@ -204,7 +204,10 @@ impl Forge {
     }
 }
 
-fn checks_state(checks: &[PullRequestCheck], incomplete: bool) -> Option<PullRequestChecksState> {
+pub(super) fn checks_state(
+    checks: &[PullRequestCheck],
+    incomplete: bool,
+) -> Option<PullRequestChecksState> {
     let counts = check_counts(checks, incomplete);
     if !counts.failed.is_empty() {
         Some(PullRequestChecksState::Failing)

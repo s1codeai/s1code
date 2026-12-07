@@ -312,6 +312,9 @@ class Repository:
         return self.actions(method, path)
 
     def actions(self, method, path):
+        if method == "GET" and path == f"{API}/actions/jobs/{JOB}":
+            self.require_pull()
+            return 200, {"id": JOB, "run_id": RUN, "conclusion": self.conclusion}
         if method == "GET" and path == f"{API}/actions/runs/{RUN}/jobs":
             self.require_pull()
             return 200, {"total_count": 1, "jobs": [{
@@ -322,6 +325,9 @@ class Repository:
             self.require_pull()
             return 200, FAILURE_LOG if self.conclusion == "failure" else "Build completed\n"
         if method == "POST" and path == f"{API}/actions/runs/{RUN}/rerun-failed-jobs":
+            self.set_check(None)
+            return 201, {}
+        if method == "POST" and path == f"{API}/actions/jobs/{JOB}/rerun":
             self.set_check(None)
             return 201, {}
         raise FixtureError(404, "no scripted response")
@@ -375,6 +381,10 @@ class GitHubHandler(BaseHTTPRequestHandler):
     def reply(self, url, routes, repo):
         payload = self.payload()
         key = f"{self.command} {url.path}"
+        if url.path.startswith("/_s1/job-log/"):
+            if self.headers.get("Authorization") or self.headers.get("Cookie"):
+                raise FixtureError(403, "Log storage must not receive credentials")
+            repo.values["log_downloads"] = repo.values.get("log_downloads", 0) + 1
         operation = payload.get("operationName") if url.path == "/graphql" else None
         route = routes.get(f"{key} {operation}", routes.get(key))
         if route is not None:

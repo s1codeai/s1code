@@ -93,6 +93,11 @@ impl Runtime {
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "failed to record workspace Git status"),
         }
+        if status.is_some_and(|status| status.pr.is_some())
+            && let Some(engine) = self.shared.engine.upgrade()
+        {
+            engine.pr_watches.refresh();
+        }
     }
 
     pub(super) fn on_ready(&self, native_id: &str) {

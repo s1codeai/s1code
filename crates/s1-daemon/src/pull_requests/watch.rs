@@ -1,0 +1,657 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use s1_protocol::item::{Item, ItemBody, ItemStatus};
+use s1_protocol::model::{ThreadSummary, Timestamp};
+use s1_protocol::pull_request::tools::{EndedPullRequestState, WatchPullRequestResult};
+use s1_protocol::pull_request::{
+    PullRequestIdentity, PullRequestState, PullRequestWatchHold, PullRequestWatchUntil,
+    ThreadPullRequestKey, ThreadPullRequestLink, ThreadPullRequestLinkSource,
+    ThreadPullRequestSnapshot, ThreadPullRequestWatch,
+};
+use s1_protocol::{ErrorCode, RpcError, ThreadId};
+use tokio::sync::{Mutex, Notify, Semaphore};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+
+use super::watch_state::{evaluate, initial, millis};
+use crate::engine::Engine;
+use crate::forge::{
+    Error, Priority,
+    pull_requests::{Repository, WatchObservation, parse_identity, timestamp},
+};
+use crate::store::StoreResult;
+
+const SWEEP: Duration = Duration::from_secs(120);
+const GROUP_READS: usize = 4;
+const FAILURE_LIMIT: u8 = 8;
+const CLOSING: &str = "Look into each item and act on it as your task requires. Every PR still watched stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and s1code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first.";
+const CHECKS_ALREADY_PASSED: &str = "Checks already pass on this head, so no wake will come for them. Act on that now; the watch still wakes you on later changes.";
+
+#[derive(Default)]
+pub(crate) struct WatchPoller {
+    pub(crate) changes: Mutex<()>,
+    notify: Arc<Notify>,
+    started: AtomicBool,
+}
+
+impl WatchPoller {
+    pub(crate) fn refresh(&self) {
+        self.notify.notify_one();
+    }
+}
+
+#[derive(Clone)]
+struct Target {
+    thread: ThreadId,
+    identity: PullRequestIdentity,
+    watch: ThreadPullRequestWatch,
+}
+
+struct Change {
+    target: Target,
+    next: ThreadPullRequestWatch,
+    snapshot: Option<ThreadPullRequestSnapshot>,
+    end: bool,
+    notice: Option<String>,
+}
+
+struct Cooldown {
+    retries: u8,
+    retry_at: Instant,
+}
+
+#[derive(Default)]
+struct Sweep {
+    cooldowns: HashMap<ThreadPullRequestKey, Cooldown>,
+}
+
+pub(crate) fn spawn(engine: &Arc<Engine>) {
+    if engine.pr_watches.started.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tokio::spawn(run(
+        Arc::downgrade(engine),
+        engine.pr_watches.notify.clone(),
+        engine.closing(),
+    ));
+}
+
+#[cfg(test)]
+pub(crate) async fn poll_once(engine: &Arc<Engine>) -> StoreResult<()> {
+    Sweep::default().poll(engine).await.map(|_| ())
+}
+
+async fn run(
+    engine: Weak<Engine>,
+    notify: Arc<Notify>,
+    mut closing: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut sweep = Sweep::default();
+    let mut next = Some(Instant::now());
+    loop {
+        tokio::select! {
+            _ = closing.changed() => break,
+            _ = next_sweep(next) => {},
+            _ = notify.notified() => {},
+        }
+        let Some(engine) = engine.upgrade() else {
+            break;
+        };
+        next = tokio::select! {
+            _ = closing.changed() => break,
+            result = sweep.poll(&engine) => match result {
+                Ok(active) => active.then(|| Instant::now() + SWEEP),
+                Err(error) => {
+                    tracing::warn!(%error, "could not sweep watched pull requests");
+                    Some(Instant::now() + SWEEP)
+                }
+            },
+        };
+    }
+}
+
+async fn next_sweep(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
+}
+
+impl Sweep {
+    async fn poll(&mut self, engine: &Arc<Engine>) -> StoreResult<bool> {
+        let mut targets = targets(engine)?;
+        self.cooldowns.retain(|key, _| targets.contains_key(key));
+        if targets.is_empty() {
+            return Ok(false);
+        }
+        let permits = Arc::new(Semaphore::new(GROUP_READS));
+        let mut reads = JoinSet::new();
+        for (key, group) in targets.drain() {
+            if self
+                .cooldowns
+                .get(&key)
+                .is_some_and(|state| state.retry_at > Instant::now())
+            {
+                continue;
+            }
+            let engine = engine.clone();
+            let permits = permits.clone();
+            reads.spawn(async move {
+                let result = match (
+                    permits.acquire_owned().await,
+                    Repository::new(&key.host, &key.repository),
+                ) {
+                    (Ok(_slot), Some(repo)) => {
+                        engine
+                            .forge()
+                            .watch_observation(&repo, key.number, Priority::Background)
+                            .await
+                    }
+                    (Err(_), _) | (Ok(_), None) => Err(Error::Invalid),
+                };
+                (key, group, result)
+            });
+        }
+        let mut changes = HashMap::<ThreadId, Vec<Change>>::new();
+        while let Some(read) = reads.join_next().await {
+            let (key, group, result) = match read {
+                Ok(read) => read,
+                Err(error) => {
+                    tracing::warn!(%error, "pull request watch read failed");
+                    continue;
+                }
+            };
+            match result {
+                Ok(observation) => {
+                    self.cooldowns.remove(&key);
+                    for target in group {
+                        let change = observed(engine, target, &observation);
+                        changes
+                            .entry(change.target.thread.clone())
+                            .or_default()
+                            .push(change);
+                    }
+                }
+                Err(error) => {
+                    if !self.back_off(engine, key, error) {
+                        continue;
+                    }
+                    for target in group {
+                        let notice = format!(
+                            "s1code stopped watching pull request #{} ({}) after {} failed reads. Check it yourself before watching again.",
+                            target.identity.key.number, target.identity.url, FAILURE_LIMIT,
+                        );
+                        let next = target.watch.clone();
+                        changes
+                            .entry(target.thread.clone())
+                            .or_default()
+                            .push(Change {
+                                target,
+                                next,
+                                snapshot: None,
+                                end: true,
+                                notice: Some(notice),
+                            });
+                    }
+                }
+            }
+        }
+        let _changes = engine.pr_watches.changes.lock().await;
+        for (thread, mut batch) in changes {
+            batch.sort_by(|left, right| left.target.identity.url.cmp(&right.target.identity.url));
+            if let Err(error) = apply(engine, &thread, batch) {
+                tracing::warn!(%thread, %error, "could not record pull request watch batch");
+            }
+        }
+        Ok(true)
+    }
+
+    fn back_off(&mut self, engine: &Engine, key: ThreadPullRequestKey, error: Error) -> bool {
+        let previous = self.cooldowns.get(&key).map_or(0, |state| state.retries);
+        let (retries, delay) = match error {
+            Error::RateLimited { retry_at } => (
+                previous,
+                Duration::from_millis(
+                    retry_at.saturating_sub(engine.clock().now_ms()).max(0) as u64
+                )
+                .clamp(SWEEP, Duration::from_secs(24 * 60 * 60)),
+            ),
+            Error::Authentication
+            | Error::CliMissing
+            | Error::CliUnauthenticated
+            | Error::Invalid
+            | Error::Forbidden
+            | Error::NotFound
+            | Error::Unreachable => (
+                previous.saturating_add(1),
+                SWEEP.saturating_mul(1 << previous.min(4)),
+            ),
+        };
+        if retries >= FAILURE_LIMIT {
+            self.cooldowns.remove(&key);
+            return true;
+        }
+        self.cooldowns.insert(
+            key,
+            Cooldown {
+                retries,
+                retry_at: Instant::now() + delay,
+            },
+        );
+        false
+    }
+}
+
+fn targets(engine: &Engine) -> StoreResult<HashMap<ThreadPullRequestKey, Vec<Target>>> {
+    let mut groups = HashMap::<ThreadPullRequestKey, Vec<Target>>::new();
+    for thread in engine.store().threads()?.into_iter().filter(eligible) {
+        for link in thread.pull_requests {
+            if link.source == ThreadPullRequestLinkSource::StackDismissed {
+                continue;
+            }
+            let Some(watch) = link.watch else { continue };
+            let mut key = link.identity.key.clone();
+            key.host.make_ascii_lowercase();
+            key.repository.make_ascii_lowercase();
+            groups.entry(key).or_default().push(Target {
+                thread: thread.thread_id.clone(),
+                identity: link.identity,
+                watch,
+            });
+        }
+    }
+    Ok(groups)
+}
+
+fn eligible(thread: &ThreadSummary) -> bool {
+    !thread.archived && !thread.worktree_removed
+}
+
+fn observed(engine: &Engine, target: Target, read: &WatchObservation) -> Change {
+    let snapshot = Some(read.snapshot.clone());
+    let mut next = target.watch.clone();
+    if read.snapshot.state != PullRequestState::Open {
+        let notice = (!ended_by_agent(engine, &target, read)).then(|| {
+            format!(
+                "Pull request #{} ({}) was {}.",
+                target.identity.key.number,
+                target.identity.url,
+                read.snapshot.state.as_str(),
+            )
+        });
+        return Change {
+            target,
+            next,
+            snapshot,
+            end: true,
+            notice,
+        };
+    }
+    let changes = evaluate(&mut next, read, engine.clock().now_ms());
+    let notice = (!changes.lines.is_empty()).then(|| {
+        format!(
+            "Update on pull request #{} ({}), which s1code is watching for you:\n{}",
+            target.identity.key.number,
+            target.identity.url,
+            changes.lines.join("\n"),
+        )
+    });
+    Change {
+        target,
+        next,
+        snapshot,
+        end: changes.end_watch,
+        notice,
+    }
+}
+
+fn apply(engine: &Engine, thread: &ThreadId, changes: Vec<Change>) -> StoreResult<()> {
+    let (queued, updated) = engine.store().update_pull_requests_with_wake(
+        thread,
+        engine.clock().now_ms(),
+        |thread| {
+            if !eligible(thread) {
+                return (false, None);
+            }
+            let mut notices = Vec::new();
+            let mut watching = false;
+            for change in changes {
+                let Some(link) = thread.pull_requests.iter_mut().find(|link| {
+                    link.identity.key.matches(&change.target.identity.key)
+                        && link.watch.as_ref() == Some(&change.target.watch)
+                }) else {
+                    continue;
+                };
+                if let Some(mut snapshot) = change.snapshot {
+                    if let Some(old) = &link.snapshot {
+                        snapshot.synced_at.clone_from(&old.synced_at);
+                    }
+                    if let Some(pr) = thread
+                        .git_status
+                        .as_mut()
+                        .and_then(|status| status.pr.as_deref_mut())
+                        && pr
+                            .branch_link()
+                            .is_some_and(|branch| branch.identity.key.matches(&link.identity.key))
+                    {
+                        pr.state = snapshot.state;
+                        pr.is_draft = Some(snapshot.is_draft);
+                        pr.updated_at.clone_from(&snapshot.updated_at);
+                    }
+                    link.snapshot = Some(snapshot);
+                }
+                if change.end {
+                    link.watch = None;
+                    link.ended_watch = Some(change.next);
+                } else {
+                    link.watch = Some(change.next);
+                }
+                if let Some(notice) = change.notice {
+                    notices.push(notice);
+                    watching |= !change.end;
+                }
+            }
+            if watching {
+                notices.push(CLOSING.into());
+            }
+            let queued = !notices.is_empty();
+            (queued, queued.then(|| notices.join("\n\n")))
+        },
+    )?;
+    if let Some(updated) = updated {
+        engine.hub().thread_upserted(&updated);
+    }
+    if queued {
+        engine.wake(thread);
+        engine.notices().status_changed();
+    }
+    Ok(())
+}
+
+fn ended_by_agent(engine: &Engine, target: &Target, read: &WatchObservation) -> bool {
+    let ended_at = read
+        .snapshot
+        .merged_at
+        .as_deref()
+        .or(read.snapshot.closed_at.as_deref())
+        .and_then(millis);
+    let Some(ended_at) = ended_at else {
+        return false;
+    };
+    let Ok(items) = engine.store().timeline(&target.thread) else {
+        return false;
+    };
+    let matches_branch = engine.store().thread(&target.thread).is_ok_and(|thread| {
+        thread.git_status.as_ref().is_some_and(|status| {
+            status.branch.as_deref().or(thread.branch.as_deref())
+                == Some(read.snapshot.head_branch.as_str())
+                && status
+                    .pr
+                    .as_deref()
+                    .and_then(|pr| parse_identity(&pr.url))
+                    .is_some_and(|pr| pr.key.matches(&target.identity.key))
+        })
+    });
+    items
+        .iter()
+        .rev()
+        .any(|item| command_ended(item, ended_at, target, matches_branch))
+}
+
+fn command_ended(item: &Item, ended: Timestamp, target: &Target, branch: bool) -> bool {
+    if ended < item.created_at.saturating_sub(1_000)
+        || ended > item.updated_at.saturating_add(2_000)
+    {
+        return false;
+    }
+    let ItemBody::ExecCommand {
+        command, exit_code, ..
+    } = &item.body
+    else {
+        return false;
+    };
+    if *exit_code != Some(0) && item.status != ItemStatus::Running {
+        return false;
+    }
+    let Some(words) = s1_protocol::shell::effective_words(command) else {
+        return false;
+    };
+    if s1_protocol::shell::program(&words) != Some("gh")
+        || words.get(1).map(String::as_str) != Some("pr")
+        || !matches!(words.get(2).map(String::as_str), Some("merge" | "close"))
+        || words
+            .iter()
+            .any(|word| matches!(word.as_str(), "--auto" | "--disable-auto"))
+    {
+        return false;
+    }
+    command_targets(&words[3..], &target.identity.key, branch)
+}
+
+fn command_targets(args: &[String], key: &ThreadPullRequestKey, branch: bool) -> bool {
+    let mut args = args.iter().map(String::as_str);
+    let mut selected = None;
+    while let Some(word) = args.next() {
+        let repository = match word {
+            "-R" | "--repo" => args.next(),
+            word if word.starts_with("--repo=") => word.strip_prefix("--repo="),
+            "-b" | "--body" | "-t" | "--subject" | "--match-head-commit" | "-c" | "--comment" => {
+                args.next();
+                None
+            }
+            word if word.starts_with('-') => None,
+            word => {
+                selected.get_or_insert(word);
+                None
+            }
+        };
+        if let Some(repository) = repository {
+            let full = format!("{}/{}", key.host, key.repository);
+            if !repository.eq_ignore_ascii_case(&full)
+                && !(key.host == "github.com" && repository.eq_ignore_ascii_case(&key.repository))
+            {
+                return false;
+            }
+        }
+    }
+    match selected {
+        None => branch,
+        Some(value) => {
+            parse_identity(value).is_some_and(|pr| pr.key.matches(key))
+                || value.parse::<u32>().ok() == Some(key.number.get())
+        }
+    }
+}
+
+impl Engine {
+    pub(crate) fn set_pull_request_watch(
+        &self,
+        thread: &ThreadId,
+        identity: PullRequestIdentity,
+        watching: bool,
+        until: Option<PullRequestWatchUntil>,
+        read: Option<&WatchObservation>,
+    ) -> Result<WatchPullRequestResult, RpcError> {
+        let (result, updated) = self.store().update_pull_requests(thread, |thread| {
+            change_watch(
+                thread,
+                identity,
+                watching,
+                until,
+                read,
+                self.clock().now_ms(),
+            )
+        })?;
+        if let Some(updated) = updated {
+            self.hub().thread_upserted(&updated);
+        }
+        let result = result?;
+        if result.watching != result.was_watching {
+            self.pr_watches.refresh();
+        }
+        Ok(result)
+    }
+}
+
+fn change_watch(
+    thread: &mut ThreadSummary,
+    identity: PullRequestIdentity,
+    watching: bool,
+    until: Option<PullRequestWatchUntil>,
+    read: Option<&WatchObservation>,
+    now: Timestamp,
+) -> Result<WatchPullRequestResult, RpcError> {
+    if watching && !eligible(thread) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    let index = thread.pull_requests.iter().position(|link| {
+        link.source != ThreadPullRequestLinkSource::StackDismissed
+            && link.identity.key.matches(&identity.key)
+    });
+    let was_watching = index.is_some_and(|index| thread.pull_requests[index].watch.is_some());
+    let ended = read.and_then(|observation| match observation.snapshot.state {
+        PullRequestState::Open => None,
+        PullRequestState::Closed => Some(EndedPullRequestState::Closed),
+        PullRequestState::Merged => Some(EndedPullRequestState::Merged),
+    });
+    let checks_state = watching
+        .then_some(read.and_then(|read| read.snapshot.checks_state))
+        .flatten();
+    let next = ended.map(|state| format!("This PR is already {}, so there is nothing to watch. Report that and end your turn.", state.as_str()))
+        .or_else(|| (checks_state == Some(s1_protocol::pull_request::PullRequestChecksState::Passing))
+            .then(|| CHECKS_ALREADY_PASSED.into()));
+    if !watching || ended.is_some() {
+        if let Some(index) = index {
+            let link = &mut thread.pull_requests[index];
+            if let Some(watch) = link.watch.take() {
+                link.ended_watch = Some(watch);
+            }
+        }
+        return Ok(WatchPullRequestResult {
+            identity,
+            watching: false,
+            was_watching,
+            state: ended,
+            checks_state,
+            next,
+        });
+    }
+    let index = match index {
+        Some(index) => index,
+        None => {
+            thread
+                .pull_requests
+                .retain(|link| !link.identity.key.matches(&identity.key));
+            thread.pull_requests.push(ThreadPullRequestLink {
+                identity: identity.clone(),
+                repository_web_url: None,
+                source: ThreadPullRequestLinkSource::Agent,
+                linked_at: timestamp(now),
+                snapshot: None,
+                stack: None,
+                watch: None,
+                ended_watch: None,
+            });
+            thread.pull_requests.len() - 1
+        }
+    };
+    let link = &mut thread.pull_requests[index];
+    if let Some(read) = read {
+        link.snapshot = Some(read.snapshot.clone());
+    }
+    let watch = link.watch.get_or_insert_with(|| initial(now, read));
+    match until {
+        Some(PullRequestWatchUntil::Merged) => watch.until = Some(PullRequestWatchHold::Merged),
+        Some(PullRequestWatchUntil::Checks) => watch.until = None,
+        None => {}
+    }
+    Ok(WatchPullRequestResult {
+        identity,
+        watching: true,
+        was_watching,
+        state: None,
+        checks_state,
+        next,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::launcher::Launcher;
+    use crate::store::{NewThread, Store};
+    use s1_protocol::permission::PermissionMode;
+    use s1_provider::{AgentRegistry, Env};
+
+    #[tokio::test]
+    async fn saves_both_watch_cursors_with_one_queue_entry_and_disregards_stale_retries() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let launcher = Arc::new(Launcher::new(AgentRegistry::empty(), Env::new()));
+        let engine = Engine::new(store.clone(), launcher, "watch-batch");
+        let dir = tempfile::tempdir().unwrap();
+        let project = store
+            .create_project(dir.path().to_str().unwrap(), "Work", None, 1000)
+            .unwrap();
+        let thread = store
+            .create_thread(
+                NewThread {
+                    project_id: project.project_id,
+                    parent_thread_id: None,
+                    title: "Review".into(),
+                    agent_id: "fixture".into(),
+                    model_id: None,
+                    effort: None,
+                    service_tier: None,
+                    permission_mode: PermissionMode::ApprovalRequired,
+                    interaction_mode: Default::default(),
+                    created_by: Default::default(),
+                    creation_source: Default::default(),
+                },
+                1000,
+            )
+            .unwrap()
+            .thread_id;
+        let repo = Repository::new("github.com", "s1-test/demo").unwrap();
+        for number in [1, 2] {
+            let identity = repo.identity(std::num::NonZeroU32::new(number).unwrap());
+            engine
+                .set_pull_request_watch(&thread, identity, true, None, None)
+                .unwrap();
+        }
+        let saved = store.thread(&thread).unwrap().pull_requests;
+        let batch = || {
+            saved
+                .iter()
+                .map(|link| {
+                    let watch = link.watch.clone().unwrap();
+                    let mut next = watch.clone();
+                    let name = format!("build-{}", link.identity.key.number);
+                    next.failed_checks = vec![name.clone()];
+                    Change {
+                        target: Target {
+                            thread: thread.clone(),
+                            identity: link.identity.clone(),
+                            watch,
+                        },
+                        next,
+                        snapshot: None,
+                        end: false,
+                        notice: Some(name),
+                    }
+                })
+                .collect()
+        };
+        apply(&engine, &thread, batch()).unwrap();
+        apply(&engine, &thread, batch()).unwrap();
+        let queued = store.queued(&thread).unwrap();
+        assert_eq!(queued.len(), 1);
+        assert!(queued[0].text.contains("build-1\n\nbuild-2"));
+        let saved = store.thread(&thread).unwrap().pull_requests;
+        for (link, check) in saved.iter().zip(["build-1", "build-2"]) {
+            assert_eq!(link.watch.as_ref().unwrap().failed_checks, [check]);
+        }
+    }
+}

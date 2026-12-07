@@ -24,6 +24,9 @@ use crate::forge::{
 use crate::git::Git;
 use crate::sync::LockExt;
 
+pub(crate) mod watch;
+mod watch_state;
+
 const LOOKUP_TTL: Duration = Duration::from_secs(30);
 type CacheKey = (String, String, String);
 type CacheValue = (Instant, Result<Option<GitStatusPullRequest>, Error>);
@@ -86,7 +89,7 @@ impl Engine {
             }
         }
         .map_err(pull_request_error)?;
-        self.publish_pull_request_action(&request.target.key, result);
+        self.publish_pull_request_action(&request.target.key, result, None);
         Ok(result)
     }
 
@@ -94,6 +97,7 @@ impl Engine {
         &self,
         key: &ThreadPullRequestKey,
         result: PullRequestPanelActionResult,
+        actor: Option<&ThreadId>,
     ) {
         self.pull_requests
             .0
@@ -118,11 +122,18 @@ impl Engine {
                 .store()
                 .update_pull_requests(&thread.thread_id, |thread| {
                     for link in &mut thread.pull_requests {
-                        if link.identity.key.matches(key)
-                            && let Some(snapshot) = &mut link.snapshot
-                        {
+                        if !link.identity.key.matches(key) {
+                            continue;
+                        }
+                        if let Some(snapshot) = &mut link.snapshot {
                             snapshot.state = result.state;
                             snapshot.is_draft = result.is_draft;
+                        }
+                        if actor == Some(&thread.thread_id)
+                            && result.state != PullRequestState::Open
+                            && let Some(watch) = link.watch.take()
+                        {
+                            link.ended_watch = Some(watch);
                         }
                     }
                     if let Some(pr) = thread
@@ -144,6 +155,9 @@ impl Engine {
                     tracing::warn!(thread_id = %thread.thread_id, %error, "could not refresh pull request status")
                 }
             }
+        }
+        if result.state != PullRequestState::Open {
+            self.pr_watches.refresh();
         }
     }
 

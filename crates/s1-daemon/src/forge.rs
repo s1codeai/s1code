@@ -7,7 +7,7 @@ mod tests;
 
 use std::time::Duration;
 
-use reqwest::{Client, Method, StatusCode, Url, header};
+use reqwest::{Client, Method, RequestBuilder, StatusCode, Url, header};
 use s1_protocol::model::Timestamp;
 use s1_protocol::source_control::{SourceControlDiscoveryResult, SourceControlFailureReason};
 use s1_provider::Env;
@@ -22,6 +22,18 @@ use limits::{Limits, Resource};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
+const MAX_JOB_LOG: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadBody {
+    Standard,
+    JobLog,
+}
+
+struct ResponseBody {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GitHubHost(String);
@@ -161,6 +173,7 @@ struct GraphQlError {
 
 pub struct Forge {
     client: Result<Client, Error>,
+    log_storage: Result<Client, Error>,
     env: Env,
     credentials: Credentials,
     limits: Limits,
@@ -179,6 +192,12 @@ impl Forge {
         Self {
             client: crate::http::direct()
                 .timeout(REQUEST_TIMEOUT)
+                .user_agent("s1code")
+                .build()
+                .map_err(|_| Error::Unreachable),
+            log_storage: crate::http::direct()
+                .timeout(Duration::from_secs(60))
+                .retry(reqwest::retry::never())
                 .user_agent("s1code")
                 .build()
                 .map_err(|_| Error::Unreachable),
@@ -209,8 +228,26 @@ impl Forge {
         input: RestRequest<'_>,
         accept: &str,
     ) -> Result<Vec<u8>, Error> {
-        let resource = Resource::Rest;
-        let (client, mut url) = self.transport(host, resource)?;
+        let priority = input.priority;
+        let request = self.rest_request(host, input, accept)?;
+        self.send(
+            host,
+            Resource::Rest,
+            priority,
+            request,
+            ReadBody::Standard,
+            |body| Ok(body.bytes),
+        )
+        .await
+    }
+
+    fn rest_request(
+        &self,
+        host: &GitHubHost,
+        input: RestRequest<'_>,
+        accept: &str,
+    ) -> Result<RequestBuilder, Error> {
+        let (client, mut url) = self.transport(host, Resource::Rest)?;
         if input.path.is_empty()
             || input
                 .path
@@ -230,11 +267,24 @@ impl Forge {
         let request = client
             .request(input.method, url)
             .header(header::ACCEPT, accept);
-        let request = match input.body {
+        Ok(match input.body {
             Some(body) => request.json(body),
             None => request,
-        };
-        self.send(host, resource, input.priority, request, Ok).await
+        })
+    }
+
+    async fn job_log(&self, host: &GitHubHost, path: &[&str]) -> Result<ResponseBody, Error> {
+        let request =
+            self.rest_request(host, RestRequest::get(path), "application/vnd.github+json")?;
+        self.send(
+            host,
+            Resource::Rest,
+            Priority::Interactive,
+            request,
+            ReadBody::JobLog,
+            Ok,
+        )
+        .await
     }
 
     pub async fn graphql<T: DeserializeOwned, V: Serialize>(
@@ -249,11 +299,18 @@ impl Forge {
             .post(url)
             .header(header::ACCEPT, "application/json")
             .json(input);
-        self.send(host, resource, priority, request, |body| {
-            let answer =
-                serde_json::from_slice::<GraphQlAnswer<T>>(&body).map_err(|_| Error::Invalid)?;
-            answer.data.ok_or(Error::Invalid)
-        })
+        self.send(
+            host,
+            resource,
+            priority,
+            request,
+            ReadBody::Standard,
+            |body| {
+                let answer = serde_json::from_slice::<GraphQlAnswer<T>>(&body.bytes)
+                    .map_err(|_| Error::Invalid)?;
+                answer.data.ok_or(Error::Invalid)
+            },
+        )
         .await
     }
 
@@ -283,8 +340,9 @@ impl Forge {
         host: &GitHubHost,
         resource: Resource,
         priority: Priority,
-        request: reqwest::RequestBuilder,
-        decode: impl FnOnce(Vec<u8>) -> Result<T, Error>,
+        request: RequestBuilder,
+        mode: ReadBody,
+        decode: impl FnOnce(ResponseBody) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let held = self.credential(host).await?;
         let _slot = self.slots.acquire().await.map_err(|_| Error::Unreachable)?;
@@ -300,10 +358,28 @@ impl Forge {
             .map_err(|_| Error::Unreachable)?;
         let status = reply.status();
         let headers = reply.headers().clone();
-        let response = read_response(&mut reply).await;
         let now = self.clock.now_ms();
         self.limits.observe(&key, resource, &headers, now);
-        let bytes = response.as_deref().unwrap_or_default();
+        if status == StatusCode::FOUND && mode == ReadBody::JobLog {
+            let location = headers
+                .get(header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or(Error::Invalid)?;
+            if held.appears_in(location.as_bytes()) {
+                return Err(Error::Invalid);
+            }
+            let body = self.download_job_log(location).await?;
+            if held.appears_in(&body.bytes) {
+                return Err(Error::Invalid);
+            }
+            let result = decode(body)?;
+            self.limits.success(&key, lease, now);
+            return Ok(result);
+        }
+        let response = read_response(&mut reply, mode).await;
+        let bytes = response
+            .as_ref()
+            .map_or(&[][..], |body| body.bytes.as_slice());
         let mut errors = graphql_errors(resource, bytes);
         if status == StatusCode::OK {
             errors.retain(|error| !missing_pull_comparison(error));
@@ -323,13 +399,49 @@ impl Forge {
             return Err(Error::Authentication);
         }
         check_response(status, &errors)?;
-        let bytes = response?;
-        if held.appears_in(&bytes) {
+        let body = response?;
+        if held.appears_in(&body.bytes) {
             return Err(Error::Invalid);
         }
-        let result = decode(bytes)?;
+        let result = decode(body)?;
         self.limits.success(&key, lease, now);
         Ok(result)
+    }
+
+    async fn download_job_log(&self, raw: &str) -> Result<ResponseBody, Error> {
+        let signed = log_storage_url(raw)?;
+        let (client, destination) = self.log_storage_transport(&signed)?;
+        let mut reply = crate::http::send(client.get(destination))
+            .await
+            .map_err(|_| Error::Unreachable)?;
+        if reply.status() != StatusCode::OK {
+            return Err(Error::Invalid);
+        }
+        let body = read_response(&mut reply, ReadBody::JobLog).await?;
+        if contains(&body.bytes, raw)
+            || contains(&body.bytes, signed.as_str())
+            || signed
+                .query()
+                .is_some_and(|query| contains(&body.bytes, query))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(body)
+    }
+
+    fn log_storage_transport(&self, signed: &Url) -> Result<(&Client, Url), Error> {
+        #[cfg(test)]
+        if let Some((address, client)) = self.test_transport.get() {
+            let mut destination =
+                Url::parse(&format!("http://{address}")).map_err(|_| Error::Invalid)?;
+            destination.set_path(signed.path());
+            destination.set_query(signed.query());
+            return Ok((client, destination));
+        }
+        Ok((
+            self.log_storage.as_ref().map_err(|error| *error)?,
+            signed.clone(),
+        ))
     }
 
     async fn credential(&self, host: &GitHubHost) -> Result<credentials::Held, Error> {
@@ -414,13 +526,58 @@ fn graphql_errors(resource: Resource, body: &[u8]) -> Vec<GraphQlError> {
     }
 }
 
-async fn read_response(reply: &mut reqwest::Response) -> Result<Vec<u8>, Error> {
+fn log_storage_url(raw: &str) -> Result<Url, Error> {
+    let url = Url::parse(raw).map_err(|_| Error::Invalid)?;
+    let host = url.host_str().ok_or(Error::Invalid)?;
+    let azure_account = host
+        .strip_suffix(".blob.core.windows.net")
+        .and_then(|name| name.strip_prefix("productionresultssa"));
+    let allowed = host == "results-receiver.actions.githubusercontent.com"
+        || azure_account
+            .is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()));
+    if url.scheme() != "https"
+        || !allowed
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(url)
+}
+
+fn contains(bytes: &[u8], value: &str) -> bool {
+    !value.is_empty()
+        && bytes
+            .windows(value.len())
+            .any(|window| window == value.as_bytes())
+}
+
+async fn read_response(
+    reply: &mut reqwest::Response,
+    mode: ReadBody,
+) -> Result<ResponseBody, Error> {
+    let limit = match mode {
+        ReadBody::Standard => MAX_RESPONSE,
+        ReadBody::JobLog => MAX_JOB_LOG,
+    };
     let mut bytes = Vec::new();
     while let Some(chunk) = reply.chunk().await.map_err(|_| Error::Unreachable)? {
-        if bytes.len() + chunk.len() > MAX_RESPONSE {
+        if bytes.len() + chunk.len() > limit {
+            if mode == ReadBody::JobLog {
+                bytes.extend_from_slice(&chunk[..limit - bytes.len()]);
+                return Ok(ResponseBody {
+                    bytes,
+                    truncated: true,
+                });
+            }
             return Err(Error::Invalid);
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    Ok(ResponseBody {
+        bytes,
+        truncated: false,
+    })
 }

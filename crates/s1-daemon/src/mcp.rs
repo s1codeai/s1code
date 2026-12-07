@@ -100,6 +100,7 @@ pub async fn start(engine: &Arc<Engine>) -> std::io::Result<String> {
     }
     wake::spawn(engine.clone());
     let endpoint = server::start(engine.clone()).await?;
+    crate::pull_requests::watch::spawn(engine);
     Ok(engine.mcp().endpoint.get_or_init(|| endpoint).clone())
 }
 
