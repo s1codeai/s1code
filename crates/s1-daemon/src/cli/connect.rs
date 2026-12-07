@@ -17,6 +17,12 @@ pub(crate) enum Command {
         #[arg(long, env = "S1CODE_CLERK_CLIENT_ID")]
         client_id: String,
     },
+    List,
+    Join {
+        environment: String,
+        #[arg(long, default_value = "S1 Connect")]
+        label: String,
+    },
     Logout,
     Link,
     Unlink,
@@ -63,6 +69,18 @@ pub(crate) async fn run(home: &Path, socket: &Path, cmd: Command) -> anyhow::Res
             );
             let account = login.finish().await?;
             storage.replace(old.as_ref(), Some(&account)).await?;
+            return Ok(());
+        }
+        Command::List => {
+            let envs = storage.active().await?.environments().await?;
+            println!("{}", serde_json::to_string(&envs)?);
+            return Ok(());
+        }
+        Command::Join { environment, label } => {
+            let account = storage.active().await?;
+            let saved = account.connect(&environment, label).await?;
+            let registered = s1_client_core::net::remote::save_pairing(&saved).await?;
+            println!("{}", registered.id);
             return Ok(());
         }
         Command::Logout => {

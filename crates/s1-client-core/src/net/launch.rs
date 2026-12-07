@@ -16,8 +16,17 @@ impl DaemonLaunch {
     }
 }
 
+tokio::task_local! {static CLIENT_HOME:PathBuf;}
+
+pub async fn with_application_home<T>(home: PathBuf, task: impl Future<Output = T>) -> T {
+    CLIENT_HOME.scope(home, task).await
+}
+
 pub fn application_home() -> Option<PathBuf> {
-    default_home(option_env!("S1_MACOS_PACKAGE") == Some("demo"))
+    CLIENT_HOME
+        .try_with(Clone::clone)
+        .ok()
+        .or_else(|| default_home(option_env!("S1_MACOS_PACKAGE") == Some("demo")))
 }
 
 pub fn default_home(with_fake: bool) -> Option<PathBuf> {

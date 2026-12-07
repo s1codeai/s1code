@@ -281,7 +281,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Connect(action) => {
-            cli::connect::run(&home, socket, action).await?;
+            s1_client_core::net::with_application_home(
+                home.clone(),
+                cli::connect::run(&home, socket, action),
+            )
+            .await?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Devices(action) => {

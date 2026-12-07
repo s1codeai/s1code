@@ -287,6 +287,9 @@ impl Storage {
 }
 
 impl Account {
+    pub(super) fn bearer(&self) -> &str {
+        &self.access
+    }
     pub fn link(&self) -> s1_protocol::connect::HostAction {
         s1_protocol::connect::HostAction::Link {
             relay: self.config.relay.clone(),
