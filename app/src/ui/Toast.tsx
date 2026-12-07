@@ -35,7 +35,8 @@ export function ToastHost() {
     <If when={entries().length > 0}>
       <View class="absolute inset-x-4 bottom-[22px] items-center" style={{ pointerEvents: "box-none" }}>
         <ToastStack
-          class="max-w-full items-center"
+          class="w-full items-center"
+          style={{ pointerEvents: "box-none" }}
           placement="bottomCenter"
           onExpandedChange={(event) => (paused = event.expanded)}
           onCancel={() => {
