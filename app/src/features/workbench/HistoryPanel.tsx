@@ -36,7 +36,7 @@ function Graph(props: { row: HistoryRowView; step: number; open?: boolean; head?
       style={{ width: laneWidth(props.row.columns, props.step) }}
       draw={(cx, size) => {
         const x = (column: number) => laneX(column, props.step);
-        const middle = size.height / 2;
+        const middle = Math.min(size.height / 2, 16);
         cx.lineWidth = 1.5;
         for (const edge of props.row.edges) {
           const start = edge.kind === "outgoing" ? middle : 0;
@@ -125,6 +125,8 @@ function CommitRow(props: { item: GitHistoryCommitView; step: number; head: bool
         testID={`history-commit-${info().short}`}
         cardID="history-commit-card"
         delay={320}
+        placement="left"
+        hover={!props.expanded}
         triggerClass="min-w-0 rounded-md"
         onPointerPress={props.toggle}
         trigger={

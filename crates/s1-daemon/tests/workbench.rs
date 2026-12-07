@@ -1574,3 +1574,54 @@ async fn git_history_distinguishes_unborn_and_non_git_checkouts() {
     assert_eq!(unborn.dirty_files, 1);
     assert!(unborn.head.is_none() && unborn.commits.is_empty());
 }
+
+#[tokio::test]
+async fn git_history_invalidates_a_tip_moved_without_touching_the_index() {
+    use s1_protocol::git_history::GitHistoryParams;
+    use s1_protocol::ops::GitHistoryGet;
+
+    let mut h = setup(|dir| {
+        git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Root"]);
+        git(dir, &["switch", "-qc", "feature"]);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "Tip"]);
+    })
+    .await;
+    h.subscribe().await;
+    let initial = h
+        .thread_update(|thread| {
+            thread.git_status.as_ref().is_some_and(|status| {
+                status.head_sha.is_some() && status.branch.as_deref() == Some("feature")
+            })
+        })
+        .await
+        .git_status
+        .unwrap();
+    let old_tip = initial.head_sha.unwrap();
+    git(
+        h.dir.path(),
+        &["update-ref", "HEAD", "refs/heads/main", &old_tip],
+    );
+    let updated = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.head_sha.as_deref().is_some_and(|oid| oid != old_tip))
+        })
+        .await
+        .git_status
+        .unwrap();
+    assert_eq!(updated.branch.as_deref(), Some("feature"));
+    assert_eq!(updated.dirty_files, 0);
+    let page = h
+        .client
+        .request::<GitHistoryGet>(&GitHistoryParams {
+            thread_id: h.thread.clone(),
+            cursor: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.head, updated.head_sha);
+    assert_eq!(page.commits[0].commit.subject, "Root");
+}

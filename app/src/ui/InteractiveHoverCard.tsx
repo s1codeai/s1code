@@ -8,6 +8,8 @@ export function InteractiveHoverCard(props: {
   cardID?: string;
   trigger: JSX.Element;
   triggerClass?: string;
+  placement?: "top" | "left";
+  hover?: boolean;
   onPointerPress?: () => void;
   delay?: number;
   children: (close: () => void, first: (button: ViewRef) => void) => JSX.Element;
@@ -56,6 +58,7 @@ export function InteractiveHoverCard(props: {
   }
 
   function enter() {
+    if (props.hover === false) return;
     hold();
     if (props.delay) hoverTimer.after(props.delay, () => open.set(true));
     else open.set(true);
@@ -66,6 +69,8 @@ export function InteractiveHoverCard(props: {
     hovered = false;
     maybeClose();
   }
+
+  const visible = () => open() && (openedWithKeyboard || props.hover !== false);
 
   return (
     <View
@@ -78,7 +83,7 @@ export function InteractiveHoverCard(props: {
         testID={props.testID}
         accessibilityLabel={props.label}
         role="button"
-        accessibilityState={{ expanded: open(), hasPopup: true }}
+        accessibilityState={{ expanded: visible(), hasPopup: true }}
         class={`cursor-pointer ${props.triggerClass ?? "rounded-full"} transition-colors duration-100 hover:bg-surface-2 active:bg-surface-3 aria-expanded:bg-surface-2 ${focusRing}`}
         onPress={(event) => {
           if (event.clickCount === 0) showWithKeyboard();
@@ -92,10 +97,10 @@ export function InteractiveHoverCard(props: {
       >
         {props.trigger}
       </View>
-      <If when={open()}>
+      <If when={visible()}>
         <Overlay
           anchor={anchor}
-          placement="top"
+          placement={props.placement ?? "top"}
           align="end"
           offset={5}
           margin={8}

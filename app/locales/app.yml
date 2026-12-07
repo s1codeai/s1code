@@ -2672,28 +2672,28 @@ history.noMessage:
   zh-CN: "无提交消息"
 
 history.commitDetails:
-  en: "Commit details for {subject}"
-  zh-CN: "{subject} 的提交详情"
+  en: "Commit details for %{subject}"
+  zh-CN: "%{subject} 的提交详情"
 
 history.authorDate:
-  en: "{author} · {date}"
-  zh-CN: "{author} · {date}"
+  en: "%{author} · %{date}"
+  zh-CN: "%{author} · %{date}"
 
 history.copySha:
   en: "Copy SHA"
   zh-CN: "复制 SHA"
 
 history.expandFiles:
-  en: "Show changed files for {subject}"
-  zh-CN: "显示 {subject} 改动的文件"
+  en: "Show changed files for %{subject}"
+  zh-CN: "显示 %{subject} 改动的文件"
 
 history.collapseFiles:
-  en: "Hide changed files for {subject}"
-  zh-CN: "隐藏 {subject} 改动的文件"
+  en: "Hide changed files for %{subject}"
+  zh-CN: "隐藏 %{subject} 改动的文件"
 
 history.uncommitted:
-  en: "Uncommitted changes ({count})"
-  zh-CN: "未提交改动（{count}）"
+  en: "Uncommitted changes (%{count})"
+  zh-CN: "未提交改动（%{count}）"
 
 history.loadingFiles:
   en: "Loading changed files…"
@@ -2704,20 +2704,20 @@ history.noChangedFiles:
   zh-CN: "没有改动的文件。"
 
 history.incoming:
-  en: "{count} incoming"
-  zh-CN: "传入 {count}"
+  en: "%{count} incoming"
+  zh-CN: "传入 %{count}"
 
 history.outgoing:
-  en: "{count} outgoing"
-  zh-CN: "传出 {count}"
+  en: "%{count} outgoing"
+  zh-CN: "传出 %{count}"
 
 history.prState:
-  en: "#{number} · {state}"
-  zh-CN: "#{number} · {state}"
+  en: "#%{number} · %{state}"
+  zh-CN: "#%{number} · %{state}"
 
 history.moreBadges:
-  en: "+{count}"
-  zh-CN: "+{count}"
+  en: "+%{count}"
+  zh-CN: "+%{count}"
 
 history.loadMore:
   en: "Load more commits"
