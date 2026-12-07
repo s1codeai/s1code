@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const worked = (page: Page) => page.getByTestId("conversation").getByTestId("worked").filter({ visible: true });
+
 async function start(page: Page, prompt: string) {
   await page.getByTestId("nav-new").click();
   await page.getByTestId("new-agent-menu").click();
@@ -9,7 +11,7 @@ async function start(page: Page, prompt: string) {
   await page.locator("textarea").fill(prompt);
   await page.getByTestId("new-send").click();
   await expect(page.getByTestId("conversation")).toContainText(prompt);
-  await expect(page.getByTestId("conversation").getByTestId("worked").last()).toBeVisible({ timeout: 20000 });
+  await expect(worked(page).last()).toBeVisible({ timeout: 20000 });
 }
 
 test("search opens a thread that has not been loaded since the reload, and keeps it live", async ({ page }) => {
@@ -19,7 +21,7 @@ test("search opens a thread that has not been loaded since the reload, and keeps
   for (let turn = 2; turn <= 8; turn += 1) {
     await page.locator("textarea").fill(`Long turn ${turn}`);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("conversation").getByTestId("worked")).toHaveCount(turn, { timeout: 20000 });
+    await expect(worked(page)).toHaveCount(turn, { timeout: 20000 });
   }
   await page.reload();
   await expect(page.getByTestId("thread-title")).toContainText("Blank probe long");
@@ -32,5 +34,5 @@ test("search opens a thread that has not been loaded since the reload, and keeps
   await page.locator("textarea").fill("Short follow up");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("conversation")).toContainText("Short follow up");
-  await expect(page.getByTestId("conversation").getByTestId("worked")).toHaveCount(2, { timeout: 20000 });
+  await expect(worked(page)).toHaveCount(2, { timeout: 20000 });
 });
