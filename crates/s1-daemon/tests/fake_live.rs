@@ -1774,12 +1774,25 @@ async fn fake_attach_echoes_a_file_picked_from_the_mention_popup_and_a_selected_
 
 #[tokio::test]
 async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
+    check_shared_branch_naming(None).await;
+    check_shared_branch_naming(Some("Team/")).await;
+}
+
+async fn check_shared_branch_naming(prefix: Option<&str>) {
     use s1_protocol::ops::{ThreadCreate, ThreadCreateParams, WorkspaceStrategy};
     use s1_protocol::rpc::Request;
 
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    if let Some(prefix) = prefix {
+        h.engine.handle(&Request {
+            id: "branch-naming".into(), op: "settings.update".into(),
+            params: serde_json::json!({"branch_naming": {"project_id": project, "prefix": prefix}}),
+        }).await.unwrap();
+    }
+    let prefix = prefix.unwrap_or("s1code").trim_end_matches('/');
+    let final_branch = format!("{prefix}/fix-parser");
     let create = |workspace_strategy| {
         let params = ThreadCreateParams {
             workspace_strategy: Some(workspace_strategy),
@@ -1805,7 +1818,12 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
         start_from_origin: Some(false),
     })
     .await;
-    assert!(tree.branch.as_deref().unwrap().starts_with("s1code/"));
+    assert!(
+        tree.branch
+            .as_deref()
+            .unwrap()
+            .starts_with(&format!("{prefix}/"))
+    );
     let path = tree.worktree_path.unwrap();
     let shared = create(WorkspaceStrategy::ExistingWorktree {
         worktree_path: path.clone(),
@@ -1815,7 +1833,7 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
     let temporary = tree.branch.as_deref().unwrap();
     for (id, expected) in [
         (&shared.thread_id, temporary),
-        (&tree.thread_id, "s1code/fix-parser"),
+        (&tree.thread_id, final_branch.as_str()),
     ] {
         let mut events = h.engine.hub().subscribe_thread(id);
         h.engine
@@ -1833,7 +1851,7 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
     for id in [tree.thread_id, shared.thread_id] {
         assert_eq!(
             h.engine.store().thread(&id).unwrap().branch.as_deref(),
-            Some("s1code/fix-parser")
+            Some(final_branch.as_str())
         );
     }
 }
@@ -3185,6 +3203,10 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
             request: TextRequest,
         ) -> BoxFuture<Result<serde_json::Value, TextError>> {
             let branch = request.schema["properties"]["branch"].is_object();
+            if branch {
+                assert_eq!(request.model, "parser");
+                assert!(request.prompt.contains("Use a semantic prefix and slash"));
+            }
             let generate = self.driver.generate(request);
             let generating = self.generating.clone();
             let release = self.release.clone();
@@ -3213,6 +3235,14 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     let (temp, repo) = sandbox();
     let h = Harness::with_launcher(temp, &repo, launcher).await;
     let parent = h.engine.store().thread(&h.thread).unwrap();
+    h.engine.handle(&Request {
+        id: "settings".into(), op: "settings.update".into(),
+        params: serde_json::json!({
+            "branch_naming": { "mode": "semantic" },
+            "text_generation_model_selection": { "agent_id": "fake", "model_id": "parser" },
+            "source_control_writer_model_selection": { "agent_id": "fake", "model_id": "import-stream" },
+        }),
+    }).await.unwrap();
     let mut checkouts = Vec::new();
     for branch in [None, Some("other")] {
         let thread = h.engine.handle(&Request {
@@ -3227,6 +3257,7 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
         checkouts.push(ThreadId::from_raw(thread["thread_id"].as_str().unwrap()));
     }
     let mut other = h.engine.hub().subscribe_thread(&checkouts[1]);
+    let mut naming = h.engine.hub().subscribe_env();
     h.engine
         .send_message(
             &checkouts[0],
@@ -3256,6 +3287,16 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     driver.release.notify_one();
     assert!(!accepted.unwrap().queued);
     started.unwrap();
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut naming).await.env_event()
+            && thread.thread_id == checkouts[0]
+            && thread.branch.as_deref() == Some("fix/parser")
+        {
+            break;
+        }
+    }
+    let named = h.engine.store().thread(&checkouts[0]).unwrap();
+    assert_eq!(named.branch.as_deref(), Some("fix/parser"));
 }
 
 #[tokio::test]

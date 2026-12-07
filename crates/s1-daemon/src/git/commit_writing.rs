@@ -20,36 +20,16 @@ pub(super) fn generator(
     settings: &Settings,
     checkout_agent: Option<&str>,
 ) -> Option<TextGenerator> {
-    let selections = [
-        settings.source_control_writer_model_selection.as_ref(),
-        settings.text_generation_model_selection.as_ref(),
-    ];
-    if selections.iter().any(Option::is_some) {
-        let agents = launcher.agents();
-        for selection in selections.into_iter().flatten() {
-            let Some(agent) = agents.iter().find(|agent| {
-                agent.agent_id == selection.agent_id
-                    && agent.enabled
-                    && agent.available
-                    && agent.text_model.is_some()
-            }) else {
-                continue;
-            };
-            let model = agent
-                .models
-                .iter()
-                .find(|model| model.model_id == selection.model_id);
-            if model.is_none() && agent.text_model.as_ref() != Some(&selection.model_id) {
-                continue;
-            }
-            let mut selection = selection.clone();
-            selection.options = selection.options.normalized(model);
-            if let Some(generator) = TextGenerator::for_selection(launcher, selection) {
-                return Some(generator);
-            }
-        }
-    }
-    checkout_agent.and_then(|agent| TextGenerator::for_agent(launcher, agent))
+    TextGenerator::resolve(
+        launcher,
+        [
+            settings.source_control_writer_model_selection.as_ref(),
+            settings.text_generation_model_selection.as_ref(),
+        ]
+        .into_iter()
+        .flatten(),
+        checkout_agent,
+    )
 }
 
 impl Git {

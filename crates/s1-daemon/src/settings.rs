@@ -263,6 +263,9 @@ fn apply(
                 .remove(&update.project_id);
         }
     }
+    if let Some(update) = params.branch_naming {
+        apply_branch_naming(&mut next.git, update)?;
+    }
     if let Some(directory) = params.worktrees_directory {
         apply_worktrees_directory(next, directory)?;
     }
@@ -272,6 +275,62 @@ fn apply(
     if let Some(cleanup) = params.worktree_cleanup {
         validate_cleanup(&cleanup)?;
         next.worktree_cleanup = cleanup;
+    }
+    Ok(())
+}
+
+fn apply_branch_naming(
+    settings: &mut s1_protocol::settings::GitSettings,
+    update: s1_protocol::settings::BranchNamingUpdate,
+) -> Result<(), RpcError> {
+    let prefix = update
+        .prefix
+        .map(|value| value.map(|text| text.trim().to_owned()));
+    let instructions = update
+        .instructions
+        .map(|value| value.map(|text| text.trim().to_owned()));
+    if prefix
+        .as_ref()
+        .and_then(Option::as_ref)
+        .is_some_and(|text| text.chars().any(char::is_control))
+    {
+        return Err(invalid("branch_name_prefix"));
+    }
+    if instructions
+        .as_ref()
+        .and_then(Option::as_ref)
+        .is_some_and(|text| text.contains('\0'))
+    {
+        return Err(invalid("branch_name_instructions"));
+    }
+    if let Some(project_id) = update.project_id {
+        let entry = settings
+            .project_settings_overrides
+            .entry(project_id.clone())
+            .or_default();
+        if let Some(mode) = update.mode {
+            entry.branch_naming_mode = mode;
+        }
+        if let Some(prefix) = prefix {
+            entry.branch_name_prefix = prefix;
+        }
+        if let Some(instructions) = instructions {
+            entry.branch_name_instructions = instructions;
+        }
+        if *entry == Default::default() {
+            settings.project_settings_overrides.remove(&project_id);
+        }
+    } else {
+        if let Some(mode) = update.mode {
+            settings.branch_naming_mode = mode.unwrap_or_default();
+        }
+        if let Some(prefix) = prefix {
+            settings.branch_name_prefix = prefix
+                .unwrap_or_else(|| s1_protocol::settings::DEFAULT_BRANCH_NAME_PREFIX.to_owned());
+        }
+        if let Some(instructions) = instructions {
+            settings.branch_name_instructions = instructions.unwrap_or_default();
+        }
     }
     Ok(())
 }

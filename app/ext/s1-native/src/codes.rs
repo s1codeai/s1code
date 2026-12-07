@@ -265,6 +265,13 @@ mirror!(
         Checkout
     }
 );
+mirror!(
+    BranchNamingMode = settings::BranchNamingMode {
+        Static,
+        Semantic,
+        Custom,
+    }
+);
 
 mirror!(
     SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {
