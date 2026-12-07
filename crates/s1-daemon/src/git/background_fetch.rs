@@ -60,6 +60,10 @@ impl Fetches {
         attempts.insert(key, attempt);
     }
 
+    pub(super) fn next_revision(&self) -> u64 {
+        self.revision.fetch_add(1, Ordering::Relaxed)
+    }
+
     fn revision_for(&self, common: &Path) -> Option<u64> {
         self.attempts
             .locked()
@@ -255,7 +259,7 @@ async fn fetch(
         if let Some(engine) = shared.engine.upgrade() {
             engine.ref_snapshots.invalidate(&key.common);
         }
-        Some(shared.fetches.revision.fetch_add(1, Ordering::Relaxed))
+        Some(shared.fetches.next_revision())
     } else {
         previous.and_then(|attempt| attempt.revision)
     };

@@ -2694,6 +2694,82 @@ workbench.diff:
   en: "Diff"
   zh-CN: "差异"
 
+workbench.history:
+  en: "Commit graph"
+  zh-CN: "提交图"
+
+history.loading:
+  en: "Loading commit history…"
+  zh-CN: "正在加载提交历史…"
+
+history.notRepository:
+  en: "This workspace is not a Git repository."
+  zh-CN: "此工作区不是 Git 仓库。"
+
+history.empty:
+  en: "No commits yet."
+  zh-CN: "还没有提交。"
+
+history.noMessage:
+  en: "No commit message"
+  zh-CN: "无提交消息"
+
+history.commitDetails:
+  en: "Commit details for %{subject}"
+  zh-CN: "%{subject} 的提交详情"
+
+history.authorDate:
+  en: "%{author} · %{date}"
+  zh-CN: "%{author} · %{date}"
+
+history.copySha:
+  en: "Copy SHA"
+  zh-CN: "复制 SHA"
+
+history.expandFiles:
+  en: "Show changed files for %{subject}"
+  zh-CN: "显示 %{subject} 改动的文件"
+
+history.collapseFiles:
+  en: "Hide changed files for %{subject}"
+  zh-CN: "隐藏 %{subject} 改动的文件"
+
+history.uncommitted:
+  en: "Uncommitted changes (%{count})"
+  zh-CN: "未提交改动（%{count}）"
+
+history.loadingFiles:
+  en: "Loading changed files…"
+  zh-CN: "正在加载改动的文件…"
+
+history.noChangedFiles:
+  en: "No changed files."
+  zh-CN: "没有改动的文件。"
+
+history.incoming:
+  en: "%{count} incoming"
+  zh-CN: "传入 %{count}"
+
+history.outgoing:
+  en: "%{count} outgoing"
+  zh-CN: "传出 %{count}"
+
+history.prState:
+  en: "#%{number} · %{state}"
+  zh-CN: "#%{number} · %{state}"
+
+history.moreBadges:
+  en: "+%{count}"
+  zh-CN: "+%{count}"
+
+history.loadMore:
+  en: "Load more commits"
+  zh-CN: "加载更多提交"
+
+history.limit:
+  en: "Showing the most recent 10,000 commits."
+  zh-CN: "已显示最近 10,000 个提交。"
+
 workbench.files:
   en: "Files"
   zh-CN: "文件"

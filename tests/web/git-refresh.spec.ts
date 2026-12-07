@@ -239,3 +239,30 @@ test("Automatic pull respects the project override and reports the fast-forward"
     expect(restored.ok).toBe(true);
   }
 });
+
+test("the commit graph refreshes from Git refs before and after a daemon reconnect", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  await page.goto("/");
+  const root = await activeCheckout(page, origin);
+  await page.getByTestId("toggle-workbench").click();
+  await page.getByTestId("launch-history").click();
+  const graph = page.getByTestId("history-panel");
+  await expect(graph).toBeVisible();
+  await expect(graph.getByTestId("history-scroll")).toBeVisible();
+
+  const advance = (message: string) => {
+    const previous = git(root, "rev-parse", "HEAD");
+    const next = git(root, "commit-tree", "HEAD^{tree}", "-p", previous, "-m", message);
+    git(root, "update-ref", "HEAD", next, previous);
+    return message;
+  };
+  const before = advance("Update the graph from outside s1code");
+  await expect(graph.getByText(before, { exact: true })).toBeVisible();
+
+  const reconnected = page.waitForEvent("websocket", (socket) => new URL(socket.url()).pathname === "/s1-dev/socket");
+  expect((await call(origin, "daemon.restart")).ok).toBe(true);
+  await reconnected;
+  await expect(graph.getByText(before, { exact: true })).toBeVisible();
+  const after = advance("Update the graph after reconnect");
+  await expect(graph.getByText(after, { exact: true })).toBeVisible();
+});

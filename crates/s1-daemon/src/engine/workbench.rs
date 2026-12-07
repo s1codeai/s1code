@@ -79,6 +79,16 @@ impl Engine {
             .await
     }
 
+    pub(crate) async fn git_history(
+        &self,
+        params: &s1_protocol::git_history::GitHistoryParams,
+    ) -> Result<s1_protocol::git_history::GitHistory, RpcError> {
+        let git = self.thread_git(&params.thread_id)?;
+        let thread = self.store().thread(&params.thread_id)?;
+        let members = self.store().threads()?;
+        git.history(params, &thread, &members).await
+    }
+
     pub(crate) async fn refresh_git_status(
         &self,
         thread_id: ThreadId,

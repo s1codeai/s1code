@@ -5,6 +5,7 @@ pub mod context;
 pub mod error;
 pub mod event;
 pub mod git_action;
+pub mod git_history;
 pub mod ids;
 pub mod issue;
 pub mod item;

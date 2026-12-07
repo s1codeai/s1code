@@ -28,6 +28,7 @@ use crate::codes::{
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::pr_panel::{
     self, PullRequestPanelKey, PullRequestPanelLoad, PullRequestStackLoad, StackPinView,
@@ -1041,6 +1042,15 @@ impl Client {
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         workbench::summary(&env_id, thread_id).await
+    }
+
+    pub async fn git_history(
+        env_id: String,
+        thread_id: String,
+        cursor: Option<String>,
+        previous: Option<HistoryLanesView>,
+    ) -> GitHistoryView {
+        git_history::history(&env_id, thread_id, cursor, previous).await
     }
 
     pub async fn git_diff(

@@ -140,6 +140,9 @@ function CheckoutRow(props: { thread: ThreadView }) {
           </If>
           <MenuItem icon="external" label={t("settings.workspace.reveal")} testID="details-location-reveal" onSelect={() => reveal(path())} />
           <MenuItem icon="copy" label={t("workspace.copyPath")} testID="details-location-copy" onSelect={() => copyText(path())} />
+          <If when={summaryOf(props.thread)?.repo || props.thread.gitStatus}>
+            <MenuItem icon="commit" label={t("workbench.history")} testID="details-open-history" onSelect={() => openWorkbench("history")} />
+          </If>
           <If when={checkedOut()}>
             {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
           </If>

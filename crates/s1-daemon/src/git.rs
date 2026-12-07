@@ -8,6 +8,7 @@ pub(crate) mod clone;
 mod commit_writing;
 mod diff;
 pub(crate) mod head_watch;
+mod history;
 mod init;
 pub(crate) mod porcelain;
 mod pr_template;
@@ -431,6 +432,7 @@ impl Git {
         };
         Ok(Some(s1_protocol::model::GitStatus {
             branch: branch.head,
+            head_sha: branch.head_sha,
             dirty_files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             ahead,
             behind: branch.behind,

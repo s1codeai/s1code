@@ -1,9 +1,11 @@
 import { Client } from "s1-native";
-import { LOCAL } from "./session";
-import type { EditorKind, GitStackedActionOptions, GitDiffOptions, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
+import { LOCAL, rootOf } from "./session";
+import type { EditorKind, GitStackedActionOptions, GitDiffOptions, HistoryLanesView, ProjectView, PublishRepositoryOptions, ThreadRef, ThreadView } from "./types";
 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
+export const gitHistory = (thread: ThreadRef, cursor: string | null, previous: HistoryLanesView | null) =>
+  Client.gitHistory(thread.envId, thread.threadId, cursor, previous);
 export const gitRefs = (thread: ThreadRef) => Client.gitRefs(thread.envId, thread.threadId);
 export const loadBranchPicker = (thread: ThreadRef, query: string, more: boolean, refresh: boolean) =>
   Client.branchPickerLoad(thread.envId, thread.threadId, query, more, refresh);
