@@ -106,6 +106,9 @@ impl ServerHandler for Handler {
             Ok(value) => CallToolResult::structured(value),
             Err(CallError::InputRequired(input)) => return Ok(input.into()),
             Err(CallError::Arguments(message)) => invalid_arguments(definition, &message),
+            Err(CallError::Failed(error)) if tool.issue() => {
+                CallToolResult::error(vec![ContentBlock::text(error.message)])
+            }
             Err(CallError::Failed(error)) => {
                 let payload = serde_json::to_string(&FailurePayload::from(&error))
                     .map_err(|err| McpError::internal_error(err.to_string(), None))?;

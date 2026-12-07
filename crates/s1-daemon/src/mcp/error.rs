@@ -40,8 +40,6 @@ pub enum FailureTag {
     Worktree,
     #[serde(rename = "PullRequestForgeError")]
     PullRequestForge,
-    #[serde(rename = "IssueOperationError")]
-    IssueOperation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, thiserror::Error)]

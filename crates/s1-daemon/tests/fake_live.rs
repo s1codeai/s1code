@@ -605,6 +605,7 @@ async fn mcp_pull_request_push_requires_approval_when_hooks_are_present() {
     assert_eq!(std::fs::read_to_string(ran).unwrap(), "ran\n");
 }
 
+#[cfg(feature = "fake-agent")]
 #[tokio::test]
 async fn issue_tools_drive_the_bound_github_repository_and_keep_links_in_the_thread() {
     use s1_protocol::event::TurnTrigger;
@@ -750,7 +751,13 @@ async fn issue_tools_drive_the_bound_github_repository_and_keep_links_in_the_thr
         json!({"key":"1", "body":"This is a pull request number."}),
     )
     .await;
-    assert_eq!(invalid["isError"], true, "{invalid}");
+    assert_eq!(
+        invalid,
+        json!({
+            "isError": true,
+            "content": [{"type": "text", "text": "GitHub resource was not found"}],
+        })
+    );
     let moved = call("set_issue_state", json!({"key":"3","state":"Not planned"})).await;
     assert_eq!(moved["structuredContent"]["key"], "3", "{moved}");
     let read = call("read_issue", json!({"url":url})).await;
@@ -766,7 +773,13 @@ async fn issue_tools_drive_the_bound_github_repository_and_keep_links_in_the_thr
     assert!(detail["comments"][0].get("created_at").is_none());
     assert!(detail["comments"][0]["createdAt"].is_string());
     let refused = call("set_issue_state", json!({"url":url,"state":"Completed"})).await;
-    assert_eq!(refused["isError"], true, "{refused}");
+    assert_eq!(
+        refused,
+        json!({
+            "isError": true,
+            "content": [{"type": "text", "text": "GitHub cannot change why a closed issue was closed. Reopen it, then close it again."}],
+        })
+    );
 
     let unlinked = call("unlink_issue", json!({"url":url})).await;
     assert_eq!(unlinked["structuredContent"]["wasLinked"], true);
@@ -835,30 +848,38 @@ async fn sandbox_github_commands_and_models_drive_the_same_fixture() {
     assert_eq!(exit_code(&h.run_with("parser", "/review").await.0), Some(0));
     assert_eq!(read()["values"]["reviews"][0]["id"], "PRR_1");
 
-    let before_issue = read();
-    git(
-        &repo,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://github.com/s1-test/demo.git",
-        ],
-    );
-    let (items, ..) = h.run_with("parser", "/issue").await;
-    assert_eq!(exit_code(&items), Some(0));
-    assert!(
-        serde_json::to_string(&items)
-            .unwrap()
-            .contains("https://github.com/s1-test/demo/issues/2")
-    );
-    assert_eq!(read(), before_issue);
-    let thread = h.engine.store().thread(&h.thread).unwrap();
-    assert_eq!(thread.issues.len(), 1);
-    assert_eq!(
-        thread.issues[0].url,
-        "https://github.com/s1-test/demo/issues/2"
-    );
+    #[cfg(feature = "fake-agent")]
+    {
+        let before_issue = read();
+        let previous_remote = git(&repo, &["remote", "get-url", "origin"]);
+        git(
+            &repo,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://github.com/s1-test/demo.git",
+            ],
+        );
+        let (items, ..) = h.run_with("parser", "/issue").await;
+        git(
+            &repo,
+            &["remote", "set-url", "origin", previous_remote.trim()],
+        );
+        assert_eq!(exit_code(&items), Some(0));
+        assert!(
+            serde_json::to_string(&items)
+                .unwrap()
+                .contains("https://github.com/s1-test/demo/issues/2")
+        );
+        assert_eq!(read(), before_issue);
+        let thread = h.engine.store().thread(&h.thread).unwrap();
+        assert_eq!(thread.issues.len(), 1);
+        assert_eq!(
+            thread.issues[0].url,
+            "https://github.com/s1-test/demo/issues/2"
+        );
+    }
     assert_eq!(exit_code(&h.run_with("parser", "/merge").await.0), Some(0));
     assert_eq!(read()["values"]["pull"]["merged"], true);
     assert_eq!(
@@ -1416,17 +1437,14 @@ async fn sandbox_edits_commit_and_push_are_real_and_unmarked_repositories_are_un
         assert!(items.iter().any(|item| matches!(&item.body,
             ItemBody::AgentMsg { text } if text.contains("scripts/sandbox-repo.sh")
         )));
+        assert!(
+            items
+                .iter()
+                .all(|item| !matches!(item.body, ItemBody::ExecCommand { .. }))
+        );
         assert_eq!(head(&repo), local);
         assert_eq!(head(&origin), local);
         assert_eq!(git(&repo, &["status", "--porcelain"]), status);
-        assert!(
-            h.engine
-                .store()
-                .thread(&h.thread)
-                .unwrap()
-                .git_status
-                .is_none()
-        );
     }
     assert_eq!(
         std::fs::read(repo.join("fixture/modify.txt")).unwrap(),

@@ -8,7 +8,6 @@ use super::{Context, FailureCode, ToolError, ToolResult};
 use crate::forge::Error;
 use crate::forge::issues::{IssueLocation, SetStateError};
 use crate::issues::{IssueError, ResolvedIssue};
-use crate::mcp::error::FailureTag;
 
 const CAPABILITIES: IssueCapabilities = IssueCapabilities {
     create: true,
@@ -24,11 +23,7 @@ const CAPABILITIES: IssueCapabilities = IssueCapabilities {
 };
 
 fn forge_failure(error: Error) -> ToolError {
-    ToolError {
-        tag: FailureTag::IssueOperation,
-        code: FailureCode::IssueForge(error.reason()),
-        message: error.to_string(),
-    }
+    ToolError::new(FailureCode::IssueForge(error.reason()), error.to_string())
 }
 
 fn failure(error: IssueError) -> ToolError {
@@ -46,11 +41,7 @@ fn failure(error: IssueError) -> ToolError {
         | IssueError::State(SetStateError::UnknownState(_) | SetStateError::ClosedReason)
         | IssueError::ReadOnly
         | IssueError::NotLinked
-        | IssueError::Archived => ToolError {
-            tag: FailureTag::IssueOperation,
-            code: FailureCode::InvalidRequest,
-            message: error.to_string(),
-        },
+        | IssueError::Archived => ToolError::invalid(error.to_string()),
     }
 }
 
