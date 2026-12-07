@@ -1042,6 +1042,9 @@ failure.disconnected:
   en: "Not connected to the daemon"
   zh-CN: "未连接到 Daemon"
 
+failure.gitCommitHookFailed:
+  en: "Commit hook failed."
+  zh-CN: "提交钩子失败。"
 failure.checkoutBusy:
   en: "Another operation is using this checkout. Wait for it to finish and try again."
   zh-CN: "另一项操作正在使用此检出目录，请等待完成后重试。"

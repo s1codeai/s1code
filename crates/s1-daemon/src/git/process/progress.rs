@@ -13,6 +13,8 @@ use tokio::process::Command;
 
 use crate::sync::LockExt;
 
+use super::CommitHookFailure;
+
 const TRACE_FD: i32 = 3;
 const MAX_RECORD_BYTES: usize = 64 * 1024;
 const MAX_OUTPUT_CHARS: usize = 1_024;
@@ -122,7 +124,7 @@ impl Lines {
 struct TraceRecord {
     event: String,
     sid: String,
-    child_id: u64,
+    child_id: Option<u64>,
     child_class: Option<String>,
     hook_name: Option<String>,
     code: Option<i32>,
@@ -138,6 +140,8 @@ struct Hook {
 pub(super) struct HookProgress<'a> {
     report: Reporter<'a>,
     hooks: Mutex<Vec<Hook>>,
+    root_sid: Mutex<Option<String>>,
+    commit_hook_failure: Mutex<Option<CommitHookFailure>>,
 }
 
 impl<'a> HookProgress<'a> {
@@ -145,6 +149,8 @@ impl<'a> HookProgress<'a> {
         Self {
             report,
             hooks: Mutex::default(),
+            root_sid: Mutex::default(),
+            commit_hook_failure: Mutex::default(),
         }
     }
 
@@ -165,6 +171,13 @@ impl<'a> HookProgress<'a> {
         let Ok(record) = serde_json::from_slice::<TraceRecord>(line) else {
             return;
         };
+        if record.event == "version" {
+            self.root_sid.locked().get_or_insert(record.sid);
+            return;
+        }
+        let Some(child_id) = record.child_id else {
+            return;
+        };
         if record.event == "child_start"
             && record.child_class.as_deref() == Some("hook")
             && let Some(name) = record.hook_name.filter(|name| !name.is_empty())
@@ -175,7 +188,7 @@ impl<'a> HookProgress<'a> {
             });
             self.hooks.locked().push(Hook {
                 sid: record.sid,
-                child_id: record.child_id,
+                child_id,
                 name,
                 started: Instant::now(),
             });
@@ -183,9 +196,22 @@ impl<'a> HookProgress<'a> {
             let mut hooks = self.hooks.locked();
             if let Some(index) = hooks
                 .iter()
-                .position(|hook| hook.child_id == record.child_id && hook.sid == record.sid)
+                .position(|hook| hook.child_id == child_id && hook.sid == record.sid)
             {
-                self.finish(hooks.remove(index), record.code);
+                let hook = hooks.remove(index);
+                if let Some(exit_code) = record.code.filter(|code| *code != 0)
+                    && self.root_sid.locked().as_deref() == Some(hook.sid.as_str())
+                    && matches!(
+                        hook.name.as_str(),
+                        "pre-commit" | "prepare-commit-msg" | "commit-msg"
+                    )
+                {
+                    *self.commit_hook_failure.locked() = Some(CommitHookFailure {
+                        name: hook.name.clone(),
+                        exit_code,
+                    });
+                }
+                self.finish(hook, record.code);
             }
         }
     }
@@ -202,6 +228,10 @@ impl<'a> HookProgress<'a> {
         for hook in self.hooks.locked().drain(..) {
             self.finish(hook, None);
         }
+    }
+
+    pub(super) fn take_commit_hook_failure(&self) -> Option<CommitHookFailure> {
+        self.commit_hook_failure.locked().take()
     }
 
     pub(super) fn output(&self, stream: GitActionProgressStream, line: &[u8]) {

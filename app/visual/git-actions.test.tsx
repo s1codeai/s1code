@@ -20,6 +20,10 @@ test("the commit dialog shows hook failures and can retry with a generated messa
   await app.press("id:git-commit-confirm");
   await app.waitFor("text:commit-msg hook exited with code 17");
   await app.waitFor("text:Checking commit message");
+  await app.waitUntil(() => app.enabled("id:git-commit-confirm"));
+  expect(app.count("text:commit-msg hook exited with code 17")).toBe(1);
+  expect(app.count("text:Something went wrong")).toBe(0);
+  expect(app.count("text:Commit hook failed.")).toBe(0);
   await app.screenshot("app/shots/git-commit-hook-progress.png");
   await app.press("id:git-commit-generate");
   await app.waitFor("text:Update selected files");

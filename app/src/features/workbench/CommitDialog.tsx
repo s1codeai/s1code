@@ -85,6 +85,9 @@ function confirmBody(git: GitActionsState): string {
 
 export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }) {
   const git = props.git;
+  const hookFailureShown = (failure: GitActionView) => failure.code === "gitCommitHookFailed"
+    && git.progress().some((action) => action.hooks.some((hook) =>
+      hook.name === failure.hookName && hook.exitCode != null && hook.exitCode !== 0));
   return (
     <Dialog open={git.target() !== null} title={dialogTitle(git)}
       closeLabel={t("common.close")} testID="git-commit-dialog" onOpen={() => {}}
@@ -152,7 +155,9 @@ export function CommitDialog(props: { git: GitActionsState; thread: ThreadView }
       <If when={git.result()}>
         {(failure) => (
           <View class="gap-1">
-            <Txt tone="warning">{errorText(failure())}</Txt>
+            <If when={!hookFailureShown(failure())}>
+              <Txt tone="warning">{errorText(failure())}</Txt>
+            </If>
             <If when={!git.progress().some((action) => action.lines.length > 0)}>
               <CommandOutput result={failure()} />
             </If>

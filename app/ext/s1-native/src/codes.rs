@@ -53,6 +53,7 @@ mirror!(
         AlreadyExists,
         ThreadBusy,
         CheckoutBusy,
+        GitCommitHookFailed,
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,

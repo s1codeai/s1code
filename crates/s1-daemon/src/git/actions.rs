@@ -75,6 +75,13 @@ fn commit_oid(output: &GitOutput) -> Option<&str> {
 }
 
 fn command_failure(output: GitOutput) -> RpcError {
+    if let Some(hook) = &output.commit_hook_failure {
+        return RpcError::new(ErrorCode::GitCommitHookFailed)
+            .with("hook_name", hook.name.clone())
+            .with("exit_code", hook.exit_code)
+            .with("stdout", output.public_stdout())
+            .with("stderr", output.public_stderr());
+    }
     let stderr = output.stderr_text();
     let reason = if stderr.lines().any(|line| {
         line.starts_with("fatal:") && line.contains("index.lock") && line.contains("File exists")
@@ -323,11 +330,7 @@ impl Git {
             }
         };
         let output = self
-            .index_mutation(
-                self.hook_command(&args),
-                index,
-                progress.map(|_| &report as Reporter<'_>),
-            )
+            .index_mutation(self.hook_command(&args), index, Some(&report))
             .await?;
         let commit = commit_oid(&output)
             .map(str::to_owned)
@@ -1097,6 +1100,7 @@ mod tests {
                 stderr: stderr.as_bytes().to_vec(),
                 stdout_truncated: false,
                 stderr_truncated: false,
+                commit_hook_failure: None,
             });
             assert_eq!(error.params["reason"], reason);
             assert_eq!(error.params["stdout"], stdout);

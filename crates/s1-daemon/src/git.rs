@@ -635,6 +635,7 @@ mod tests {
             stderr: Vec::new(),
             stdout_truncated: truncated,
             stderr_truncated: false,
+            commit_hook_failure: None,
         };
         assert_eq!(whole_records(output(b"a\0b\0par", true), 0), b"a\0b\0");
         assert_eq!(whole_records(output(b"a\0b\0par", false), 0), b"a\0b\0par");

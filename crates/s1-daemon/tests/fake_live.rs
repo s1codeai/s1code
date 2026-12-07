@@ -1927,7 +1927,9 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let head = git(&repo, &["rev-parse", "HEAD"]);
     let error = h.engine.handle(&request).await.unwrap_err();
-    assert_eq!(error.params["reason"], "command_failed");
+    assert_eq!(error.code.as_str(), "git_commit_hook_failed");
+    assert_eq!(error.params["hook_name"], "pre-commit");
+    assert_eq!(error.params["exit_code"], 1);
     assert!(
         error.params["stderr"]
             .as_str()
@@ -1937,7 +1939,7 @@ async fn git_commit_only_selected_files_preserves_the_other_staged_entries() {
     assert!(std::fs::read(repo.join(".git/index")).unwrap() == before);
     request.params["feature_branch"] = true.into();
     let error = h.engine.handle(&request).await.unwrap_err();
-    assert_eq!(error.params["reason"], "command_failed");
+    assert_eq!(error.code.as_str(), "git_commit_hook_failed");
     assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "main");
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
     assert_eq!(

@@ -79,6 +79,13 @@ pub struct GitOutput {
     pub stderr: Vec<u8>,
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
+    pub(crate) commit_hook_failure: Option<CommitHookFailure>,
+}
+
+#[derive(Debug)]
+pub(crate) struct CommitHookFailure {
+    pub(crate) name: String,
+    pub(crate) exit_code: i32,
 }
 
 impl GitOutput {
@@ -310,7 +317,12 @@ impl GitCommand {
                 terminate(&mut child).await;
             }
         }
-        let (status, stdout, stderr) = result?;
+        let Exchange {
+            status,
+            stdout,
+            stderr,
+            commit_hook_failure,
+        } = result?;
         let code = status.code().ok_or(GitProcessError::MissingExitCode)?;
         if code != 0 && !self.allow_non_zero_exit {
             return Err(exit_error(code, &stderr.bytes));
@@ -321,6 +333,7 @@ impl GitCommand {
             stderr: stderr.bytes,
             stdout_truncated: stdout.truncated,
             stderr_truncated: stderr.truncated,
+            commit_hook_failure,
         })
     }
 }
@@ -381,12 +394,19 @@ struct Limits {
     keep: Option<fn(&[u8]) -> bool>,
 }
 
+struct Exchange {
+    status: ExitStatus,
+    stdout: Captured,
+    stderr: Captured,
+    commit_hook_failure: Option<CommitHookFailure>,
+}
+
 async fn exchange(
     child: &mut Child,
     input: Option<Vec<u8>>,
     limits: Limits,
     trace: Option<(tokio::net::unix::pipe::Receiver, Reporter<'_>)>,
-) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
+) -> Result<Exchange, GitProcessError> {
     let Some((trace, reporter)) = trace else {
         return exchange_output(child, input, limits, None).await;
     };
@@ -404,7 +424,10 @@ async fn exchange(
         result = &mut output => result,
     };
     progress.finish_open_hooks();
-    result
+    result.map(|mut output| {
+        output.commit_hook_failure = progress.take_commit_hook_failure();
+        output
+    })
 }
 
 async fn exchange_output(
@@ -412,7 +435,7 @@ async fn exchange_output(
     input: Option<Vec<u8>>,
     limits: Limits,
     progress: Option<&HookProgress<'_>>,
-) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
+) -> Result<Exchange, GitProcessError> {
     use s1_protocol::git_action::GitActionProgressStream::{Stderr, Stdout};
 
     let stdin = child.stdin.take();
@@ -439,7 +462,12 @@ async fn exchange_output(
     let stdout = stdout.map_err(GitProcessError::Read)?;
     let stderr = stderr.map_err(GitProcessError::Read)?;
     let status = child.wait().await.map_err(GitProcessError::Read)?;
-    Ok((status, stdout, stderr))
+    Ok(Exchange {
+        status,
+        stdout,
+        stderr,
+        commit_hook_failure: None,
+    })
 }
 
 impl Captured {

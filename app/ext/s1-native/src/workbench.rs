@@ -427,6 +427,7 @@ impl From<&GitActionProgressState> for GitActionProgressView {
 
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct GitActionView {
+    pub hook_name: Option<String>,
     pub remote_ref: Option<String>,
     pub upstream_branch: Option<String>,
     pub ok: bool,
@@ -445,6 +446,7 @@ impl Fallible for GitActionView {
         Self {
             code: Some(failure.code),
             reason: text("reason"),
+            hook_name: text("hook_name"),
             remote_ref: text("remote_ref"),
             branch: text("branch"),
             commit_sha: text("commit_sha"),
