@@ -260,6 +260,7 @@ pub struct ProjectView {
     pub workspace_root: String,
     pub kind: ProjectKind,
     pub default_agent_id: Option<String>,
+    pub worktree_sparse_patterns_path: Option<String>,
     pub clone_status: Option<ProjectCloneView>,
 }
 
@@ -315,6 +316,7 @@ pub fn project(
         workspace_root: p.workspace_root.clone(),
         kind: p.kind.into(),
         default_agent_id: p.default_agent_id.clone(),
+        worktree_sparse_patterns_path: p.worktree_sparse_patterns_path.clone(),
         clone_status: clone_status.map(|status| ProjectCloneView {
             phase: status.phase.into(),
             stage: status.stage.into(),

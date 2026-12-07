@@ -7,6 +7,7 @@ mod prepare;
 pub(crate) mod recovery;
 pub(crate) mod registration;
 mod setup;
+pub(crate) mod sparse;
 mod submodules;
 
 pub(crate) use prepare::{MoveOrigin, PlacementError, PreparedWorkspace, WorkspaceError};

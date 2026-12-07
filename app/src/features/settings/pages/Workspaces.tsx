@@ -5,7 +5,7 @@ import { t } from "nsh/i18n";
 import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
-import { setProjectAgent } from "../../../store/threads";
+import { setProjectAgent, setProjectSparsePatterns } from "../../../store/threads";
 import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
@@ -21,6 +21,7 @@ import { InlineInput } from "../../../ui/InlineInput";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
 import { BranchNaming, branchNamingEntry } from "./BranchNaming";
+import { openSetting, targetRow } from "../navigation";
 
 const addWorkspace = settingText("settings.workspace.add");
 const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
@@ -28,6 +29,11 @@ const workspaceEntry = (project: ProjectView) => settingText("settings.workspace
   context: project.name,
   aliases: ["settings.workspace.rename", "settings.workspace.reveal", "settings.workspace.remove"],
   keywords: [project.name],
+});
+const sparsePatternsEntry = (project: ProjectView) => settingText("settings.workspace.sparsePatterns", {
+  scope: project.projectId,
+  context: project.name,
+  keywords: [project.name, "Git", "sparse checkout"],
 });
 
 const location = settingText("settings.worktree.location", { aliases: ["settings.worktree.resetLocation"] });
@@ -40,7 +46,7 @@ const submoduleWireValues: Record<WorktreeSubmodules, string> = {
   recursive: "recursive", topLevel: "top-level", none: "none",
 };
 
-export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
+export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -80,11 +86,13 @@ function WorkspaceRow(props: { project: ProjectView }) {
         label={t("settings.workspace.more")}
         align="end"
         width="narrow"
-        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} />}
+        trigger={<MenuIconTrigger icon="more" size={26} iconSize={16} testID={`workspace-${props.project.projectId}-more`} />}
         testID={`workspace-${props.project.projectId}-more`}
       >
         <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
+        <MenuItem label={sparsePatternsEntry(props.project).label()} testID="workspace-menu-sparse-patterns"
+          onSelect={() => openSetting("workspaces", sparsePatternsEntry(props.project).id)} />
         <MenuSeparator />
         <MenuItem
           label={t("settings.workspace.remove")}
@@ -93,6 +101,19 @@ function WorkspaceRow(props: { project: ProjectView }) {
           testID={`workspace-${props.project.projectId}-remove`}
         />
       </Menu>
+    </Row>
+  );
+}
+
+function SparsePatternsRow(props: { project: ProjectView }) {
+  const entry = () => sparsePatternsEntry(props.project);
+  const save = (path: string | null) => setProjectSparsePatterns(props.project, path);
+  return (
+    <Row entry={entry()} description={t("settings.workspace.sparsePatternsHint")}
+      reset={{ visible: !!props.project.worktreeSparsePatternsPath, disabled: !isLive(), save: () => save(null) }}>
+      <TextField testID="setting-worktree-sparse-patterns" label={entry().label()}
+        value={props.project.worktreeSparsePatternsPath ?? ""} placeholder={t("settings.workspace.sparsePatternsPlaceholder")}
+        mono width="small" disabled={!isLive()} onCommit={(value) => saveSetting(save(value.trim() || null))} />
     </Row>
   );
 }
@@ -194,7 +215,14 @@ export function WorkspacesPage() {
       >
         <If when={workspaces().length > 0} else={<SettingRow title={t("settings.workspace.none")} description={t("settings.workspace.noneHint")} />}>
           <Each of={workspaces()} key={(project) => project.projectId}>
-            {(project) => <WorkspaceRow project={project()} />}
+            {(project) => (
+              <>
+                <WorkspaceRow project={project()} />
+                <If when={targetRow() === sparsePatternsEntry(project()).id}>
+                  <SparsePatternsRow project={project()} />
+                </If>
+              </>
+            )}
           </Each>
         </If>
       </SettingGroup>

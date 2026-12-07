@@ -118,6 +118,7 @@ mirror!(
         WorktreeUnavailable,
         WorktreeFetchFailed,
         WorktreeCreateFailed,
+        WorktreeSparsePatternsUnavailable,
         WorktreeNoCommits,
         AlreadyResolved,
         PermissionExpired,
@@ -621,7 +622,8 @@ mirror!(
         Naming,
         Cancelling,
         Cancelled,
-        Failed
+        Failed,
+        SparsePatternsUnavailable,
     }
 );
 mirror!(

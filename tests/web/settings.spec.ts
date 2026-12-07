@@ -1,6 +1,39 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 
+test("Project sparse checkout settings persist and can be cleared", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const project = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!project) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const openSparse = async () => {
+    await id("nav-settings").click();
+    await id("settings-nav-workspaces").click();
+    await id(`workspace-${project.project_id}-more`).click();
+    await id("workspace-menu-sparse-patterns").click();
+  };
+  const field = id("setting-worktree-sparse-patterns").getByRole("textbox");
+  try {
+    await page.goto("/");
+    await openSparse();
+    await expect(field).toHaveValue("");
+    await field.fill("./.s1/sparse");
+    await field.press("Enter");
+    await expect(field).toHaveValue(".s1/sparse");
+    await page.reload();
+    await openSparse();
+    await expect(field).toHaveValue(".s1/sparse");
+    await field.fill("");
+    await field.press("Enter");
+    await expect(id(`settings-row-settings.workspace.sparsePatterns-${project.project_id}-reset`)).toHaveCount(0);
+    const updated = await call<{ projects: { project_id: string; worktree_sparse_patterns_path?: string }[] }>(origin, "env.subscribe");
+    expect(updated.result?.projects.find(({ project_id }) => project_id === project.project_id)?.worktree_sparse_patterns_path).toBeUndefined();
+  } finally {
+    expect((await call(origin, "project.update", { project_id: project.project_id, worktree_sparse_patterns_path: null })).ok).toBe(true);
+  }
+});
+
 test("Worktree submodule mode is searchable and persists across reloads", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const id = (key: string) => page.getByTestId(key);

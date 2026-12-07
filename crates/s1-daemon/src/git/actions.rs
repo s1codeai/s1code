@@ -151,7 +151,9 @@ impl Git {
 
     async fn changed_paths(&self, selected: Option<&[String]>) -> Result<Vec<String>, RpcError> {
         let head = self.head_or_empty().await?;
-        let (mut files, ..) = self.tracked(&[head], false, Patches::Skip, None).await?;
+        let (mut files, ..) = self
+            .tracked(&[head], false, Patches::Skip, None, None)
+            .await?;
         files.extend(
             self.untracked(Patches::Skip)
                 .await?

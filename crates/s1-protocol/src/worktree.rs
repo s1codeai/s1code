@@ -18,6 +18,16 @@ crate::string_enum! {
         Cancelling => "cancelling",
         Cancelled => "cancelled",
         Failed => "failed",
+        SparsePatternsUnavailable => "sparse_patterns_unavailable",
+    }
+}
+
+impl WorktreeSetup {
+    pub fn is_stopped(self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled | Self::Failed | Self::SparsePatternsUnavailable
+        )
     }
 }
 

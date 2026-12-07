@@ -19,6 +19,8 @@ export const revealPath = (path: string) => Client.revealPath(path);
 
 export const renameProject = (project: ProjectView, name: string) => Client.renameProject(project.envId, project.projectId, name);
 export const setProjectAgent = (project: ProjectView, agentId: string) => Client.setProjectAgent(project.envId, project.projectId, agentId);
+export const setProjectSparsePatterns = (project: ProjectView, path: string | null) =>
+  Client.setProjectSparsePatterns(project.envId, project.projectId, path);
 export const removeProject = (project: ProjectView) => Client.removeProject(project.envId, project.projectId);
 export const projectWorktreeOptions = (project: ProjectView) => Client.projectWorktreeOptions(project.envId, project.projectId);
 

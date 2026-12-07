@@ -128,9 +128,10 @@ pub async fn add(
     worktree: &Worktree,
     oid: &str,
     track: Option<&str>,
+    sparse_patterns: Option<&[u8]>,
 ) -> Result<(), GitError> {
     create_branch(repository, worktree, oid).await?;
-    checkout_branch(repository, worktree, track).await
+    checkout_branch(repository, worktree, track, sparse_patterns).await
 }
 
 pub(crate) fn setup_ref(identity: &str) -> String {
@@ -174,6 +175,7 @@ pub(crate) async fn checkout_branch(
     repository: &Path,
     worktree: &Worktree,
     track: Option<&str>,
+    sparse_patterns: Option<&[u8]>,
 ) -> Result<(), GitError> {
     if let Some(base) = track.filter(|base| base.starts_with("refs/remotes/")) {
         let base_key = format!("branch.{}.s1codeBaseUpstream", worktree.branch);
@@ -185,26 +187,38 @@ pub(crate) async fn checkout_branch(
             let _ = git(repository, &["branch", &upstream, "--", &worktree.branch]).await;
         }
     }
-    add_registered(repository, worktree).await
+    add_registered(repository, worktree, sparse_patterns).await
 }
 
-pub(crate) async fn add_registered(repository: &Path, worktree: &Worktree) -> Result<(), GitError> {
+pub(crate) async fn add_registered(
+    repository: &Path,
+    worktree: &Worktree,
+    sparse_patterns: Option<&[u8]>,
+) -> Result<(), GitError> {
     let path = worktree.path.to_string_lossy();
-    git(
-        repository,
-        &[
-            "worktree",
-            "add",
-            "--lock",
-            "--reason",
-            &worktree.lock_reason,
-            "--",
-            &path,
-            &worktree.branch,
-        ],
-    )
-    .await
-    .map(|_| ())
+    let mut args = vec![
+        "worktree",
+        "add",
+        "--lock",
+        "--reason",
+        worktree.lock_reason.as_str(),
+    ];
+    if sparse_patterns.is_some() {
+        args.push("--no-checkout");
+    }
+    args.extend(["--", &path, &worktree.branch]);
+    git(repository, &args).await?;
+    if let Some(patterns) = sparse_patterns {
+        GitCommand::new(&worktree.path)
+            .args(["sparse-checkout", "set", "--no-cone", "--stdin"])
+            .stdin(patterns.to_vec())
+            .without_credential_prompts()
+            .run()
+            .await
+            .map_err(GitError::Process)?;
+        git(&worktree.path, &["checkout"]).await?;
+    }
+    Ok(())
 }
 
 async fn owns_registration(repository: &Path, worktree: &Worktree) -> bool {
@@ -418,14 +432,14 @@ pub(crate) mod tests {
         let repo = repository(dir.path()).await;
         let base = head(&repo).await.unwrap();
         let worktree = Worktree::new(dir.path().join("child"), "s1code/child".into());
-        add(&repo, &worktree, &base, None).await.unwrap();
+        add(&repo, &worktree, &base, None, None).await.unwrap();
         assert_eq!(head(&worktree.path).await.unwrap(), base);
         assert_eq!(
             current_branch(&worktree.path).await.as_deref(),
             Some("s1code/child")
         );
         assert!(matches!(
-            add(&repo, &worktree, &base, None).await,
+            add(&repo, &worktree, &base, None, None).await,
             Err(GitError::Failed(_))
         ));
         assert!(

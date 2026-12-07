@@ -1916,6 +1916,18 @@ settings.workspace.removeTitle:
   en: "Remove this workspace?"
   zh-CN: "移除这个工作区？"
 
+settings.workspace.sparsePatterns:
+  en: "Sparse checkout pattern file"
+  zh-CN: "稀疏检出模式文件"
+
+settings.workspace.sparsePatternsHint:
+  en: "Repository-relative path to a Git sparse-checkout pattern file in the starting commit. Leave empty to check out all files."
+  zh-CN: "填写起始提交中 Git 稀疏检出模式文件的仓库相对路径。留空时检出所有文件。"
+
+settings.workspace.sparsePatternsPlaceholder:
+  en: ".s1/sparse"
+  zh-CN: ".s1/sparse"
+
 settings.workspace.rename:
   en: "Rename"
   zh-CN: "重命名"
@@ -4285,6 +4297,9 @@ worktree.setup.cancelling:
 worktree.setup.cancelled:
   en: "Worktree setup canceled."
   zh-CN: "已取消创建 Worktree。"
+worktree.setup.sparsePatternsUnavailable:
+  en: "The sparse checkout pattern file could not be read from the starting commit."
+  zh-CN: "无法从起始提交读取稀疏检出模式文件。"
 worktree.setup.failed:
   en: "Worktree setup failed."
   zh-CN: "Worktree 创建失败。"
