@@ -24,7 +24,7 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { pickProject } from "../newthread/actions";
+import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
 import { openSettings } from "../../shared/dialogs";
@@ -248,9 +248,9 @@ export function WorkspaceSection() {
               <IconButton
                 icon="workspace-add"
                 size={24}
-                label={t("sidebar.openWorkspace")}
-                tooltip={<Tip label={t("sidebar.openWorkspace")} placement="top" />}
-                onPress={pickProject}
+                label={t("new.addProject")}
+                tooltip={<Tip label={t("new.addProject")} placement="top" />}
+                onPress={openAddProject}
                 testID="nav-add-project"
               />
             </If>
@@ -258,7 +258,14 @@ export function WorkspaceSection() {
         }
       />
       <If when={sectionOpen()}>
-        <If when={workspaces().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} />}>
+        <If when={workspaces().length > 0} else={
+          <View class="gap-1">
+            <EmptyRow label={t("sidebar.noWorkspaces")} />
+            <If when={isLive()}>
+              <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={openAddProject} />
+            </If>
+          </View>
+        }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View class="gap-2">
               <Each of={workspaces()} key={(project) => project.projectId}>

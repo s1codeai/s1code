@@ -17,6 +17,9 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
+if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
+  export S1_FAKE_CLONE_STALL=1
+fi
 case "$file" in
   app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
@@ -83,6 +86,9 @@ else
   start_daemon
 fi
 case "$file" in
+  app/visual/project-clone.test.tsx)
+    clone_source="$("$root/scripts/sandbox-repo.sh" "$work")"
+    "$daemon" --home "$work/home" --socket "$socket" chat --agent fake --project "$clone_source" --approve once "Clone sandbox" >"$work/seed.log" 2>&1 ;;
   app/visual/settings.test.tsx|app/visual/polish.test.tsx)
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"

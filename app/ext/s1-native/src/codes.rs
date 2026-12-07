@@ -1,8 +1,8 @@
 use nsh_core::prelude::*;
 use s1_client_core::git_actions;
 use s1_protocol::{
-    acp_registry, checkpoint, context, git_action, item, model, permission, settings,
-    source_control, task, workbench, worktree,
+    acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
+    settings, source_control, task, workbench, worktree,
 };
 
 use crate::bridge::Bridge;
@@ -182,6 +182,24 @@ mirror!(
 mirror!(InteractionMode = task::InteractionMode { Plan, Default });
 
 mirror!(FollowUp = settings::FollowUp { Queue, Steer });
+
+mirror!(
+    ProjectClonePhase = project_clone::ProjectClonePhase {
+        Running,
+        Done,
+        Failed,
+        Cancelled
+    }
+);
+mirror!(
+    ProjectCloneStage = project_clone::ProjectCloneStage {
+        Connecting,
+        Counting,
+        Receiving,
+        Resolving,
+        Checkout
+    }
+);
 
 mirror!(
     SourceControlWritingStyleMode = settings::SourceControlWritingStyleMode {

@@ -4,7 +4,7 @@ import { View } from "nsh";
 import { t } from "nsh/i18n";
 import { Row, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
-import { saveWorktreeLaunch, saveWorktreesDirectory } from "../../../store/settings";
+import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
 import type { FailureCode, ProjectView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
@@ -13,7 +13,7 @@ import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu
 import { Select } from "../../../ui/Select";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { TextField } from "../../../ui/TextField";
-import { pickProject } from "../../newthread/actions";
+import { openAddProject } from "../../newthread/actions";
 import { persist, reveal, saveSetting } from "../../../shared/feedback";
 import { failureText } from "../../../shared/failures";
 import { shortPath } from "../../../shared/names";
@@ -31,8 +31,10 @@ const workspaceEntry = (project: ProjectView) => settingText("settings.workspace
 
 const location = settingText("settings.worktree.location", { aliases: ["settings.worktree.resetLocation"] });
 const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
+const cloneBase = settingText("clone.baseDirectory");
+const cloneLayout = settingText("clone.hostFolders");
 
-export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), location, startFromOrigin, ...worktreeRows()];
+export const workspacesRows = () => [addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -133,6 +135,21 @@ function WorktreeLocation() {
   );
 }
 
+function CloneLocation() {
+  return (
+    <SettingGroup>
+      <Row entry={cloneBase} description={t("clone.baseDirectoryHint")}>
+        <TextField testID="setting-clone-base" label={cloneBase.label()} placeholder={t("clone.basePlaceholder")}
+          width="small" mono value={settings().addProjectBaseDirectory} disabled={!isLive()}
+          onCommit={(directory) => persist(updateSettings({ add_project_base_directory: directory }))} />
+      </Row>
+      <SwitchRow entry={cloneLayout} testID="setting-clone-host-folders" description={t("clone.hostFoldersHint")}
+        checked={settings().ghqCloneLayout} disabled={!isLive()}
+        save={(enabled) => updateSettings({ ghq_clone_layout: enabled })} />
+    </SettingGroup>
+  );
+}
+
 export function WorkspacesPage() {
   return (
     <View testID="settings-page-workspaces">
@@ -141,7 +158,7 @@ export function WorkspacesPage() {
       <SettingGroup
         trailing={
           <Target entry={addWorkspace}>
-            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={pickProject} testID="workspace-add" />
+            <Button variant="outline" icon="plus" label={addWorkspace.label()} disabled={!isLive()} onPress={openAddProject} testID="workspace-add" />
           </Target>
         }
       >
@@ -151,6 +168,7 @@ export function WorkspacesPage() {
           </Each>
         </If>
       </SettingGroup>
+      <CloneLocation />
       <WorktreeLocation />
       <If when={!showWorktreeSettingsFirst()}><WorktreeManagement /></If>
     </View>

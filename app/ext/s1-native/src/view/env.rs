@@ -2,14 +2,16 @@ use nsh_core::prelude::*;
 use s1_client_core::{Link, OfflineReason as Offline};
 use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary};
 use s1_protocol::ops::DaemonInfo;
+use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::settings::{AgentSettings, Settings};
 use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
     AgentKind, AgentStatus, Connection, EnvironmentKind, FailureCode, FollowUp, LimitWindowKind,
-    OfflineReason, PermissionMode, ProjectKind, ProviderAuthStatus, ProviderState,
-    ProviderStatusMessage, SourceControlWritingStyleMode, Transport,
+    OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage, ProjectKind,
+    ProviderAuthStatus, ProviderState, ProviderStatusMessage, SourceControlWritingStyleMode,
+    Transport,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -207,6 +209,8 @@ pub struct SettingsView {
     pub source_control_custom_instructions: String,
     pub source_control_writer_model_selection: Option<ModelSelectionView>,
     pub text_generation_model_selection: Option<ModelSelectionView>,
+    pub add_project_base_directory: String,
+    pub ghq_clone_layout: bool,
     pub agents: Vec<AgentSettingsView>,
 }
 
@@ -233,6 +237,17 @@ pub struct ProjectView {
     pub workspace_root: String,
     pub kind: ProjectKind,
     pub default_agent_id: Option<String>,
+    pub clone_status: Option<ProjectCloneView>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ProjectCloneView {
+    pub phase: ProjectClonePhase,
+    pub stage: ProjectCloneStage,
+    pub percent: Option<u32>,
+    pub detail: Option<String>,
+    pub stalled: bool,
+    pub error_detail: Option<String>,
 }
 
 fn offline(reason: Offline) -> (OfflineReason, Option<FailureCode>) {
@@ -265,7 +280,11 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     }
 }
 
-pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
+pub fn project(
+    env_id: &str,
+    p: &ProjectSummary,
+    clone_status: Option<&ProjectCloneSnapshot>,
+) -> ProjectView {
     ProjectView {
         env_id: env_id.to_owned(),
         project_id: p.project_id.to_string(),
@@ -273,6 +292,19 @@ pub fn project(env_id: &str, p: &ProjectSummary) -> ProjectView {
         workspace_root: p.workspace_root.clone(),
         kind: p.kind.into(),
         default_agent_id: p.default_agent_id.clone(),
+        clone_status: clone_status.map(|status| ProjectCloneView {
+            phase: status.phase.into(),
+            stage: status.stage.into(),
+            percent: status.percent.map(u32::from),
+            detail: status.detail.clone(),
+            stalled: status.stalled.unwrap_or(false),
+            error_detail: status
+                .error
+                .as_ref()
+                .and_then(|error| error.params.get("detail"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        }),
     }
 }
 
@@ -420,6 +452,8 @@ pub fn settings(s: &Settings) -> SettingsView {
             .clone()
             .map(Into::into),
         text_generation_model_selection: s.text_generation_model_selection.clone().map(Into::into),
+        add_project_base_directory: s.add_project_base_directory.clone(),
+        ghq_clone_layout: s.ghq_clone_layout,
         agents: s
             .agents
             .iter()

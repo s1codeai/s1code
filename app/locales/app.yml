@@ -947,8 +947,104 @@ new.project:
   zh-CN: "工作区"
 
 new.addProject:
-  en: "Open workspace…"
-  zh-CN: "打开工作区…"
+  en: "Add project"
+  zh-CN: "添加项目"
+
+clone.title:
+  en: "Clone repository"
+  zh-CN: "克隆仓库"
+
+clone.submit:
+  en: "Clone"
+  zh-CN: "克隆"
+
+clone.url:
+  en: "Git URL"
+  zh-CN: "Git URL"
+
+clone.urlPlaceholder:
+  en: "https://github.com/owner/repo.git"
+  zh-CN: "https://github.com/owner/repo.git"
+
+clone.destination:
+  en: "Destination path"
+  zh-CN: "目标路径"
+
+clone.pathPlaceholder:
+  en: "~/repo"
+  zh-CN: "~/repo"
+
+clone.invalidUrl:
+  en: "Enter a Git clone URL."
+  zh-CN: "请输入 Git 克隆 URL。"
+
+clone.destinationNotEmpty:
+  en: "Destination path already exists and is not empty."
+  zh-CN: "目标路径已存在且非空。"
+
+clone.destinationUnavailable:
+  en: "The clone destination could not be inspected."
+  zh-CN: "无法检查克隆目标路径。"
+
+clone.destinationBusy:
+  en: "A clone into this destination is already in progress."
+  zh-CN: "该目标路径正在克隆。"
+
+clone.running:
+  en: "Cloning %{name}"
+  zh-CN: "正在克隆 %{name}"
+
+clone.failed:
+  en: "Failed to clone %{name}"
+  zh-CN: "无法克隆 %{name}"
+
+clone.cancelled:
+  en: "Cancelled cloning %{name}"
+  zh-CN: "已取消克隆 %{name}"
+
+clone.stalled:
+  en: "Waiting for Git…"
+  zh-CN: "正在等待 Git…"
+
+clone.stage.connecting:
+  en: "Connecting"
+  zh-CN: "正在连接"
+
+clone.stage.counting:
+  en: "Counting objects"
+  zh-CN: "正在统计对象"
+
+clone.stage.receiving:
+  en: "Receiving objects"
+  zh-CN: "正在接收对象"
+
+clone.stage.resolving:
+  en: "Resolving deltas"
+  zh-CN: "正在解析差异"
+
+clone.stage.checkout:
+  en: "Checking out files"
+  zh-CN: "正在检出文件"
+
+clone.baseDirectory:
+  en: "Add project base directory"
+  zh-CN: "添加项目的基准目录"
+
+clone.baseDirectoryHint:
+  en: "Default folder for new clones."
+  zh-CN: "新克隆使用的默认目录。"
+
+clone.basePlaceholder:
+  en: "~/"
+  zh-CN: "~/"
+
+clone.hostFolders:
+  en: "Clone into host folders"
+  zh-CN: "按主机目录克隆"
+
+clone.hostFoldersHint:
+  en: "Clones go to github.com/owner/repo under the folder above, like ghq."
+  zh-CN: "按 ghq 的布局，将仓库克隆到上述目录中的 github.com/owner/repo。"
 
 new.pickFolder:
   en: "Choose a workspace folder"
