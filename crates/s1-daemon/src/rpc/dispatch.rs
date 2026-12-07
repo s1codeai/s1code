@@ -152,7 +152,6 @@ routes! {
             e.thread_git(&p.thread_id)?.commits(p.base.as_deref()).await
         },
         GitActionInfoGet => |e, p| async move { e.git_action_info(&p.thread_id).await },
-        VcsInit => |_, _| ready(reserved::<VcsInit>()),
         GitResolvePullRequest => |_, _| ready(reserved::<GitResolvePullRequest>()),
         GitPreparePullRequestThread => |_, _| ready(reserved::<GitPreparePullRequestThread>()),
         PullRequestStackGet => |_, _| ready(reserved::<PullRequestStackGet>()),
@@ -186,6 +185,7 @@ routes! {
         GitRunStackedAction => |e, p| e.run_stacked_action(p),
         GitCommitMessageGenerate => |e, p| e.generate_commit_message(p),
         GitPull => |e, p| async move { done(e.pull_checkout(&p.thread_id).await) },
+        VcsInit => |e, p| async move { done(e.vcs_init(p).await) },
         VcsSwitchRef => |e, p| e.vcs_switch_ref(p),
         VcsCreateRef => |e, p| e.vcs_create_ref(p),
         TerminalOpen => |e, p| e.open_terminal(p),
@@ -238,7 +238,8 @@ mod tests {
         assert!(DETACHED.iter().all(|op| ROUTED.contains(op)));
         assert!(DETACHED.contains(&s1_protocol::ops::SourceControlDiscover::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
-        assert_eq!(DETACHED.len(), 29);
+        assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
+        assert_eq!(DETACHED.len(), 30);
     }
 
     #[test]

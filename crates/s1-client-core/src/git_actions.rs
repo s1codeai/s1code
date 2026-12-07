@@ -4,6 +4,7 @@ use s1_protocol::workbench::GitActionInfo;
 pub enum GitQuickAction {
     #[default]
     Unavailable,
+    Initialize,
     Busy,
     Detached,
     Commit,
@@ -35,7 +36,7 @@ pub fn resolve_quick_action(info: &GitActionInfo) -> GitQuickAction {
         return Busy;
     }
     if !info.repo {
-        return Unavailable;
+        return Initialize;
     }
     if info.branch.is_none() {
         return Detached;
@@ -144,7 +145,7 @@ mod tests {
         assert!(!can_commit(&info));
         assert!(!can_push(&info));
         info.repo = false;
-        assert_eq!(resolve_quick_action(&info), GitQuickAction::Unavailable);
+        assert_eq!(resolve_quick_action(&info), GitQuickAction::Initialize);
         info.busy = true;
         assert_eq!(resolve_quick_action(&info), GitQuickAction::Busy);
         assert!(!can_commit(&info));

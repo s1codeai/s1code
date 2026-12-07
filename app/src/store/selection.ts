@@ -2,7 +2,7 @@ import { batch, signal } from "nsh";
 import { Client } from "s1-native";
 import { mainFeed, sideFeed } from "./feed";
 import { threadModel } from "./models";
-import { agents, allThreads, connect, LOCAL, onThreadsArrived, settings } from "./session";
+import { agents, allThreads, connect, LOCAL, NO_WORKSPACE, onThreadsArrived, scratchProject, settings, workspaces } from "./session";
 import type { ModelSelectionView, ThreadView, WorkspaceRequest } from "./types";
 
 const composingNew = signal(false);
@@ -22,6 +22,18 @@ export const item = mainFeed.item;
 export const isComposingNew = () => composingNew();
 export const preferredProject = () => preferredProjectSignal();
 export const setPreferredProject = (projectId: string | null) => preferredProjectSignal.set(projectId);
+
+export function newThreadUsesScratch(): boolean {
+  const preferred = preferredProject();
+  return preferred === NO_WORKSPACE || (preferred !== null && preferred === scratchProject()?.projectId) || workspaces().length === 0;
+}
+
+export function newThreadProject() {
+  if (newThreadUsesScratch()) return scratchProject();
+  const list = workspaces();
+  return list.find((project) => project.projectId === preferredProject()) ?? list[0];
+}
+
 export const draftWorkspaceSeed = () => workspaceSeed();
 export const clearDraftWorkspaceSeed = () => workspaceSeed.set(null);
 export const draftAgentId = () => draftAgent();

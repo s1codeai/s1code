@@ -1,9 +1,10 @@
 import { signal } from "nsh";
-import { latest, watch } from "../../lib/reactive";
+import { latest, task, watch } from "../../lib/reactive";
+import { reportAsync } from "../../shared/feedback";
 import { currentThread } from "../../store/selection";
 import type { ThreadView, GitSummaryView } from "../../store/types";
-import { gitSummary, refreshGitStatus } from "../../store/workbench";
-import { threadKey } from "../../store/session";
+import { gitSummary, refreshGitStatus, vcsInit } from "../../store/workbench";
+import { isOnline, isScratchThread, rootOf, threadKey } from "../../store/session";
 
 const summaries = signal<Map<string, GitSummaryView>>(new Map());
 const revisions = signal(0);
@@ -13,6 +14,24 @@ const summaryTurn = latest();
 export const summaryOf = (thread: ThreadView | undefined) => (thread ? summaries().get(threadKey(thread)) : undefined);
 export const gitRevision = () => revisions();
 export const gitInfoRevision = () => infoRevisions();
+
+export type GitInitTarget = { envId: string; cwd: string; thread?: ThreadView };
+
+export function threadGitInitTarget(thread: ThreadView): GitInitTarget | undefined {
+  const cwd = rootOf(thread);
+  if (!cwd || !isOnline(thread.envId) || isScratchThread(thread) || thread.worktreeRemoved || thread.worktreeSetup) return undefined;
+  return { envId: thread.envId, cwd, thread };
+}
+
+export const initializeGit = task((target: GitInitTarget) => reportAsync(
+  vcsInit(target.envId, target.cwd).then((result) => {
+    if (result.ok) {
+      if (target.thread) refreshGitState(target.thread);
+      else infoRevisions.update((revision) => revision + 1);
+    }
+    return result;
+  }),
+));
 
 export function refreshGit(thread: ThreadView | undefined = currentThread()) {
   if (!thread) return;

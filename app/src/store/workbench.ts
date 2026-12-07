@@ -9,6 +9,7 @@ export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommit
 
 export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);
 export const gitActionInfo = (thread: ThreadView) => Client.gitActionInfo(thread.envId, thread.threadId);
+export const vcsInit = (envId: string, cwd: string) => Client.vcsInit(envId, cwd);
 export const gitRunStackedAction = (thread: ThreadView, options: Omit<GitStackedActionOptions, "cwd" | "projectId">) =>
   Client.gitRunStackedAction(thread.envId, thread.threadId, {
     ...options, cwd: rootOf(thread) ?? "", projectId: thread.projectId,
