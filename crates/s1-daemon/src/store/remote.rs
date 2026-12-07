@@ -118,8 +118,8 @@ impl Store {
         };
 
         tx.execute(
-            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![Uuid::new_v4().to_string(), token, id, expires,grants.encode(),now],
+            "INSERT INTO auth_sessions(id,digest,device_id,expires_at,scopes,issued_at,client_label,last_seen_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?6)",
+            params![Uuid::new_v4().to_string(), token, id, expires,grants.encode(),now,label],
         )?;
         tx.commit()?;
         Ok(grants)
@@ -197,6 +197,10 @@ impl Store {
             "UPDATE client_devices SET last_seen_at=?2 WHERE device_id=?1",
             params![session.device, now],
         )?;
+        tx.execute(
+            "UPDATE auth_sessions SET last_seen_at=?2 WHERE id=?1",
+            params![session.id, now],
+        )?;
         tx.commit()?;
         Ok(session)
     }
@@ -230,7 +234,7 @@ impl Store {
         }
         let mut clients = Vec::new();
         {
-            let mut q = tx.prepare("SELECT s.id,d.device_name,s.issued_at,d.last_seen_at,COALESCE(s.revoked_at,d.revoked_at),s.scopes FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.expires_at>?1 ORDER BY s.issued_at DESC,s.id")?;
+            let mut q = tx.prepare("SELECT s.id,s.client_label,s.issued_at,s.last_seen_at,COALESCE(s.revoked_at,d.revoked_at),s.scopes FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.expires_at>?1 ORDER BY s.issued_at DESC,s.id")?;
             let mut rows = q.query([now])?;
             while let Some(r) = rows.next()? {
                 let id: String = r.get(0)?;
@@ -334,6 +338,36 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sessions_on_one_proof_key_keep_their_own_names_and_activity() {
+        let store = Store::open_in_memory().unwrap();
+        let grants = Grants::standard();
+        for (label, now) in [("Desktop", 10), ("Alternate", 20)] {
+            store.grant(label, None, &grants, now, 3000).unwrap();
+            let proof = Proof {
+                key: "shared".into(),
+                jti: label.into(),
+                expires: 3000,
+            };
+            store
+                .exchange(Issue {
+                    code: label,
+                    label,
+                    digest: label,
+                    proof: Some(&proof),
+                    requested: None,
+                    now,
+                    expires: 3000,
+                })
+                .unwrap();
+        }
+        let snapshot = store.access_snapshot(None, &grants, 30).unwrap();
+        assert_eq!(snapshot.clients.len(), 2);
+        assert_eq!(snapshot.clients[0].name, "Alternate");
+        assert_eq!(snapshot.clients[0].last_seen_at, 20);
+        assert_eq!(snapshot.clients[1].name, "Desktop");
+        assert_eq!(snapshot.clients[1].last_seen_at, 10);
+    }
     #[test]
     fn expired_grants_and_expired_sessions_cannot_admit_a_socket() {
         let store = Store::open_in_memory().unwrap();

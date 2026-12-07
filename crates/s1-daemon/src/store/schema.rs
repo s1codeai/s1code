@@ -320,6 +320,11 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ALTER TABLE auth_sessions ADD COLUMN issued_at INTEGER NOT NULL DEFAULT 0;
         UPDATE auth_sessions SET issued_at=(SELECT paired_at FROM client_devices WHERE device_id=auth_sessions.device_id);
         ALTER TABLE auth_sessions ADD COLUMN revoked_at INTEGER;")),
+    (28, Step::Sql("ALTER TABLE auth_sessions ADD COLUMN client_label TEXT;
+        ALTER TABLE auth_sessions ADD COLUMN last_seen_at INTEGER;
+        UPDATE auth_sessions AS s SET (client_label,last_seen_at)=(SELECT device_name,last_seen_at FROM client_devices WHERE device_id=s.device_id);
+        ALTER TABLE auth_sessions ALTER COLUMN client_label SET NOT NULL;
+        ALTER TABLE auth_sessions ALTER COLUMN last_seen_at SET NOT NULL;")),
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<i64> {
@@ -441,6 +446,8 @@ mod tests {
             assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
             assert_eq!(columns(&conn).unwrap(), "TEXT");
             if version == 26 {
+                let migrated_session:bool=conn.query_row("SELECT s.client_label=d.device_name AND s.last_seen_at=d.last_seen_at AND s.issued_at=d.paired_at FROM auth_sessions s JOIN client_devices d ON d.device_id=s.device_id WHERE s.id='fixture-session'",[],|r|r.get(0)).unwrap();
+                assert!(migrated_session);
                 let scopes: String = conn
                     .query_row(
                         "SELECT scopes FROM pairing_links WHERE digest='fixture-grant'",

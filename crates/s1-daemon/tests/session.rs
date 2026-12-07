@@ -730,6 +730,29 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
 
 #[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
+    if std::env::var_os("S1_TEST_REMOTE_CHILD").is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let result = tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "isolated_daemons_keep_running_across_a_loopback_cut",
+                "--nocapture",
+            ])
+            .env("S1_HOME", home.path())
+            .env_remove("S1_SOCKET")
+            .env("S1_TEST_REMOTE_CHILD", "1")
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+
     let local_home = tempfile::Builder::new()
         .prefix("s1a")
         .tempdir_in("/tmp")
