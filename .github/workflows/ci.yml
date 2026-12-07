@@ -117,6 +117,12 @@ jobs:
       - run: npm --prefix tests/web test
         env:
           NSH_VERBOSE: "1"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-test-results
+          path: tests/web/test-results
+          retention-days: 7
 
   check:
     name: Check
