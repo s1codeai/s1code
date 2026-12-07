@@ -127,22 +127,26 @@ export function SplitRow(props: {
   triggerTestID?: string;
   busy?: boolean;
   detail?: JSX.Element;
-  onPress: () => void;
+  onPress?: () => void;
+  renderControl?: (body: JSX.Element) => JSX.Element;
   children: JSX.Element;
 }) {
+  const body = <RowBody icon={props.icon} label={props.label} detail={props.detail} />;
   return (
     <View class="group h-8 w-full flex-row items-center rounded-md transition-colors duration-100 hover:bg-surface-2">
       <View class="h-8 min-w-0 flex-1 flex-row">
-        <Pressable
+        <If when={props.renderControl} else={<Pressable
           shape="fill"
           label={props.accessibilityLabel ?? props.label}
           testID={props.testID}
           disabled={props.disabled}
           tooltip={props.tooltip ? <Tip label={props.tooltip} placement="bottom" /> : undefined}
-          onPress={props.onPress}
+          onPress={props.onPress ?? (() => {})}
         >
-          <RowBody icon={props.icon} label={props.label} detail={props.detail} />
-        </Pressable>
+          {body}
+        </Pressable>}>
+          {(render) => render()(body)}
+        </If>
       </View>
       <View class="h-4 w-px shrink-0 bg-line-1 opacity-0 transition-opacity duration-100 group-hover:opacity-100" />
       <Menu

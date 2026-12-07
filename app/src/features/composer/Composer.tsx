@@ -21,6 +21,7 @@ import { ComposerBar } from "./ComposerBar";
 import { armFresh, disarmFresh, freshArm, isClearCommand } from "./fresh";
 import { FreshSessionBanner } from "./FreshSessionBanner";
 import { ModelPicker } from "./ModelPicker";
+import { BranchDrift, BranchStatus } from "../workbench/BranchPicker";
 
 export { permissionHint, permissionLabel, permissionModes } from "./permission";
 
@@ -165,6 +166,9 @@ export function Composer() {
           </If>
         </View>}
       </If>
+      <If when={scope.thread()}>
+        {(thread) => <BranchDrift thread={thread()} draft={draft()} />}
+      </If>
       <View class="w-full">
         <ComposerBar
           project={projectOf(scope.thread())}
@@ -198,6 +202,11 @@ export function Composer() {
           onStop={() => reportAsync(scope.cancelRun())}
           picker={(open) => <ThreadPicker open={open} />}
           accessory={<ContextRing />}
+          statusLeading={
+            <If when={scope.thread()?.branchPickerAvailable ? scope.thread() : null}>
+              {(thread) => <BranchStatus thread={thread()} testID={id("composer-branch-picker")} />}
+            </If>
+          }
           controlsBelow
           controlsID={id("composer-controls")}
         />

@@ -16,12 +16,15 @@ import { Txt } from "../../ui/Txt";
 import { pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
+import { gitFetchIntervalEntry } from "../settings/pages/Environment";
+import { openSetting } from "../settings/navigation";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
 import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
+import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 import { initializeGit, summaryOf, threadGitInitTarget, type GitInitTarget } from "../workbench/git";
 
 type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
@@ -97,6 +100,14 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
+    ...(active?.branchPickerAvailable ? [{
+      id: "action:switch-branch",
+      label: t("branchPicker.switch"),
+      group,
+      icon: "branch" as const,
+      disabled: !canOpenBranchPicker(active),
+      run: () => openBranchPicker(active),
+    }] : []),
     ...(active?.envId === LOCAL && active.worktreePath ? [manage] : []),
     ...(active && hasLocalCheckout(active) ? [move] : []),
   ];
@@ -108,6 +119,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    {
+      id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
+      keywords: [t("settings.backgroundActivity")],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("environment", gitFetchIntervalEntry.id);
+      },
+    },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
     {

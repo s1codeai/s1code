@@ -90,6 +90,14 @@ def wait_response(request_id):
                 f.write(LAST[0] + "\n")
             return msg["response"].get("response", {})
 
+def hold_gate():
+    path = os.environ.get("FAKE_CLAUDE_GATE")
+    if path:
+        gate = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        gate.connect(path)
+        gate.recv(1)
+        gate.close()
+
 def stream(index, msg_id, text):
     out({"type": "stream_event", "event": {"type": "message_start", "message": {"id": msg_id, "usage": {}}}, "parent_tool_use_id": None, "session_id": session})
     out({"type": "stream_event", "event": {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": None, "session_id": session})
@@ -177,6 +185,7 @@ while True:
             if m is None:
                 sys.exit(0)
             if m.get("type") == "control_request" and m["request"].get("subtype") == "interrupt":
+                hold_gate()
                 out({"type": "control_response", "response": {"subtype": "success", "request_id": m["request_id"], "response": {}}})
                 out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Request interrupted by user"], "session_id": session})
                 break

@@ -199,6 +199,7 @@ pub struct SettingsView {
     pub default_follow_up: FollowUp,
     pub keep_awake: bool,
     pub health_check_minutes: u32,
+    pub automatic_git_fetch_seconds: f64,
     pub worktrees_directory: String,
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
@@ -405,6 +406,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_follow_up: s1_protocol::settings::FollowUp::default().into(),
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
+        automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
         worktrees_directory: s.worktrees_directory.clone(),
         worktree_cleanup: (&s.worktree_cleanup).into(),
         default_to_worktree: s.worktree_launch.mode

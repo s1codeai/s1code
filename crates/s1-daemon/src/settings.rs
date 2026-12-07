@@ -244,6 +244,9 @@ fn apply(
     if let Some(maintenance) = params.maintenance {
         next.maintenance = maintenance;
     }
+    if let Some(interval) = params.automatic_git_fetch_interval {
+        next.git.automatic_git_fetch_interval = interval;
+    }
     if let Some(directory) = params.worktrees_directory {
         apply_worktrees_directory(next, directory)?;
     }
