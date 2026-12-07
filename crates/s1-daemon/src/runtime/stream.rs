@@ -45,7 +45,12 @@ impl Runtime {
             }
             DriverEvent::SteerRejected { text, attachments } => {
                 tracing::warn!(thread = %self.thread_id, "steer rejected, carrying it to the next turn");
-                self.rejected.push((text, attachments));
+                let wake = self.take_steered_wake(&text);
+                self.rejected.push(RejectedSteer {
+                    text,
+                    attachments,
+                    wake,
+                });
             }
             DriverEvent::TurnEnded {
                 stop,

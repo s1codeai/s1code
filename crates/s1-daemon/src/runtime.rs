@@ -270,6 +270,7 @@ pub fn spawn(shared: Shared, thread_id: ThreadId) -> RuntimeHandle {
         output_window: None,
         interrupting: false,
         rejected: Vec::new(),
+        steered_wakes: Vec::new(),
         subagents: HashMap::new(),
         working_subagents: HashSet::new(),
         proxy: None,
@@ -328,7 +329,8 @@ struct Runtime {
     reload_pending: bool,
     output_window: Option<(Instant, Instant)>,
     interrupting: bool,
-    rejected: Vec<(String, Vec<SavedAttachment>)>,
+    rejected: Vec<RejectedSteer>,
+    steered_wakes: Vec<String>,
     subagents: HashMap<String, ThreadId>,
     working_subagents: HashSet<String>,
     proxy: Option<mpsc::UnboundedSender<DriverCommand>>,
@@ -336,9 +338,15 @@ struct Runtime {
     last_message: Option<String>,
 }
 
+struct RejectedSteer {
+    text: String,
+    attachments: Vec<SavedAttachment>,
+    wake: bool,
+}
+
 enum Next {
     Queued(Box<QueuedMessage>),
-    Rejected(String, Vec<SavedAttachment>),
+    Rejected(RejectedSteer),
 }
 
 impl Runtime {

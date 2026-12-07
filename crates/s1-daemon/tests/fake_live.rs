@@ -2667,3 +2667,44 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     assert!(!accepted.unwrap().queued);
     started.unwrap();
 }
+
+#[tokio::test]
+async fn a_question_wake_steered_into_a_running_parent_stays_a_wake() {
+    let (temp, repo) = sandbox();
+    let h = Harness::new(temp, &repo).await;
+    h.engine
+        .launcher()
+        .settings()
+        .update(
+            s1_protocol::settings::SettingsUpdateParams {
+                defaults: Some(s1_protocol::settings::ChatDefaults {
+                    follow_up: Some(s1_protocol::settings::FollowUp::Steer),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |_| true,
+        )
+        .unwrap();
+    let mut events = h.engine.hub().subscribe_thread(&h.thread);
+    h.select("delegate").await;
+    h.send("Please run the selected scenario.");
+    let mut turns = 0;
+    while turns < 2 {
+        if let Some((_, ThreadEvent::TurnEnded { .. })) = next(&mut events).await.thread_event() {
+            turns += 1;
+        }
+    }
+    let store = h.engine.store();
+    let replies: Vec<String> = store
+        .timeline(&h.thread)
+        .unwrap()
+        .into_iter()
+        .filter_map(|item| match item.body {
+            ItemBody::AgentMsg { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replies, ["Received the delegated task update."]);
+    assert_eq!(store.threads().unwrap().len(), 3);
+}

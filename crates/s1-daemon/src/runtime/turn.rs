@@ -32,14 +32,18 @@ impl Runtime {
             return;
         }
         if !self.rejected.is_empty() {
-            let (texts, attachments): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut self.rejected).into_iter().unzip();
-            let text = texts.join("\n\n");
-            self.start_turn(
-                Next::Rejected(text, attachments.into_iter().flatten().collect()),
-                checkout,
-            )
-            .await;
+            let rejected = std::mem::take(&mut self.rejected);
+            let wake = rejected.iter().all(|steer| steer.wake);
+            let (texts, attachments): (Vec<_>, Vec<_>) = rejected
+                .into_iter()
+                .map(|steer| (steer.text, steer.attachments))
+                .unzip();
+            let carried = RejectedSteer {
+                text: texts.join("\n\n"),
+                attachments: attachments.into_iter().flatten().collect(),
+                wake,
+            };
+            self.start_turn(Next::Rejected(carried), checkout).await;
             return;
         }
         let entry = match self.store().next_queued(&self.thread_id) {
@@ -78,13 +82,17 @@ impl Runtime {
             .and_then(|()| self.store().record_turn_request(&turn_id, fresh, schema))
         {
             tracing::error!(thread = %self.thread_id, "turn insert failed: {err}");
-            if let Next::Rejected(text, attachments) = next {
-                self.rejected.push((text, attachments));
+            if let Next::Rejected(carried) = next {
+                self.rejected.push(carried);
             }
             return;
         }
         self.announce_turn(&turn_id, at);
-        let wake = matches!(&next, Next::Queued(entry) if entry.client_msg_id.as_ref().is_some_and(|id| id.as_str().starts_with(crate::mcp::wake::WAKE_CLIENT_PREFIX)));
+        let wake = match &next {
+            Next::Queued(entry) => crate::mcp::wake::is_wake(entry),
+            Next::Rejected(carried) => carried.wake,
+        };
+        self.steered_wakes.clear();
         let (mut text, attachments) = match next {
             Next::Queued(entry) => {
                 if !self.deliver_message(&entry, &turn_id, at) {
@@ -96,7 +104,7 @@ impl Runtime {
                     self.saved_attachments(&entry),
                 )
             }
-            Next::Rejected(text, attachments) => (text, attachments),
+            Next::Rejected(carried) => (carried.text, carried.attachments),
         };
         self.set_status(ThreadStatus::Running);
         self.turn = Some(turn_id.clone());
@@ -335,11 +343,22 @@ impl Runtime {
         self.shared.mcp.notices.status_changed();
         self.end_stream();
         let attachments = self.saved_attachments(&entry);
+        let wake = crate::mcp::wake::is_wake(&entry);
+        if wake {
+            self.steered_wakes.push(text.clone());
+        }
         self.driver(DriverCommand::Prompt {
             text,
             attachments,
-            wake: false,
+            wake,
         })
+    }
+
+    pub(super) fn take_steered_wake(&mut self, text: &str) -> bool {
+        let steered = self.steered_wakes.iter().position(|wake| wake == text);
+        steered
+            .map(|index| self.steered_wakes.remove(index))
+            .is_some()
     }
 
     pub(super) fn end_turn(
