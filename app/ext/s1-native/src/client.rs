@@ -29,8 +29,8 @@ use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
-    GitCommitOptions, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitSummaryView,
-    RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
+    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitStackedActionOptions,
+    GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
     WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
@@ -682,12 +682,12 @@ impl Client {
         topics::listen_git_progress((env_id, thread_id), listener)
     }
 
-    pub async fn git_commit(
+    pub async fn git_run_stacked_action(
         env_id: String,
         thread_id: String,
-        options: GitCommitOptions,
+        options: GitStackedActionOptions,
     ) -> GitActionView {
-        workbench::git_commit(&env_id, thread_id, options).await
+        workbench::git_run_stacked_action(&env_id, thread_id, options).await
     }
 
     pub async fn git_commit_message(
@@ -700,25 +700,6 @@ impl Client {
 
     pub async fn git_pull(env_id: String, thread_id: String) -> GitActionView {
         workbench::git_pull(&env_id, thread_id).await
-    }
-
-    pub async fn git_push(
-        env_id: String,
-        thread_id: String,
-        expected_branch: Option<String>,
-        confirm_default: bool,
-        confirm_destination: Option<String>,
-        action_id: Option<String>,
-    ) -> GitActionView {
-        workbench::git_push(
-            &env_id,
-            thread_id,
-            expected_branch,
-            confirm_default,
-            confirm_destination,
-            action_id,
-        )
-        .await
     }
 
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {

@@ -20,7 +20,10 @@ function PushOutputDialog(props: { git: GitActionsState; open: boolean; onOpenCh
             <If when={output().upstreamBranch}>
               {(branch) => <Txt>{t("git.action.upstream", { branch: branch() })}</Txt>}
             </If>
-            <CommandOutput result={output()} />
+            <GitProgress actions={props.git.pushProgress()} />
+            <If when={!props.git.pushProgress().some((action) => action.lines.length > 0)}>
+              <CommandOutput result={output()} />
+            </If>
           </>
         )}
       </If>

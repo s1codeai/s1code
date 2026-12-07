@@ -6,7 +6,6 @@ use s1_protocol::ops::{
 };
 use s1_protocol::project_clone::{ProjectCloneSnapshot, ProjectCloneStartResult};
 use s1_protocol::settings::{Settings, SettingsUpdateParams, WorktreeSubmodules};
-use s1_protocol::workbench::{GitCommitParams, GitPushParams};
 use s1_protocol::{Op, Request};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -87,28 +86,13 @@ fn thread_git_progress_round_trips_each_payload() {
 }
 
 #[test]
-fn existing_commit_and_push_can_omit_action_ids() {
-    let commit = json!({
-        "thread_id": "thr_1", "message": "Update tests", "file_paths": [],
-        "expected_branch": null, "confirm_default": false, "feature_branch": false
-    });
-    let push = json!({"thread_id": "thr_1", "expected_branch": null, "confirm_default": false});
-    assert_eq!(
-        round_trip::<GitCommitParams>(commit.clone()).action_id,
-        None
-    );
-    assert_eq!(round_trip::<GitPushParams>(push.clone()).action_id, None);
-    let mut commit = commit;
-    let mut push = push;
-    commit["action_id"] = json!("action-1");
-    push["action_id"] = json!("action-2");
-    assert_eq!(
-        round_trip::<GitCommitParams>(commit).action_id.as_deref(),
-        Some("action-1")
-    );
-    assert_eq!(
-        round_trip::<GitPushParams>(push).action_id.as_deref(),
-        Some("action-2")
+fn stacked_actions_round_trip_push_confirmation() {
+    operation::<GitRunStackedAction>(
+        "git.runStackedAction",
+        json!({
+            "actionId": "action-1", "cwd": "/repo", "action": "push",
+            "confirmDefault": true, "confirmDestination": "origin:refs/heads/release"
+        }),
     );
 }
 

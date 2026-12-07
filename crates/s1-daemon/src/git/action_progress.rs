@@ -16,24 +16,25 @@ pub(super) struct ActionProgress<'a> {
     cwd: String,
     action_id: String,
     action: GitStackedAction,
-    phase: Mutex<Option<GitActionProgressPhase>>,
+    phase: Mutex<Option<(GitActionProgressPhase, GitActionProgressLabel)>>,
 }
 
 impl<'a> ActionProgress<'a> {
     pub(super) fn start(
         engine: &'a Engine,
-        thread: &ThreadId,
+        thread: Option<&ThreadId>,
         cwd: &Path,
-        action_id: Option<&str>,
+        action_id: &str,
         action: GitStackedAction,
         phases: Vec<GitActionProgressPhase>,
     ) -> Result<Option<Self>, RpcError> {
-        let Some(id) = action_id else {
-            return Ok(None);
-        };
-        if id.trim().is_empty() || id.len() > 128 || id.chars().any(char::is_control) {
+        let id = action_id.trim();
+        if id.is_empty() || id.len() > 128 || id.chars().any(char::is_control) {
             return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "action_id"));
         }
+        let Some(thread) = thread else {
+            return Ok(None);
+        };
         let progress = Self {
             engine,
             thread: thread.clone(),
@@ -66,27 +67,30 @@ impl<'a> ActionProgress<'a> {
     }
 
     pub(super) fn phase(&self, phase: GitActionProgressPhase, label: GitActionProgressLabel) {
-        *self.phase.locked() = Some(phase);
-        self.emit(GitActionProgressKind::PhaseStarted { phase, label });
+        let previous = self.phase.locked().replace((phase, label));
+        if previous != Some((phase, label)) {
+            self.emit(GitActionProgressKind::PhaseStarted { phase, label });
+        }
     }
 
-    pub(super) fn finish<T>(
-        &self,
-        result: &Result<T, RpcError>,
-        completed: impl FnOnce(&T) -> GitRunStackedActionResult,
-    ) {
+    pub(super) fn finish(&self, result: &Result<GitRunStackedActionResult, RpcError>) {
         let event = match result {
             Ok(result) => GitActionProgressKind::ActionFinished {
-                result: completed(result),
+                result: result.clone(),
             },
             Err(error) => {
                 let mut error = error.clone();
                 error.params.remove("stdout");
                 error.params.remove("stderr");
+                let created_branch = error
+                    .params
+                    .get("created_branch")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
                 GitActionProgressKind::ActionFailed {
-                    phase: *self.phase.locked(),
+                    phase: self.phase.locked().map(|(phase, _)| phase),
                     error,
-                    created_branch: None,
+                    created_branch,
                 }
             }
         };
