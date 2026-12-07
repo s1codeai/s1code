@@ -408,6 +408,11 @@ commit = "596b807"
 note = "PR 33 合入；Fake 场景、沙盒与真实 Claude Code、Codex、agy 验证。"
 date = "2026-12-06"
 
+[items."M7.H2"]
+status = "done"
+pr = "https://github.com/s1codeai/s1code/pull/54"
+date = "2026-12-07"
+
 [items."M8.1"]
 status = "doing"
 note = "Capabilities 已声明权限档位、plan、插话、提问、附件类型、额度上报、rollback，PR 36 增加 compact 与 auto_compact 并按能力门控；MCP 接入方式、后台等待、文本生成、恢复与新上下文仍未声明。"
