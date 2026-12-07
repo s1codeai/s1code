@@ -21,7 +21,8 @@ import { InlineInput } from "../../../ui/InlineInput";
 import { finishWorkspaceRename, removeWorkspace } from "../../sidebar/actions";
 import { WorktreeManagement, worktreeRows } from "./WorktreeManagement";
 import { BranchNaming, branchNamingEntry } from "./BranchNaming";
-import { openSetting, targetRow } from "../navigation";
+import { openRepositorySettings, openSetting, targetRow } from "../navigation";
+import { SettingDisclosure } from "../SettingDisclosure";
 
 const addWorkspace = settingText("settings.workspace.add");
 const workspaceEntry = (project: ProjectView) => settingText("settings.workspace.agent", {
@@ -40,13 +41,12 @@ const location = settingText("settings.worktree.location", { aliases: ["settings
 const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: ["settings.worktree.startFromRemoteDefault"] });
 const cloneBase = settingText("clone.baseDirectory");
 const cloneLayout = settingText("clone.hostFolders");
-export const autoPullEntry = settingText("settings.autoPull", { keywords: ["Git"] });
 export const submodulesEntry = settingText("settings.worktree.submodules", { keywords: ["git", "submodule", "recursive", "top-level"] });
 const submoduleWireValues: Record<WorktreeSubmodules, string> = {
   recursive: "recursive", topLevel: "top-level", none: "none",
 };
 
-export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
+export const workspacesRows = () => [branchNamingEntry, addWorkspace, ...workspaces().flatMap((project) => [workspaceEntry(project), sparsePatternsEntry(project)]), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -91,6 +91,7 @@ function WorkspaceRow(props: { project: ProjectView }) {
       >
         <MenuItem label={t("settings.workspace.rename")} disabled={!isLive()} onSelect={() => startRename(props.project.projectId, "settings")} />
         <MenuItem label={t("settings.workspace.reveal")} onSelect={() => reveal(props.project.workspaceRoot)} />
+        <MenuItem label={t("settings.repository.title")} onSelect={() => openRepositorySettings(props.project.projectId)} />
         <MenuItem label={sparsePatternsEntry(props.project).label()} testID="workspace-menu-sparse-patterns"
           onSelect={() => openSetting("workspaces", sparsePatternsEntry(props.project).id)} />
         <MenuSeparator />
@@ -128,7 +129,7 @@ function WorktreeLocation() {
     if (isLive()) persist(saveWorktreesDirectory(""), locationFailure);
   };
   return (
-    <SettingGroup>
+    <SettingGroup label={t("settings.worktree.creation")}>
       <Row entry={location} description={t("settings.worktree.locationHint")}>
         <TextField
           testID="worktrees-location"
@@ -153,24 +154,27 @@ function WorktreeLocation() {
       <SwitchRow
         entry={startFromOrigin}
         label={t("settings.worktree.startFromRemoteDefault")}
+        description={t("settings.worktree.startFromRemoteHint")}
         testID="setting-worktrees-start-from-origin"
         checked={settings().newWorktreesStartFromOrigin}
         disabled={!isLive()}
         save={(checked) => saveWorktreeLaunch({ startFromOrigin: checked })}
       />
-      <SelectRow<WorktreeSubmodules>
-        entry={submodulesEntry}
-        description={t("settings.worktree.submodulesHint")}
-        testID="setting-worktree-submodules"
-        value={settings().worktreeSubmodules}
-        disabled={!isLive()}
-        options={[
-          { value: "recursive", label: t("settings.worktree.submodulesRecursive") },
-          { value: "topLevel", label: t("settings.worktree.submodulesTopLevel") },
-          { value: "none", label: t("settings.worktree.submodulesSkip") },
-        ]}
-        save={(mode) => updateSettings({ worktree_submodules: submoduleWireValues[mode] })}
-      />
+      <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-worktree-advanced" reveal={targetRow() === submodulesEntry.id}>
+        <SelectRow<WorktreeSubmodules>
+          entry={submodulesEntry}
+          description={t("settings.worktree.submodulesHint")}
+          testID="setting-worktree-submodules"
+          value={settings().worktreeSubmodules}
+          disabled={!isLive()}
+          options={[
+            { value: "recursive", label: t("settings.worktree.submodulesRecursive") },
+            { value: "topLevel", label: t("settings.worktree.submodulesTopLevel") },
+            { value: "none", label: t("settings.worktree.submodulesSkip") },
+          ]}
+          save={(mode) => updateSettings({ worktree_submodules: submoduleWireValues[mode] })}
+        />
+      </SettingDisclosure>
     </SettingGroup>
   );
 }
@@ -195,16 +199,7 @@ export function WorkspacesPage() {
     <View testID="settings-page-workspaces">
       <SettingsHeader title={t("settings.page.workspaces")} description={t("settings.workspacesHint")} />
       <If when={showWorktreeSettingsFirst()}><WorktreeManagement /></If>
-      <SettingGroup>
-        <SwitchRow
-          entry={autoPullEntry}
-          description={t("settings.autoPullHint")}
-          testID="settings-auto-pull"
-          checked={settings().defaultAutoPull}
-          disabled={!isLive()}
-          save={(checked) => updateSettings({ default_auto_pull: checked })}
-        />
-      </SettingGroup>
+      <WorktreeLocation />
       <BranchNaming />
       <SettingGroup
         trailing={
@@ -227,7 +222,6 @@ export function WorkspacesPage() {
         </If>
       </SettingGroup>
       <CloneLocation />
-      <WorktreeLocation />
       <If when={!showWorktreeSettingsFirst()}><WorktreeManagement /></If>
     </View>
   );

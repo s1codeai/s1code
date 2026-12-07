@@ -14,6 +14,8 @@ use s1_protocol::pull_request::tools::{
     ReviewPullRequestInput,
 };
 use s1_protocol::pull_request::{PullRequestMergeMethod, PullRequestState};
+
+use super::pull_requests::MergeOptions;
 use s1_protocol::rpc::Request;
 use s1_protocol::settings::{ChatDefaults, SettingsUpdateParams};
 use s1_provider::AgentRegistry;
@@ -96,7 +98,7 @@ async fn read_fixture_pull_request(forge: &Forge, host: &GitHubHost) -> Value {
 #[tokio::test]
 async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     let temp = tempfile::tempdir().unwrap();
-    let (_server, address, _) = fixture(temp.path()).await;
+    let (_server, address, state) = fixture(temp.path()).await;
     let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
     assert!(
         forge
@@ -115,7 +117,9 @@ async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
     assert!(panel.can_mark_ready);
     let head = panel.head_sha.unwrap();
     assert_eq!(
-        forge.merge_pull_request(&repo, number, &head, None).await,
+        forge
+            .merge_pull_request(&repo, number, &head, MergeOptions::default())
+            .await,
         Err(Error::Invalid)
     );
     assert!(
@@ -171,17 +175,44 @@ async fn pull_request_review_targets_and_merge_use_the_reviewed_head() {
             .any(|review| review.body == "Added the case.")
     );
     assert_eq!(
-        forge.merge_pull_request(&repo, number, "stale", None).await,
+        forge
+            .merge_pull_request(&repo, number, "stale", MergeOptions::default())
+            .await,
         Err(Error::Invalid)
     );
+    let mut fixture: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    fixture["values"]["merge_message"] = json!(
+        "GitHub’s proposed body\n\nCo-authored-by: Codex <codex@openai.com>\nCo-authored-by: Human <human@example.com>"
+    );
+    fs::write(&state, serde_json::to_vec(&fixture).unwrap()).unwrap();
+
     let merged = forge
-        .merge_pull_request(&repo, number, &head, Some(PullRequestMergeMethod::Squash))
+        .merge_pull_request(
+            &repo,
+            number,
+            &head,
+            MergeOptions {
+                default_method: Some(PullRequestMergeMethod::Squash),
+                remove_agent_credits: true,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(merged.state, PullRequestState::Merged);
+    let saved: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert_eq!(
+        saved["values"]["merge_input"],
+        json!({
+            "pullRequestId": "PR_1",
+            "expectedHeadOid": head,
+            "mergeMethod": "SQUASH",
+            "commitBody": "GitHub’s proposed body\n\nCo-authored-by: Human <human@example.com>",
+        })
+    );
     assert_eq!(
         forge
-            .merge_pull_request(&repo, number, &head, None)
+            .merge_pull_request(&repo, number, &head, MergeOptions::default())
             .await
             .unwrap(),
         merged

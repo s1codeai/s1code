@@ -834,6 +834,31 @@ impl Client {
         pr_panel::load(&env_id, thread_id, key, tab, cursor).await
     }
 
+    pub fn preferred_pull_request_merge_method(
+        env_id: String,
+        project_id: String,
+        allowed: Vec<PullRequestMergeMethod>,
+        current: Option<PullRequestMergeMethod>,
+        last_selected: PullRequestMergeMethod,
+    ) -> Option<PullRequestMergeMethod> {
+        if !local(&env_id) {
+            return None;
+        }
+        let methods = allowed.into_iter().map(Into::into).collect::<Vec<_>>();
+        crate::state::with_store(|store| {
+            store
+                .env()
+                .preferred_pull_request_merge_method(
+                    &ProjectId::from_raw(project_id),
+                    &methods,
+                    current.map(Into::into),
+                    last_selected.into(),
+                )
+                .map(Into::into)
+        })
+        .flatten()
+    }
+
     pub async fn merge_pull_request(
         env_id: String,
         thread_id: String,

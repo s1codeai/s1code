@@ -8,10 +8,10 @@ use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    AgentKind, AgentStatus, BranchNamingMode, Connection, DiffLayout, EnvironmentKind, FailureCode,
-    FollowUp, LimitWindowKind, OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage,
-    ProjectKind, ProviderAuthStatus, ProviderState, ProviderStatusMessage,
-    SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
+    AgentKind, AgentStatus, BranchNamingMode, Connection, DefaultPullRequestMergeMethod, DiffLayout,
+    EnvironmentKind, FailureCode, FollowUp, LimitWindowKind, OfflineReason, PermissionMode,
+    ProjectClonePhase, ProjectCloneStage, ProjectKind, ProviderAuthStatus, ProviderState,
+    ProviderStatusMessage, SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -206,6 +206,9 @@ pub struct SettingsView {
     pub diff: DiffSettingsView,
     pub diff_defaults: DiffSettingsView,
     pub default_auto_pull: bool,
+    pub default_merge_method: DefaultPullRequestMergeMethod,
+    pub remove_agent_credits_on_merge: bool,
+    pub project_repository_defaults: Vec<ProjectRepositoryDefaultsView>,
     pub project_auto_pull_overrides: Vec<ProjectAutoPullOverrideView>,
     pub branch_naming_mode: BranchNamingMode,
     pub branch_name_prefix: String,
@@ -245,6 +248,12 @@ view_from!(DiffSettings => DiffSettingsView {
     pull_request_links_open_in_app,
     proactive_panels,
 });
+
+pub struct ProjectRepositoryDefaultsView {
+    pub project_id: String,
+    pub default_merge_method: Option<DefaultPullRequestMergeMethod>,
+    pub remove_agent_credits_on_merge: Option<bool>,
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ProjectAutoPullOverrideView {
@@ -494,6 +503,22 @@ pub fn settings(s: &Settings) -> SettingsView {
         diff: s.diff.into(),
         diff_defaults: DiffSettings::default().into(),
         default_auto_pull: s.git.default_auto_pull,
+        default_merge_method: s.git.default_merge_method.into(),
+        remove_agent_credits_on_merge: s.git.remove_agent_credits_on_merge,
+        project_repository_defaults: s
+            .git
+            .project_settings_overrides
+            .iter()
+            .filter(|(_, patch)| {
+                patch.default_merge_method.is_some()
+                    || patch.remove_agent_credits_on_merge.is_some()
+            })
+            .map(|(id, patch)| ProjectRepositoryDefaultsView {
+                project_id: id.to_string(),
+                default_merge_method: patch.default_merge_method.map(Into::into),
+                remove_agent_credits_on_merge: patch.remove_agent_credits_on_merge,
+            })
+            .collect(),
         project_auto_pull_overrides: s
             .git
             .project_settings_overrides

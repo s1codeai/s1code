@@ -158,6 +158,15 @@ mirror!(PullRequestPanelStackKind = panel::PullRequestPanelStackKind { Native, D
 mirror!(IssueStateCategory = issue::IssueStateCategory { Open, Closed });
 
 mirror!(
+    DefaultPullRequestMergeMethod = settings::DefaultPullRequestMergeMethod {
+        LastSelected,
+        Merge,
+        Squash,
+        Rebase
+    }
+);
+
+mirror!(
     PullRequestMergeMethod = pull_request::PullRequestMergeMethod {
         Merge,
         Squash,

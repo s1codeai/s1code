@@ -216,6 +216,14 @@ class Repository:
         if (variables.get("owner", owner), variables.get("name", name)) != (owner, name):
             return {"repository": None}
         pull = self.graphql_pull(variables.get("number", 1))
+        if operation == "PullRequestMergeMessage":
+            if variables.get("method") != "SQUASH":
+                raise FixtureError(422, "Expected squash merge preview")
+            return {"repository": {"pullRequest": {
+                "isMergeQueueEnabled": self.values.get("merge_queue", False),
+                "headRefOid": pull["headRefOid"],
+                "viewerMergeBodyText": self.values.get("merge_message", pull["body"]),
+            }}}
         if operation == "PullRequestBranchAccess":
             stacks = self.stacks_for(variables["number"])
             access = {"headRepository": {"nameWithOwner": REPO, "viewerPermission": "WRITE"},
@@ -270,6 +278,7 @@ class Repository:
             if not isinstance(mutation, dict):
                 raise FixtureError(400, "invalid merge input")
             self.merge(mutation.get("expectedHeadOid"))
+            self.values["merge_input"] = mutation
             return {"mergePullRequest": {"pullRequest": self.graphql_pull()}}
         if operation == "MarkPullRequestReadyForReview":
             self.require_pull()["draft"] = False

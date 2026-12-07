@@ -11,7 +11,6 @@ import { Row, settingText } from "../rows";
 
 export const branchNamingEntry = settingText("settings.branchNaming", {
   aliases: ["settings.branchNamingPrefix", "settings.branchNamingInstructions"],
-  keywords: ["Git"],
 });
 const scopeEntry = settingText("settings.branchNamingScope");
 const prefixEntry = settingText("settings.branchNamingPrefix");
@@ -35,7 +34,7 @@ export function BranchNaming() {
   const save = (change: Patch) => updateSettings({ branch_naming: { project_id: project()?.projectId, ...change } });
 
   return (
-    <SettingGroup>
+    <SettingGroup label={t("settings.worktree.branches")}>
       <If when={workspaces().length > 0}>
         <Row entry={scopeEntry}>
           <Select testID="setting-branch-naming-scope" label={scopeEntry.label()} value={project()?.projectId ?? ""}
@@ -59,6 +58,7 @@ export function BranchNaming() {
       </Row>
       <If when={mode() === "static"}>
         <Row entry={prefixEntry} description={t("settings.branchNamingPrefixHint")}
+          effect={project() && override()?.prefix == null ? t("settings.repository.inherited") : undefined}
           reset={{ visible: project() ? override()?.prefix != null : prefix() !== settings().defaultBranchNamePrefix,
             disabled: !isLive(), save: () => save({ prefix: null }) }}>
           <TextField testID="setting-branch-name-prefix" width="small" label={prefixEntry.label()}
@@ -68,6 +68,7 @@ export function BranchNaming() {
       </If>
       <If when={mode() === "custom"}>
         <Row entry={instructionsEntry} description={t("settings.branchNamingCustomHint")}
+          effect={project() && override()?.instructions == null ? t("settings.repository.inherited") : undefined}
           reset={{ visible: project() ? override()?.instructions != null : instructions() !== "", disabled: !isLive(), save: () => save({ instructions: null }) }}
           body={<TextField testID="setting-branch-name-instructions" multiline width="full" label={instructionsEntry.label()}
             placeholder={t("settings.branchNamingInstructionsPlaceholder")} value={instructions()} disabled={!isLive()}

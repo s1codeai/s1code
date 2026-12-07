@@ -6,11 +6,12 @@ import { failureText } from "../../../shared/failures";
 import { copyText, report, reportAsync } from "../../../shared/feedback";
 import { cancelGitHubAppSignIn, startGitHubAppSignIn, waitGitHubAppSignIn } from "../../../store/settings";
 import type { AppDevicePromptView, AppSignInFailure, AppSignInView } from "../../../store/types";
+import { Glyph } from "../../../ui/Glyph";
 import { Button } from "../../../ui/Button";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText } from "../rows";
 
-export const githubAppEntry = settingText("settings.githubApp.name", { aliases: ["settings.githubApp.signIn"] });
+export const githubAppEntry = settingText("settings.githubApp.name", { aliases: ["settings.githubApp.signIn"], keywords: ["GitHub", "device code"] });
 const githubAppInstallUrl = "https://github.com/apps/s1code-app/installations/new";
 
 const signInErrors: Record<AppSignInFailure, () => string> = {
@@ -28,10 +29,18 @@ function signInError(result: AppSignInView) {
 
 function DevicePrompt(props: { prompt: AppDevicePromptView }) {
   const expires = () => formatClock(props.prompt.expiresAt, "24h");
+  const cells = () => Array.from(props.prompt.userCode, (character, index) => ({ character, index }));
   return (
     <View testID="github-app-device-prompt" class="gap-2">
       <View class="flex-row flex-wrap items-center gap-2">
-        <Txt testID="github-app-device-code" size="code" weight="semibold">{props.prompt.userCode}</Txt>
+        <View testID="github-app-device-code" accessibilityLabel={props.prompt.userCode} class="flex-row items-center gap-0.5">
+          <Each of={cells()} key={(cell) => cell.index}>
+            {(cell) => <View class="min-w-[10px] items-center justify-center rounded-(--radius-row)"
+              classList={{ "h-7 w-6 bg-surface-3": cell().character !== "-" }}>
+              <Txt size="code" weight="semibold">{cell().character}</Txt>
+            </View>}
+          </Each>
+        </View>
         <Button icon="copy" label={t("settings.githubApp.copyCode")} onPress={() => copyText(props.prompt.userCode)} />
         <Button icon="external" label={t("settings.githubApp.openGitHub")} onPress={() => {
           copyText(props.prompt.userCode);
@@ -81,7 +90,10 @@ export function GitHubAppSignIn(props: { signedIn: boolean; account?: string | n
         <If when={prompt()}>{(value) => <DevicePrompt prompt={value()} />}</If>
         <If when={error()}>{(value) => <Txt testID="github-app-error" size="small" tone="destructive">{signInError(value())}</Txt>}</If>
         <If when={props.signedIn}>
-          <Txt size="small" tone="3">{t("settings.githubApp.installationScope")}</Txt>
+          <View class="flex-row items-center gap-1">
+            <Glyph kind="success" />
+            <Txt size="small" tone="3" testID="github-app-access-status">{t("settings.githubApp.installationScope")}</Txt>
+          </View>
           <View class="flex-row flex-wrap gap-2">
             <Button icon="external" label={t("settings.githubApp.install")} onPress={() => void openUrl(githubAppInstallUrl)} />
             <Button icon="external" label={t("settings.githubApp.manage")} onPress={() => void openUrl("https://github.com/settings/apps/authorizations")} />

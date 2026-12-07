@@ -230,6 +230,11 @@ PYTHON
     seed polish-alpha "Fix the flaky parser test" "Explain the retry logic in the HTTP client" "Rename the config loader"
     seed polish-beta "Draft release notes for 0.2" "Add a dark theme toggle"
     if [ "$file" = "app/visual/settings.test.tsx" ]; then
+      collision_titles=()
+      for index in {1..16}; do
+        collision_titles+=("git github branch commit conversation $index")
+      done
+      SEED_GIT=1 seed git-collisions "${collision_titles[@]}"
       stop_daemons
       python3 - "$work/home/settings.json" <<'PYTHON'
 import json

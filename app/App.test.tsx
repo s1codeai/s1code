@@ -164,6 +164,7 @@ for (const locale of ["en", "zh-CN"]) {
       if (page === "source-control") {
         await app.waitFor("id:settings-source-control-git");
         await app.waitFor("id:settings-source-control-github");
+        await app.press("id:settings-source-control-github");
         await app.waitFor("id:github-app-sign-in");
       }
     }

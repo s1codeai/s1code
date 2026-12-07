@@ -3,6 +3,7 @@ import { setSettingsOpen, setSettingsPage, type SettingsPage } from "../../share
 
 export const query = signal("");
 export const narrowNav = signal(true);
+export const repositorySettingsProject = signal("");
 export const targetRow = signal<string | null>(null);
 export const returnFocus = signal<string | null>(null);
 let origin: { id: string; query: string } | null = null;
@@ -14,12 +15,19 @@ export function updateSearch(value: string) {
 }
 
 export function openSetting(page: SettingsPage, row?: string, from?: string) {
+  repositorySettingsProject.set("");
   if (from) origin = { id: from, query: row ? query() : "" };
   returnFocus.set(null);
   narrowNav.set(false);
   targetRow.set(row ?? null);
   query.set("");
   setSettingsPage(page);
+}
+
+export function openRepositorySettings(projectId: string) {
+  openSetting("source-control", "settings.repository.scope");
+  repositorySettingsProject.set(projectId);
+  setSettingsOpen(true);
 }
 
 export function backToSettingsNav() {

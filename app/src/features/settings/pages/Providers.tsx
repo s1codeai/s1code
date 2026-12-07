@@ -32,7 +32,7 @@ import { AddProvider } from "../providers/AddProvider";
 import { EnvironmentEditor } from "../providers/EnvironmentEditor";
 import { ProviderLogin, supportsLogin } from "../providers/Login";
 import { ProviderBreadcrumb } from "../providers/ProviderBreadcrumb";
-import { ProviderDisclosure } from "../providers/ProviderDisclosure";
+import { SettingDisclosure } from "../SettingDisclosure";
 import { configHomes, driverName, runtimeEntries, RuntimeFields, type RuntimeEntries } from "../providers/runtime";
 import { addProvider, forProvider, providerPage, selectProvider, showProviders, type ProviderAction } from "../providers/selection";
 import { ProviderStatus } from "../providers/ProviderStatus";
@@ -254,10 +254,10 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
       </ProviderDefaults>
       <View class="pt-6">
         <SettingCard>
-        <ProviderDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" reveal={reveal(providerModelListRows(props.agent))}>
+        <SettingDisclosure title={t("settings.page.models")} detail={modelSummary()} testID="provider-models" reveal={reveal(providerModelListRows(props.agent))}>
           <ProviderModelList agent={props.agent} />
-        </ProviderDisclosure>
-        <ProviderDisclosure title={t("settings.provider.runtime")} detail={runtimeSummary()} testID="provider-runtime"
+        </SettingDisclosure>
+        <SettingDisclosure title={t("settings.provider.runtime")} detail={runtimeSummary()} testID="provider-runtime"
           reveal={props.action === "locate" || reveal(Object.values(entries().runtime))}>
           <SettingBlock>
             <View class="gap-3">
@@ -266,15 +266,15 @@ function Detail(props: { agent: AgentView; action?: ProviderAction }) {
               <Txt size="small" tone="4">{t("settings.effect.runtime")}</Txt>
             </View>
           </SettingBlock>
-        </ProviderDisclosure>
-        <ProviderDisclosure title={t("settings.agent.env")} detail={t("settings.provider.variableCount", { n: config().env.length })}
+        </SettingDisclosure>
+        <SettingDisclosure title={t("settings.agent.env")} detail={t("settings.provider.variableCount", { n: config().env.length })}
           testID="provider-environment" reveal={reveal([entries().env])}>
           <Target entry={entries().env}>
             <SettingBlock>
               <EnvironmentEditor values={config().env} disabled={!localOnline()} save={(env) => save({ env })} />
             </SettingBlock>
           </Target>
-        </ProviderDisclosure>
+        </SettingDisclosure>
         </SettingCard>
       </View>
     </View>

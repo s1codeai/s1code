@@ -7,6 +7,7 @@ use crate::ids::ProjectId;
 use crate::model::AgentKind;
 use crate::model_selection::ModelSelection;
 use crate::permission::PermissionMode;
+use crate::pull_request::PullRequestMergeMethod;
 use crate::string_enum;
 
 fn enabled_by_default() -> bool {
@@ -375,8 +376,34 @@ impl Default for GitFetchInterval {
     }
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum DefaultPullRequestMergeMethod {
+        #[default]
+        LastSelected => "last-selected",
+        Merge => "merge",
+        Squash => "squash",
+        Rebase => "rebase",
+    }
+}
+
+impl DefaultPullRequestMergeMethod {
+    pub fn method(self) -> Option<PullRequestMergeMethod> {
+        match self {
+            Self::LastSelected => None,
+            Self::Merge => Some(PullRequestMergeMethod::Merge),
+            Self::Squash => Some(PullRequestMergeMethod::Squash),
+            Self::Rebase => Some(PullRequestMergeMethod::Rebase),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSettingsOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_merge_method: Option<DefaultPullRequestMergeMethod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_auto_pull: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -391,6 +418,24 @@ pub struct ProjectSettingsOverride {
 pub struct ProjectAutoPullUpdate {
     pub project_id: ProjectId,
     pub enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryDefaultsUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub default_merge_method: Option<Option<DefaultPullRequestMergeMethod>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub remove_agent_credits_on_merge: Option<Option<bool>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,6 +472,10 @@ pub struct BranchNaming<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitSettings {
     #[serde(default, skip_serializing_if = "is_default")]
+    pub default_merge_method: DefaultPullRequestMergeMethod,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_agent_credits_on_merge: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub automatic_git_fetch_interval: GitFetchInterval,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default_auto_pull: bool,
@@ -458,6 +507,8 @@ impl Default for GitSettings {
         Self {
             automatic_git_fetch_interval: GitFetchInterval::default(),
             default_auto_pull: false,
+            default_merge_method: DefaultPullRequestMergeMethod::default(),
+            remove_agent_credits_on_merge: false,
             project_settings_overrides: BTreeMap::new(),
             branch_naming_mode: BranchNamingMode::default(),
             branch_name_prefix: default_branch_name_prefix(),
@@ -472,6 +523,23 @@ impl GitSettings {
             .get(project_id)
             .and_then(|overrides| overrides.default_auto_pull)
             .unwrap_or(self.default_auto_pull)
+    }
+
+    pub fn project_default_merge_method(
+        &self,
+        project_id: &ProjectId,
+    ) -> DefaultPullRequestMergeMethod {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.default_merge_method)
+            .unwrap_or(self.default_merge_method)
+    }
+
+    pub fn project_removes_agent_credits(&self, project_id: &ProjectId) -> bool {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.remove_agent_credits_on_merge)
+            .unwrap_or(self.remove_agent_credits_on_merge)
     }
 
     pub fn branch_naming(&self, project_id: &ProjectId) -> BranchNaming<'_> {
@@ -760,6 +828,8 @@ pub struct SettingsUpdateParams {
     pub default_auto_pull: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_auto_pull: Option<ProjectAutoPullUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_defaults: Option<RepositoryDefaultsUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_naming: Option<BranchNamingUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

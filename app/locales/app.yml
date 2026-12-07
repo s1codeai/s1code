@@ -1781,36 +1781,36 @@ settings.page.workspaces:
   zh-CN: "工作区"
 
 settings.commit.group:
-  en: "Commit messages"
-  zh-CN: "提交信息"
+  en: "Writing"
+  zh-CN: "写作"
 
 settings.commit.style:
-  en: "Commit writing"
-  zh-CN: "提交写作"
+  en: "Commit, pull request, and branch writing"
+  zh-CN: "提交、拉取请求和分支写作"
 
 settings.commit.repository:
   en: "Repository conventions"
   zh-CN: "仓库惯例"
 
 settings.commit.repositoryHint:
-  en: "Commit messages follow the repository's history and instructions."
-  zh-CN: "提交信息遵循仓库历史和指令。"
+  en: "Generated commit messages and pull request titles and descriptions follow the repository’s conventions."
+  zh-CN: "生成的提交信息和拉取请求标题及描述遵循仓库惯例。"
 
 settings.commit.conventional:
   en: "Conventional Commits"
   zh-CN: "约定式提交"
 
 settings.commit.conventionalHint:
-  en: "Use Conventional Commit prefixes and concise subjects."
-  zh-CN: "使用约定式提交前缀和简洁的主题。"
+  en: "Use Conventional Commit prefixes and concise subjects for commit messages and pull request titles."
+  zh-CN: "提交信息和拉取请求标题使用约定式提交前缀和简洁的主题。"
 
 settings.commit.custom:
   en: "Custom instructions"
   zh-CN: "自定义指令"
 
 settings.commit.customHint:
-  en: "Your instructions shape generated commit messages."
-  zh-CN: "按你的指令生成提交信息。"
+  en: "Use your instructions when writing commit messages and pull request titles and descriptions."
+  zh-CN: "按你的指令撰写提交信息和拉取请求标题及描述。"
 
 settings.commit.customPlaceholder:
   en: "Keep commit subjects under 60 characters."
@@ -1821,16 +1821,16 @@ settings.commit.writerModel:
   zh-CN: "源代码写作模型"
 
 settings.commit.writerModelHint:
-  en: "Use a dedicated model for commit messages. If unavailable, use the text generation model."
-  zh-CN: "使用专用模型生成提交信息。专用模型不可用时，使用文本生成模型。"
+  en: "Use a dedicated model for commit messages and pull request titles and descriptions. If unavailable, use the text generation model."
+  zh-CN: "使用专用模型生成提交信息和拉取请求标题及描述。专用模型不可用时，使用文本生成模型。"
 
 settings.commit.textModel:
   en: "Text generation model"
   zh-CN: "文本生成模型"
 
 settings.commit.textModelHint:
-  en: "Default model for generating commit messages."
-  zh-CN: "生成提交信息时使用的默认模型。"
+  en: "Default model for source control writing and semantic or custom worktree branch names."
+  zh-CN: "源码托管写作、语义或自定义 Worktree 分支命名使用的默认模型。"
 
 settings.commit.useTextModel:
   en: "Use text generation model"
@@ -1921,12 +1921,12 @@ settings.branchNamingScope:
   zh-CN: "分支命名范围"
 
 settings.branchNamingDefaults:
-  en: "Workspace defaults"
-  zh-CN: "工作区默认设置"
+  en: "All projects"
+  zh-CN: "所有项目"
 
 settings.branchNamingInherited:
-  en: "Use default (%{mode})"
-  zh-CN: "使用默认值（%{mode}）"
+  en: "Inherit (%{mode})"
+  zh-CN: "继承（%{mode}）"
 
 settings.branchNamingStatic:
   en: "Static prefix"
@@ -2199,10 +2199,6 @@ thread.more:
 workspace.copyPath:
   en: "Copy Path"
   zh-CN: "复制路径"
-
-workspace.settings:
-  en: "Workspace Settings"
-  zh-CN: "工作区设置"
 
 sidebar.resize:
   en: "Resize sidebar"
@@ -3804,8 +3800,8 @@ settings.worktree.submodules:
   en: "Submodules"
   zh-CN: "子模块"
 settings.worktree.submodulesHint:
-  en: "How new worktrees populate Git submodules."
-  zh-CN: "选择新建 Worktree 时如何初始化 Git 子模块。"
+  en: "Choose whether new worktrees initialize all Git submodules recursively, only top-level submodules, or skip initialization."
+  zh-CN: "选择新建 Worktree 时递归初始化所有 Git 子模块、仅初始化顶层子模块，或跳过初始化。"
 settings.worktree.submodulesRecursive:
   en: "Recursive"
   zh-CN: "递归初始化"
@@ -6449,3 +6445,87 @@ forge.linkedIssue:
 forge.removeIssue:
   en: "Remove linked issue"
   zh-CN: "移除关联议题"
+
+search.gitSettings:
+  en: "Git settings"
+  zh-CN: "Git 设置"
+
+search.gitCommands:
+  en: "Git commands"
+  zh-CN: "Git 命令"
+
+search.gitChanges:
+  en: "Open Git changes"
+  zh-CN: "打开 Git 更改"
+
+settings.repository.title:
+  en: "Repositories"
+  zh-CN: "仓库"
+
+settings.repository.scope:
+  en: "Project scope"
+  zh-CN: "项目范围"
+
+settings.repository.allProjects:
+  en: "All projects"
+  zh-CN: "所有项目"
+
+settings.repository.inherited:
+  en: "Inherited from all projects"
+  zh-CN: "继承所有项目的默认设置"
+
+settings.repository.lastSelected:
+  en: "Last selected"
+  zh-CN: "上次选择"
+
+settings.repository.mergeMethod:
+  en: "Default pull request merge method"
+  zh-CN: "默认拉取请求合并方式"
+
+settings.repository.mergeMethodHint:
+  en: "Choose the initial merge method for pull requests. Last selected uses the most recent selection on this device."
+  zh-CN: "选择拉取请求的初始合并方式。上次选择会沿用此设备上最近使用的方式。"
+
+settings.repository.agentCredits:
+  en: "Remove agent credits when merging"
+  zh-CN: "合并时移除智能体署名"
+
+settings.repository.agentCreditsHint:
+  en: "Remove recognized agent signatures from GitHub squash commit messages and keep human co-authors."
+  zh-CN: "从 GitHub 压缩合并的提交信息中移除已知智能体署名，并保留人类共同作者。"
+
+settings.repository.projectAutoPullHint:
+  en: "Keep this project’s default branch current when the checkout has no local changes or commits."
+  zh-CN: "检出目录没有本地更改或提交时，自动更新此项目的默认分支。"
+
+settings.sourceControl.cliAccount:
+  en: "Using the GitHub CLI account."
+  zh-CN: "正在使用 GitHub CLI 账号。"
+
+settings.sourceControl.ghMissing:
+  en: "GitHub CLI not installed"
+  zh-CN: "未安装 GitHub CLI"
+
+settings.worktree.creation:
+  en: "Worktree creation"
+  zh-CN: "创建 Worktree"
+
+settings.worktree.branches:
+  en: "Branches"
+  zh-CN: "分支"
+
+settings.worktree.startFromRemoteHint:
+  en: "Use the latest commit of the base branch’s tracked remote branch even when its name differs. Otherwise, use the same-named branch on origin. If that branch is missing, use your local branch."
+  zh-CN: "优先使用基准分支所跟踪的远端分支的最新提交，即使名称不同。若未设置跟踪分支，则使用 origin 上的同名分支。若远端没有该分支，则使用本地分支。"
+
+settings.gitFetchDisable:
+  en: "Turn off automatic Git fetch"
+  zh-CN: "关闭 Git 自动获取"
+
+settings.repository.projectSettings:
+  en: "Repository settings"
+  zh-CN: "仓库设置"
+
+settings.gitFetchTurnOff:
+  en: "Turn off"
+  zh-CN: "关闭"

@@ -9,10 +9,13 @@ import { Select } from "../../../ui/Select";
 import { TextField } from "../../../ui/TextField";
 import { Txt } from "../../../ui/Txt";
 import { ModelPicker } from "../../composer/ModelPicker";
+import { SettingDisclosure } from "../SettingDisclosure";
+import { targetRow } from "../navigation";
 import { Row, SwitchRow, settingText, type SettingEntry } from "../rows";
 
 const style = settingText("settings.commit.style", {
   aliases: ["settings.commit.repository", "settings.commit.conventional", "settings.commit.custom"],
+  keywords: ["commit writing", "提交写作", "pull request writing", "branch writing"],
 });
 const writerModel = settingText("settings.commit.writerModel");
 const textModel = settingText("settings.commit.textModel");
@@ -126,30 +129,33 @@ export function CommitWriting() {
           onChange={(value) => persist(updateSettings({ source_control_writing_style: { mode: wireModes[value] } }))}
         />
       </Row>
-      <SwitchRow
-        entry={templates}
-        testID="setting-follow-pr-templates"
-        description={t("settings.commit.followPrTemplatesHint")}
-        checked={settings().followChangeRequestTemplates}
-        disabled={!isLive()}
-        save={(value) => updateSettings({ source_control_writing_style: { follow_change_request_templates: value } })}
-      />
-      <TextModelRow
-        entry={writerModel}
-        description={t("settings.commit.writerModelHint")}
-        testID="setting-commit-writer-model"
-        field="source_control_writer_model_selection"
-        selection={settings().sourceControlWriterModelSelection}
-        fallback={t("settings.commit.useTextModel")}
-      />
-      <TextModelRow
-        entry={textModel}
-        description={t("settings.commit.textModelHint")}
-        testID="setting-commit-text-model"
-        field="text_generation_model_selection"
-        selection={settings().textGenerationModelSelection}
-        fallback={t("settings.commit.useAgentModel")}
-      />
+      <SettingDisclosure title={t("settings.provider.advanced")} testID="settings-writing-advanced"
+        reveal={[templates, writerModel, textModel].some((entry) => entry.id === targetRow())}>
+        <SwitchRow
+          entry={templates}
+          testID="setting-follow-pr-templates"
+          description={t("settings.commit.followPrTemplatesHint")}
+          checked={settings().followChangeRequestTemplates}
+          disabled={!isLive()}
+          save={(value) => updateSettings({ source_control_writing_style: { follow_change_request_templates: value } })}
+        />
+        <TextModelRow
+          entry={writerModel}
+          description={t("settings.commit.writerModelHint")}
+          testID="setting-commit-writer-model"
+          field="source_control_writer_model_selection"
+          selection={settings().sourceControlWriterModelSelection}
+          fallback={t("settings.commit.useTextModel")}
+        />
+        <TextModelRow
+          entry={textModel}
+          description={t("settings.commit.textModelHint")}
+          testID="setting-commit-text-model"
+          field="text_generation_model_selection"
+          selection={settings().textGenerationModelSelection}
+          fallback={t("settings.commit.useAgentModel")}
+        />
+      </SettingDisclosure>
     </SettingGroup>
   );
 }
