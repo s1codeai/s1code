@@ -21,6 +21,7 @@ import { ContextRow } from "./ContextRow";
 import { GitActions } from "./GitActions";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
+import { canOpenBranchPicker, openBranchPicker } from "./BranchPicker";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
@@ -91,6 +92,7 @@ function CheckoutRow(props: { thread: ThreadView }) {
   const inWorktree = () => props.thread.worktreePath != null;
   const place = () => (inWorktree() ? t("details.checkout.worktree") : t("details.checkout.local"));
   const isRepo = () => branch() !== undefined;
+  const placeLabel = <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>{place()}</Txt>;
   const trigger = (
     <MenuRow testID="details-checkout">
       <Icon name={isRepo() ? "branch" : "folder"} size={14} tone="3" hoverTone="1" />
@@ -109,16 +111,12 @@ function CheckoutRow(props: { thread: ThreadView }) {
         )}
       </If>
       <If when={isRepo()}>
-        <Txt testID="details-checkout-place" size="small" tone="3" lines={1}>
-          {place()}
-        </Txt>
+        {placeLabel}
       </If>
     </MenuRow>
   );
-  return (
-    <If when={root()}>
-      {(path) => (
-        <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+  const menuItems = (path: () => string) => (
+    <>
           <MenuNote text={shortPath(path())} />
           <If when={isRepo()}>
             <MenuItem
@@ -143,7 +141,33 @@ function CheckoutRow(props: { thread: ThreadView }) {
           <If when={checkedOut()}>
             {(name) => <MenuItem icon="branch" label={t("details.copyBranch")} testID="details-copy-branch" onSelect={() => copyText(name())} />}
           </If>
-        </Menu>
+    </>
+  );
+  return (
+    <If when={root()}>
+      {(path) => (
+        <If when={props.thread.branchPickerAvailable} else={
+          <Menu label={t("details.checkout.menu")} align="end" testID="details-checkout-menu" trigger={trigger}>
+            {menuItems(path)}
+          </Menu>
+        }>
+          <View testID="details-checkout">
+            <SplitRow
+              icon="branch"
+              label={branch() ?? t("envbar.detached")}
+              accessibilityLabel={t("branchPicker.switch")}
+              testID="details-branch-picker"
+              detail={placeLabel}
+              disabled={!canOpenBranchPicker(props.thread)}
+              menuLabel={t("details.checkout.menu")}
+              menuTestID="details-checkout-menu"
+              triggerTestID="details-checkout-options"
+              onPress={() => openBranchPicker(props.thread)}
+            >
+              {menuItems(path)}
+            </SplitRow>
+          </View>
+        </If>
       )}
     </If>
   );

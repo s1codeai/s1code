@@ -85,6 +85,7 @@ export function ComposerBar(props: {
   disabled: boolean;
   autoFocus?: boolean;
   accessory?: JSX.Element;
+  statusLeading?: JSX.Element;
   controlsBelow?: boolean;
   controlsID?: string;
   roomy?: boolean;
@@ -311,6 +312,9 @@ export function ComposerBar(props: {
       </Frame>
       <If when={props.controlsBelow}>
         <View testID={props.controlsID} class="mt-1 h-6 w-full flex-row items-center justify-end gap-1" style={{ paddingHorizontal: composerInset }}>
+          <View class="min-w-0 flex-1 flex-row">
+            {props.statusLeading}
+          </View>
           <View class="min-w-0 shrink">
             {props.picker(pickerOpen)}
           </View>

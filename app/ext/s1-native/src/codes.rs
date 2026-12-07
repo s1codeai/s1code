@@ -86,6 +86,19 @@ mirror!(
 mirror!(RegistryDistribution = acp_registry::AcpRegistryDistribution { Binary, Npx, Uvx });
 
 mirror!(
+    BranchFailure = workbench::VcsRefFailure {
+        BranchAlreadyExists,
+        BranchCheckedOutInWorktree,
+        CheckoutWouldOverwriteChanges,
+        CommandFailed,
+        ConfigLocked,
+        InvalidRefName,
+        RefNameConflict,
+        RefNotFound,
+    }
+);
+
+mirror!(
     RegistryAvailability = acp_registry::AcpRegistryAvailability {
         Installed,
         NeedsInstall,

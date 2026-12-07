@@ -5,6 +5,10 @@ import type { EditorKind, GitStackedActionOptions, GitDiffOptions, ProjectView, 
 export const gitSummary = (thread: ThreadRef) => Client.gitSummary(thread.envId, thread.threadId);
 export const gitDiff = (thread: ThreadRef, options: GitDiffOptions) => Client.gitDiff(thread.envId, thread.threadId, options);
 export const gitRefs = (thread: ThreadRef) => Client.gitRefs(thread.envId, thread.threadId);
+export const loadBranchPicker = (thread: ThreadRef, query: string, more: boolean, refresh: boolean) =>
+  Client.branchPickerLoad(thread.envId, thread.threadId, query, more, refresh);
+export const pickBranch = (thread: ThreadRef, name: string, create: boolean) =>
+  Client.branchPickerSelect(thread.envId, thread.threadId, name, create);
 export const gitCommits = (thread: ThreadRef, base?: string) => Client.gitCommits(thread.envId, thread.threadId, base ?? null);
 
 export const refreshGitStatus = (thread: ThreadRef) => Client.refreshGitStatus(thread.envId, thread.threadId);

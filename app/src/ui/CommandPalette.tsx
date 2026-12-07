@@ -14,6 +14,8 @@ export type CommandPaletteProps = {
   empty: JSX.Element;
   testID?: string;
   listTestID?: string;
+  filterable?: boolean;
+  loading?: boolean;
   renderItem: (entry: CommandEntry) => JSX.Element;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (query: string) => void;
@@ -35,6 +37,8 @@ export function CommandPalette(props: CommandPaletteProps) {
         testID={props.listTestID}
         items={props.items}
         query={props.query}
+        filterable={props.filterable}
+        loading={props.loading}
         autoFocus
         separator={false}
         placeholder={props.placeholder}

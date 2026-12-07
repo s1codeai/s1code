@@ -21,6 +21,7 @@ import { revealThread } from "../shell/navigation";
 import { canMoveToWorktree, hasLocalCheckout, moveThreadToWorktree } from "../sidebar/worktree";
 import { launch, launcherBlocked, launcherEntries } from "../workbench/actions";
 import { compactReady, compactSupported, compactThread } from "../workbench/compact";
+import { canOpenBranchPicker, openBranchPicker } from "../workbench/BranchPicker";
 
 type PaletteCommand = CommandItem & { icon: IconName; thread?: ThreadView; run: () => void };
 
@@ -95,6 +96,14 @@ function worktreeCommands(active: ThreadView | undefined): PaletteCommand[] {
     },
   };
   return [
+    ...(active?.branchPickerAvailable ? [{
+      id: "action:switch-branch",
+      label: t("branchPicker.switch"),
+      group,
+      icon: "branch" as const,
+      disabled: !canOpenBranchPicker(active),
+      run: () => openBranchPicker(active),
+    }] : []),
     ...(active?.envId === LOCAL && active.worktreePath ? [manage] : []),
     ...(active && hasLocalCheckout(active) ? [move] : []),
   ];
