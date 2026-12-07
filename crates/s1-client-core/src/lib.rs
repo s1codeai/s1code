@@ -3,6 +3,7 @@ pub mod branch_picker;
 pub mod change;
 pub mod draft;
 pub mod env;
+pub mod forge_list;
 pub mod git_actions;
 pub mod git_history;
 mod git_progress;

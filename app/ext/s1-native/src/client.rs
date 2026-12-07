@@ -23,11 +23,13 @@ use crate::acp_registry::{self, RegistryCatalogView};
 use crate::actions::{self, thread_patch};
 use crate::branches::{self, BranchActionView, BranchPickerView};
 use crate::bridge::ActionResult;
+use crate::codes::ForgeListKind;
 use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
 use crate::codes::{PullRequestMergeMethod, PullRequestPanelTab};
+use crate::forge_list::{self, ForgeListOptions, ForgeListView, ForgeTargetView, ForgeThreadView};
 use crate::git_history::{self, GitHistoryView, HistoryLanesView};
 use crate::issues::{self, IssueActionResult, IssueKeyView, IssueLoad};
 use crate::pr_panel::{
@@ -778,6 +780,35 @@ impl Client {
         key: IssueKeyView,
     ) -> IssueActionResult {
         issues::unlink(&env_id, thread_id, key).await
+    }
+
+    pub async fn forge_list(
+        env_id: String,
+        options: ForgeListOptions,
+        more: bool,
+    ) -> ForgeListView {
+        forge_list::list(&env_id, options, more).await
+    }
+
+    pub fn forge_threads(
+        env_id: String,
+        kind: ForgeListKind,
+        target: ForgeTargetView,
+    ) -> Vec<ForgeThreadView> {
+        forge_list::threads(&env_id, kind, target)
+    }
+
+    pub async fn forge_pull_request(
+        env_id: String,
+        target: ForgeTargetView,
+        tab: PullRequestPanelTab,
+        cursor: Option<String>,
+    ) -> PullRequestPanelLoad {
+        forge_list::pull_request(&env_id, target, tab, cursor).await
+    }
+
+    pub async fn forge_issue(env_id: String, target: ForgeTargetView) -> IssueLoad {
+        forge_list::issue(&env_id, target).await
     }
 
     pub async fn issue_detail(env_id: String, thread_id: String, key: IssueKeyView) -> IssueLoad {

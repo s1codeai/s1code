@@ -5,6 +5,8 @@ import { rememberModel } from "../../store/settings";
 import { agents, environmentOf, LOCAL, NO_WORKSPACE, scratchProject, settings, workspaces, isLive, localOnline } from "../../store/session";
 import {
   clearDraftAgent,
+  clearDraftIssue,
+  draftIssue,
   clearDraftWorkspaceSeed,
   draftAgentId,
   draftWorkspaceSeed,
@@ -14,7 +16,7 @@ import {
   newThreadUsesScratch as noWorkspace,
   setPreferredProject,
 } from "../../store/selection";
-import { ensureScratchProject, createThreadFromDraft, sendInitialMessage } from "../../store/threads";
+import { ensureScratchProject, createThreadFromDraft, linkIssue, sendInitialMessage } from "../../store/threads";
 import type { AgentView, ModelSelectionView, PermissionMode, WorkspaceRequest, WorktreeOptionsView } from "../../store/types";
 import type { IconName } from "../../ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -24,6 +26,7 @@ import { Menu, MenuItem, MenuNote, MenuSeparator, MenuTrigger } from "../../ui/M
 import { Button } from "../../ui/Button";
 import { failureText } from "../../shared/failures";
 import { Txt } from "../../ui/Txt";
+import { issueError } from "../thread/Issues";
 import { ComposerBar } from "../composer/ComposerBar";
 import { connectionDetail } from "../../shared/connection";
 import { supportedMode } from "../composer/permission";
@@ -40,7 +43,7 @@ const draft = signal("");
 const modeChoice = signal<PermissionMode | null>(null);
 const modelChoice = signal<{ revision: number; selection: ModelSelectionView } | null>(null);
 const planChoice = signal(false);
-const pendingInitialMessage = signal<{ threadId: string; text: string } | null>(null);
+const pendingInitialMessage = signal<{ threadId: string; text: string; issueUrl?: string } | null>(null);
 const workspaceChoice = signal<{ projectId: string; request: WorkspaceRequest } | null>(null);
 
 const starters: { id: string; icon: IconName; label: () => string; prompt: () => string }[] = [
@@ -264,10 +267,19 @@ function Compose() {
           error.set({ text: failureText(result.code), detail: result.detail, localFallback: result.code === "worktreeFetchFailed" });
           return;
         }
-        pending = { threadId: result.id, text };
+        const issue = draftIssue();
+        pending = { threadId: result.id, text, issueUrl: issue?.projectId === projectId ? issue.url : undefined };
         pendingInitialMessage.set(pending);
       }
       stage.set("sending");
+      if (pending.issueUrl) {
+        const linked = await linkIssue({ envId: LOCAL, threadId: pending.threadId }, pending.issueUrl);
+        if (linked.error) {
+          error.set({ text: issueError(linked.error) });
+          return;
+        }
+        pendingInitialMessage.set({ threadId: pending.threadId, text: pending.text });
+      }
       const result = await sendInitialMessage(pending.threadId, pending.text);
       if (result.ok) {
         pendingInitialMessage.set(null);
@@ -276,6 +288,7 @@ function Compose() {
         planChoice.set(false);
         workspaceChoice.set(null);
         clearDraftWorkspaceSeed();
+        clearDraftIssue();
       } else {
         error.set({ text: t("new.worktree.firstMessageFailed"), detail: failureText(result.code) });
       }
@@ -311,6 +324,17 @@ function Compose() {
             </Txt>
           </View>
         )}
+      </If>
+      <If when={draftIssue()?.projectId === chosenProject()?.projectId ? draftIssue() : null}>
+        {(issue) => <View class="flex-row items-center gap-1 pb-1">
+          <Button label={t("forge.linkedIssue", { number: issue().url.split("/").at(-1) ?? "" })}
+            icon="info" variant="outline" accessibilityLabel={t("forge.removeIssue")}
+            onPress={() => {
+              clearDraftIssue();
+              const pending = pendingInitialMessage();
+              if (pending?.issueUrl) pendingInitialMessage.set({ threadId: pending.threadId, text: pending.text });
+            }} testID="forge-draft-issue" />
+        </View>}
       </If>
       <ComposerBar
         project={chosenProject()}

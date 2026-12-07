@@ -445,6 +445,9 @@ op_table! {
 
     SettingsGet = "settings.get": Empty => Settings;
     SettingsUpdate = "settings.update": SettingsUpdateParams => Settings;
+    ForgeList = "sourceControl.list": crate::forge_list::ForgeListInput => crate::forge_list::ForgeListPage;
+    ForgePullRequestGet = "sourceControl.pullRequest.get": crate::forge_list::ForgePullRequestInput => Box<crate::pull_request::panel::PullRequestPanel>;
+    ForgeIssueGet = "sourceControl.issue.get": crate::forge_list::ForgeListTarget => Box<crate::issue::IssueDetail>;
     SourceControlDiscover = "server.discoverSourceControl": Empty => SourceControlDiscoveryResult;
     SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
     SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;

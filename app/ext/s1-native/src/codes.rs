@@ -5,7 +5,7 @@ use s1_protocol::{
     acp_registry, checkpoint, context, git_action, item, model, permission, project_clone,
     pull_request, settings, source_control, task, workbench, worktree,
 };
-use s1_protocol::{issue, pull_request::panel};
+use s1_protocol::{forge_list, issue, pull_request::panel};
 
 use crate::bridge::Bridge;
 
@@ -44,6 +44,52 @@ macro_rules! mirror {
         }
     };
 }
+
+mirror!(
+    ForgeListKind = forge_list::ForgeListKind {
+        PullRequests,
+        Issues
+    }
+);
+mirror!(
+    ForgeListState = forge_list::ForgeListState {
+        Open,
+        Closed,
+        Merged,
+        All
+    }
+);
+mirror!(
+    ForgeListInvolvement = forge_list::ForgeListInvolvement {
+        All,
+        Authored,
+        Reviewing,
+        Assigned,
+        Mentioned
+    }
+);
+mirror!(
+    ForgeListSort = forge_list::ForgeListSort {
+        Ready,
+        Blocked,
+        Updated,
+        Newest,
+        Oldest,
+        Largest,
+        Smallest
+    }
+);
+mirror!(
+    ForgeListFailureReason = source_control::SourceControlFailureReason {
+        MissingTool,
+        Unauthenticated,
+        Forbidden,
+        RateLimited,
+        NotFound,
+        Unreachable,
+        Invalid
+    }
+);
 
 mirror!(
     SourceControlAuthStatus = source_control::SourceControlProviderAuthStatus {

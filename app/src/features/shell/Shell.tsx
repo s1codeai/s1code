@@ -6,6 +6,7 @@ import { columnWidth, composerOverhang, isCompact, isNarrow, isWide, readingGutt
 import { Sheet } from "../../ui/Sheet";
 import { LeadingSplit, Split } from "../../ui/Split";
 import { ToastHost } from "../../ui/Toast";
+import { ForgeListPage } from "../forge/ForgeListPage";
 import { Composer } from "../composer/Composer";
 import { NewThread } from "../newthread/NewThread";
 import { SearchPalette, toggleSearch } from "../search/SearchPalette";
@@ -18,7 +19,7 @@ import { setSidebarWidth, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, sidebarCollapsed
 import { Conversation } from "../thread/Conversation";
 import { Topbar } from "../thread/Topbar";
 import { Workbench } from "../workbench/Workbench";
-import { currentThreadId, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
+import { currentThreadId, forgePage, startNewThread, unwatchSubagent, watchSubagent } from "../../store/selection";
 import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
@@ -99,7 +100,7 @@ export function Shell() {
     else unwatchSubagent();
   });
   const inThread = (run: () => void) => () => {
-    if (currentThreadId() !== null && !settingsOpen()) run();
+    if (currentThreadId() !== null && !settingsOpen() && !forgePage()) run();
   };
   keymap.bind({
     [shortcuts.back]: goBack,
@@ -125,7 +126,7 @@ export function Shell() {
     [shortcuts.sideChat]: inThread(newSideChatFromSelection),
     [shortcuts.closePane]: () => {
       const pane = activeWorkbenchPane();
-      if (settingsOpen() || !pane) return;
+      if (settingsOpen() || forgePage() || !pane) return;
       void closePane(pane);
     },
     [shortcuts.reopenPane]: inThread(reopenClosedPane),
@@ -186,7 +187,7 @@ function WideContent() {
 function Workspace() {
   return (
     <View testID="shell" class="flex-1 flex-row bg-background">
-      <If when={!isNarrow()} else={<Content />}>
+      <If when={!isNarrow()} else={<WorkspaceContent />}>
         <LeadingSplit
           testID="sidebar-split"
           size={sidebarWidth()}
@@ -200,7 +201,7 @@ function Workspace() {
               <Sidebar />
             </View>
           }
-          rest={<Content />}
+          rest={<WorkspaceContent />}
         />
       </If>
       <If when={isNarrow()}>
@@ -210,6 +211,12 @@ function Workspace() {
       </If>
     </View>
   );
+}
+
+function WorkspaceContent() {
+  return <If when={forgePage()} else={<Content />}>
+    {(page) => <Each of={[page()]} key={(kind) => kind}>{(kind) => <ForgeListPage kind={kind()} />}</Each>}
+  </If>;
 }
 
 function Content() {
