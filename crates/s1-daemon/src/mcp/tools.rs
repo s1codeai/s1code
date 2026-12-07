@@ -68,6 +68,9 @@ s1_protocol::string_enum! {
         UnlinkPullRequests => "unlink_pull_requests",
         ListThreadPullRequests => "list_thread_pull_requests",
         ReadPullRequest => "pull_request_read",
+        MergePullRequest => "pull_request_merge",
+        RespondToPullRequest => "pull_request_respond",
+        ReviewPullRequest => "pull_request_review",
     }
 }
 
@@ -81,6 +84,9 @@ impl ToolName {
                 | Self::UnlinkPullRequests
                 | Self::ListThreadPullRequests
                 | Self::ReadPullRequest
+                | Self::MergePullRequest
+                | Self::RespondToPullRequest
+                | Self::ReviewPullRequest
         )
     }
 }
@@ -286,6 +292,9 @@ pub async fn call(cx: &Context<'_>, tool: ToolName, args: JsonObject) -> Result<
         ToolName::UnlinkPullRequests => encode(pull_requests::unlink_many(cx, decode(args)?)),
         ToolName::ListThreadPullRequests => encode(pull_requests::list(cx, decode(args)?)),
         ToolName::ReadPullRequest => encode(pull_requests::read(cx, decode(args)?).await),
+        ToolName::MergePullRequest => encode(pull_requests::merge(cx, decode(args)?).await),
+        ToolName::RespondToPullRequest => encode(pull_requests::respond(cx, decode(args)?).await),
+        ToolName::ReviewPullRequest => encode(pull_requests::review(cx, decode(args)?).await),
     }
 }
 

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::settings::deserialize_nullable_update;
 use crate::{ProjectId, ThreadId};
 
+pub mod panel;
 pub mod tools;
 
 crate::string_enum! {

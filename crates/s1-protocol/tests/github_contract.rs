@@ -1,6 +1,7 @@
 use s1_protocol::issue::tools::IssueLinkInput;
 use s1_protocol::model::GitStatus;
 use s1_protocol::ops::{GitPreparePullRequestThread, SourceControlSignInStart};
+use s1_protocol::pull_request::panel::PullRequestPanelActionRequest;
 use s1_protocol::pull_request::tools::{
     ListThreadPullRequestsResult, MergePullRequestInput, MergePullRequestResult,
     PullRequestForgeFailureCode, ReadPullRequestResult, WatchPullRequestInput,
@@ -22,6 +23,14 @@ fn round_trip<T: DeserializeOwned + Serialize>(wire: Value) -> T {
     let value = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(&value).unwrap(), wire);
     value
+}
+
+#[test]
+fn panel_merge_keeps_the_confirmed_head_in_snake_case() {
+    round_trip::<PullRequestPanelActionRequest>(json!({
+        "thread_id": "thr_1", "host": "github.com", "repository": "acme/core",
+        "number": 4, "action": "merge", "method": "squash", "expected_head_sha": "abcdef",
+    }));
 }
 
 #[test]

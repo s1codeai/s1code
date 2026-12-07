@@ -1,0 +1,336 @@
+use std::num::NonZeroU32;
+
+use reqwest::Method;
+use s1_protocol::pull_request::panel::PullRequestPanelActionResult;
+use s1_protocol::pull_request::tools::{
+    PullRequestReviewVerdict, ReadPullRequestInput, ReviewLineComment, ReviewLineSide,
+    ReviewPullRequestInput,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{
+    Error, Forge, GraphQlRequest, Priority, PullRequest, PullRequestMergeMethod, PullRequestState,
+    Repository, RestRequest, State,
+};
+
+const MERGE: &str = "mutation MergePullRequest($input: MergePullRequestInput!) {
+  mergePullRequest(input: $input) { pullRequest { state isDraft } }
+}";
+const READY: &str = "mutation MarkPullRequestReadyForReview($pullRequestId: ID!) {
+  markPullRequestReadyForReview(input: { pullRequestId: $pullRequestId }) {
+    pullRequest { state isDraft }
+  }
+}";
+const COMMENT: &str = "mutation AddComment($subjectId: ID!, $body: String!) {
+  addComment(input: { subjectId: $subjectId, body: $body }) { commentEdge { node { id } } }
+}";
+const REPLY: &str = "mutation AddReviewThreadReply($threadId: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
+    comment { id }
+  }
+}";
+const RESOLVE: &str = "mutation ResolveReviewThread($threadId: ID!) {
+  resolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } }
+}";
+const UNRESOLVE: &str = "mutation UnresolveReviewThread($threadId: ID!) {
+  unresolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } }
+}";
+const SUBJECT: &str = "query PullRequestSubject($subjectId: ID!) {
+  node(id: $subjectId) {
+    ... on PullRequestReviewThread { threadPullRequest: pullRequest { id } }
+  }
+}";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Mutation {
+    merge_pull_request: Option<ActedPull>,
+    mark_pull_request_ready_for_review: Option<ActedPull>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActedPull {
+    pull_request: Option<ActedState>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActedState {
+    state: State,
+    is_draft: bool,
+}
+
+#[derive(Deserialize)]
+struct Subject {
+    node: Option<ReviewSubject>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewSubject {
+    thread_pull_request: Option<NodeId>,
+}
+
+#[derive(Deserialize)]
+struct NodeId {
+    id: String,
+}
+
+impl Forge {
+    pub(crate) async fn action_detail(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+    ) -> Result<PullRequest, Error> {
+        self.pull_request(
+            repo,
+            number,
+            &ReadPullRequestInput {
+                target: Default::default(),
+                include: None,
+                include_resolved: None,
+                cursor: None,
+            },
+        )
+        .await
+    }
+
+    pub(crate) async fn merge_pull_request(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        expected_head_sha: &str,
+        method: Option<PullRequestMergeMethod>,
+    ) -> Result<PullRequestPanelActionResult, Error> {
+        let pull = self.action_detail(repo, number).await?;
+        if pull.status.state == PullRequestState::Merged {
+            return Ok(PullRequestPanelActionResult {
+                state: PullRequestState::Merged,
+                is_draft: false,
+            });
+        }
+        if pull.status.state != PullRequestState::Open
+            || pull.snapshot.is_draft
+            || pull.node.head_ref_oid.as_deref() != Some(expected_head_sha)
+        {
+            return Err(Error::Invalid);
+        }
+        let method = method
+            .or_else(|| pull.merge_methods.first().copied())
+            .ok_or(Error::Forbidden)?;
+        if !pull.merge_methods.contains(&method) {
+            return Err(Error::Forbidden);
+        }
+        let merge_method = match method {
+            PullRequestMergeMethod::Merge => "MERGE",
+            PullRequestMergeMethod::Squash => "SQUASH",
+            PullRequestMergeMethod::Rebase => "REBASE",
+            PullRequestMergeMethod::FastForward => return Err(Error::Invalid),
+        };
+        let id = pull.node.id.ok_or(Error::Invalid)?;
+        let answer: Mutation = self.graphql(
+            &repo.host, Priority::Interactive, &GraphQlRequest {
+                query: MERGE, operation_name: "MergePullRequest",
+                variables: json!({"input": {
+                    "pullRequestId": id, "expectedHeadOid": expected_head_sha, "mergeMethod": merge_method
+                }}),
+            },
+        ).await?;
+        acted(answer.merge_pull_request)
+    }
+
+    pub(crate) async fn mark_pull_request_ready(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+    ) -> Result<PullRequestPanelActionResult, Error> {
+        let pull = self.action_detail(repo, number).await?;
+        if pull.status.state == PullRequestState::Open && !pull.snapshot.is_draft {
+            return Ok(PullRequestPanelActionResult {
+                state: PullRequestState::Open,
+                is_draft: false,
+            });
+        }
+        if !pull.can_mark_ready() {
+            return Err(Error::Forbidden);
+        }
+        let answer: Mutation = self
+            .graphql(
+                &repo.host,
+                Priority::Interactive,
+                &GraphQlRequest {
+                    query: READY,
+                    operation_name: "MarkPullRequestReadyForReview",
+                    variables: json!({"pullRequestId": pull.node.id.ok_or(Error::Invalid)?}),
+                },
+            )
+            .await?;
+        acted(answer.mark_pull_request_ready_for_review)
+    }
+
+    pub(crate) async fn pull_request_response_subject(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        thread: Option<&str>,
+    ) -> Result<String, Error> {
+        let pull_id = self
+            .action_detail(repo, number)
+            .await?
+            .node
+            .id
+            .ok_or(Error::Invalid)?;
+        let Some(thread) = thread else {
+            return Ok(pull_id);
+        };
+        let subject: Subject = self.graphql(
+            &repo.host, Priority::Interactive, &GraphQlRequest {
+                query: SUBJECT, operation_name: "PullRequestSubject",
+                variables: json!({"subjectId": thread, "owner": repo.owner, "name": repo.name, "number": number}),
+            },
+        ).await?;
+        let owner = subject.node.and_then(|node| node.thread_pull_request);
+        if owner.is_none_or(|owner| owner.id != pull_id) {
+            return Err(Error::Invalid);
+        }
+        Ok(thread.to_owned())
+    }
+
+    pub(crate) async fn comment_on_pull_request(
+        &self,
+        repo: &Repository,
+        subject: &str,
+        review_thread: bool,
+        body: &str,
+    ) -> Result<(), Error> {
+        let (query, operation_name, variables) = if review_thread {
+            (
+                REPLY,
+                "AddReviewThreadReply",
+                json!({"threadId": subject, "body": body}),
+            )
+        } else {
+            (
+                COMMENT,
+                "AddComment",
+                json!({"subjectId": subject, "body": body}),
+            )
+        };
+        let _: Value = self
+            .graphql(
+                &repo.host,
+                Priority::Interactive,
+                &GraphQlRequest {
+                    query,
+                    operation_name,
+                    variables,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn set_pull_request_review_resolution(
+        &self,
+        repo: &Repository,
+        thread: &str,
+        resolved: bool,
+    ) -> Result<(), Error> {
+        let (query, operation_name) = if resolved {
+            (RESOLVE, "ResolveReviewThread")
+        } else {
+            (UNRESOLVE, "UnresolveReviewThread")
+        };
+        let _: Value = self
+            .graphql(
+                &repo.host,
+                Priority::Interactive,
+                &GraphQlRequest {
+                    query,
+                    operation_name,
+                    variables: json!({"threadId": thread}),
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn submit_pull_request_review(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        input: ReviewPullRequestInput,
+    ) -> Result<(), Error> {
+        let pull = self.action_detail(repo, number).await?;
+        let expected = input.expected_head_sha.as_deref();
+        if (input.verdict == PullRequestReviewVerdict::Approve && expected.is_none())
+            || expected.is_some_and(|sha| pull.node.head_ref_oid.as_deref() != Some(sha))
+        {
+            return Err(Error::Invalid);
+        }
+        let event = match input.verdict {
+            PullRequestReviewVerdict::Approve => "APPROVE",
+            PullRequestReviewVerdict::RequestChanges => "REQUEST_CHANGES",
+            PullRequestReviewVerdict::Comment => "COMMENT",
+        };
+        let comments = input
+            .comments
+            .unwrap_or_default()
+            .into_iter()
+            .map(review_line)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut payload =
+            json!({"event": event, "body": input.body.unwrap_or_default(), "comments": comments});
+        if let Some(sha) = expected.or(pull.node.head_ref_oid.as_deref()) {
+            payload["commit_id"] = json!(sha);
+        }
+        let number = number.to_string();
+        self.rest(
+            &repo.host,
+            RestRequest {
+                method: Method::POST,
+                body: Some(&payload),
+                ..RestRequest::get(&[
+                    "repos",
+                    &repo.owner,
+                    &repo.name,
+                    "pulls",
+                    &number,
+                    "reviews",
+                ])
+            },
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+fn acted(response: Option<ActedPull>) -> Result<PullRequestPanelActionResult, Error> {
+    let pull = response
+        .and_then(|action| action.pull_request)
+        .ok_or(Error::Invalid)?;
+    Ok(PullRequestPanelActionResult {
+        state: pull.state.into(),
+        is_draft: pull.is_draft,
+    })
+}
+
+fn review_line(comment: ReviewLineComment) -> Result<Value, Error> {
+    if comment.start_line.is_some_and(|start| start > comment.line) {
+        return Err(Error::Invalid);
+    }
+    let side = match comment.side.unwrap_or(ReviewLineSide::New) {
+        ReviewLineSide::New => "RIGHT",
+        ReviewLineSide::Old => "LEFT",
+    };
+    let mut line = json!({
+        "path": comment.path, "line": comment.line, "side": side, "body": comment.body,
+    });
+    if let Some(start) = comment.start_line.filter(|start| *start != comment.line) {
+        line["start_line"] = json!(start);
+        line["start_side"] = json!(side);
+    }
+    Ok(line)
+}

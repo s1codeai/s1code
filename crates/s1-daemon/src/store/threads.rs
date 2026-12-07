@@ -194,12 +194,21 @@ impl Store {
             .optional()?
             .ok_or(StoreError::NotFound("thread"))?;
         let previous = thread.pull_requests.clone();
+        let previous_status = thread.git_status.clone();
         let result = update(&mut thread);
-        let changed = previous != thread.pull_requests;
+        let changed = previous != thread.pull_requests || previous_status != thread.git_status;
         if changed {
             tx.execute(
-                "UPDATE threads SET pull_requests = ?2 WHERE thread_id = ?1",
-                params![id.as_str(), serde_json::to_string(&thread.pull_requests)?],
+                "UPDATE threads SET pull_requests = ?2, git_status = ?3 WHERE thread_id = ?1",
+                params![
+                    id.as_str(),
+                    serde_json::to_string(&thread.pull_requests)?,
+                    thread
+                        .git_status
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()?
+                ],
             )?;
         }
         tx.commit()?;
