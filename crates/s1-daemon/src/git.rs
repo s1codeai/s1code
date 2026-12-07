@@ -1,6 +1,7 @@
 pub(crate) mod actions;
 pub(crate) mod branch_name;
 mod diff;
+pub(crate) mod head_watch;
 pub(crate) mod porcelain;
 pub mod process;
 pub(crate) mod repo;

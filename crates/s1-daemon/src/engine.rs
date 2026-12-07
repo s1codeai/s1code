@@ -95,6 +95,7 @@ impl Engine {
                 runtimes: Arc::default(),
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 checkout_reservations: Arc::default(),
+                head_watches: Arc::default(),
                 worktree_cleanup_requested: worktree_cleanup_requested.clone(),
                 worktree_sizes: worktree_sizes.clone(),
             },
