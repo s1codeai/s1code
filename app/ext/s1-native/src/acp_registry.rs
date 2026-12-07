@@ -4,7 +4,6 @@ use s1_protocol::ops::{AcpRegistryList, AcpRegistryPrepare, Empty};
 
 use crate::codes::{FailureCode, RegistryAvailability, RegistryDistribution, RegistryFailure};
 use crate::rpc::{self, Failure};
-use crate::state::LOCAL;
 
 impl From<Failure> for RegistryFailure {
     fn from(failure: Failure) -> Self {
@@ -34,8 +33,8 @@ pub struct RegistryCatalogView {
     pub error: Option<RegistryFailure>,
 }
 
-async fn load(query: &str) -> Result<RegistryCatalogView, RegistryFailure> {
-    let catalog = rpc::call::<AcpRegistryList>(LOCAL, &Empty {}).await??;
+async fn load(env_id: &str, query: &str) -> Result<RegistryCatalogView, RegistryFailure> {
+    let catalog = rpc::call::<AcpRegistryList>(env_id, &Empty {}).await??;
     let total = catalog.agents.len() as u32;
     let stale = catalog.stale;
     let agents = s1_client_core::acp_registry::search(catalog, query)
@@ -58,8 +57,8 @@ async fn load(query: &str) -> Result<RegistryCatalogView, RegistryFailure> {
     })
 }
 
-pub async fn search(query: &str) -> RegistryCatalogView {
-    load(query)
+pub async fn search(env_id: &str, query: &str) -> RegistryCatalogView {
+    load(env_id, query)
         .await
         .unwrap_or_else(|error| RegistryCatalogView {
             error: Some(error),
@@ -68,6 +67,7 @@ pub async fn search(query: &str) -> RegistryCatalogView {
 }
 
 pub async fn prepare(
+    env_id: &str,
     agent_id: String,
     version: String,
     distribution: RegistryDistribution,
@@ -79,7 +79,7 @@ pub async fn prepare(
         distribution: distribution.into(),
     };
     let params = AcpRegistryPrepareParams { target, install };
-    match rpc::call::<AcpRegistryPrepare>(LOCAL, &params).await {
+    match rpc::call::<AcpRegistryPrepare>(env_id, &params).await {
         Ok(result) => result.err().map(RegistryFailure::from),
         Err(failure) => Some(failure.into()),
     }

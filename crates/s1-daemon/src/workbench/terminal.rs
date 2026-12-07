@@ -433,7 +433,7 @@ impl Terminals {
         &self,
         id: &TerminalId,
         after: Option<u64>,
-        out: mpsc::UnboundedSender<ServerMessage>,
+        out: mpsc::Sender<ServerMessage>,
     ) -> Result<(TerminalAttachment, impl Future<Output = ()> + Send + use<>), RpcError> {
         let session = self.get(id)?;
         let process = session.foreground();
@@ -491,14 +491,15 @@ async fn forward(
     id: TerminalId,
     mut live: broadcast::Receiver<Chunk>,
     mut cursor: u64,
-    out: mpsc::UnboundedSender<ServerMessage>,
+    out: mpsc::Sender<ServerMessage>,
 ) {
-    let send = |seq: u64, event: TerminalEvent| {
+    let send = async |seq: u64, event: TerminalEvent| {
         out.send(ServerMessage::Event(EventFrame::terminal(
             id.clone(),
             seq,
             &event,
         )))
+        .await
         .is_ok()
     };
     loop {
@@ -511,13 +512,15 @@ async fn forward(
                         TerminalEvent::Output {
                             data: data.to_string(),
                         },
-                    ) {
+                    )
+                    .await
+                    {
                         return;
                     }
                 }
             }
             Ok(Chunk::Exit(code)) => {
-                send(cursor, TerminalEvent::Exited { code });
+                send(cursor, TerminalEvent::Exited { code }).await;
                 return;
             }
             Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -528,12 +531,12 @@ async fn forward(
                 };
                 if end > cursor {
                     cursor = end;
-                    if !send(end, TerminalEvent::Output { data }) {
+                    if !send(end, TerminalEvent::Output { data }).await {
                         return;
                     }
                 }
                 if let Some(code) = exited {
-                    send(cursor, TerminalEvent::Exited { code });
+                    send(cursor, TerminalEvent::Exited { code }).await;
                     return;
                 }
             }

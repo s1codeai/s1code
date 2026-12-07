@@ -240,7 +240,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     scenario(
         "remote",
         "Recover an approval and a delegated task across a link cut",
-        &[Approvals, Orchestration(Flow::Delegate)],
+        &[Orchestration(Flow::Remote), Approvals],
     ),
     scenario("approvals", "Respond to each tool action", &[Approvals]),
     scenario(

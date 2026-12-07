@@ -4,14 +4,14 @@ use std::hash::Hash;
 
 use nsh_core::element::CallbackArgs;
 use nsh_core::prelude::*;
-use s1_client_core::{ClientStore, FrameChange};
+use s1_client_core::FrameChange;
 use s1_protocol::ids::{ItemId, ThreadId};
 use s1_protocol::settings::Settings;
 
 use crate::bridge::Bridge;
 use crate::codes::ItemUpdateKind;
 use crate::live;
-use crate::state::{self, LOCAL, local, with_store};
+use crate::state::{LOCAL, STATE, with_store};
 use crate::view::env::{self, AgentView, EnvironmentView, ProjectView, SettingsView};
 use crate::view::item::{self, ItemUpdate, ItemView};
 use crate::view::thread::{self, ApprovalView, ThreadView, TurnView};
@@ -107,7 +107,7 @@ pub fn listen_items(key: ThreadKey, listener: Callback<Vec<String>>) -> Stop {
         (first, s.items.add(key.clone(), listener))
     });
     if first {
-        live::watch(&key.1);
+        live::watch(&key.0, &key.1);
     }
     Stop::new(move || {
         let last = SUBSCRIBERS.with_borrow_mut(|s| {
@@ -115,13 +115,19 @@ pub fn listen_items(key: ThreadKey, listener: Callback<Vec<String>>) -> Stop {
             !s.items.has(&key)
         });
         if last {
-            live::unwatch(&key.1);
+            live::unwatch(&key.0, &key.1);
         }
     })
 }
 
-pub fn watched_threads() -> Vec<String> {
-    SUBSCRIBERS.with_borrow(|s| s.items.keys().map(|(_, id)| id.clone()).collect())
+pub fn watched_threads(env_id: &str) -> Vec<String> {
+    SUBSCRIBERS.with_borrow(|s| {
+        s.items
+            .keys()
+            .filter(|(id, _)| id == env_id)
+            .map(|(_, id)| id.clone())
+            .collect()
+    })
 }
 
 fn post<K, T>(topic: fn(&Subscribers) -> &Keyed<K, T>, key: &K, value: &T)
@@ -132,16 +138,26 @@ where
     SUBSCRIBERS.with_borrow(|s| topic(s).post(key, value));
 }
 
-fn with_env_store<T>(env_id: &str, f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
-    if local(env_id) { with_store(f) } else { None }
-}
-
 pub fn environment_list() -> Vec<EnvironmentView> {
-    vec![env::environment(LOCAL, &state::link())]
+    STATE.with_borrow(|s| {
+        let mut views = vec![env::environment(
+            LOCAL,
+            s.slots
+                .get(LOCAL)
+                .map(|live| &live.link)
+                .unwrap_or(&s1_client_core::Link::Connecting),
+        )];
+        views.extend(
+            s.slots.iter().filter_map(|(id, live)| {
+                live.remote.as_ref().map(|r| env::remote_environment(id, r))
+            }),
+        );
+        views
+    })
 }
 
 pub fn project_list(env_id: &str) -> Vec<ProjectView> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         s.env()
             .projects()
             .map(|p| env::project(env_id, p))
@@ -151,7 +167,7 @@ pub fn project_list(env_id: &str) -> Vec<ProjectView> {
 }
 
 pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         let counts = s.env().worktree_member_counts();
         let mut list: Vec<ThreadView> = s
             .env()
@@ -173,32 +189,36 @@ pub fn thread_list(env_id: &str) -> Vec<ThreadView> {
 }
 
 pub fn agent_list(env_id: &str) -> Vec<AgentView> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         s.env().agents().iter().map(env::agent).collect()
     })
     .unwrap_or_default()
 }
 
 pub fn settings_view(env_id: &str) -> SettingsView {
-    with_env_store(env_id, |s| env::settings(s.env().settings()))
+    with_store(env_id, |s| env::settings(s.env().settings()))
         .unwrap_or_else(|| env::settings(&Settings::default()))
 }
 
 pub fn approval_list() -> Vec<ApprovalView> {
-    with_store(|s| {
-        let mut list: Vec<ApprovalView> = s
-            .env()
-            .permissions()
-            .map(|p| thread::approval(LOCAL, p))
+    STATE.with_borrow(|s| {
+        let mut rows: Vec<_> = s
+            .slots
+            .iter()
+            .flat_map(|(id, live)| {
+                live.store
+                    .env()
+                    .permissions()
+                    .map(move |p| thread::approval(id, p))
+            })
             .collect();
-        list.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
-        list
+        rows.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
+        rows
     })
-    .unwrap_or_default()
 }
 
 pub fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         s.thread(&ThreadId::from_raw(thread_id))
             .map(|t| t.item_ids().iter().map(ToString::to_string).collect())
             .unwrap_or_default()
@@ -207,7 +227,7 @@ pub fn item_ids(env_id: &str, thread_id: &str) -> Vec<String> {
 }
 
 pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         s.thread(&ThreadId::from_raw(thread_id))
             .map(|t| t.turns().to_vec().bridge())
             .unwrap_or_default()
@@ -216,21 +236,21 @@ pub fn turn_list(env_id: &str, thread_id: &str) -> Vec<TurnView> {
 }
 
 pub fn item_view(env_id: &str, item_id: &str) -> Option<ItemView> {
-    with_env_store(env_id, |s| {
+    with_store(env_id, |s| {
         s.find_item(&ItemId::from_raw(item_id))
             .map(|(_, item)| item::item(item))
     })
     .flatten()
 }
 
-fn cleanup_report() -> Option<WorktreeCleanupReportView> {
-    with_store(|store| store.env().worktree_cleanup().cloned())
+fn cleanup_report(env_id: &str) -> Option<WorktreeCleanupReportView> {
+    with_store(env_id, |store| store.env().worktree_cleanup().cloned())
         .flatten()
         .map(Into::into)
 }
 
-fn disk_pressure() -> Option<WorktreeDiskPressureView> {
-    with_store(|store| store.env().disk_pressure().cloned())
+fn disk_pressure(env_id: &str) -> Option<WorktreeDiskPressureView> {
+    with_store(env_id, |store| store.env().disk_pressure().cloned())
         .flatten()
         .map(Into::into)
 }
@@ -239,18 +259,18 @@ pub fn post_environments() {
     post(|s| &s.environments, &(), &environment_list());
 }
 
-fn post_thread(thread_id: &ThreadId, ids: Vec<String>, turns: Vec<TurnView>) {
-    let key = (LOCAL.to_owned(), thread_id.to_string());
+fn post_thread(env_id: &str, thread_id: &ThreadId, ids: Vec<String>, turns: Vec<TurnView>) {
+    let key = (env_id.to_owned(), thread_id.to_string());
     post(|s| &s.items, &key, &ids);
     post(|s| &s.turns, &key, &turns);
 }
 
-fn publish_all() {
-    let env_key = LOCAL.to_owned();
-    let projects = project_list(LOCAL);
-    let threads = thread_list(LOCAL);
-    let agents = agent_list(LOCAL);
-    let settings = settings_view(LOCAL);
+fn publish_all(env_id: &str) {
+    let env_key = env_id.to_owned();
+    let projects = project_list(env_id);
+    let threads = thread_list(env_id);
+    let agents = agent_list(env_id);
+    let settings = settings_view(env_id);
     let approvals = approval_list();
     post_environments();
     post(|s| &s.projects, &env_key, &projects);
@@ -258,25 +278,25 @@ fn publish_all() {
     post(|s| &s.agents, &env_key, &agents);
     post(|s| &s.settings, &env_key, &settings);
     post(|s| &s.approvals, &(), &approvals);
-    for thread_id in previous_threads() {
-        let ids = item_ids(LOCAL, thread_id.as_str());
-        let turns = turn_list(LOCAL, thread_id.as_str());
-        post_thread(&thread_id, ids, turns);
+    for thread_id in previous_threads(env_id) {
+        let ids = item_ids(env_id, thread_id.as_str());
+        let turns = turn_list(env_id, thread_id.as_str());
+        post_thread(env_id, &thread_id, ids, turns);
     }
 }
 
-pub fn publish_reset(previous: Vec<ThreadId>) {
+pub fn publish_reset(env_id: &str, previous: Vec<ThreadId>) {
     for thread_id in previous {
-        post_thread(&thread_id, Vec::new(), Vec::new());
+        post_thread(env_id, &thread_id, Vec::new(), Vec::new());
     }
-    publish_all();
+    publish_all(env_id);
 }
 
-pub fn previous_threads() -> Vec<ThreadId> {
-    with_store(|s| s.thread_ids().cloned().collect()).unwrap_or_default()
+pub fn previous_threads(env_id: &str) -> Vec<ThreadId> {
+    with_store(env_id, |s| s.thread_ids().cloned().collect()).unwrap_or_default()
 }
 
-fn item_update(change: &FrameChange, item_id: &ItemId) -> ItemUpdate {
+fn item_update(env_id: &str, change: &FrameChange, item_id: &ItemId) -> ItemUpdate {
     match change.delta(item_id) {
         Some(text) => ItemUpdate {
             kind: ItemUpdateKind::Append,
@@ -285,52 +305,56 @@ fn item_update(change: &FrameChange, item_id: &ItemId) -> ItemUpdate {
         },
         None => ItemUpdate {
             kind: ItemUpdateKind::Full,
-            item: item_view(LOCAL, item_id.as_str()),
+            item: item_view(env_id, item_id.as_str()),
             text: String::new(),
         },
     }
 }
 
-fn publish_items(change: &FrameChange) {
+fn publish_items(env_id: &str, change: &FrameChange) {
     for (thread_id, thread_change) in &change.threads {
-        let key = (LOCAL.to_owned(), thread_id.to_string());
+        let key = (env_id.to_owned(), thread_id.to_string());
         if thread_change.list_changed {
-            post(|s| &s.items, &key, &item_ids(LOCAL, thread_id.as_str()));
+            post(|s| &s.items, &key, &item_ids(env_id, thread_id.as_str()));
         }
         if thread_change.turns_changed {
-            post(|s| &s.turns, &key, &turn_list(LOCAL, thread_id.as_str()));
+            post(|s| &s.turns, &key, &turn_list(env_id, thread_id.as_str()));
         }
         for item_id in &thread_change.items {
-            let item_key = (LOCAL.to_owned(), item_id.to_string());
+            let item_key = (env_id.to_owned(), item_id.to_string());
             if SUBSCRIBERS.with_borrow(|s| s.item.has(&item_key)) {
-                post(|s| &s.item, &item_key, &item_update(change, item_id));
+                post(
+                    |s| &s.item,
+                    &item_key,
+                    &item_update(env_id, change, item_id),
+                );
             }
         }
     }
 }
 
-pub fn publish(change: &FrameChange) {
-    let env_key = LOCAL.to_owned();
+pub fn publish(env_id: &str, change: &FrameChange) {
+    let env_key = env_id.to_owned();
     if change.env.projects {
-        post(|s| &s.projects, &env_key, &project_list(LOCAL));
+        post(|s| &s.projects, &env_key, &project_list(env_id));
     }
     if change.env.thread_list || !change.env.threads.is_empty() {
-        post(|s| &s.threads, &env_key, &thread_list(LOCAL));
+        post(|s| &s.threads, &env_key, &thread_list(env_id));
     }
     if change.env.agents {
-        post(|s| &s.agents, &env_key, &agent_list(LOCAL));
+        post(|s| &s.agents, &env_key, &agent_list(env_id));
     }
     if change.env.settings {
-        post(|s| &s.settings, &env_key, &settings_view(LOCAL));
+        post(|s| &s.settings, &env_key, &settings_view(env_id));
     }
     if change.env.worktrees {
-        post(|s| &s.worktrees, &env_key, &cleanup_report());
+        post(|s| &s.worktrees, &env_key, &cleanup_report(env_id));
     }
     if change.env.disk_pressure {
-        post(|s| &s.disk_pressure, &env_key, &disk_pressure());
+        post(|s| &s.disk_pressure, &env_key, &disk_pressure(env_id));
     }
     if change.env.permissions || change.threads.iter().any(|(_, c)| c.permissions_changed) {
         post(|s| &s.approvals, &(), &approval_list());
     }
-    publish_items(change);
+    publish_items(env_id, change);
 }

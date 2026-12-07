@@ -77,6 +77,10 @@ mirror!(
         LiveUnavailable,
         PermissionNotPending,
         SessionStartFailed,
+        InvalidPairingLink,
+        RemoteAuthentication,
+        EnvironmentMismatch,
+        EnvironmentStorage,
         UnknownEnvironment,
         UnknownThread,
     }
@@ -423,15 +427,20 @@ pub enum ItemUpdateKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum EnvironmentKind {
     Local,
+    Remote,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Transport {
     Local,
+    WebSocket,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Connection {
+    Available,
+    Reconnecting,
+    Blocked,
     Connecting,
     Online,
     Offline,

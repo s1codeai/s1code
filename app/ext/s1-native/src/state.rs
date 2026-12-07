@@ -1,46 +1,30 @@
-use std::cell::RefCell;
-
-use s1_client_core::{ClientStore, Link};
-
 use crate::live::Live;
+use s1_client_core::ClientStore;
+use std::{cell::RefCell, collections::BTreeMap};
 
 pub const LOCAL: &str = "local";
 
+#[derive(Default)]
 pub struct State {
-    pub live: Option<Box<Live>>,
-    pub generation: u64,
+    pub slots: BTreeMap<String, Live>,
+    serial: u64,
 }
 
-thread_local! {
-    pub static STATE: RefCell<State> = const {
-        RefCell::new(State {
-            live: None,
-            generation: 0,
-        })
-    };
+thread_local! {pub static STATE:RefCell<State>=RefCell::new(State::default());}
+
+pub fn known(id: &str) -> bool {
+    id == LOCAL || STATE.with_borrow(|s| s.slots.contains_key(id))
 }
 
-pub fn local(env_id: &str) -> bool {
-    env_id == LOCAL
+pub fn with_store<T>(id: &str, f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
+    STATE.with_borrow(|s| s.slots.get(id).map(|live| f(&live.store)))
 }
 
-pub fn with_store<T>(f: impl FnOnce(&ClientStore) -> T) -> Option<T> {
-    STATE.with_borrow(|state| state.live.as_deref().map(|live| f(&live.store)))
-}
-
-pub fn replace(live: Live) -> u64 {
-    STATE.with_borrow_mut(|state| {
-        state.generation += 1;
-        state.live = Some(Box::new(live));
-        state.generation
-    })
-}
-
-pub fn link() -> Link {
-    STATE.with_borrow(|state| {
-        state
-            .live
-            .as_deref()
-            .map_or(Link::Connecting, |live| live.link.clone())
+pub fn replace(id: &str, mut live: Live) -> u64 {
+    STATE.with_borrow_mut(|s| {
+        s.serial += 1;
+        live.generation = s.serial;
+        s.slots.insert(id.into(), live);
+        s.serial
     })
 }

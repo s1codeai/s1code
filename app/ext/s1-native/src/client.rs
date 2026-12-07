@@ -19,8 +19,9 @@ use crate::codes::{
     Decision, EditorKind, FailureCode, FollowUp, InteractionMode, PermissionMode,
     RegistryDistribution, RegistryFailure,
 };
+use crate::live::remote::PairingPreview;
 use crate::rpc::{self, project_ref, thread_ref};
-use crate::state::local;
+use crate::state::{LOCAL, known};
 use crate::terminal::{self, TerminalChunk, TerminalListView, TerminalView};
 use crate::view::env::{
     AgentView, DaemonInfoView, EnvironmentView, ModelSelectionView, ProjectView, SettingsView,
@@ -53,11 +54,42 @@ impl Client {
         cfg!(not(target_arch = "wasm32"))
     }
 
+    pub async fn restore_environments(sys: System) -> ActionResult {
+        live::configure(sys);
+        live::remote::restore().await
+    }
+    pub async fn pair_environment(raw_link: String, sys: System) -> PairingPreview {
+        live::configure(sys);
+        live::remote::preview(raw_link).await
+    }
+    pub async fn confirm_pairing(attempt_id: String, device_name: String) -> ActionResult {
+        live::remote::confirm(attempt_id, device_name).await
+    }
+    pub fn cancel_pairing(attempt_id: String) {
+        live::remote::cancel(&attempt_id)
+    }
+    pub fn set_network_available(online: bool) {
+        live::remote::network(online);
+    }
+    pub fn retry_environment(env_id: String) -> ActionResult {
+        live::remote::retry(&env_id)
+    }
+    pub async fn forget_environment(env_id: String) -> ActionResult {
+        live::remote::forget(env_id).await
+    }
+
     pub fn environments() -> Vec<EnvironmentView> {
         topics::environment_list()
     }
 
-    pub fn on_environments(#[args(environments)] listener: Callback<Vec<EnvironmentView>>) -> Stop {
+    pub fn on_environments(
+        #[args(environments)] listener: Callback<Vec<EnvironmentView>>,
+        sys: System,
+    ) -> Stop {
+        live::configure(sys);
+        spawn(async {
+            live::remote::restore().await;
+        });
         topics::listen(|s| &mut s.environments, (), listener)
     }
 
@@ -104,8 +136,17 @@ impl Client {
         model_id: Option<String>,
         current: Option<ModelSelectionView>,
     ) -> ModelSelectionView {
+        Self::picker_selection_in(LOCAL.into(), agent_id, model_id, current)
+    }
+
+    pub fn picker_selection_in(
+        env_id: String,
+        agent_id: String,
+        model_id: Option<String>,
+        current: Option<ModelSelectionView>,
+    ) -> ModelSelectionView {
         let current = current.map(s1_protocol::model_selection::ModelSelection::from);
-        crate::state::with_store(|store| {
+        crate::state::with_store(&env_id, |store| {
             let env = store.env();
             let agent = env
                 .agents()
@@ -142,8 +183,17 @@ impl Client {
         forced_agent: Option<String>,
         carried: Option<ModelSelectionView>,
     ) -> Option<ModelSelectionView> {
+        Self::new_thread_selection_in(LOCAL.into(), project_agent, forced_agent, carried)
+    }
+
+    pub fn new_thread_selection_in(
+        env_id: String,
+        project_agent: Option<String>,
+        forced_agent: Option<String>,
+        carried: Option<ModelSelectionView>,
+    ) -> Option<ModelSelectionView> {
         let carried = carried.map(Into::into);
-        crate::state::with_store(|store| {
+        crate::state::with_store(&env_id, |store| {
             let env = store.env();
             s1_client_core::model_picker::new_thread_selection(
                 env.settings(),
@@ -200,7 +250,7 @@ impl Client {
     }
 
     pub async fn acp_registry_search(query: String) -> RegistryCatalogView {
-        acp_registry::search(&query).await
+        acp_registry::search(LOCAL, &query).await
     }
 
     pub async fn acp_registry_prepare(
@@ -209,7 +259,21 @@ impl Client {
         distribution: RegistryDistribution,
         install: bool,
     ) -> Option<RegistryFailure> {
-        acp_registry::prepare(agent_id, version, distribution, install).await
+        acp_registry::prepare(LOCAL, agent_id, version, distribution, install).await
+    }
+
+    pub async fn acp_registry_prepare_in(
+        env_id: String,
+        agent_id: String,
+        version: String,
+        distribution: RegistryDistribution,
+        install: bool,
+    ) -> Option<RegistryFailure> {
+        acp_registry::prepare(&env_id, agent_id, version, distribution, install).await
+    }
+
+    pub async fn acp_registry_search_in(env_id: String, query: String) -> RegistryCatalogView {
+        acp_registry::search(&env_id, &query).await
     }
 
     pub async fn refresh_agents(env_id: String) -> ActionResult {
@@ -268,7 +332,7 @@ impl Client {
     }
 
     pub fn has_older(env_id: String, thread_id: String) -> bool {
-        local(&env_id) && live::has_more(&thread_id)
+        live::has_more(&env_id, &thread_id)
     }
 
     pub fn item(env_id: String, item_id: String) -> Option<ItemView> {
@@ -381,6 +445,10 @@ impl Client {
 
     pub fn drafts_snapshot() -> String {
         drafts::snapshot()
+    }
+
+    pub fn draft_key(env_id: String, thread_id: String) -> String {
+        drafts::key(&env_id, &thread_id)
     }
 
     pub fn draft_text(thread_id: String) -> String {
@@ -530,11 +598,11 @@ impl Client {
     }
 
     pub async fn load_older(env_id: String, thread_id: String) -> ActionResult {
-        if !local(&env_id) {
+        if !known(&env_id) {
             return ActionResult::failed(FailureCode::UnknownEnvironment);
         }
-        match live::session() {
-            Some(session) => live::load_older(session, thread_id).await,
+        match live::session(&env_id) {
+            Some(session) => live::load_older(&env_id, session, thread_id).await,
             None => ActionResult::ok(),
         }
     }
@@ -847,11 +915,11 @@ impl Client {
         terminal_id: String,
         #[args(chunk)] listener: Callback<TerminalChunk>,
     ) -> Stop {
-        if !local(&env_id) {
+        if !known(&env_id) {
             return Stop::new(|| {});
         }
-        let id = terminal::subscribe(terminal_id.clone(), listener);
-        Stop::new(move || terminal::unsubscribe(&terminal_id, id))
+        let id = terminal::subscribe(&env_id, terminal_id.clone(), listener);
+        Stop::new(move || terminal::unsubscribe(&env_id, &terminal_id, id))
     }
 
     pub async fn terminal_attach(env_id: String, terminal_id: String) -> ActionResult {

@@ -72,7 +72,7 @@ struct Entry {
 #[derive(Default)]
 struct Terminals {
     next: u64,
-    entries: HashMap<String, Entry>,
+    entries: HashMap<(String, String), Entry>,
 }
 
 thread_local! {
@@ -147,12 +147,12 @@ fn tail(cursor: Option<u64>, attachment: &TerminalAttachment) -> Option<usize> {
         .filter(|at| attachment.data.is_char_boundary(*at))
 }
 
-pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 {
+pub fn subscribe(env_id: &str, terminal_id: String, callback: Callback<TerminalChunk>) -> u64 {
     TERMINALS.with_borrow_mut(|t| {
         t.next += 1;
         let id = t.next;
         t.entries
-            .entry(terminal_id.clone())
+            .entry((env_id.into(), terminal_id.clone()))
             .or_default()
             .listeners
             .push(Listener {
@@ -165,12 +165,12 @@ pub fn subscribe(terminal_id: String, callback: Callback<TerminalChunk>) -> u64 
     })
 }
 
-pub fn unsubscribe(terminal_id: &str, id: u64) {
+pub fn unsubscribe(env_id: &str, terminal_id: &str, id: u64) {
     TERMINALS.with_borrow_mut(|t| {
-        if let Some(entry) = t.entries.get_mut(terminal_id) {
+        if let Some(entry) = t.entries.get_mut(&(env_id.into(), terminal_id.into())) {
             entry.listeners.retain(|l| l.id != id);
             if entry.listeners.is_empty() {
-                t.entries.remove(terminal_id);
+                t.entries.remove(&(env_id.into(), terminal_id.into()));
             }
         }
     });
@@ -180,10 +180,13 @@ pub async fn detach(env_id: &str, terminal_id: String) -> ActionResult {
     if let Err(failure) = rpc::environment(env_id) {
         return ActionResult::failed(failure.code);
     }
-    if TERMINALS.with_borrow(|t| t.entries.contains_key(&terminal_id)) {
+    if TERMINALS.with_borrow(|t| {
+        t.entries
+            .contains_key(&(env_id.into(), terminal_id.clone()))
+    }) {
         return ActionResult::ok();
     }
-    let Some(session) = live::session() else {
+    let Some(session) = live::session(env_id) else {
         return ActionResult::ok();
     };
     let params = TerminalRef {
@@ -197,23 +200,29 @@ pub async fn attach(env_id: &str, terminal_id: String) -> ActionResult {
         Ok(session) => session,
         Err(failure) => return ActionResult::failed(failure.code),
     };
-    let Some(serial) = TERMINALS.with_borrow_mut(|t| {
-        let entry = t.entries.get_mut(&terminal_id)?;
+    let Some((serial, after)) = TERMINALS.with_borrow_mut(|t| {
+        let entry = t.entries.get_mut(&(env_id.into(), terminal_id.clone()))?;
         entry.serial += 1;
         entry.attaching = true;
         entry.early.clear();
-        Some(entry.serial)
+        let after = entry
+            .listeners
+            .iter()
+            .map(|l| l.cursor)
+            .collect::<Option<Vec<_>>>()
+            .and_then(|cursors| cursors.into_iter().min());
+        Some((entry.serial, after))
     }) else {
         return ActionResult::ok();
     };
     let params = TerminalAttachParams {
         terminal_id: TerminalId::from_raw(terminal_id.clone()),
-        after: None,
+        after,
     };
     let result = session.request::<TerminalAttach>(&params).await;
     let code = result.as_ref().err().map(|error| error.code);
     TERMINALS.with_borrow_mut(|t| {
-        let Some(entry) = t.entries.get_mut(&terminal_id) else {
+        let Some(entry) = t.entries.get_mut(&(env_id.into(), terminal_id.clone())) else {
             return;
         };
         if entry.serial != serial {
@@ -250,12 +259,12 @@ pub async fn attach(env_id: &str, terminal_id: String) -> ActionResult {
     }
 }
 
-pub fn on_frame(frame: &EventFrame) {
+pub fn on_frame(env_id: &str, frame: &EventFrame) {
     let Some((terminal_id, event)) = frame.terminal_event() else {
         return;
     };
     TERMINALS.with_borrow_mut(|t| {
-        let Some(entry) = t.entries.get_mut(terminal_id.as_str()) else {
+        let Some(entry) = t.entries.get_mut(&(env_id.into(), terminal_id.to_string())) else {
             return;
         };
         if entry.attaching {
@@ -351,4 +360,23 @@ mod tests {
         assert_eq!(tail(Some(9), &replay), None);
         assert_eq!(tail(Some(5), &attachment(4, "abé", true)), None);
     }
+}
+
+pub fn reattach(env_id: &str) {
+    let ids = TERMINALS.with_borrow(|t| {
+        t.entries
+            .keys()
+            .filter(|(env, _)| env == env_id)
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    for (env, id) in ids {
+        spawn(async move {
+            attach(&env, id).await;
+        });
+    }
+}
+
+pub fn forget(env_id: &str) {
+    TERMINALS.with_borrow_mut(|t| t.entries.retain(|(env, _), _| env != env_id));
 }

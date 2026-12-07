@@ -67,6 +67,7 @@ impl Daemon {
             );
             engine.recover().unwrap();
             engine.refresh_agents().await;
+            engine.start_mcp().await.unwrap();
             let address = s1_daemon::remote::listen(
                 engine.clone(),
                 ([127, 0, 0, 1], 0).into(),
@@ -88,7 +89,9 @@ impl Daemon {
 impl Drop for Daemon {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {
-            tokio::task::block_in_place(|| runtime.shutdown_timeout(Duration::from_secs(10)));
+            std::thread::spawn(move || runtime.shutdown_timeout(Duration::from_secs(10)))
+                .join()
+                .unwrap();
         }
     }
 }
@@ -113,6 +116,9 @@ impl Client {
             client_version: "0".into(),
         };
         tokio::spawn(run(config, inbox, tx));
+        Self::with_updates(handle, updates)
+    }
+    fn with_updates(handle: SessionHandle, updates: mpsc::UnboundedReceiver<Update>) -> Self {
         Self {
             handle,
             updates,
@@ -130,6 +136,17 @@ impl Client {
                 .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
                 .expect("session ended");
             match update {
+                Update::Remote(status) => {
+                    use s1_client_core::net::remote::Phase;
+                    self.link = match status.phase {
+                        Phase::Available | Phase::Connecting => Link::Connecting,
+                        Phase::Connected => Link::Online,
+                        Phase::Offline | Phase::Backoff | Phase::Blocked => {
+                            Link::Offline(OfflineReason::Disconnected)
+                        }
+                    };
+                    self.links.push(self.link.clone());
+                }
                 Update::Link(link) => {
                     self.links.push(link.clone());
                     self.link = link;
@@ -707,7 +724,7 @@ async fn failed_thread_subscription_is_reported_and_can_be_retried() {
     drop(daemon);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let local_home = tempfile::Builder::new()
         .prefix("s1a")
@@ -834,9 +851,27 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         401
     );
 
-    let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
-    let mut local = Client::connect(&local_socket);
-    let mut remote = Client::connect(&loopback_socket);
+    let _local_link = loopback::Loopback::start(&loopback_socket, local_socket.clone());
+    let mut local = Client::connect(&loopback_socket);
+    let pair = cli(vec!["pair".into()]).await;
+    let code = pair
+        .lines()
+        .find_map(|l| l.strip_prefix("Token: "))
+        .unwrap();
+    let invite =
+        s1_client_core::net::remote::preview(&format!("http://{address}/pair#token={code}"))
+            .await
+            .unwrap();
+    let saved = s1_client_core::net::remote::confirm(invite, "Viewer".into())
+        .await
+        .unwrap();
+    let (handle, inbox) = s1_client_core::net::remote_channel();
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (wake, signal) = tokio::sync::watch::channel(s1_client_core::net::remote::Wake::default());
+    tokio::spawn(s1_client_core::net::remote::supervise(
+        saved, inbox, tx, signal,
+    ));
+    let mut remote = Client::with_updates(handle, rx);
     let mut peer = Client::connect(&peer_socket);
     local
         .until("local online", |c| c.link == Link::Online)
@@ -860,7 +895,7 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             agent_id: "fake".into(),
             title: Some("Peer approval".into()),
             permission_mode: Some(PermissionMode::ApprovalRequired),
-            model_id: Some("approvals".into()),
+            model_id: Some("remote".into()),
             effort: None,
             service_tier: None,
             interaction_mode: None,
@@ -873,7 +908,24 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .until("initial peer thread", |c| c.store.thread(&id).is_some())
         .await;
 
-    link.set_online(false).await;
+    peer.handle.watch(id.clone(), None);
+    peer.until("host-side thread", |c| c.store.thread(&id).is_some())
+        .await;
+    let accepted = remote.send(&id, "Check the proposed tool actions").await;
+    remote
+        .until("remote turn barrier", |c| {
+            c.store.env().permissions().count() == 1
+        })
+        .await;
+    let barrier = remote
+        .store
+        .env()
+        .permissions()
+        .next()
+        .unwrap()
+        .request_id
+        .clone();
+    remote_link.set_online(false).await;
     remote
         .until("remote offline", |c| matches!(c.link, Link::Offline(_)))
         .await;
@@ -894,9 +946,23 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .await;
     assert_eq!(local.store.env().projects().count(), 1);
 
-    let accepted = peer.send(&id, "Check the proposed tool actions").await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
+    peer.handle
+        .request::<s1_protocol::ops::PermissionResolve>(
+            &s1_protocol::ops::PermissionResolveParams {
+                request_id: barrier.clone(),
+                decision: s1_protocol::permission::Decision::AllowOnce,
+            },
+        )
+        .await
+        .unwrap();
     peer.until("peer approval", |c| {
-        c.store.env().permissions().count() == 1
+        c.store.env().permissions().any(|p| p.request_id != barrier)
+            && c.store.env().threads().any(|t| {
+                t.parent_thread_id.as_ref() == Some(&id) && t.status == ThreadStatus::Completed
+            })
     })
     .await;
     let request_id = peer
@@ -908,7 +974,8 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
         .request_id
         .clone();
 
-    link.set_online(true).await;
+    remote_link.set_online(true).await;
+    wake.send_modify(|v| v.revision += 1);
     remote
         .until("remote catch-up", |c| {
             c.link == Link::Online
@@ -943,5 +1010,37 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
             .len(),
         1
     );
+    assert_eq!(
+        remote
+            .store
+            .env()
+            .threads()
+            .filter(|t| t.parent_thread_id.as_ref() == Some(&id) && t.delegation_result.is_some())
+            .count(),
+        1
+    );
+    remote
+        .handle
+        .request::<s1_protocol::ops::PermissionResolve>(
+            &s1_protocol::ops::PermissionResolveParams {
+                request_id: request_id.clone(),
+                decision: s1_protocol::permission::Decision::AllowOnce,
+            },
+        )
+        .await
+        .unwrap();
+    remote
+        .until("approval removed from both streams", |c| {
+            c.store
+                .env()
+                .permissions()
+                .all(|p| p.request_id != request_id)
+                && c.store.thread(&id).is_some_and(|t| {
+                    t.pending_permissions()
+                        .iter()
+                        .all(|p| p.request_id != request_id)
+                })
+        })
+        .await;
     assert_eq!(remote.store.env().projects().count(), 1);
 }

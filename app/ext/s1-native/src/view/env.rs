@@ -16,11 +16,105 @@ use crate::worktree::WorktreeCleanupRulesView;
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct EnvironmentView {
     pub env_id: String,
+    pub label: String,
+    pub routes: Vec<RouteView>,
+    pub active_route: Option<String>,
+    pub attempt: u32,
+    pub retry_at: Option<f64>,
+    pub phase: EnvironmentPhase,
+    pub failure: Option<RemoteFailure>,
     pub kind: EnvironmentKind,
     pub connection: Connection,
     pub transport: Transport,
     pub error: Option<OfflineReason>,
     pub rejection: Option<FailureCode>,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct RouteView {
+    pub id: String,
+    pub origin: String,
+    pub network: RouteNetwork,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RouteNetwork {
+    Loopback,
+    Public,
+    Lan,
+    Tailnet,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EnvironmentPhase {
+    Available,
+    Offline,
+    Connecting,
+    Backoff,
+    Connected,
+    Blocked,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RemoteFailure {
+    InvalidLink,
+    Authentication,
+    Unsupported,
+    IdentityMismatch,
+    EndpointUnavailable,
+    Storage,
+    NotLinked,
+    TunnelPending,
+    TunnelNotEnabled,
+}
+
+pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> EnvironmentView {
+    use s1_client_core::net::remote::{Failure, Phase};
+    let status = &entry.status;
+    let (phase, connection) = match status.phase {
+        Phase::Available => (EnvironmentPhase::Available, Connection::Available),
+        Phase::Offline => (EnvironmentPhase::Offline, Connection::Offline),
+        Phase::Connecting => (EnvironmentPhase::Connecting, Connection::Connecting),
+        Phase::Connected => (EnvironmentPhase::Connected, Connection::Online),
+        Phase::Backoff => (EnvironmentPhase::Backoff, Connection::Reconnecting),
+        Phase::Blocked => (EnvironmentPhase::Blocked, Connection::Blocked),
+    };
+    let failure = status.failure.map(|f| match f {
+        Failure::InvalidLink => RemoteFailure::InvalidLink,
+        Failure::Authentication => RemoteFailure::Authentication,
+        Failure::Unsupported => RemoteFailure::Unsupported,
+        Failure::IdentityMismatch => RemoteFailure::IdentityMismatch,
+        Failure::EndpointUnavailable => RemoteFailure::EndpointUnavailable,
+        Failure::Storage => RemoteFailure::Storage,
+        Failure::NotLinked => RemoteFailure::NotLinked,
+        Failure::TunnelPending => RemoteFailure::TunnelPending,
+        Failure::TunnelNotEnabled => RemoteFailure::TunnelNotEnabled,
+    });
+    EnvironmentView {
+        env_id: id.into(),
+        kind: EnvironmentKind::Remote,
+        transport: Transport::WebSocket,
+        label: entry.label.clone(),
+        phase,
+        connection,
+        error: None,
+        rejection: None,
+        failure,
+        active_route: status.active_route.clone(),
+        attempt: status.attempt,
+        retry_at: status.retry_at.map(|n| n as f64),
+        routes: status
+            .routes
+            .iter()
+            .map(|r| RouteView {
+                id: r.id.clone(),
+                origin: r.origin.clone(),
+                network: match r.network {
+                    s1_client_core::net::remote::RouteNetwork::Loopback => RouteNetwork::Loopback,
+                    s1_client_core::net::remote::RouteNetwork::Public => RouteNetwork::Public,
+                    s1_client_core::net::remote::RouteNetwork::Lan => RouteNetwork::Lan,
+                    s1_client_core::net::remote::RouteNetwork::Tailnet => RouteNetwork::Tailnet,
+                },
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -253,6 +347,17 @@ pub fn environment(env_id: &str, link: &Link) -> EnvironmentView {
     EnvironmentView {
         env_id: env_id.to_owned(),
         kind: EnvironmentKind::Local,
+        label: env_id.into(),
+        routes: vec![],
+        active_route: None,
+        attempt: 0,
+        retry_at: None,
+        failure: None,
+        phase: match link {
+            Link::Connecting => EnvironmentPhase::Connecting,
+            Link::Online => EnvironmentPhase::Connected,
+            Link::Offline(_) => EnvironmentPhase::Offline,
+        },
         connection,
         transport: Transport::Local,
         error,

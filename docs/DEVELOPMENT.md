@@ -88,7 +88,7 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 
 ## 5. Frontend
 
-`app/` is an NSH mixed project. The app connects to the local daemon on macOS and to the development WebSocket on Web.
+`app/` is an NSH mixed project. The app connects to the local daemon on macOS and to the development WebSocket in a Web preview. Both clients can also pair with remote environments. The Web bridge uses NSH HTTP, browser WebSockets, and origin-scoped storage.
 
 ### 5.1 Toolchain
 

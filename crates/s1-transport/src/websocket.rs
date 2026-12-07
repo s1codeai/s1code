@@ -8,7 +8,7 @@ use crate::Connection;
 use crate::conn::Io;
 
 pub fn config() -> WebSocketConfig {
-    let limit = s1_wire::MAX_FRAME_LEN + size_of::<u32>();
+    let limit = crate::SOCKET_MESSAGE_LIMIT;
     WebSocketConfig::default()
         .max_message_size(Some(limit))
         .max_frame_size(Some(limit))
@@ -21,12 +21,12 @@ pub async fn connect(url: &str) -> Result<Connection, Error> {
 }
 
 pub fn connection<S: Io>(socket: WebSocketStream<S>) -> Connection {
-    let (rpc, bridge) = tokio::io::duplex(64 * 1024);
+    let (rpc, bridge) = tokio::io::duplex(crate::SOCKET_CHUNK);
     let (mut reader, mut writer) = tokio::io::split(bridge);
     let (mut outgoing, mut incoming) = socket.split();
     tokio::spawn(async move {
         let uploading = async {
-            let mut chunk = vec![0; 64 * 1024];
+            let mut chunk = vec![0; crate::SOCKET_CHUNK];
             loop {
                 let size = reader.read(&mut chunk).await?;
                 if size == 0 {

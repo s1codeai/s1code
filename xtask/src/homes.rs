@@ -38,6 +38,20 @@ const DRIVERS: &[&str] = &[
 
 const HOMES: &[Home] = &[
     Home {
+        name: "remote-session-endpoints",
+        pattern: r#""(?:/api/auth/websocket-ticket/rpc|/\.well-known/s1/environment|/oauth/token)""#,
+        scan: &[
+            "crates/s1-protocol/src",
+            "crates/s1-daemon/src/remote",
+            "crates/s1-client-core/src/net",
+            "app/ext/s1-native/src",
+        ],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-protocol/src/remote.rs"],
+        fix: "share the remote session endpoint constants in s1_protocol::remote",
+    },
+    Home {
         name: "git-process",
         pattern: r#"\bCommand\s*::\s*new\s*\(\s*"git"\s*\)"#,
         scan: &["crates/s1-daemon/src"],

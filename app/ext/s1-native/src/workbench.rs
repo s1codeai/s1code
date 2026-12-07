@@ -535,7 +535,7 @@ pub async fn rollback(
     };
     rpc::read::<CheckpointRollback, _>(env_id, &params, |output| {
         drafts::replace_from_message(
-            thread_id,
+            drafts::key(env_id, &thread_id),
             output.prompt.clone().unwrap_or_default(),
             output.context,
         );
@@ -558,7 +558,7 @@ pub async fn project_worktree_options(
     let refs = rpc::call::<ProjectWorktreeRefsGet>(env_id, &params)
         .await
         .ok()?;
-    with_store(|store| {
+    with_store(env_id, |store| {
         let options = s1_client_core::workspace::worktree_options(store.env(), &project_id, &refs);
         let (previous_path, previous_branch) = options.previous.map_or((None, None), |previous| {
             (Some(previous.path), previous.branch)

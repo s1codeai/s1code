@@ -171,7 +171,7 @@ Daemon      s1-daemon → s1-acp、s1-claude、s1-codex、s1-pi、s1-opencode �
 
 ### 6.5 私钥存放
 
-Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secrets/environment-ed25519.pk8` 独立保存 Ed25519 签名密钥。密钥文件由权限为 `0600` 的临时文件原子发布，并发初始化复用先发布的密钥。后续 Connect 注册可用它签署挑战。SQLite 中配对码、会话凭据和票据只保存摘要。
+Daemon 在数据目录内的 `environment-id` 保存环境 UUID，并在 `secrets/environment-ed25519.pk8` 独立保存 Ed25519 签名密钥。密钥文件由权限为 `0600` 的临时文件原子发布，并发初始化复用先发布的密钥。后续 Connect 注册可用它签署挑战。SQLite 中配对码、会话凭据和票据只保存摘要。客户端按环境 UUID 保存已配对的地址和凭据。原生端以权限 `0600` 的文件原子更新；Web 端由 Rust 桥接写入 NSH 的站点存储（浏览器 `localStorage`）。使用框架已有接口让日常 Web 构建继续无需 `wasm-bindgen-cli`。
 
 ## 7. 同步协议
 
@@ -474,7 +474,7 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 ### 13.5 开发内环
 
 - Web 目标迭代最快，但它是 NSH 里与原生差异最大的目标（布局由 Taffy 计算后绝对定位、文字由浏览器度量、原生组件为空），日常开发停在 Web；只有窗口、焦点、快捷键、输入法与打包相关改动才做原生核对。命令见 [DEV-WORKFLOW.md](./DEV-WORKFLOW.md)。
-- 浏览器端的 Rust 编译为单线程 wasm，没有 `background`，不能用 tokio 网络、Unix Socket 与子进程。`s1-native` 把联网部分放在 `cfg(not(target_arch = "wasm32"))` 之后，Web 开发环境连接隔离 Daemon，走 §6.1 的开发用 WebSocket。
+- 浏览器端的 Rust 编译为单线程 wasm。远程会话复用原生端的配对、选路、退避和帧同步逻辑，通过 NSH 提供的 HTTP、WebSocket 和计时器访问浏览器。Web 开发环境的本机入口继续走 §6.1 的开发用 WebSocket。
 - 客户端的 wasm 依赖图里不能出现 `wasm-bindgen`，否则 NSH 要求装同版本的 `wasm-bindgen-cli`。`s1-protocol` 的 id 生成（`ulid` 在 wasm 上会带入 `web-time` → `wasm-bindgen`）因此放在默认 feature `ids` 后面，客户端侧以 `default-features = false` 引用。
 
 ### 13.6 自建组件层
@@ -522,6 +522,8 @@ TSX 类型声明由 NSH 从 Rust 签名自动生成，不手写。`app/src/store
 
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
+| 本机配对管理 | CLI 发现活动实例后访问数据库 | CLI 经 Unix 套接字向当前 Daemon 申请配对码、列举或撤销设备 | 本机权限与运行实例在同一处校验 |
+| 客户端凭据存放 | 桌面安全存储与浏览器 `IndexedDB` | 原生用权限为 `0600` 的环境文件，Web 用 NSH 的站点存储 | 两端由 Rust 管理凭据，沿用 NSH 的无绑定生成器构建流程 |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
 | 检查点暂存失败 | `--ignore-errors` | 只排除未提交的嵌套仓库重试一次 | 不发布缺文件的快照 |
 | 分离 HEAD 上提交 | 允许 | 要求先检出分支 | 避免产生会被 `gc` 回收的提交 |

@@ -2556,13 +2556,19 @@ dependencies = [
 name = "s1-client-core"
 version = "0.1.0"
 dependencies = [
+ "futures",
+ "reqwest",
  "s1-protocol",
  "s1-transport",
  "serde",
  "serde_json",
+ "serde_urlencoded",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]

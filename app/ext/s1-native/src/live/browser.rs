@@ -1,0 +1,234 @@
+use futures::{FutureExt, future::LocalBoxFuture};
+use nsh_core::prelude::*;
+use nsh_core::{
+    platform::{HttpBody, HttpCache, HttpRequest},
+    storage::Storage,
+    websocket::{WebSocketData, WebSocketEvent, WebSocketRequest, WebSocketTask},
+};
+use s1_client_core::net::remote::{
+    self, Failure, Saved,
+    web::{Connection, Host, SOCKET_CHUNK, SOCKET_MESSAGE_LIMIT},
+};
+use std::{
+    io,
+    pin::Pin,
+    rc::Rc,
+    task::{Context, Poll},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    sync::{mpsc, oneshot},
+};
+
+const PREFIX: &str = "remote-environment/";
+struct Browser(System);
+
+pub fn initialize(system: System) {
+    remote::web::initialize(Rc::new(Browser(system)));
+}
+
+impl Host for Browser {
+    fn http(
+        &self,
+        method: &str,
+        url: &str,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    ) -> LocalBoxFuture<'static, Result<(u16, Vec<u8>), Failure>> {
+        if !self.0.access.allows_http(method, url) {
+            return async { Err(Failure::EndpointUnavailable) }.boxed_local();
+        }
+        let request = HttpRequest {
+            method: method.into(),
+            url: url.into(),
+            headers,
+            body: if body.is_empty() {
+                HttpBody::Empty
+            } else {
+                HttpBody::Bytes(body)
+            },
+            follow_redirects: false,
+            cache: HttpCache::NoStore,
+        };
+        async move {
+            let response = nsh_core::element::fetch(request)
+                .await
+                .map_err(|_| Failure::EndpointUnavailable)?;
+            if response.body.len() > 1024 * 1024 {
+                return Err(Failure::Unsupported);
+            }
+            Ok((response.status(), response.body))
+        }
+        .boxed_local()
+    }
+    fn socket(&self, url: &str) -> LocalBoxFuture<'static, Result<Connection, Failure>> {
+        let sys = self.0.clone();
+        let url = url.to_owned();
+        async move {
+            if !sys.access.allows_websocket(&url) || sys.check_connection(&url).is_err() {
+                return Err(Failure::EndpointUnavailable);
+            }
+            let slot = sys
+                .quotas
+                .take(
+                    nsh_core::runtime::WEBSOCKETS,
+                    nsh_core::runtime::MAX_WEBSOCKETS,
+                )
+                .ok_or(Failure::EndpointUnavailable)?;
+            let transport = sys.websocket.ok_or(Failure::EndpointUnavailable)?;
+            let (opened, ready) = oneshot::channel();
+            let mut opened = Some(opened);
+            let (data, rx) = mpsc::channel(64);
+            let mut data = Some(data);
+            let queued = Rc::new(std::cell::Cell::new(0usize));
+            let received = queued.clone();
+            let events = Box::new(move |event| match event {
+                WebSocketEvent::Open { .. } => {
+                    if let Some(opened) = opened.take() {
+                        let _ = opened.send(());
+                    }
+                }
+                WebSocketEvent::Message(WebSocketData::Bytes(bytes)) => {
+                    let total = received.get().saturating_add(bytes.len());
+                    if total > SOCKET_MESSAGE_LIMIT
+                        || data.as_ref().is_some_and(|tx| tx.try_send(bytes).is_err())
+                    {
+                        data.take();
+                    } else {
+                        received.set(total)
+                    }
+                }
+                WebSocketEvent::Error(_)
+                | WebSocketEvent::Close { .. }
+                | WebSocketEvent::Message(WebSocketData::Text(_)) => {
+                    data.take();
+                    opened.take();
+                }
+            });
+            let task = transport
+                .connect(
+                    WebSocketRequest {
+                        url,
+                        headers: Vec::new(),
+                        protocols: Vec::new(),
+                    },
+                    events,
+                )
+                .map_err(|_| Failure::EndpointUnavailable)?;
+            ready.await.map_err(|_| Failure::EndpointUnavailable)?;
+            Ok(Connection::new(Socket {
+                _slot: slot,
+                queued,
+                task,
+                rx,
+                chunk: Vec::new(),
+                offset: 0,
+            }))
+        }
+        .boxed_local()
+    }
+    fn delay(&self, time: Duration) -> LocalBoxFuture<'static, ()> {
+        nsh_core::element::set_timeout(time, || {}).boxed_local()
+    }
+    fn spawn(&self, task: LocalBoxFuture<'static, ()>) {
+        spawn(task);
+    }
+    fn now(&self) -> i64 {
+        nsh_core::time::unix_ms() as i64
+    }
+    fn https(&self) -> bool {
+        self.0
+            .app_url
+            .get()
+            .or_else(|| self.0.base_url.as_deref().map(str::to_owned))
+            .is_some_and(|url| url.starts_with("https:"))
+    }
+    fn load(&self) -> Result<Vec<Saved>, Failure> {
+        let mut rows = Vec::new();
+        for key in Storage::get_all_keys()
+            .iter()
+            .filter(|k| k.starts_with(PREFIX))
+        {
+            let value = Storage::get_item(key).ok_or(Failure::Storage)?;
+            let saved: Saved = serde_json::from_str(&value).map_err(|_| Failure::Storage)?;
+            if key.strip_prefix(PREFIX) != Some(saved.id.as_str()) {
+                return Err(Failure::Storage);
+            }
+            rows.push(saved);
+        }
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(rows)
+    }
+    fn save(&self, entry: &Saved) -> Result<(), Failure> {
+        Storage::set_item(
+            format!("{PREFIX}{}", entry.id),
+            serde_json::to_string(entry).map_err(|_| Failure::Storage)?,
+        )
+        .map_err(|_| Failure::Storage)
+    }
+    fn remove(&self, id: &str) -> Result<(), Failure> {
+        let key = format!("{PREFIX}{id}");
+        Storage::remove_item(&key);
+        if Storage::get_item(&key).is_some() {
+            Err(Failure::Storage)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+struct Socket {
+    _slot: nsh_core::element::Held,
+    queued: Rc<std::cell::Cell<usize>>,
+    task: Box<dyn WebSocketTask>,
+    rx: mpsc::Receiver<Vec<u8>>,
+    chunk: Vec<u8>,
+    offset: usize,
+}
+impl AsyncRead for Socket {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        while self.offset == self.chunk.len() {
+            match std::task::ready!(self.rx.poll_recv(cx)) {
+                Some(chunk) => {
+                    self.chunk = chunk;
+                    self.offset = 0;
+                }
+                None => return Poll::Ready(Ok(())),
+            }
+        }
+        let n = buf.remaining().min(self.chunk.len() - self.offset);
+        buf.put_slice(&self.chunk[self.offset..self.offset + n]);
+        self.offset += n;
+        self.queued.set(self.queued.get() - n);
+        Poll::Ready(Ok(()))
+    }
+}
+impl AsyncWrite for Socket {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if self.task.buffered_amount() > SOCKET_MESSAGE_LIMIT {
+            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        let n = buf.len().min(SOCKET_CHUNK);
+        Poll::Ready(
+            self.task
+                .send(WebSocketData::Bytes(buf[..n].to_vec()))
+                .map(|()| n)
+                .map_err(io::Error::other),
+        )
+    }
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(self.task.close(1000, "").map_err(io::Error::other))
+    }
+}

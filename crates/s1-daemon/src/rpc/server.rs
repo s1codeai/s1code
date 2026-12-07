@@ -64,7 +64,7 @@ pub async fn handle_as(
 ) {
     tokio::pin!(invalid);
     let (mut writer, mut reader) = conn.split();
-    let (out, mut out_rx) = mpsc::unbounded_channel::<ServerMessage>();
+    let (out, mut out_rx) = mpsc::channel::<ServerMessage>(128);
     let writer_task = tokio::spawn(async move {
         while let Some(message) = out_rx.recv().await {
             if writer.send_json(&message).await.is_err() {
@@ -119,7 +119,7 @@ pub async fn handle_as(
 
 struct Client {
     engine: Arc<Engine>,
-    out: mpsc::UnboundedSender<ServerMessage>,
+    out: mpsc::Sender<ServerMessage>,
     greeted: bool,
     principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
@@ -147,7 +147,9 @@ impl Client {
     }
 
     fn reply(&self, id: &str, result: Result<serde_json::Value, RpcError>) {
-        let _ = self.out.send(response(id, result));
+        if self.out.try_send(response(id, result)).is_err() {
+            self.lagged.notify_one();
+        }
     }
 
     async fn on_request(&mut self, request: Request) {
@@ -244,7 +246,7 @@ impl Client {
                 tokio::spawn(async move {
                     let result = engine.handle(&request).await;
                     if let Some(out) = out.upgrade() {
-                        let _ = out.send(response(&request.id, result));
+                        let _ = out.send(response(&request.id, result)).await;
                     }
                 });
             }
@@ -272,7 +274,7 @@ impl Client {
             loop {
                 match live.recv().await {
                     Ok(frame) if frame.seq > env_seq => {
-                        if out.send(ServerMessage::Event(frame)).is_err() {
+                        if out.send(ServerMessage::Event(frame)).await.is_err() {
                             break;
                         }
                     }
@@ -364,22 +366,22 @@ async fn forward_thread(
     mut live: broadcast::Receiver<EventFrame>,
     mut cursor: u64,
     replay: bool,
-    out: mpsc::UnboundedSender<ServerMessage>,
+    out: mpsc::Sender<ServerMessage>,
 ) {
-    if replay && !send_stored(&store, &thread, &mut cursor, &out) {
+    if replay && !send_stored(&store, &thread, &mut cursor, &out).await {
         return;
     }
     loop {
         match live.recv().await {
             Ok(frame) if frame.seq > cursor => {
                 cursor = frame.seq;
-                if out.send(ServerMessage::Event(frame)).is_err() {
+                if out.send(ServerMessage::Event(frame)).await.is_err() {
                     return;
                 }
             }
             Ok(_) => {}
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                if !send_stored(&store, &thread, &mut cursor, &out) {
+                if !send_stored(&store, &thread, &mut cursor, &out).await {
                     return;
                 }
             }
@@ -388,11 +390,11 @@ async fn forward_thread(
     }
 }
 
-fn send_stored(
+async fn send_stored(
     store: &crate::store::Store,
     thread: &ThreadId,
     cursor: &mut u64,
-    out: &mpsc::UnboundedSender<ServerMessage>,
+    out: &mpsc::Sender<ServerMessage>,
 ) -> bool {
     loop {
         let batch = match store.events_after(thread, *cursor, 500) {
@@ -413,6 +415,7 @@ fn send_stored(
                     seq,
                     &event,
                 )))
+                .await
                 .is_err()
             {
                 return false;

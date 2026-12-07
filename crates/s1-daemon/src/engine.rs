@@ -342,6 +342,10 @@ impl Engine {
 
     pub fn hello(&self, params: HelloParams) -> Result<HelloResult, RpcError> {
         Ok(HelloResult {
+            environment_id: self
+                .remote
+                .get()
+                .map(|origin| origin.identity.id.to_string()),
             version: PROTOCOL_VERSION.negotiate(params.version)?,
             daemon_name: self.name.clone(),
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),

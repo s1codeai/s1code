@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::codes::FailureCode;
 use crate::live::{self, Session};
-use crate::state::local;
+use crate::state::known;
 
 pub struct Failure {
     pub code: FailureCode,
@@ -68,7 +68,7 @@ pub fn project_ref(project_id: String) -> ProjectRef {
 }
 
 pub fn environment(env_id: &str) -> Result<(), Failure> {
-    if local(env_id) {
+    if known(env_id) {
         Ok(())
     } else {
         Err(FailureCode::UnknownEnvironment.into())
@@ -77,7 +77,12 @@ pub fn environment(env_id: &str) -> Result<(), Failure> {
 
 pub fn session(env_id: &str) -> Result<Session, Failure> {
     environment(env_id)?;
-    live::session().ok_or_else(|| FailureCode::Disconnected.into())
+    if env_id != crate::state::LOCAL
+        && !live::with_live(env_id, |l| l.link == s1_client_core::Link::Online).unwrap_or(false)
+    {
+        return Err(FailureCode::Disconnected.into());
+    }
+    live::session(env_id).ok_or_else(|| FailureCode::Disconnected.into())
 }
 
 pub async fn call<O: Op>(env_id: &str, params: &O::Params) -> Result<O::Output, Failure> {

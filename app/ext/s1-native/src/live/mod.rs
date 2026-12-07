@@ -1,9 +1,20 @@
+#[cfg(target_arch = "wasm32")]
+mod browser;
+
+pub fn configure(system: nsh_core::prelude::System) {
+    #[cfg(target_arch = "wasm32")]
+    browser::initialize(system);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = system;
+}
 use s1_client_core::{ClientStore, Link};
 use s1_protocol::ids::ThreadId;
 use s1_protocol::ops::{ThreadHistory, ThreadHistoryParams};
 
 use crate::bridge::ActionResult;
 use crate::state::{STATE, replace};
+use s1_protocol::{Op, RpcError};
+pub mod remote;
 use crate::topics::{previous_threads, publish, publish_reset};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,9 +23,9 @@ mod native;
 mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{Session, client_msg_id, start};
+pub use native::{client_msg_id, start};
 #[cfg(target_arch = "wasm32")]
-pub use web::{Session, client_msg_id, closed, opened, receive};
+pub use web::{client_msg_id, closed, opened, receive};
 
 #[cfg(not(target_arch = "wasm32"))]
 use native::history_failed;
@@ -23,30 +34,63 @@ use web::history_failed;
 
 const HISTORY_PAGE: u32 = 50;
 
+#[derive(Clone)]
+pub enum Session {
+    Network(s1_client_core::net::SessionHandle),
+    #[cfg(target_arch = "wasm32")]
+    Dev(web::DevSession),
+}
+
+impl Session {
+    pub async fn request<O: Op>(&self, params: &O::Params) -> Result<O::Output, RpcError> {
+        match self {
+            Self::Network(s) => s.request::<O>(params).await,
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(s) => s.request::<O>(params).await,
+        }
+    }
+    pub fn watch(&self, id: ThreadId, after: Option<u64>) {
+        match self {
+            Self::Network(s) => s.watch(id, after),
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(s) => s.watch(id, after),
+        }
+    }
+    pub fn unwatch(&self, id: ThreadId) {
+        match self {
+            Self::Network(s) => s.unwatch(id),
+            #[cfg(target_arch = "wasm32")]
+            Self::Dev(s) => s.unwatch(id),
+        }
+    }
+}
+
 pub struct Live {
+    pub remote: Option<remote::Entry>,
+    pub generation: u64,
     pub store: ClientStore,
     pub link: Link,
     pub session: Option<Session>,
 }
 
-pub fn with_live<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
-    STATE.with_borrow_mut(|state| state.live.as_deref_mut().map(f))
+pub fn with_live<T>(env_id: &str, f: impl FnOnce(&mut Live) -> T) -> Option<T> {
+    STATE.with_borrow_mut(|state| state.slots.get_mut(env_id).map(f))
 }
 
-pub fn session() -> Option<Session> {
-    with_live(|live| live.session.clone()).flatten()
+pub fn session(env_id: &str) -> Option<Session> {
+    with_live(env_id, |live| live.session.clone()).flatten()
 }
 
-fn install(live: Live) -> u64 {
-    let previous = previous_threads();
-    let generation = replace(live);
-    publish_reset(previous);
+fn install(env_id: &str, live: Live) -> u64 {
+    let previous = previous_threads(env_id);
+    let generation = replace(env_id, live);
+    publish_reset(env_id, previous);
     generation
 }
 
-pub fn watch(thread_id: &str) {
+pub fn watch(env_id: &str, thread_id: &str) {
     let id = ThreadId::from_raw(thread_id);
-    let resume = with_live(|live| {
+    let resume = with_live(env_id, |live| {
         let after = live
             .store
             .thread(&id)
@@ -59,14 +103,14 @@ pub fn watch(thread_id: &str) {
     }
 }
 
-pub fn unwatch(thread_id: &str) {
-    if let Some(session) = session() {
+pub fn unwatch(env_id: &str, thread_id: &str) {
+    if let Some(session) = session(env_id) {
         session.unwatch(ThreadId::from_raw(thread_id));
     }
 }
 
-pub fn has_more(thread_id: &str) -> bool {
-    with_live(|live| {
+pub fn has_more(env_id: &str, thread_id: &str) -> bool {
+    with_live(env_id, |live| {
         live.store
             .thread(&ThreadId::from_raw(thread_id))
             .is_some_and(|t| t.has_more_before)
@@ -74,9 +118,10 @@ pub fn has_more(thread_id: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub async fn load_older(session: Session, thread_id: String) -> ActionResult {
+pub async fn load_older(env_id: &str, session: Session, thread_id: String) -> ActionResult {
     let id = ThreadId::from_raw(thread_id);
-    let before = with_live(|live| {
+    let generation = with_live(env_id, |live| live.generation);
+    let before = with_live(env_id, |live| {
         live.store
             .thread(&id)
             .filter(|t| t.has_more_before)
@@ -93,12 +138,15 @@ pub async fn load_older(session: Session, thread_id: String) -> ActionResult {
     };
     match session.request::<ThreadHistory>(&params).await {
         Ok(page) => {
-            let change = with_live(|live| {
+            if with_live(env_id, |live| live.generation) != generation {
+                return ActionResult::failed(s1_protocol::ErrorCode::Disconnected);
+            }
+            let change = with_live(env_id, |live| {
                 live.store
                     .prepend_history(&id, page.items, page.turns, page.has_more)
             });
             if let Some(change) = change {
-                publish(&change);
+                publish(env_id, &change);
             }
             ActionResult::ok()
         }

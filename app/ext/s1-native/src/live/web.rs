@@ -13,8 +13,9 @@ use s1_protocol::ops::{
 use s1_protocol::rpc::{Op, Request, Response, ServerMessage};
 use s1_protocol::{ErrorCode, RpcError};
 
-use super::{Live, install, session, watch, with_live};
+use super::{Live, Session, install, session, watch, with_live};
 use crate::bridge::ActionResult;
+use crate::state::LOCAL;
 use crate::topics::{post_environments, publish, watched_threads};
 
 enum Pending {
@@ -33,9 +34,9 @@ struct Wire {
 }
 
 #[derive(Clone)]
-pub struct Session(Rc<Wire>);
+pub struct DevSession(Rc<Wire>);
 
-impl Session {
+impl DevSession {
     fn next(&self) -> u64 {
         let next = self.0.serial.get() + 1;
         self.0.serial.set(next);
@@ -74,7 +75,12 @@ impl Session {
 }
 
 pub fn client_msg_id(session: &Session) -> ClientMsgId {
-    ClientMsgId::from_raw(format!("cm_{}_{}", session.0.namespace, session.next()))
+    match session {
+        Session::Dev(session) => {
+            ClientMsgId::from_raw(format!("cm_{}_{}", session.0.namespace, session.next()))
+        }
+        Session::Network(handle) => handle.message_id(),
+    }
 }
 
 pub fn history_failed(error: RpcError) -> ActionResult {
@@ -82,22 +88,27 @@ pub fn history_failed(error: RpcError) -> ActionResult {
 }
 
 pub fn opened(namespace: String, send: Callback<String>) {
-    let socket = Session(Rc::new(Wire {
+    let socket = DevSession(Rc::new(Wire {
         send,
         namespace,
         serial: Cell::new(0),
         pending: RefCell::new(HashMap::new()),
     }));
-    let attached = with_live(|live| {
-        live.session = Some(socket.clone());
+    let attached = with_live(LOCAL, |live| {
+        live.session = Some(Session::Dev(socket.clone()));
         live.link = Link::Connecting;
     });
     if attached.is_none() {
-        install(Live {
-            store: ClientStore::default(),
-            link: Link::Connecting,
-            session: Some(socket.clone()),
-        });
+        install(
+            LOCAL,
+            Live {
+                remote: None,
+                generation: 0,
+                store: ClientStore::default(),
+                link: Link::Connecting,
+                session: Some(Session::Dev(socket.clone())),
+            },
+        );
     }
     post_environments();
     let hello = HelloParams {
@@ -108,7 +119,7 @@ pub fn opened(namespace: String, send: Callback<String>) {
     let _ = socket.send::<Hello>(&hello, Pending::Hello);
 }
 
-fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
+fn on_response(session: &DevSession, response: Response) -> Result<(), RpcError> {
     let pending = session.0.pending.borrow_mut().remove(&response.id);
     match pending {
         Some(Pending::Hello) => {
@@ -117,24 +128,25 @@ fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
         }
         Some(Pending::Snapshot) => {
             let snapshot = response.decode::<EnvSubscribe>()?;
-            let watched = watched_threads();
-            let change = with_live(|live| {
+            let watched = watched_threads(LOCAL);
+            let change = with_live(LOCAL, |live| {
                 live.link = Link::Online;
                 live.store.reset_env(snapshot)
             });
             for id in watched {
-                watch(&id);
+                watch(LOCAL, &id);
             }
             post_environments();
             if let Some(change) = change {
-                publish(&change);
+                publish(LOCAL, &change);
             }
         }
         Some(Pending::Thread(id)) => {
             if let Ok(sub) = response.decode::<ThreadSubscribe>()
-                && let Some(change) = with_live(|live| live.store.apply_subscription(id, sub))
+                && let Some(change) =
+                    with_live(LOCAL, |live| live.store.apply_subscription(id, sub))
             {
-                publish(&change);
+                publish(LOCAL, &change);
             }
         }
         Some(Pending::Reply(tx)) => {
@@ -146,8 +158,8 @@ fn on_response(session: &Session, response: Response) -> Result<(), RpcError> {
 }
 
 pub fn closed() {
-    let detached = with_live(|live| {
-        if let Some(session) = live.session.take() {
+    let detached = with_live(LOCAL, |live| {
+        if let Some(Session::Dev(session)) = live.session.take() {
             session.0.pending.borrow_mut().clear();
         }
         live.link = Link::Offline(OfflineReason::Disconnected);
@@ -160,18 +172,20 @@ pub fn closed() {
 pub fn receive(text: &str) {
     match serde_json::from_str::<ServerMessage>(text) {
         Ok(ServerMessage::Response(response)) => {
-            if let Some(session) = session()
+            if let Some(Session::Dev(session)) = session(LOCAL)
                 && let Err(error) = on_response(&session, response)
             {
                 closed();
-                with_live(|live| live.link = Link::Offline(OfflineReason::Rejected(error.code)));
+                with_live(LOCAL, |live| {
+                    live.link = Link::Offline(OfflineReason::Rejected(error.code))
+                });
                 post_environments();
             }
         }
         Ok(ServerMessage::Event(frame)) => {
-            crate::terminal::on_frame(&frame);
-            if let Some(change) = with_live(|live| live.store.apply_frame(&frame)) {
-                publish(&change);
+            crate::terminal::on_frame(LOCAL, &frame);
+            if let Some(change) = with_live(LOCAL, |live| live.store.apply_frame(&frame)) {
+                publish(LOCAL, &change);
             }
         }
         Err(_) => {}
