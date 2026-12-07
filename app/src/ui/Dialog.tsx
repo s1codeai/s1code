@@ -1,5 +1,6 @@
 import { Scroll, View, type JSX } from "nsh";
 import { Dialog as BaseDialog } from "nsh/base";
+import { watch } from "../lib/reactive";
 import { IconButton } from "./IconButton";
 import { isNarrow } from "./layout";
 import { Sheet } from "./Sheet";
@@ -37,6 +38,15 @@ function Content(props: DialogProps) {
 }
 
 export function Dialog(props: DialogProps) {
+  let opened = false;
+  watch(() => props.open, (open) => {
+    if (!open) opened = false;
+  });
+  const onOpen = () => {
+    if (opened) return;
+    opened = true;
+    props.onOpen();
+  };
   return (
     <If
       when={isNarrow()}
@@ -47,7 +57,7 @@ export function Dialog(props: DialogProps) {
           animation="fade"
           role="alertdialog"
           accessibilityLabel={props.title}
-          onOpen={props.onOpen}
+          onOpen={onOpen}
           onOpenChange={(event) => props.onOpenChange(event.open)}
           class={`m-auto w-[400px] max-w-[92%] max-h-[85%] overflow-hidden rounded-(--radius-files) ${raised} shadow-sm`}
           backdropClass="bg-scrim"
@@ -56,7 +66,7 @@ export function Dialog(props: DialogProps) {
         </BaseDialog>
       }
     >
-      <Sheet open={props.open} label={props.title} testID={props.testID} onOpen={props.onOpen} onOpenChange={props.onOpenChange}>
+      <Sheet open={props.open} label={props.title} testID={props.testID} onOpen={onOpen} onOpenChange={props.onOpenChange}>
         <View
           class="min-h-0 shrink"
           style={{

@@ -1,6 +1,6 @@
 import { openUrl, signal, View } from "nsh";
 import { t } from "nsh/i18n";
-import { task } from "../../lib/reactive";
+import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
 import { failureText } from "../../shared/failures";
 import { shortPath } from "../../shared/names";
@@ -96,6 +96,18 @@ export function PublishRepositoryDialog(props: {
     error.set(null);
     result.set(null);
   };
+  let shown: PublishTarget | null = null;
+  watch(() => props.target, (target) => {
+    if (target === shown) return;
+    shown = target;
+    if (!target) return;
+    name.set((target.cwd.split("/").filter(Boolean).at(-1) ?? "").replace(/[^\w.-]+/g, "-"));
+    visibility.set("private");
+    transport.set("auto");
+    remote.set("origin");
+    advanced.set(false);
+    back();
+  });
   const repositoryUrl = () => result()?.repository?.url ?? result()?.repositoryUrl;
   const pushCommand = () => {
     const outcome = result();
@@ -113,14 +125,7 @@ export function PublishRepositoryDialog(props: {
   return (
     <Dialog testID="publish-repository-dialog" open={!!props.target} title={t("repository.publish")}
       closeLabel={t("common.close")} onOpenChange={(open) => { if (!open) close(); }}
-      onOpen={() => {
-        name.set((props.target?.cwd.split("/").filter(Boolean).at(-1) ?? "").replace(/[^\w.-]+/g, "-"));
-        visibility.set("private");
-        transport.set("auto");
-        remote.set("origin");
-        advanced.set(false);
-        back();
-      }}
+      onOpen={() => {}}
       actions={
         <If when={finished()} else={
           <>
