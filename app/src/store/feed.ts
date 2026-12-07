@@ -1,6 +1,6 @@
 import { batch, signal, untracked, type Signal } from "nsh";
 import { Client } from "s1-native";
-import { task } from "../lib/reactive";
+import { task, watch as follow } from "../lib/reactive";
 import { threadOf } from "./session";
 import type { ItemUpdate, ItemView, ThreadRef, TurnView } from "./types";
 
@@ -14,7 +14,6 @@ function threadFeed() {
   const itemIds = signal<string[]>([]);
   const turns = signal<TurnView[]>([]);
   const items = new Map<string, ItemEntry>();
-  let stops: (() => void)[] = [];
 
   const bump = () => revision.update((value) => value + 1);
 
@@ -50,31 +49,38 @@ function threadFeed() {
   }
 
   function release() {
-    for (const stop of stops) stop();
-    stops = [];
     for (const entry of items.values()) entry.stop();
     items.clear();
   }
 
-  function watch(envId: string, threadId: string): boolean {
-    const current = selection();
-    if (current && current.envId === envId && current.threadId === threadId) return false;
-    release();
-    selection.set({ envId, threadId });
+  follow(selection, (selected) => {
+    if (!selected) return;
+    const { envId, threadId } = selected;
     sync(envId, Client.threadItems(envId, threadId));
     turns.set(Client.turns(envId, threadId));
-    stops = [
+    const stops = [
       Client.onThreadItems(envId, threadId, (ids) => sync(envId, ids)),
       Client.onTurns(envId, threadId, (next) => turns.set(next)),
     ];
+    return () => {
+      for (const stop of stops) stop();
+      release();
+    };
+  });
+
+  function watch(envId: string, threadId: string): boolean {
+    const current = untracked(selection);
+    if (current && current.envId === envId && current.threadId === threadId) return false;
+    selection.set({ envId, threadId });
     return true;
   }
 
   function close() {
-    release();
-    selection.set(null);
-    itemIds.set([]);
-    turns.set([]);
+    batch(() => {
+      selection.set(null);
+      itemIds.set([]);
+      turns.set([]);
+    });
   }
 
   const item = (id: string) => items.get(id)?.value();
