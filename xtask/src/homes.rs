@@ -47,6 +47,24 @@ const HOMES: &[Home] = &[
         fix: "start git through `crate::git::process::GitCommand`",
     },
     Home {
+        name: "path-search",
+        pattern: r"\benv::(split_paths|join_paths)\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/agent/path.rs"],
+        fix: "search PATH with `crate::agent::path::find_executable` and extend it with `prepend_path`",
+    },
+    Home {
+        name: "atomic-write",
+        pattern: r"\bNamedTempFile::new_in\b",
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/atomic_file.rs"],
+        fix: "replace the file with `crate::atomic_file::write_atomic`",
+    },
+    Home {
         name: "test-sleep",
         pattern: r"\b(time|thread)::sleep\(",
         scan: &[
@@ -119,6 +137,33 @@ const HOMES: &[Home] = &[
         code: Code::All,
         homes: &["app/src/shared/feedback.ts"],
         fix: "copy with `copyText`, which also shows the result toast",
+    },
+    Home {
+        name: "terminal-stream",
+        pattern: r"\bClient\.onTerminal\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/terminal.ts"],
+        fix: "show terminal output through `terminalFeed(id, options)`",
+    },
+    Home {
+        name: "model-lookup",
+        pattern: r"\.models\.find\(",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/models.ts"],
+        fix: "look the model up with `modelOf(agent, modelId)` or a helper next to it",
+    },
+    Home {
+        name: "local-online",
+        pattern: r"\bisOnline\(LOCAL\)",
+        scan: APP,
+        extensions: TSX,
+        code: Code::All,
+        homes: &["app/src/store/session.ts"],
+        fix: "ask `localOnline()`",
     },
 ];
 

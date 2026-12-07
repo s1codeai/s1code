@@ -44,9 +44,14 @@ fn candidate(span: &str) -> Option<&str> {
         .map_or(span, |suffix| &span[..suffix.start()]);
     let path = path.split_once('#').map_or(path, |(file, _)| file);
     let inside = ROOTS.iter().any(|root| path.starts_with(root));
-    let concrete =
-        !path.contains(PLACEHOLDERS) && !GENERATED.iter().any(|skip| path.starts_with(skip));
+    let concrete = !path.contains(PLACEHOLDERS) && !generated(path);
     (inside && concrete).then_some(path.trim_end_matches('/'))
+}
+
+fn generated(path: &str) -> bool {
+    GENERATED
+        .iter()
+        .any(|skip| path.starts_with(skip) || path == skip.trim_end_matches('/'))
 }
 
 fn cites_upstream(source: &str, offset: usize) -> bool {
@@ -104,6 +109,8 @@ mod tests {
             ("app/*.test.tsx", None),
             ("crates/s1-daemon/src/mcp/{catalog.rs,tools/}", None),
             ("app/shots/walk-1.png", None),
+            ("app/target", None),
+            ("app/targets", Some("app/targets")),
             ("docs/roadmap/revisions/r<N>.toml", None),
             ("cargo xtask lint", None),
             ("apps/server/src/peer", None),
