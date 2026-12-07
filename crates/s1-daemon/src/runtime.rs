@@ -54,6 +54,7 @@ pub struct Shared {
     pub runtimes: Arc<Runtimes>,
     pub checkpoints: Arc<crate::checkpoint::Checkpoints>,
     pub(crate) checkout_reservations: Arc<CheckoutReservations>,
+    pub(crate) head_watches: Arc<crate::git::head_watch::HeadWatches>,
     pub(crate) worktree_cleanup_requested: Arc<tokio::sync::Notify>,
     pub(crate) worktree_sizes: Arc<crate::worktree::cleanup::WorktreeSizes>,
 }

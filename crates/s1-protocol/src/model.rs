@@ -148,6 +148,8 @@ pub struct GitStatus {
     pub ahead_of_default: u32,
     #[serde(default)]
     pub pr: Option<Box<crate::pull_request::GitStatusPullRequest>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refs_revision: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

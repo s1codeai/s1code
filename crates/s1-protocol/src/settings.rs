@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::acp_registry::AcpRegistryInstance;
+use crate::ids::ProjectId;
 use crate::model::AgentKind;
 use crate::model_selection::ModelSelection;
 use crate::permission::PermissionMode;
@@ -354,6 +355,83 @@ pub struct WorktreeLaunchSettings {
     pub start_from_origin: Option<bool>,
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum BranchNamingMode {
+        #[default]
+        Static => "static",
+        Semantic => "semantic",
+        Custom => "custom",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct GitFetchInterval(pub u64);
+
+impl Default for GitFetchInterval {
+    fn default() -> Self {
+        Self(30_000)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSettingsOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_auto_pull: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitSettings {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub automatic_git_fetch_interval: GitFetchInterval,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_auto_pull: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_settings_overrides: BTreeMap<ProjectId, ProjectSettingsOverride>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub branch_naming_mode: BranchNamingMode,
+    #[serde(
+        default = "default_branch_name_prefix",
+        skip_serializing_if = "is_default_branch_name_prefix"
+    )]
+    pub branch_name_prefix: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub branch_name_instructions: String,
+}
+
+const DEFAULT_BRANCH_NAME_PREFIX: &str = "s1code";
+
+fn default_branch_name_prefix() -> String {
+    DEFAULT_BRANCH_NAME_PREFIX.to_owned()
+}
+
+fn is_default_branch_name_prefix(prefix: &str) -> bool {
+    prefix == DEFAULT_BRANCH_NAME_PREFIX
+}
+
+impl Default for GitSettings {
+    fn default() -> Self {
+        Self {
+            automatic_git_fetch_interval: GitFetchInterval::default(),
+            default_auto_pull: false,
+            project_settings_overrides: BTreeMap::new(),
+            branch_naming_mode: BranchNamingMode::default(),
+            branch_name_prefix: default_branch_name_prefix(),
+            branch_name_instructions: String::new(),
+        }
+    }
+}
+
+impl GitSettings {
+    pub fn auto_pull(&self, project_id: &ProjectId) -> bool {
+        self.project_settings_overrides
+            .get(project_id)
+            .and_then(|overrides| overrides.default_auto_pull)
+            .unwrap_or(self.default_auto_pull)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WorktreeSubmodules {
@@ -413,6 +491,8 @@ pub struct Settings {
     pub worktree_cleanup: crate::worktree::WorktreeCleanupRules,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previous_worktrees_directories: Vec<String>,
+    #[serde(flatten)]
+    pub git: GitSettings,
     #[serde(default, skip_serializing_if = "is_default")]
     pub source_control_writing_style: SourceControlWritingStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -562,6 +642,14 @@ mod tests {
         assert_eq!(codex.binary(), Some("/opt/codex"));
         assert_eq!(settings.permission_mode(), PermissionMode::ApprovalRequired);
         assert_eq!(
+            settings.git.automatic_git_fetch_interval,
+            GitFetchInterval(30_000)
+        );
+        assert!(!settings.git.default_auto_pull);
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Static);
+        assert_eq!(settings.git.branch_name_prefix, "s1code");
+        assert!(settings.git.branch_name_instructions.is_empty());
+        assert_eq!(
             settings.agent_or_default("claude"),
             AgentSettings::new("claude")
         );
@@ -597,6 +685,50 @@ mod tests {
         assert_eq!(
             settings.maintenance.health_check_minutes(),
             HEALTH_CHECK_MINUTES
+        );
+    }
+
+    #[test]
+    fn git_settings_round_trip_with_disabled_fetch_and_project_overrides() {
+        let value = serde_json::json!({
+            "defaults": {},
+            "maintenance": {},
+            "automatic_git_fetch_interval": 0,
+            "default_auto_pull": true,
+            "project_settings_overrides": {
+                "prj_disabled": { "default_auto_pull": false },
+                "prj_enabled": { "default_auto_pull": true }
+            },
+            "branch_naming_mode": "custom",
+            "branch_name_prefix": "",
+            "branch_name_instructions": "Use the issue ID"
+        });
+        let mut settings: Settings = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            settings.git.automatic_git_fetch_interval,
+            GitFetchInterval(0)
+        );
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Custom);
+        assert!(settings.git.auto_pull(&ProjectId::from_raw("prj_inherits")));
+        assert!(!settings.git.auto_pull(&ProjectId::from_raw("prj_disabled")));
+        assert_eq!(serde_json::to_value(&settings).unwrap(), value);
+        settings.git.default_auto_pull = false;
+        assert!(settings.git.auto_pull(&ProjectId::from_raw("prj_enabled")));
+        assert!(!settings.git.auto_pull(&ProjectId::from_raw("prj_inherits")));
+    }
+
+    #[test]
+    fn branch_naming_mode_accepts_semantic_and_rejects_unknown_values() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "branch_naming_mode": "semantic"
+        }))
+        .unwrap();
+        assert_eq!(settings.git.branch_naming_mode, BranchNamingMode::Semantic);
+        assert!(
+            serde_json::from_value::<Settings>(serde_json::json!({
+                "branch_naming_mode": "unknown"
+            }))
+            .is_err()
         );
     }
 
