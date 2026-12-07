@@ -525,7 +525,7 @@ class GitHubHandler(BaseHTTPRequestHandler):
             if not 0 <= length <= 1024 * 1024:
                 raise ValueError
             data = self.rfile.read(length) if length else b""
-            if self.headers.get_content_type() == "application/x-www-form-urlencoded":
+            if urlsplit(self.path).path.startswith("/login/") and self.headers.get_content_type() == "application/x-www-form-urlencoded":
                 return {key: values[-1] for key, values in parse_qs(data.decode()).items()}
             body = json.loads(data) if data else {}
             if not isinstance(body, dict):
