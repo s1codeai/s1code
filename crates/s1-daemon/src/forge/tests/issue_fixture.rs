@@ -5,7 +5,7 @@ use crate::forge::issues::IssueLocation;
 async fn issue_status_preview_falls_back_only_when_github_refuses_the_fields() {
     let temp = tempfile::tempdir().unwrap();
     let (_server, address, state) = fixture(temp.path()).await;
-    let forge = Forge::new(fake_path(temp.path()), Clock::default());
+    let forge = Forge::new(fake_path(temp.path()), Clock::default(), None);
     forge
         .test_transport
         .set((address, crate::http::loopback().build().unwrap()))

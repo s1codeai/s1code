@@ -564,6 +564,8 @@ GitHub API 凭证按 [r11 M7](./roadmap/revisions/r11.toml) 的约定仅驻留�
 | 范围 | T3 | s1code | 理由 |
 | :--- | :--- | :--- | :--- |
 | `git` 进程出口 | 约定走 `VcsProcess` | lint 强制单一出口 | 机械保证环境策略不被绕过 |
+| GitHub App 会话 | 登录保存在设置，退出时清除设置里的会话 | 会话只驻留 Daemon 内存，通过 `sourceControl.signOut` 清除 | 遵守 r11 M7 的凭证驻留约定 |
+| 发布 GitHub 仓库 | 使用常规 Forge 凭证优先级 | 使用个人凭据 | `s1code-app` 没有创建仓库所需的管理权限 |
 | GitHub Actions 日志 | HTTP 客户端下载重定向后的作业日志 | `ci_logs` 校验并单独发起一次匿名下载 | 限定凭证与短时签名地址的使用范围 |
 | GitHub 原生栈变基 | 将 Forge 凭证放入 Git 子进程的请求头 | 用项目配置的同仓库远端和 Git 认证，在临时 Git 仓库中逐层变基并使用带预期 SHA 的 lease 推送 | 遵守 r11 M7 的 Forge 凭证驻留约定，保留工作区和并行提交 |
 | 检查点暂存失败 | `--ignore-errors` | 只排除未提交的嵌套仓库重试一次 | 不发布缺文件的快照 |

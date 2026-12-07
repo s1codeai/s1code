@@ -55,7 +55,7 @@ pub(super) async fn discover(forge: &Forge) -> SourceControlDiscoveryResult {
     let (git, gh) = tokio::join!(probe(forge, Cli::Git), probe(forge, Cli::Gh));
     let cli = cli_auth(forge, gh.status).await;
     let auth = match GitHubHost::parse("github.com") {
-        Ok(host) => environment_auth(forge, host, cli).await,
+        Ok(host) => github_auth(forge, host, cli).await,
         Err(_) => cli,
     };
     SourceControlDiscoveryResult {
@@ -68,7 +68,7 @@ pub(super) async fn discover(forge: &Forge) -> SourceControlDiscoveryResult {
             kind: SourceControlProviderKind::GitHub,
             probe: gh,
             auth,
-            app_sign_in: None,
+            app_sign_in: forge.app_sign_in.enabled().then_some(true),
         }],
     }
 }
@@ -151,6 +151,15 @@ fn valid_login(login: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
+pub(super) fn viewer_login(body: &[u8]) -> Result<String, Error> {
+    #[derive(Deserialize)]
+    struct Viewer {
+        login: String,
+    }
+    let viewer = serde_json::from_slice::<Viewer>(body).map_err(|_| Error::Invalid)?;
+    Ok(viewer.login)
+}
+
 fn unauthenticated(
     status: SourceControlProviderAuthStatus,
     code: &str,
@@ -231,6 +240,31 @@ async fn cli_auth(
     auth
 }
 
+async fn github_auth(
+    forge: &Forge,
+    host: GitHubHost,
+    cli: SourceControlProviderAuth,
+) -> SourceControlProviderAuth {
+    use SourceControlProviderAuthStatus as Auth;
+    let viewer = match forge.app_credential(&host).await {
+        Ok(Some(credential)) => forge.app_viewer(&host, &credential).await,
+        Ok(None) => return environment_auth(forge, host, cli).await,
+        Err(error) => Err(error),
+    };
+    let (status, account) = match viewer {
+        Ok(login) if valid_login(&login) => (Auth::Authenticated, Some(login)),
+        Err(Error::Authentication) => (Auth::Unauthenticated, None),
+        Ok(_) | Err(_) => (Auth::Unknown, None),
+    };
+    SourceControlProviderAuth {
+        status,
+        account,
+        host: Some(host.as_str().to_owned()),
+        detail: Some("app-sign-in".to_owned()),
+        accounts: cli.accounts,
+    }
+}
+
 async fn environment_auth(
     forge: &Forge,
     host: GitHubHost,
@@ -240,16 +274,12 @@ async fn environment_auth(
     let Some((variable, _)) = environment_token(&host, &forge.env) else {
         return cli;
     };
-    #[derive(Deserialize)]
-    struct Viewer {
-        login: String,
-    }
     let result = forge.rest(&host, RestRequest::get(&["user"])).await;
     let mut auth = match result {
-        Ok(body) => match serde_json::from_slice::<Viewer>(&body) {
-            Ok(viewer) if valid_login(&viewer.login) => SourceControlProviderAuth {
+        Ok(body) => match viewer_login(&body) {
+            Ok(login) if valid_login(&login) => SourceControlProviderAuth {
                 status: Auth::Authenticated,
-                account: Some(viewer.login),
+                account: Some(login),
                 host: None,
                 detail: Some(variable.to_owned()),
                 accounts: None,

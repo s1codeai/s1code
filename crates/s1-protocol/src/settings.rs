@@ -585,8 +585,36 @@ pub struct Settings {
     pub ghq_clone_layout: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub worktree_submodules: WorktreeSubmodules,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub github_app_client_id: Option<String>,
+    #[serde(flatten)]
+    pub github_app: GitHubAppSettings,
+}
+
+pub const DEFAULT_GITHUB_APP_CLIENT_ID: &str = "Iv23liifBn8pOz93g7qj";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitHubAppSettings {
+    #[serde(
+        rename = "github_app_client_id",
+        default = "default_github_app_client_id",
+        skip_serializing_if = "is_default_github_app_client_id"
+    )]
+    pub client_id: Option<String>,
+}
+
+impl Default for GitHubAppSettings {
+    fn default() -> Self {
+        Self {
+            client_id: default_github_app_client_id(),
+        }
+    }
+}
+
+fn default_github_app_client_id() -> Option<String> {
+    Some(DEFAULT_GITHUB_APP_CLIENT_ID.to_owned())
+}
+
+fn is_default_github_app_client_id(client_id: &Option<String>) -> bool {
+    client_id.as_deref() == Some(DEFAULT_GITHUB_APP_CLIENT_ID)
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

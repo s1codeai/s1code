@@ -3,7 +3,7 @@ set -euo pipefail
 
 target=()
 case "${1:-}" in
-  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
+  settings|polish|picker|branch-picker|composer|conversation|git-fetch|git-pull|git-auto-pull|git-branch-naming|git-submodules|git-sparse|github-app-sign-in|walk|workbench) file="app/visual/$1.test.tsx"; target=(--target macos) ;;
   app/*.test.tsx) file="$1" ;;
   *) echo "usage: scripts/shots.sh <suite> [macos]" >&2; exit 2 ;;
 esac
@@ -17,7 +17,7 @@ source "$(dirname "$0")/lib/daemon.sh"
 if [ "$file" = "app/visual/worktree-management.test.tsx" ]; then
   export S1_FAKE_DISK_PRESSURE=1
 fi
-if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|git-pr|project-repository)\.test\.tsx$ ]]; then
+if [[ "$file" =~ ^app/visual/(pr-(links|panel|thread|stack)|issue-links|git-pr|project-repository|github-app-sign-in)\.test\.tsx$ ]]; then
   cp "$root/scripts/fixtures/fake-github/state.json" "$work/github.json"
   python3 - "$root/scripts/fake-github.py" "$work/github.json" "$file" <<'PYTHON'
 import json
@@ -27,6 +27,10 @@ from pathlib import Path
 
 path = Path(sys.argv[2])
 state = json.loads(path.read_text())
+if sys.argv[3].endswith("/github-app-sign-in.test.tsx"):
+    state["values"]["device_flow"] = {"mode": "authorization_pending"}
+    path.write_text(json.dumps(state))
+    sys.exit()
 if sys.argv[3].endswith(("/issue-links.test.tsx", "/git-pr.test.tsx", "/project-repository.test.tsx")):
     sys.exit()
 repository = runpy.run_path(sys.argv[1])["Repository"](state["values"])
@@ -82,7 +86,7 @@ if [ "$file" = "app/visual/project-clone.test.tsx" ]; then
   export S1_FAKE_CLONE_STALL=1
 fi
 case "$file" in
-  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx)
+  app/App.test.tsx|app/visual/settings.test.tsx|app/visual/commit-writing.test.tsx|app/visual/github-app-sign-in.test.tsx)
     export S1_TEST_ACP_REGISTRY_EXECUTABLE="$root/crates/s1-daemon/tests/fixtures/acp-registry/agent.py"
     export GH_CONFIG_DIR="$work/gh"
     unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN

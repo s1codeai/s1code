@@ -1,18 +1,19 @@
 import { resource, View } from "nsh";
 import { t } from "nsh/i18n";
 import { discoverSourceControl } from "../../../store/settings";
-import { localOnline } from "../../../store/session";
+import { localOnline, settings } from "../../../store/session";
 import type { SourceControlAuthStatus, SourceControlGitHubView, SourceControlToolView } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { SettingGroup, SettingRow, SettingsHeader } from "../../../ui/Setting";
 import { Txt } from "../../../ui/Txt";
 import { Row, settingText } from "../rows";
 import { CommitWriting, commitWritingRows } from "./CommitWriting";
+import { GitHubAppSignIn, githubAppEntry } from "./GitHubAppSignIn";
 
 const gitEntry = settingText("settings.sourceControl.git");
 const githubEntry = settingText("settings.sourceControl.github");
 
-export const sourceControlRows = () => [gitEntry, githubEntry, ...commitWritingRows()];
+export const sourceControlRows = () => [gitEntry, githubEntry, ...(settings().githubAppConfigured ? [githubAppEntry] : []), ...commitWritingRows()];
 
 const authLabels: Record<SourceControlAuthStatus, () => string> = {
   authenticated: () => t("settings.sourceControl.signedIn"),
@@ -92,6 +93,9 @@ export function SourceControlPage() {
           >
             <Txt size="small" tone="3">{installStatus(github().cli)}</Txt>
           </Row>
+          <If when={github().appSignIn}>
+            <GitHubAppSignIn signedIn={github().appSession} account={github().account} onChanged={() => scan.refetch()} />
+          </If>
         </SettingGroup>
       }</If>
       <CommitWriting />

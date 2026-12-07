@@ -12,6 +12,9 @@ WEB = f"https://github.com/{REPO}"
 API = f"/repos/{REPO}"
 LOGIN = "s1-test"
 TOKEN = "s1-test-github-token"
+APP_TOKEN = "s1-test-app-token"
+REFRESH_TOKEN = "s1-test-app-refresh"
+REFRESHED_APP_TOKEN = "s1-test-app-token-rotated"
 JOB = 11
 RUN = 10
 SHA = "a" * 40
@@ -521,7 +524,10 @@ class GitHubHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 1024 * 1024:
                 raise ValueError
-            body = json.loads(self.rfile.read(length)) if length else {}
+            data = self.rfile.read(length) if length else b""
+            if self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                return {key: values[-1] for key, values in parse_qs(data.decode()).items()}
+            body = json.loads(data) if data else {}
             if not isinstance(body, dict):
                 raise ValueError
             return body
@@ -561,6 +567,14 @@ class GitHubHandler(BaseHTTPRequestHandler):
         if key == "POST /_s1/scenario":
             return 200, repo.scenario(payload), None
         auth = self.headers.get("Authorization")
+        flow = repo.values.get("device_flow")
+        if flow is not None:
+            if key in {"POST /login/device/code", "POST /login/oauth/access_token"}:
+                if auth is not None or not payload.get("client_id"):
+                    raise FixtureError(400, "invalid device request")
+                return 200, self.device_flow(flow, key, payload), None
+            if auth in {f"Bearer {APP_TOKEN}", f"Bearer {REFRESHED_APP_TOKEN}"}:
+                return self.app_reply(key, repo)
         if auth != f"Bearer {TOKEN}":
             raise FixtureError(401, "Bad credentials")
         if key == "POST /graphql":
@@ -574,6 +588,42 @@ class GitHubHandler(BaseHTTPRequestHandler):
             return 200, diff, None
         status, body = repo.rest(self.command, url.path, parse_qs(url.query), payload)
         return status, body, None
+
+    def device_flow(self, flow, key, payload):
+        if key == "POST /login/device/code":
+            return {"device_code": "s1-private-device-code", "user_code": "TEST-4321",
+                    "verification_uri": "https://github.com/login/device", "expires_in": 600, "interval": 1}
+        if payload.get("grant_type") == "refresh_token":
+            if payload.get("refresh_token") != REFRESH_TOKEN:
+                return {"error": "bad_refresh_token"}
+            flow["refreshes"] = flow.get("refreshes", 0) + 1
+            return {"access_token": REFRESHED_APP_TOKEN, "expires_in": 3600,
+                    "refresh_token": REFRESH_TOKEN, "refresh_token_expires_in": 86400}
+        if payload.get("grant_type") != "urn:ietf:params:oauth:grant-type:device_code" \
+                or payload.get("device_code") != "s1-private-device-code":
+            return {"error": "incorrect_device_code"}
+        if flow["mode"] != "approved":
+            return {"error": flow["mode"]}
+        return {"access_token": APP_TOKEN, "expires_in": flow.get("expires_in", 3600),
+                "refresh_token": REFRESH_TOKEN, "refresh_token_expires_in": 86400}
+
+    def app_reply(self, key, repo):
+        if key == "GET /user":
+            return 200, {"login": "s1-app-account"}, None
+        if key == "GET /user/installations":
+            return 200, {"installations": [
+                {"id": 1, "repository_selection": "all", "account": {"login": "s1-all"}},
+                {"id": 2, "repository_selection": "selected", "account": {"login": LOGIN}},
+            ]}, None
+        if key == "GET /user/installations/2/repositories":
+            return 200, {"repositories": [{"full_name": "s1-test/app-covered"}]}, None
+        if key == "GET /repos/s1-test/app-covered":
+            return 200, repository_info("s1-test/app-covered"), None
+        if key == f"GET {API}":
+            raise FixtureError(403, "Resource not accessible by integration")
+        if key == "POST /user/repos" or key.endswith("/repos"):
+            raise FixtureError(403, "App cannot create repositories")
+        raise FixtureError(404, "Repository not found")
 
     do_GET = dispatch
     do_POST = dispatch

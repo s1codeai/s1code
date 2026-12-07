@@ -448,6 +448,7 @@ op_table! {
     SourceControlSignInStart = "sourceControl.signInStart": SourceControlSignInInput => SourceControlSignInPrompt;
     SourceControlSignInWait = "sourceControl.signInWait": SourceControlSignInInput => SourceControlSignInResult;
     SourceControlSignInCancel = "sourceControl.signInCancel": SourceControlSignInInput => Empty;
+    SourceControlSignOut = "sourceControl.signOut": SourceControlSignInInput => Empty;
     SourceControlAppAccessGet = "sourceControl.appAccess": SourceControlAppAccessInput => SourceControlAppAccess;
     UsageSummaryGet = "usage.summary": UsageSummaryParams => UsageSummary;
 
