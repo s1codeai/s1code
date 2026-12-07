@@ -14,7 +14,9 @@ for (const locale of ["en", "zh-CN"]) {
     await app.waitFor("id:changes-git-action-primary");
     if (locale === "en") {
       await app.press("id:changes-git-action-primary");
-      await app.waitFor("id:git-commit-dialog");
+      const message = "id:git-commit-dialog >> id:git-commit-message";
+      await app.waitFor(message);
+      await app.hover(message);
       await app.screenshot("app/shots/git-pr-after-en.png");
       await app.press("id:git-commit-confirm");
       await app.waitFor("id:pr-description");
