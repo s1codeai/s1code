@@ -80,7 +80,7 @@
 
 > 本节由 `cargo xtask roadmap` 从 [`docs/roadmap/`](./roadmap/) 生成，请勿手改。当前为 **r11「路线图条目指向当前路径」**（已采纳，2026-12-07）。可视化页面：[roadmap/index.html](./roadmap/index.html)。
 
-**窗口内总进度**：🔄 进行中 · 已完成 86/149，进行中 3。
+**窗口内总进度**：🔄 进行中 · 已完成 87/149，进行中 3。
 
 ### 执行顺序
 
@@ -90,7 +90,7 @@
 | [M2：收口：编排客户端闭环与 Web 开发链路](#m2收口编排客户端闭环与-web-开发链路) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 11/11 |
 | [M5：检查点服务：变更、检查点与回退](#m5检查点服务变更检查点与回退) | 关键路径 | 第 1 周（12-01 → 12-07） | M11 | ✅ 已完成 · 已完成 8/8 |
 | [M6：Worktree 生命周期、根目录、提交与推送](#m6worktree-生命周期根目录提交与推送) | 关键路径 | 第 1 周（12-01 → 12-07） | M5 | ✅ 已完成 · 已完成 15/15 |
-| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 8/21 |
+| [M16：Git 管理追平 T3](#m16git-管理追平-t3) | 关键路径 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 9/21 |
 | [M7：GitHub 闭环：PR、CI、监听与 Issue](#m7github-闭环prci监听与-issue) | 自动化轨道 | 第 2–5 周（12-08 → 01-04） | M6 | 🔄 进行中 · 已完成 3/9 |
 | [M3a：远程客户端：WebSocket、配对、Noise、Tailscale](#m3a远程客户端websocket配对noisetailscale) | 关键路径 | 第 3–4 周（12-15 → 12-28） | M2 | ⬜ 未开始 · 已完成 0/8 |
 | [M4a：S1 Connect 中继（`s1code.dev`）](#m4as1-connect-中继s1codedev) | 关键路径 | 第 4–6 周（12-22 → 01-11） | M3a | ⬜ 未开始 · 已完成 0/7 |
@@ -127,11 +127,11 @@
 | ⬜ 未开始 | `M3a.H1` | 双 Daemon 测试架与 `/remote` 场景 | `B9` |
 | ⬜ 未开始 | `M16.5` | `git.pull` 结果体 | `B1` |
 | ⬜ 未开始 | `M16.4` | 自动 pull | `B1` |
-| ⬜ 未开始 | `M16.12` | 克隆项目 | `B5` |
 | ⬜ 未开始 | `M3a.1` | 受配对保护的远程 WebSocket 监听 | `B9` |
 | ⬜ 未开始 | `M16.15` | MCP `s1_project_clone` | `B5` |
 | ⬜ 未开始 | `M7.2` | PR 与线程关联 | `B6` |
 | ⬜ 未开始 | `M16.13` | 仓库查询、新建项目与发布仓库 | `B5` |
+| ⬜ 未开始 | `M3a.7` | `s1-daemon service` 常驻服务 | `B10` |
 
 ### 并行开发块
 
@@ -142,7 +142,7 @@
 | `B1` 状态与远端同步 | 🔄 进行中 · 已完成 1/4 | `B0` | ~~`M16.2`~~ `M16.3` `M16.5` `M16.4` | HEAD 监听、后台 fetch、自动 pull 与 `git.pull` 结果体，含对应设置与提示；Daemon 侧集中在 `git/thread_status.rs` 与新的 fetch 模块。 |
 | `B2` 分支管理 | 🔄 进行中 · 已完成 1/3 | `B0` | ~~`M16.6`~~ `M16.7` `M16.16` | 分支列表、切换、新建与分支选择器，以及分支命名模式。 |
 | `B4` Worktree 检出选项 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.17` `M16.18` `M16.19` | 子模块、稀疏检出与快速检出，集中在 worktree 准备流程；快速检出先做评估。 |
-| `B5` 克隆与新项目 | ⬜ 未开始 · 已完成 0/3 | `M16.H1` | `M16.12` `M16.15` `M16.13` | 克隆、克隆 MCP 工具、仓库查询、新建项目与发布仓库；`M16.13` 等 `M7.1` 合入后再做。 |
+| `B5` 克隆与新项目 | 🔄 进行中 · 已完成 1/3 | `M16.H1` | ~~`M16.12`~~ `M16.15` `M16.13` | 克隆、克隆 MCP 工具、仓库查询、新建项目与发布仓库；`M16.13` 等 `M7.1` 合入后再做。 |
 | `B6` GitHub 接入与 PR 关联 | 🔄 进行中 · 已完成 2/5 | — | ~~`M7.H1`~~ ~~`M7.1`~~ `M7.2` `M16.14` `M16.20` | 假 GitHub、Forge 模块与内存凭证、PR 关联，以及建在其上的用 PR 开线程与 GitHub App 登录。 |
 | `B7` PR 创建、唤醒与面板 | ⬜ 未开始 · 已完成 0/4 | `M7.2`、`M16.9` | `M7.3` `M7.4` `M7.5` `M7.7` | 创建 PR、PR 唤醒轮询、PR 面板与合并、PR 栈。 |
 | `B8` 工具目录与 Issue | 🔄 进行中 · 已完成 1/2 | — | ~~`M7.H2`~~ `M7.6` | 编排工具目录对齐 T3，以及 Issue 关联与工具；`M7.H2` 可直接开工，`M7.6` 涉及全栈，需等 `M7.1` 合入。 |
@@ -315,7 +315,7 @@ flowchart LR
 
 ### M16：Git 管理追平 T3
 
-**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 8/21
+**轨道**：关键路径 · **周次**：第 2–5 周（12-08 → 01-04） · **依赖**：M6 · **进度**：🔄 进行中 · 已完成 9/21
 
 **目标。** s1code 的 Git 管理能力与 T3 `9d4413a` 对齐（限于 GitHub，保留 token 不落盘等既定偏离）：T3 有的仓库、分支、远端与 GitHub 仓库管理能力全部具备，日常 Git 操作无需回到终端或 T3。
 
@@ -335,7 +335,7 @@ flowchart LR
 | ✅ 已完成 | `M16.9` | **Daemon 侧组合动作**：照 T3 `git.runStackedAction`：一次调用完成 `commit`、`push` 或 `commit_push`，结果按 `branch`、`commit`、`push` 三段返回，客户端断线时动作仍由 Daemon 走完；枚举预留 `create_pr` 与 `commit_push_pr` 供 `M7.3` 实现；旧的分立调用在同一 PR 删除<br>[PR](https://github.com/s1codeai/s1code/pull/58) | M | P、D、C、A |
 | ✅ 已完成 | `M16.10` | **`git init` 入口**：照 T3 `vcs.init`：非仓库项目的快捷操作变为「Initialize」，入口在详情卡 Git 行、`⌘K` 与新对话页的非仓库提示处<br>[PR](https://github.com/s1codeai/s1code/pull/61) | S | P、D、C、A |
 | ✅ 已完成 | `M16.11` | **提交写作风格与写作模型**：照 T3 `sourceControlWritingStyle` 与 `sourceControlWriterModelSelection`：`repo_conventions`、`conventional_commits`、`custom` 三种模式加自定义指令，并可单独选择生成提交信息的模型；本项只作用于提交信息；PR 模板归 `M7.3`，评审导览不在范围内（见 M7 砍掉清单）<br>[PR](https://github.com/s1codeai/s1code/pull/64) | S | P、D、A |
-| ⬜ 未开始 | `M16.12` | **克隆项目**：照 T3 `projectClone.*` 与 `ProjectCloneTracker`：开始、取消、重试与带快照的进度事件（阶段、百分比、20 秒无输出标 `stalled`）；目标目录须不存在或为空；取消或失败只删含 `.git` 的残留；URL 凭证脱敏；自动选择的 SSH 被拒时回退 HTTPS；默认目录与 ghq 布局照 T3 `addProjectBaseDirectory`、`ghqCloneLayout`；入口为左栏「添加项目」、`⌘K`、新对话页项目选择器与空状态页；`owner/repo` 简写随 `M16.13` | L | P、D、C、N、A |
+| ✅ 已完成 | `M16.12` | **克隆项目**：照 T3 `projectClone.*` 与 `ProjectCloneTracker`：开始、取消、重试与带快照的进度事件（阶段、百分比、20 秒无输出标 `stalled`）；目标目录须不存在或为空；取消或失败只删含 `.git` 的残留；URL 凭证脱敏；自动选择的 SSH 被拒时回退 HTTPS；默认目录与 ghq 布局照 T3 `addProjectBaseDirectory`、`ghqCloneLayout`；入口为左栏「添加项目」、`⌘K`、新对话页项目选择器与空状态页；`owner/repo` 简写随 `M16.13`<br>[PR](https://github.com/s1codeai/s1code/pull/70) | L | P、D、C、N、A |
 | ⬜ 未开始 | `M16.13` | **仓库查询、新建项目与发布仓库**：照 T3 `sourceControl.lookupRepository`、`projects.createNew` 与 `sourceControl.publishRepository`：新建项目建目录、`git init` 与首个提交；发布在 GitHub 建仓库、添加远端并推送，空仓库返回 `remote_added`；快捷操作 `NoRemote` 改为可点的「Publish repository」；依赖 `M7.1` | L | P、D、C、N、A |
 | ⬜ 未开始 | `M16.14` | **用 PR 开线程**：照 T3 `git.resolvePullRequest`、`git.preparePullRequestThread` 与 `PullRequestThreadDialog`：接受 PR 链接、`gh pr checkout` 命令与 `#N`，在本机或新 worktree 检出 PR 分支；本机模式先过共享检出保护并拒绝有已跟踪改动的检出；入口为分支选择器里的 PR 引用条目（需 `M16.7`）与 `⌘K`；依赖 `M7.1`、`M7.2` | M | P、D、C、N、A |
 | ⬜ 未开始 | `M16.15` | **MCP `s1_project_clone`**：照 T3 `t3_project_clone` 挂载克隆工具并带入 T3 指令文本，更新预算基线（规则 4）；与 `M7.H2` 的工具目录对齐同批或紧随其后 | S | D、evals |
