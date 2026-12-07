@@ -72,7 +72,7 @@ fn parse_registered(listing: &str) -> Vec<Registered> {
                 } else if let Some(reason) = field.strip_prefix("locked ") {
                     entry.lock = Some(reason.to_owned());
                 }
-                entry.prunable |= field.starts_with("prunable");
+                entry.prunable |= field == "prunable" || field.starts_with("prunable ");
             }
             Some(entry)
         })
@@ -462,6 +462,16 @@ pub(crate) mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn only_the_prunable_attribute_marks_an_entry_prunable() {
+        let listing = "worktree /a\0prunable\0\0worktree /b\0prunable-later\0\0";
+        let prunable: Vec<bool> = parse_registered(listing)
+            .iter()
+            .map(|entry| entry.prunable)
+            .collect();
+        assert_eq!(prunable, [true, false]);
     }
 
     #[test]

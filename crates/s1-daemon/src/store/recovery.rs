@@ -77,16 +77,13 @@ impl Store {
         thread: &ThreadId,
         turn: &TurnId,
     ) -> StoreResult<Vec<Item>> {
-        let items: Vec<Item> = row::json_list(
+        row::json_filter_map(
             &self.conn.locked(),
             "SELECT payload_json FROM thread_items WHERE thread_id = ?1 AND turn_id = ?2
              ORDER BY first_seq",
             params![thread.as_str(), turn.as_str()],
-        )?;
-        Ok(items
-            .into_iter()
-            .filter(|item| !item.status.is_terminal())
-            .collect())
+            |item: Item| (!item.status.is_terminal()).then_some(item),
+        )
     }
 
     pub(super) fn open_turn(&self, thread: &ThreadId) -> StoreResult<Option<TurnId>> {

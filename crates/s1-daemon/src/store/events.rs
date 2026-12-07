@@ -5,9 +5,10 @@ fn projected_items<P: rusqlite::Params>(
     sql: &str,
     params: P,
 ) -> StoreResult<Vec<Item>> {
-    let mut items: Vec<Item> = row::json_list(conn, sql, params)?;
-    items.iter_mut().for_each(tool_images::project_item);
-    Ok(items)
+    row::json_filter_map(conn, sql, params, |mut item: Item| {
+        tool_images::project_item(&mut item);
+        Some(item)
+    })
 }
 
 impl Store {
@@ -70,22 +71,20 @@ impl Store {
         after_seq: u64,
         limit: u32,
     ) -> StoreResult<Vec<(u64, ThreadEvent)>> {
-        let rows: Vec<(u64, String)> = row::list(
+        row::list_with(
             &self.conn.locked(),
             "SELECT seq, payload_json FROM thread_events
              WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
             params![thread.as_str(), row::to_db(after_seq), limit],
-            |r| Ok((r.unsigned(0)?, r.get(1)?)),
-        )?;
-        let mut out = Vec::new();
-        for (seq, json) in rows {
-            let mut event = serde_json::from_str(&json)?;
-            if let ThreadEvent::Item { item } = &mut event {
-                tool_images::project_item(item);
-            }
-            out.push((seq, event));
-        }
-        Ok(out)
+            |r| Ok((r.unsigned(0)?, r.get::<_, String>(1)?)),
+            |(seq, json)| {
+                let mut event = serde_json::from_str(&json)?;
+                if let ThreadEvent::Item { item } = &mut event {
+                    tool_images::project_item(item);
+                }
+                Ok(Some((seq, event)))
+            },
+        )
     }
 
     pub fn event_count_after(&self, thread: &ThreadId, after_seq: u64) -> StoreResult<u64> {
