@@ -1,5 +1,28 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 
+test("global search opens the Git fetch interval setting and saves changes", async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const openFetchSetting = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Git fetch interval");
+    await id("search-dialog").getByText("Git fetch interval", { exact: true }).click();
+    await expect(id("settings-page-environment")).toBeVisible();
+  };
+  await page.goto("/");
+  await openFetchSetting();
+  const input = id("setting-git-fetch-interval").locator("input");
+  await expect(input).toHaveValue("30");
+  await input.fill("0");
+  await input.press("Enter");
+  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await openFetchSetting();
+  await expect(input).toHaveValue("0");
+  await input.fill("30");
+  await input.press("Enter");
+  await expect(page.getByText("Setting saved", { exact: true })).toBeVisible();
+});
+
 test("source control loads and rescans through the Web connection", async ({ page }) => {
   const socketReady = page.waitForEvent("websocket", (socket) => socket.url().includes("/s1-dev/socket?"));
   await page.goto("/");

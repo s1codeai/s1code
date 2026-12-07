@@ -23,6 +23,9 @@ impl Engine {
     }
 
     fn apply_settings_change(self: &Arc<Self>, change: crate::settings::Change) {
+        self.shared
+            .fetches
+            .set_interval(change.settings.git.automatic_git_fetch_interval);
         self.hub().publish_env(&EnvEvent::SettingsChanged {
             settings: Box::new(change.settings.clone()),
         });

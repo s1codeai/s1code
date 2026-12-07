@@ -18,7 +18,7 @@ use s1_protocol::ops::{
     VcsListRefs, VcsSwitchRef, WorkspaceEntriesList, WorkspaceSearchQuery,
 };
 use s1_protocol::rpc::EventFrame;
-use s1_protocol::settings::SettingsUpdateParams;
+use s1_protocol::settings::{GitFetchInterval, SettingsUpdateParams};
 use s1_protocol::workbench::{
     DiffScope, EditorKind, EditorOpenParams, EntryKind, GitCommitsParams, GitDiff, GitDiffParams,
     GitFileStatus, ThreadSelectBranchParams, VcsCreateRefParams, VcsListRefsParams,
@@ -724,6 +724,83 @@ async fn subscribed_checkout_publishes_external_branch_switches() {
     );
     git(h.dir.path(), &["switch", "--detach"]);
     assert_eq!(h.branch_update(None).await.branch.as_deref(), Some("feat"));
+}
+
+#[tokio::test]
+async fn background_fetch_starts_on_a_visible_checkout_when_enabled() {
+    let origin = tempfile::tempdir().unwrap();
+    git(origin.path(), &["init", "--bare", "-q", "-b", "main"]);
+    let mut h = setup(|root| {
+        repo(root);
+        git(
+            root,
+            &["remote", "add", "origin", origin.path().to_str().unwrap()],
+        );
+        git(root, &["push", "-q", "-u", "origin", "main"]);
+        git(root, &["push", "-q", "origin", "feat:staging"]);
+        git(root, &["switch", "main"]);
+    })
+    .await;
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    git(
+        origin.path(),
+        &["update-ref", "refs/heads/main", "refs/heads/staging"],
+    );
+    h.subscribe().await;
+    let initial = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.has_upstream)
+        })
+        .await;
+    let status = initial.git_status.unwrap();
+    assert_eq!(status.behind, 0);
+    assert_eq!(status.refs_revision, None);
+    h.client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval::default()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let updated = h
+        .thread_update(|thread| {
+            thread
+                .git_status
+                .as_ref()
+                .is_some_and(|status| status.behind == 1 && status.refs_revision.is_some())
+        })
+        .await;
+    assert_eq!(updated.branch.as_deref(), Some("main"));
+    let revision = updated.git_status.unwrap().refs_revision;
+    let settings = h
+        .client
+        .request::<SettingsUpdate>(&SettingsUpdateParams {
+            automatic_git_fetch_interval: Some(GitFetchInterval(0)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        settings.git.automatic_git_fetch_interval,
+        GitFetchInterval(0)
+    );
+    let status = h
+        .client
+        .request::<s1_protocol::ops::GitStatusRefresh>(&h.thread_ref())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.refs_revision, revision);
+    assert_eq!(status.behind, 1);
 }
 
 #[tokio::test]
