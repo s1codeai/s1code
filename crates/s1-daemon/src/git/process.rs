@@ -1,19 +1,18 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use crate::process::capture::{ExchangeError, Limits, exchange};
+use crate::process::kill_group;
 use tokio::process::{Child, Command};
 use tokio::sync::Semaphore;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 1_000_000;
-const TRUNCATED_MARKER: &[u8] = b"\n\n[truncated]";
 const CONCURRENCY: usize = 8;
 const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
-const READ_CHUNK_BYTES: usize = 64 * 1024;
 const COUNT_KEY: &str = "GIT_CONFIG_COUNT";
 
 const REPOSITORY_SELECTORS: [&str; 6] = [
@@ -245,15 +244,22 @@ impl GitCommand {
         }
         let mut child = command.spawn().map_err(|err| spawn_error(err, &self.cwd))?;
         let result = {
-            let output = exchange(
-                &mut child,
-                self.stdin,
-                Limits {
-                    bytes: self.max_output_bytes,
-                    marker: self.truncation_marker,
-                    keep: self.keep_record,
-                },
-            );
+            let output = async {
+                exchange(
+                    &mut child,
+                    self.stdin,
+                    Limits {
+                        bytes: self.max_output_bytes,
+                        marker: self.truncation_marker,
+                        keep: self.keep_record,
+                    },
+                )
+                .await
+                .map_err(|error| match error {
+                    ExchangeError::Stdin(e) => GitProcessError::Stdin(e),
+                    ExchangeError::Read(e) => GitProcessError::Read(e),
+                })
+            };
             let timed = async {
                 match self.timeout {
                     Some(timeout) => tokio::time::timeout(timeout, output)
@@ -274,12 +280,8 @@ impl GitCommand {
             result,
             Err(GitProcessError::Timeout(_) | GitProcessError::Cancelled)
         ) {
-            if grouped && let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(pid),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-                let _ = child.wait().await;
+            if grouped {
+                kill_group(&mut child).await;
             } else {
                 terminate(&mut child).await;
             }
@@ -340,99 +342,6 @@ fn spawn_error(err: io::Error, cwd: &Path) -> GitProcessError {
         io::ErrorKind::NotFound => GitProcessError::NotInstalled,
         _ => GitProcessError::Spawn(err),
     }
-}
-
-#[derive(Default)]
-struct Captured {
-    bytes: Vec<u8>,
-    truncated: bool,
-}
-
-#[derive(Clone, Copy)]
-struct Limits {
-    bytes: usize,
-    marker: bool,
-    keep: Option<fn(&[u8]) -> bool>,
-}
-
-async fn exchange(
-    child: &mut Child,
-    input: Option<Vec<u8>>,
-    limits: Limits,
-) -> Result<(ExitStatus, Captured, Captured), GitProcessError> {
-    let stdin = child.stdin.take();
-    let write = async move {
-        if let (Some(mut pipe), Some(bytes)) = (stdin, input) {
-            pipe.write_all(&bytes).await?;
-            pipe.shutdown().await?;
-        }
-        Ok::<(), io::Error>(())
-    };
-    let (written, stdout, stderr) = tokio::join!(
-        write,
-        capture(child.stdout.take(), limits),
-        capture(
-            child.stderr.take(),
-            Limits {
-                keep: None,
-                ..limits
-            }
-        ),
-    );
-    written.map_err(GitProcessError::Stdin)?;
-    let stdout = stdout.map_err(GitProcessError::Read)?;
-    let stderr = stderr.map_err(GitProcessError::Read)?;
-    let status = child.wait().await.map_err(GitProcessError::Read)?;
-    Ok((status, stdout, stderr))
-}
-
-impl Captured {
-    fn push(&mut self, bytes: &[u8], limit: usize) {
-        let room = limit.saturating_sub(self.bytes.len());
-        if bytes.len() > room {
-            self.truncated = true;
-        }
-        self.bytes
-            .extend_from_slice(&bytes[..bytes.len().min(room)]);
-    }
-}
-
-async fn capture(stream: Option<impl AsyncRead + Unpin>, limits: Limits) -> io::Result<Captured> {
-    let Some(mut stream) = stream else {
-        return Ok(Captured::default());
-    };
-    let mut captured = Captured::default();
-    let mut record = Vec::new();
-    let mut chunk = vec![0; READ_CHUNK_BYTES];
-    loop {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            break;
-        }
-        let Some(keep) = limits.keep else {
-            captured.push(&chunk[..read], limits.bytes);
-            continue;
-        };
-        for piece in chunk[..read].split_inclusive(|byte| *byte == 0) {
-            record.extend_from_slice(piece);
-            if record.last() == Some(&0) {
-                if keep(&record[..record.len() - 1]) {
-                    captured.push(&record, limits.bytes);
-                }
-                record.clear();
-            }
-        }
-    }
-    if let Some(keep) = limits.keep
-        && !record.is_empty()
-        && keep(&record)
-    {
-        captured.push(&record, limits.bytes);
-    }
-    if captured.truncated && limits.marker {
-        captured.bytes.extend_from_slice(TRUNCATED_MARKER);
-    }
-    Ok(captured)
 }
 
 async fn terminate(child: &mut Child) {
@@ -618,7 +527,9 @@ mod tests {
             marker: false,
             keep: Some(|record: &[u8]| record.first() == Some(&b'k')),
         };
-        let captured = capture(Some(input.as_slice()), limits).await.unwrap();
+        let captured = crate::process::capture::capture(Some(input.as_slice()), limits)
+            .await
+            .unwrap();
         assert!(!captured.truncated);
         let kept: Vec<&[u8]> = captured
             .bytes

@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use s1_daemon::agent::launcher::Launcher;
 use s1_daemon::engine::{DaemonPaths, Engine, RESTART_EXIT_STATUS};
 use s1_daemon::rpc::server;
+use s1_daemon::service::{self, ServiceCommand};
 use s1_daemon::settings::SettingsStore;
 use s1_daemon::store::Store;
 use s1_protocol::model::AgentKind;
@@ -41,6 +42,8 @@ enum Cmd {
         #[arg(long)]
         supervised: bool,
     },
+    #[command(subcommand, about = "Manage the daemon as a user service")]
+    Service(ServiceCommand),
     Agents,
     Chat {
         #[arg(long)]
@@ -202,18 +205,30 @@ async fn main() -> anyhow::Result<ExitCode> {
         None
     };
     let home = home_dir(cli.home)?;
-    let socket = cli.socket.unwrap_or_else(|| default_socket_path(&home));
+    let default_socket = default_socket_path(&home);
+    let socket = cli.socket.as_deref().unwrap_or(&default_socket);
     match cli.command {
         Cmd::AcpMcpStdio => Ok(ExitCode::SUCCESS),
         Cmd::Serve { supervised, .. } => {
             serve(
                 &home,
-                &socket,
+                socket,
                 supervised,
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
             )
             .await
+        }
+        Cmd::Service(action) => {
+            let status = service::run(action, &home, cli.socket.as_deref()).await?;
+            println!(
+                "unit: {}\ninstalled: {}\nloaded: {}\nrunning: {}",
+                status.path.display(),
+                status.installed,
+                status.loaded,
+                status.running
+            );
+            Ok(ExitCode::SUCCESS)
         }
         Cmd::Agents => {
             let launcher = launcher(&home, child_env(), false)?;
@@ -238,7 +253,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             prompt,
         } => {
             cli::chat::chat(
-                &socket,
+                socket,
                 cli::chat::ChatRequest {
                     agent: &agent,
                     model,

@@ -62,7 +62,7 @@ memchr = "2"
 tempfile.workspace = true
 
 [dev-dependencies]
-s1-provider = { workspace = true, features = ["fake-agent"] }
+s1-provider = { workspace = true, features = ["fake-agent", "testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

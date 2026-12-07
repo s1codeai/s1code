@@ -67,6 +67,57 @@ jobs:
       - run: node --test scripts/web-daemon.test.mjs scripts/dev-instance.test.mjs
       - run: python3 -m unittest discover -s scripts -p test_fake_github.py
 
+  daemon-musl:
+    name: Static daemon (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      TARGET_CC: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build daemon with musl
+        run: |
+          cargo tree --locked --color never --target "$TARGET" -p s1-daemon -e normal,build --prefix none > "$RUNNER_TEMP/daemon-deps"
+          if grep -E '^openssl(-sys)? v' "$RUNNER_TEMP/daemon-deps"; then
+            exit 1
+          fi
+          cargo build --locked --release --target "$TARGET" -p s1-daemon
+      - name: Verify and archive static daemon
+        run: |
+          binary="target/$TARGET/release/s1-daemon"
+          readelf -lW "$binary" > "$RUNNER_TEMP/segments"
+          readelf -dW "$binary" > "$RUNNER_TEMP/dynamic"
+          if grep -w INTERP "$RUNNER_TEMP/segments" || grep -F '(NEEDED)' "$RUNNER_TEMP/dynamic"; then
+            exit 1
+          fi
+          "$binary" --version
+          "$binary" --help
+          tar -czf "s1-daemon-$TARGET.tar.gz" -C "target/$TARGET/release" s1-daemon
+          sha256sum "s1-daemon-$TARGET.tar.gz" > "s1-daemon-$TARGET.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s1-daemon-${{ matrix.target }}
+          path: s1-daemon-${{ matrix.target }}.tar.gz*
+          if-no-files-found: error
+
   app:
     name: App
     needs: changes
@@ -127,7 +178,7 @@ jobs:
   check:
     name: Check
     if: always()
-    needs: [changes, rust, app]
+    needs: [changes, rust, daemon-musl, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -138,6 +189,7 @@ jobs:
           echo "$RESULTS" | jq -e '
             .changes.result == "success"
             and .rust.result == "success"
+            and .["daemon-musl"].result == "success"
             and (.app.result == "success"
               or (.app.result == "skipped" and .changes.outputs.app == "false"))
           ' > /dev/null

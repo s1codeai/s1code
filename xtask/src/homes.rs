@@ -47,6 +47,15 @@ const HOMES: &[Home] = &[
         fix: "start git through `crate::git::process::GitCommand`",
     },
     Home {
+        name: "service-manager-command",
+        pattern: r#""(?:[^"\s]*/)?(?:busctl|launchctl|systemctl)""#,
+        scan: &["crates/s1-daemon/src"],
+        extensions: RUST,
+        code: Code::All,
+        homes: &["crates/s1-daemon/src/process.rs"],
+        fix: "invoke service managers through the bounded crate::process gateway",
+    },
+    Home {
         name: "path-search",
         pattern: r"\benv::(split_paths|join_paths)\b",
         scan: &["crates/s1-daemon/src"],

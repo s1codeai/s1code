@@ -61,6 +61,7 @@ Standing exceptions:
 | :--- | :--- | :--- |
 | `Changes` | always | Decides whether `App` runs; fails open |
 | `Rust` | always | `cargo xtask ci` |
+| `Static daemon` | always, on x86-64 and ARM64 Linux | Builds the musl release, checks the ELF dependencies, runs the CLI, and uploads an executable archive and SHA-256 checksum per target |
 | `App` | when `app/`, the crates `s1-native` uses, `s1-daemon`, `s1-provider`, the app checks in `xtask`, a root lockfile, or the workflow changed | `cargo xtask check-app`, then the browser suite |
 
 - No macOS runners: hosted macOS arm64 runners repeatedly failed to pick up jobs. NSH's headless test runner depends on no platform crate, so `check-app` gives the same result on Linux.
@@ -79,6 +80,8 @@ S1_FAKE_AGENT=1 ./target/debug/s1-daemon serve
 
 - Data directories separate builds: release `~/.s1code/`, release with `fake-agent` (Demo) `~/.s1code-demo/`, every debug build `~/.s1code-dev/`. Tests point `S1_HOME` at a short temporary directory first; macOS socket paths cap near 104 bytes.
 - The daemon CLI ignores `S1_SOCKET`; pass `--socket` to both `serve` and `chat` for a custom path.
+- `s1-daemon [--home DIR] [--socket PATH] service install|status|uninstall` manages one service per user. Install from the binary you intend to keep. The unit records its absolute path and data home. Status prints the unit path and the installed, loaded, and running states. Use the same data home to update or uninstall it.
+- The macOS LaunchAgent starts at GUI login. The Linux systemd user service starts with the user manager. For startup at boot and continued operation after logout, the administrator can enable lingering with `loginctl enable-linger USER`.
 - `S1_LOG=s1_daemon=debug,s1_claude=debug` sets log levels. `S1_LOG=permission=info` shows auto-allowed approvals.
 - With `fake-agent`, `S1_FAKE_AGENT=1` registers only the Fake agent and `mixed` adds the real ones. Pick a scenario in the model picker or with `chat --model <id>`; messages are ordinary input. `S1_FAKE_START_FAILURE=1` exercises a provider start failure.
 - `chat` creates a thread, sends one message, prints items as `action code + target`, and exits when the turn ends. `--approve once|session|deny` answers approvals.
