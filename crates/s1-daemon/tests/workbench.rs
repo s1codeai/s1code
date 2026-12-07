@@ -673,8 +673,16 @@ async fn picker_reuses_a_verified_worktree_and_remembers_intentional_local_branc
     let drift = h.branch_update(Some("external")).await;
     assert_eq!(drift.local_checkout_branch.as_deref(), Some("main"));
     h.client.request::<ThreadSelectBranch>(&main).await.unwrap();
-    let restored = h.branch_update(Some("main")).await;
+    let restored = h
+        .thread_update(|thread| thread.branch.as_deref() == Some("main"))
+        .await;
     assert_eq!(restored.local_checkout_branch.as_deref(), Some("main"));
+    assert!(
+        restored
+            .git_status
+            .as_ref()
+            .is_none_or(|status| status.branch.as_deref() == Some("main"))
+    );
 
     h.client
         .request::<ThreadSelectBranch>(&topic)

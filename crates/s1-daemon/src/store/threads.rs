@@ -373,7 +373,7 @@ impl Store {
         let changed = self.conn.locked().execute(
             "UPDATE threads SET worktree_path = ?3, branch = ?4,
                 local_checkout_branch = CASE WHEN ?3 IS NULL THEN ?4 ELSE NULL END,
-                git_status = CASE WHEN worktree_path IS ?3 THEN git_status ELSE NULL END,
+                git_status = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN git_status ELSE NULL END,
                 name_worktree_branch = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN name_worktree_branch ELSE 0 END
              WHERE thread_id = ?1 AND worktree_path IS ?2 AND worktree_removed = 0
                 AND worktree_setup IS NULL AND archived_at IS NULL",
