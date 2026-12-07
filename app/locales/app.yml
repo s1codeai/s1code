@@ -4751,8 +4751,8 @@ branchPicker.empty:
   zh-CN: "未找到分支。"
 
 branchPicker.create:
-  en: 'Create new ref "%{branch}"'
-  zh-CN: "新建分支「%{branch}」"
+  en: 'Create and switch to "%{branch}"'
+  zh-CN: "新建并切换到「%{branch}」"
 
 branchPicker.more:
   en: "Load more refs"

@@ -21,7 +21,7 @@ import { ContextRow } from "./ContextRow";
 import { GitActions } from "./GitActions";
 import { DetailRow, Divider, MenuRow, SplitRow } from "./DetailsParts";
 import { canMoveToWorktree, moveThreadToWorktree } from "../sidebar/worktree";
-import { canOpenBranchPicker, openBranchPicker } from "./BranchPicker";
+import { BranchPopover, canOpenBranchPicker } from "./BranchPicker";
 
 function EnvironmentRow(props: { thread: ThreadView }) {
   const env = () => environmentOf(props.thread.envId);
@@ -156,13 +156,19 @@ function CheckoutRow(props: { thread: ThreadView }) {
               icon="branch"
               label={branch() ?? t("envbar.detached")}
               accessibilityLabel={t("branchPicker.switch")}
-              testID="details-branch-picker"
               detail={placeLabel}
               disabled={!canOpenBranchPicker(props.thread)}
               menuLabel={t("details.checkout.menu")}
               menuTestID="details-checkout-menu"
               triggerTestID="details-checkout-options"
-              onPress={() => openBranchPicker(props.thread)}
+              renderControl={(body) => (
+                <BranchPopover thread={props.thread} placement="bottom" trigger={
+                  <View testID="details-branch-picker" accessibilityLabel={t("branchPicker.switch")}
+                    class="min-w-0 flex-1" classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
+                    {body}
+                  </View>
+                } />
+              )}
             >
               {menuItems(path)}
             </SplitRow>

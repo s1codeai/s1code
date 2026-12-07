@@ -20,18 +20,23 @@ for (const locale of ["en", "zh-CN"]) {
 
     await app.press("id:details-branch-picker");
     await app.waitFor("id:branch-picker-ref-alternate");
-    await app.screenshot(`app/shots/branch-picker-open-${locale}.png`);
+    expect(app.shows("id:branch-picker-popover")).toBe(true);
+    expect(app.shows("id:branch-picker-dialog")).toBe(false);
+    await app.screenshot(`app/shots/branch-picker-open-details-${locale}.png`);
     await app.press("id:branch-picker-ref-alternate");
-    await app.waitFor("id:branch-picker-dialog", { state: "gone" });
+    await app.waitFor("id:branch-picker-popover", { state: "gone" });
     await app.waitFor("id:composer-branch-picker >> text:alternate");
 
     await app.press("id:composer-branch-picker");
     await app.waitFor("id:branch-picker-ref-alternate");
+    expect(app.shows("id:branch-picker-popover")).toBe(true);
+    await app.screenshot(`app/shots/branch-picker-open-${locale}.png`);
     const suffix = english ? "en" : "zh";
     const newBranch = `feature-demo-${suffix}`;
     await app.type("id:branch-picker-commands", `feature demo ${suffix}`);
     await app.waitFor("id:branch-picker-create");
     expect(app.texts().some((text) => text.includes(newBranch))).toBe(true);
+    if (english) await app.screenshot("app/shots/branch-picker-query-en.png");
     await app.press("id:branch-picker-create");
     await app.waitFor(`id:composer-branch-picker >> text:${newBranch}`);
 
@@ -41,6 +46,7 @@ for (const locale of ["en", "zh-CN"]) {
     await app.type("id:search-command", switchBranch);
     await app.waitFor(`id:search-dialog >> text:${switchBranch}`);
     await app.press(`id:search-dialog >> text:${switchBranch}`);
+    await app.waitFor("id:branch-picker-dialog");
     await app.waitFor("id:branch-picker-ref-main");
     await app.press("id:branch-picker-ref-main");
     await app.waitFor("id:composer-branch-picker >> text:main");

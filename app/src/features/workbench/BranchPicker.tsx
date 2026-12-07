@@ -1,4 +1,4 @@
-import { resource, signal, View } from "nsh";
+import { resource, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
 import { copyText } from "../../shared/feedback";
@@ -10,12 +10,13 @@ import { Button } from "../../ui/Button";
 import { CommandPalette, type CommandItem } from "../../ui/CommandPalette";
 import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
-import { Pressable } from "../../ui/Pressable";
+import { Popover } from "../../ui/Popover";
 import { ContextMenu, MenuItem } from "../../ui/Menu";
 import { showToast } from "../../ui/Toast";
 import { Txt } from "../../ui/Txt";
 
 const target = signal<ThreadRef | null>(null);
+const contextTarget = signal<ThreadRef | null>(null);
 const createItem = "create";
 const moreItem = "more";
 const retryItem = "retry";
@@ -38,6 +39,10 @@ export function canOpenBranchPicker(thread: ThreadView): boolean {
 
 export function openBranchPicker(thread: ThreadView) {
   if (canOpenBranchPicker(thread)) target.set({ envId: thread.envId, threadId: thread.threadId });
+}
+
+export function requestAnchoredBranchPicker(thread: ThreadView) {
+  if (canOpenBranchPicker(thread)) contextTarget.set({ envId: thread.envId, threadId: thread.threadId });
 }
 
 async function choose(thread: ThreadRef, name: string, create: boolean): Promise<boolean> {
@@ -68,7 +73,7 @@ function BranchRow(props: { entry: BranchEntryView }) {
   );
 }
 
-function Picker(props: { checkout: ThreadRef }) {
+function Picker(props: { checkout: ThreadRef; anchored?: boolean; close: () => void }) {
   const query = signal("");
   const thread = () => threadOf(props.checkout.threadId, props.checkout.envId);
   const key = () => {
@@ -78,10 +83,9 @@ function Picker(props: { checkout: ThreadRef }) {
       : null;
   };
   const page = resource(key, (_, request) => loadBranchPicker(props.checkout, query(), false, request.refetching || !query().trim()));
-  const close = () => { if (target() === props.checkout) target.set(null); };
   const selecting = task(async (name: string, create: boolean) => {
     const active = thread();
-    if (active && canOpenBranchPicker(active) && await choose(props.checkout, name, create)) close();
+    if (active && canOpenBranchPicker(active) && await choose(props.checkout, name, create)) props.close();
   });
   const loadMore = task(async () => {
     const current = key();
@@ -115,7 +119,8 @@ function Picker(props: { checkout: ThreadRef }) {
   return (
     <CommandPalette
       open
-      testID="branch-picker-dialog"
+      anchored={props.anchored}
+      testID={props.anchored ? "branch-picker-popover" : "branch-picker-dialog"}
       listTestID="branch-picker-commands"
       items={items()}
       query={query()}
@@ -124,7 +129,7 @@ function Picker(props: { checkout: ThreadRef }) {
       placeholder={t("branchPicker.search")}
       accessibilityLabel={t("branchPicker.switch")}
       empty={<Txt tone="3">{key() ? t("branchPicker.empty") : t("failure.disconnected")}</Txt>}
-      onOpenChange={(open) => { if (!open) close(); }}
+      onOpenChange={(open) => { if (!open) props.close(); }}
       onQueryChange={(value) => query.set(value)}
       renderItem={(item) => (
         <If when={match(item.id)} else={actionRow(item.id)}>
@@ -144,24 +149,47 @@ function Picker(props: { checkout: ThreadRef }) {
 }
 
 export function BranchPickerHost() {
-  return <If when={target()}>{(value) => <Picker checkout={value()} />}</If>;
+  return <If when={target()}>{(value) => <Picker checkout={value()} close={() => target.set(null)} />}</If>;
+}
+
+export function BranchPopover(props: { thread: ThreadView; trigger: JSX.Element; placement: "top" | "bottom"; fromContext?: boolean }) {
+  const active = signal<ThreadRef | null>(null);
+  const open = (value: boolean) => {
+    if (!value) {
+      active.set(null);
+    } else if (canOpenBranchPicker(props.thread)) {
+      active.set({ envId: props.thread.envId, threadId: props.thread.threadId });
+    }
+  };
+  watch(() => [props.thread.envId, props.thread.threadId, contextTarget()] as const, ([envId, threadId, requested]) => {
+    if (props.fromContext && requested?.envId === envId && requested.threadId === threadId) {
+      contextTarget.set(null);
+      open(true);
+    }
+  });
+  return (
+    <Popover
+      open={active()?.threadId === props.thread.threadId && active()?.envId === props.thread.envId}
+      placement={props.placement}
+      onOpenChange={open}
+      trigger={props.trigger}
+    >
+      <If when={active()}>{(checkout) => <Picker checkout={checkout()} anchored close={() => open(false)} />}</If>
+    </Popover>
+  );
 }
 
 export function BranchStatus(props: { thread: ThreadView; testID: string }) {
   return (
-    <Pressable
-      shape="inline"
-      label={t("branchPicker.switch")}
-      testID={props.testID}
-      disabled={!canOpenBranchPicker(props.thread)}
-      onPress={() => openBranchPicker(props.thread)}
-    >
-      <View class="h-6 min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2">
+    <BranchPopover thread={props.thread} placement="top" fromContext trigger={
+      <View testID={props.testID} accessibilityLabel={t("branchPicker.switch")}
+        class="h-6 min-w-0 flex-row items-center gap-1 rounded-sm px-1.5 hover:bg-surface-2"
+        classList={{ "opacity-40": !canOpenBranchPicker(props.thread) }}>
         <Icon name="branch" size={14} tone="3" />
         <Txt size="small" lines={1} shrink tone="3">{props.thread.branchPickerName ?? t("envbar.detached")}</Txt>
         <Icon name="chevron-down" size={12} tone="4" />
       </View>
-    </Pressable>
+    } />
   );
 }
 

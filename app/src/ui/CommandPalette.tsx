@@ -16,6 +16,7 @@ export type CommandPaletteProps = {
   listTestID?: string;
   filterable?: boolean;
   loading?: boolean;
+  anchored?: boolean;
   renderItem: (entry: CommandEntry) => JSX.Element;
   onOpenChange: (open: boolean) => void;
   onQueryChange: (query: string) => void;
@@ -23,16 +24,7 @@ export type CommandPaletteProps = {
 };
 
 export function CommandPalette(props: CommandPaletteProps) {
-  return (
-    <BaseDialog
-      testID={props.testID}
-      open={props.open}
-      animation="fade"
-      accessibilityLabel={props.accessibilityLabel}
-      onOpenChange={(event) => props.onOpenChange(event.open)}
-      class={`mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
-      backdropClass="bg-scrim"
-    >
+  const list = (
       <Command
         testID={props.listTestID}
         items={props.items}
@@ -55,6 +47,22 @@ export function CommandPalette(props: CommandPaletteProps) {
         onSelect={(event) => props.onSelect(event.id)}
         onCancel={() => props.onOpenChange(false)}
       />
-    </BaseDialog>
+  );
+  return (
+    <If when={props.anchored} else={
+      <BaseDialog
+        testID={props.testID}
+        open={props.open}
+        animation="fade"
+        accessibilityLabel={props.accessibilityLabel}
+        onOpenChange={(event) => props.onOpenChange(event.open)}
+        class={`mx-auto mt-[14%] mb-auto w-[520px] max-w-[92%] overflow-hidden rounded-(--radius-menu) ${raised} shadow-xl`}
+        backdropClass="bg-scrim"
+      >
+        {list}
+      </BaseDialog>
+    }>
+      <View testID={props.testID} class="w-[320px] max-w-full">{list}</View>
+    </If>
   );
 }
