@@ -102,6 +102,7 @@ impl Engine {
     }
 
     pub(crate) async fn remove_project(&self, params: ProjectRef) -> Result<(), RpcError> {
+        let _clone_action = self.project_clones.action.lock().await;
         if self.store().project(&params.project_id)?.is_scratch() {
             return Err(scratch_refused());
         }
@@ -124,6 +125,7 @@ impl Engine {
             self.stop_runtime(thread).await;
             self.terminals.close_thread(thread);
         }
+        self.discard_project_clone(&params.project_id).await;
         self.store().remove_project(&params.project_id)?;
         self.clean_up_checkpoints();
         self.hub().publish_env(&EnvEvent::ProjectRemoved {

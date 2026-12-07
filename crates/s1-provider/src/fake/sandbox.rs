@@ -27,7 +27,7 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
-async fn marked(path: &Path) -> bool {
+pub async fn marked(path: &Path) -> bool {
     let marker = path.join(MARKER);
     fs::symlink_metadata(&marker)
         .await

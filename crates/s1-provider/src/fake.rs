@@ -34,6 +34,7 @@ use crate::output::from_text;
 use crate::text::{TextError, TextRequest};
 
 use context::{FAKE_CONTEXT_WINDOW, context_report, context_tokens, fake_catalog, fake_limits};
+pub use sandbox::marked as is_sandbox;
 use scenarios::{Scenario, Variant};
 use turn::{Consent, Stop, Turn, exec_body};
 

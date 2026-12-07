@@ -754,17 +754,8 @@ fn classify_push_failure(output: GitOutput) -> RpcError {
         .any(|line| line.contains("[remote rejected]"))
     {
         GitActionFailure::PushRejectedByRemote
-    } else if stderr.lines().any(|line| {
-        line == "Host key verification failed."
-            || line.starts_with("fatal: Host key verification failed")
-    }) {
-        GitActionFailure::HostKeyUnverified
-    } else if stderr.lines().any(|line| {
-        line.starts_with("fatal: Authentication failed")
-            || line.starts_with("fatal: could not read Username")
-            || line.ends_with("Permission denied (publickey).")
-    }) {
-        GitActionFailure::AuthenticationFailed
+    } else if let Some(reason) = remote_auth_failure(&stderr) {
+        reason
     } else if rejected
         .clone()
         .any(|line| line.contains("[remote failure]"))
@@ -784,6 +775,23 @@ fn classify_push_failure(output: GitOutput) -> RpcError {
         .with("exit_code", output.code)
         .with("stdout", output.public_stdout())
         .with("stderr", output.public_stderr())
+}
+
+pub(super) fn remote_auth_failure(stderr: &str) -> Option<GitActionFailure> {
+    if stderr.lines().any(|line| {
+        line == "Host key verification failed."
+            || line.starts_with("fatal: Host key verification failed")
+    }) {
+        Some(GitActionFailure::HostKeyUnverified)
+    } else if stderr.lines().any(|line| {
+        line.starts_with("fatal: Authentication failed")
+            || line.starts_with("fatal: could not read Username")
+            || line.ends_with("Permission denied (publickey).")
+    }) {
+        Some(GitActionFailure::AuthenticationFailed)
+    } else {
+        None
+    }
 }
 
 pub(super) struct Committed {

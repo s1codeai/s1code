@@ -389,6 +389,9 @@ impl Engine {
     }
 
     fn plan_thread(&self, params: ThreadCreateParams) -> Result<ThreadPlan, RpcError> {
+        if self.project_clones.running(&params.project_id) {
+            return Err(RpcError::new(ErrorCode::CheckoutBusy).with("reason", "project_cloning"));
+        }
         let project = self.store().project(&params.project_id)?;
         if !self.known_agent(&params.agent_id) {
             return Err(RpcError::new(ErrorCode::AgentNotFound).with("agent_id", params.agent_id));

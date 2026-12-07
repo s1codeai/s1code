@@ -203,17 +203,8 @@ fn apply(
     params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
-    for (provided, field) in [
-        (
-            params.add_project_base_directory.is_some(),
-            "add_project_base_directory",
-        ),
-        (params.ghq_clone_layout.is_some(), "ghq_clone_layout"),
-        (params.worktree_submodules.is_some(), "worktree_submodules"),
-    ] {
-        if provided {
-            return Err(invalid(field));
-        }
+    if params.worktree_submodules.is_some() {
+        return Err(invalid("worktree_submodules"));
     }
     apply_price_overrides(next, params.usage_price_overrides)?;
     if let Some(mutation) = params.provider_instance_mutation {
@@ -241,6 +232,15 @@ fn apply(
         params.text_generation_model_selection,
         known_agent,
     )?;
+    if let Some(path) = params.add_project_base_directory {
+        if has_control(&path) {
+            return Err(invalid("add_project_base_directory"));
+        }
+        next.add_project_base_directory = path.trim().to_owned();
+    }
+    if let Some(ghq) = params.ghq_clone_layout {
+        next.ghq_clone_layout = ghq;
+    }
     if let Some(maintenance) = params.maintenance {
         next.maintenance = maintenance;
     }
