@@ -1,6 +1,33 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { call } from "./daemon";
 
+test("Worktree submodule mode is searchable and persists across reloads", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const id = (key: string) => page.getByTestId(key);
+  const openSetting = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Submodules");
+    await id("search-dialog").getByText("Submodules", { exact: true }).click();
+  };
+  const setting = id("setting-worktree-submodules");
+  try {
+    await page.goto("/");
+    await openSetting();
+    await expect(setting).toContainText("Recursive");
+    await setting.click();
+    await id("setting-worktree-submodules-topLevel").click();
+    await expect(setting).toContainText("Top level only");
+    await page.reload();
+    await openSetting();
+    await expect(setting).toContainText("Top level only");
+    await setting.click();
+    await id("setting-worktree-submodules-none").click();
+    await expect(setting).toContainText("Skip");
+  } finally {
+    expect((await call(origin, "settings.update", { worktree_submodules: "recursive" })).ok).toBe(true);
+  }
+});
+
 test("Worktree branch naming preserves each project override across reloads", async ({ page, baseURL }) => {
   const origin = baseURL ?? "";
   const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");

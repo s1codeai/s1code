@@ -11,7 +11,7 @@ use crate::codes::{
     AgentKind, AgentStatus, BranchNamingMode, Connection, EnvironmentKind, FailureCode, FollowUp,
     LimitWindowKind, OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage,
     ProjectKind, ProviderAuthStatus, ProviderState, ProviderStatusMessage,
-    SourceControlWritingStyleMode, Transport,
+    SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
 };
 use crate::worktree::WorktreeCleanupRulesView;
 
@@ -213,6 +213,7 @@ pub struct SettingsView {
     pub worktree_cleanup: WorktreeCleanupRulesView,
     pub default_to_worktree: bool,
     pub new_worktrees_start_from_origin: bool,
+    pub worktree_submodules: WorktreeSubmodules,
     pub source_control_writing_mode: SourceControlWritingStyleMode,
     pub source_control_custom_instructions: String,
     pub source_control_writer_model_selection: Option<ModelSelectionView>,
@@ -492,6 +493,7 @@ pub fn settings(s: &Settings) -> SettingsView {
         default_to_worktree: s.worktree_launch.mode
             == Some(s1_protocol::settings::ThreadEnvMode::Worktree),
         new_worktrees_start_from_origin: s.worktree_launch.start_from_origin.unwrap_or(true),
+        worktree_submodules: s.worktree_submodules.into(),
         source_control_writing_mode: s.source_control_writing_style.mode.into(),
         source_control_custom_instructions: s
             .source_control_writing_style

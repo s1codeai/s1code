@@ -13,6 +13,7 @@ crate::string_enum! {
     pub enum WorktreeSetup {
         FetchingBase => "fetching_base",
         Creating => "creating",
+        Submodules => "submodules",
         Naming => "naming",
         Cancelling => "cancelling",
         Cancelled => "cancelled",
@@ -137,6 +138,7 @@ pub enum WorktreeProtection {
     NotLinked,
     External,
     NestedRepository,
+    Submodules,
     Dirty,
     IgnoredFiles,
     Running,

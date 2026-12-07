@@ -290,6 +290,12 @@ impl Engine {
                     .map_err(|error| repo::GitError::Failed(error.to_string()))?;
                 return Err(error);
             }
+            drop(_repo);
+            if let Some(common) = &common {
+                self.prepare_submodules(&tree.path, common, None)
+                    .await
+                    .map_err(|error| repo::GitError::Failed(error.to_string()))?;
+            }
             if !self.release_worktree_claim(repository, &tree).await {
                 return Err(repo::GitError::Failed(
                     "worktree ownership could not be finalized".into(),
@@ -308,7 +314,6 @@ impl Engine {
             return Err(unavailable(path, status));
         }
         self.publish_worktree_recovery(path, None)?;
-        drop(_repo);
         let _ = crate::git::thread_status::refresh_thread(self.runtime_shared(), id).await;
         Ok(())
     }

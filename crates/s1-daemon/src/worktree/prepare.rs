@@ -433,14 +433,15 @@ impl Engine {
             registration::checkout_branch(root, &tree, base.tracking.as_deref())
                 .await
                 .map_err(WorkspaceError::Create)?;
-            return Ok((tree, naming));
-        }
-        if let Err(error) =
+        } else if let Err(error) =
             registration::add(root, &tree, &base.oid, base.tracking.as_deref()).await
         {
             self.rollback_worktree_claim(root, &tree).await;
             return Err(WorkspaceError::Create(error));
         }
+        drop(_repo);
+        self.prepare_submodules(&tree.path, &base.common, setup)
+            .await?;
         Ok((tree, naming))
     }
 }

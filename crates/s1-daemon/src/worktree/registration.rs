@@ -294,6 +294,10 @@ pub(crate) fn is_locked(admin: &Path) -> bool {
     exists_or_inaccessible(&admin.join("locked"))
 }
 
+pub(crate) fn has_submodule_metadata(admin: &Path) -> bool {
+    exists_or_inaccessible(&admin.join("modules"))
+}
+
 pub(crate) fn clear_stale_registration(path: &Path, common: &Path) -> Result<(), GitError> {
     let admin = stale_admin_directory(path, common).ok_or_else(|| {
         GitError::Failed("Could not verify the stale worktree registration".into())
@@ -342,20 +346,21 @@ pub(crate) async fn rollback(repository: &Path, worktree: &Worktree, oid: &str) 
     {
         return false;
     }
+    let Ok(common) = common_dir(repository).await else {
+        return false;
+    };
+    let Some(admin) = admin_directory(&worktree.path, &common) else {
+        return false;
+    };
+    if has_submodule_metadata(&admin) {
+        return false;
+    }
     if owns_registration(repository, worktree).await {
         if !mark_provision(repository, worktree).await || !unlock(repository, worktree).await {
             return false;
         }
-    } else {
-        let Ok(common) = common_dir(repository).await else {
-            return false;
-        };
-        let Some(admin) = admin_directory(&worktree.path, &common) else {
-            return false;
-        };
-        if !has_provision(&admin, &worktree.lock_reason) || is_locked(&admin) {
-            return false;
-        }
+    } else if !has_provision(&admin, &worktree.lock_reason) || is_locked(&admin) {
+        return false;
     }
     remove_registration(repository, &worktree.path.to_string_lossy())
         .await

@@ -203,9 +203,6 @@ fn apply(
     params: SettingsUpdateParams,
     known_agent: &impl Fn(&str) -> bool,
 ) -> Result<(), RpcError> {
-    if params.worktree_submodules.is_some() {
-        return Err(invalid("worktree_submodules"));
-    }
     apply_price_overrides(next, params.usage_price_overrides)?;
     if let Some(mutation) = params.provider_instance_mutation {
         mutate_provider(next, mutation, known_agent)?;
@@ -271,6 +268,9 @@ fn apply(
     }
     if let Some(launch) = params.worktree_launch {
         next.worktree_launch = launch;
+    }
+    if let Some(submodules) = params.worktree_submodules {
+        next.worktree_submodules = submodules;
     }
     if let Some(cleanup) = params.worktree_cleanup {
         validate_cleanup(&cleanup)?;

@@ -10,6 +10,7 @@ import { scopedTestId, ThreadScopeContext } from "./scope";
 const stageTexts: Record<SetupStage, () => string> = {
   fetchingBase: () => t("worktree.setup.fetching"),
   creating: () => t("new.worktree.creating"),
+  submodules: () => t("worktree.setup.submodules"),
   naming: () => t("worktree.setup.naming"),
   cancelling: () => t("worktree.setup.cancelling"),
   cancelled: () => t("worktree.setup.cancelled"),

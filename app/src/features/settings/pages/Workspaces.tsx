@@ -2,11 +2,11 @@ import { showWorktreeSettingsFirst } from "../../../shared/dialogs";
 import { isRenaming, startRename } from "../../../shared/rename";
 import { View } from "nsh";
 import { t } from "nsh/i18n";
-import { Row, settingText, SwitchRow, Target } from "../rows";
+import { Row, SelectRow, settingText, SwitchRow, Target } from "../rows";
 import { agentOf, agents, settings, workspaces, isLive } from "../../../store/session";
 import { saveWorktreeLaunch, saveWorktreesDirectory, updateSettings } from "../../../store/settings";
 import { setProjectAgent } from "../../../store/threads";
-import type { FailureCode, ProjectView } from "../../../store/types";
+import type { FailureCode, ProjectView, WorktreeSubmodules } from "../../../store/types";
 import { Button } from "../../../ui/Button";
 import { Icon } from "../../../ui/Icon";
 import { Menu, MenuIconTrigger, MenuItem, MenuSeparator } from "../../../ui/Menu";
@@ -35,8 +35,12 @@ const startFromOrigin = settingText("new.worktree.startFromOrigin", { aliases: [
 const cloneBase = settingText("clone.baseDirectory");
 const cloneLayout = settingText("clone.hostFolders");
 export const autoPullEntry = settingText("settings.autoPull", { keywords: ["Git"] });
+export const submodulesEntry = settingText("settings.worktree.submodules", { keywords: ["git", "submodule", "recursive", "top-level"] });
+const submoduleWireValues: Record<WorktreeSubmodules, string> = {
+  recursive: "recursive", topLevel: "top-level", none: "none",
+};
 
-export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, ...worktreeRows()];
+export const workspacesRows = () => [autoPullEntry, branchNamingEntry, addWorkspace, ...workspaces().map(workspaceEntry), cloneBase, cloneLayout, location, startFromOrigin, submodulesEntry, ...worktreeRows()];
 
 function WorkspaceRow(props: { project: ProjectView }) {
   const fallbackAgent = () => agentOf(settings().defaultAgentId)?.name ?? "";
@@ -132,6 +136,19 @@ function WorktreeLocation() {
         checked={settings().newWorktreesStartFromOrigin}
         disabled={!isLive()}
         save={(checked) => saveWorktreeLaunch({ startFromOrigin: checked })}
+      />
+      <SelectRow<WorktreeSubmodules>
+        entry={submodulesEntry}
+        description={t("settings.worktree.submodulesHint")}
+        testID="setting-worktree-submodules"
+        value={settings().worktreeSubmodules}
+        disabled={!isLive()}
+        options={[
+          { value: "recursive", label: t("settings.worktree.submodulesRecursive") },
+          { value: "topLevel", label: t("settings.worktree.submodulesTopLevel") },
+          { value: "none", label: t("settings.worktree.submodulesSkip") },
+        ]}
+        save={(mode) => updateSettings({ worktree_submodules: submoduleWireValues[mode] })}
       />
     </SettingGroup>
   );

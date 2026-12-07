@@ -18,21 +18,31 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 
 async fn daemon(home: &Path, socket: &Path, signal: &Path, release: &Path) -> Child {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_s1-daemon"))
+    let mut command = daemon_command(home, socket);
+    command
+        .env("S1_TEST_CHECKOUT_SIGNAL", signal)
+        .env("S1_TEST_CHECKOUT_RELEASE", release);
+    start_daemon(command).await
+}
+
+fn daemon_command(home: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_s1-daemon"));
+    command
         .arg("--home")
         .arg(home)
         .arg("--socket")
         .arg(socket)
         .arg("serve")
         .env("S1_FAKE_AGENT", "1")
-        .env("S1_TEST_CHECKOUT_SIGNAL", signal)
-        .env("S1_TEST_CHECKOUT_RELEASE", release)
         .env("RUST_LOG", "s1_daemon=info")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+        .kill_on_drop(true);
+    command
+}
+
+async fn start_daemon(mut command: Command) -> Child {
+    let mut child = command.spawn().unwrap();
     let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
     tokio::time::timeout(Duration::from_secs(15), async {
         while let Some(line) = lines.next_line().await.unwrap() {
@@ -46,6 +56,236 @@ async fn daemon(home: &Path, socket: &Path, signal: &Path, release: &Path) -> Ch
     .unwrap();
     tokio::spawn(async move { while lines.next_line().await.ok().flatten().is_some() {} });
     child
+}
+
+async fn fixture_git(path: &Path, args: &[&str]) {
+    use s1_daemon::git::process::GitCommand;
+    GitCommand::new(path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args([
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=tester@example.invalid",
+            "-c",
+            "protocol.file.allow=always",
+        ])
+        .args(args)
+        .run()
+        .await
+        .unwrap();
+}
+
+async fn fixture_repository(path: &Path, file: &str) {
+    std::fs::create_dir(path).unwrap();
+    fixture_git(path, &["init", "-q", "-b", "main", "--template="]).await;
+    std::fs::write(path.join(file), "fixture\n").unwrap();
+    fixture_git(path, &["add", "--", file]).await;
+    fixture_git(path, &["commit", "-qm", "Add fixture"]).await;
+}
+
+#[tokio::test]
+async fn submodule_modes_populate_worktrees_and_protect_initialized_checkouts() {
+    use s1_protocol::event::EnvEvent;
+    use s1_protocol::ops::{EnvSubscribe, SettingsGet, SettingsUpdate, WorktreeRemove};
+    use s1_protocol::settings::{SettingsUpdateParams, WorktreeSubmodules};
+    use s1_protocol::worktree::{
+        WorktreePathParams, WorktreeProtection, WorktreeRemovalOutcome, WorktreeSetup,
+    };
+
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    let root = temp.path();
+    let superproject = root.join("project");
+    let module = root.join("module");
+    let nested = root.join("nested");
+    fixture_repository(&superproject, "project.txt").await;
+    fixture_repository(&module, "module.txt").await;
+    fixture_repository(&nested, "nested.txt").await;
+    fixture_git(
+        &module,
+        &["submodule", "add", "--", nested.to_str().unwrap(), "nested"],
+    )
+    .await;
+    fixture_git(&module, &["commit", "-qm", "Add nested submodule"]).await;
+    fixture_git(
+        &superproject,
+        &[
+            "submodule",
+            "add",
+            "--",
+            module.to_str().unwrap(),
+            "deps/lib[1]",
+        ],
+    )
+    .await;
+    fixture_git(&superproject, &["commit", "-qm", "Add submodule"]).await;
+
+    let socket = root.join("daemon.sock");
+    let mut command = daemon_command(&root.join("home"), &socket);
+    command
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "protocol.file.allow")
+        .env("GIT_CONFIG_VALUE_0", "always")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    let _child = start_daemon(command).await;
+    let (client, mut events) = DaemonClient::connect(&socket).await.unwrap();
+    client.hello("submodule-checkout").await.unwrap();
+    client.request::<EnvSubscribe>(&Empty {}).await.unwrap();
+    let project = client
+        .request::<ProjectCreate>(&ProjectCreateParams {
+            workspace_root: superproject.display().to_string(),
+            name: None,
+            default_agent_id: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .request::<SettingsGet>(&Empty {})
+            .await
+            .unwrap()
+            .worktree_submodules,
+        WorktreeSubmodules::Recursive
+    );
+
+    for (mode, branch, top, deep, warning) in [
+        (
+            WorktreeSubmodules::Recursive,
+            "test/recursive",
+            true,
+            true,
+            false,
+        ),
+        (
+            WorktreeSubmodules::TopLevel,
+            "test/top-level",
+            true,
+            false,
+            false,
+        ),
+        (WorktreeSubmodules::None, "test/skip", false, false, false),
+        (
+            WorktreeSubmodules::Recursive,
+            "test/missing",
+            false,
+            false,
+            true,
+        ),
+    ] {
+        if warning {
+            fixture_git(
+                &superproject,
+                &[
+                    "config",
+                    "submodule.deps/lib[1].url",
+                    root.join("unavailable").to_str().unwrap(),
+                ],
+            )
+            .await;
+        }
+        client
+            .request::<SettingsUpdate>(&SettingsUpdateParams {
+                worktree_submodules: Some(mode),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let requested = client
+            .request::<ThreadProvision>(&ThreadProvisionParams {
+                initial_message: None,
+                create: ThreadCreateParams {
+                    project_id: project.project_id.clone(),
+                    agent_id: "fake".into(),
+                    title: Some(branch.to_owned()),
+                    permission_mode: None,
+                    model_id: None,
+                    effort: None,
+                    service_tier: None,
+                    interaction_mode: None,
+                    workspace_strategy: Some(WorkspaceStrategy::Worktree {
+                        base_ref: "main".into(),
+                        branch: Some(branch.to_owned()),
+                        start_from_origin: Some(false),
+                    }),
+                },
+            })
+            .await
+            .unwrap();
+        let checkout = tokio::time::timeout(Duration::from_secs(15), async {
+            let mut initializing = false;
+            while let Some(frame) = events.recv().await {
+                if let Some(EnvEvent::ThreadUpserted { thread }) = frame.env_event()
+                    && thread.thread_id == requested.thread_id
+                {
+                    initializing |= thread.worktree_setup == Some(WorktreeSetup::Submodules);
+                    if thread.worktree_setup.is_none() {
+                        assert_eq!(initializing, mode != WorktreeSubmodules::None);
+                        return thread.worktree_path.unwrap();
+                    }
+                }
+            }
+            panic!("disconnected before the worktree was ready");
+        })
+        .await
+        .unwrap();
+        let folder = Path::new(&checkout);
+        assert_eq!(folder.join("deps/lib[1]/module.txt").is_file(), top);
+        assert_eq!(folder.join("deps/lib[1]/nested/nested.txt").is_file(), deep);
+        if warning {
+            use s1_protocol::item::{ItemBody, SystemCode};
+            let snapshot = client
+                .request::<ThreadSubscribe>(&ThreadSubscribeParams {
+                    thread_id: requested.thread_id,
+                    after_seq: None,
+                })
+                .await
+                .unwrap();
+            let ThreadSubscription::Snapshot { items, .. } = snapshot else {
+                panic!("expected snapshot")
+            };
+            assert!(items.iter().any(|item| matches!(
+                item.body,
+                ItemBody::System {
+                    code: SystemCode::WorktreeSubmodulesFailed,
+                    ..
+                }
+            )));
+            continue;
+        }
+        if mode == WorktreeSubmodules::None {
+            let local = folder.join("deps/lib[1]/local.txt");
+            std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+            std::fs::write(&local, "local work\n").unwrap();
+            let kept = client
+                .request::<WorktreeRemove>(&WorktreePathParams {
+                    path: checkout.clone(),
+                })
+                .await
+                .unwrap();
+            assert_eq!(kept.reason, Some(WorktreeProtection::Dirty));
+            assert_eq!(std::fs::read_to_string(&local).unwrap(), "local work\n");
+            std::fs::remove_file(&local).unwrap();
+        }
+        let removed = client
+            .request::<WorktreeRemove>(&WorktreePathParams {
+                path: checkout.clone(),
+            })
+            .await
+            .unwrap();
+        if top {
+            assert_eq!(removed.reason, Some(WorktreeProtection::Submodules));
+            assert!(folder.join("deps/lib[1]/module.txt").is_file());
+        } else {
+            assert_eq!(
+                removed.outcome,
+                WorktreeRemovalOutcome::Removed,
+                "{removed:?}"
+            );
+            assert!(!folder.exists());
+        }
+    }
 }
 
 fn fifo(path: &Path) -> File {

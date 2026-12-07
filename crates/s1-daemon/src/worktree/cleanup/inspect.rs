@@ -62,9 +62,30 @@ pub(crate) async fn inspect_repositories(path: &Path) -> Option<WorktreeProtecti
 
 pub(super) async fn inspect_files(
     path: &Path,
+    admin: &Path,
     rules: &WorktreeCleanupRules,
 ) -> Option<WorktreeProtection> {
     use WorktreeProtection::*;
+    if registration::has_submodule_metadata(admin) {
+        return Some(Submodules);
+    }
+    let command = || {
+        GitCommand::new(path)
+            .env("GIT_DIR", admin)
+            .env("GIT_WORK_TREE", path)
+    };
+    let index = match command()
+        .args(["ls-files", "-v", "--stage", "-z"])
+        .max_output_bytes(INSPECTION_LIMIT)
+        .run()
+        .await
+    {
+        Ok(output) if !output.stdout_truncated => output.stdout,
+        _ => return Some(InspectionFailed),
+    };
+    if let Some(reason) = inspect_index(path, &index) {
+        return Some(reason);
+    }
     let untracked = if rules.worktree_keep_when == WorktreeKeepWhen::TrackedChanges {
         "--untracked-files=no"
     } else {
@@ -80,7 +101,7 @@ pub(super) async fn inspect_files(
     if rules.worktree_keep_when == WorktreeKeepWhen::AnyLocalFiles {
         args.push("--ignored=matching");
     }
-    let output = match GitCommand::new(path)
+    let output = match command()
         .args(&args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .max_output_bytes(INSPECTION_LIMIT)
@@ -102,24 +123,57 @@ pub(super) async fn inspect_files(
             return Some(Dirty);
         }
     }
-    if ignored {
-        return Some(IgnoredFiles);
-    }
-    match GitCommand::new(path)
-        .args(["ls-files", "-v", "--stage", "-z"])
-        .run()
-        .await
-    {
-        Ok(index) if !index.stdout_truncated => {
-            let uncertain = index.stdout.split(|byte| *byte == 0).any(|record| {
-                record
-                    .first()
-                    .is_some_and(|flag| *flag == b'S' || flag.is_ascii_lowercase())
-                    || record.get(2..9) == Some(b"160000 ")
-            });
-            uncertain.then_some(InspectionFailed)
+    ignored.then_some(IgnoredFiles)
+}
+
+fn inspect_index(path: &Path, index: &[u8]) -> Option<WorktreeProtection> {
+    use WorktreeProtection::*;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
+    for record in index.split(|byte| *byte == 0) {
+        if record
+            .first()
+            .is_some_and(|flag| *flag == b'S' || flag.is_ascii_lowercase())
+        {
+            return Some(InspectionFailed);
         }
-        _ => Some(InspectionFailed),
+        if record.get(2..9) != Some(b"160000 ") {
+            continue;
+        }
+        let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+            return Some(InspectionFailed);
+        };
+        let submodule = Path::new(OsStr::from_bytes(&record[tab + 1..]));
+        if submodule.as_os_str().is_empty()
+            || submodule
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
+        {
+            return Some(InspectionFailed);
+        }
+        if let Some(reason) = inspect_gitlink(&path.join(submodule)) {
+            return Some(reason);
+        }
+    }
+    None
+}
+
+fn inspect_gitlink(path: &Path) -> Option<WorktreeProtection> {
+    use WorktreeProtection::*;
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Some(Dirty),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(InspectionFailed),
+    }
+    if exists_or_inaccessible(&path.join(".git")) {
+        return Some(Submodules);
+    }
+    match std::fs::read_dir(path).and_then(|mut entries| entries.next().transpose()) {
+        Ok(None) => None,
+        Ok(Some(_)) => Some(Dirty),
+        Err(_) => Some(InspectionFailed),
     }
 }
 
@@ -194,7 +248,7 @@ impl Engine {
             .await?;
         inspection.same_head = head == base;
         inspection.worktree.unmerged = is_unmerged(root, &head, &base).await;
-        self.content_check(path, candidate, intent, rules, inspection)
+        self.content_check(path, &admin, candidate, intent, rules, inspection)
             .await?;
         Ok(CheckoutIdentity {
             common,
@@ -342,6 +396,7 @@ impl Engine {
     async fn content_check(
         &self,
         path: &Path,
+        admin: &Path,
         candidate: &Candidate,
         intent: RemovalIntent<'_>,
         rules: WorktreeCleanupRules,
@@ -354,7 +409,7 @@ impl Engine {
         {
             return stop(NoRule);
         }
-        if let Some(reason) = inspect_files(path, &intent.keep_rules(&rules)).await {
+        if let Some(reason) = inspect_files(path, admin, &intent.keep_rules(&rules)).await {
             return stop(reason);
         }
         if candidate
