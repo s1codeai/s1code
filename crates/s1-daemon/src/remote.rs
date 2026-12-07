@@ -373,3 +373,42 @@ async fn route(engine: Arc<Engine>, mut request: Request<Incoming>) -> Result<Re
     });
     Ok(response)
 }
+
+pub(crate) fn admin(
+    engine: &Engine,
+    request: &s1_protocol::Request,
+) -> Result<serde_json::Value, s1_protocol::RpcError> {
+    use s1_protocol::{
+        ErrorCode, Op, RpcError,
+        ops::{DeviceRevoke, DevicesList, Empty, PairIssue},
+    };
+    fn rpc_error(error: AuthError) -> RpcError {
+        match error {
+            AuthError::Device => RpcError::new(ErrorCode::NotFound),
+            AuthError::Store(err) => {
+                tracing::error!(%err,"remote administration failed");
+                RpcError::new(ErrorCode::Internal)
+            }
+            AuthError::Invalid | AuthError::Request => RpcError::new(ErrorCode::InvalidParams),
+            AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
+        }
+    }
+    let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
+    match request.op.as_str() {
+        PairIssue::NAME => {
+            request.params::<PairIssue>()?;
+            serde_json::to_value(origin.grant(engine).map_err(rpc_error)?)
+        }
+        DevicesList::NAME => {
+            request.params::<DevicesList>()?;
+            serde_json::to_value(origin.devices(engine).map_err(rpc_error)?)
+        }
+        DeviceRevoke::NAME => {
+            let p = request.params::<DeviceRevoke>()?;
+            origin.revoke(engine, &p.id).map_err(rpc_error)?;
+            serde_json::to_value(Empty {})
+        }
+        other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
+    }
+    .map_err(RpcError::internal)
+}

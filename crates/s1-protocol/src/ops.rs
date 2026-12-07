@@ -385,6 +385,9 @@ pub struct ThreadProvisionParams {
 op_table! {
     Hello = "hello": HelloParams => HelloResult;
     DaemonInfoGet = "daemon.info": Empty => DaemonInfo;
+    PairIssue = "remote.pair": Empty => crate::remote::PairingGrant;
+    DevicesList = "remote.devices": Empty => Vec<crate::remote::Device>;
+    DeviceRevoke = "remote.revoke": crate::remote::DeviceRef => Empty;
     DaemonRestart = "daemon.restart": Empty => Empty;
     EnvSubscribe = "env.subscribe": Empty => EnvSnapshot;
 

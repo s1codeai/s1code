@@ -19,6 +19,9 @@ const CATCHUP_LIMIT: u64 = 2000;
 
 #[cfg(test)]
 pub(crate) const SESSION_OPS: &[&str] = &[
+    s1_protocol::ops::PairIssue::NAME,
+    s1_protocol::ops::DevicesList::NAME,
+    s1_protocol::ops::DeviceRevoke::NAME,
     EnvSubscribe::NAME,
     ThreadSubscribe::NAME,
     ThreadUnsubscribe::NAME,
@@ -165,6 +168,16 @@ impl Client {
             return;
         }
         match request.op.as_str() {
+            s1_protocol::ops::PairIssue::NAME
+            | s1_protocol::ops::DevicesList::NAME
+            | s1_protocol::ops::DeviceRevoke::NAME => {
+                let result = if self.principal == Principal::LocalOwner {
+                    crate::remote::admin(&self.engine, &request)
+                } else {
+                    Err(RpcError::new(ErrorCode::LocalOwnerRequired))
+                };
+                self.reply(&request.id, result);
+            }
             Hello::NAME => {
                 let result = self.engine.handle(&request).await;
                 self.greeted = result.is_ok();

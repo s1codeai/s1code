@@ -46,6 +46,9 @@ enum Cmd {
     },
     #[command(subcommand, about = "Manage the daemon as a user service")]
     Service(ServiceCommand),
+    Pair,
+    #[command(subcommand)]
+    Devices(cli::remote::Devices),
     Agents,
     Chat {
         #[arg(long)]
@@ -235,6 +238,14 @@ async fn main() -> anyhow::Result<ExitCode> {
                 status.loaded,
                 status.running
             );
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Pair => {
+            cli::remote::pair(socket).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Devices(action) => {
+            cli::remote::devices(socket, action).await?;
             Ok(ExitCode::SUCCESS)
         }
         Cmd::Agents => {
