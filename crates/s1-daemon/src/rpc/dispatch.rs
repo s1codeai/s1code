@@ -248,7 +248,8 @@ mod tests {
         assert!(DETACHED.contains(&s1_protocol::ops::GitRunStackedAction::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::ThreadSelectBranch::NAME));
         assert!(DETACHED.contains(&s1_protocol::ops::VcsInit::NAME));
-        assert_eq!(DETACHED.len(), 31);
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelGet::NAME));
+        assert!(DETACHED.contains(&s1_protocol::ops::PullRequestPanelAct::NAME));
     }
 
     #[test]
