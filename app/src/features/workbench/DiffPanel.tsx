@@ -5,7 +5,6 @@ import { currentThread, currentTurns } from "../../store/selection";
 import { absolutePath, localOnline, settings, threadKey } from "../../store/session";
 import { saveDiffSettings } from "../../store/settings";
 import type { DiffLayout, ThreadView } from "../../store/types";
-import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import type { IconName } from "../../ui/icons";
 import { isNarrow } from "../../ui/layout";
@@ -496,11 +495,16 @@ export function DiffPanel(props: { width: number }) {
                     {(file) => {
                       const state = () => largeFiles().get(file().path)?.kind;
                       const label = () => state() === "error" ? t("files.retry") : t("diff.loadFile");
+                      const note = () => {
+                        if (state() === "error") return t("diff.unavailable");
+                        if (state() === "loading") return t("diff.loading");
+                        return t("diff.tooLarge");
+                      };
                       return (
                         <View class="h-8 shrink-0 flex-row items-center gap-2 border-b border-line-1 px-3" testID={`diff-large-${file().path}`}>
                           <Txt size="small" tone="2" lines={1} grow>{file().path}</Txt>
                           <Txt size="small" tone={state() === "error" ? "destructive" : "4"}>
-                            {state() === "error" ? t("diff.unavailable") : state() === "loading" ? t("diff.loading") : t("diff.tooLarge")}
+                            {note()}
                           </Txt>
                           <Pressable shape="chip" label={label()} disabled={loading() || state() === "loading"} onPress={() => loadLargeHere(file().path)}>
                             <Txt size="small" tone="2" hoverTone="1">{label()}</Txt>

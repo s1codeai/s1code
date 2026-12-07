@@ -25,7 +25,7 @@ export function trackProactivePanels() {
       inSettings: settingsOpen(),
     };
   }, ({ thread, turn, online, enabled, inSettings }) => {
-    if (!thread) {
+    if (!thread || !enabled) {
       observed = undefined;
       return;
     }
@@ -41,7 +41,7 @@ export function trackProactivePanels() {
     const settled = turn?.endedAt != null && thread.status === "completed" && checkpoint != null;
     const handledTurn = sameTurn && previous?.handledTurn === true;
     observed = { key, prUrl: linked?.url, turnId: turn?.turnId, handledTurn: settled || handledTurn, choice: turnChoice };
-    if (!enabled || workbenchOpen() || turnChoice !== choice) return;
+    if (workbenchOpen() || turnChoice !== choice) return;
     if (newLink) {
       openPullRequest(thread, linked);
       return;
