@@ -124,6 +124,8 @@ export function saveMaintenance(change: { keepAwake?: boolean; healthCheckMinute
   });
 }
 
+export const saveGitFetchInterval = (seconds: number) => Client.updateGitFetchInterval(LOCAL, seconds);
+
 export function saveWorktreeLaunch(change: { mode?: "local" | "worktree"; startFromOrigin?: boolean }): Promise<ActionResult> {
   const current = settings();
   const launchMode = current.defaultToWorktree ? "worktree" : "local";

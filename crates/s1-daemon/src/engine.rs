@@ -90,6 +90,9 @@ impl Engine {
             Some(path) => acp_registry.with_fixture(PathBuf::from(path)),
             None => acp_registry,
         };
+        let fetches = Arc::new(crate::git::background_fetch::Fetches::new(
+            launcher.settings().get().git.automatic_git_fetch_interval,
+        ));
         Arc::new_cyclic(|engine| Self {
             shared: Shared {
                 engine: engine.clone(),
@@ -101,6 +104,7 @@ impl Engine {
                 checkpoints: Arc::new(crate::checkpoint::Checkpoints::with_hub(hub)),
                 checkout_reservations: Arc::default(),
                 head_watches: Arc::default(),
+                fetches,
                 worktree_cleanup_requested: worktree_cleanup_requested.clone(),
                 worktree_sizes: worktree_sizes.clone(),
             },

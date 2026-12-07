@@ -1986,6 +1986,24 @@ async fn sandbox_git_scenarios_drive_the_live_status_contract() {
     assert_eq!(status["has_upstream"], true);
     assert_eq!(status["behind"], 1);
 
+    assert_eq!(exit_code(&h.run("git-fetch-auth-failure").await), Some(0));
+    let fetch = || {
+        s1_daemon::git::process::GitCommand::new(&repo)
+            .args(["fetch", "--quiet", "--", "origin"])
+            .without_credential_prompts()
+            .allow_non_zero_exit()
+            .run()
+    };
+    let failed = fetch().await.unwrap();
+    assert!(!failed.success());
+    assert!(
+        failed
+            .stderr_text()
+            .contains("fatal: Authentication failed for sandbox")
+    );
+    assert_eq!(exit_code(&h.run("git-fetch-auth-failure").await), Some(0));
+    assert!(fetch().await.unwrap().success());
+
     assert_eq!(exit_code(&h.run("git-init-plain").await), Some(0));
     let plain = repo.with_file_name("plain");
     assert!(plain.join("notes.txt").is_file());

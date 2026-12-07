@@ -140,9 +140,13 @@ pub(super) async fn refresh_checkout(
     root: &Path,
     git: &Git,
     observed: &CheckoutHead,
+    revision: Option<u64>,
 ) -> Result<(), RpcError> {
-    let status = git.live_status().await?;
     let members = watched_members(shared, root).await?;
+    let mut status = git.live_status().await?;
+    if let Some(status) = &mut status {
+        status.refs_revision = revision;
+    }
     let _reservation = shared.checkout_lock(root).lock_owned().await;
     let current = match (observed, &status) {
         (CheckoutHead::Repository(branch), Some(status)) if *branch == status.branch => {
@@ -169,13 +173,19 @@ fn record(
     branch: Option<&str>,
     status: Option<&GitStatus>,
 ) -> Result<(), RpcError> {
-    if let Some(updated) = shared.store.record_git_status(
-        &thread.thread_id,
-        thread.worktree_path.as_deref(),
-        thread.branch.as_deref(),
-        branch,
-        status,
-    )? {
+    let mut status = status.cloned();
+    if let Some(status) = &mut status {
+        status.refs_revision = status.refs_revision.max(
+            thread
+                .git_status
+                .as_ref()
+                .and_then(|previous| previous.refs_revision),
+        );
+    }
+    if let Some(updated) = shared
+        .store
+        .record_git_status(thread, branch, status.as_ref())?
+    {
         shared.hub.thread_upserted(&updated);
     }
     Ok(())
@@ -244,7 +254,7 @@ pub(crate) async fn refresh_thread(
     for (member, branch) in updates {
         record(shared, member, branch, status.as_ref())?;
     }
-    Ok(status)
+    Ok(shared.store.thread(id)?.git_status)
 }
 
 fn resolved_branch<'a>(stored: Option<&'a str>, live: Option<&'a str>) -> Option<&'a str> {

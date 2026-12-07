@@ -44,6 +44,7 @@ impl Store {
             organization: Organization::default(),
             status: ThreadStatus::Idle,
             last_seq: 0,
+            local_checkout_branch: worktree_path.is_none().then(|| branch.clone()).flatten(),
             worktree_path,
             worktree_removed: false,
             worktree_recovery: None,
@@ -61,8 +62,8 @@ impl Store {
         tx.execute(
             "INSERT INTO threads (thread_id, project_id, parent_thread_id, title, agent_id, model_id,
                 permission_mode, interaction_mode, status, created_at, updated_at, effort,
-                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                created_by, creation_source, worktree_path, branch, name_worktree_branch, worktree_setup, worktree_strategy, service_tier, local_checkout_branch)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
             params![
                 thread.thread_id.as_str(),
                 thread.project_id.as_str(),
@@ -83,6 +84,7 @@ impl Store {
                 thread.worktree_setup.map(|stage| stage.as_str()),
                 strategy.map(serde_json::to_string).transpose()?,
                 thread.service_tier,
+                thread.local_checkout_branch,
             ],
         )?;
         if let Some(text) = initial.flatten().filter(|text| !text.trim().is_empty()) {
@@ -177,21 +179,36 @@ impl Store {
 
     pub(crate) fn record_git_status(
         &self,
-        id: &ThreadId,
-        expected_path: Option<&str>,
-        expected_branch: Option<&str>,
+        expected: &ThreadSummary,
         branch: Option<&str>,
         status: Option<&GitStatus>,
     ) -> StoreResult<Option<ThreadSummary>> {
         let value = status.map(serde_json::to_string).transpose()?;
+        let revision = expected
+            .git_status
+            .as_ref()
+            .and_then(|status| status.refs_revision)
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let changed = self.conn.locked().execute(
             "UPDATE threads SET git_status = ?4, branch = ?5,
                  name_worktree_branch = CASE WHEN branch IS ?5 THEN name_worktree_branch ELSE 0 END
              WHERE thread_id = ?1 AND worktree_path IS ?2 AND branch IS ?3 AND worktree_removed = 0
+               AND json_extract(git_status, '$.refs_revision') IS ?6
                AND (git_status IS NOT ?4 OR branch IS NOT ?5)",
-            params![id.as_str(), expected_path, expected_branch, value, branch],
+            params![
+                expected.thread_id.as_str(),
+                expected.worktree_path,
+                expected.branch,
+                value,
+                branch,
+                revision
+            ],
         )?;
-        (changed != 0).then(|| self.thread(id)).transpose()
+        (changed != 0)
+            .then(|| self.thread(&expected.thread_id))
+            .transpose()
     }
 
     pub fn set_context_report(
@@ -346,6 +363,38 @@ impl Store {
             params![thread.as_str(), branch],
         )?;
         Ok(())
+    }
+
+    pub(crate) fn remember_local_checkout_branch(
+        &self,
+        id: &ThreadId,
+        branch: Option<&str>,
+    ) -> StoreResult<()> {
+        self.conn.locked().execute(
+            "UPDATE threads SET local_checkout_branch = ?2
+             WHERE thread_id = ?1 AND worktree_path IS NULL AND local_checkout_branch IS NOT ?2",
+            params![id.as_str(), branch],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn select_thread_branch(
+        &self,
+        id: &ThreadId,
+        expected_path: Option<&str>,
+        path: Option<&str>,
+        branch: Option<&str>,
+    ) -> StoreResult<Option<ThreadSummary>> {
+        let changed = self.conn.locked().execute(
+            "UPDATE threads SET worktree_path = ?3, branch = ?4,
+                local_checkout_branch = CASE WHEN ?3 IS NULL THEN ?4 ELSE NULL END,
+                git_status = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN git_status ELSE NULL END,
+                name_worktree_branch = CASE WHEN worktree_path IS ?3 AND branch IS ?4 THEN name_worktree_branch ELSE 0 END
+             WHERE thread_id = ?1 AND worktree_path IS ?2 AND worktree_removed = 0
+                AND worktree_setup IS NULL AND archived_at IS NULL",
+            params![id.as_str(), expected_path, path, branch],
+        )?;
+        (changed != 0).then(|| self.thread(id)).transpose()
     }
 
     pub(crate) fn claim_branch_naming(

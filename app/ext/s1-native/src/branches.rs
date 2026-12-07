@@ -1,0 +1,123 @@
+use std::cell::RefCell;
+
+use nsh_core::prelude::*;
+use s1_client_core::branch_picker::{self, BranchPicker};
+use s1_protocol::ids::ThreadId;
+use s1_protocol::ops::{ThreadSelectBranch, VcsCreateRef, VcsListRefs};
+use s1_protocol::workbench::{VcsRef, VcsRefFailure};
+
+use crate::codes::{BranchFailure, FailureCode};
+use crate::rpc::{self, Failure};
+use crate::state::with_store;
+
+thread_local! {
+    static PICKER: RefCell<BranchPicker> = RefCell::default();
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BranchEntryView {
+    pub name: String,
+    pub current: bool,
+    pub default_branch: bool,
+    pub remote: bool,
+    pub other_worktree: bool,
+}
+
+impl From<&VcsRef> for BranchEntryView {
+    fn from(entry: &VcsRef) -> Self {
+        Self {
+            name: entry.name.clone(),
+            current: entry.current,
+            default_branch: entry.is_default,
+            remote: entry.is_remote == Some(true),
+            other_worktree: !entry.current && entry.worktree_path.is_some(),
+        }
+    }
+}
+
+#[derive(Default, JsObject)]
+pub struct BranchPickerView {
+    pub entries: Vec<BranchEntryView>,
+    pub has_more: bool,
+    pub create_candidate: Option<String>,
+    pub error: Option<FailureCode>,
+}
+
+#[derive(JsObject)]
+pub struct BranchActionView {
+    pub error: Option<FailureCode>,
+    pub reason: Option<BranchFailure>,
+}
+
+impl From<Failure> for BranchActionView {
+    fn from(failure: Failure) -> Self {
+        Self {
+            error: Some(failure.code),
+            reason: failure
+                .text("reason")
+                .and_then(VcsRefFailure::parse)
+                .map(Into::into),
+        }
+    }
+}
+
+pub async fn load(
+    env_id: &str,
+    thread: ThreadId,
+    query: &str,
+    more: bool,
+    refresh: bool,
+) -> Option<BranchPickerView> {
+    let (generation, params) =
+        PICKER.with_borrow_mut(|picker| picker.begin(&thread, query, more, refresh))?;
+    let response = rpc::call::<VcsListRefs>(env_id, &params).await;
+    match response {
+        Ok(page) => PICKER.with_borrow_mut(|picker| {
+            let repo = page.is_repo;
+            picker.complete(generation, page).then(|| BranchPickerView {
+                entries: picker.refs().iter().map(BranchEntryView::from).collect(),
+                has_more: picker.has_more(),
+                create_candidate: repo.then(|| picker.create_candidate()).flatten(),
+                error: None,
+            })
+        }),
+        Err(failure) => Some(BranchPickerView {
+            error: Some(failure.code),
+            ..Default::default()
+        }),
+    }
+}
+
+pub async fn pick(env_id: &str, thread: ThreadId, text: String, create: bool) -> BranchActionView {
+    let result = pick_branch(env_id, &thread, text, create).await;
+    match result {
+        Ok(()) => BranchActionView {
+            error: None,
+            reason: None,
+        },
+        Err(failure) => failure.into(),
+    }
+}
+
+async fn pick_branch(
+    env_id: &str,
+    id: &ThreadId,
+    text: String,
+    create: bool,
+) -> Result<(), Failure> {
+    let session = rpc::session(env_id)?;
+    let thread = with_store(|store| store.env().thread(id).cloned())
+        .flatten()
+        .ok_or(FailureCode::UnknownThread)?;
+    if !branch_picker::can_pick(&thread) {
+        return Err(FailureCode::ThreadBusy.into());
+    }
+    if create {
+        let params = branch_picker::create(&thread, &text).ok_or(FailureCode::InvalidParams)?;
+        session.request::<VcsCreateRef>(&params).await?;
+    } else {
+        let params = branch_picker::select(&thread, text).ok_or(FailureCode::InvalidParams)?;
+        session.request::<ThreadSelectBranch>(&params).await?;
+    }
+    Ok(())
+}

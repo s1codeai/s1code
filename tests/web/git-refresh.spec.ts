@@ -41,3 +41,31 @@ test("Refresh in the Diff panel picks up a commit made outside the app", async (
   await page.keyboard.press("Escape");
   git(root, "push", "--quiet", "origin", "HEAD");
 });
+
+test("Restoring local branch drift and switching intentionally through the picker", async ({ page, baseURL }) => {
+  await page.goto("/");
+  const title = (await page.getByTestId("thread-title").innerText()).trim();
+  const snapshot = await call<Snapshot>(baseURL ?? "", "env.subscribe");
+  const thread = snapshot.result?.threads.find((candidate) => candidate.title === title && !candidate.archived);
+  const project = snapshot.result?.projects.find((candidate) => candidate.project_id === thread?.project_id);
+  const root = project?.workspace_root;
+  if (!root || thread?.worktree_path) throw new Error(`no local checkout for ${title}`);
+  const trigger = page.getByTestId("composer-branch-picker");
+  await expect(trigger).toContainText("main");
+  git(root, "switch", "-c", "web-picker-branch");
+  await expect(trigger).toContainText("web-picker-branch");
+  await page.getByTestId("composer-input").click();
+  await page.keyboard.insertText("Continue on the original branch");
+  await expect(page.getByTestId("branch-drift")).toContainText("Branch changed from main");
+  await page.getByTestId("branch-drift-restore").click();
+  await expect(trigger).toContainText("main");
+  await expect(page.getByTestId("branch-drift")).toHaveCount(0);
+
+  await trigger.click();
+  await page.getByTestId("branch-picker-ref-web-picker-branch").click();
+  await expect(trigger).toContainText("web-picker-branch");
+  await expect(page.getByTestId("branch-drift")).toHaveCount(0);
+  await trigger.click();
+  await page.getByTestId("branch-picker-ref-main").click();
+  await expect(trigger).toContainText("main");
+});

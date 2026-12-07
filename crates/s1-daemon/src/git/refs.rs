@@ -1,11 +1,13 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use s1_protocol::workbench::{
-    VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams, VcsListRefsResult, VcsRef,
-    VcsRefFailure, VcsRefKind, VcsSwitchRefParams, VcsSwitchRefResult, WorkspaceSearchRoot,
+    ThreadSelectBranchParams, VcsCreateRefParams, VcsCreateRefResult, VcsListRefsParams,
+    VcsListRefsResult, VcsRef, VcsRefFailure, VcsRefKind, VcsSwitchRefParams, VcsSwitchRefResult,
+    WorkspaceSearchRoot,
 };
 use s1_protocol::{ErrorCode, RpcError};
 use tokio::sync::OwnedMutexGuard;
@@ -132,7 +134,7 @@ impl RefSnapshots {
         );
     }
 
-    fn invalidate(&self, common: &Path) {
+    pub(super) fn invalidate(&self, common: &Path) {
         self.0.locked().remove(common);
     }
 }
@@ -221,7 +223,7 @@ enum SwitchTarget {
 }
 
 impl Git {
-    async fn ref_worktree_root(&self) -> Result<Option<PathBuf>, RpcError> {
+    pub(super) async fn ref_worktree_root(&self) -> Result<Option<PathBuf>, RpcError> {
         let args = ["rev-parse", "--show-toplevel"];
         let result = self.command(&args).allow_non_zero_exit().run().await;
         match result {
@@ -242,7 +244,7 @@ impl Git {
         }
     }
 
-    async fn ref_common_dir(&self) -> Result<PathBuf, RpcError> {
+    pub(super) async fn ref_common_dir(&self) -> Result<PathBuf, RpcError> {
         let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let dir = self.line(&args).await.ok_or_else(|| git_failed(&args))?;
         Path::new(&dir)
@@ -293,6 +295,36 @@ impl Git {
         self.remote_default(first, RemoteLookup::LocalRefs)
             .await
             .map(|branch| (first.clone(), branch))
+    }
+
+    async fn branch_checkout(&self, full_ref: &str) -> Result<Option<PathBuf>, RpcError> {
+        let registered = registration::registered(&self.root)
+            .await
+            .map_err(|_| git_failed(&["worktree"]))?;
+        Ok(registered
+            .iter()
+            .find(|entry| !entry.prunable && entry.branch.as_deref() == Some(full_ref))
+            .and_then(|entry| entry.path.canonicalize().ok()))
+    }
+
+    async fn selected_ref_is_default(
+        &self,
+        name: &str,
+        full_local_ref: &str,
+    ) -> Result<bool, RpcError> {
+        let remotes = self.ref_remotes().await?;
+        let Some((remote, default)) = self.ref_default(&remotes).await else {
+            return Ok(false);
+        };
+        if name == default {
+            return Ok(true);
+        }
+        Ok(remote_branch(name, &remote) == Some(default.as_str())
+            && !self
+                .ref_records(&[full_local_ref])
+                .await?
+                .iter()
+                .any(|record| record.full_name == full_local_ref))
     }
 
     async fn prepare_ref_switch(&self, name: &str) -> Result<SwitchTarget, RpcError> {
@@ -376,7 +408,7 @@ impl Git {
     }
 
     async fn run_ref_branch(&self, args: &[&str]) -> Result<(), RefCommandError> {
-        ref_mutation(self.command(args).timeout(Duration::from_secs(10))).await
+        ref_mutation(args[0], self.command(args).timeout(Duration::from_secs(10))).await
     }
 
     async fn switch_ref(&self, target: SwitchTarget) -> Result<VcsSwitchRefResult, RpcError> {
@@ -384,7 +416,7 @@ impl Git {
             SwitchTarget::Local(name) => self.command(&["checkout", "--no-guess", name, "--"]),
             SwitchTarget::Git(name) => self.command(&["checkout", name, "--"]),
         };
-        ref_mutation(command.unbounded()).await?;
+        ref_mutation("checkout", command.unbounded()).await?;
         Ok(VcsSwitchRefResult {
             ref_name: self.checked_out_branch().await?,
         })
@@ -420,16 +452,19 @@ impl From<RefCommandError> for RpcError {
     }
 }
 
-async fn ref_mutation(command: GitCommand) -> Result<(), RefCommandError> {
+async fn ref_mutation(operation: &str, command: GitCommand) -> Result<(), RefCommandError> {
     let result = command
         .without_credential_prompts()
         .env("SSH_ASKPASS_REQUIRE", "never")
         .allow_non_zero_exit()
         .run()
         .await
-        .map_err(|_| RefCommandError {
-            reason: VcsRefFailure::CommandFailed,
-            exit_code: None,
+        .map_err(|error| {
+            tracing::warn!(operation, %error, "could not run Git ref command");
+            RefCommandError {
+                reason: VcsRefFailure::CommandFailed,
+                exit_code: None,
+            }
         })?;
     if result.success() {
         return Ok(());
@@ -651,23 +686,35 @@ impl Engine {
         let name = validate_ref_name(&params.ref_name)?;
         let lease = self.reserve_ref_checkout(&params.checkout).await?;
         let common_guard = lease.lock_common().await;
-        let target = lease.git.prepare_ref_switch(name).await;
-        self.ref_snapshots.invalidate(&lease.common);
+        let result = self
+            .switch_reserved_ref(&lease.git, &lease.common, name, common_guard)
+            .await;
+        self.finish_ref_switch(lease).await;
+        result
+    }
+
+    async fn switch_reserved_ref(
+        &self,
+        git: &Git,
+        common: &Path,
+        name: &str,
+        common_guard: Option<OwnedMutexGuard<()>>,
+    ) -> Result<VcsSwitchRefResult, RpcError> {
+        let target = git.prepare_ref_switch(name).await;
+        self.ref_snapshots.invalidate(common);
         let target = target?;
-        self.assert_checkout_idle(&lease.git.root, None).await?;
-        let result = match target {
+        self.assert_checkout_idle(&git.root, None).await?;
+        match target {
             target @ SwitchTarget::Local(_) => {
                 drop(common_guard);
-                lease.git.switch_ref(target).await
+                git.switch_ref(target).await
             }
             target @ SwitchTarget::Git(_) => {
-                let result = lease.git.switch_ref(target).await;
+                let result = git.switch_ref(target).await;
                 drop(common_guard);
                 result
             }
-        };
-        self.finish_ref_switch(lease).await;
-        result
+        }
     }
 
     pub(crate) async fn vcs_create_ref(
@@ -688,6 +735,14 @@ impl Engine {
                 .git
                 .switch_ref(SwitchTarget::Local(name.to_owned()))
                 .await;
+            if let (WorkspaceSearchRoot::ThreadId(id), Ok(result)) = (&params.checkout, &switched) {
+                let updated = self
+                    .store()
+                    .remember_local_checkout_branch(id, result.ref_name.as_deref());
+                if let Err(error) = updated {
+                    tracing::warn!(%error, thread = %id, "could not remember the created branch");
+                }
+            }
             self.finish_ref_switch(lease).await;
             switched?;
         }
@@ -703,14 +758,18 @@ impl Engine {
             _worktree,
             ..
         } = lease;
+        self.publish_ref_switch(git, (_directory, _worktree)).await;
+    }
+
+    async fn publish_ref_switch(&self, git: Git, reservations: impl Send) {
         let shared = self.runtime_shared().clone();
         let head = thread_status::publish_checkout_branch(&shared, &git.root, &git).await;
-        drop((_directory, _worktree));
+        drop(reservations);
         match head {
             Ok(head) => {
                 tokio::spawn(async move {
                     if let Err(error) =
-                        thread_status::refresh_checkout(&shared, &git.root, &git, &head).await
+                        thread_status::refresh_checkout(&shared, &git.root, &git, &head, None).await
                     {
                         tracing::warn!(%error, "could not refresh Git status after switching refs");
                     }
@@ -720,5 +779,125 @@ impl Engine {
                 tracing::warn!(%error, "could not publish Git branch after switching refs")
             }
         }
+    }
+
+    pub(crate) async fn select_thread_branch(
+        &self,
+        params: ThreadSelectBranchParams,
+    ) -> Result<VcsSwitchRefResult, RpcError> {
+        let id = &params.thread_id;
+        let name = validate_ref_name(&params.ref_name)?;
+        let thread = self.store().thread(id)?;
+        let project = self.store().project(&thread.project_id)?;
+        if project.is_scratch() || thread.archived {
+            return Err(ErrorCode::InvalidParams.into());
+        }
+        let source = self.thread_workspace(id)?;
+        let project_root = Path::new(&project.workspace_root);
+        let project_git = self.git_at(project_root);
+        let primary = project_git
+            .ref_worktree_root()
+            .await?
+            .ok_or(ErrorCode::NotARepository)?;
+        let common = project_git.ref_common_dir().await?;
+        let full = format!("{HEADS}{name}");
+        let occupied = project_git.branch_checkout(&full).await?;
+        let original = thread.worktree_path.as_deref().map(Path::new);
+        let next = s1_client_core::branch_picker::target_worktree(
+            &primary,
+            original,
+            occupied.as_deref(),
+            project_git.selected_ref_is_default(name, &full).await?,
+        );
+        let target = next.unwrap_or(project_root);
+        let git = self.git_at(target);
+        let reservations = self.reserve_branch_selection(&source, target).await?;
+        if self.thread_workspace(id)? != source || git.ref_common_dir().await? != common {
+            return Err(ErrorCode::CheckoutBusy.into());
+        }
+        if let Some(worktree) = next
+            && (self
+                .store()
+                .worktree_claims()?
+                .iter()
+                .any(|claim| claim.tree.path == worktree)
+                || self
+                    .store()
+                    .worktree_provision(worktree)?
+                    .is_some_and(|provision| provision.removal_incomplete))
+        {
+            return Err(ErrorCode::CheckoutBusy.into());
+        }
+        self.assert_checkout_idle(&source, None).await?;
+        if source != target {
+            self.assert_checkout_idle(target, None).await?;
+        }
+        let result = if occupied.is_some() {
+            if project_git.branch_checkout(&full).await? != occupied
+                || git.checked_out_branch().await?.as_deref() != Some(name)
+            {
+                return Err(ErrorCode::CheckoutBusy.into());
+            }
+            VcsSwitchRefResult {
+                ref_name: Some(name.to_owned()),
+            }
+        } else {
+            let guard = if reservations.iter().any(|(path, _)| path == &common) {
+                None
+            } else {
+                Some(self.checkout_lock(&common).lock_owned().await)
+            };
+            match self.switch_reserved_ref(&git, &common, name, guard).await {
+                Ok(result) => result,
+                Err(error) => {
+                    self.publish_ref_switch(git, reservations).await;
+                    return Err(error);
+                }
+            }
+        };
+        let path = next.map(Path::to_string_lossy);
+        let updated = self
+            .store()
+            .select_thread_branch(
+                id,
+                thread.worktree_path.as_deref(),
+                path.as_deref(),
+                result.ref_name.as_deref(),
+            )?
+            .ok_or(ErrorCode::CheckoutBusy)?;
+        if next != original {
+            self.reload(id);
+        }
+        self.hub().thread_upserted(&updated);
+        self.publish_ref_switch(git, reservations).await;
+        Ok(result)
+    }
+
+    async fn reserve_branch_selection(
+        &self,
+        source: &Path,
+        target: &Path,
+    ) -> Result<Vec<(PathBuf, OwnedMutexGuard<()>)>, RpcError> {
+        let mut paths = Vec::new();
+        for path in [source, target] {
+            let root = self
+                .git_at(path)
+                .ref_worktree_root()
+                .await?
+                .ok_or(ErrorCode::NotARepository)?;
+            paths.extend(
+                [real_location(path), real_location(&root)]
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+        paths.sort_by_key(|path| (Reverse(path.components().count()), path.clone()));
+        paths.dedup();
+        let mut reservations = Vec::new();
+        for path in paths {
+            let guard = self.checkout_lock(&path).lock_owned().await;
+            reservations.push((path, guard));
+        }
+        Ok(reservations)
     }
 }
