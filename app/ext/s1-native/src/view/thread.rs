@@ -87,6 +87,7 @@ pub struct GitStatusView {
     pub has_upstream: bool,
     pub working_tree: Option<GitLineChangesView>,
     pub branch_changes: Option<GitBranchChangesView>,
+    pub refs_revision: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -103,7 +104,13 @@ pub struct GitBranchChangesView {
 
 view_from!(GitLineChanges => GitLineChangesView { insertions, deletions });
 view_from!(GitBranchChanges => GitBranchChangesView { base_ref, lines });
-view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream, working_tree, branch_changes });
+view_from!(GitStatus => GitStatusView { branch, dirty_files, ahead, behind, has_upstream, working_tree, branch_changes, refs_revision });
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BranchDriftView {
+    pub previous: String,
+    pub current: String,
+}
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct DelegationResultView {
@@ -137,6 +144,10 @@ pub struct ThreadView {
     pub worktree_setup: Option<WorktreeSetup>,
     pub worktree_recovery: Option<WorktreeRecovery>,
     pub branch: Option<String>,
+    pub branch_picker_available: bool,
+    pub branch_picker_enabled: bool,
+    pub branch_picker_name: Option<String>,
+    pub branch_drift: Option<BranchDriftView>,
     pub git_status: Option<GitStatusView>,
     pub context_updated_at: Option<f64>,
     pub pending_request: Option<PendingRequestKind>,
@@ -224,6 +235,15 @@ pub fn thread(
         worktree_setup: t.worktree_setup.bridge(),
         worktree_recovery: s1_client_core::workspace::worktree_recovery(t).bridge(),
         branch: t.branch.clone(),
+        branch_picker_available: s1_client_core::branch_picker::available(t),
+        branch_picker_enabled: s1_client_core::branch_picker::can_pick(t),
+        branch_picker_name: s1_client_core::branch_picker::displayed_branch(t).map(str::to_owned),
+        branch_drift: s1_client_core::branch_picker::local_checkout_drift(t).map(
+            |(previous, current)| BranchDriftView {
+                previous: previous.to_owned(),
+                current: current.to_owned(),
+            },
+        ),
         git_status: t.git_status.clone().bridge(),
         context_updated_at: t.context_updated_at.bridge(),
         pending_request: t
