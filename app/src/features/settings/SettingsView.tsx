@@ -15,6 +15,7 @@ import { setSettingsOpen, settingsPage, showWorktreeSettingsFirst, usageSettings
 import { AboutPage, aboutRows } from "./pages/About";
 import { ArchivedPage, archivedRows } from "./pages/Archived";
 import { ChatPage, chatRows } from "./pages/Chat";
+import { DiffsPage, diffSettingsPage, diffSettingsRows } from "./pages/Diffs";
 import { loadDaemonInfo } from "./daemon";
 import { EnvironmentPage, environmentRows } from "./pages/Environment";
 import { GeneralPage, generalRows } from "./pages/General";
@@ -53,6 +54,7 @@ const sections: Section[] = [
   { page: "chat", icon: "chat", label: settingText("settings.page.chat").label, rows: chatRows, view: () => <ChatPage /> },
   { page: "workspaces", icon: "folder", label: settingText("settings.page.workspaces").label, rows: workspacesRows, view: () => <WorkspacesPage /> },
   { page: "source-control", icon: "branch", label: settingText("settings.page.sourceControl").label, rows: sourceControlRows, view: () => <SourceControlPage /> },
+  { page: "diffs", icon: "diff", label: diffSettingsPage.label, rows: diffSettingsRows, view: () => <DiffsPage /> },
   { page: "archived", icon: "archive", label: settingText("settings.page.archived").label, rows: archivedRows, view: () => <ArchivedPage /> },
   { page: "shortcuts", icon: "keyboard", label: settingText("settings.page.shortcuts").label, rows: shortcutsRows, view: () => <ShortcutsPage /> },
   { page: "environment", icon: "laptop", label: settingText("settings.page.environment").label, rows: environmentRows, view: () => <EnvironmentPage /> },

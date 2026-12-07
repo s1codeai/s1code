@@ -17,6 +17,7 @@ import { openCloneProject, openNewProject, pickProject } from "../newthread/acti
 import { canOpenPullRequestThread, openPullRequestThread } from "../newthread/PullRequestThreadDialog";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
+import { diffSettingsPage, diffSettingsRows } from "../settings/pages/Diffs";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
 import { autoPullEntry, submodulesEntry } from "../settings/pages/Workspaces";
 import { branchNamingEntry } from "../settings/pages/BranchNaming";
@@ -126,6 +127,14 @@ function appCommands(): PaletteCommand[] {
     { id: "action:new-project", label: t("new.createProject"), keywords: [t("new.addProject")], group, disabled: !isLive(), icon: "workspace-add", run: openNewProject },
     { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    ...[diffSettingsPage, ...diffSettingsRows()].map((entry): PaletteCommand => ({
+      id: `setting:${entry.id}`, label: entry.label(), group, icon: "diff",
+      keywords: (["en", "zh-CN"] as const).flatMap(entry.terms),
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("diffs", entry === diffSettingsPage ? undefined : entry.id);
+      },
+    })),
     {
       id: "setting:worktree-submodules", label: submodulesEntry.label(), group, icon: "branch",
       keywords: ["Git", "Worktree"],

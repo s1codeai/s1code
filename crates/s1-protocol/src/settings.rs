@@ -547,6 +547,69 @@ pub struct UsagePrice {
     pub cache_write: Option<u64>,
 }
 
+string_enum! {
+    #[derive(Default)]
+    pub enum DiffLayout {
+        #[default]
+        Stacked => "stacked",
+        Split => "split",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiffSettings {
+    pub layout: DiffLayout,
+    pub ignore_whitespace: bool,
+    pub files_collapsed: bool,
+    pub wrap_lines: bool,
+    pub pull_request_links_open_in_app: bool,
+    pub proactive_panels: bool,
+}
+
+impl Default for DiffSettings {
+    fn default() -> Self {
+        Self {
+            layout: DiffLayout::default(),
+            ignore_whitespace: true,
+            files_collapsed: true,
+            wrap_lines: true,
+            pull_request_links_open_in_app: true,
+            proactive_panels: false,
+        }
+    }
+}
+
+impl DiffSettings {
+    pub fn apply(&mut self, patch: DiffSettingsPatch) {
+        keep(&mut self.layout, patch.layout);
+        keep(&mut self.ignore_whitespace, patch.ignore_whitespace);
+        keep(&mut self.files_collapsed, patch.files_collapsed);
+        keep(&mut self.wrap_lines, patch.wrap_lines);
+        keep(
+            &mut self.pull_request_links_open_in_app,
+            patch.pull_request_links_open_in_app,
+        );
+        keep(&mut self.proactive_panels, patch.proactive_panels);
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<DiffLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignore_whitespace: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_collapsed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap_lines: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request_links_open_in_app: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proactive_panels: Option<bool>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default, skip_serializing_if = "is_default")]
@@ -573,6 +636,8 @@ pub struct Settings {
     pub previous_worktrees_directories: Vec<String>,
     #[serde(flatten)]
     pub git: GitSettings,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub diff: DiffSettings,
     #[serde(default, skip_serializing_if = "is_default")]
     pub source_control_writing_style: SourceControlWritingStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -689,6 +754,8 @@ pub struct SettingsUpdateParams {
     pub maintenance: Option<Maintenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_git_fetch_interval: Option<GitFetchInterval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<DiffSettingsPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_auto_pull: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

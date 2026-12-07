@@ -44,6 +44,8 @@ import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
 import { trackAutoPull } from "../workbench/gitFlow";
+import { trackDiffDefaults } from "../workbench/diff";
+import { trackProactivePanels } from "../workbench/proactivePanels";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 const DETAILS_TOP = 44;
@@ -90,6 +92,8 @@ export function Shell() {
   trackAutoPull();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
+  trackDiffDefaults();
+  trackProactivePanels();
   watch(activeSideChat, (target) => {
     if (target) watchSubagent(target.threadId, target.envId);
     else unwatchSubagent();

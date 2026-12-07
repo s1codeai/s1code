@@ -244,6 +244,9 @@ fn apply(
     if let Some(interval) = params.automatic_git_fetch_interval {
         next.git.automatic_git_fetch_interval = interval;
     }
+    if let Some(diff) = params.diff {
+        next.diff.apply(diff);
+    }
     if let Some(enabled) = params.default_auto_pull {
         next.git.default_auto_pull = enabled;
     }

@@ -3,13 +3,13 @@ use s1_client_core::{Link, OfflineReason as Offline};
 use s1_protocol::model::{AgentInfo, ModelInfo, ProjectSummary};
 use s1_protocol::ops::DaemonInfo;
 use s1_protocol::project_clone::ProjectCloneSnapshot;
-use s1_protocol::settings::{AgentSettings, DEFAULT_BRANCH_NAME_PREFIX, Settings};
+use s1_protocol::settings::{AgentSettings, DEFAULT_BRANCH_NAME_PREFIX, DiffSettings, Settings};
 use s1_protocol::{LimitWindow, ServiceTier, UsageLimits};
 
 use crate::bridge::{Bridge, view_from};
 use crate::codes::{
-    AgentKind, AgentStatus, BranchNamingMode, Connection, EnvironmentKind, FailureCode, FollowUp,
-    LimitWindowKind, OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage,
+    AgentKind, AgentStatus, BranchNamingMode, Connection, DiffLayout, EnvironmentKind, FailureCode,
+    FollowUp, LimitWindowKind, OfflineReason, PermissionMode, ProjectClonePhase, ProjectCloneStage,
     ProjectKind, ProviderAuthStatus, ProviderState, ProviderStatusMessage,
     SourceControlWritingStyleMode, Transport, WorktreeSubmodules,
 };
@@ -203,6 +203,8 @@ pub struct SettingsView {
     pub keep_awake: bool,
     pub health_check_minutes: u32,
     pub automatic_git_fetch_seconds: f64,
+    pub diff: DiffSettingsView,
+    pub diff_defaults: DiffSettingsView,
     pub default_auto_pull: bool,
     pub project_auto_pull_overrides: Vec<ProjectAutoPullOverrideView>,
     pub branch_naming_mode: BranchNamingMode,
@@ -224,6 +226,25 @@ pub struct SettingsView {
     pub ghq_clone_layout: bool,
     pub agents: Vec<AgentSettingsView>,
 }
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DiffSettingsView {
+    pub layout: DiffLayout,
+    pub ignore_whitespace: bool,
+    pub files_collapsed: bool,
+    pub wrap_lines: bool,
+    pub pull_request_links_open_in_app: bool,
+    pub proactive_panels: bool,
+}
+
+view_from!(DiffSettings => DiffSettingsView {
+    layout,
+    ignore_whitespace,
+    files_collapsed,
+    wrap_lines,
+    pull_request_links_open_in_app,
+    proactive_panels,
+});
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ProjectAutoPullOverrideView {
@@ -470,6 +491,8 @@ pub fn settings(s: &Settings) -> SettingsView {
         keep_awake: s.maintenance.keep_awake,
         health_check_minutes: s.maintenance.health_check_minutes(),
         automatic_git_fetch_seconds: s.git.automatic_git_fetch_interval.0 as f64 / 1_000.0,
+        diff: s.diff.into(),
+        diff_defaults: DiffSettings::default().into(),
         default_auto_pull: s.git.default_auto_pull,
         project_auto_pull_overrides: s
             .git

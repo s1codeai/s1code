@@ -370,6 +370,9 @@ test("shift-click in the diff gutter saves both added lines as a single context 
     if (!bounds || !pane) throw new Error("Diff line is outside the viewport");
     return { x: pane.x + 43, y: bounds.y + bounds.height / 2 };
   };
+  const expand = page.getByTestId("diff-file-toggle-fixture/modify.txt");
+  await expect(expand).toHaveAccessibleName("Expand file");
+  await expand.click();
   await expect(first).toBeVisible();
   const start = await gutter(first);
   const end = await gutter(second);

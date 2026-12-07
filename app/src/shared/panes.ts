@@ -49,6 +49,7 @@ const closedPanes = signal<{ threadId: string; pane: WorkbenchPane }[]>([]);
 export const workbenchPanes = () => panesSignal();
 export const workbenchActiveId = () => activePaneId();
 export const workbenchOpen = () => panelOpen();
+export const workbenchChoice = (threadId: string) => workbenchByThread().get(threadId);
 
 export const activeWorkbenchPane = (): WorkbenchPane | null => {
   if (!panelOpen()) return null;

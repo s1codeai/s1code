@@ -1,5 +1,6 @@
 import { computed, lifecycle, openUrl, resource, Scroll, signal, View, type JSX } from "nsh";
 import { t } from "nsh/i18n";
+import { openWebLink } from "../thread/open";
 import { task, watch } from "../../lib/reactive";
 import { pending } from "../../lib/timers";
 import { draftOf, requestDraftFocus, setDraft } from "../../shared/drafts";
@@ -157,7 +158,7 @@ function Changes(props: { patch: string }) {
 function PanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPanelTab }) {
   const content: Record<PullRequestPanelTab, () => JSX.Element> = {
     description: () => <If when={props.panel.body} else={<PanelEmpty text={t("pr.noDescription")} />}>
-      {(body) => <Markdown text={body()} onLinkPress={openWeb} testID="pr-description" />}
+      {(body) => <Markdown text={body()} onLinkPress={openWebLink} testID="pr-description" />}
     </If>,
     changes: () => <PanelEmpty text={t("pr.noChanges")} />,
     commits: () => <If when={props.panel.commits.length} else={<PanelEmpty text={t("diff.scope.noCommits")} />}>
@@ -197,7 +198,7 @@ function PanelContent(props: { panel: PullRequestPanelView; tab: PullRequestPane
                 {(state) => <Txt tone="3" size="small">{reviewStatus(state())}</Txt>}
               </If>
             </View>
-            <If when={review().body}>{(body) => <Markdown text={body()} size="small" onLinkPress={openWeb} />}</If>
+            <If when={review().body}>{(body) => <Markdown text={body()} size="small" onLinkPress={openWebLink} />}</If>
           </View>
         )}
       </Each>

@@ -2599,6 +2599,10 @@ files.loading:
   en: "Loading…"
   zh-CN: "正在加载…"
 
+files.retry:
+  en: "Retry"
+  zh-CN: "重试"
+
 files.unavailable:
   en: "Couldn't load workspace files"
   zh-CN: "无法加载工作区文件"
@@ -3039,12 +3043,16 @@ diff.layout:
   en: "Layout"
   zh-CN: "布局"
 
-diff.unified:
-  en: "Unified"
+diff.stacked:
+  en: "Stacked"
   zh-CN: "上下"
 
 diff.split:
   en: "Side by side"
+  zh-CN: "左右"
+
+diff.splitShort:
+  en: "Split"
   zh-CN: "左右"
 
 diff.ignoreWhitespace:
@@ -3054,6 +3062,14 @@ diff.ignoreWhitespace:
 diff.wrap:
   en: "Wrap lines"
   zh-CN: "自动换行"
+
+diff.wrapShort:
+  en: "Wrap"
+  zh-CN: "换行"
+
+diff.whitespaceShort:
+  en: "Ignore space"
+  zh-CN: "忽略空白"
 
 diff.collapseAll:
   en: "Collapse all files"
@@ -3070,6 +3086,10 @@ diff.refresh:
 diff.showTree:
   en: "Show file tree"
   zh-CN: "显示文件树"
+
+diff.fileTree:
+  en: "File tree"
+  zh-CN: "文件树"
 
 diff.hideTree:
   en: "Hide file tree"
@@ -3098,6 +3118,26 @@ diff.notRepo:
 diff.unavailable:
   en: "Couldn't load the diff"
   zh-CN: "无法加载差异"
+
+diff.loading:
+  en: "Loading diff…"
+  zh-CN: "正在加载差异…"
+
+diff.loadingHistory:
+  en: "Loading commits…"
+  zh-CN: "正在加载提交…"
+
+diff.retryHistory:
+  en: "Retry loading commits"
+  zh-CN: "重试加载提交"
+
+diff.retryRefs:
+  en: "Retry loading comparison targets"
+  zh-CN: "重试加载对比目标"
+
+diff.truncated:
+  en: "This diff exceeds the preview limit."
+  zh-CN: "此差异超出预览上限。"
 
 diff.empty.base:
   en: "No changes against %{base}"
@@ -5251,6 +5291,82 @@ branchPicker.error.notFound:
 settings.page.sourceControl:
   en: "Source Control"
   zh-CN: "源码托管"
+
+settings.page.diffs:
+  en: "Diffs & pull requests"
+  zh-CN: "差异与拉取请求"
+
+settings.diffs.group:
+  en: "Diffs"
+  zh-CN: "差异"
+
+settings.diffs.layout:
+  en: "Diff layout"
+  zh-CN: "差异布局"
+
+settings.diffs.layoutHint:
+  en: "Show diffs stacked or side by side. The diff toolbar also changes this setting."
+  zh-CN: "上下或左右显示差异。也可以从差异工具栏修改此设置。"
+
+settings.diffs.ignoreWhitespace:
+  en: "Hide whitespace changes"
+  zh-CN: "隐藏空白字符变更"
+
+settings.diffs.ignoreWhitespaceHint:
+  en: "Ignore whitespace-only changes by default."
+  zh-CN: "默认忽略只涉及空白字符的变更。"
+
+settings.diffs.filesCollapsed:
+  en: "Default diff file state"
+  zh-CN: "差异文件默认状态"
+
+settings.diffs.filesCollapsedHint:
+  en: "Choose whether diffs open with each file collapsed or expanded."
+  zh-CN: "选择打开差异时折叠还是展开各个文件。"
+
+settings.diffs.collapsed:
+  en: "Collapsed"
+  zh-CN: "折叠"
+
+settings.diffs.expanded:
+  en: "Expanded"
+  zh-CN: "展开"
+
+settings.diffs.wrapLines:
+  en: "Wrap diff lines"
+  zh-CN: "差异行自动换行"
+
+settings.diffs.wrapLinesHint:
+  en: "Wrap long lines by default."
+  zh-CN: "默认自动换行显示较长的行。"
+
+settings.diffs.pullRequests:
+  en: "Pull requests"
+  zh-CN: "拉取请求"
+
+settings.diffs.proactivePanels:
+  en: "Open pull requests and changes proactively"
+  zh-CN: "主动打开拉取请求和改动"
+
+settings.diffs.proactivePanelsHint:
+  en: "Open linked pull requests first. Otherwise, show Changes after a turn edits at least 3 files or 50 lines."
+  zh-CN: "优先打开已关联的拉取请求。没有关联时，若一轮修改了至少 3 个文件或 50 行，则打开改动。"
+
+settings.diffs.pullRequestLinks:
+  en: "Open linked pull requests in s1code"
+  zh-CN: "在 s1code 中打开已关联的拉取请求"
+
+settings.diffs.pullRequestLinksHint:
+  en: "Open conversation links to associated pull requests in the workbench. Turn this off to open them on GitHub."
+  zh-CN: "在工作台打开对话内已关联的拉取请求链接。关闭后在 GitHub 上打开。"
+
+settings.key.diffCollapse:
+  en: "Expand or collapse all diff files"
+  zh-CN: "展开或折叠全部差异文件"
+
+settings.key.diffTree:
+  en: "Toggle diff file tree"
+  zh-CN: "切换差异文件树"
 
 settings.githubApp.name:
   en: "s1code-app"
