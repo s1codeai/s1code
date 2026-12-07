@@ -237,6 +237,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "Wait for a follow-up prompt or an interrupt",
         &[Steer],
     ),
+    scenario(
+        "remote",
+        "Recover an approval and a delegated task across a link cut",
+        &[Approvals, Orchestration(Flow::Delegate)],
+    ),
     scenario("approvals", "Respond to each tool action", &[Approvals]),
     scenario(
         "question",

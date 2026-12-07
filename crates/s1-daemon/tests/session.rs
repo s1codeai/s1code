@@ -40,6 +40,7 @@ mod loopback;
 
 struct Daemon {
     runtime: Option<Runtime>,
+    remote: std::net::SocketAddr,
 }
 
 impl Daemon {
@@ -58,15 +59,24 @@ impl Daemon {
         runtime.spawn(async move {
             let listener = LocalListener::bind(&socket).await.unwrap();
             let store = Arc::new(Store::open(&db).unwrap());
-            let engine = Engine::new(store, launcher, "test");
+            let engine = Engine::with_clock(
+                store,
+                launcher,
+                "test",
+                s1_daemon::clock::Clock::fixed(std::time::SystemTime::now()),
+            );
             engine.recover().unwrap();
             engine.refresh_agents().await;
-            ready.send(()).unwrap();
+            let address = s1_daemon::remote::listen(([127, 0, 0, 1], 0).into())
+                .await
+                .unwrap();
+            ready.send(address).unwrap();
             server::serve(engine, listener).await;
         });
-        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        let remote = started.recv_timeout(Duration::from_secs(10)).unwrap();
         Self {
             runtime: Some(runtime),
+            remote,
         }
     }
 }
@@ -708,7 +718,15 @@ async fn isolated_daemons_keep_running_across_a_loopback_cut() {
     let peer_socket = peer_home.path().join("d.sock");
     let loopback_socket = local_home.path().join("link.sock");
     let _local_daemon = Daemon::start(&local_home.path().join("s1.db"), &local_socket);
-    let _peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
+    let peer_daemon = Daemon::start(&peer_home.path().join("s1.db"), &peer_socket);
+    let (remote_link, address) = loopback::Loopback::tcp(peer_daemon.remote).await;
+    let health = format!("http://{address}/healthz");
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
+    remote_link.set_online(false).await;
+    assert!(http.get(&health).send().await.is_err());
+    remote_link.set_online(true).await;
+    assert_eq!(http.get(&health).send().await.unwrap().status(), 204);
     let link = loopback::Loopback::start(&loopback_socket, peer_socket.clone());
     let mut local = Client::connect(&local_socket);
     let mut remote = Client::connect(&loopback_socket);

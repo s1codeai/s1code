@@ -8,6 +8,7 @@ pub mod engine;
 pub mod git;
 pub mod mcp;
 mod process;
+pub mod remote;
 pub mod rpc;
 pub mod runtime;
 pub mod scratch;
