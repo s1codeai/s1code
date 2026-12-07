@@ -529,7 +529,7 @@ export const RelayDpopAccessTokenRequest = Schema.Struct({
   subject_token: TrimmedNonEmptyString.annotate({
     description: "Clerk bearer token for the signed-in cloud user.",
   }),
-  subject_token_type: Schema.Literal(RelayJwtSubjectTokenType),
+  subject_token_type: Schema.Literals([RelayJwtSubjectTokenType, RelayAccessTokenType]),
   requested_token_type: Schema.Literal(RelayAccessTokenType),
   resource: TrimmedNonEmptyString.annotate({
     description: "Relay issuer URL that will receive the DPoP-bound access token.",
@@ -746,6 +746,7 @@ const RelayClientGroup = HttpApiGroup.make("client")
       },
     ).annotate(OpenApi.Summary, "Create an environment-link challenge"),
     HttpApiEndpoint.delete("unlinkEnvironment", "/v1/client/environment-links/:environmentId", {
+      query: Schema.Struct({ cloudUserId: Schema.optionalKey(TrimmedNonEmptyString) }),
       headers: RelayBearerRequestHeaders,
       params: RelayEnvironmentUnlinkParams,
       success: RelayOkResponse,

@@ -91,6 +91,7 @@ mirror!(
         RemoteTimeout,
         RemoteInvalidResponse,
         RemoteEndpointUnavailable,
+        RelayError, ApprovalPending, TunnelDown, OriginUnreachable, NotLinked, TunnelPending,TunnelNotEnabled,
         EnvironmentMismatch,
         EnvironmentStorage,
         UnknownEnvironment,
@@ -444,6 +445,7 @@ pub enum EnvironmentKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum Transport {
+    Connect,
     Local,
     WebSocket,
 }

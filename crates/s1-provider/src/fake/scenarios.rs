@@ -242,6 +242,11 @@ pub(super) const SCENARIOS: &[Scenario] = &[
         "Recover an approval and a delegated task across a link cut",
         &[Orchestration(Flow::Remote), Approvals],
     ),
+    scenario(
+        "relay",
+        "Exercise approvals and a delegated task on a Connect session",
+        &[Orchestration(Flow::Remote), Approvals],
+    ),
     scenario("approvals", "Respond to each tool action", &[Approvals]),
     scenario(
         "question",

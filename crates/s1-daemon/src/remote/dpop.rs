@@ -68,7 +68,7 @@ pub(super) fn verify(
         }
     }
     Ok(Proof {
-        key: digest(serde_json::to_vec(&head.jwk).map_err(|_| invalid())?),
+        key: head.jwk.thumbprint().map_err(|_| invalid())?,
         jti: body.jti,
         expires: (body.iat + 301) * 1000,
     })
@@ -126,6 +126,7 @@ mod tests {
                 &s1_protocol::remote::Grants::standard(),
                 now,
                 now + 300_000,
+                None,
             )
             .unwrap();
         store

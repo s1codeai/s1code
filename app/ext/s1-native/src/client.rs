@@ -43,11 +43,74 @@ use crate::worktree::{
 };
 use crate::{drafts, live, topics};
 
+use crate::connect::{
+    self, ConnectAccountView, ConnectHostView, ConnectListView, ConnectSignInView,
+};
+use s1_protocol::connect::HostAction;
+
 #[module]
 pub struct Client;
 
 #[module]
 impl Client {
+    pub async fn connect_account(sys: System) -> ConnectAccountView {
+        live::configure(sys);
+        connect::account().await
+    }
+    pub async fn begin_connect_sign_in(
+        relay: String,
+        clerk: String,
+        client_id: String,
+        sys: System,
+    ) -> ConnectSignInView {
+        live::configure(sys);
+        connect::begin(relay, clerk, client_id).await
+    }
+    pub async fn finish_connect_sign_in(attempt_id: u32) -> ActionResult {
+        connect::finish(attempt_id).await
+    }
+    pub fn cancel_connect_sign_in(attempt_id: u32) {
+        connect::cancel(attempt_id)
+    }
+    pub async fn sign_out_connect() -> ActionResult {
+        connect::sign_out().await
+    }
+    pub async fn list_connect_environments() -> ConnectListView {
+        connect::list().await
+    }
+    pub async fn unlink_discovered_environment(env_id: String) -> ActionResult {
+        connect::unlink_discovered(env_id).await
+    }
+    pub async fn check_connect_environment(env_id: String) -> ActionResult {
+        connect::check(env_id).await
+    }
+    pub async fn connect_environment(env_id: String, device_name: String) -> ActionResult {
+        connect::join(env_id, device_name).await
+    }
+    pub async fn connect_host(env_id: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Status).await
+    }
+    pub async fn wait_connect_host(env_id: String, revision: String) -> ConnectHostView {
+        connect::wait(&env_id, revision).await
+    }
+    pub async fn link_connect_host(env_id: String) -> ConnectHostView {
+        connect::link_host(&env_id).await
+    }
+    pub async fn unlink_connect_host(env_id: String) -> ConnectHostView {
+        connect::unlink_host(&env_id).await
+    }
+    pub async fn set_connect_approval(env_id: String, required: bool) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Policy { required }).await
+    }
+    pub async fn approve_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Approve { key }).await
+    }
+    pub async fn deny_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Deny { key }).await
+    }
+    pub async fn revoke_connect_device(env_id: String, key: String) -> ConnectHostView {
+        connect::host(&env_id, HostAction::Revoke { key }).await
+    }
     pub fn plain_context_text(text: String) -> String {
         s1_protocol::context::plain_context_text(&text).into_owned()
     }

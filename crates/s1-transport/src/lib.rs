@@ -1,4 +1,6 @@
 mod conn;
+mod connect;
+pub use connect::ConnectTransport;
 #[cfg(not(target_arch = "wasm32"))]
 mod local;
 #[cfg(not(target_arch = "wasm32"))]

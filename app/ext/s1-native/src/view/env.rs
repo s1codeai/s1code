@@ -40,6 +40,7 @@ pub struct EnvironmentView {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct RouteView {
+    pub connect: bool,
     pub sign_in_refused: bool,
     pub last_outcome: Option<RouteOutcomeView>,
     pub learned: bool,
@@ -223,7 +224,15 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             })
             .collect(),
         kind: EnvironmentKind::Remote,
-        transport: Transport::WebSocket,
+        transport: if status
+            .routes
+            .iter()
+            .any(|r| r.connect && status.active_route.as_ref() == Some(&r.id))
+        {
+            Transport::Connect
+        } else {
+            Transport::WebSocket
+        },
         label: entry.label.clone(),
         phase,
         connection,
@@ -237,6 +246,7 @@ pub fn remote_environment(id: &str, entry: &crate::live::remote::Entry) -> Envir
             .routes
             .iter()
             .map(|r| RouteView {
+                connect: r.connect,
                 id: r.id.clone(),
                 sign_in_refused: status
                     .outcomes

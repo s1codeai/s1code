@@ -7,7 +7,7 @@ use s1_protocol::{
     },
 };
 
-fn rpc_error(error: AuthError) -> RpcError {
+pub(super) fn rpc_error(error: AuthError) -> RpcError {
     match error {
         AuthError::Device => RpcError::new(ErrorCode::NotFound),
         AuthError::Store(err) => {
@@ -15,9 +15,10 @@ fn rpc_error(error: AuthError) -> RpcError {
             RpcError::new(ErrorCode::Internal)
         }
         AuthError::Scope => RpcError::new(ErrorCode::InsufficientScope),
-        AuthError::Invalid | AuthError::Request | AuthError::Proof(_) => {
-            RpcError::new(ErrorCode::InvalidParams)
-        }
+        AuthError::ApprovalPending
+        | AuthError::Invalid
+        | AuthError::Request
+        | AuthError::Proof(_) => RpcError::new(ErrorCode::InvalidParams),
         AuthError::Unavailable => RpcError::new(ErrorCode::Disconnected),
     }
 }
@@ -71,7 +72,9 @@ async fn issue(
     } else {
         None
     };
-    let mut grant = origin.grant(engine, &grants, options).map_err(rpc_error)?;
+    let mut grant = origin
+        .grant(engine, &grants, options, None)
+        .map_err(rpc_error)?;
     if let Some((url, ready)) = served {
         grant.endpoints.retain(|e| e.origin != url);
         grant.endpoints.insert(
@@ -98,6 +101,35 @@ pub(crate) async fn admin(
     use s1_protocol::ops::ServeConfigure;
     let origin = engine.remote.get().ok_or(ErrorCode::Disconnected)?;
     match request.op.as_str() {
+        s1_protocol::ops::ConnectProof::NAME => {
+            let p = request.params::<s1_protocol::ops::ConnectProof>()?;
+            serde_json::to_value(origin.connect.link_proof(
+                engine,
+                origin,
+                &p.relay,
+                &p.challenge,
+            )?)
+        }
+        s1_protocol::ops::ConnectInstall::NAME => {
+            let config = request.params::<s1_protocol::ops::ConnectInstall>()?;
+            let relay = config.relay_issuer.clone();
+            let _gate = origin.connect.gate.lock().await;
+            origin.connect.install(origin, &relay, config)?;
+            serde_json::to_value(Empty {})
+        }
+        s1_protocol::ops::ConnectHost::NAME => {
+            let action = request.params::<s1_protocol::ops::ConnectHost>()?;
+            let mut status = origin.connect.control(engine, origin, action).await?;
+            if let Some((_, grants)) = caller {
+                if !grants.contains(Scope::AccessRead) && !grants.contains(Scope::AccessWrite) {
+                    status.devices.clear();
+                }
+                status.can_link = grants.contains(Scope::RelayConfigure);
+                status.can_manage_devices = grants.contains(Scope::AccessWrite);
+                status.can_change_policy = grants.contains(Scope::RelayWrite);
+            }
+            serde_json::to_value(status)
+        }
         PairIssue::NAME => {
             let grant = issue(
                 engine,
@@ -112,43 +144,12 @@ pub(crate) async fn admin(
             if caller.is_some() {
                 return Err(ErrorCode::LocalOwnerRequired.into());
             }
-            let options = request.params::<ServeConfigure>()?;
-            if options.port == Some(0) {
-                return Err(ErrorCode::InvalidParams.into());
-            }
-            let result = if options.enabled {
-                origin
-                    .serve
-                    .enable(
-                        options.port.unwrap_or(443),
-                        origin.address,
-                        &origin.identity.id.to_string(),
-                    )
-                    .await
-                    .map(|_| ())
-            } else {
-                origin.serve.disable(origin.address).await
-            };
-            result.map_err(|e| {
-                RpcError::new(ErrorCode::TailnetUnavailable).with("reason", e.as_str())
-            })?;
+            configure_serve(origin, request.params::<ServeConfigure>()?).await?;
             serde_json::to_value(Empty {})
         }
         AccessGet::NAME => {
             request.params::<AccessGet>()?;
-            let local = Grants::standard();
-            let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
-            let mut snapshot = engine
-                .store()
-                .access_snapshot(current, grants, engine.clock().now_ms())
-                .map_err(rpc_error)?;
-            snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
-            snapshot.can_configure_serve = caller.is_none();
-            let sockets = origin.sockets.locked();
-            for client in &mut snapshot.clients {
-                client.connected = sockets.contains_key(&client.id);
-            }
-            serde_json::to_value(snapshot)
+            serde_json::to_value(snapshot(engine, origin, caller)?)
         }
         PairRevoke::NAME => {
             let p = request.params::<PairRevoke>()?;
@@ -188,4 +189,45 @@ pub(crate) async fn admin(
         other => return Err(RpcError::new(ErrorCode::UnknownOp).with("op", other)),
     }
     .map_err(RpcError::internal)
+}
+
+fn snapshot(
+    engine: &Engine,
+    origin: &Origin,
+    caller: Option<(&str, &Grants)>,
+) -> Result<AccessSnapshot, RpcError> {
+    let local = Grants::standard();
+    let (current, grants) = caller.map_or((None, &local), |(id, g)| (Some(id), g));
+    let mut snapshot = engine
+        .store()
+        .access_snapshot(current, grants, engine.clock().now_ms())
+        .map_err(rpc_error)?;
+    snapshot.endpoints = origin.share_endpoints(engine).map_err(rpc_error)?.1;
+    snapshot.can_configure_serve = caller.is_none();
+    let sockets = origin.sockets.locked();
+    for client in &mut snapshot.clients {
+        client.connected = sockets.contains_key(&client.id);
+    }
+    Ok(snapshot)
+}
+
+async fn configure_serve(origin: &Origin, options: ServeOptions) -> Result<(), RpcError> {
+    if options.port == Some(0) {
+        return Err(ErrorCode::InvalidParams.into());
+    }
+    let result = if options.enabled {
+        origin
+            .serve
+            .enable(
+                options.port.unwrap_or(443),
+                origin.address,
+                &origin.identity.id.to_string(),
+            )
+            .await
+            .map(|_| ())
+    } else {
+        origin.serve.disable(origin.address).await
+    };
+    result.map_err(|e| RpcError::new(ErrorCode::TailnetUnavailable).with("reason", e.as_str()))?;
+    Ok(())
 }

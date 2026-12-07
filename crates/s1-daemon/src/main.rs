@@ -60,6 +60,8 @@ enum Cmd {
     },
     #[command(subcommand)]
     Devices(cli::remote::Devices),
+    #[command(subcommand)]
+    Connect(cli::connect::Command),
     Agents,
     Chat {
         #[arg(long)]
@@ -224,13 +226,13 @@ async fn main() -> anyhow::Result<ExitCode> {
     let default_socket = default_socket_path(&home);
     let socket = cli.socket.as_deref().unwrap_or(&default_socket);
     match cli.command {
-        Cmd::AcpMcpStdio => Ok(ExitCode::SUCCESS),
+        Cmd::AcpMcpStdio => (),
         Cmd::Serve {
             supervised,
             remote_bind,
             ..
         } => {
-            serve(
+            return serve(
                 &home,
                 socket,
                 supervised,
@@ -238,25 +240,9 @@ async fn main() -> anyhow::Result<ExitCode> {
                 #[cfg(all(debug_assertions, feature = "dev-ws"))]
                 access,
             )
-            .await
+            .await;
         }
-        Cmd::Service(action) => {
-            let status = service::run(action, &home, cli.socket.as_deref()).await?;
-            println!(
-                "unit: {}\ninstalled: {}\nloaded: {}\nrunning: {}",
-                status.path.display(),
-                status.installed,
-                status.loaded,
-                status.running
-            );
-            if let Some(bind) = status.bind {
-                println!("remote bind: {bind}\nreachable: {}", status.reachable);
-            }
-            if let Some(linger) = status.linger {
-                println!("linger: {linger}");
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Cmd::Service(action) => service_command(action, &home, cli.socket.as_deref()).await?,
         Cmd::Pair {
             label,
             ttl_seconds,
@@ -276,26 +262,18 @@ async fn main() -> anyhow::Result<ExitCode> {
                 },
             )
             .await?;
-            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Connect(action) => {
+            s1_client_core::net::with_application_home(
+                home.clone(),
+                cli::connect::run(&home, socket, action),
+            )
+            .await?;
         }
         Cmd::Devices(action) => {
             cli::remote::devices(socket, action).await?;
-            Ok(ExitCode::SUCCESS)
         }
-        Cmd::Agents => {
-            let launcher = launcher(&home, child_env(), false)?;
-            launcher.refresh().await;
-            for info in launcher.agents() {
-                println!(
-                    "{}\t{}\t{}\t{}",
-                    info.agent_id,
-                    info.status.as_str(),
-                    info.version.as_deref().unwrap_or("-"),
-                    info.name
-                );
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Cmd::Agents => list_agents(&home).await?,
         Cmd::Chat {
             agent,
             model,
@@ -316,9 +294,46 @@ async fn main() -> anyhow::Result<ExitCode> {
                 },
             )
             .await?;
-            Ok(ExitCode::SUCCESS)
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn service_command(
+    action: ServiceCommand,
+    home: &Path,
+    socket: Option<&Path>,
+) -> anyhow::Result<()> {
+    let status = service::run(action, home, socket).await?;
+    println!(
+        "unit: {}\ninstalled: {}\nloaded: {}\nrunning: {}",
+        status.path.display(),
+        status.installed,
+        status.loaded,
+        status.running
+    );
+    if let Some(bind) = status.bind {
+        println!("remote bind: {bind}\nreachable: {}", status.reachable);
+    }
+    if let Some(linger) = status.linger {
+        println!("linger: {linger}");
+    }
+    Ok(())
+}
+
+async fn list_agents(home: &Path) -> anyhow::Result<()> {
+    let launcher = launcher(home, child_env(), false)?;
+    launcher.refresh().await;
+    for info in launcher.agents() {
+        println!(
+            "{}\t{}\t{}\t{}",
+            info.agent_id,
+            info.status.as_str(),
+            info.version.as_deref().unwrap_or("-"),
+            info.name
+        );
+    }
+    Ok(())
 }
 
 async fn serve(

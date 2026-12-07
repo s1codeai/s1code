@@ -1,6 +1,7 @@
 pub mod acp_registry;
 pub mod attachment;
 pub mod checkpoint;
+pub mod connect;
 pub mod context;
 pub mod error;
 pub mod event;

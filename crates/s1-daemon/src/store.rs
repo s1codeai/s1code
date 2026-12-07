@@ -21,6 +21,7 @@ use crate::workbench::tool_images;
 use row::RowExt;
 
 mod checkpoints;
+mod connect;
 mod events;
 mod permissions;
 mod projects;

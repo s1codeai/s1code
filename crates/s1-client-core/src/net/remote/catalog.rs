@@ -110,6 +110,7 @@ mod platform {
                 paired_origin: "https://one.invalid".into(),
                 routes: vec![],
                 credential: super::super::super::Credential {
+                    connect: None,
                     proof_expires_at: None,
                     token: "private".into(),
                     issuing_network: None,

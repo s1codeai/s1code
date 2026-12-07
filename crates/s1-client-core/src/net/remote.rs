@@ -22,7 +22,9 @@ pub mod web;
 use super::session::{Outcome, SessionInbox, Update, Watched, Wire};
 use crate::OfflineReason;
 
+pub mod account;
 mod catalog;
+mod connect;
 mod proof;
 pub use catalog::{Catalog, load, load_report, remove};
 
@@ -129,6 +131,8 @@ fn network(origin: &str) -> RouteNetwork {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Route {
     #[serde(default)]
+    pub connect: bool,
+    #[serde(default)]
     pub learned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credential_origin: Option<String>,
@@ -212,6 +216,8 @@ pub struct Saved {
 #[derive(Clone, Serialize, Deserialize)]
 struct Credential {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    connect: Option<s1_transport::ConnectTransport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     proof_expires_at: Option<i64>,
     token: String,
     #[serde(default)]
@@ -288,7 +294,7 @@ impl Saved {
     }
     pub fn validate(&self) -> Result<(), Failure> {
         if Uuid::parse_str(&self.id).is_err()
-            || self.credential.token.is_empty()
+            || (self.credential.token.is_empty() && self.credential.connect.is_none())
             || self.routes.is_empty()
         {
             return Err(Failure::Storage);
@@ -448,14 +454,13 @@ fn network_error(error: &(dyn std::error::Error + 'static)) -> Failure {
     Failure::EndpointUnavailable
 }
 
-async fn response<T: serde::de::DeserializeOwned>(
+async fn fetch(
     client: &Http,
     method: &str,
     url: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
-) -> Result<T, Failure> {
-    let authenticated_ticket = method == "POST" && url.ends_with(remote::RPC_TICKET);
+) -> Result<(u16, Vec<u8>), Failure> {
     let work = async {
         #[cfg(not(target_arch = "wasm32"))]
         let (status, bytes) = {
@@ -488,27 +493,38 @@ async fn response<T: serde::de::DeserializeOwned>(
         };
         #[cfg(target_arch = "wasm32")]
         let (status, bytes) = client.http(method, &url, headers, body).await?;
-        let code = (status != 200)
-            .then(|| serde_json::from_slice::<serde_json::Value>(&bytes))
-            .and_then(Result::ok)
-            .and_then(|v| v["code"].as_str().map(str::to_owned));
-        match status {
-            401 if code.as_deref() == Some("clock_skew") => Err(Failure::ClockSkew),
-            401 if code.as_deref() == Some("invalid_dpop_proof") => Err(Failure::InvalidResponse),
-            401 => Err(Failure::Authentication),
-            403 => Err(Failure::Permission),
-            400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
-            426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
-                Err(Failure::Unsupported)
-            }
-            409 if code.as_deref() == Some("environment_mismatch") => {
-                Err(Failure::IdentityMismatch)
-            }
-            200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
-            _status => Err(Failure::EndpointUnavailable),
-        }
+        Ok((status, bytes))
     };
     bounded(work, Duration::from_secs(10)).await
+}
+
+async fn response<T: serde::de::DeserializeOwned>(
+    client: &Http,
+    method: &str,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+) -> Result<T, Failure> {
+    let authenticated_ticket = method == "POST" && url.ends_with(remote::RPC_TICKET);
+    let (status, bytes) = fetch(client, method, url, headers, body).await?;
+    let code = (status != 200)
+        .then(|| serde_json::from_slice::<serde_json::Value>(&bytes))
+        .and_then(Result::ok)
+        .and_then(|v| v["code"].as_str().map(str::to_owned));
+    match status {
+        401 if code.as_deref() == Some("clock_skew") => Err(Failure::ClockSkew),
+        401 if code.as_deref() == Some("invalid_dpop_proof") => Err(Failure::InvalidResponse),
+        401 => Err(Failure::Authentication),
+        403 if code.as_deref() == Some("approval_pending") => Err(Failure::ApprovalPending),
+        403 => Err(Failure::Permission),
+        400 if code.as_deref() == Some("invalid_scope") => Err(Failure::Permission),
+        426 if authenticated_ticket && code.as_deref() == Some("protocol_mismatch") => {
+            Err(Failure::Unsupported)
+        }
+        409 if code.as_deref() == Some("environment_mismatch") => Err(Failure::IdentityMismatch),
+        200 => serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse),
+        _status => Err(Failure::EndpointUnavailable),
+    }
 }
 
 async fn bounded<T>(
@@ -570,6 +586,14 @@ pub async fn preview(raw: &str) -> Result<Invitation, Failure> {
 }
 
 pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Failure> {
+    redeem(invitation, label, None).await
+}
+
+async fn redeem(
+    invitation: Invitation,
+    label: String,
+    transport: Option<s1_transport::ConnectTransport>,
+) -> Result<Saved, Failure> {
     let client = http()?;
     let desc = descriptor(&client, &invitation.origin).await?;
     if desc.environment_id != invitation.descriptor.environment_id {
@@ -579,7 +603,9 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
         .negotiate(desc.protocol_version)
         .map_err(|_| Failure::Unsupported)?;
     let target = format!("{}{}", invitation.origin, remote::TOKEN);
-    let proof = if desc.capabilities.access_token_renewal {
+    let proof = if transport.is_some() {
+        Some(proof::sign("POST", &target, None).await?)
+    } else if desc.capabilities.access_token_renewal {
         proof::sign("POST", &target, None).await.ok()
     } else {
         None
@@ -611,6 +637,7 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
         paired_origin: invitation.origin.clone(),
         routes: Vec::new(),
         credential: Credential {
+            connect: transport,
             proof_expires_at: bound
                 .then(|| now().saturating_add(token.expires_in.saturating_mul(1000))),
             token: token.access_token,
@@ -623,7 +650,11 @@ pub async fn confirm(invitation: Invitation, label: String) -> Result<Saved, Fai
 }
 
 pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
+    let transport = issued.credential.connect.as_ref();
     loop {
+        if let Some(transport) = transport {
+            connect::owner(transport).await?;
+        }
         let report = load_report().await?;
         let previous = report.entries.into_iter().find(|e| e.id == issued.id);
         let mut entry = issued.clone();
@@ -631,6 +662,12 @@ pub async fn save_pairing(issued: &Saved) -> Result<Saved, Failure> {
             entry.keep_pairing(old.clone())?;
         }
         if catalog::persist(previous.as_ref(), &mut entry).await? {
+            if let Some(transport) = transport
+                && let Err(error) = connect::owner(transport).await
+            {
+                connect::clear_session_tokens(&transport.account_generation).await?;
+                return Err(error);
+            }
             return Ok(entry);
         }
         if report.invalid && previous.is_none() {
@@ -798,6 +835,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
         list.insert(
             0,
             Route {
+                connect: entry.credential.connect.is_some(),
                 id: entry.paired_origin.clone(),
                 origin: entry.paired_origin.clone(),
                 network: reported_network(&entry.paired_origin, reported),
@@ -815,6 +853,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
             continue;
         }
         let route = Route {
+            connect: false,
             network: match endpoint.kind {
                 Network::Lan => network(&origin),
                 Network::Tailnet => RouteNetwork::Tailnet,
@@ -836,6 +875,7 @@ fn routes(entry: &Saved, reported: &[DirectEndpoint], issuer: &str) -> Vec<Route
                 .iter()
                 .position(|id| id == &r.id)
                 .unwrap_or(usize::MAX),
+            r.connect,
             match r.network {
                 RouteNetwork::Loopback => 0,
                 RouteNetwork::Lan => 1,
@@ -1001,12 +1041,60 @@ struct Lease {
 }
 async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Failure> {
     let credential = entry.credential_for(route).ok_or(Failure::Permission)?;
+    if let Some(transport) = &credential.connect {
+        connect::owner(transport).await?;
+    }
     if !credential
         .proof_expires_at
         .is_some_and(|t| t <= now() + 60_000)
     {
         return Ok(());
     }
+    let updated = if let Some(transport) = &credential.connect {
+        let account = account::Storage::local()?.active().await?;
+        if !transport.belongs_to(&account.config.relay, &account.generation) {
+            return Err(Failure::Authentication);
+        }
+        let issued = account.connect(&entry.id, "S1 Connect".into()).await?;
+        if issued.paired_origin
+            != route
+                .credential_origin
+                .as_deref()
+                .unwrap_or(&entry.paired_origin)
+        {
+            return Err(Failure::IdentityMismatch);
+        }
+        issued.credential
+    } else {
+        renew_direct(client, route, credential).await?
+    };
+    let previous = entry.clone();
+    let issuer = route
+        .credential_origin
+        .as_deref()
+        .unwrap_or(&entry.paired_origin);
+    let credential = if issuer == entry.paired_origin {
+        &mut entry.credential
+    } else {
+        entry.alternates.get_mut(issuer).ok_or(Failure::Storage)?
+    };
+    *credential = updated;
+    if !catalog::persist(Some(&previous), entry).await? {
+        *entry = load()
+            .await?
+            .into_iter()
+            .find(|e| e.id == previous.id)
+            .ok_or(Failure::Storage)?;
+        return Err(Failure::EndpointUnavailable);
+    }
+    Ok(())
+}
+
+async fn renew_direct(
+    client: &Http,
+    route: &Route,
+    credential: &Credential,
+) -> Result<Credential, Failure> {
     let target = format!("{}{}", route.origin, remote::TOKEN);
     let signed = proof::sign("POST", &target, None).await?;
     let body = Exchange {
@@ -1039,20 +1127,11 @@ async fn renew(client: &Http, entry: &mut Saved, route: &Route) -> Result<(), Fa
     {
         return Err(Failure::InvalidResponse);
     }
-    let previous = entry.clone();
-    let issuer = route
-        .credential_origin
-        .as_deref()
-        .unwrap_or(&entry.paired_origin);
-    let credential = if issuer == entry.paired_origin {
-        &mut entry.credential
-    } else {
-        entry.alternates.get_mut(issuer).ok_or(Failure::Storage)?
-    };
-    credential.token = token.access_token;
-    credential.proof_expires_at = Some(now().saturating_add(token.expires_in.saturating_mul(1000)));
-    catalog::persist(Some(&previous), entry).await?;
-    Ok(())
+    Ok(Credential {
+        token: token.access_token,
+        proof_expires_at: Some(now().saturating_add(token.expires_in.saturating_mul(1000))),
+        ..credential.clone()
+    })
 }
 
 async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> {
@@ -1065,12 +1144,13 @@ async fn open(entry: &mut Saved, status: &mut Status) -> Result<Lease, Failure> 
         .filter(|(_, route)| entry.credential_for(route).is_some())
     {
         let client = &client;
+        let cloud = entry
+            .credential_for(route)
+            .and_then(|c| c.connect.clone())
+            .filter(|_| route.connect);
+        let id = entry.id.clone();
         probes.push(async move {
-            let checked = bounded(
-                descriptor(client, &route.origin),
-                Duration::from_millis(2500),
-            )
-            .await;
+            let checked = connect::probe(client, &route.origin, cloud.as_ref(), &id).await;
             (i, checked)
         });
     }
@@ -1255,6 +1335,9 @@ async fn monitor(
             }
         }
         tokio::select! {_=delay(Duration::from_secs(wait))=>(),r=wake.changed()=>{if r.is_err(){return Ok(None)}}}
+        if let Some(transport) = entry.credential_for(route).and_then(|c| c.connect.as_ref()) {
+            connect::owner(transport).await?;
+        }
         let desc = bounded(
             async {
                 match handle.request::<EnvironmentDescribe>(&Empty {}).await {
@@ -1618,6 +1701,38 @@ mod tests {
     }
 
     #[test]
+    fn independently_paired_direct_and_connect_routes_keep_their_credential_provenance() {
+        let id = "fae55131-29bc-4927-b737-fff6dd256c77";
+        let saved = |origin: &str, token: &str| {
+            serde_json::from_value::<Saved>(serde_json::json!({
+                "id":id,"label":"Host","paired_origin":origin,"token":token,
+                "routes":[{"id":origin,"origin":origin,"network":"public"}]
+            }))
+            .unwrap()
+        };
+        let direct = saved("https://host.example", "direct-token");
+        let mut cloud = saved("https://tunnel.example", "connect-token");
+        cloud.credential.connect = Some(s1_transport::ConnectTransport {
+            relay: "https://relay.example".into(),
+            account_generation: "first-login".into(),
+        });
+        cloud.routes[0].connect = true;
+        cloud.keep_pairing(direct).unwrap();
+        let routes = routes(&cloud, &[], &cloud.paired_origin);
+        assert_eq!(routes.len(), 2);
+        assert!(!routes[0].connect);
+        assert_eq!(
+            cloud.credential_for(&routes[0]).unwrap().token,
+            "direct-token"
+        );
+        assert!(routes[1].connect);
+        assert_eq!(
+            cloud.credential_for(&routes[1]).unwrap().token,
+            "connect-token"
+        );
+    }
+
+    #[test]
     fn routes_respect_credential_origin_and_jitter_ceiling() {
         let e = Saved {
             revision: 0,
@@ -1629,6 +1744,7 @@ mod tests {
             paired_origin: "https://host.example".into(),
             routes: vec![],
             credential: Credential {
+                connect: None,
                 proof_expires_at: None,
                 token: "test".into(),
                 issuing_network: None,

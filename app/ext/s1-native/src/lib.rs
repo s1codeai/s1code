@@ -4,6 +4,7 @@ mod actions;
 mod bridge;
 mod client;
 mod codes;
+mod connect;
 mod drafts;
 mod live;
 mod rpc;

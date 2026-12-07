@@ -37,7 +37,7 @@ declare const indexedDB: {
 
 interface CatalogChannel {
   postMessage(value: string): void;
-  onmessage: (() => void) | null;
+  onmessage: ((event: {data: string}) => void) | null;
 }
 declare const BroadcastChannel: new (name: string) => CatalogChannel;
 let publishChange: ((key: string) => void) | undefined;
@@ -89,6 +89,23 @@ async function primitive(request: BrowserRequest): Promise<string> {
   const db = await database();
   try {
     switch (request.operation) {
+      case "readAccount": {
+        const stored = await result(db.transaction("keys").objectStore("keys").get<string>("connect-account"));
+        return JSON.stringify(stored ?? null);
+      }
+      case "replaceAccount": {
+        const [previous, next] = JSON.parse(request.value) as [string | null, string | null];
+        const tx = db.transaction("keys", "readwrite");
+        const done = completed(tx);
+        const keys = tx.objectStore("keys");
+        const current = await result(keys.get<string>("connect-account"));
+        const matches = (current ?? null) === previous;
+        if (matches && next !== null) keys.put(next, "connect-account");
+        if (matches && next === null) keys.delete("connect-account");
+        await done;
+        if (matches) publishChange?.("connect-account");
+        return JSON.stringify(matches);
+      }
       case "proofMaterial": {
         const pair = await signingKey(db);
         const {crv, kty, x, y} = await crypto.subtle.exportKey("jwk", pair.publicKey);
@@ -142,7 +159,10 @@ export function installBrowserHost() {
   if (!publishChange && typeof BroadcastChannel === "function") {
     const changes = new BroadcastChannel("s1code:remote-catalog");
     publishChange = changes.postMessage.bind(changes);
-    changes.onmessage = () => { void Client.refreshEnvironments(); };
+    changes.onmessage = (event) => {
+      if (event.data === "connect-account") Client.wakeConnections(network().online);
+      else void Client.refreshEnvironments();
+    };
   }
   Client.installBrowserHost(request => {
     void primitive(request).then(
