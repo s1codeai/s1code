@@ -15,6 +15,7 @@ use tokio::task::JoinHandle;
 use crate::engine::Engine;
 
 const SNAPSHOT_ITEMS: u32 = 50;
+static DETACHED: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(128);
 const CATCHUP_LIMIT: u64 = 2000;
 
 #[cfg(test)]
@@ -84,6 +85,7 @@ pub async fn handle_as(
     let mut client = Client {
         engine,
         out,
+        operations: Arc::new(tokio::sync::Semaphore::new(16)),
         greeted: false,
         principal,
         subscriptions: HashMap::new(),
@@ -93,12 +95,12 @@ pub async fn handle_as(
         let received = tokio::select! {
             biased;
             _ = &mut invalid => break,
-            received = reader.recv_json::<Request>() => received,
             _ = lagged.notified() => {
                 tracing::warn!("closing connection whose env subscription lagged");
                 break;
             }
             Ok(_) = closing.wait_for(|closed| *closed) => break,
+            received = reader.recv_json::<Request>() => received,
         };
         match received {
             Ok(Some(request)) => {
@@ -127,6 +129,7 @@ pub async fn handle_as(
 struct Client {
     engine: Arc<Engine>,
     out: mpsc::Sender<ServerMessage>,
+    operations: Arc<tokio::sync::Semaphore>,
     greeted: bool,
     principal: Principal,
     subscriptions: HashMap<StreamId, JoinHandle<()>>,
@@ -267,9 +270,18 @@ impl Client {
                 self.reply(&request.id, result);
             }
             op if crate::rpc::dispatch::is_detached(op) => {
+                let Ok(per_client) = self.operations.clone().try_acquire_owned() else {
+                    self.lagged.notify_one();
+                    return;
+                };
+                let Ok(global) = DETACHED.try_acquire() else {
+                    self.lagged.notify_one();
+                    return;
+                };
                 let engine = self.engine.clone();
                 let out = self.out.downgrade();
                 tokio::spawn(async move {
+                    let _permits = (per_client, global);
                     let result = engine.handle(&request).await;
                     if let Some(out) = out.upgrade() {
                         let _ = out.send(response(&request.id, result)).await;

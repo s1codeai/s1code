@@ -298,6 +298,6 @@ crate::string_enum! {
     pub enum TailnetFailure{
         NotInstalled=>"not_installed",NotRunning=>"not_running",MagicDnsMissing=>"magic_dns_missing",
         HttpsDisabled=>"https_disabled",PortOccupied=>"port_occupied",OperatorRequired=>"operator_required",
-        Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
+        UnsupportedTarget=>"unsupported_target",Timeout=>"timeout",CommandFailed=>"command_failed",InvalidStatus=>"invalid_status",Persistence=>"persistence_failed",
     }
 }

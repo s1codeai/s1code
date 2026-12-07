@@ -27,10 +27,42 @@ pub(crate) async fn pair(
         .await
         .map_err(
             |error| match error.params.get("reason").and_then(|v| v.as_str()) {
-                Some(reason) => anyhow::anyhow!("{} ({reason})", error.code),
+                Some(reason) => {
+                    use s1_protocol::remote::TailnetFailure as F;
+                    let explanation = match F::parse(reason) {
+                        Some(F::UnsupportedTarget) => {
+                            "Tailscale Serve on this host requires a loopback target."
+                        }
+                        Some(F::HttpsDisabled) => {
+                            "Enable HTTPS certificates in the Tailscale admin console."
+                        }
+                        Some(F::OperatorRequired) => {
+                            "Configure this account as the Tailscale operator."
+                        }
+                        Some(F::PortOccupied) => {
+                            "Another service owns the root mapping on this HTTPS port."
+                        }
+                        Some(F::MagicDnsMissing) => "Enable MagicDNS for this Tailscale machine.",
+                        Some(F::NotRunning) => "Start Tailscale and sign in.",
+                        Some(F::NotInstalled) => "Install Tailscale on this host.",
+                        Some(F::Timeout) => "The Tailscale command timed out.",
+                        Some(F::Persistence) => {
+                            "Could not save the Tailscale publication configuration."
+                        }
+                        Some(F::InvalidStatus) => "Tailscale returned an invalid status.",
+                        Some(F::CommandFailed) | None => "The Tailscale command failed.",
+                    };
+                    anyhow::anyhow!("{explanation} ({reason})")
+                }
                 None => anyhow::Error::new(error),
             },
         )?;
+    if options.tailscale {
+        eprintln!(
+            "Tailscale Serve keeps this HTTPS mapping after exit. To remove it, run: tailscale serve --https={} off",
+            options.serve_port.unwrap_or(443)
+        );
+    }
     if grant.https_pending {
         eprintln!("Waiting for the Tailscale HTTPS endpoint to serve this environment.");
     }

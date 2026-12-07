@@ -62,7 +62,8 @@ pub struct Origin {
     ssh_targets: std::sync::RwLock<Vec<SshTarget>>,
     pub identity: Identity,
     pub address: SocketAddr,
-    pub endpoints: Vec<DirectEndpoint>,
+    dual_stack: bool,
+    cloud: bool,
     invalidation: watch::Sender<()>,
     sockets: std::sync::Mutex<std::collections::HashMap<String, usize>>,
 }
@@ -100,7 +101,15 @@ pub async fn listen(
         serve: tailscale::Serve::load(home)?,
         identity,
         address,
-        endpoints: endpoints::advertised(address)?,
+        dual_stack: address.is_ipv6()
+            && !nix::sys::socket::getsockopt(&listener, nix::sys::socket::sockopt::Ipv6V6Only)?,
+        cloud: address.ip().is_unspecified()
+            && tokio::time::timeout(
+                Duration::from_millis(300),
+                tokio::net::TcpStream::connect((std::net::Ipv4Addr::new(169, 254, 169, 254), 80)),
+            )
+            .await
+            .is_ok_and(|v| v.is_ok()),
         invalidation: watch::Sender::new(()),
         sockets: Default::default(),
     };
@@ -122,7 +131,9 @@ pub async fn listen(
     });
     tokio::spawn(async move {
         let mut closing = engine.closing();
+        let connections = Arc::new(tokio::sync::Semaphore::new(128));
         loop {
+            let permit = tokio::select! {p=connections.clone().acquire_owned()=>match p{Ok(p)=>Arc::new(p),Err(_)=>break},_=closing.wait_for(|c|*c)=>break};
             let accepted = tokio::select! {result=listener.accept()=>result, _=closing.wait_for(|closed|*closed)=>break};
             let Ok((stream, peer)) = accepted else { break };
             if !endpoints::private(peer.ip())
@@ -136,21 +147,26 @@ pub async fn listen(
             tokio::spawn(async move {
                 let handler = service_fn(move |request| {
                     let engine = engine.clone();
+                    let permit = permit.clone();
                     async move {
-                        let mut response =
-                            route(engine, request, peer).await.unwrap_or_else(failure);
+                        let mut response = route(engine, request, peer, permit)
+                            .await
+                            .unwrap_or_else(failure);
                         let headers = response.headers_mut();
                         headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
                         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".parse().unwrap());
                         Ok::<_, Infallible>(response)
                     }
                 });
-                if let Err(error) = http1::Builder::new()
+                if http1::Builder::new()
+                    .timer(hyper_util::rt::TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(10))
                     .serve_connection(TokioIo::new(stream), handler)
                     .with_upgrades()
                     .await
+                    .is_err()
                 {
-                    tracing::debug!(%error,"remote connection closed")
+                    tracing::debug!("remote connection closed")
                 }
             });
         }
@@ -159,10 +175,11 @@ pub async fn listen(
 }
 
 impl Origin {
-    pub fn descriptor(&self, engine: &Engine) -> Descriptor {
-        let mut direct_endpoints = self.endpoints.clone();
+    pub fn descriptor(&self, engine: &Engine) -> io::Result<Descriptor> {
+        let mut direct_endpoints =
+            endpoints::advertised(self.address, self.dual_stack, self.cloud)?;
         direct_endpoints.extend(self.serve.endpoint());
-        Descriptor {
+        Ok(Descriptor {
             capabilities: Capabilities {
                 access_token_renewal: true,
             },
@@ -172,7 +189,7 @@ impl Origin {
             server_version: Some(env!("CARGO_PKG_VERSION").into()),
             ssh_targets: crate::sync::RwLockExt::read_locked(&self.ssh_targets).clone(),
             direct_endpoints,
-        }
+        })
     }
     fn grant(
         &self,
@@ -201,18 +218,19 @@ impl Origin {
             .store()
             .grant(&dpop::digest(&code), label, grants, now, expires_at)?;
         let fallback = if self.address.ip().is_unspecified() {
-            SocketAddr::from(([127, 0, 0, 1], self.address.port()))
+            endpoints::loopback(self.address)
         } else {
             self.address
         };
-        let origin = self
-            .endpoints
-            .first()
-            .map(|e| e.http_base_url.trim_end_matches('/').into())
-            .unwrap_or_else(|| format!("http://{fallback}"));
-        let mut endpoints: Vec<_> = self
+        let direct = self
             .descriptor(engine)
-            .direct_endpoints
+            .map_err(|_| AuthError::Unavailable)?
+            .direct_endpoints;
+        let origin = direct
+            .first()
+            .map(|e| e.http_base_url.trim_end_matches('/').to_owned())
+            .unwrap_or_else(|| format!("http://{fallback}"));
+        let mut endpoints: Vec<_> = direct
             .into_iter()
             .map(|e| ShareEndpoint {
                 origin: e.http_base_url.trim_end_matches('/').to_owned(),
@@ -308,6 +326,7 @@ async fn route(
     engine: Arc<Engine>,
     mut request: Request<Incoming>,
     peer: SocketAddr,
+    permit: Arc<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Reply, AuthError> {
     let origin = engine.remote.get().ok_or(AuthError::Unavailable)?;
     let path = request.uri().path();
@@ -352,7 +371,11 @@ async fn route(
                     }
                 });
             }
-            return json(origin.descriptor(&engine));
+            return json(
+                origin
+                    .descriptor(&engine)
+                    .map_err(|_| AuthError::Unavailable)?,
+            );
         }
     }
     let now = engine.clock().now_ms();
@@ -388,11 +411,14 @@ async fn route(
     };
     if *method == Method::POST && path == TOKEN {
         let key = proof(proof_header, None)?;
-        let bytes = Limited::new(request.into_body(), 16 * 1024)
-            .collect()
-            .await
-            .map_err(|_| AuthError::Request)?
-            .to_bytes();
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(10),
+            Limited::new(request.into_body(), 16 * 1024).collect(),
+        )
+        .await
+        .map_err(|_| AuthError::Request)?
+        .map_err(|_| AuthError::Request)?
+        .to_bytes();
         let exchange: Exchange =
             serde_urlencoded::from_bytes(&bytes).map_err(|_| AuthError::Request)?;
         if exchange.grant_type != EXCHANGE || exchange.requested_token_type != ACCESS_TOKEN {
@@ -492,6 +518,7 @@ async fn route(
         .map_err(|_| AuthError::Request)?;
     let upgrade = hyper::upgrade::on(&mut request);
     tokio::spawn(async move {
+        let _connection = permit;
         if let Ok(stream) = upgrade.await {
             let socket = WebSocketStream::from_raw_socket(
                 TokioIo::new(stream),

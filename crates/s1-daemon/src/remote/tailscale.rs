@@ -97,7 +97,7 @@ enum Holder {
 }
 fn target(bind: SocketAddr) -> SocketAddr {
     if bind.ip().is_unspecified() {
-        SocketAddr::from(([127, 0, 0, 1], bind.port()))
+        super::endpoints::loopback(bind)
     } else {
         bind
     }
@@ -252,6 +252,13 @@ async fn output(
         .await
         .and_then(process::CommandOutput::check)
         .map_err(|error| match error {
+            process::ProcessError::Exit { stderr, .. }
+                if stderr
+                    .to_ascii_lowercase()
+                    .contains("doesn't support connecting to remote destinations") =>
+            {
+                TailnetFailure::UnsupportedTarget
+            }
             process::ProcessError::NotInstalled => TailnetFailure::NotInstalled,
             process::ProcessError::Exit { stderr, .. }
                 if cfg!(target_os = "linux")
@@ -430,19 +437,20 @@ impl Serve {
         id: &str,
     ) -> Result<(String, bool), TailnetFailure> {
         let _guard = self.operation.lock().await;
-        let (url, ready) = publish(
-            Path::new(process::TAILSCALE),
-            port,
-            bind,
-            |url: String| async move { probe(&url, id).await },
-        )
-        .await?;
         let port = std::num::NonZeroU16::new(port).ok_or(TailnetFailure::InvalidStatus)?;
         let bytes =
             serde_json::to_vec(&Config { port }).map_err(|_| TailnetFailure::Persistence)?;
         write_atomic(&self.path, |file| file.write_all(&bytes))
             .map_err(|_| TailnetFailure::Persistence)?;
         *self.config.write_locked() = Some(Config { port });
+        let (url, ready) = publish(
+            Path::new(process::TAILSCALE),
+            port.get(),
+            bind,
+            |url: String| async move { probe(&url, id).await },
+        )
+        .await?;
+
         *self.verified.write_locked() = ready.then(|| url.clone());
         Ok((url, ready))
     }
