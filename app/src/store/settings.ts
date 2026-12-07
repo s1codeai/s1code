@@ -42,6 +42,9 @@ export const rememberModel = (selection: ModelSelectionView, optionsOnly: boolea
 
 export const updateSettings = (patch: Record<string, unknown>) => Client.updateSettings(LOCAL, JSON.stringify(patch));
 
+export const saveProjectAutoPull = (projectId: string, enabled: boolean | null) =>
+  updateSettings({ project_auto_pull: { project_id: projectId, enabled } });
+
 export function saveAgentSettings(agentId: string, change: AgentModelChange): Promise<ActionResult> {
   return updateSettings({
     agent_model_patch: {

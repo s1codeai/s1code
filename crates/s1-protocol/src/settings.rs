@@ -379,6 +379,49 @@ impl Default for GitFetchInterval {
 pub struct ProjectSettingsOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_auto_pull: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_naming_mode: Option<BranchNamingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name_instructions: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectAutoPullUpdate {
+    pub project_id: ProjectId,
+    pub enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchNamingUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub mode: Option<Option<BranchNamingMode>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub prefix: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub instructions: Option<Option<String>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BranchNaming<'a> {
+    pub mode: BranchNamingMode,
+    pub prefix: &'a str,
+    pub instructions: &'a str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -400,7 +443,7 @@ pub struct GitSettings {
     pub branch_name_instructions: String,
 }
 
-const DEFAULT_BRANCH_NAME_PREFIX: &str = "s1code";
+pub const DEFAULT_BRANCH_NAME_PREFIX: &str = "s1code";
 
 fn default_branch_name_prefix() -> String {
     DEFAULT_BRANCH_NAME_PREFIX.to_owned()
@@ -430,6 +473,21 @@ impl GitSettings {
             .and_then(|overrides| overrides.default_auto_pull)
             .unwrap_or(self.default_auto_pull)
     }
+
+    pub fn branch_naming(&self, project_id: &ProjectId) -> BranchNaming<'_> {
+        let project = self.project_settings_overrides.get(project_id);
+        BranchNaming {
+            mode: project
+                .and_then(|p| p.branch_naming_mode)
+                .unwrap_or(self.branch_naming_mode),
+            prefix: project
+                .and_then(|p| p.branch_name_prefix.as_deref())
+                .unwrap_or(&self.branch_name_prefix),
+            instructions: project
+                .and_then(|p| p.branch_name_instructions.as_deref())
+                .unwrap_or(&self.branch_name_instructions),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,6 +513,14 @@ pub enum SourceControlWritingStyleMode {
 pub struct SourceControlWritingStyle {
     pub mode: SourceControlWritingStyleMode,
     pub custom_instructions: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceControlWritingStylePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<SourceControlWritingStyleMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_instructions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -497,6 +563,8 @@ pub struct Settings {
     pub source_control_writing_style: SourceControlWritingStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_control_writer_model_selection: Option<ModelSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_generation_model_selection: Option<ModelSelection>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub add_project_base_directory: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -580,19 +648,31 @@ pub struct SettingsUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic_git_fetch_interval: Option<GitFetchInterval>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_auto_pull: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_auto_pull: Option<ProjectAutoPullUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_naming: Option<BranchNamingUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktrees_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_launch: Option<WorktreeLaunchSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_cleanup: Option<crate::worktree::WorktreeCleanupRules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source_control_writing_style: Option<SourceControlWritingStyle>,
+    pub source_control_writing_style: Option<SourceControlWritingStylePatch>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_nullable_update"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_nullable_update"
+    )]
+    pub text_generation_model_selection: Option<Option<ModelSelection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_project_base_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

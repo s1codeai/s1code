@@ -153,6 +153,21 @@ impl Engine {
         mut params: SettingsUpdateParams,
     ) -> Result<Settings, RpcError> {
         self.attach_registry_launch(&mut params).await?;
+        let projects = [
+            params
+                .project_auto_pull
+                .as_ref()
+                .map(|update| &update.project_id),
+            params
+                .branch_naming
+                .as_ref()
+                .and_then(|update| update.project_id.as_ref()),
+        ];
+        for id in projects.into_iter().flatten() {
+            if self.store().project(id)?.is_scratch() {
+                return Err(RpcError::new(ErrorCode::InvalidParams).with("field", "project_id"));
+            }
+        }
         if let Some(update) = &mut params.remember_model {
             let agent = self
                 .agents()

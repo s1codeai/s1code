@@ -15,6 +15,7 @@ import {
   isLive,
 } from "../../store/session";
 import { currentThread } from "../../store/selection";
+import { saveProjectAutoPull } from "../../store/settings";
 import { setProjectAgent } from "../../store/threads";
 import type { ProjectView, ThreadView } from "../../store/types";
 import { IconButton } from "../../ui/IconButton";
@@ -24,7 +25,7 @@ import { ListItem } from "../../ui/ListItem";
 import { ContextMenu, Menu, MenuIconTrigger, MenuItem, MenuSeparator, SubMenu } from "../../ui/Menu";
 import { Tip } from "../../ui/Tip";
 import { Txt } from "../../ui/Txt";
-import { pickProject } from "../newthread/actions";
+import { openAddProject } from "../newthread/actions";
 import { copyText, reportAsync, reveal } from "../../shared/feedback";
 import { isRenaming, startRename } from "../../shared/rename";
 import { openSettings } from "../../shared/dialogs";
@@ -42,6 +43,22 @@ const expanded = signal<Set<string>>(new Set());
 function currentRootId(): string | null {
   const current = currentThread();
   return current ? (current.parentThreadId ?? current.threadId) : null;
+}
+
+function ProjectAutoPullMenu(props: { project: ProjectView }) {
+  const override = () => settings().projectAutoPullOverrides.find(({ projectId }) => projectId === props.project.projectId)?.enabled;
+  const label = (enabled: boolean) => enabled ? t("settings.autoPullOn") : t("settings.autoPullOff");
+  const save = (enabled: boolean | null) => reportAsync(saveProjectAutoPull(props.project.projectId, enabled));
+  return (
+    <SubMenu icon="pull" label={t("settings.autoPull")} value={label(override() ?? settings().defaultAutoPull)} testID="workspace-menu-auto-pull">
+      <MenuItem checkable checked={override() === undefined} label={t("settings.autoPullDefault", { state: label(settings().defaultAutoPull) })}
+        disabled={!isLive()} onSelect={() => void save(null)} testID="workspace-auto-pull-default" />
+      <MenuItem checkable checked={override() === true} label={t("settings.autoPullOn")}
+        disabled={!isLive()} onSelect={() => void save(true)} testID="workspace-auto-pull-on" />
+      <MenuItem checkable checked={override() === false} label={t("settings.autoPullOff")}
+        disabled={!isLive()} onSelect={() => void save(false)} testID="workspace-auto-pull-off" />
+    </SubMenu>
+  );
 }
 
 function WorkspaceMenu(props: { project: ProjectView }) {
@@ -77,6 +94,7 @@ function WorkspaceMenu(props: { project: ProjectView }) {
           )}
         </Each>
       </SubMenu>
+      <ProjectAutoPullMenu project={props.project} />
       <MenuItem icon="settings" label={t("workspace.settings")} onSelect={() => openSettings("workspaces")} testID="workspace-menu-settings" />
       <MenuSeparator />
       <MenuItem
@@ -248,9 +266,9 @@ export function WorkspaceSection() {
               <IconButton
                 icon="workspace-add"
                 size={24}
-                label={t("sidebar.openWorkspace")}
-                tooltip={<Tip label={t("sidebar.openWorkspace")} placement="top" />}
-                onPress={pickProject}
+                label={t("new.addProject")}
+                tooltip={<Tip label={t("new.addProject")} placement="top" />}
+                onPress={openAddProject}
                 testID="nav-add-project"
               />
             </If>
@@ -258,7 +276,14 @@ export function WorkspaceSection() {
         }
       />
       <If when={sectionOpen()}>
-        <If when={workspaces().length > 0} else={<EmptyRow label={t("sidebar.noWorkspaces")} />}>
+        <If when={workspaces().length > 0} else={
+          <View class="gap-1">
+            <EmptyRow label={t("sidebar.noWorkspaces")} />
+            <If when={isLive()}>
+              <ListItem testID="empty-add-project" icon="workspace-add" label={t("new.addProject")} onPress={openAddProject} />
+            </If>
+          </View>
+        }>
           <If when={sidebarView().grouping === "workspace"} else={<FlatList />}>
             <View class="gap-2">
               <Each of={workspaces()} key={(project) => project.projectId}>

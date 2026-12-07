@@ -35,7 +35,11 @@ fn visible_to(name: &str, scope: &Scope) -> bool {
         | "pull_request_read"
         | "pull_request_merge"
         | "pull_request_respond"
-        | "pull_request_review" => scope.has(Capability::PullRequests),
+        | "pull_request_review"
+        | "watch_pull_request"
+        | "unwatch_pull_request"
+        | "ci_logs"
+        | "ci_rerun" => scope.has(Capability::PullRequests),
         name => !LINKED_ENVIRONMENT_TOOLS.contains(&name),
     }
 }
@@ -248,8 +252,8 @@ mod tests {
                 .iter()
                 .filter(|tool| ToolName::parse(&tool.name).is_some_and(ToolName::pull_request))
                 .count(),
-            9
+            13
         );
-        assert_eq!(resolve("watch_pull_request", &github), None);
+        assert_eq!(resolve("pull_request_create", &github), None);
     }
 }

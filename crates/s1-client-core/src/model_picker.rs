@@ -142,6 +142,7 @@ mod tests {
             agent_id: id.into(),
             name: name.into(),
             available: true,
+            text_model: None,
             version: None,
             models,
             status: AgentStatus::Ready,

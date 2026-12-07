@@ -1774,12 +1774,25 @@ async fn fake_attach_echoes_a_file_picked_from_the_mention_popup_and_a_selected_
 
 #[tokio::test]
 async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
+    check_shared_branch_naming(None).await;
+    check_shared_branch_naming(Some("Team/")).await;
+}
+
+async fn check_shared_branch_naming(prefix: Option<&str>) {
     use s1_protocol::ops::{ThreadCreate, ThreadCreateParams, WorkspaceStrategy};
     use s1_protocol::rpc::Request;
 
     let (temp, repo) = sandbox();
     let h = Harness::new(temp, &repo).await;
     let project = h.engine.store().thread(&h.thread).unwrap().project_id;
+    if let Some(prefix) = prefix {
+        h.engine.handle(&Request {
+            id: "branch-naming".into(), op: "settings.update".into(),
+            params: serde_json::json!({"branch_naming": {"project_id": project, "prefix": prefix}}),
+        }).await.unwrap();
+    }
+    let prefix = prefix.unwrap_or("s1code").trim_end_matches('/');
+    let final_branch = format!("{prefix}/fix-parser");
     let create = |workspace_strategy| {
         let params = ThreadCreateParams {
             workspace_strategy: Some(workspace_strategy),
@@ -1805,7 +1818,12 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
         start_from_origin: Some(false),
     })
     .await;
-    assert!(tree.branch.as_deref().unwrap().starts_with("s1code/"));
+    assert!(
+        tree.branch
+            .as_deref()
+            .unwrap()
+            .starts_with(&format!("{prefix}/"))
+    );
     let path = tree.worktree_path.unwrap();
     let shared = create(WorkspaceStrategy::ExistingWorktree {
         worktree_path: path.clone(),
@@ -1815,7 +1833,7 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
     let temporary = tree.branch.as_deref().unwrap();
     for (id, expected) in [
         (&shared.thread_id, temporary),
-        (&tree.thread_id, "s1code/fix-parser"),
+        (&tree.thread_id, final_branch.as_str()),
     ] {
         let mut events = h.engine.hub().subscribe_thread(id);
         h.engine
@@ -1833,7 +1851,7 @@ async fn first_message_names_the_temporary_branch_in_all_linked_threads() {
     for id in [tree.thread_id, shared.thread_id] {
         assert_eq!(
             h.engine.store().thread(&id).unwrap().branch.as_deref(),
-            Some("s1code/fix-parser")
+            Some(final_branch.as_str())
         );
     }
 }
@@ -2718,8 +2736,7 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
 
     let (temp, repo) = sandbox();
     let origin = repo.with_file_name("origin.git");
-    git(&repo, &["fetch", "origin"]);
-    git(&repo, &["branch", "--set-upstream-to=origin/main", "main"]);
+    git(&repo, &["push", "--set-upstream", "origin", "main:release"]);
     let writer = repo.with_file_name("writer");
     git(
         &repo,
@@ -2738,19 +2755,25 @@ async fn git_pull_fast_forwards_to_the_configured_upstream() {
             "From upstream",
         ],
     );
-    git(&writer, &["push", "origin", "main"]);
+    git(&writer, &["push", "origin", "main:release"]);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/release"]);
     let h = Harness::new(temp, &repo).await;
-    h.engine
-        .handle(&Request {
-            id: "pull".into(),
-            op: "git.pull".into(),
-            params: serde_json::json!({ "thread_id": h.thread }),
-        })
-        .await
-        .unwrap();
+    let request = Request {
+        id: "pull".into(),
+        op: "git.pull".into(),
+        params: serde_json::json!({ "thread_id": h.thread }),
+    };
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap(),
+        serde_json::json!({ "status": "pulled", "ref_name": "main", "upstream_ref": "origin/release" })
+    );
     assert_eq!(
         git(&repo, &["rev-parse", "HEAD"]),
         git(&writer, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(
+        h.engine.handle(&request).await.unwrap(),
+        serde_json::json!({ "status": "skipped_up_to_date", "ref_name": "main", "upstream_ref": "origin/release" })
     );
     assert_eq!(git(&repo, &["for-each-ref", "refs/s1/pull"]), "");
 }
@@ -2986,6 +3009,165 @@ async fn git_commit_push_survives_disconnect_and_does_not_delay_sends() {
 }
 
 #[tokio::test]
+async fn commit_writing_settings_select_the_model_and_only_shape_generated_messages() {
+    use s1_daemon::agent::launcher::Launcher;
+    use s1_protocol::model::{AgentKind, Capabilities};
+    use s1_protocol::rpc::Request;
+    use s1_provider::fake::FakeProvider;
+    use s1_provider::{
+        AgentRegistry, AgentSpec, BoxFuture, DriverHandle, Env, LaunchCommand, Provider,
+        ProviderStatus, SessionConfig, StartError, TextError, TextRequest,
+    };
+    use serde_json::{Value, json};
+
+    struct CommitWriter {
+        driver: FakeProvider,
+        requests: tokio::sync::mpsc::UnboundedSender<TextRequest>,
+    }
+
+    impl Provider for CommitWriter {
+        fn capabilities(&self) -> Capabilities {
+            self.driver.capabilities()
+        }
+        fn start(&self, config: SessionConfig) -> BoxFuture<Result<DriverHandle, StartError>> {
+            self.driver.start(config)
+        }
+        fn probe(&self, command: LaunchCommand) -> BoxFuture<ProviderStatus> {
+            let status = self.driver.probe(command);
+            Box::pin(async {
+                let mut status = status.await;
+                let model = status
+                    .models
+                    .iter_mut()
+                    .find(|model| model.model_id == "import-stream")
+                    .unwrap();
+                model.efforts.push("high".into());
+                status
+            })
+        }
+        fn text_model(&self) -> Option<&'static str> {
+            self.driver.text_model()
+        }
+        fn generate(&self, request: TextRequest) -> BoxFuture<Result<Value, TextError>> {
+            assert!(request.schema["properties"]["message"].is_object());
+            self.requests.send(request).unwrap();
+            Box::pin(async { Ok(json!({"message": "fix(parser): Trim tokens.\n\nKeep spacing."})) })
+        }
+    }
+
+    let (requests, mut observed) = tokio::sync::mpsc::unbounded_channel();
+    let launcher = Arc::new(
+        Launcher::new(
+            AgentRegistry::empty().with(AgentSpec::new("fake", "Fake", AgentKind::Fake, "fake")),
+            Env::new(),
+        )
+        .with_provider(
+            AgentKind::Fake,
+            Arc::new(CommitWriter {
+                driver: FakeProvider::new(Duration::ZERO),
+                requests,
+            }),
+        ),
+    );
+    let (temp, repo) = sandbox();
+    let h = Harness::with_launcher(temp, &repo, launcher).await;
+    git(&repo, &["switch", "-c", "writer-test"]);
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "user.email", "test@example.invalid"]);
+    std::fs::write(repo.join("AGENTS.md"), "Use a direct tone.").unwrap();
+    std::fs::write(repo.join("writer.txt"), "selected\n").unwrap();
+    let generate = Request {
+        id: "generate".into(),
+        op: "git.commit.message".into(),
+        params: json!({"thread_id": h.thread, "file_paths": ["writer.txt"]}),
+    };
+    let update = |params| Request {
+        id: "settings".into(),
+        op: "settings.update".into(),
+        params,
+    };
+
+    let original = h.engine.handle(&generate).await.unwrap();
+    let request = observed.try_recv().unwrap();
+    assert_eq!(request.model, "fake-text");
+    assert!(
+        request
+            .prompt
+            .contains("Recent commit subjects from this repository:")
+    );
+    assert!(
+        request
+            .prompt
+            .contains("Local AGENTS.md:\nUse a direct tone.")
+    );
+    assert_eq!(
+        original["message"],
+        "fix(parser): Trim tokens\n\nKeep spacing."
+    );
+
+    let saved = h.engine.handle(&update(json!({
+        "source_control_writing_style": {"mode": "custom", "custom_instructions": "  Use short subjects.  "},
+        "source_control_writer_model_selection": {"agent_id": "fake", "model_id": "import-stream", "effort": "high"},
+        "text_generation_model_selection": {"agent_id": "fake", "model_id": "parser"},
+    }))).await.unwrap();
+    assert_eq!(
+        saved["source_control_writing_style"]["custom_instructions"],
+        "Use short subjects."
+    );
+    h.engine.handle(&generate).await.unwrap();
+    let request = observed.try_recv().unwrap();
+    assert_eq!(request.model, "import-stream");
+    assert_eq!(request.effort.as_deref(), Some("high"));
+    assert!(
+        request
+            .prompt
+            .contains("Additional instructions:\nUse short subjects.")
+    );
+    assert!(!request.prompt.contains("Local AGENTS.md:"));
+
+    let saved = h.engine.handle(&update(json!({
+        "source_control_writing_style": {"mode": "conventional_commits"},
+        "source_control_writer_model_selection": {"agent_id": "fake", "model_id": "no-longer-listed"},
+    }))).await.unwrap();
+    assert_eq!(
+        saved["source_control_writing_style"]["custom_instructions"],
+        "Use short subjects."
+    );
+    let mut commit = Request {
+        id: "commit".into(),
+        op: "git.runStackedAction".into(),
+        params: json!({
+            "actionId": "generated", "cwd": repo, "action": "commit", "threadId": h.thread,
+            "expectedBranch": "writer-test", "confirmDefault": true, "filePaths": ["writer.txt"],
+        }),
+    };
+    h.engine.handle(&commit).await.unwrap();
+    let request = observed.try_recv().unwrap();
+    assert_eq!(request.model, "parser");
+    assert!(request.prompt.contains("Use Conventional Commits"));
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%B"]).trim(),
+        "fix(parser): trim tokens\n\nKeep spacing."
+    );
+
+    h.engine
+        .handle(&update(json!({"text_generation_model_selection": null})))
+        .await
+        .unwrap();
+    std::fs::write(repo.join("writer.txt"), "updated\n").unwrap();
+    h.engine.handle(&generate).await.unwrap();
+    assert_eq!(observed.try_recv().unwrap().model, "fake-text");
+    commit.params["actionId"] = json!("explicit");
+    commit.params["commitMessage"] = json!("Manual message.");
+    h.engine.handle(&commit).await.unwrap();
+    assert!(observed.try_recv().is_err());
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%s"]).trim(),
+        "Manual message."
+    );
+}
+
+#[tokio::test]
 async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     use s1_daemon::agent::launcher::Launcher;
     use s1_protocol::model::{AgentKind, Capabilities};
@@ -3021,6 +3203,10 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
             request: TextRequest,
         ) -> BoxFuture<Result<serde_json::Value, TextError>> {
             let branch = request.schema["properties"]["branch"].is_object();
+            if branch {
+                assert_eq!(request.model, "parser");
+                assert!(request.prompt.contains("Use a semantic prefix and slash"));
+            }
             let generate = self.driver.generate(request);
             let generating = self.generating.clone();
             let release = self.release.clone();
@@ -3049,6 +3235,14 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     let (temp, repo) = sandbox();
     let h = Harness::with_launcher(temp, &repo, launcher).await;
     let parent = h.engine.store().thread(&h.thread).unwrap();
+    h.engine.handle(&Request {
+        id: "settings".into(), op: "settings.update".into(),
+        params: serde_json::json!({
+            "branch_naming": { "mode": "semantic" },
+            "text_generation_model_selection": { "agent_id": "fake", "model_id": "parser" },
+            "source_control_writer_model_selection": { "agent_id": "fake", "model_id": "import-stream" },
+        }),
+    }).await.unwrap();
     let mut checkouts = Vec::new();
     for branch in [None, Some("other")] {
         let thread = h.engine.handle(&Request {
@@ -3063,6 +3257,7 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
         checkouts.push(ThreadId::from_raw(thread["thread_id"].as_str().unwrap()));
     }
     let mut other = h.engine.hub().subscribe_thread(&checkouts[1]);
+    let mut naming = h.engine.hub().subscribe_env();
     h.engine
         .send_message(
             &checkouts[0],
@@ -3092,6 +3287,16 @@ async fn branch_generation_does_not_delay_a_turn_in_another_worktree() {
     driver.release.notify_one();
     assert!(!accepted.unwrap().queued);
     started.unwrap();
+    loop {
+        if let Some(EnvEvent::ThreadUpserted { thread }) = next(&mut naming).await.env_event()
+            && thread.thread_id == checkouts[0]
+            && thread.branch.as_deref() == Some("fix/parser")
+        {
+            break;
+        }
+    }
+    let named = h.engine.store().thread(&checkouts[0]).unwrap();
+    assert_eq!(named.branch.as_deref(), Some("fix/parser"));
 }
 
 #[tokio::test]

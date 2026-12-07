@@ -22,6 +22,7 @@ import { source } from "../../store/session";
 import { ConfirmHost } from "../../shared/confirm";
 import { PullRequestDialogHost } from "../thread/PullRequests";
 import { FolderPromptHost } from "../newthread/FolderPrompt";
+import { ProjectPromptHost } from "../newthread/ProjectPrompt";
 import { goBack, goForward, toggleSidebar, trackPlace } from "./navigation";
 import {
   activeSideChat,
@@ -40,6 +41,7 @@ import { closePane, newSideChatFromSelection, toggleLauncherKind } from "../work
 import { DetailsCard } from "../workbench/DetailsCard";
 import { trackContext } from "../workbench/context";
 import { trackGit } from "../workbench/git";
+import { trackAutoPull } from "../workbench/gitFlow";
 import { WaitingBanner } from "../workbench/WaitingBanner";
 
 const DETAILS_TOP = 44;
@@ -83,6 +85,7 @@ function Main() {
 export function Shell() {
   trackPlace();
   trackGit();
+  trackAutoPull();
   trackContext();
   watch(currentThreadId, restoreWorkbenchForThread);
   watch(activeSideChat, (target) => {
@@ -139,6 +142,7 @@ export function Shell() {
       <ConfirmHost />
       <PullRequestDialogHost />
       <FolderPromptHost />
+      <ProjectPromptHost />
       <ToastHost />
     </View>
   );

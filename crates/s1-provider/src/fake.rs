@@ -34,6 +34,7 @@ use crate::output::from_text;
 use crate::text::{TextError, TextRequest};
 
 use context::{FAKE_CONTEXT_WINDOW, context_report, context_tokens, fake_catalog, fake_limits};
+pub use sandbox::marked as is_sandbox;
 use scenarios::{Scenario, Variant};
 use turn::{Consent, Stop, Turn, exec_body};
 
@@ -122,7 +123,12 @@ impl Provider for FakeProvider {
 
     fn generate(&self, request: TextRequest) -> BoxFuture<Result<serde_json::Value, TextError>> {
         if request.schema["properties"]["branch"].is_object() {
-            return Box::pin(async { Ok(serde_json::json!({ "branch": "fix-parser" })) });
+            let branch = if request.prompt.contains("Use a semantic prefix and slash") {
+                "fix/parser"
+            } else {
+                "fix-parser"
+            };
+            return Box::pin(async move { Ok(serde_json::json!({ "branch": branch })) });
         }
         if request.schema["properties"]["message"].is_object() {
             return Box::pin(async {

@@ -4,12 +4,14 @@ use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::ops::{
-    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectEnsureScratch,
-    ProjectRemove, ProjectUpdate, ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams,
-    QuestionAnswer, QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest,
-    ThreadMoveToWorktree, ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams,
-    WorktreeRestore, WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
+    AgentRefresh, Empty, PermissionResolve, PermissionResolveParams, ProjectCloneCancel,
+    ProjectCloneRetry, ProjectCloneStart, ProjectEnsureScratch, ProjectRemove, ProjectUpdate,
+    ProjectUpdateParams, ProviderRefresh, ProviderRefreshParams, QuestionAnswer,
+    QuestionAnswerParams, RunCancel, SettingsUpdate, ThreadLinkPullRequest, ThreadMoveToWorktree,
+    ThreadUnlinkPullRequest, ThreadUpdate, ThreadUpdateParams, WorktreeRestore,
+    WorktreeSetupCancel, WorktreeSetupLocal, WorktreeSetupRetry,
 };
+use s1_protocol::project_clone::{ProjectCloneActionParams, ProjectCloneStartParams};
 use s1_protocol::pull_request::{
     ThreadLinkPullRequestParams, ThreadPullRequestKey, ThreadUnlinkPullRequestParams,
 };
@@ -38,9 +40,9 @@ use crate::view::item::{AnswerView, ItemUpdate, ItemView};
 use crate::view::thread::{ApprovalView, ThreadOptions, ThreadView, TurnView};
 use crate::workbench::{
     self, ContextReportView, EditorsView, GitActionInfoView, GitActionProgressView, GitActionView,
-    GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView, GitStackedActionOptions,
-    GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView, WorkspaceEntriesView,
-    WorkspaceSearchView, WorktreeOptionsView,
+    GitAutoPullView, GitCommitsView, GitDiffOptions, GitDiffView, GitRefsView,
+    GitStackedActionOptions, GitSummaryView, RollbackView, UsageSummaryView, WorkspaceCatalogView,
+    WorkspaceEntriesView, WorkspaceSearchView, WorktreeOptionsView,
 };
 use crate::workspace::{self, FileTextView};
 use crate::worktree::{
@@ -353,6 +355,58 @@ impl Client {
 
     pub async fn create_project(env_id: String, workspace_root: String) -> ActionResult {
         actions::created(actions::create_project(&env_id, workspace_root).await)
+    }
+
+    pub async fn start_project_clone(
+        env_id: String,
+        remote_url: String,
+        destination_path: String,
+        title: String,
+        created_at: f64,
+    ) -> ActionResult {
+        let Some(session) = live::session() else {
+            return ActionResult::failed(FailureCode::Disconnected);
+        };
+        let input = ProjectCloneStartParams {
+            project_id: ProjectId::from_raw(format!(
+                "{}{}",
+                ProjectId::PREFIX,
+                live::client_msg_id(&session)
+            )),
+            title,
+            created_at: created_at as s1_protocol::Timestamp,
+            remote_url,
+            destination_path,
+            protocol: None,
+        };
+        match rpc::call::<ProjectCloneStart>(&env_id, &input).await {
+            Ok(clone) => ActionResult::with_id(clone.project_id.to_string()),
+            Err(error) => {
+                let mut result = ActionResult::failed(error.code);
+                result.detail = error.text("reason").map(str::to_owned);
+                result
+            }
+        }
+    }
+
+    pub async fn cancel_project_clone(env_id: String, project_id: String) -> ActionResult {
+        actions::perform::<ProjectCloneCancel>(
+            &env_id,
+            &ProjectCloneActionParams {
+                project_id: ProjectId::from_raw(project_id),
+            },
+        )
+        .await
+    }
+
+    pub async fn retry_project_clone(env_id: String, project_id: String) -> ActionResult {
+        actions::perform::<ProjectCloneRetry>(
+            &env_id,
+            &ProjectCloneActionParams {
+                project_id: ProjectId::from_raw(project_id),
+            },
+        )
+        .await
     }
 
     pub async fn ensure_scratch_project(env_id: String) -> ActionResult {
@@ -840,6 +894,13 @@ impl Client {
         workbench::git_pull(&env_id, thread_id).await
     }
 
+    pub fn on_git_auto_pull(
+        env_id: String,
+        #[args(pull)] listener: Callback<GitAutoPullView>,
+    ) -> Stop {
+        topics::listen(|s| &mut s.git_auto_pull, env_id, listener)
+    }
+
     pub async fn git_summary(env_id: String, thread_id: String) -> GitSummaryView {
         workbench::summary(&env_id, thread_id).await
     }
@@ -1089,7 +1150,7 @@ mod tests {
         assert_eq!(summary.error, Some(FailureCode::Disconnected));
         let pull = wait(Client::git_pull(FOREIGN.into(), id()));
         assert_eq!(pull.code, Some(FailureCode::UnknownEnvironment));
-        assert!(!pull.ok && pull.stdout.is_empty());
+        assert!(!pull.ok && pull.pull.is_none() && pull.stdout.is_empty());
         let rollback = wait(Client::rollback_checkpoint(LOCAL.into(), id(), id(), false));
         assert_eq!(rollback.error, Some(FailureCode::Disconnected));
         assert_eq!(rollback.reason, None);

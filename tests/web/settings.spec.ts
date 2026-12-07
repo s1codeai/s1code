@@ -1,4 +1,54 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { call } from "./daemon";
+
+test("Worktree branch naming preserves each project override across reloads", async ({ page, baseURL }) => {
+  const origin = baseURL ?? "";
+  const snapshot = await call<{ projects: { project_id: string; name: string }[] }>(origin, "env.subscribe");
+  const workspace = snapshot.result?.projects.find(({ name }) => name === "repo");
+  if (!workspace) throw new Error("missing workspace");
+  const id = (key: string) => page.getByTestId(key);
+  const openNaming = async () => {
+    await id("nav-search").click();
+    await id("search-command").getByRole("textbox").fill("Worktree branch naming");
+    await id("search-dialog").getByText("Worktree branch naming", { exact: true }).click();
+  };
+  const chooseWorkspace = async () => {
+    await id("setting-branch-naming-scope").click();
+    await id(`setting-branch-naming-scope-${workspace.project_id}`).click();
+  };
+  const mode = id("setting-branch-naming-mode");
+  const prefix = id("setting-branch-name-prefix").locator("input");
+  const instructions = id("setting-branch-name-instructions").getByRole("textbox");
+  const detail = "Use the issue ID.\nKeep its original case.";
+  try {
+    await page.goto("/");
+    await openNaming();
+    await expect(prefix).toHaveValue("s1code");
+    await prefix.fill("Team/");
+    await prefix.press("Enter");
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Use default (Static prefix)");
+    await mode.click();
+    await id("setting-branch-naming-mode-custom").click();
+    await instructions.fill(detail);
+    await instructions.press("Tab");
+    await expect(instructions).toHaveValue(detail);
+
+    await page.reload();
+    await openNaming();
+    await expect(prefix).toHaveValue("Team/");
+    await chooseWorkspace();
+    await expect(mode).toContainText("Custom instructions");
+    await expect(instructions).toHaveValue(detail);
+    await mode.click();
+    await id("setting-branch-naming-mode-default").click();
+    await expect(prefix).toHaveValue("Team/");
+  } finally {
+    await call(origin, "settings.update", { branch_naming: { project_id: workspace.project_id, mode: null, instructions: null } });
+    await call(origin, "settings.update", { branch_naming: { prefix: null } });
+  }
+});
 
 test("global search opens the Git fetch interval setting and saves changes", async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
@@ -85,6 +135,43 @@ test("compact settings keep the search focused and return to the originating res
   await expect(id("settings-page-providers")).toBeVisible();
   await id("settings-narrow-back").click();
   await expect(agents).toBeFocused();
+});
+
+test("commit writing is reachable from the palette and preserves custom instructions across reconnect", async ({ page }) => {
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/s1-dev\/socket\?/, (route) => {
+    socket = route.connectToServer();
+  });
+  const id = (key: string) => page.getByTestId(key);
+  await page.goto("/");
+  await id("nav-search").click();
+  const search = id("search-command").getByRole("textbox");
+  await search.fill("commit writing");
+  const sourceControl = id("search-dialog").getByText("Source Control", { exact: true });
+  await expect(sourceControl).toHaveCount(1);
+  await sourceControl.click();
+  await expect(id("settings-source-control-git")).toBeVisible();
+  const style = id("setting-commit-style").filter({ visible: true }).last();
+  await expect(style).toContainText("Repository conventions");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  const instructions = id("setting-commit-custom-instructions").getByRole("textbox");
+  await instructions.fill("Keep the subject short.\nUse the imperative mood.");
+  await instructions.press("Tab");
+  await style.click();
+  await id("setting-commit-style-conventionalCommits").click();
+  await expect(instructions).toBeHidden();
+
+  const reconnecting = page.waitForRequest("**/s1-dev/ticket");
+  if (!socket) throw new Error("Expected a client connection to the daemon");
+  await socket.close();
+  await reconnecting;
+  await expect(style).toContainText("Conventional Commits");
+  await style.click();
+  await id("setting-commit-style-custom").click();
+  await expect(instructions).toHaveValue("Keep the subject short.\nUse the imperative mood.");
+  await id("settings-row-settings.commit.style-reset").click();
+  await expect(style).toContainText("Repository conventions");
 });
 
 test("follow-up settings reset across clients and provider search focuses the matching rows", async ({ page }) => {

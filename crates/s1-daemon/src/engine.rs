@@ -1,5 +1,6 @@
 mod agents;
 mod messages;
+mod project_clones;
 mod projects;
 mod threads;
 mod workbench;
@@ -52,6 +53,8 @@ pub struct Engine {
     settings_updates: Mutex<()>,
     forge: crate::forge::Forge,
     pub(crate) pull_requests: crate::pull_requests::BranchCache,
+    pub(crate) project_clones: project_clones::ProjectClones,
+    pub(crate) pr_watches: crate::pull_requests::watch::WatchPoller,
     acp_registry: crate::agent::acp_registry::Registry,
     usage_scanner: Arc<Mutex<crate::usage::logs::Scanner>>,
     usage_pricing: crate::usage::pricing::Pricing,
@@ -118,6 +121,8 @@ impl Engine {
             settings_updates: Mutex::default(),
             forge,
             pull_requests: Default::default(),
+            project_clones: Default::default(),
+            pr_watches: Default::default(),
             acp_registry,
             usage_scanner: Arc::default(),
             usage_pricing: crate::usage::pricing::Pricing::default(),
@@ -336,6 +341,7 @@ impl Engine {
     }
 
     pub async fn shutdown(&self) {
+        self.project_clones.shutdown().await;
         self.terminals.close_all();
         let handles: Vec<RuntimeHandle> = self
             .shared
@@ -366,7 +372,7 @@ impl Engine {
             permissions: self.store().pending_permissions()?,
             agents: self.agents(),
             settings: self.settings(),
-            project_clones: Vec::new(),
+            project_clones: self.project_clones.snapshots(),
             worktree_cleanup: self.store().last_worktree_cleanup()?.map(Box::new),
             worktree_disk_pressure: self.disk_pressure.locked().clone().map(Box::new),
         })

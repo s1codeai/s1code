@@ -4,7 +4,9 @@ use s1_protocol::event::EnvEvent;
 use s1_protocol::ids::{ProjectId, RequestId, ThreadId};
 use s1_protocol::model::{AgentInfo, PendingPermission, ProjectSummary, ThreadSummary};
 use s1_protocol::ops::EnvSnapshot;
+use s1_protocol::project_clone::ProjectCloneSnapshot;
 use s1_protocol::settings::Settings;
+use s1_protocol::workbench::GitPullResult;
 use s1_protocol::worktree::{WorktreeCleanupReport, WorktreeDiskPressure};
 
 use crate::change::{advance, push_unique};
@@ -19,6 +21,7 @@ pub struct EnvChange {
     pub settings: bool,
     pub worktrees: bool,
     pub disk_pressure: bool,
+    pub auto_pulls: Vec<(ProjectId, GitPullResult)>,
 }
 
 impl EnvChange {
@@ -32,6 +35,7 @@ impl EnvChange {
             settings: true,
             worktrees: true,
             disk_pressure: true,
+            auto_pulls: Vec::new(),
         }
     }
 
@@ -43,6 +47,7 @@ impl EnvChange {
         self.settings |= other.settings;
         self.worktrees |= other.worktrees;
         self.disk_pressure |= other.disk_pressure;
+        self.auto_pulls.extend(other.auto_pulls);
         for id in other.threads {
             push_unique(&mut self.threads, id);
         }
@@ -53,6 +58,7 @@ impl EnvChange {
 pub struct EnvState {
     pub env_seq: u64,
     projects: BTreeMap<ProjectId, ProjectSummary>,
+    project_clones: BTreeMap<ProjectId, ProjectCloneSnapshot>,
     threads: BTreeMap<ThreadId, ThreadSummary>,
     permissions: BTreeMap<RequestId, PendingPermission>,
     agents: Vec<AgentInfo>,
@@ -70,6 +76,7 @@ impl EnvState {
                 .into_iter()
                 .map(|p| (p.project_id.clone(), p))
                 .collect(),
+            project_clones: Self::clone_index(snapshot.project_clones),
             threads: snapshot
                 .threads
                 .into_iter()
@@ -89,6 +96,17 @@ impl EnvState {
 
     pub fn projects(&self) -> impl Iterator<Item = &ProjectSummary> {
         self.projects.values()
+    }
+
+    fn clone_index(clones: Vec<ProjectCloneSnapshot>) -> BTreeMap<ProjectId, ProjectCloneSnapshot> {
+        clones
+            .into_iter()
+            .map(|clone| (clone.project_id.clone(), clone))
+            .collect()
+    }
+
+    pub fn project_clone(&self, id: &ProjectId) -> Option<&ProjectCloneSnapshot> {
+        self.project_clones.get(id)
     }
 
     pub fn thread(&self, id: &ThreadId) -> Option<&ThreadSummary> {
@@ -153,9 +171,13 @@ impl EnvState {
                 self.projects.insert(project.project_id.clone(), project);
                 change.projects = true;
             }
-            EnvEvent::ProjectClonesChanged { .. } => {}
+            EnvEvent::ProjectClonesChanged { clones } => {
+                self.project_clones = Self::clone_index(clones);
+                change.projects = true;
+            }
             EnvEvent::ProjectRemoved { project_id } => {
                 self.projects.remove(&project_id);
+                self.project_clones.remove(&project_id);
                 self.threads.retain(|_, t| t.project_id != project_id);
                 let threads = &self.threads;
                 self.permissions
@@ -195,6 +217,9 @@ impl EnvState {
                 self.worktree_cleanup = Some(report);
                 change.worktrees = true;
             }
+            EnvEvent::GitAutoPulled { project_id, result } => {
+                change.auto_pulls.push((project_id, result));
+            }
             EnvEvent::SettingsChanged { settings } => {
                 change.settings = self.settings != *settings;
                 self.settings = *settings;
@@ -211,6 +236,48 @@ mod tests {
     use s1_protocol::item::ActionCode;
     use s1_protocol::model::ThreadStatus;
     use s1_protocol::permission::PermissionMode;
+    use s1_protocol::project_clone::{ProjectClonePhase, ProjectCloneStage};
+
+    #[test]
+    fn clone_snapshots_load_and_are_replaced_in_environment_sequence_order() {
+        let id = ProjectId::from_raw("prj_clone");
+        let snapshot = ProjectCloneSnapshot {
+            project_id: id.clone(),
+            remote_url: "https://github.com/example/repo".into(),
+            destination_path: "/projects/repo".into(),
+            phase: ProjectClonePhase::Running,
+            stage: ProjectCloneStage::Receiving,
+            percent: Some(42),
+            detail: None,
+            stalled: Some(false),
+            error: None,
+            started_at: 1,
+            ended_at: None,
+            sequence: 3,
+        };
+        let mut env = EnvState::from_snapshot(EnvSnapshot {
+            env_seq: 9,
+            projects: vec![],
+            threads: vec![],
+            permissions: vec![],
+            agents: vec![],
+            settings: Settings::default(),
+            project_clones: vec![snapshot.clone()],
+            worktree_cleanup: None,
+            worktree_disk_pressure: None,
+        });
+        assert_eq!(env.project_clone(&id), Some(&snapshot));
+        assert!(
+            !env.apply(9, EnvEvent::ProjectClonesChanged { clones: vec![] })
+                .projects
+        );
+        assert_eq!(env.project_clone(&id), Some(&snapshot));
+        assert!(
+            env.apply(10, EnvEvent::ProjectClonesChanged { clones: vec![] })
+                .projects
+        );
+        assert!(env.project_clone(&id).is_none());
+    }
 
     fn thread(id: &str, parent: Option<&str>, updated_at: i64) -> ThreadSummary {
         ThreadSummary {

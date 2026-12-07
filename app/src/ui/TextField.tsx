@@ -7,6 +7,7 @@ export type TextFieldProps = {
   placeholder: string;
   label: string;
   mono?: boolean;
+  multiline?: boolean;
   disabled?: boolean;
   width?: "full" | "medium" | "small";
   testID?: string;
@@ -18,6 +19,10 @@ export type TextFieldProps = {
 
 export function TextField(props: TextFieldProps) {
   const draft = signal<string | null>(null);
+  const submitBehavior = () => {
+    if (props.multiline) return "newline";
+    return props.submitOnly ? "submit" : "blurAndSubmit";
+  };
   const commit = (submit = false) => {
     const next = submit && props.submitOnly ? (draft() ?? props.value) : draft();
     draft.set(null);
@@ -30,17 +35,20 @@ export function TextField(props: TextFieldProps) {
       placeholder={props.placeholder}
       accessibilityLabel={props.label}
       readonly={props.disabled}
+      multiline={props.multiline}
       autoFocus={props.autoFocus}
       autoCorrect={false}
-      submitBehavior={props.submitOnly ? "submit" : "blurAndSubmit"}
+      submitBehavior={submitBehavior()}
       onChange={({ value }) => {
         if (props.onEdit) props.onEdit(value);
         else draft.set(value);
       }}
       onSubmit={() => commit(true)}
       onBlur={() => commit()}
-      class="h-7 min-w-0 rounded-(--radius-row) border border-line-2 bg-raised px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
+      class="min-w-0 rounded-(--radius-row) border border-line-2 bg-raised px-[9px] text-fg-1 placeholder:text-fg-4 caret-fg-1 selection:bg-focus/25 focus:border-fg-4"
       classList={{
+        "h-7": !props.multiline,
+        "min-h-24 max-h-48 py-2": props.multiline === true,
         "font-mono text-[12px]": props.mono === true,
         "text-[13px]": props.mono !== true,
         "w-[260px]": props.width === undefined || props.width === "medium",

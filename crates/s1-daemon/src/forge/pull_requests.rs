@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
@@ -18,7 +19,10 @@ use serde_json::json;
 use super::{Error, Forge, GitHubHost, GraphQlRequest, Priority, RestRequest};
 
 mod actions;
+mod ci;
 mod panel;
+mod watch;
+pub(crate) use watch::{WatchObservation, WatchRemark};
 
 const BRANCH_QUERY: &str =
     "query PullRequestsByHead($owner: String!, $name: String!, $head: String!) {
@@ -30,7 +34,8 @@ const BRANCH_QUERY: &str =
 }";
 const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!, $number: Int!,
     $headRef: String!, $threads: Boolean!, $comments: Boolean!,
-    $reviews: Boolean!, $afterThreads: String, $afterComments: String) {
+    $reviews: Boolean!, $afterThreads: String, $afterComments: String, $afterReviews: String) {
+  viewer { login }
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerPermission
     pullRequest(number: $number) {
@@ -44,24 +49,25 @@ const CORE_QUERY: &str = "query PullRequestCore($owner: String!, $name: String!,
         nodes {
           id path line isResolved isOutdated
           comments(first: 20) @include(if: $threads) {
-            pageInfo { hasNextPage }
-            nodes { id body createdAt author { login } }
+            pageInfo { hasNextPage endCursor }
+            nodes { id body createdAt lastEditedAt author { login } }
           }
         }
       }
       comments(first: 100, after: $afterComments) @include(if: $comments) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body createdAt author { login } }
+        nodes { id body createdAt lastEditedAt author { login } }
       }
-      reviews(first: 100) @include(if: $reviews) {
-        nodes { id body submittedAt state author { login } }
+      reviews(first: 100, after: $afterReviews) @include(if: $reviews) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id body submittedAt lastEditedAt state author { login } }
       }
       commits(last: 1) {
         nodes { commit { statusCheckRollup { contexts(first: 100) {
           pageInfo { hasNextPage }
           nodes { __typename
-            ... on CheckRun { name status conclusion detailsUrl }
-            ... on StatusContext { context state targetUrl description }
+            ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { context state targetUrl description isRequired(pullRequestNumber: $number) }
           }
         } } } }
       }
@@ -271,6 +277,7 @@ struct BranchRepo {
 #[derive(Deserialize)]
 struct DetailAnswer {
     repository: Option<DetailRepo>,
+    viewer: Option<Actor>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -305,6 +312,8 @@ impl DetailRepo {
 struct ActivityCursor {
     threads: Option<String>,
     comments: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reviews: Option<String>,
 }
 
 impl ActivityCursor {
@@ -362,30 +371,40 @@ enum Check {
         status: String,
         conclusion: Option<String>,
         details_url: Option<String>,
+        is_required: Option<bool>,
     },
     StatusContext {
         context: String,
         state: String,
         target_url: Option<String>,
         description: Option<String>,
+        is_required: Option<bool>,
     },
 }
 
 impl From<Check> for PullRequestCheck {
     fn from(value: Check) -> Self {
-        let (name, status, url, description) = match value {
+        let (name, status, url, description, required) = match value {
             Check::CheckRun {
                 name,
                 status,
                 conclusion,
                 details_url,
-            } => (name, conclusion.unwrap_or(status), details_url, None),
+                is_required,
+            } => (
+                name,
+                conclusion.unwrap_or(status),
+                details_url,
+                None,
+                is_required,
+            ),
             Check::StatusContext {
                 context,
                 state,
                 target_url,
                 description,
-            } => (context, state, target_url, description),
+                is_required,
+            } => (context, state, target_url, description, is_required),
         };
         let status = match status.as_str() {
             "SUCCESS" => PullRequestCheckStatus::Success,
@@ -403,7 +422,7 @@ impl From<Check> for PullRequestCheck {
             status,
             url,
             description,
-            required: None,
+            required,
             placeholder: None,
         }
     }
@@ -417,6 +436,7 @@ struct Comment {
     author: Option<Actor>,
     created_at: Option<String>,
     submitted_at: Option<String>,
+    last_edited_at: Option<String>,
     state: Option<String>,
 }
 
@@ -479,6 +499,7 @@ pub(crate) struct PullRequest {
     pub snapshot: ThreadPullRequestSnapshot,
     node: Node,
     merge_methods: Vec<PullRequestMergeMethod>,
+    viewer: Option<String>,
 }
 
 impl PullRequest {
@@ -499,13 +520,16 @@ fn read_status(node: &Node) -> PullRequestState {
 }
 
 impl Node {
-    fn checks(&mut self) -> (Vec<PullRequestCheck>, bool) {
-        let contexts = self
-            .commits
+    fn check_contexts(&mut self) -> Option<Nodes<Check>> {
+        self.commits
             .take()
             .and_then(|commits| commits.nodes.into_iter().last())
             .and_then(|last| last.commit.status_check_rollup)
-            .map(|rollup| rollup.contexts);
+            .map(|rollup| rollup.contexts)
+    }
+
+    fn checks(&mut self) -> (Vec<PullRequestCheck>, bool) {
+        let contexts = self.check_contexts();
         let truncated = contexts.as_ref().is_some_and(Nodes::has_more);
         let runs = contexts
             .into_iter()
@@ -580,6 +604,7 @@ impl Node {
             snapshot,
             node: self,
             merge_methods,
+            viewer: None,
         }
     }
 }
@@ -635,6 +660,17 @@ impl Forge {
         number: NonZeroU32,
         input: &ReadPullRequestInput,
     ) -> Result<PullRequest, Error> {
+        self.pull_request_at(repo, number, input, Priority::Interactive)
+            .await
+    }
+
+    async fn pull_request_at(
+        &self,
+        repo: &Repository,
+        number: NonZeroU32,
+        input: &ReadPullRequestInput,
+        priority: Priority,
+    ) -> Result<PullRequest, Error> {
         let cursor = ActivityCursor::read(input.cursor.as_deref())?;
         let sections = input.include.as_deref().unwrap_or_default();
         let threads = sections.contains(&PullRequestReadSection::Threads)
@@ -645,14 +681,24 @@ impl Forge {
             && cursor
                 .as_ref()
                 .is_none_or(|cursor| cursor.comments.is_some());
-        let answer: DetailAnswer = self.graphql(&repo.host, Priority::Interactive, &GraphQlRequest {
-            query: CORE_QUERY, operation_name: "PullRequestCore",
+        let reviews = sections.contains(&PullRequestReadSection::Comments)
+            && cursor
+                .as_ref()
+                .is_none_or(|cursor| cursor.reviews.is_some());
+        let query = if repo.host.cloud() {
+            Cow::Borrowed(CORE_QUERY)
+        } else {
+            Cow::Owned(CORE_QUERY.replace("isRequired(pullRequestNumber: $number)", ""))
+        };
+        let answer: DetailAnswer = self.graphql(&repo.host, priority, &GraphQlRequest {
+            query: &query, operation_name: "PullRequestCore",
             variables: json!({
                 "owner": repo.owner, "name": repo.name, "number": number,
                 "headRef": format!("refs/pull/{number}/head"),
-                "threads": threads, "comments": comments, "reviews": comments && cursor.is_none(),
+                "threads": threads, "comments": comments, "reviews": reviews,
                 "afterThreads": cursor.as_ref().and_then(|cursor| cursor.threads.as_deref()),
                 "afterComments": cursor.as_ref().and_then(|cursor| cursor.comments.as_deref()),
+                "afterReviews": cursor.as_ref().and_then(|cursor| cursor.reviews.as_deref()),
             }),
         }).await?;
         let repository = answer.repository.ok_or(Error::NotFound)?;
@@ -661,7 +707,9 @@ impl Forge {
             .pull_request
             .filter(|node| node.number == number)
             .ok_or(Error::NotFound)?;
-        Ok(node.detail(repo, timestamp(self.clock.now_ms()), merge_methods))
+        let mut pull = node.detail(repo, timestamp(self.clock.now_ms()), merge_methods);
+        pull.viewer = answer.viewer.map(|viewer| viewer.login);
+        Ok(pull)
     }
 
     pub(crate) async fn read_pull_request(
@@ -822,8 +870,12 @@ fn conversation(
     let next = ActivityCursor {
         threads: threads.as_ref().and_then(Nodes::cursor),
         comments: comments.as_ref().and_then(Nodes::cursor),
+        reviews: sections
+            .contains("comments")
+            .then(|| node.reviews.as_ref().and_then(Nodes::cursor))
+            .flatten(),
     };
-    let next_cursor = (next.threads.is_some() || next.comments.is_some())
+    let next_cursor = (next.threads.is_some() || next.comments.is_some() || next.reviews.is_some())
         .then(|| serde_json::to_string(&next).map(|json| format!("conversation:{json}")))
         .transpose()
         .map_err(|_| Error::Invalid)?;

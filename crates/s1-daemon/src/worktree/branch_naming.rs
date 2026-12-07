@@ -2,6 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use s1_protocol::ids::{ThreadId, TurnId};
+use s1_protocol::model::ThreadSummary;
+use s1_protocol::settings::BranchNamingMode;
 use s1_provider::SavedAttachment;
 
 use crate::git::text_generation::TextGenerator;
@@ -22,48 +24,47 @@ pub(crate) async fn rename_first_branch(
         return None;
     }
     let thread = shared.store.thread(thread_id).ok()?;
-    let expected = thread
-        .branch
-        .filter(|branch| branch_name::is_temporary(branch))?;
-    let path = thread.worktree_path?;
+    let expected = thread.branch.as_ref()?;
+    let path = thread.worktree_path.as_ref()?;
     if shared.store.take_setup_naming_failure(thread_id).ok()? {
-        return Some(expected);
+        return Some(expected.clone());
     }
-    let cwd = Path::new(&path);
-    if !cwd.join(".git").is_file()
-        || repo::current_branch(cwd).await.as_deref() != Some(expected.as_str())
-    {
+    let cwd = Path::new(path);
+    if !cwd.join(".git").is_file() {
         return None;
     }
-    TextGenerator::for_agent(&shared.launcher, &thread.agent_id)?;
+    let namer = BranchNamer::for_thread(shared, &thread)?;
     if !shared
         .store
-        .claim_branch_naming(thread_id, &path, &expected)
+        .claim_branch_naming(thread_id, path, expected)
         .ok()?
     {
         return None;
     }
+    if repo::current_branch(cwd).await.as_deref() != Some(expected.as_str()) {
+        return None;
+    }
     let names = attachments.iter().map(|item| item.attachment.name.as_str());
-    let branch = suggest(shared, &thread.agent_id, cwd, text, names).await;
+    let branch = namer.suggest(cwd, text, names).await;
     let Some(branch) = branch else {
-        return Some(expected);
+        return Some(expected.clone());
     };
     let common = repo::common_dir(cwd).await.ok()?;
     let _guard = shared.checkout_lock(cwd).lock_owned().await;
     let _repo = shared.checkout_lock(&common).lock_owned().await;
     let current = shared.store.thread(thread_id).ok()?;
     if current.worktree_removed
-        || current.worktree_path.as_deref() != Some(&path)
+        || current.worktree_path.as_deref() != Some(path)
         || repo::current_branch(cwd).await.as_deref() != Some(expected.as_str())
     {
         return None;
     }
-    let Some(replacement) = branch_name::available(cwd, &branch).await else {
-        return Some(expected);
+    let Some(replacement) = branch.available(cwd).await else {
+        return Some(expected.clone());
     };
-    if let Err(error) = repo::git(cwd, &["branch", "-m", "--", &expected, &replacement]).await {
+    if let Err(error) = repo::git(cwd, &["branch", "-m", "--", expected, &replacement]).await {
         tracing::warn!(%thread_id, "worktree branch rename failed: {error}");
-        return Some(expected);
+        return Some(expected.clone());
     }
     let threads = match shared.store.threads() {
         Ok(threads) => threads,
@@ -73,7 +74,7 @@ pub(crate) async fn rename_first_branch(
         }
     };
     for linked in threads.into_iter().filter(|linked| {
-        linked.branch.as_ref() == Some(&expected)
+        linked.branch.as_ref() == Some(expected)
             && linked
                 .worktree_path
                 .as_deref()
@@ -85,7 +86,7 @@ pub(crate) async fn rename_first_branch(
         match shared.store.rename_workspace_branch(
             &linked.thread_id,
             linked_path,
-            &expected,
+            expected,
             &replacement,
         ) {
             Ok(Some(thread)) => {
@@ -100,23 +101,81 @@ pub(crate) async fn rename_first_branch(
     None
 }
 
-pub(crate) async fn suggest<'a>(
-    shared: &Shared,
-    agent_id: &str,
-    cwd: &Path,
-    text: &str,
-    attachment_names: impl Iterator<Item = &'a str>,
-) -> Option<String> {
-    let generator = TextGenerator::for_agent(&shared.launcher, agent_id)?;
-    let message = crate::titles::limit_message(text, 8_000);
-    let names = attachment_names.collect::<Vec<_>>().join(", ");
-    let prompt = format!(
-        "Generate a short git branch name for the task in the user message. Return only a concise topic, without a prefix.\n\nUser message:\n{message}\nAttachments: {}",
-        names
-    );
-    generator
-        .field(cwd.to_owned(), prompt, "branch", TIMEOUT)
-        .await
+pub(super) struct BranchNamer {
+    generator: TextGenerator,
+    mode: BranchNamingMode,
+    prefix: String,
+    instructions: String,
+}
+
+impl BranchNamer {
+    pub(super) fn for_thread(shared: &Shared, thread: &ThreadSummary) -> Option<Self> {
+        let settings = shared.launcher.settings().get();
+        let naming = settings.git.branch_naming(&thread.project_id);
+        let generator = match naming.mode {
+            BranchNamingMode::Static => {
+                TextGenerator::for_agent(&shared.launcher, &thread.agent_id)
+            }
+            BranchNamingMode::Semantic | BranchNamingMode::Custom => TextGenerator::resolve(
+                &shared.launcher,
+                settings.text_generation_model_selection.as_ref(),
+                Some(&thread.agent_id),
+            ),
+        }?;
+        Some(Self {
+            generator,
+            mode: naming.mode,
+            prefix: naming.prefix.to_owned(),
+            instructions: naming.instructions.to_owned(),
+        })
+    }
+
+    pub(super) async fn suggest<'a>(
+        self,
+        cwd: &Path,
+        text: &str,
+        attachment_names: impl Iterator<Item = &'a str>,
+    ) -> Option<SuggestedBranch> {
+        let message = crate::titles::limit_message(text, 8_000);
+        let names = attachment_names.collect::<Vec<_>>().join(", ");
+        let naming = match self.mode {
+            BranchNamingMode::Static => {
+                "Return a concise topic without a prefix. The application adds the configured prefix."
+            }
+            BranchNamingMode::Semantic => {
+                "Use a semantic prefix and slash, for example feat/add-search, fix/login-error, refactor/auth, docs/setup, or chore/update-deps. Choose the prefix that best describes the work."
+            }
+            BranchNamingMode::Custom => {
+                "Return the complete Git branch name following the branch naming instructions. The application uses this name exactly."
+            }
+        };
+        let mut prompt = format!(
+            "Generate a valid, concise Git branch name from the message and attachments. {naming}\n\nUser message:\n{message}\nAttachments: {names}"
+        );
+        if self.mode == BranchNamingMode::Custom && !self.instructions.is_empty() {
+            prompt.push_str("\n\nBranch naming instructions:\n");
+            prompt.push_str(&self.instructions);
+        }
+        let raw = self
+            .generator
+            .field(cwd.to_owned(), prompt, "branch", TIMEOUT)
+            .await?;
+        Some(SuggestedBranch {
+            name: branch_name::desired(&raw, self.mode, &self.prefix),
+            mode: self.mode,
+        })
+    }
+}
+
+pub(super) struct SuggestedBranch {
+    name: String,
+    mode: BranchNamingMode,
+}
+
+impl SuggestedBranch {
+    pub(super) async fn available(&self, cwd: &Path) -> Option<String> {
+        branch_name::available(cwd, &self.name, self.mode).await
+    }
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

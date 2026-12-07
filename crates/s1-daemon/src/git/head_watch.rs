@@ -129,6 +129,7 @@ fn affects_binding(event: EnvEvent, id: &ThreadId, project_id: &ProjectId) -> bo
         | EnvEvent::ProjectClonesChanged { .. }
         | EnvEvent::AgentsChanged { .. }
         | EnvEvent::SettingsChanged { .. }
+        | EnvEvent::GitAutoPulled { .. }
         | EnvEvent::WorktreeCleanupUpdated { .. }
         | EnvEvent::WorktreeDiskPressureChanged { .. } => false,
     }

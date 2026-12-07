@@ -31,7 +31,8 @@ import { report, reportAsync } from "../../shared/feedback";
 import { MainTitleBar } from "../shell/Chrome";
 import { EnvIndicator } from "../../shared/EnvIndicator";
 import { initializeGit } from "../workbench/git";
-import { pickProject } from "./actions";
+import { openAddProject } from "./actions";
+import { CloneProgress, pendingClone } from "./CloneProgress";
 import { createNewThreadGitOptions } from "./git";
 
 const draft = signal("");
@@ -111,7 +112,7 @@ function WorkspaceMenu() {
           />
         )}
       </Each>
-      <MenuItem testID="new-add-project" icon="workspace-add" disabled={!isLive()} label={t("new.addProject")} onSelect={pickProject} />
+      <MenuItem testID="new-add-project" icon="workspace-add" disabled={!isLive()} label={t("new.addProject")} onSelect={openAddProject} />
       <MenuSeparator />
       <MenuNote text={t("envbar.runOn")} />
       <MenuItem
@@ -225,7 +226,7 @@ function Compose() {
     }
   };
   const baseChosen = () => workspace().mode !== "worktree" || workspace().baseRef != null;
-  const draftReady = () => baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
+  const draftReady = () => !pendingClone(chosenProject()) && baseChosen() && draft().trim().length > 0 && (noWorkspace() || chosenProject() !== undefined) && chosenAgent() !== undefined;
   const ready = () => isLive() && !sending() && (pendingInitialMessage() !== null || draftReady());
   const stageText = (current: "creating" | "sending") => {
     if (current === "sending") return t("new.worktree.sendingFirst");
@@ -297,6 +298,7 @@ function Compose() {
           {t("new.title")}
         </Txt>
       </View>
+      <If when={chosenProject()}>{(project) => <CloneProgress project={project()} />}</If>
       <ComposerBar
         project={chosenProject()}
         files={!noWorkspace()}

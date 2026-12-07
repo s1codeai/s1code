@@ -1,4 +1,5 @@
 use super::*;
+use s1_protocol::ids::ClientMsgId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatedAt {
@@ -183,6 +184,15 @@ impl Store {
         id: &ThreadId,
         update: impl FnOnce(&mut ThreadSummary) -> T,
     ) -> StoreResult<(T, Option<ThreadSummary>)> {
+        self.update_pull_requests_with_wake(id, 0, |thread| (update(thread), None))
+    }
+
+    pub(crate) fn update_pull_requests_with_wake<T>(
+        &self,
+        id: &ThreadId,
+        at: Timestamp,
+        update: impl FnOnce(&mut ThreadSummary) -> (T, Option<String>),
+    ) -> StoreResult<(T, Option<ThreadSummary>)> {
         let mut conn = self.conn.locked();
         let tx = conn.transaction()?;
         let mut thread = tx
@@ -195,7 +205,7 @@ impl Store {
             .ok_or(StoreError::NotFound("thread"))?;
         let previous = thread.pull_requests.clone();
         let previous_status = thread.git_status.clone();
-        let result = update(&mut thread);
+        let (result, wake) = update(&mut thread);
         let changed = previous != thread.pull_requests || previous_status != thread.git_status;
         if changed {
             tx.execute(
@@ -210,6 +220,14 @@ impl Store {
                         .transpose()?
                 ],
             )?;
+        }
+        if let Some(text) = wake {
+            let key = ClientMsgId::from_raw(format!(
+                "{}pr:{}",
+                crate::mcp::wake::WAKE_CLIENT_PREFIX,
+                ClientMsgId::new(),
+            ));
+            Self::enqueue_in(&tx, id, &key, NewMessage::text(text), at)?;
         }
         tx.commit()?;
         Ok((result, changed.then_some(thread)))

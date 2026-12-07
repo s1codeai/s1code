@@ -13,10 +13,12 @@ import { Icon } from "../../ui/Icon";
 import type { IconName } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { Txt } from "../../ui/Txt";
-import { pickProject } from "../newthread/actions";
+import { openCloneProject, pickProject } from "../newthread/actions";
 import { createNewThreadGitOptions } from "../newthread/git";
 import { openProviderSettings, openSourceControlSettings } from "../settings/SettingsView";
 import { gitFetchIntervalEntry } from "../settings/pages/Environment";
+import { autoPullEntry } from "../settings/pages/Workspaces";
+import { branchNamingEntry } from "../settings/pages/BranchNaming";
 import { openSetting } from "../settings/navigation";
 import { reportAsync } from "../../shared/feedback";
 import { agentName, threadTitle, workspaceName } from "../../shared/names";
@@ -119,7 +121,24 @@ function appCommands(): PaletteCommand[] {
   return [
     { id: "action:new", label: t("nav.newChat"), group, shortcut: shortcuts.newChat, disabled: source() === "pending", icon: "new-chat", run: () => startNewThread() },
     { id: "action:open", label: t("sidebar.openWorkspace"), group, disabled: !isLive(), icon: "workspace-add", run: pickProject },
+    { id: "action:clone-project", label: t("clone.title"), keywords: [t("new.addProject"), t("clone.url")], group, disabled: !isLive(), icon: "branch", run: openCloneProject },
     { id: "action:settings", label: t("nav.settings"), group, icon: "settings", run: () => setSettingsOpen(true) },
+    {
+      id: "setting:branch-naming", label: branchNamingEntry.label(), group, icon: "branch",
+      keywords: [t("settings.branchNamingPrefix"), t("settings.branchNamingInstructions")],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("workspaces", branchNamingEntry.id);
+      },
+    },
+    {
+      id: "setting:auto-pull", label: autoPullEntry.label(), group, icon: "pull",
+      keywords: ["Git"],
+      run: () => {
+        setSettingsOpen(true);
+        openSetting("workspaces", autoPullEntry.id);
+      },
+    },
     {
       id: "setting:git-fetch-interval", label: t("settings.gitFetchInterval"), group, icon: "settings",
       keywords: [t("settings.backgroundActivity")],
@@ -130,7 +149,14 @@ function appCommands(): PaletteCommand[] {
     },
     { id: "action:usage", label: t("usage.open"), group, icon: "usage", run: () => openUsageSettings("tokens") },
     { id: "action:providers", label: t("settings.page.providers"), group, icon: "settings", run: () => openProviderSettings() },
-    { id: "action:source-control", label: t("settings.page.sourceControl"), group, icon: "branch", run: openSourceControlSettings },
+    {
+      id: "action:source-control",
+      label: t("settings.page.sourceControl"),
+      keywords: [t("settings.commit.style"), t("settings.commit.writerModel"), t("settings.commit.textModel")],
+      group,
+      icon: "branch",
+      run: openSourceControlSettings,
+    },
     { id: "action:worktrees", label: t("settings.worktree.manage"), group, icon: "settings", run: () => focusWorktreeSettings() },
   ];
 }

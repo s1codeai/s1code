@@ -947,8 +947,104 @@ new.project:
   zh-CN: "工作区"
 
 new.addProject:
-  en: "Open workspace…"
-  zh-CN: "打开工作区…"
+  en: "Add project"
+  zh-CN: "添加项目"
+
+clone.title:
+  en: "Clone repository"
+  zh-CN: "克隆仓库"
+
+clone.submit:
+  en: "Clone"
+  zh-CN: "克隆"
+
+clone.url:
+  en: "Git URL"
+  zh-CN: "Git URL"
+
+clone.urlPlaceholder:
+  en: "https://github.com/owner/repo.git"
+  zh-CN: "https://github.com/owner/repo.git"
+
+clone.destination:
+  en: "Destination path"
+  zh-CN: "目标路径"
+
+clone.pathPlaceholder:
+  en: "~/repo"
+  zh-CN: "~/repo"
+
+clone.invalidUrl:
+  en: "Enter a Git clone URL."
+  zh-CN: "请输入 Git 克隆 URL。"
+
+clone.destinationNotEmpty:
+  en: "Destination path already exists and is not empty."
+  zh-CN: "目标路径已存在且非空。"
+
+clone.destinationUnavailable:
+  en: "The clone destination could not be inspected."
+  zh-CN: "无法检查克隆目标路径。"
+
+clone.destinationBusy:
+  en: "A clone into this destination is already in progress."
+  zh-CN: "该目标路径正在克隆。"
+
+clone.running:
+  en: "Cloning %{name}"
+  zh-CN: "正在克隆 %{name}"
+
+clone.failed:
+  en: "Failed to clone %{name}"
+  zh-CN: "无法克隆 %{name}"
+
+clone.cancelled:
+  en: "Cancelled cloning %{name}"
+  zh-CN: "已取消克隆 %{name}"
+
+clone.stalled:
+  en: "Waiting for Git…"
+  zh-CN: "正在等待 Git…"
+
+clone.stage.connecting:
+  en: "Connecting"
+  zh-CN: "正在连接"
+
+clone.stage.counting:
+  en: "Counting objects"
+  zh-CN: "正在统计对象"
+
+clone.stage.receiving:
+  en: "Receiving objects"
+  zh-CN: "正在接收对象"
+
+clone.stage.resolving:
+  en: "Resolving deltas"
+  zh-CN: "正在解析差异"
+
+clone.stage.checkout:
+  en: "Checking out files"
+  zh-CN: "正在检出文件"
+
+clone.baseDirectory:
+  en: "Add project base directory"
+  zh-CN: "添加项目的基准目录"
+
+clone.baseDirectoryHint:
+  en: "Default folder for new clones."
+  zh-CN: "新克隆使用的默认目录。"
+
+clone.basePlaceholder:
+  en: "~/"
+  zh-CN: "~/"
+
+clone.hostFolders:
+  en: "Clone into host folders"
+  zh-CN: "按主机目录克隆"
+
+clone.hostFoldersHint:
+  en: "Clones go to github.com/owner/repo under the folder above, like ghq."
+  zh-CN: "按 ghq 的布局，将仓库克隆到上述目录中的 github.com/owner/repo。"
 
 new.pickFolder:
   en: "Choose a workspace folder"
@@ -1564,6 +1660,66 @@ settings.page.workspaces:
   en: "Workspaces"
   zh-CN: "工作区"
 
+settings.commit.group:
+  en: "Commit messages"
+  zh-CN: "提交信息"
+
+settings.commit.style:
+  en: "Commit writing"
+  zh-CN: "提交写作"
+
+settings.commit.repository:
+  en: "Repository conventions"
+  zh-CN: "仓库惯例"
+
+settings.commit.repositoryHint:
+  en: "Commit messages follow the repository's history and instructions."
+  zh-CN: "提交信息遵循仓库历史和指令。"
+
+settings.commit.conventional:
+  en: "Conventional Commits"
+  zh-CN: "约定式提交"
+
+settings.commit.conventionalHint:
+  en: "Use Conventional Commit prefixes and concise subjects."
+  zh-CN: "使用约定式提交前缀和简洁的主题。"
+
+settings.commit.custom:
+  en: "Custom instructions"
+  zh-CN: "自定义指令"
+
+settings.commit.customHint:
+  en: "Your instructions shape generated commit messages."
+  zh-CN: "按你的指令生成提交信息。"
+
+settings.commit.customPlaceholder:
+  en: "Keep commit subjects under 60 characters."
+  zh-CN: "将提交主题控制在 60 个字符以内。"
+
+settings.commit.writerModel:
+  en: "Source control writer model"
+  zh-CN: "源代码写作模型"
+
+settings.commit.writerModelHint:
+  en: "Use a dedicated model for commit messages. If unavailable, use the text generation model."
+  zh-CN: "使用专用模型生成提交信息。专用模型不可用时，使用文本生成模型。"
+
+settings.commit.textModel:
+  en: "Text generation model"
+  zh-CN: "文本生成模型"
+
+settings.commit.textModelHint:
+  en: "Default model for generating commit messages."
+  zh-CN: "生成提交信息时使用的默认模型。"
+
+settings.commit.useTextModel:
+  en: "Use text generation model"
+  zh-CN: "使用文本生成模型"
+
+settings.commit.useAgentModel:
+  en: "Use agent default"
+  zh-CN: "使用智能体默认模型"
+
 settings.results:
   en: "Results"
   zh-CN: "结果"
@@ -1635,6 +1791,86 @@ settings.timeFormatHint:
 settings.timeRelative:
   en: "Relative · 3m"
   zh-CN: "相对时间 · 3 分钟"
+
+settings.branchNaming:
+  en: "Worktree branch naming"
+  zh-CN: "Worktree 分支命名"
+
+settings.branchNamingScope:
+  en: "Branch naming scope"
+  zh-CN: "分支命名范围"
+
+settings.branchNamingDefaults:
+  en: "Workspace defaults"
+  zh-CN: "工作区默认设置"
+
+settings.branchNamingInherited:
+  en: "Use default (%{mode})"
+  zh-CN: "使用默认值（%{mode}）"
+
+settings.branchNamingStatic:
+  en: "Static prefix"
+  zh-CN: "固定前缀"
+
+settings.branchNamingSemantic:
+  en: "Semantic prefix"
+  zh-CN: "语义前缀"
+
+settings.branchNamingCustom:
+  en: "Custom instructions"
+  zh-CN: "自定义指令"
+
+settings.branchNamingHint:
+  en: "Choose how new worktree branches are named from your first message."
+  zh-CN: "选择如何根据首条消息为新 Worktree 分支命名。"
+
+settings.branchNamingSemanticHint:
+  en: "The model chooses a prefix that describes the work, such as feat/add-search, fix/login-timeout, or refactor/auth."
+  zh-CN: "模型会选择描述任务的前缀，例如 feat/add-search、fix/login-timeout 或 refactor/auth。"
+
+settings.branchNamingPrefix:
+  en: "Branch prefix"
+  zh-CN: "分支前缀"
+
+settings.branchNamingPrefixHint:
+  en: "For example, s1code or s1code/ produces s1code/add-search. Leave empty for no prefix."
+  zh-CN: "例如，s1code 或 s1code/ 会生成 s1code/add-search。留空时使用无前缀的名称。"
+
+settings.branchNamingNoPrefix:
+  en: "No prefix"
+  zh-CN: "无前缀"
+
+settings.branchNamingInstructions:
+  en: "Branch naming instructions"
+  zh-CN: "分支命名指令"
+
+settings.branchNamingCustomHint:
+  en: "These instructions are added to the naming prompt. The model returns the complete branch name."
+  zh-CN: "命名指令会加入提示词，由模型返回完整的分支名。"
+
+settings.branchNamingInstructionsPlaceholder:
+  en: "Use the issue ID and a short description."
+  zh-CN: "使用议题编号和简短描述。"
+
+settings.autoPull:
+  en: "Automatically pull"
+  zh-CN: "自动拉取"
+
+settings.autoPullHint:
+  en: "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it."
+  zh-CN: "检出目录没有本地更改或提交时，自动更新默认分支。项目可以覆盖此设置。"
+
+settings.autoPullDefault:
+  en: "Use default (%{state})"
+  zh-CN: "使用默认值（%{state}）"
+
+settings.autoPullOn:
+  en: "On"
+  zh-CN: "开启"
+
+settings.autoPullOff:
+  en: "Off"
+  zh-CN: "关闭"
 
 settings.workspace.add:
   en: "Add workspace"
@@ -3420,6 +3656,24 @@ git.action.commit:
 git.action.pull:
   en: "Pull"
   zh-CN: "拉取"
+git.action.pulled:
+  en: "Pulled"
+  zh-CN: "已拉取"
+git.action.autoPulled:
+  en: "Pulled %{project}"
+  zh-CN: "已拉取 %{project}"
+git.action.pulledFrom:
+  en: "Updated %{ref} from %{upstream}"
+  zh-CN: "已从 %{upstream} 更新 %{ref}"
+git.action.pulledFromUpstream:
+  en: "Updated %{ref} from upstream"
+  zh-CN: "已从上游更新 %{ref}"
+git.action.pullUpToDate:
+  en: "Already up to date"
+  zh-CN: "已是最新"
+git.action.pullSynchronized:
+  en: "%{ref} is already synchronized."
+  zh-CN: "%{ref} 已同步。"
 git.action.busy:
   en: "Git action in progress."
   zh-CN: "Git 操作进行中。"

@@ -148,6 +148,7 @@ fn git_settings_are_additive_and_nullable_updates_distinguish_clear_from_omit() 
         "defaults": {}, "maintenance": {},
         "source_control_writing_style": {"mode": "custom", "custom_instructions": "Use short subjects"},
         "source_control_writer_model_selection": {"agent_id": "codex", "model_id": "writer", "effort": "low"},
+        "text_generation_model_selection": {"agent_id": "claude", "model_id": "haiku"},
         "add_project_base_directory": "/repos", "ghq_clone_layout": true,
         "worktree_submodules": "top-level"
     });
@@ -165,6 +166,19 @@ fn git_settings_are_additive_and_nullable_updates_distinguish_clear_from_omit() 
             .source_control_writer_model_selection,
         Some(None)
     );
+    assert_eq!(
+        round_trip::<SettingsUpdateParams>(json!({})).text_generation_model_selection,
+        None
+    );
+    assert_eq!(
+        round_trip::<SettingsUpdateParams>(json!({"text_generation_model_selection": null}))
+            .text_generation_model_selection,
+        Some(None)
+    );
+    round_trip::<SettingsUpdateParams>(json!({
+        "source_control_writing_style": {"custom_instructions": "Use short subjects"},
+        "text_generation_model_selection": {"agent_id": "claude", "model_id": "haiku"}
+    }));
     assert_eq!(
         round_trip::<ProjectUpdateParams>(json!({"project_id": "prj_1"}))
             .worktree_sparse_patterns_path,

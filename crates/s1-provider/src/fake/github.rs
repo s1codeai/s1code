@@ -42,7 +42,7 @@ impl Action {
             Self::CiPass => "Pass fixture check",
             Self::Review => "Post fixture review",
             Self::Issue => "Read fixture issue",
-            Self::Merge => "Merge fixture pull request",
+            Self::Merge => "gh pr merge",
         }
     }
 }

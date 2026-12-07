@@ -8,7 +8,8 @@ test("the web client opens a workspace from a typed folder path with the spaces 
   try {
     await page.goto("/");
     const sidebar = page.getByTestId("sidebar");
-    await sidebar.getByRole("button", { name: "Open Workspace", exact: true }).click();
+    await sidebar.getByTestId("nav-add-project").click();
+    await page.getByTestId("project-open-folder").click();
     const dialog = page.getByTestId("folder-prompt");
     const path = dialog.getByTestId("folder-prompt-path").locator("input");
     await expect(path).toBeFocused();

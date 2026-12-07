@@ -124,7 +124,7 @@ test("live settings pages", async () => {
   await capture(app, "02-general-select-open");
   await app.press("id:setting-locale-en");
   await app.waitFor("text:Interface language");
-  for (const page of ["providers", "chat", "workspaces", "archived", "shortcuts", "environment", "about"]) {
+  for (const page of ["providers", "chat", "workspaces", "source-control", "archived", "shortcuts", "environment", "about"]) {
     await app.press(`id:settings-nav-${page}`);
     await app.waitFor(`id:settings-page-${page}`);
     await capture(app, `03-${page}`);

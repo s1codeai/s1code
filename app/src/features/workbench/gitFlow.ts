@@ -1,15 +1,16 @@
 import { resource, signal } from "nsh";
 import { t } from "nsh/i18n";
 import { task, watch } from "../../lib/reactive";
-import { rootOf } from "../../store/session";
-import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitQuickAction, GitStackedActionOptions } from "../../store/types";
-import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitProgress } from "../../store/workbench";
+import { isLive, rootOf, workspaces } from "../../store/session";
+import { currentThread } from "../../store/selection";
+import type { ThreadView, GitActionInfoView, GitActionProgressView, GitActionView, GitDiffFileView, GitPullResultView, GitPullStatus, GitQuickAction, GitStackedActionOptions } from "../../store/types";
+import { gitActionInfo, gitCommitMessage, gitDiff, gitProgress, gitPull, gitRunStackedAction, newGitActionId, onGitAutoPull, onGitProgress } from "../../store/workbench";
 import type { IconName } from "../../ui/icons";
 import { showToast } from "../../ui/Toast";
 import { askConfirm } from "../../shared/confirm";
 import { failureText } from "../../shared/failures";
 import { shortPath, shortRef } from "../../shared/names";
-import { gitInfoRevision, refreshGit } from "./git";
+import { gitInfoRevision, refreshGit, refreshGitState } from "./git";
 
 type QuickLook = { icon: IconName; label: () => string; hint?: () => string; pushHint: () => string };
 
@@ -58,6 +59,26 @@ const reasonTexts = new Map<string, (result: GitActionView) => string>([
 export function errorText(result: GitActionView): string {
   const text = result.reason ? reasonTexts.get(result.reason) : undefined;
   return text ? text(result) : failureText(result.code);
+}
+
+const pullFeedback: Record<GitPullStatus, (result: GitPullResultView, project?: string) => void> = {
+  pulled: ({ refName, upstreamRef }, project) => showToast(() => project ? t("git.action.autoPulled", { project }) : t("git.action.pulled"), () => upstreamRef
+    ? t("git.action.pulledFrom", { ref: refName, upstream: upstreamRef })
+    : t("git.action.pulledFromUpstream", { ref: refName })),
+  skippedUpToDate: ({ refName }) => showToast(() => t("git.action.pullUpToDate"),
+    () => t("git.action.pullSynchronized", { ref: refName })),
+};
+
+export function trackAutoPull() {
+  watch(isLive, (live) => {
+    if (!live) return;
+    return onGitAutoPull(({ projectId, result }) => {
+      const project = workspaces().find((workspace) => workspace.projectId === projectId);
+      pullFeedback[result.status](result, project?.name);
+      const thread = currentThread();
+      if (thread?.projectId === projectId && !thread.worktreePath) refreshGitState(thread);
+    });
+  });
 }
 
 type CommitTarget = { thread: ThreadView; info: GitActionInfoView; push: boolean };
@@ -252,7 +273,11 @@ export function createGitActions(thread: () => ThreadView) {
       const pulled = thread();
       const outcome = await gitPull(pulled);
       refreshAfterMutation(pulled);
-      if (!outcome.ok) showToast(() => errorText(outcome));
+      if (!outcome.ok) {
+        showToast(() => errorText(outcome));
+      } else if (outcome.pull) {
+        pullFeedback[outcome.pull.status](outcome.pull);
+      }
     }
   });
 
