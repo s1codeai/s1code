@@ -87,6 +87,10 @@ pub(super) async fn git_status(cwd: &Path) -> Option<GitStatus> {
     parse_status(&porcelain)
 }
 
+pub(super) async fn head_sha(cwd: &Path) -> io::Result<String> {
+    git(cwd, &["rev-parse", "HEAD"]).await
+}
+
 fn parse_status(porcelain: &str) -> Option<GitStatus> {
     let mut branch = None;
     let mut dirty_files = 0;
